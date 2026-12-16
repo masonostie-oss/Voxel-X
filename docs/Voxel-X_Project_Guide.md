@@ -1,13 +1,15 @@
-# OstieCraft / Voxel PCDS: Project Guide
+# Voxel-X: Project Guide
+
+This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renamed Voxel-X for 0.3; on screen it is "Voxel X". Sections below written before the rename still use the old names.
 
 Written 2026-12-15 for Mason (Ostie Works). This is the hand-off document: what the project is, what exists, what has been proven, what is broken or unfinished, and what to do next.
 
 - **OstieCraft**: the game. A from-scratch Minecraft-style block game.
 - **Voxel PCDS**: the engine under it. One C99 core that runs on **Windows PC** and **Nintendo DSi** (and boots in original-DS mode with a shorter view), built so it can be ported to anything afterwards.
 - **Goal**: match Java Minecraft **Beta 1.7.3** in features and behaviour, with the **DSi as the hardware limit** (not the original DS), then grow toward the best of modern Java and Bedrock. Worlds are saved so a world made on PC opens on DSi and back.
-- **Current version**: 0.2 plus two milestone steps (M4.1 and M4.2) on the way to 0.3.
+- **Current version**: 0.3 in progress: GitHub build checks, save format v2 (M4.3) and the rename are done; the real DSi and PC run (M4.4) is next.
 
-> Honest summary: the engine core, both front ends, the menus, saving, and a small survival-ish game all work and are tested on a PC and in an emulator. **Nothing has been run on a real DSi or a real Windows PC.** The big in-progress job is the new save format (M4.3); its code is written but has never been compiled.
+> Honest summary: the engine core, both front ends, the menus, saving, and a small survival-ish game all work and are tested on a PC and in an emulator. **Nothing has been run on a real DSi or a real Windows PC.** The new save format (M4.3) is finished and tested (see section 6); GitHub builds and tests every push.
 
 ---
 
@@ -156,7 +158,9 @@ Tools: gcc strict warnings, `-fanalyzer`, clang-tidy (bugprone, analyzer), manua
 
 ---
 
-## 6. In progress: M4.3, save format v2
+## 6. Done: M4.3, save format v2
+
+Finished Dec 16, 2026 and merged to main. `core/save.c` and `core/core.h` hold it, the tests in 6.4 are in `tests/test_core.c`, and two draft bugs were fixed: inventory items are stored under their full state name, and a region file shorter than its committed length gets its true length committed before new records go in. The text below is the plan as it was written.
 
 ### 6.1 Why
 v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error message "SAVE FAILED - check card/disk" is misleading). It also stores raw block ids, so any change to the block list breaks old worlds. You asked for a format that can hold the **full modern block set from the start** so versions convert cleanly. Old 0.1/0.2 worlds may be broken by this; that was approved.

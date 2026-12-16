@@ -263,7 +263,7 @@ static void read_input(Input *in)
 static void fatal(const char *msg)
 {
     consoleDemoInit();
-    printf("\n OstieCraft\n\n %s\n", msg);
+    printf("\n Voxel X\n\n %s\n", msg);
     for (;;) swiWaitForVBlank();
 }
 
@@ -286,7 +286,7 @@ int main(int argc, char **argv)
         closedir(d);
         root = "sd:/";
     }
-    snprintf(p.data_dir, sizeof(p.data_dir), "%sostiecraft", root);
+    snprintf(p.data_dir, sizeof(p.data_dir), "%svoxel-x", root);
     snprintf(p.browse_start, sizeof(p.browse_start), "%s", root);
 
     radius = isDSiMode() ? MAX_R : 2;

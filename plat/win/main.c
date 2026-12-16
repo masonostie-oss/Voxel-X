@@ -351,10 +351,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-    wc.lpszClassName = "OstieCraft";
+    wc.lpszClassName = "Voxel X";
     RegisterClassA(&wc);
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    hwnd = CreateWindowA("OstieCraft", "OstieCraft", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    hwnd = CreateWindowA("Voxel X", "Voxel X", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                          CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     DragAcceptFiles(hwnd, TRUE);
     hdc = GetDC(hwnd);
@@ -367,7 +367,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     pfd.cDepthBits = 24;
     SetPixelFormat(hdc, ChoosePixelFormat(hdc, &pfd), &pfd);
     if (!wglMakeCurrent(hdc, wglCreateContext(hdc))) {
-        MessageBoxA(hwnd, "Could not start OpenGL.", "OstieCraft", MB_ICONERROR);
+        MessageBoxA(hwnd, "Could not start OpenGL.", "Voxel X", MB_ICONERROR);
         return 1;
     }
     swap_interval = (swap_fn)(void *)wglGetProcAddress("wglSwapIntervalEXT");
@@ -383,7 +383,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     p.drives = drives;
     p.entropy = entropy;
     if (!p.world_mem) {
-        MessageBoxA(hwnd, "Not enough memory.", "OstieCraft", MB_ICONERROR);
+        MessageBoxA(hwnd, "Not enough memory.", "Voxel X", MB_ICONERROR);
         return 1;
     }
     app_init(&p);

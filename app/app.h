@@ -1,4 +1,4 @@
-/* OstieCraft / Voxel PCDS. Everything both platforms share above the core: menus, HUD, game loop, world
+/* Voxel-X. Everything both platforms share above the core: menus, HUD, game loop, world
  * management. Platforms supply input and two canvases, and draw the 3D scene.
  * SPDX-License-Identifier: MIT */
 #ifndef OV_APP_H

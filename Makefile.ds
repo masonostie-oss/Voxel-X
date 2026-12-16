@@ -18,16 +18,16 @@ LDFLAGS  := $(ARCH) -L$(BLOCKSDS)/libs/libnds/lib -Wl,--gc-sections \
 SRC      := $(wildcard core/*.c) app/app.c plat/ds/main.c
 OBJ      := $(patsubst %.c,build/ds/%.o,$(SRC))
 
-all: build/OstieCraft.nds
+all: build/Voxel-X.nds
 
 build/ds/%.o: %.c core/core.h app/app.h app/font.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/ds/OstieCraft.elf: $(OBJ)
+build/ds/Voxel-X.elf: $(OBJ)
 	$(CC) $(OBJ) $(LDFLAGS) -o $@
 
-build/OstieCraft.nds: build/ds/OstieCraft.elf plat/ds/icon.bmp
-	$(NDSTOOL) -c $@ -7 $(ARM7ELF) -9 $< -b plat/ds/icon.bmp "OstieCraft;Voxel PCDS v0.2;Ostie Works"
+build/Voxel-X.nds: build/ds/Voxel-X.elf plat/ds/icon.bmp
+	$(NDSTOOL) -c $@ -7 $(ARM7ELF) -9 $< -b plat/ds/icon.bmp "Voxel X;v0.3;Ostie Works"
 
 .PHONY: all

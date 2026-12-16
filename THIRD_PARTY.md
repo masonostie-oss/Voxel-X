@@ -7,4 +7,4 @@
 - **Windows build** uses only the Win32 API and OpenGL 1.1 that ship with Windows.
 - Block textures, the ROM icon and all code are original and MIT licensed.
 - This is an independent project. It uses no Minecraft assets or code, and it cannot open Minecraft worlds.
-- OstieCraft is not affiliated with Mojang or Microsoft. Behaviour is reimplemented from public knowledge of how the game plays; no Mojang code, art or sounds are used.
+- Voxel X is not affiliated with Mojang or Microsoft. Behaviour is reimplemented from public knowledge of how the game plays; no Mojang code, art or sounds are used.

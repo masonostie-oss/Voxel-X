@@ -1,4 +1,4 @@
-/* Voxel PCDS core (OstieCraft): pure C99, integer only, no OS or GPU headers. SPDX-License-Identifier: MIT */
+/* Voxel-X core: pure C99, integer only, no OS or GPU headers. SPDX-License-Identifier: MIT */
 #ifndef OV_CORE_H
 #define OV_CORE_H
 

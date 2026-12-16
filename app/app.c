@@ -14,8 +14,8 @@
 #define MKDIR(p) mkdir(p, 0777)
 #endif
 
-#define TITLE "OSTIECRAFT"
-#define VERSION "0.2"
+#define TITLE "VOXEL X"
+#define VERSION "0.3"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
@@ -645,7 +645,7 @@ static void title_art(Canvas *top)
 {
     int y = A.p.is_ds ? 66 : 12, x = (top->w - text_w(TITLE, 3)) / 2;
     text(top, x, y, TITLE, COL(20, 29, 14), 3);
-    centred(top, y + 34, "Voxel PCDS engine  v" VERSION, COL(22, 22, 22), 1);
+    centred(top, y + 34, "Ostie Works  v" VERSION, COL(22, 22, 22), 1);
 }
 
 #define BW 180

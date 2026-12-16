@@ -1,4 +1,4 @@
-# OstieCraft on the Voxel PCDS engine.  make test | make windows | make -f Makefile.ds
+# Voxel-X.  make test | make windows | make -f Makefile.ds
 CORE   := $(wildcard core/*.c)
 APP    := app/app.c
 CFLAGS := -std=c99 -Wall -Wextra -O2
@@ -23,9 +23,9 @@ build/test_core: $(CORE) core/core.h tests/test_core.c
 float-guard:
 	@! grep -nwE 'float|double' core/*.c core/*.h || (echo "float in core/" && false)
 
-windows: build/OstieCraft.exe
+windows: build/Voxel-X.exe
 
-build/OstieCraft.exe: $(CORE) $(APP) core/core.h app/app.h app/font.h plat/win/main.c
+build/Voxel-X.exe: $(CORE) $(APP) core/core.h app/app.h app/font.h plat/win/main.c
 	@mkdir -p build
 	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) plat/win/main.c -o $@ \
 	    -lopengl32 -lgdi32 -luser32 -lshell32 -lm
