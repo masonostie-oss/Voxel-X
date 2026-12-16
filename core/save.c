@@ -346,6 +346,24 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     n++;
     for (i = 0, nent = 0; i < ARROW_MAX; i++) if (sim->arrow[i].age) { arrow_pack(&sim->arrow[i], o + n); n += ARROW_BYTES; nent++; }
     o[n - ARROW_BYTES * nent - 1] = (uint8_t)nent;
+    {                                                   /* 0.6.1: the kept creatures' extras in the same order, renumbered */
+        uint8_t re[MOB_MAX];
+        int k = 0;
+        for (i = 0; i < MOB_MAX; i++) re[i] = sim->mob[i].health ? (uint8_t)++k : 0;
+        o[n++] = (uint8_t)k;
+        for (i = 0; i < MOB_MAX; i++) {
+            Mob t = sim->mob[i];
+            if (!t.health) continue;
+            t.ride = t.ride ? re[t.ride - 1] : 0;
+            t.foe = t.foe ? re[t.foe - 1] : 0;
+            mobx_pack(&t, o + n);
+            n += MOBX_BYTES;
+        }
+        o[n] = sim->riding ? re[sim->riding - 1] : 0; o[n + 1] = sim->last_hurt;   /* the pig being ridden; what last hurt */
+        n += 3;
+        for (i = 0, nent = 0; i < FALL_MAX; i++) if (sim->fall[i].id) { fall_pack(&sim->fall[i], o + n); n += FALL_BYTES; nent++; }
+        o[n - FALL_BYTES * nent - 1] = (uint8_t)nent;
+    }
     return n;
 }
 
@@ -484,6 +502,16 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                     na = p[o++];
                     if (na > ARROW_MAX || o + ARROW_BYTES * na > len) return 0;
                     for (i = 0; i < na; i++, o += ARROW_BYTES) arrow_unpack(&sim.arrow[i], p + o);
+                    if (o + 1 <= len) {                 /* 0.6.1: their extras, riding, falling blocks */
+                        uint32_t nx = p[o++], nf;
+                        if (nx != nm || o + MOBX_BYTES * nx + 3 > len) return 0;
+                        for (i = 0; i < nx; i++, o += MOBX_BYTES) mobx_unpack(&sim.mob[i], p + o);
+                        sim.riding = p[o] <= nm ? p[o] : 0; sim.last_hurt = p[o + 1];
+                        nf = p[o + 2];
+                        o += 3;
+                        if (nf > FALL_MAX || o + FALL_BYTES * nf > len) return 0;
+                        for (i = 0; i < nf; i++, o += FALL_BYTES) fall_unpack(&sim.fall[i], p + o);
+                    }
                 }
             }
         }

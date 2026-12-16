@@ -373,6 +373,11 @@ static void test_save(World *a, World *b)
     sim.mob[2].kind = MOB_SHEEP; sim.mob[2].health = 5; sim.mob[2].flags = MF_SHEARED; sim.mob[2].b.x = FXI(4) + 7;
     sim.mob[2].b.yaw = 1234; sim.mob[2].wait = 33; sim.mob[2].cool = 9;
     sim.arrow[1].x = FXI(2); sim.arrow[1].vz = -900; sim.arrow[1].age = 12; sim.arrow[1].from = 1;
+    sim.mob[6].kind = MOB_WOLF; sim.mob[6].health = 20; sim.mob[6].flags = MF_TAMED | MF_SIT; sim.mob[6].b.x = FXI(6);
+    sim.mob[6].size = 1; sim.mob[6].timer = 4321; sim.mob[6].wx = FXI(7); sim.mob[6].wz = -FXI(3); sim.mob[6].extra = MX_PATH;
+    sim.mob[9].kind = MOB_PIG; sim.mob[9].health = 10; sim.mob[9].extra = MX_SADDLE; sim.mob[9].size = 1;
+    sim.mob[6].foe = 10; sim.riding = 10; sim.last_hurt = HURT_LAVA;   /* references renumber when saved */
+    sim.fall[3].x = FXI(1) + 2048; sim.fall[3].y = FXI(80); sim.fall[3].z = FXI(2) + 2048; sim.fall[3].vy = -500; sim.fall[3].id = B_GRAVEL;
     sim.bow_wait = 4; sim.spawner_wait = 321;
     CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
     before = disk_state(b, TS_DIR, &q);
@@ -388,8 +393,18 @@ static void test_save(World *a, World *b)
           "health, time and spawn kept");
     CHECK(s.sim.mob[0].kind == MOB_SHEEP && s.sim.mob[0].health == 5 && s.sim.mob[0].flags == MF_SHEARED
           && s.sim.mob[0].b.x == FXI(4) + 7 && s.sim.mob[0].b.yaw == 1234 && s.sim.mob[0].wait == 33 && s.sim.mob[0].cool == 9
-          && !s.sim.mob[1].health && s.sim.arrow[0].vz == -900 && s.sim.arrow[0].age == 12 && s.sim.arrow[0].from == 1
+          && !s.sim.mob[3].health && s.sim.arrow[0].vz == -900 && s.sim.arrow[0].age == 12 && s.sim.arrow[0].from == 1
           && s.sim.bow_wait == 4 && s.sim.spawner_wait == 321, "creatures and arrows kept");
+    CHECK(s.sim.mob[1].kind == MOB_WOLF && (s.sim.mob[1].flags & MF_TAMED) && (s.sim.mob[1].flags & MF_SIT)
+          && s.sim.mob[1].timer == 4321 && s.sim.mob[1].wx == FXI(7) && s.sim.mob[1].wz == -FXI(3)
+          && s.sim.mob[2].kind == MOB_PIG && s.sim.mob[2].extra == MX_SADDLE && s.sim.mob[1].foe == 3 && s.sim.riding == 3
+          && s.sim.last_hurt == HURT_LAVA, "tame wolf, saddle, riding and last hurt kept (0.6.1)");
+    {
+        int k, got = 0;
+        for (k = 0; k < FALL_MAX; k++)
+            if (s.sim.fall[k].id == B_GRAVEL && s.sim.fall[k].y == FXI(80) && s.sim.fall[k].vy == -500) got++;
+        CHECK(got == 1, "falling gravel kept (0.6.1)");
+    }
     {
         int fi = -1, ci = -1, k;
         for (k = 0; k < ENT_MAX; k++) {
@@ -1106,7 +1121,13 @@ static void test_world05(void)
     world_set(w, 20, 106, 4, B_SAND);
     world_set(w, 20, 107, 4, B_GRAVEL);
     queue(&s, 20, 106, 4);
-    step_n(w, &s, &in, 20);
+    step_n(w, &s, &in, 6);
+    {                                                   /* 0.6.1: on the way down it is a moving block */
+        int k, moving = 0;
+        for (k = 0; k < FALL_MAX; k++) if (s.fall[k].id == B_SAND && s.fall[k].y < FXI(106) && s.fall[k].y > FXI(101)) moving = 1;
+        CHECK(moving && world_get(w, 20, 106, 4) == B_AIR, "sand falls as a moving block");
+    }
+    step_n(w, &s, &in, 34);
     CHECK(world_get(w, 20, 101, 4) == B_SAND && world_get(w, 20, 102, 4) == B_GRAVEL && world_get(w, 20, 106, 4) == B_AIR,
           "sand and gravel fall");
 
@@ -1244,6 +1265,153 @@ static void test_mobs06(void)
     free(w);
 }
 
+/* ---- 0.6.1: finding a way, new creatures, things to use on them ---- */
+static void arena(World *w, int door)
+{
+    int x, y, z;
+    for (z = -6; z < 24; z++) for (x = -6; x < 24; x++) {
+        world_set(w, x, 100, z, B_STONE);
+        for (y = 101; y < 106; y++) world_set(w, x, y, z, 0);
+    }
+    for (x = door ? -6 : 3; x < (door ? 24 : 14); x++)          /* a wall between the zombie and the player */
+        for (y = 101; y < 104; y++) world_set(w, x, y, 11, B_STONE);
+    if (door) {                                                  /* with an open door in it at x 8 */
+        world_set(w, 8, 101, 11, state_from_name("oak_door[facing=south,half=lower,open=true]"));
+        world_set(w, 8, 102, 11, state_from_name("oak_door[facing=south,half=upper,open=true]"));
+    }
+    while (world_stream(w, 1)) { }
+}
+
+static void put_mob(Sim *s, int i, int kind, int health, fx32 x, fx32 y, fx32 z)
+{
+    memset(&s->mob[i], 0, sizeof(s->mob[i]));
+    s->mob[i].kind = (uint8_t)kind; s->mob[i].health = (uint8_t)health; s->mob[i].size = 1;
+    s->mob[i].b.x = x; s->mob[i].b.y = y; s->mob[i].b.z = z;
+}
+
+static int zombie_reaches(World *w, Sim *s, SimIn *in, int door)
+{
+    int i;
+    arena(w, door);
+    memset(s->mob, 0, sizeof(s->mob));
+    s->health = 20; s->time = DAY_TICKS / 2 + 2000;              /* night, so it does not burn */
+    s->pl.x = FXI(8) + 2048; s->pl.y = FXI(101); s->pl.z = FXI(8) + 2048;
+    put_mob(s, 0, MOB_ZOMBIE, 20, FXI(8) + 2048, FXI(101), FXI(14) + 2048);
+    for (i = 0; i < 400; i++) {
+        s->mob[0].health = 20; s->health = 20; s->food = 20;
+        sim_step(w, s, in);
+        if (s->mob[0].b.z < FXI(10) && s->mob[0].b.z > FXI(6)) return i;
+    }
+    return -1;
+}
+
+static void test_mobs061(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, round_t, door_t, wool = 0, tamed = 0, eggs = 0, died = 0, cause = 0;
+    fx32 px, pz;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    sim_init(&s, 0);
+    memset(&in, 0, sizeof(in));
+
+    /* a zombie gets round a wall, and through an open door in a wall it cannot get round */
+    round_t = zombie_reaches(w, &s, &in, 0);
+    CHECK(round_t > 0, "a zombie finds its way round a wall");
+    door_t = zombie_reaches(w, &s, &in, 1);
+    CHECK(door_t > 0, "a zombie finds its way through an open door");
+
+    /* back to day on a plain floor; the player looks at whatever stands 1.5 blocks in front */
+    arena(w, 0);
+    for (i = 101; i < 104; i++) world_set(w, 8, i, 11, 0);
+    while (world_stream(w, 1)) { }
+    s.time = 1000; s.health = 20;
+    s.pl.x = px = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = pz = FXI(4) + 2048;
+    memset(s.mob, 0, sizeof(s.mob)); memset(s.drop, 0, sizeof(s.drop)); memset(s.inv.s, 0, sizeof(s.inv.s));
+    in.yaw = 0; in.pitch = -6000; in.sel = 0; s.inv.sel = 0;
+#define FRONT(k, kind, hp) do { put_mob(&s, 0, kind, hp, px, FXI(101), pz + FXI(1) + 2048); s.mob[0].wait = 400; } while (0)
+#define USE() do { s.pl.x = px; s.pl.z = pz; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
+    {
+        uint32_t ev;
+        /* shears on a sheep give wool; hitting a sheep no longer does */
+        FRONT(0, MOB_SHEEP, 8);
+        s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1;
+        USE();
+        for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.item == B_WOOL) wool += s.drop[i].k.count;
+        CHECK(wool >= 1 && wool <= 3 && (s.mob[0].flags & MF_SHEARED) && s.inv.s[0].used == 1, "shears on a sheep");
+        /* a bucket on a cow */
+        FRONT(0, MOB_COW, 10);
+        s.inv.s[0].item = I_BUCKET; s.inv.s[0].count = 1; s.inv.s[0].used = 0;
+        USE();
+        CHECK(s.inv.s[0].item == I_MILK_BUCKET && (ev & SIM_EV_BUCKET), "milking a cow");
+        /* a saddle on a pig, then riding it, then getting off */
+        FRONT(0, MOB_PIG, 10);
+        s.inv.s[0].item = I_SADDLE; s.inv.s[0].count = 1;
+        USE();
+        CHECK((s.mob[0].extra & MX_SADDLE) && !s.inv.s[0].count, "a saddle goes on a pig");
+        USE();
+        CHECK(s.riding == 1 && (ev & SIM_EV_RIDE), "riding a saddled pig");
+        sim_step(w, &s, &in);
+        CHECK(s.pl.y == s.mob[0].b.y + 2458, "the rider sits on the pig");
+        sim_pack(&s, buf); sim_unpack(&t, buf);
+        CHECK(sim_digest(&t) == sim_digest(&s) && t.riding == 1, "riding packs and unpacks");
+        in.down = 1; sim_step(w, &s, &in); in.down = 0;
+        CHECK(!s.riding, "sneak to get off");
+        /* bones tame a wolf about one time in three */
+        FRONT(0, MOB_WOLF, 8);
+        s.inv.s[0].item = I_BONE; s.inv.s[0].count = 20;
+        for (i = 0; i < 20 && !tamed; i++) { USE(); tamed = (s.mob[0].flags & MF_TAMED) != 0; s.mob[0].b.vx = s.mob[0].b.vz = 0; }
+        CHECK(tamed && (s.mob[0].flags & MF_SIT) && s.mob[0].health == 20 && s.inv.s[0].count < 20, "taming a wolf with bones");
+        USE();
+        CHECK(!(s.mob[0].flags & MF_SIT), "using a tame wolf makes it stand");
+        /* an egg flies when nothing is in front */
+        memset(s.mob, 0, sizeof(s.mob));
+        s.inv.s[0].item = I_EGG; s.inv.s[0].count = 4; in.pitch = 0;
+        USE();
+        for (i = 0; i < ARROW_MAX; i++) if (s.arrow[i].age && s.arrow[i].from == ARROW_EGG) eggs++;
+        CHECK(eggs == 1 && s.inv.s[0].count == 3, "throwing an egg");
+        /* squid out of water, a big slime that splits, packing all of them */
+        put_mob(&s, 1, MOB_SQUID, 10, FXI(3), FXI(101), FXI(3));
+        put_mob(&s, 2, MOB_SLIME, 16, FXI(14), FXI(101), FXI(3)); s.mob[2].size = 4;
+        for (i = 0; i < 40; i++) sim_step(w, &s, &in);
+        CHECK(s.mob[1].health > 0 && s.mob[1].health < 10, "a squid out of water dries up");
+        CHECK(mob_width(&s.mob[2]) > mob_width(&s.mob[1]) / 2 && mob_height(&s.mob[2]) > FXI(1), "a big slime is big");
+        sim_pack(&s, buf); sim_unpack(&t, buf);
+        CHECK(sim_digest(&t) == sim_digest(&s) && t.mob[2].size == 4, "new creatures pack and unpack");
+        {
+            int small = 0, k;
+            s.inv.s[0].item = I_IRON_SWORD; s.inv.s[0].count = 1; s.inv.s[0].used = 0; in.pitch = -6000;
+            memset(s.mob, 0, sizeof(s.mob));
+            FRONT(0, MOB_SLIME, 16); s.mob[0].size = 4;
+            for (k = 0; k < 80 && s.mob[0].health; k++) {
+                s.pl.x = px; s.pl.z = pz; s.health = 20;
+                if (s.mob[0].size == 4) { s.mob[0].b.x = px; s.mob[0].b.z = pz + FXI(2) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0; }
+                in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
+                if (s.mob[0].size != 4) break;
+            }
+            for (k = 0; k < MOB_MAX; k++) if (s.mob[k].health && s.mob[k].kind == MOB_SLIME && s.mob[k].size == 2) small++;
+            CHECK(small >= 2 && small <= 4, "a big slime splits in two to four");
+        }
+    }
+    /* a long fall says what did it */
+    memset(s.mob, 0, sizeof(s.mob));
+    s.pl.y = FXI(140); s.pl.vy = 0; s.health = 6; in.pitch = 0;
+    for (i = 0; i < 200 && !died; i++) died = (sim_step(w, &s, &in) & SIM_EV_DIED) != 0;
+    cause = s.last_hurt;
+    CHECK(died && cause == HURT_FALL && strcmp(sim_death_text(cause), "You fell too far") == 0, "a death message for a fall");
+    CHECK(strstr(sim_death_text(HURT_MOB + MOB_ZOMBIE), "Zombie") != NULL, "a death message names the creature");
+#undef FRONT
+#undef USE
+    printf("  creatures 0.6.1: round a wall in %d ticks, through a door in %d, %d wool, egg and riding ok\n",
+           round_t, door_t, wool);
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -1260,6 +1428,7 @@ int main(void)
     test_shapes(a);
     test_world05();
     test_mobs06();
+    test_mobs061();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

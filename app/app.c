@@ -15,7 +15,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.6"
+#define VERSION "0.6.1"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
@@ -530,7 +530,13 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_FULL) toast("Too many chests and furnaces");
     if (ev & SIM_EV_ATE) toast("Ate");
     if (ev & SIM_EV_TOOL_BROKE) toast("Your tool broke");
-    if (ev & SIM_EV_DIED) toast("You died - your items are where you fell");
+    if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
+    if (ev & SIM_EV_RIDE) toast("Riding - sneak to get off");
+    if (ev & SIM_EV_DIED) {                         /* 0.6.1: what did it */
+        char t[sizeof(A.toast)];
+        snprintf(t, sizeof(t), "%s - items dropped", sim_death_text(A.sim.last_hurt));
+        toast(t);
+    }
     return 1;
 }
 
@@ -1127,6 +1133,7 @@ void app_scene(Scene *s)
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;
+    s->falls = A.sim.fall;
 }
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }

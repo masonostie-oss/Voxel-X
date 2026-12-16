@@ -232,6 +232,7 @@ static int near_eye(const Scene *sc, fx32 x, fx32 z)
 static void draw_mobs(const Scene *sc, int *budget)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
+    static const MobBox EGG = { -1, -1, -1, 1, 2, 1, 31, 30, 27, 0 };
     int i, j, n;
     if (!sc->mobs) return;
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(5));
@@ -239,14 +240,15 @@ static void draw_mobs(const Scene *sc, int *budget)
     for (i = 0; i < MOB_MAX && *budget >= 24; i++) {
         const Mob *m = &sc->mobs[i];
         const MobBox *bx;
-        int l, tint;
+        int l, tint, scale;
         if (!m->health || !near_eye(sc, m->b.x, m->b.z)) continue;
-        n = mob_model(m->kind, m->flags & MF_SHEARED, &bx);
+        n = mob_model(m, &bx, &scale);
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sky_dim);
         tint = m->hurt ? 1 : (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) ? 2 : (m->flags & MF_BURNING) ? 3 : 0;
         glPushMatrix();
         glTranslatef32((m->b.x - sc->ex) / 4, (m->b.y - sc->ey) / 4, (m->b.z - sc->ez) / 4);
         glRotateYi(m->b.yaw / 2);
+        if (scale > 1) glScalef32(inttof32(scale), inttof32(scale), inttof32(scale));   /* big slimes */
         glBegin(GL_QUADS);
         for (j = 0; j < n; j++) box16(&bx[j], tint, l);
         glPopMatrix(1);
@@ -259,7 +261,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         glTranslatef32((a->x - sc->ex) / 4, (a->y - sc->ey) / 4, (a->z - sc->ez) / 4);
         glRotateYi(yaw_toward(a->vx, a->vz) / 2);
         glBegin(GL_QUADS);
-        box16(&STICK, 0, 15);
+        box16(a->from == ARROW_EGG ? &EGG : &STICK, 0, 15);   /* a thrown egg is a small white box */
         glPopMatrix(1);
         *budget -= 6;
     }
@@ -309,6 +311,27 @@ static void draw_drops(const Scene *sc, int *budget)
             *budget -= 1;
         }
         glPopMatrix(1);
+    }
+    for (i = 0; sc->falls && i < FALL_MAX && *budget >= 6; i++) {   /* 0.6.1: falling sand and gravel, full size */
+        const Fall *fb = &sc->falls[i];
+        int t, l;
+        if (!fb->id || (t = item_icon_tex(fb->id)) < 0) continue;
+        if (fb->x - sc->ex > FXI(24) || sc->ex - fb->x > FXI(24) || fb->z - sc->ez > FXI(24) || sc->ez - fb->z > FXI(24))
+            continue;
+        l = QUAD_LIGHT(world_light(sc->w, fx_floor(fb->x), fx_floor(fb->y + FX_ONE / 2), fx_floor(fb->z)), sky_dim);
+        glPushMatrix();
+        glTranslatef32((fb->x - sc->ex - FX_ONE / 2) / 4, (fb->y - sc->ey) / 4, (fb->z - sc->ez - FX_ONE / 2) / 4);
+        glBindTexture(GL_TEXTURE_2D, tex_id[t]);
+        glBegin(GL_QUADS);
+        for (f = 0; f < 6; f++) {
+            GFX_COLOR = shade[face_shade[f]][l];
+            for (k = 0; k < 4; k++) {
+                glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
+                glVertex3v16(cube[f][k][0] * BLOCK_V16, cube[f][k][1] * BLOCK_V16, cube[f][k][2] * BLOCK_V16);
+            }
+        }
+        glPopMatrix(1);
+        *budget -= 6;
     }
 }
 

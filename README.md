@@ -60,7 +60,7 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 
 ## Creatures and dungeons (0.6)
 - **Animals:** pigs, cows, sheep and chickens appear on grass in daylight and wander. Pigs give porkchops (cook them in a furnace),
-  cows leather, chickens feathers; a sheep sheds its wool the first time it is hit.
+  cows leather, chickens feathers; since 0.6.1 sheep give wool only to shears.
 - **Monsters** come out in the dark (at night, in caves, under roofs) away from light: zombies and spiders bite,
   skeletons shoot arrows, creepers hiss and explode, breaking blocks around them. Zombies and skeletons burn in sunlight.
   Spiders only attack in the dark unless you hit them. Monsters leave you alone in creative mode.
@@ -73,6 +73,20 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
   monster spawner (zombie, skeleton or spider) and one or two chests of loot. Worlds made before 0.6 keep their terrain and have none.
 - Creatures only move in the 3 x 3 columns around you, like water; farther away they wait. They are saved with the world.
   At most 24 creatures and 16 arrows at a time; on the DSi only creatures within about 20 blocks are drawn.
+
+## Finishing 0.6 (0.6.1)
+- **Finding a way:** creatures that chase you now walk round walls, climb single steps, drop down short ledges and come
+  through open doors, instead of walking straight at you. Spiders, slimes and squid still go straight.
+- **Squid** swim in water and drop ink sacs. **Wolves** live in forests and snowy places: hit one and its pack turns on you;
+  feed one a bone (about one in three) to tame it. A tame wolf wears a collar, follows you, fights what you hit, and sits or stands when you use it.
+- **Slimes** live deep underground (below y 40) in about one place in ten, in any light. Big ones split into smaller ones;
+  the smallest only push and drop slimeballs.
+- **Shears** (2 iron ingots) shear sheep for 1 to 3 wool and cut leaves and wool quickly; leaves cut with shears drop as leaves.
+- **Eggs:** chickens lay eggs; throw one with the use button and now and then a chick hatches. **Milk:** use a bucket on a cow
+  (milk has no use until cake comes with farming). **Saddles** come from dungeon chests: put one on a pig, use the pig to ride it, sneak to get off.
+- **Spider jockeys:** about one spider in a hundred comes with a skeleton on its back.
+- **Death message:** the screen says what got you ("A Zombie got you", "You fell too far" and so on).
+- **Falling sand and gravel** now fall as a moving block you can see, and land where they stop.
 
 ## World folders
 Each world is a folder holding:
@@ -99,7 +113,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim D6C3168A`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim CA6AB27D`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core
@@ -112,6 +126,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Sound. Villages and other structures (after 1.0). Sheep shearing with shears, dyes, beds and torches (planned before 1.0).
+Sound. Villages and other structures (after 1.0). Dyes, beds and torches (planned before 1.0). Creepers charged by lightning (with weather, 0.9).
 At most 64 chests and furnaces per world.
 View distance on the DSi is short: 32 blocks (Settings > View can set 16, which draws about half as much and runs smoother in busy biomes; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

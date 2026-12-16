@@ -174,6 +174,30 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
         }
         glPopMatrix();
     }
+    for (i = 0; sc->falls && i < FALL_MAX; i++) {      /* 0.6.1: falling sand and gravel, full size */
+        const Fall *fb = &sc->falls[i];
+        int t, l;
+        float b;
+        if (!fb->id) continue;
+        l = QUAD_LIGHT(world_light(sc->w, fx_floor(fb->x), fx_floor(fb->y + FX_ONE / 2), fx_floor(fb->z)), sc->dark);
+        b = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+        t = item_icon_tex(fb->id);
+        if (t < 0) continue;
+        glPushMatrix();
+        glTranslatef(fb->x / 4096.0f - ex - 0.5f, fb->y / 4096.0f - ey, fb->z / 4096.0f - ez - 0.5f);
+        glBindTexture(GL_TEXTURE_2D, tex[t]);
+        glBegin(GL_QUADS);
+        for (f = 0; f < 6; f++) {
+            float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
+            glColor3f(b * sh, b * sh, b * sh);
+            for (v = 0; v < 4; v++) {
+                glTexCoord2f(uvs[v][0], uvs[v][1]);
+                glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);
+            }
+        }
+        glEnd();
+        glPopMatrix();
+    }
     glColor3f(1, 1, 1);
     glEnable(GL_CULL_FACE);
 }
@@ -201,6 +225,7 @@ static void box16(const MobBox *b, float r, float g, float bl, float light)
 static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
+    static const MobBox EGG = { -1, -1, -1, 1, 2, 1, 31, 30, 27, 0 };
     int i, j, n;
     if (!sc->mobs) return;
     glDisable(GL_TEXTURE_2D);
@@ -208,14 +233,15 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         const Mob *m = &sc->mobs[i];
         const MobBox *bx;
         float light;
-        int l;
+        int l, scale;
         if (!m->health) continue;
-        n = mob_model(m->kind, m->flags & MF_SHEARED, &bx);
+        n = mob_model(m, &bx, &scale);
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sc->dark);
         light = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
         glPushMatrix();
         glTranslatef(m->b.x / 4096.0f - ex, m->b.y / 4096.0f - ey, m->b.z / 4096.0f - ez);
         glRotatef(m->b.yaw * 360.0f / 65536.0f, 0, 1, 0);
+        if (scale > 1) glScalef((float)scale, (float)scale, (float)scale);   /* big slimes */
         glBegin(GL_QUADS);
         for (j = 0; j < n; j++) {
             float r = bx[j].r / 31.0f, g = bx[j].g / 31.0f, b = bx[j].b / 31.0f;
@@ -234,7 +260,8 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         glTranslatef(a->x / 4096.0f - ex, a->y / 4096.0f - ey, a->z / 4096.0f - ez);
         glRotatef(yaw_toward(a->vx, a->vz) * 360.0f / 65536.0f, 0, 1, 0);
         glBegin(GL_QUADS);
-        box16(&STICK, STICK.r / 31.0f, STICK.g / 31.0f, STICK.b / 31.0f, 1.0f);
+        if (a->from == ARROW_EGG) box16(&EGG, 1.0f, 0.97f, 0.88f, 1.0f);   /* a thrown egg */
+        else box16(&STICK, STICK.r / 31.0f, STICK.g / 31.0f, STICK.b / 31.0f, 1.0f);
         glEnd();
         glPopMatrix();
     }
