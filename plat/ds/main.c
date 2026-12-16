@@ -203,6 +203,68 @@ static void draw_outline(const Scene *sc)
 }
 
 /* items on the ground near the player: block items as small spinning cubes, others as a spinning icon */
+/* 0.6: creatures as a few untextured boxes, arrows as thin sticks; only near ones */
+static void box16(const MobBox *b, int tint, int l)
+{
+    static const signed char cube[6][4][3] = {
+        { {0,0,0},{0,1,0},{1,1,0},{1,0,0} }, { {0,0,1},{1,0,1},{1,1,1},{0,1,1} },
+        { {0,1,0},{0,1,1},{1,1,1},{1,1,0} }, { {0,0,0},{1,0,0},{1,0,1},{0,0,1} },
+        { {0,0,0},{0,0,1},{0,1,1},{0,1,0} }, { {1,0,0},{1,1,0},{1,1,1},{1,0,1} } };
+    static const uint8_t face_shade[6] = { 4, 5, 2, 3, 0, 1 };
+    int f, k, r = b->r, g = b->g, bl = b->b;
+    if (tint == 1) { r = 31; g /= 2; bl /= 2; }
+    else if (tint == 2) r = g = bl = 31;
+    else if (tint == 3) { r = 31; g = g * 3 / 5 + 9; bl = bl * 3 / 10; }
+    for (f = 0; f < 6; f++) {
+        int v = shade[face_shade[f]][l] & 31;
+        GFX_COLOR = RGB15(r * v / 31, g * v / 31, bl * v / 31);
+        for (k = 0; k < 4; k++)
+            glVertex3v16((cube[f][k][0] ? b->x1 : b->x0) * 64, (cube[f][k][1] ? b->y1 : b->y0) * 64,
+                         (cube[f][k][2] ? b->z1 : b->z0) * 64);
+    }
+}
+
+static int near_eye(const Scene *sc, fx32 x, fx32 z)
+{
+    return x - sc->ex <= FXI(20) && sc->ex - x <= FXI(20) && z - sc->ez <= FXI(20) && sc->ez - z <= FXI(20);
+}
+
+static void draw_mobs(const Scene *sc, int *budget)
+{
+    static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
+    int i, j, n;
+    if (!sc->mobs) return;
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(5));
+    glBindTexture(GL_TEXTURE_2D, 0);
+    for (i = 0; i < MOB_MAX && *budget >= 24; i++) {
+        const Mob *m = &sc->mobs[i];
+        const MobBox *bx;
+        int l, tint;
+        if (!m->health || !near_eye(sc, m->b.x, m->b.z)) continue;
+        n = mob_model(m->kind, m->flags & MF_SHEARED, &bx);
+        l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sky_dim);
+        tint = m->hurt ? 1 : (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) ? 2 : (m->flags & MF_BURNING) ? 3 : 0;
+        glPushMatrix();
+        glTranslatef32((m->b.x - sc->ex) / 4, (m->b.y - sc->ey) / 4, (m->b.z - sc->ez) / 4);
+        glRotateYi(m->b.yaw / 2);
+        glBegin(GL_QUADS);
+        for (j = 0; j < n; j++) box16(&bx[j], tint, l);
+        glPopMatrix(1);
+        *budget -= n * 6;
+    }
+    for (i = 0; sc->arrows && i < ARROW_MAX && *budget >= 6; i++) {
+        const Arrow *a = &sc->arrows[i];
+        if (!a->age || !near_eye(sc, a->x, a->z)) continue;
+        glPushMatrix();
+        glTranslatef32((a->x - sc->ex) / 4, (a->y - sc->ey) / 4, (a->z - sc->ez) / 4);
+        glRotateYi(yaw_toward(a->vx, a->vz) / 2);
+        glBegin(GL_QUADS);
+        box16(&STICK, 0, 15);
+        glPopMatrix(1);
+        *budget -= 6;
+    }
+}
+
 static void draw_drops(const Scene *sc, int *budget)
 {
     static const signed char cube[6][4][3] = {
@@ -275,6 +337,7 @@ static int draw_world(const Scene *sc)
     if ((world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)) >> 4) < 15)
         draw_pass(PASS_DARK, n, &budget);
     draw_drops(sc, &budget);
+    draw_mobs(sc, &budget);
     draw_pass(PASS_WATER, n, &budget);
     return MAX_SUBMIT - budget;
 }

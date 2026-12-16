@@ -2,12 +2,12 @@
 
 This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renamed Voxel-X for 0.3; on screen it is "Voxel X". The history sections (5, 6) keep the old names where they describe that time.
 
-Started 2026-12-15 for Mason (Ostie Works), updated for 0.5.1 on 2026-12-16. This is the hand-off document: what the project is, what exists, what has been proven, what is unfinished, and what to do next.
+Started 2026-12-15 for Mason (Ostie Works), updated for 0.6 on 2026-12-16. This is the hand-off document: what the project is, what exists, what has been proven, what is unfinished, and what to do next.
 
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.5.1 (finishing 0.3 to 0.5) on the `finish-0.5.1` branch: missing Beta blocks as terrain version 3, water and lava flowing toward the nearest drop, a replay warning on edited worlds, lost lighting and quads shown in the FPS line. 0.5 (World) is on main.
+- **Current version**: 0.6 (creatures and dungeons) on the `mobs-0.6` branch: eight creatures, fighting, bow and arrows, new drops and items, dungeons as terrain version 4. 0.5.1 (finishing 0.3 to 0.5) is on main.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -49,8 +49,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.4 | Survival: inventory, tools, recipes, health, day/night, chest, furnace | On main |
 | 0.4.1 | Ground items, hunger, death drops, slabs, stairs, doors, lit furnace | On main |
 | 0.5 | World: biomes, caves, ores, flowing water and lava, falling sand, plants, buckets | On main |
-| 0.5.1 | Finish 0.3 to 0.5: missing Beta blocks, flow toward drops, replay warning, lost counters, docs | Branch `finish-0.5.1`, waiting for Mason |
-| 0.6 | Mobs and dungeons | Next |
+| 0.5.1 | Finish 0.3 to 0.5: missing Beta blocks, flow toward drops, replay warning, lost counters, docs | On main |
+| 0.6 | Creatures, combat, bow, dungeons (terrain version 4) | Branch `mobs-0.6`, waiting for Mason |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -64,10 +64,11 @@ make test
 Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
 power cuts: 467 kept the old state, 1 the new
-sim digest: E703ED75
+sim digest: D6C3168A
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
 DSi view, busiest spot: biomes 2627 (0.5 terrain 2628), classic 2673; at 16 blocks view, biomes 1141
+creatures 0.6: 513 dungeon rooms in 64x64 columns, night 0 animals 8 monsters, pig gave 1 porkchop
 self-check hash: F6CF6C72
 all core tests passed
 ALL APP TESTS PASSED (pc)
@@ -125,7 +126,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC and DS emulator both give **F6CF6C72**. It is unchanged through the whole M4.1 refactor.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **E703ED75** at every view radius (0.5.1; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **D6C3168A** at every view radius (0.6; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -277,8 +278,20 @@ Biomes, caves, more ores, trees and plants, water/lava flow, structures. New gen
 - Dropped: a low-memory fallback for the original DS (not a target).
 - Test: unit tests for version 3's counts, the DSi polygon count, water running toward an edge, sugar cane needing water, and spruce planks; the scripted replay and app tests pass.
 
+0.6 status (written 2026-12-16, branch `mobs-0.6`):
+- Creatures in `core/mob.c`: pig, cow, sheep, chicken, zombie, skeleton, creeper, spider, each a box that moves with the player's own collision code. At most 24 creatures and 16 arrows. Only those in the 3 x 3 columns around the player move, so runs still never depend on view distance (a tick now works in the columns around where the player stood when it began, which fixed a case where moving into a new column mid-tick read a column that a small view had not loaded).
+- Spawning every second: animals on grass in daylight (up to 8), monsters on a floor in the dark with no light of 8 or more nearby (up to 8), 10 to 24 blocks away. Hostiles despawn past 48 blocks, animals past 96.
+- Behaviour: wandering, avoiding drops, jumping one block, swimming; monsters chase within 16 blocks (never in creative); zombies and spiders bite, skeletons shoot when they can see you, creepers explode after 1.5 seconds (radius about 3, chests spill, obsidian and bedrock hold); spiders climb walls and stay calm in daylight unless hit; zombies and skeletons burn in sunlight; lava hurts creatures.
+- Combat: a click hits the creature in reach (3.5 blocks, a block in the way stops it). Swords 3 + tier, other tools 2 (and wear 2), hand 1; half a second of immunity after a hit; knockback. Bow: needs an arrow in survival, wears, shoots every 0.75 s; player arrows do 6, skeleton arrows 3.
+- Items: porkchop and cooked porkchop (food), leather, feather, string, bone, gunpowder, flint (1 in 10 from gravel), bow, arrows (4 from flint, stick, feather), wool (4 string, or from sheep), mossy cobblestone, spawner.
+- Dungeons: generator version 4 (`GEN_VERSION` 4) = version 3 plus a room in about one column in eight, 10 or more blocks under the surface between y 12 and 41: mossy floor, cobble walls (only where there was ground, so caves cut in), a spawner of zombie (half), skeleton or spider, 1 or 2 chests. Chest loot is rolled from the seed the first time the chest is opened or broken (8 rolls: iron, gunpowder, string, bone, apple, bucket, coal, arrows, gold, rarely a diamond). Spawners make up to 2 creatures every 10 to 40 seconds while the player is within 16 blocks, up to 6 near it. Versions 1 to 3 are unchanged (gen 2 `FECF138B`, gen 3 counts the same).
+- Saving: creatures, arrows and the bow and spawner timers go at the end of the save commit (read only when present, so 0.5.1 worlds open with none) and in replays. Data version 6, replay version 6. Check numbers: self-check `F6CF6C72` (unchanged), sim `D6C3168A` (new).
+- Drawing: creatures are a few coloured boxes (red when hit, white flashes on a creeper about to blow, orange when burning), arrows thin sticks. On the DSi they are untextured, only within 20 blocks, 24 polygons each at most, inside the frame's polygon budget (the busiest spot's 2,627 plus all 24 creatures and 16 arrows stays under the 3,600 sent).
+- Not done: sheep shearing with shears and dyed wool, saddles, milk, eggs, creeper charge, spider jockeys, creatures following you through doors, a death message. Mob AI is simple (straight-line chasing, no path finding round walls).
+- Test: dungeon count and spawner placement, no dungeons in older terrain, monsters at night, creatures through the replay byte form and a repeated run, a sword killing a pig, creatures and arrows through a save; the scripted replay and app tests pass. Not play-tested: how the creatures look and feel on PC and DSi, creeper blasts, skeleton aim.
+
 ### M7 Mobs
-Entities and their saving (via the preserved-records mechanism), pathing, spawning, combat. The DSi 2,048-polygon cap limits how many can be on screen.
+Done as 0.6 above (path finding round walls still to come).
 
 ### M8 Redstone and the Nether
 ### M9 Weather, sound, extras
@@ -291,9 +304,9 @@ Taller worlds, modern blocks and mechanics. The v2 format already stores names a
 
 The Beta 1.7.3 list below is from memory and **must be checked against a reference at each milestone**.
 
-**Exists in 0.5.1:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; creative mode; autosave; New World / My Worlds / Import Save / Settings.
+**Exists in 0.6:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; pigs, cows, sheep, chickens, zombies, skeletons, creepers and spiders, fighting, bow and arrows, dungeons with spawners and loot; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; creative mode; autosave; New World / My Worlds / Import Save / Settings.
 
-**Missing (planned for 0.6 to 1.0):** mobs (zombie, skeleton, creeper, spider, pig, cow, sheep, chicken) and combat, dungeons, ladders, signs, beds, torches, fences, fire, TNT, farmland and crops (wheat, bread), wool and dyes, more recipes (lapis, redstone and the blocks that use them), redstone wiring, minecarts and rails, boats, portals and the Nether, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
+**Missing (planned for 0.7 to 1.0):** shears, dyes, path finding for creatures, ladders, signs, beds, torches, fences, fire, TNT, farmland and crops (wheat, bread), dyed wool, more recipes (lapis, redstone and the blocks that use them), redstone wiring, minecarts and rails, boats, portals and the Nether, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
@@ -330,6 +343,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Merge 0.5.1 when Mason says.
-2. 0.6: mobs (entities saved through the preserved-records mechanism, pathing, spawning, combat) and dungeons. Keep the DSi polygon count in the test, since mobs add polygons.
-3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim E703ED75`).
+1. Merge 0.6 when Mason says.
+2. 0.7 as the plan doc lists it.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim D6C3168A`), and look at the creatures on both machines.

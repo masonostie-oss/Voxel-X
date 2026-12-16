@@ -9,11 +9,15 @@
 #define FLY      2048
 #define TERMINAL 16056
 
+/* the box being moved: the player's, or a creature's while body_move runs */
+static fx32 box_hw = HALF_W, box_h = HEIGHT;
+
 static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
 {
-    int32_t x0 = fx_floor(x - HALF_W), x1 = fx_floor(x + HALF_W - 1);
-    int32_t y0 = fx_floor(y), y1 = fx_floor(y + HEIGHT - 1);
-    int32_t z0 = fx_floor(z - HALF_W), z1 = fx_floor(z + HALF_W - 1);
+    const fx32 hw = box_hw, ht = box_h;
+    int32_t x0 = fx_floor(x - hw), x1 = fx_floor(x + hw - 1);
+    int32_t y0 = fx_floor(y), y1 = fx_floor(y + ht - 1);
+    int32_t z0 = fx_floor(z - hw), z1 = fx_floor(z + hw - 1);
     int32_t i, j, k;
     for (j = y0; j <= y1; j++) for (k = z0; k <= z1; k++) for (i = x0; i <= x1; i++) {
         const BlockInfo *b = &BLOCKS[world_get(w, i, j, k)];
@@ -24,9 +28,9 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
         sh = &SHAPES[b->shape];                       /* slabs, stairs, doors: only their boxes */
         for (n = 0; n < sh->n; n++) {
             const uint8_t *q = sh->box[n];
-            if (x - HALF_W < FXI(i) + q[3] * 1024 && x + HALF_W > FXI(i) + q[0] * 1024 &&
-                y < FXI(j) + q[4] * 1024 && y + HEIGHT > FXI(j) + q[1] * 1024 &&
-                z - HALF_W < FXI(k) + q[5] * 1024 && z + HALF_W > FXI(k) + q[2] * 1024) return 1;
+            if (x - hw < FXI(i) + q[3] * 1024 && x + hw > FXI(i) + q[0] * 1024 &&
+                y < FXI(j) + q[4] * 1024 && y + ht > FXI(j) + q[1] * 1024 &&
+                z - hw < FXI(k) + q[5] * 1024 && z + hw > FXI(k) + q[2] * 1024) return 1;
         }
     }
     return 0;
@@ -77,10 +81,23 @@ static int move_walk(const World *w, Player *p, int axis, fx32 d)
     return hit;
 }
 
+static void move_body(World *w, Player *p, const TickInput *in, fx32 speed);
+
 void player_tick(World *w, Player *p, const TickInput *in)
 {
+    move_body(w, p, in, p->flying ? FLY : WALK);
+}
+
+void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed)
+{
+    box_hw = half_w; box_h = height;
+    move_body(w, p, in, speed);
+    box_hw = HALF_W; box_h = HEIGHT;
+}
+
+static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
+{
     fx32 s = fx_sin(p->yaw), c = fx_cos(p->yaw);
-    fx32 speed = p->flying ? FLY : WALK;
     fx32 wx, wz;
     int hit_x, hit_z;
 

@@ -15,7 +15,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.5.1"
+#define VERSION "0.6"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
@@ -522,7 +522,7 @@ static int step_sim(const SimIn *in)
     ev = sim_step(&A.w, &A.sim, in);
     if (ev & SIM_EV_STALL) return 0;
     if (A.recording) rec_tick(&A.rec, in);
-    if (ev & SIM_EV_NO_ITEM) toast("Nothing to place");
+    if (ev & SIM_EV_NO_ITEM) toast(sim_held(&A.sim) == I_BOW ? "No arrows" : "Nothing to place");
     if (ev & SIM_EV_FLY_ON) toast("Flying");
     if (ev & SIM_EV_FLY_OFF) toast("Walking");
     if (ev & SIM_EV_CRAFTED) toast("Crafted");
@@ -1125,6 +1125,8 @@ void app_scene(Scene *s)
     s->in_water = BLOCKS[world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez))].liquid;   /* 1 water, 2 lava */
     s->dark = sky_dark(A.sim.time);
     s->drops = A.sim.drop;
+    s->mobs = A.sim.mob;
+    s->arrows = A.sim.arrow;
 }
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }

@@ -1,4 +1,4 @@
-# Voxel X 0.5.1
+# Voxel X 0.6
 
 This game was called OstieCraft up to 0.2.
 
@@ -58,6 +58,22 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - Recording a replay on a world that already has edits now warns that it may not replay.
 - The FPS line shows lost lighting updates and lost quads when the DSi runs out of room for them.
 
+## Creatures and dungeons (0.6)
+- **Animals:** pigs, cows, sheep and chickens appear on grass in daylight and wander. Pigs give porkchops (cook them in a furnace),
+  cows leather, chickens feathers; a sheep sheds its wool the first time it is hit.
+- **Monsters** come out in the dark (at night, in caves, under roofs) away from light: zombies and spiders bite,
+  skeletons shoot arrows, creepers hiss and explode, breaking blocks around them. Zombies and skeletons burn in sunlight.
+  Spiders only attack in the dark unless you hit them. Monsters leave you alone in creative mode.
+- **Fighting:** click a creature to hit it (left click on PC, R on the DSi). Swords hit hardest (wood 4 to diamond 7), other tools 2,
+  a bare hand 1. Hit creatures flash red and are knocked back.
+- **Bow and arrows:** a bow (3 sticks, 3 string) shoots with the use button (right click, L) and needs arrows
+  (flint, stick and feather make 4). Arrows that miss can be picked up again. Gravel sometimes drops flint.
+- New items: porkchop, cooked porkchop, leather, feather, string, bone, gunpowder, flint, bow, arrow; wool (4 string), mossy cobblestone.
+- **Dungeons:** in worlds made with 0.6 (Terrain: Biomes), about one in eight places has a cobblestone room deep underground with a
+  monster spawner (zombie, skeleton or spider) and one or two chests of loot. Worlds made before 0.6 keep their terrain and have none.
+- Creatures only move in the 3 x 3 columns around you, like water; farther away they wait. They are saved with the world.
+  At most 24 creatures and 16 arrows at a time; on the DSi only creatures within about 20 blocks are drawn.
+
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;
@@ -70,7 +86,8 @@ new one, never a mix. Worlds from a newer version open read-only (or not at all,
 newer version is needed). Worlds made by 0.1 and 0.2 (with a `save.oww` file) do not open in this build.
 Worlds made by 0.3 open in 0.4 and are upgraded the first time they are opened; after that 0.3 says they need a newer version.
 In the same way 0.4 worlds open in 0.4.1 (full food, nothing on the ground) and are then too new for 0.4,
-0.4.1 worlds open in 0.5 (still with classic terrain) and are then too new for 0.4.1, and 0.5 worlds open in 0.5.1 and are then too new for 0.5.
+0.4.1 worlds open in 0.5 (still with classic terrain) and are then too new for 0.4.1, 0.5 worlds open in 0.5.1 and are then too new for 0.5,
+and 0.5.1 worlds open in 0.6 (no dungeons in their terrain) and are then too new for 0.5.1.
 
 ## Import Save
 Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.
@@ -82,7 +99,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim E703ED75`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim D6C3168A`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core
@@ -95,6 +112,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Mobs, sound, structures such as dungeons (planned for 0.6).
+Sound. Villages and other structures (after 1.0). Sheep shearing with shears, dyes, beds and torches (planned before 1.0).
 At most 64 chests and furnaces per world.
 View distance on the DSi is short: 32 blocks (Settings > View can set 16, which draws about half as much and runs smoother in busy biomes; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

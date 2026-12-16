@@ -66,6 +66,10 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLF("Lapis ore",     "lapis_ore",      1, 1, T_LAPIS_ORE,   T_LAPIS_ORE,    T_LAPIS_ORE,   B_LAPIS_ORE,   30, TOOL_PICK,   2, 0),
     BLF("Redstone ore",  "redstone_ore",   1, 1, T_REDSTONE_ORE,T_REDSTONE_ORE, T_REDSTONE_ORE,B_REDSTONE_ORE,30, TOOL_PICK,   3, 0),
     { "Snow layer", "snow", NULL, 0, 0, 0, { T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW }, B_AIR, 1, TOOL_SHOVEL, 0, SHAPE_LAYER, 0, 0, BF_PLANT | BF_REPLACE },
+    /* 0.6 */
+    BLK("Wool",        "white_wool",     NULL,          1, 1,  0, T_WOOL,        T_WOOL,        T_WOOL,       B_WOOL,       8, TOOL_NONE,   0),
+    BLK("Mossy cobble","mossy_cobblestone", NULL,       1, 1,  0, T_MOSSY_COBBLE,T_MOSSY_COBBLE,T_MOSSY_COBBLE,B_MOSSY_COBBLE,20, TOOL_PICK, 1),
+    BLK("Spawner",     "spawner",        NULL,          1, 0,  0, T_SPAWNER,     T_SPAWNER,     T_SPAWNER,    B_AIR,       50, TOOL_PICK,   1),
 };
 int STATE_COUNT = B_COUNT;
 
@@ -445,6 +449,17 @@ void tex_generate(int t, uint16_t out[256])
             c = speck(T_STONE, x / 2, y, 128, 128, 132, 14);
             if (th(t, x / 3, y / 3) % 4 == 0 && h % 4 != 0)
                 c = (t == T_LAPIS_ORE) ? speck(t, x, y, 30, 60, 170, 14) : speck(t, x, y, 200, 20, 20, 14);
+            break;
+        case T_WOOL:         c = speck(t, x / 2, y / 2, 226, 226, 222, 10); break;
+        case T_MOSSY_COBBLE: {
+            int cx = (x + ((y / 4) & 1) * 3) % 6, edge = (cx == 0) || (y % 4 == 0);
+            c = edge ? speck(t, x, y, 78, 78, 80, 8) : speck(t, x / 2, y / 2, 138, 138, 140, 20);
+            if (th(t, x / 3, y / 2) % 3 == 0) c = speck(t, x, y, 70, 118, 60, 14);   /* moss in the cracks and on the stones */
+        } break;
+        case T_SPAWNER:                                                  /* a dark iron cage you can see into */
+            if (x == 0 || y == 0 || x == 15 || y == 15 || x % 5 == 0 || y % 5 == 0) c = speck(t, x, y, 44, 50, 62, 8);
+            else if ((x + y) % 7 == 0) c = rgb(70, 82, 104);
+            else c = 0;
             break;
         default:          c = rgb(255, 0, 255); break;
         }

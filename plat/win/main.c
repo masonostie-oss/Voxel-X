@@ -178,6 +178,69 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
     glEnable(GL_CULL_FACE);
 }
 
+/* 0.6: creatures as a few coloured boxes, arrows as thin sticks */
+static void box16(const MobBox *b, float r, float g, float bl, float light)
+{
+    static const signed char face[6][4][3] = {
+        { {0,0,0},{0,1,0},{1,1,0},{1,0,0} }, { {0,0,1},{1,0,1},{1,1,1},{0,1,1} },
+        { {0,1,0},{0,1,1},{1,1,1},{1,1,0} }, { {0,0,0},{1,0,0},{1,0,1},{0,0,1} },
+        { {0,0,0},{0,0,1},{0,1,1},{0,1,0} }, { {1,0,0},{1,1,0},{1,1,1},{1,0,1} } };
+    static const float sh[6] = { 0.65f, 0.8f, 1.0f, 0.5f, 0.7f, 0.7f };
+    float lo[3], hi[3];
+    int f, v;
+    lo[0] = b->x0 / 16.0f; lo[1] = b->y0 / 16.0f; lo[2] = b->z0 / 16.0f;
+    hi[0] = b->x1 / 16.0f; hi[1] = b->y1 / 16.0f; hi[2] = b->z1 / 16.0f;
+    for (f = 0; f < 6; f++) {
+        float k = sh[f] * light;
+        glColor3f(r * k, g * k, bl * k);
+        for (v = 0; v < 4; v++)
+            glVertex3f(face[f][v][0] ? hi[0] : lo[0], face[f][v][1] ? hi[1] : lo[1], face[f][v][2] ? hi[2] : lo[2]);
+    }
+}
+
+static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
+{
+    static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
+    int i, j, n;
+    if (!sc->mobs) return;
+    glDisable(GL_TEXTURE_2D);
+    for (i = 0; i < MOB_MAX; i++) {
+        const Mob *m = &sc->mobs[i];
+        const MobBox *bx;
+        float light;
+        int l;
+        if (!m->health) continue;
+        n = mob_model(m->kind, m->flags & MF_SHEARED, &bx);
+        l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sc->dark);
+        light = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+        glPushMatrix();
+        glTranslatef(m->b.x / 4096.0f - ex, m->b.y / 4096.0f - ey, m->b.z / 4096.0f - ez);
+        glRotatef(m->b.yaw * 360.0f / 65536.0f, 0, 1, 0);
+        glBegin(GL_QUADS);
+        for (j = 0; j < n; j++) {
+            float r = bx[j].r / 31.0f, g = bx[j].g / 31.0f, b = bx[j].b / 31.0f;
+            if (m->hurt) { r = 1.0f; g *= 0.5f; b *= 0.5f; }                 /* just hit: red */
+            else if (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) r = g = b = 1.0f;   /* about to blow */
+            else if (m->flags & MF_BURNING) { r = 1.0f; g = g * 0.6f + 0.3f; b *= 0.3f; }
+            box16(&bx[j], r, g, b, light);
+        }
+        glEnd();
+        glPopMatrix();
+    }
+    for (i = 0; sc->arrows && i < ARROW_MAX; i++) {
+        const Arrow *a = &sc->arrows[i];
+        if (!a->age) continue;
+        glPushMatrix();
+        glTranslatef(a->x / 4096.0f - ex, a->y / 4096.0f - ey, a->z / 4096.0f - ez);
+        glRotatef(yaw_toward(a->vx, a->vz) * 360.0f / 65536.0f, 0, 1, 0);
+        glBegin(GL_QUADS);
+        box16(&STICK, STICK.r / 31.0f, STICK.g / 31.0f, STICK.b / 31.0f, 1.0f);
+        glEnd();
+        glPopMatrix();
+    }
+    glColor3f(1, 1, 1);
+}
+
 static void draw_world(const Scene *sc, int *quads)
 {
     static int visible[SLOTS];
@@ -259,6 +322,7 @@ static void draw_world(const Scene *sc, int *quads)
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     draw_drops(sc, ex, ey, ez);
+    draw_mobs(sc, ex, ey, ez);
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);
 

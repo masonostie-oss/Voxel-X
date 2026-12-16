@@ -370,6 +370,10 @@ static void test_save(World *a, World *b)
     sim.drop[3].x = FXI(5) + 100; sim.drop[3].y = FXI(66); sim.drop[3].z = -FXI(2); sim.drop[3].vy = -300;
     sim.drop[3].k.item = I_IRON_PICK; sim.drop[3].k.count = 1; sim.drop[3].k.used = 9; sim.drop[3].age = 77; sim.drop[3].wait = 5;
     sim.drop[8].x = FXI(1); sim.drop[8].k.item = B_DOOR; sim.drop[8].k.count = 1;
+    sim.mob[2].kind = MOB_SHEEP; sim.mob[2].health = 5; sim.mob[2].flags = MF_SHEARED; sim.mob[2].b.x = FXI(4) + 7;
+    sim.mob[2].b.yaw = 1234; sim.mob[2].wait = 33; sim.mob[2].cool = 9;
+    sim.arrow[1].x = FXI(2); sim.arrow[1].vz = -900; sim.arrow[1].age = 12; sim.arrow[1].from = 1;
+    sim.bow_wait = 4; sim.spawner_wait = 321;
     CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
     before = disk_state(b, TS_DIR, &q);
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
@@ -382,6 +386,10 @@ static void test_save(World *a, World *b)
           && s.sim.drop[1].k.item == B_DOOR && !s.sim.drop[2].k.count, "hunger and items on the ground kept");
     CHECK(s.sim.health == 9 && s.sim.air == 120 && s.sim.time == 30000 && s.sim.spawn_y == 71 && s.sim.rng == 777,
           "health, time and spawn kept");
+    CHECK(s.sim.mob[0].kind == MOB_SHEEP && s.sim.mob[0].health == 5 && s.sim.mob[0].flags == MF_SHEARED
+          && s.sim.mob[0].b.x == FXI(4) + 7 && s.sim.mob[0].b.yaw == 1234 && s.sim.mob[0].wait == 33 && s.sim.mob[0].cool == 9
+          && !s.sim.mob[1].health && s.sim.arrow[0].vz == -900 && s.sim.arrow[0].age == 12 && s.sim.arrow[0].from == 1
+          && s.sim.bow_wait == 4 && s.sim.spawner_wait == 321, "creatures and arrows kept");
     {
         int fi = -1, ci = -1, k;
         for (k = 0; k < ENT_MAX; k++) {
@@ -1157,6 +1165,85 @@ static void test_world05(void)
     printf("  world 0.5: water, lava, sand, plants, cane and buckets ok\n");
 }
 
+/* ---- 0.6: creatures, the bow, dungeons ---- */
+static int mob_count(const Sim *s, int hostile)
+{
+    int i, n = 0;
+    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health && (s->mob[i].kind >= MOB_ZOMBIE) == hostile) n++;
+    return n;
+}
+
+static void test_mobs06(void)
+{
+    static bid_t sec[SEC_CELLS];
+    static Sim s;
+    static uint8_t buf[SIM_PACK_BYTES];
+    static Sim t;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    Dungeon d;
+    int i, x, z, y, rooms = 0, old = 0, animals, monsters, killed, kinds[MOB_KINDS] = { 0 };
+    long porkchop = 0;
+    uint64_t seed = 4242;
+
+    /* dungeons only in terrain version 4; each one's spawner is in the generated blocks */
+    for (z = -32; z < 32; z++) for (x = -32; x < 32; x++) {
+        old += gen_dungeon(seed, 3, x, z, &d);
+        if (!gen_dungeon(seed, 4, x, z, &d)) continue;
+        rooms++;
+        kinds[d.kind]++;
+        if (rooms <= 6) {
+            gen_section(seed, 4, x, d.y >> 4, z, sec);
+            CHECK(sec[CIDX(d.x & 15, d.y & 15, d.z & 15)] == B_SPAWNER, "the spawner is in the room");
+            CHECK(gen_dungeon_chest(seed, 4, d.chest[0][0], d.chest[0][1], d.chest[0][2]), "the dungeon chest is known");
+        }
+    }
+    CHECK(old == 0, "no dungeons in older terrain");
+    CHECK(rooms > 300 && rooms < 750, "about one column in eight tries for a dungeon");
+    CHECK(kinds[MOB_ZOMBIE] && kinds[MOB_SKELETON] && kinds[MOB_SPIDER], "all three spawner kinds");
+
+    /* a night on new terrain: creatures appear and the run repeats exactly */
+    world_reset(w, seed, NULL);
+    w->gen = 4;
+    fill(w);
+    for (y = WORLD_H - 1; y > 0 && !BLOCKS[world_get(w, 8, y, 8)].solid; y--) { }
+    sim_init(&s, 1);                                     /* creative: nothing attacks, the count is about spawning */
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(8) + 2048; s.pl.y = FXI(y + 1);
+    s.time = DAY_TICKS / 2 + 1000;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 1200);
+    animals = mob_count(&s, 0); monsters = mob_count(&s, 1);
+    CHECK(monsters > 0, "monsters come out at night");
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(sim_digest(&t) == sim_digest(&s), "creatures pack and unpack");
+    step_n(w, &s, &in, 100);
+    step_n(w, &t, &in, 100);
+    CHECK(sim_digest(&t) == sim_digest(&s), "a run with creatures repeats from its packed state");
+
+    /* hit a pig with a sword until it drops its meat */
+    memset(s.mob, 0, sizeof(s.mob));
+    memset(s.drop, 0, sizeof(s.drop));
+    s.creative = 0;
+    s.time = 1000;
+    s.inv.s[0].item = I_IRON_SWORD; s.inv.s[0].count = 1; s.inv.s[0].used = 0; s.inv.sel = 0;
+    in.yaw = 0; in.pitch = -6000;
+    s.mob[0].kind = MOB_PIG; s.mob[0].health = 10; s.mob[0].wait = 400;
+    s.mob[0].b.x = s.pl.x; s.mob[0].b.y = s.pl.y; s.mob[0].b.z = s.pl.z + FXI(1) + 2048;
+    for (killed = 0, i = 0; i < 60 && !killed; i++) {
+        s.mob[0].b.x = s.pl.x; s.mob[0].b.z = s.pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0;
+        in.press = SIM_BREAK;
+        sim_step(w, &s, &in);
+        in.press = 0;
+        killed = !s.mob[0].health;
+    }
+    for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.item == I_PORKCHOP) porkchop += s.drop[i].k.count;
+    CHECK(killed && s.inv.s[0].used >= 2, "the sword kills the pig in a few hits and wears");
+    printf("  creatures 0.6: %d dungeon rooms in 64x64 columns, night %d animals %d monsters, pig gave %ld porkchop\n",
+           rooms, animals, monsters, porkchop);
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -1172,6 +1259,7 @@ int main(void)
     test_survival(a);
     test_shapes(a);
     test_world05();
+    test_mobs06();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

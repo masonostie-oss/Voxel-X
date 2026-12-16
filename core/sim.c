@@ -1,5 +1,6 @@
 /* The simulation step: one 50 ms tick, driven only by a SimIn record. SPDX-License-Identifier: MIT */
 #include "core.h"
+#include "sim_int.h"
 #include <string.h>
 
 static uint32_t mix32(uint32_t crc, uint32_t v)
@@ -188,8 +189,10 @@ static void spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n, int wait)
  * An edit queues its cell and the 6 around it. A queued cell is only looked at and updated while it is
  * in the 3 x 3 columns around the player (with a block of margin, so its neighbours are loaded too);
  * farther ones wait, so a run is the same at any view distance. */
-static int32_t near_x0(const Sim *s) { return (floor_shift(fx_floor(s->pl.x), 4) - 1) * 16; }
-static int32_t near_z0(const Sim *s) { return (floor_shift(fx_floor(s->pl.z), 4) - 1) * 16; }
+/* sim_ready checked the columns around where the player stood when the tick began; moving during the tick
+ * must not pull an unloaded column in, or the outcome would depend on how far the world is loaded */
+static int32_t near_x0(const Sim *s) { return (s->area_cx - 1) * 16; }
+static int32_t near_z0(const Sim *s) { return (s->area_cz - 1) * 16; }
 static int in_area(const Sim *s, int32_t x, int32_t z, int margin)     /* inside the 3 x 3, less margin blocks */
 {
     int32_t x0 = near_x0(s), z0 = near_z0(s);
@@ -238,6 +241,19 @@ static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
     s->hash = mix_edit(s->hash, x, y, z, id);
     schedule_around(w, s, x, y, z);
     return 1;
+}
+
+/* ---- helpers the creatures' rules (core/mob.c) share ---- */
+uint32_t sim_rand(Sim *s) { return rand_next(s); }
+uint32_t sim_mix(uint32_t h, uint32_t v) { return mix32(h, v); }
+int sim_in_area(const Sim *s, int32_t x, int32_t z, int margin) { return in_area(s, x, z, margin); }
+int sim_set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id) { return set_block(w, s, x, y, z, id); }
+void sim_drop_item(Sim *s, fx32 x, fx32 y, fx32 z, item_t it, int n)
+{
+    Slot k;
+    if (n <= 0) return;
+    k.item = it; k.count = (uint8_t)n; k.pad = 0; k.used = 0;
+    drop_spawn(s, x, y, z, &k, 10);
 }
 
 /* a cell a liquid can run into, or a falling block can drop through */
@@ -464,6 +480,8 @@ static uint32_t hurt(Sim *s, int dmg)
     return SIM_EV_HURT;
 }
 
+uint32_t sim_hurt(Sim *s, int dmg) { return hurt(s, dmg); }
+
 static void respawn(Sim *s)
 {
     Player *p = &s->pl;
@@ -512,15 +530,73 @@ static void wear(Sim *s, uint32_t *ev)
     if (k->used >= t->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
 }
 
+/* ---- dungeon chests (0.6): the terrain puts the chest; what is in it is made the first time it is opened or broken ---- */
+static void dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N])
+{
+    static const struct { item_t it; uint8_t most, weight; } LOOT[] = {
+        { I_IRON_INGOT, 4, 10 }, { I_GUNPOWDER, 4, 10 }, { I_STRING, 4, 10 }, { I_BONE, 4, 10 },
+        { I_APPLE, 3, 8 }, { I_BUCKET, 1, 6 }, { I_COAL, 6, 8 }, { I_ARROW, 8, 6 }, { I_GOLD_INGOT, 2, 3 },
+        { I_DIAMOND, 1, 1 } };
+    uint32_t h = (uint32_t)seed ^ ((uint32_t)x * 0x9E3779B1u) ^ ((uint32_t)y * 0x85EBCA6Bu) ^ ((uint32_t)z * 0xC2B2AE35u) ^ (uint32_t)(seed >> 32);
+    int roll, total = 0, i;
+    memset(out, 0, CHEST_N * sizeof(Slot));
+    for (i = 0; i < (int)(sizeof(LOOT) / sizeof(LOOT[0])); i++) total += LOOT[i].weight;
+    for (roll = 0; roll < 8; roll++) {
+        int pick, slot;
+        h = h * 1103515245u + 12345u; h ^= h >> 15;
+        if ((h >> 8) % 3 == 0) continue;                 /* about five things a chest */
+        pick = (int)((h >> 12) % (uint32_t)total);
+        for (i = 0; pick >= LOOT[i].weight; i++) pick -= LOOT[i].weight;
+        slot = (int)((h >> 20) % CHEST_N);
+        if (out[slot].count) continue;
+        out[slot].item = LOOT[i].it;
+        out[slot].count = (uint8_t)(1 + (h >> 4) % LOOT[i].most);
+    }
+}
+
+/* the chest entity for a dungeon chest nobody has opened yet; NULL if there is none or no room */
+static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    int i;
+    if (state_base(world_get(w, x, y, z)) != B_CHEST || !gen_dungeon_chest(w->seed, w->gen, x, y, z)) return NULL;
+    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
+    if (i == ENT_MAX) return NULL;
+    memset(&s->ent[i], 0, sizeof(s->ent[i]));
+    s->ent[i].kind = ENT_CHEST;
+    s->ent[i].x = x; s->ent[i].y = (uint8_t)y; s->ent[i].z = z;
+    dungeon_loot(w->seed, x, y, z, s->ent[i].s);
+    return &s->ent[i];
+}
+
+/* an explosion takes a block: what it held goes on the ground, and now and then the block itself */
+void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    const BlockInfo *b = &BLOCKS[id];
+    BlockEnt *e;
+    fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
+    if (id == B_AIR || b->hard == 255 || b->liquid || id == B_OBSIDIAN) return;
+    e = sim_ent(s, x, y, z);
+    if (!e) e = loot_ent(w, s, x, y, z);
+    if (!set_block(w, s, x, y, z, B_AIR)) return;
+    if (e) { spill(s, cx, cy, cz, e->s, CHEST_N, 10); memset(e, 0, sizeof(*e)); }
+    if (b->drop && rand_next(s) % 4 == 0) sim_drop_item(s, cx, cy, cz, b->drop, 1);
+}
+
 static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
     const BlockInfo *b = &BLOCKS[id];
     const ItemInfo *tool = item_info(sim_held(s));
     BlockEnt *e = sim_ent(s, x, y, z);
+    Slot loot[CHEST_N];
     uint32_t ev = SIM_EV_BROKE;
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (b->hard == 255) return 0;
+    if (!e && state_base(id) == B_CHEST && gen_dungeon_chest(w->seed, w->gen, x, y, z)) {   /* never opened: its loot spills */
+        dungeon_loot(w->seed, x, y, z, loot);
+        if (!s->creative) spill(s, cx, cy, cz, loot, CHEST_N, 10);
+    }
     /* broken ice leaves water (unless there is nothing under it) */
     if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
     if (state_base(id) == B_DOOR) {                     /* a door is two blocks: the other half goes too */
@@ -535,6 +611,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (harvestable(b, tool) && b->drop) {
         Slot k;
         k.item = b->drop; k.count = 1; k.pad = 0; k.used = 0;
+        if (id == B_GRAVEL && rand_next(s) % 10 == 0) k.item = I_FLINT;   /* 0.6: gravel sometimes gives flint, as in Beta */
         drop_spawn(s, cx, cy, cz, &k, 10);
     }
     if (state_base(id) == B_LEAVES && rand_next(s) % 12 == 0) {
@@ -652,12 +729,15 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         base = state_base(there);
         if (!in->down && base == B_DOOR) return use_door(w, s, r.x, r.y, r.z);
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
+            if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && gen_dungeon_chest(w->seed, w->gen, r.x, r.y, r.z)
+                && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
             s->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
             s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
             return base == B_TABLE ? SIM_EV_OPEN_TABLE : base == B_CHEST ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE;
         }
     }
     if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
+    if (it == I_BOW) return bow_shoot(s);
     if (!r.hit) return eat(s);
     if (!it) return s->creative ? 0 : SIM_EV_NO_ITEM;
     if (it >= B_COUNT) return eat(s);                   /* tools and plain items place nothing */
@@ -860,6 +940,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     TickInput t;
     int pitch, i;
     if (!(in->held & SIM_PAUSED) && !sim_ready(w, s)) return SIM_EV_STALL;
+    if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); }
 
     s->pl.yaw = in->yaw;
     pitch = in->pitch;
@@ -891,7 +972,10 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         if (in->jump && s->pl.on_ground && !s->pl.in_water) s->tired = (uint16_t)(s->tired + 50);
     }
     player_tick(w, &s->pl, &t);
-    if (s->creative) {
+    if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
+        s->digging = 0; s->dig = 0;
+        s->break_wait = 6;
+    } else if (s->creative) {
         if (want(SIM_BREAK, in, &s->break_wait)) {
             RayHit r = player_raycast(w, &s->pl);
             if (r.hit) ev |= break_block(w, s, r.x, r.y, r.z);
@@ -900,6 +984,8 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         ev |= dig_tick(w, s, in);
     }
     if (want(SIM_PLACE, in, &s->place_wait)) ev |= do_place(w, s, in);
+    if (s->bow_wait) s->bow_wait--;
+    ev |= mobs_tick(w, s);
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
@@ -947,7 +1033,7 @@ uint32_t sim_digest(const Sim *s)
         const BlockTick *t = &s->tick[i];
         h = mix32(mix32(mix32(h, (uint32_t)t->x), (uint32_t)t->z), t->y | ((uint32_t)t->wait << 16));
     }
-    return h;
+    return mob_digest(s, h);
 }
 
 /* A short scripted survival run: walking, digging by hand and with tools, placing, crafting,
@@ -1088,6 +1174,10 @@ void sim_pack(const Sim *s, uint8_t *o)
         const BlockTick *t = &s->tick[i];
         ow_w32(o, (uint32_t)t->x); o[4] = t->y; ow_w32(o + 5, (uint32_t)t->z); ow_w16(o + 9, t->wait);
     }
+    o[0] = s->bow_wait; ow_w16(o + 1, s->spawner_wait);  /* 0.6: creatures and arrows */
+    o += 3;
+    for (i = 0; i < MOB_MAX; i++, o += MOB_BYTES) mob_pack(&s->mob[i], o);
+    for (i = 0; i < ARROW_MAX; i++, o += ARROW_BYTES) arrow_pack(&s->arrow[i], o);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -1132,4 +1222,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
         BlockTick *t = &s->tick[i];
         t->x = (int32_t)ow_r32(o); t->y = o[4]; t->z = (int32_t)ow_r32(o + 5); t->wait = (uint16_t)ow_r16(o + 9);
     }
+    s->bow_wait = o[0]; s->spawner_wait = (uint16_t)ow_r16(o + 1);
+    o += 3;
+    for (i = 0; i < MOB_MAX; i++, o += MOB_BYTES) mob_unpack(&s->mob[i], o);
+    for (i = 0; i < ARROW_MAX; i++, o += ARROW_BYTES) arrow_unpack(&s->arrow[i], o);
 }

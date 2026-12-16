@@ -35,6 +35,17 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     T("Diamond axe",    "diamond_axe",    TOOL_AXE,    4, 8, 1561),
     T("Diamond shovel", "diamond_shovel", TOOL_SHOVEL, 4, 8, 1561),
     T("Diamond sword",  "diamond_sword",  TOOL_SWORD,  4, 1, 1561),
+    /* 0.6: what creatures leave, and the bow */
+    { "Raw porkchop",   "porkchop",       64, TOOL_NONE, 0, 1, 0, 3, 0, 0, I_COOKED_PORKCHOP, 0 },
+    { "Cooked porkchop","cooked_porkchop",64, TOOL_NONE, 0, 1, 0, 8, 0, 0, 0, 0 },
+    { "Leather",        "leather",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Feather",        "feather",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "String",         "string",         64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Bone",           "bone",           64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Arrow",          "arrow",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Gunpowder",      "gunpowder",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    T("Bow",            "bow",            TOOL_BOW,    0, 1, 385),
+    { "Flint",          "flint",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -139,6 +150,7 @@ void inv_take(Inventory *inv, item_t it, int count)
 /* ---- recipes: shapeless, with counts. table = needs a crafting table ---- */
 #define R1(o, n, t, a, na)                 { o, n, t, { a, 0, 0 }, { na, 0, 0 } }
 #define R2(o, n, t, a, na, b, nb)          { o, n, t, { a, b, 0 }, { na, nb, 0 } }
+#define R3(o, n, t, a, na, b, nb, c, nc)   { o, n, t, { a, b, c }, { na, nb, nc } }
 const Recipe RECIPES[] = {
     R1(B_PLANKS,       4, 0, B_LOG, 1),
     R1(I_STICK,        4, 0, B_PLANKS, 2),
@@ -179,6 +191,10 @@ const Recipe RECIPES[] = {
     /* 0.5.1: every log makes planks, as in Beta */
     R1(B_PLANKS,       4, 0, B_BIRCH_LOG, 1),
     R1(B_PLANKS,       4, 0, B_SPRUCE_LOG, 1),
+    /* 0.6 */
+    R2(I_BOW,          1, 1, I_STICK, 3, I_STRING, 3),
+    R3(I_ARROW,        4, 1, I_FLINT, 1, I_STICK, 1, I_FEATHER, 1),
+    R1(B_WOOL,         1, 0, I_STRING, 4),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -199,7 +215,8 @@ const item_t CREATIVE_ITEMS[] = {
     B_TALL_GRASS, B_DANDELION, B_ROSE, B_DEAD_BUSH,
     B_BIRCH_LOG, B_BIRCH_LEAVES, B_SPRUCE_LOG, B_SPRUCE_LEAVES, B_SUGAR_CANE, B_PUMPKIN,
     B_BROWN_MUSHROOM, B_RED_MUSHROOM, B_CLAY, B_LAPIS_ORE, B_REDSTONE_ORE, B_SNOW_LAYER,
-    I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET, 0
+    B_WOOL, B_MOSSY_COBBLE, B_SPAWNER,
+    I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET, I_BOW, I_ARROW, I_COOKED_PORKCHOP, 0
 };
 
 /* ---- day and night ---- */
@@ -253,6 +270,44 @@ void item_icon(item_t it, uint16_t out[256])
             if (y == 4 && x > 3 && x < 12 && it == I_BUCKET) c = px(60, 60, 64);   /* looking into it */
             if ((y == 2 || y == 3) && (x == 3 || x == 12)) c = px(150, 150, 156);  /* the handle */
             if (y == 1 && x >= 4 && x <= 11) c = px(150, 150, 156);
+            break;
+        case I_PORKCHOP: case I_COOKED_PORKCHOP:          /* a chop with a strip of fat along one side */
+            if ((x - 8) * (x - 8) * 2 + (y - 8) * (y - 8) * 3 < 80 + x * 2)
+                c = (x + y > 19) ? px(240, 230, 210) : it == I_PORKCHOP ? px(232, 130, 130) : px(150, 90, 50);
+            if (c && it == I_PORKCHOP && (x * 3 + y) % 7 == 0 && x + y <= 19) c = px(200, 90, 96);
+            break;
+        case I_LEATHER:
+            if (x >= 3 && x <= 12 && y >= 3 && y <= 12 && !((x == 3 || x == 12) && (y == 3 || y == 12)))
+                c = ((x + y) % 5 == 0) ? px(120, 64, 34) : px(160, 92, 50);
+            break;
+        case I_FEATHER: {
+            int sx = x + y - 15;                           /* along the shaft, corner to corner */
+            if (d == 15 && x >= 3 && x <= 12) c = px(200, 200, 200);
+            else if (x >= 5 && x <= 12 && sx >= -3 && sx <= 3 && x - y > -9) c = px(245, 245, 240);
+        } break;
+        case I_STRING:
+            if (y == 8 + (x % 4 == 1 ? 1 : x % 4 == 3 ? -1 : 0) && x >= 2 && x <= 13) c = px(230, 230, 230);
+            break;
+        case I_BONE:
+            if (d == 15 || d == 16) c = (x >= 3 && x <= 12) ? px(232, 228, 208) : 0;
+            if ((x == 3 || x == 4) && (y == 10 || y == 13 || y == 11 || y == 12) && x + y >= 13) c = px(232, 228, 208);
+            if ((x == 11 || x == 12) && (y == 2 || y == 3 || y == 4 || y == 5) && x + y <= 17) c = px(232, 228, 208);
+            break;
+        case I_ARROW:
+            if (d == 15 && x >= 3 && x <= 11) c = px(150, 112, 66);
+            if (x >= 11 && y <= 4 && x + y >= 14 && x + y <= 16) c = px(200, 200, 206);   /* the flint tip */
+            if (x <= 4 && y >= 11 && (x + y == 14 || x + y == 17 || x + y == 15)) c = px(240, 240, 240);   /* feathers */
+            break;
+        case I_GUNPOWDER:
+            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 2 < 36 && y >= 6) c = ((x * 5 + y * 3) % 4) ? px(70, 70, 72) : px(120, 120, 124);
+            break;
+        case I_BOW:
+            if ((x - 2) * (x - 2) + (y - 2) * (y - 2) >= 100 && (x - 2) * (x - 2) + (y - 2) * (y - 2) <= 132 && x >= 2 && y >= 2)
+                c = px(140, 96, 50);                       /* the curved wood */
+            if (d == 14 && x >= 3 && x <= 11) c = px(220, 220, 220);   /* the string */
+            break;
+        case I_FLINT:
+            if (y >= 4 && y <= 12 && x >= 5 + (12 - y) / 3 && x <= 11 - (y - 4) / 4) c = (x + y) % 3 ? px(50, 50, 54) : px(100, 100, 106);
             break;
         case I_APPLE:
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);

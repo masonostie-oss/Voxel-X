@@ -14,11 +14,11 @@ test: build/test_ow build/test_core build/test_app float-guard
 	./build/test_app
 	./build/test_app ds
 
-build/test_app: $(CORE) $(APP) core/core.h $(OWH) app/app.h app/font.h tests/test_app.c
+build/test_app: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/font.h tests/test_app.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) $(APP) tests/test_app.c -o $@
 
-build/test_core: $(CORE) core/core.h $(OWH) tests/test_core.c
+build/test_core: $(CORE) core/core.h core/sim_int.h $(OWH) tests/test_core.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) tests/test_core.c -o $@
 
@@ -33,7 +33,7 @@ float-guard:
 
 windows: build/Voxel-X.exe
 
-build/Voxel-X.exe: $(CORE) $(APP) core/core.h $(OWH) app/app.h app/font.h plat/win/main.c ow-core/plat/ow_win.c ow-core/plat/ow_win.h
+build/Voxel-X.exe: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/font.h plat/win/main.c ow-core/plat/ow_win.c ow-core/plat/ow_win.h
 	@mkdir -p build
 	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) ow-core/plat/ow_win.c plat/win/main.c -o $@ \
 	    -lopengl32 -lgdi32 -luser32 -lshell32 -lm

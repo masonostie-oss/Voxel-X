@@ -15,6 +15,7 @@
  * All integers are little-endian, field by field.
  */
 #include "core.h"
+#include "sim_int.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -338,6 +339,13 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         const BlockTick *t = &sim->tick[i];
         ow_w32(o + n, (uint32_t)t->x); o[n + 4] = t->y; ow_w32(o + n + 5, (uint32_t)t->z); ow_w16(o + n + 9, t->wait);
     }
+    o[n] = sim->bow_wait; ow_w16(o + n + 1, sim->spawner_wait);   /* 0.6: creatures and arrows in flight */
+    n += 4;
+    for (i = 0, nent = 0; i < MOB_MAX; i++) if (sim->mob[i].health) { mob_pack(&sim->mob[i], o + n); n += MOB_BYTES; nent++; }
+    o[n - MOB_BYTES * nent - 1] = (uint8_t)nent;
+    n++;
+    for (i = 0, nent = 0; i < ARROW_MAX; i++) if (sim->arrow[i].age) { arrow_pack(&sim->arrow[i], o + n); n += ARROW_BYTES; nent++; }
+    o[n - ARROW_BYTES * nent - 1] = (uint8_t)nent;
     return n;
 }
 
@@ -466,6 +474,17 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                     t->wait = (uint16_t)ow_r16(p + o + 9);
                 }
                 sim.nticks = (uint16_t)nt;
+                if (o + 4 <= len) {                     /* 0.6: creatures and arrows */
+                    uint32_t nm, na;
+                    sim.bow_wait = p[o]; sim.spawner_wait = (uint16_t)ow_r16(p + o + 1);
+                    nm = p[o + 3];
+                    o += 4;
+                    if (nm > MOB_MAX || o + MOB_BYTES * nm + 1 > len) return 0;
+                    for (i = 0; i < nm; i++, o += MOB_BYTES) mob_unpack(&sim.mob[i], p + o);
+                    na = p[o++];
+                    if (na > ARROW_MAX || o + ARROW_BYTES * na > len) return 0;
+                    for (i = 0; i < na; i++, o += ARROW_BYTES) arrow_unpack(&sim.arrow[i], p + o);
+                }
             }
         }
     }

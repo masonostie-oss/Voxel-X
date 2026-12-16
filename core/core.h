@@ -12,7 +12,7 @@
 #define WORLD_SECS_Y 8
 #define WORLD_H      128
 #define SEA_LEVEL    63
-#define GEN_VERSION  3                /* the newest terrain; 1 (classic) and 2 stay selectable or readable */
+#define GEN_VERSION  4                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
 
 /* ---- blocks: IDs are permanent, never renumber ---- */
@@ -25,6 +25,7 @@ enum {
     B_CACTUS, B_TALL_GRASS, B_DANDELION, B_ROSE, B_DEAD_BUSH,
     B_BIRCH_LOG, B_BIRCH_LEAVES, B_SPRUCE_LOG, B_SPRUCE_LEAVES, B_SUGAR_CANE, B_PUMPKIN,   /* 0.5.1: the rest of Beta's world */
     B_BROWN_MUSHROOM, B_RED_MUSHROOM, B_CLAY, B_LAPIS_ORE, B_REDSTONE_ORE, B_SNOW_LAYER,
+    B_WOOL, B_MOSSY_COBBLE, B_SPAWNER,                                                  /* 0.6: creatures and dungeons */
     B_COUNT
 };
 enum {
@@ -36,7 +37,7 @@ enum {
     T_SNOW, T_GRASS_SNOW, T_CACTUS_SIDE, T_CACTUS_TOP, T_TALL_GRASS, T_DANDELION, T_ROSE, T_DEAD_BUSH,
     T_SUGAR_CANE, T_BROWN_MUSHROOM, T_RED_MUSHROOM,                  /* plants stay together: T_TALL_GRASS..T_PLANT_LAST */
     T_BIRCH_SIDE, T_BIRCH_LEAVES, T_SPRUCE_SIDE, T_SPRUCE_LEAVES, T_PUMPKIN_TOP, T_PUMPKIN_SIDE,
-    T_CLAY, T_LAPIS_ORE, T_REDSTONE_ORE, T_COUNT
+    T_CLAY, T_LAPIS_ORE, T_REDSTONE_ORE, T_WOOL, T_MOSSY_COBBLE, T_SPAWNER, T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -165,6 +166,11 @@ int  gen_height(uint64_t seed, int32_t x, int32_t z);              /* version 1 
 int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground height for that version */
 enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, BIOME_OCEAN, BIOME_COUNT };
 int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 biome */
+/* version 4 (0.6): at most one dungeon per column, a room with a spawner and up to two chests */
+enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_CREEPER, MOB_SPIDER, MOB_KINDS };
+typedef struct { int32_t x, y, z; int hx, hz; int kind; int nchest; int32_t chest[2][3]; } Dungeon;   /* x, y, z: the spawner */
+int  gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d);   /* 0 = none in this column */
+int  gen_dungeon_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z); /* a dungeon put a chest here */
 
 /* ---- light ---- */
 void light_column(World *w, Column *c);
@@ -190,6 +196,8 @@ typedef struct { int8_t fwd, strafe; uint8_t jump, down; } TickInput;
 #define EYE_H 6636                    /* 1.62 blocks */
 #define PITCH_MAX 16000
 void player_tick(World *w, Player *p, const TickInput *in);
+/* the same movement for a creature: its own box (half width, height) and walking speed */
+void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
 typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */
 RayHit player_raycast(const World *w, const Player *p);
 RayHit player_raycast_liquid(const World *w, const Player *p);   /* also stops at water and lava */
@@ -207,9 +215,11 @@ enum {
     I_GOLD_INGOT, I_DIAMOND, I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET,   /* 0.5 */
     I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_SWORD,
     I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD,
+    I_PORKCHOP, I_COOKED_PORKCHOP, I_LEATHER, I_FEATHER, I_STRING, I_BONE,   /* 0.6 */
+    I_ARROW, I_GUNPOWDER, I_BOW, I_FLINT,
     I_END
 };
-enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD };
+enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW };
 typedef struct {
     const char *name, *id_name;
     uint8_t stack;        /* most in one slot */
@@ -282,7 +292,8 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_CRAFTED = 32, SIM_EV_CRAFT_FAIL = 64, SIM_EV_STALL = 128,
        SIM_EV_OPEN_TABLE = 256, SIM_EV_OPEN_CHEST = 512, SIM_EV_OPEN_FURNACE = 1024,
        SIM_EV_HURT = 2048, SIM_EV_DIED = 4096, SIM_EV_ATE = 8192, SIM_EV_FULL = 16384,
-       SIM_EV_TOOL_BROKE = 32768, SIM_EV_PICKED = 65536, SIM_EV_DOOR = 131072, SIM_EV_BUCKET = 262144 };
+       SIM_EV_TOOL_BROKE = 32768, SIM_EV_PICKED = 65536, SIM_EV_DOOR = 131072, SIM_EV_BUCKET = 262144,
+       SIM_EV_HIT = 524288, SIM_EV_SHOT = 1048576, SIM_EV_BOOM = 2097152 };   /* 0.6: hit a creature, fired a bow, an explosion */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE };
 #define HEALTH_MAX 20
 #define AIR_MAX    300
@@ -296,6 +307,24 @@ typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Dr
 #define TICK_MAX  512
 #define TICK_STEP 64                    /* most updates done in one tick */
 typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* wait 0 = free */
+/* 0.6: creatures. A creature moves like the player, with its own box; only those in the 3 x 3 columns
+ * around the player move, like drops, so a run is the same at any view distance */
+#define MOB_MAX   24
+#define ARROW_MAX 16
+enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8 };
+typedef struct {
+    Player   b;                       /* position, speed and facing */
+    uint8_t  kind, health;            /* MOB_*; health 0 = a free entry */
+    uint8_t  hurt, flags;             /* hurt: ticks it cannot be hurt again (and shows red); MF_* */
+    uint8_t  fuse, cool;              /* creeper fuse; ticks until it can attack again */
+    uint16_t age, wait;               /* wait: ticks left of what it is doing now */
+} Mob;
+typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from 1 = the player's; age 0 = free */
+/* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
+typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;
+int      mob_model(int kind, int sheared, const MobBox **out);   /* returns the number of boxes */
+const char *mob_name(int kind);
+uint16_t yaw_toward(fx32 dx, fx32 dz);                            /* the yaw that faces along (dx, dz) */
 typedef struct {
     Player    pl;
     Inventory inv;
@@ -320,6 +349,11 @@ typedef struct {
     Drop      drop[DROP_MAX];         /* items on the ground (count 0 = free) */
     uint16_t  nticks;                 /* used entries of tick[] */
     BlockTick tick[TICK_MAX];         /* 0.5: pending block updates, in the order they were made */
+    Mob       mob[MOB_MAX];           /* 0.6 */
+    Arrow     arrow[ARROW_MAX];
+    uint8_t   bow_wait;
+    uint16_t  spawner_wait;
+    int32_t   area_cx, area_cz;       /* the loaded 3 x 3 columns this tick works in: around the player as the tick began (not saved) */
 } Sim;
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
@@ -332,7 +366,8 @@ uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optio
 Slot    *sim_slot(Sim *s, int slot);  /* inventory or open container slot, NULL if none */
 BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
-#define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11)
+#define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
+                        + 3 + MOB_MAX * 39 + ARROW_MAX * 28)   /* 0.6: see MOB_BYTES, ARROW_BYTES */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -350,7 +385,7 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    5             /* the block/item set this build knows (5: the 0.5.1 trees, plants and ores) */
+#define DATA_VERSION    6             /* the block/item set this build knows (6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

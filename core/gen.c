@@ -383,8 +383,93 @@ static void gen2_section(uint64_t seed, int v3, int32_t cx, int sy, int32_t cz, 
     }
 }
 
+/* ---- version 4 (0.6): dungeons ----
+ * About one column in eight holds a room of cobble and mossy cobble deep underground, with a spawner in the
+ * middle and up to two chests against the walls. The walls only replace solid ground, so a cave running
+ * past leaves an opening, as in Beta. A room can reach into the next column, so each section looks at
+ * the dungeons of the 3 x 3 columns around it. */
+int gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d)
+{
+    uint32_t h = hash3(seed, cx, 0x0D06, cz, 4441), h2;
+    int i;
+    if (gen < 4 || h % 8 != 0) return 0;
+    h2 = hash3(seed, cx, 0x0D07, cz, 4443);
+    d->x = cx * 16 + 3 + (int32_t)((h >> 4) % 10);
+    d->z = cz * 16 + 3 + (int32_t)((h >> 8) % 10);
+    d->y = 12 + (int32_t)((h >> 12) % 30);              /* the floor the spawner stands on is y - 1 */
+    if (gen_surface(seed, gen, d->x, d->z) < d->y + 10) return 0;   /* keep it well under the ground */
+    d->hx = 3 + (int)((h >> 20) & 1);                   /* inside: 5 or 7 blocks each way */
+    d->hz = 3 + (int)((h >> 21) & 1);
+    d->kind = (h >> 22) % 4 == 0 ? MOB_SKELETON : (h >> 22) % 4 == 1 ? MOB_SPIDER : MOB_ZOMBIE;   /* half zombies, as in Beta */
+    d->nchest = 1 + (int)((h2 >> 3) & 1);
+    for (i = 0; i < d->nchest; i++) {                   /* against a wall, never on the spawner */
+        uint32_t r = h2 >> (6 + i * 10);
+        int side = (int)(r & 3), along = (int)((r >> 2) % 5) - 2;
+        int32_t *c = d->chest[i];
+        c[1] = d->y;
+        if (side < 2) { c[0] = d->x + (side ? d->hx - 1 : -(d->hx - 1)); c[2] = d->z + along; }
+        else          { c[2] = d->z + (side == 3 ? d->hz - 1 : -(d->hz - 1)); c[0] = d->x + along; }
+        if (i == 1 && c[0] == d->chest[0][0] && c[2] == d->chest[0][2]) d->nchest = 1;
+    }
+    return 1;
+}
+
+int gen_dungeon_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z)
+{
+    int32_t cx = floor_shift(x, 4), cz = floor_shift(z, 4), i, j;
+    Dungeon d;
+    int k;
+    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        if (!gen_dungeon(seed, gen, cx + i, cz + j, &d)) continue;
+        for (k = 0; k < d.nchest; k++) if (d.chest[k][0] == x && d.chest[k][1] == y && d.chest[k][2] == z) return 1;
+    }
+    return 0;
+}
+
+static void dungeon_carve(uint64_t seed, const Dungeon *d, int32_t ox, int oy, int32_t oz, bid_t out[SEC_CELLS])
+{
+    int32_t x, y, z;
+    int k;
+    for (y = d->y - 1; y <= d->y + 4; y++) {
+        int ly = y - oy;
+        if (ly < 0 || ly >= SEC_N) continue;
+        for (z = d->z - d->hz; z <= d->z + d->hz; z++) {
+            int lz = z - oz;
+            if (lz < 0 || lz >= SEC_N) continue;
+            for (x = d->x - d->hx; x <= d->x + d->hx; x++) {
+                int lx = x - ox, wall;
+                bid_t *c;
+                if (lx < 0 || lx >= SEC_N) continue;
+                c = &out[CIDX(lx, ly, lz)];
+                wall = x == d->x - d->hx || x == d->x + d->hx || z == d->z - d->hz || z == d->z + d->hz;
+                if (y == d->y - 1)                                   /* the floor: mostly moss */
+                    *c = hash3(seed, x, y, z, 4447) % 4 ? B_MOSSY_COBBLE : B_COBBLE;
+                else if (y == d->y + 4)
+                    *c = B_COBBLE;
+                else if (wall) {
+                    if (*c != B_AIR) *c = B_COBBLE;                  /* a cave running past keeps its way in */
+                } else
+                    *c = B_AIR;
+            }
+        }
+    }
+    if (d->y >= oy && d->y < oy + SEC_N) {
+        if (d->x >= ox && d->x < ox + SEC_N && d->z >= oz && d->z < oz + SEC_N) out[CIDX(d->x - ox, d->y - oy, d->z - oz)] = B_SPAWNER;
+        for (k = 0; k < d->nchest; k++) {
+            const int32_t *c = d->chest[k];
+            if (c[0] >= ox && c[0] < ox + SEC_N && c[2] >= oz && c[2] < oz + SEC_N) out[CIDX(c[0] - ox, c[1] - oy, c[2] - oz)] = B_CHEST;
+        }
+    }
+}
+
 void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     if (gen >= 2) gen2_section(seed, gen >= 3, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
+    if (gen >= 4 && sy * SEC_N < 60) {                  /* dungeons sit between y 11 and 46 */
+        int i, j;
+        Dungeon d;
+        for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++)
+            if (gen_dungeon(seed, gen, cx + i, cz + j, &d)) dungeon_carve(seed, &d, cx * 16, sy * SEC_N, cz * 16, out);
+    }
 }
