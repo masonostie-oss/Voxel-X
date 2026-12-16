@@ -21,6 +21,7 @@ void sim_init(Sim *s, int creative)
     s->creative = (uint8_t)creative;
     s->health = HEALTH_MAX;
     s->air = AIR_MAX;
+    s->food = FOOD_MAX;
     s->rng = 0x5EED;
     if (creative)
         for (i = 0; i < HOTBAR_N && CREATIVE_ITEMS[i]; i++) { s->inv.s[i].item = CREATIVE_ITEMS[i]; s->inv.s[i].count = 1; }
@@ -63,6 +64,123 @@ Slot *sim_slot(Sim *s, int n)
     return &e->s[n - SLOT_C];
 }
 
+/* ---- items on the ground ----
+ * Drops near the player (the 3 x 3 columns a tick always has) fall and can be picked up;
+ * farther ones wait where they are, so a run is the same at any view distance. */
+static int near_player(const Sim *s, fx32 x, fx32 z)
+{
+    int32_t dx = floor_shift(fx_floor(x), 4) - floor_shift(fx_floor(s->pl.x), 4);
+    int32_t dz = floor_shift(fx_floor(z), 4) - floor_shift(fx_floor(s->pl.z), 4);
+    return dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1;
+}
+
+static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait)
+{
+    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    Slot left = *k;
+    Drop *d;
+    int i, free = -1;
+    if (!t) return;
+    for (i = 0; i < DROP_MAX && left.count; i++) {   /* join a stack of the same thing close by */
+        fx32 dx, dy, dz;
+        int room;
+        d = &s->drop[i];
+        if (!d->k.count) { if (free < 0) free = i; continue; }
+        if (d->k.item != left.item || d->k.used != left.used) continue;
+        dx = d->x - x; dy = d->y - y; dz = d->z - z;
+        if (dx < -FX_ONE || dx > FX_ONE || dy < -FX_ONE || dy > FX_ONE || dz < -FX_ONE || dz > FX_ONE) continue;
+        room = t->stack - d->k.count;
+        if (room <= 0) continue;
+        if (room > left.count) room = left.count;
+        d->k.count = (uint8_t)(d->k.count + room);
+        left.count = (uint8_t)(left.count - room);
+        d->age = 0;
+        if (d->wait < wait) d->wait = (uint8_t)wait;
+    }
+    if (!left.count) return;
+    if (free < 0)                                     /* all in use: the oldest goes */
+        for (free = 0, i = 1; i < DROP_MAX; i++) if (s->drop[i].age > s->drop[free].age) free = i;
+    d = &s->drop[free];
+    memset(d, 0, sizeof(*d));
+    d->x = x; d->y = y; d->z = z;
+    d->k = left;
+    d->k.pad = 0;
+    d->wait = (uint8_t)wait;
+}
+
+/* a whole stack into the inventory; tools keep their wear. Returns how many did not fit */
+static int pick_up(Sim *s, const Slot *k)
+{
+    const ItemInfo *t = item_info(k->item);
+    int i;
+    if (!t) return 0;
+    if (t->stack > 1) return slots_add(s->inv.s, INV_N, k->item, k->count);
+    for (i = 0; i < INV_N; i++) if (!s->inv.s[i].count) { s->inv.s[i] = *k; s->inv.s[i].pad = 0; return 0; }
+    return k->count;
+}
+
+static fx32 block_top(bid_t id)                       /* height of the top of a solid block, 0..1 */
+{
+    const BlockInfo *b = &BLOCKS[id];
+    int i, top = 0;
+    if (!b->solid) return 0;
+    if (!b->shape) return FX_ONE;
+    for (i = 0; i < SHAPES[b->shape].n; i++) if (SHAPES[b->shape].box[i][4] > top) top = SHAPES[b->shape].box[i][4];
+    return top * 1024;
+}
+
+static uint32_t drops_tick(World *w, Sim *s)
+{
+    uint32_t ev = 0;
+    int i;
+    for (i = 0; i < DROP_MAX; i++) {
+        Drop *d = &s->drop[i];
+        fx32 ny, top;
+        int32_t cy;
+        if (!d->k.count) continue;
+        if (++d->age >= DROP_AGE) { memset(d, 0, sizeof(*d)); continue; }
+        if (d->wait) d->wait--;
+        if (!near_player(s, d->x, d->z)) continue;
+        cy = fx_floor(d->y);
+        top = block_top(world_get(w, fx_floor(d->x), cy, fx_floor(d->z)));
+        if (top && d->y < FXI(cy) + top) {           /* inside a block (one was placed on it): pop out on top */
+            d->y = FXI(cy) + top;
+            d->vy = 0;
+        } else {
+            d->vy = d->vy - 160 < -2048 ? -2048 : d->vy - 160;
+            ny = d->y + d->vy;
+            cy = fx_floor(ny);
+            top = block_top(world_get(w, fx_floor(d->x), cy, fx_floor(d->z)));
+            if (top && ny < FXI(cy) + top) { ny = FXI(cy) + top; d->vy = 0; }
+            d->y = ny;
+            if (d->y < FXI(-16)) { memset(d, 0, sizeof(*d)); continue; }
+        }
+        if (!d->wait && s->health) {
+            fx32 dx = d->x - s->pl.x, dy = d->y - s->pl.y, dz = d->z - s->pl.z;
+            if (dx > -6144 && dx < 6144 && dz > -6144 && dz < 6144 && dy > -FX_ONE && dy < FXI(2)) {
+                int left = pick_up(s, &d->k);
+                if (left < d->k.count) {
+                    ev |= SIM_EV_PICKED;
+                    s->hash = mix32(s->hash, 0xB0000000u | d->k.item);
+                }
+                if (left) d->k.count = (uint8_t)left;
+                else memset(d, 0, sizeof(*d));
+            }
+        }
+    }
+    return ev;
+}
+
+/* everything in a block's chest or furnace, or the player's pockets, onto the ground */
+static void spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n, int wait)
+{
+    int i;
+    for (i = 0; i < n; i++) if (k[i].count) {
+        drop_spawn(s, x + (fx32)(rand_next(s) % 2048) - 1024, y, z + (fx32)(rand_next(s) % 2048) - 1024, &k[i], wait);
+        memset(&k[i], 0, sizeof(k[i]));
+    }
+}
+
 /* ---- health ---- */
 static uint32_t hurt(Sim *s, int dmg)
 {
@@ -80,6 +198,8 @@ static void respawn(Sim *s)
     p->flying = 0;
     s->health = HEALTH_MAX;
     s->air = AIR_MAX;
+    s->food = FOOD_MAX;
+    s->tired = 0;
     s->fall_top = p->y;
     s->digging = 0;
     s->open = OPEN_NONE;
@@ -89,8 +209,8 @@ static uint32_t eat(Sim *s)
 {
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
-    if (!t || !t->food || s->health >= HEALTH_MAX || s->creative) return 0;
-    s->health = (uint8_t)(s->health + t->food > HEALTH_MAX ? HEALTH_MAX : s->health + t->food);
+    if (!t || !t->food || s->food >= FOOD_MAX || s->creative) return 0;
+    s->food = (uint8_t)(s->food + t->food > FOOD_MAX ? FOOD_MAX : s->food + t->food);
     if (!--k->count) memset(k, 0, sizeof(*k));
     return SIM_EV_ATE;
 }
@@ -125,20 +245,31 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     const ItemInfo *tool = item_info(sim_held(s));
     BlockEnt *e = sim_ent(s, x, y, z);
     uint32_t ev = SIM_EV_BROKE;
+    fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (b->hard == 255) return 0;
-    if (e && !s->creative) {                            /* contents go to the player, or the block stays */
-        Inventory t = s->inv;
-        int i;
-        for (i = 0; i < CHEST_N; i++)
-            if (e->s[i].count && slots_add(t.s, INV_N, e->s[i].item, e->s[i].count)) return SIM_EV_FULL;
-        s->inv = t;
-    }
     if (!world_set(w, x, y, z, B_AIR)) return 0;
-    if (e) memset(e, 0, sizeof(*e));
     s->hash = mix_edit(s->hash, x, y, z, B_AIR);
+    if (state_base(id) == B_DOOR) {                     /* a door is two blocks: the other half goes too */
+        int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
+        if (state_base(world_get(w, x, oy, z)) == B_DOOR && world_set(w, x, oy, z, B_AIR))
+            s->hash = mix_edit(s->hash, x, oy, z, B_AIR);
+    }
+    if (e) {
+        if (!s->creative) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
+        memset(e, 0, sizeof(*e));
+    }
     if (s->creative) return ev;
-    if (harvestable(b, tool) && b->drop) slots_add(s->inv.s, INV_N, b->drop, 1);   /* no room: the drop is lost */
-    if (state_base(id) == B_LEAVES && rand_next(s) % 20 == 0) slots_add(s->inv.s, INV_N, I_APPLE, 1);
+    if (harvestable(b, tool) && b->drop) {
+        Slot k;
+        k.item = b->drop; k.count = 1; k.pad = 0; k.used = 0;
+        drop_spawn(s, cx, cy, cz, &k, 10);
+    }
+    if (state_base(id) == B_LEAVES && rand_next(s) % 12 == 0) {
+        Slot k;
+        k.item = I_APPLE; k.count = 1; k.pad = 0; k.used = 0;
+        drop_spawn(s, cx, cy, cz, &k, 10);
+    }
+    s->tired = (uint16_t)(s->tired + 30);
     wear(s, &ev);
     return ev;
 }
@@ -173,6 +304,16 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         if (r->pz != r->z) return (bid_t)state_with(B_LOG, "axis=z");
         return B_LOG;
     }
+    if (it == B_PLANK_STAIRS || it == B_COBBLE_STAIRS) {   /* they climb the way the player looks */
+        fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+        fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
+        return (bid_t)state_with(it, ac >= as ? (cs > 0 ? "facing=south" : "facing=north") : (sn > 0 ? "facing=east" : "facing=west"));
+    }
+    if (it == B_PLANK_SLAB || it == B_COBBLE_SLAB) {      /* the top half when aimed at the upper half or from below */
+        fx32 frac = r->hy - FXI(r->y);
+        if (r->py < r->y || (r->py == r->y && frac >= 2048)) return (bid_t)state_with(it, "type=top");
+        return it;
+    }
     if (it == B_FURNACE || it == B_CHEST) {             /* the front looks back at the player */
         fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
@@ -180,6 +321,52 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         return (bid_t)state_with(it, f);
     }
     return it;
+}
+
+static const char *look_dir(const Sim *s)
+{
+    fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+    fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
+    return ac >= as ? (cs > 0 ? "south" : "north") : (sn > 0 ? "east" : "west");
+}
+
+static bid_t door_state(const char *facing, int upper, int open)
+{
+    char p[48];
+    snprintf(p, sizeof(p), "facing=%s,half=%s,open=%s", facing, upper ? "upper" : "lower", open ? "true" : "false");
+    return (bid_t)state_with(B_DOOR, p);
+}
+
+/* opens or shuts both halves of a door */
+static uint32_t use_door(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    const char *p = BLOCKS[world_get(w, x, y, z)].props, *f = strstr(p, "facing=");
+    char facing[8];
+    int upper = strstr(p, "half=upper") != NULL, open = strstr(p, "open=true") == NULL, n = 0;
+    int32_t ly = upper ? y - 1 : y;
+    bid_t lo, hi;
+    if (!f) return 0;
+    for (f += 7; f[n] && f[n] != ',' && n < 7; n++) facing[n] = f[n];
+    facing[n] = 0;
+    lo = door_state(facing, 0, open); hi = door_state(facing, 1, open);
+    if (world_set(w, x, ly, z, lo)) s->hash = mix_edit(s->hash, x, ly, z, lo);
+    if (state_base(world_get(w, x, ly + 1, z)) == B_DOOR && world_set(w, x, ly + 1, z, hi))
+        s->hash = mix_edit(s->hash, x, ly + 1, z, hi);
+    return SIM_EV_DOOR;
+}
+
+static uint32_t place_door(World *w, Sim *s, const RayHit *r, Slot *k)
+{
+    const char *f = look_dir(s);
+    bid_t lo = door_state(f, 0, 0), hi = door_state(f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz);
+    if (r->py + 1 >= WORLD_H || (up != B_AIR && up != B_WATER)) return 0;
+    if (!BLOCKS[world_get(w, r->px, r->py - 1, r->pz)].solid) return 0;   /* it needs a floor */
+    if (player_overlaps_block(&s->pl, r->px, r->py, r->pz) || player_overlaps_block(&s->pl, r->px, r->py + 1, r->pz)) return 0;
+    if (!world_set(w, r->px, r->py, r->pz, lo)) return 0;
+    world_set(w, r->px, r->py + 1, r->pz, hi);
+    s->hash = mix_edit(mix_edit(s->hash, r->px, r->py, r->pz, lo), r->px, r->py + 1, r->pz, hi);
+    if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+    return SIM_EV_PLACED;
 }
 
 static uint32_t do_place(World *w, Sim *s, const SimIn *in)
@@ -190,7 +377,9 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     bid_t there, st;
     int base, i;
     if (!r.hit) return eat(s);
-    base = state_base(world_get(w, r.x, r.y, r.z));
+    there = world_get(w, r.x, r.y, r.z);
+    base = state_base(there);
+    if (!in->down && base == B_DOOR) return use_door(w, s, r.x, r.y, r.z);
     if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
         s->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
         s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
@@ -198,6 +387,16 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     }
     if (!it) return s->creative ? 0 : SIM_EV_NO_ITEM;
     if (it >= B_COUNT) return eat(s);                   /* tools and plain items place nothing */
+    if ((it == B_PLANK_SLAB || it == B_COBBLE_SLAB) && base == it &&   /* slab on slab: a full block */
+        ((BLOCKS[there].shape == SHAPE_SLAB_LOW && r.py > r.y) || (BLOCKS[there].shape == SHAPE_SLAB_HIGH && r.py < r.y))) {
+        st = it == B_PLANK_SLAB ? B_PLANKS : B_COBBLE;
+        if (!world_set(w, r.x, r.y, r.z, st)) return 0;
+        s->hash = mix_edit(s->hash, r.x, r.y, r.z, st);
+        if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+        return SIM_EV_PLACED;
+    }
+    if (r.py < 0 || r.py >= WORLD_H) return 0;
+    if (it == B_DOOR) return place_door(w, s, &r, k);
     there = world_get(w, r.px, r.py, r.pz);
     if (there != B_AIR && there != B_WATER) return 0;
     if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
@@ -232,7 +431,7 @@ static int want(uint8_t bit, const SimIn *in, int8_t *wait)
 }
 
 /* ---- screens: moving stacks, crafting ---- */
-static void do_op(Sim *s, const SimIn *in)
+static void do_op(World *w, Sim *s, const SimIn *in)
 {
     Slot *a = sim_slot(s, in->a), *b = sim_slot(s, in->b);
     const ItemInfo *t;
@@ -247,8 +446,13 @@ static void do_op(Sim *s, const SimIn *in)
         k->item = it; k->count = 1; k->used = 0;
         return;
     }
-    case OP_DROP:
-        if (a) memset(a, 0, sizeof(*a));                /* items have no ground form yet: dropped is gone */
+    case OP_DROP:                                       /* thrown a block's length ahead, or at the feet if a wall is there */
+        if (a && a->count) {
+            fx32 x = s->pl.x + fx_sin(s->pl.yaw), z = s->pl.z + fx_cos(s->pl.yaw), y = s->pl.y + FXI(1);
+            if (BLOCKS[world_get(w, fx_floor(x), fx_floor(y), fx_floor(z))].solid) { x = s->pl.x; z = s->pl.z; y = s->pl.y + 1024; }
+            drop_spawn(s, x, y, z, a, 40);
+            memset(a, 0, sizeof(*a));
+        }
         return;
     }
     if (!a || !b || a == b || !a->count) return;
@@ -279,8 +483,13 @@ static uint32_t do_craft(Sim *s, int r)
     if ((k->table && !can_reach_table(s)) || !can_craft(&s->inv, r)) return SIM_EV_CRAFT_FAIL;
     t = s->inv;
     for (i = 0; i < 3; i++) if (k->n[i]) inv_take(&t, k->in[i], k->n[i]);
-    if (slots_add(t.s, INV_N, k->out, k->nout)) return SIM_EV_FULL;
+    i = slots_add(t.s, INV_N, k->out, k->nout);
     s->inv = t;
+    if (i) {                                            /* no room: the rest lands at the player's feet */
+        Slot left;
+        left.item = k->out; left.count = (uint8_t)i; left.pad = 0; left.used = 0;
+        drop_spawn(s, s->pl.x, s->pl.y, s->pl.z, &left, 40);
+    }
     return SIM_EV_CRAFTED;
 }
 
@@ -320,7 +529,36 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     } else {
         s->air = AIR_MAX;
     }
-    if (!s->health) { respawn(s); *ev |= SIM_EV_DIED; }
+    /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
+    while (s->tired >= TIRED_FOOD) { s->tired = (uint16_t)(s->tired - TIRED_FOOD); if (s->food) s->food--; }
+    if (s->ticks % 80 == 0 && s->health) {
+        if (s->food >= 18 && s->health < HEALTH_MAX) { s->health++; s->tired = (uint16_t)(s->tired + 300); }
+        else if (!s->food && s->health > 1) *ev |= hurt(s, 1);
+    }
+    if (!s->health) {                                   /* everything carried stays where the player fell */
+        spill(s, p->x, p->y + 2048, p->z, s->inv.s, INV_N, 40);
+        respawn(s);
+        *ev |= SIM_EV_DIED;
+    }
+}
+
+/* a furnace looks lit while it burns. Only loaded blocks change, and nothing in the run reads it */
+static void furnace_look(World *w, const BlockEnt *e)
+{
+    bid_t id;
+    const char *f;
+    char want[32];
+    int n = 0, lit;
+    if (!world_column(w, floor_shift(e->x, 4), floor_shift(e->z, 4))) return;
+    id = world_get(w, e->x, e->y, e->z);
+    if (state_base(id) != B_FURNACE || !BLOCKS[id].props || !(f = strstr(BLOCKS[id].props, "facing="))) return;
+    lit = strstr(BLOCKS[id].props, "lit=true") != NULL;
+    if (lit == (e->burn > 0)) return;
+    memcpy(want, "facing=", 7);
+    for (f += 7, n = 7; *f && *f != ',' && n < 20; f++) want[n++] = *f;
+    want[n] = 0;
+    if (e->burn) memcpy(want + n, ",lit=true", 10);
+    world_set(w, e->x, e->y, e->z, (bid_t)state_with(B_FURNACE, want));
 }
 
 uint32_t sim_step(World *w, Sim *s, const SimIn *in)
@@ -349,12 +587,16 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         int want_b = s->open == OPEN_TABLE ? B_TABLE : s->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
         if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;
     }
-    if (in->op) do_op(s, in);
+    if (in->op) do_op(w, s, in);
     if (in->craft) ev |= do_craft(s, in->craft - 1);
 
     if (in->held & SIM_PAUSED) { s->ticks++; return ev; }
 
     t.fwd = in->fwd; t.strafe = in->strafe; t.jump = in->jump; t.down = in->down;
+    if (!s->creative && !s->pl.flying) {                 /* moving and jumping make the player hungry */
+        if (in->fwd || in->strafe) s->tired = (uint16_t)(s->tired + 2);
+        if (in->jump && s->pl.on_ground && !s->pl.in_water) s->tired = (uint16_t)(s->tired + 50);
+    }
     player_tick(w, &s->pl, &t);
     if (s->creative) {
         if (want(SIM_BREAK, in, &s->break_wait)) {
@@ -366,7 +608,8 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     }
     if (want(SIM_PLACE, in, &s->place_wait)) ev |= do_place(w, s, in);
     body_tick(w, s, &ev);
-    for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) furnace_tick(&s->ent[i]);
+    ev |= drops_tick(w, s);
+    for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
 
     s->ticks++;
     s->time++;
@@ -399,6 +642,13 @@ uint32_t sim_digest(const Sim *s)
                   e->burn | ((uint32_t)e->cook << 16));
         h = mix_slots(h, e->s, CHEST_N);
     }
+    h = mix32(h, s->food | ((uint32_t)s->tired << 8));
+    for (i = 0; i < DROP_MAX; i++) {
+        const Drop *d = &s->drop[i];
+        if (!d->k.count) continue;
+        h = mix32(mix32(mix32(mix32(h, (uint32_t)d->x), (uint32_t)d->y), (uint32_t)d->z), (uint32_t)d->vy);
+        h = mix32(mix_slots(h, &d->k, 1), d->age | ((uint32_t)d->wait << 16));
+    }
     return h;
 }
 
@@ -423,6 +673,7 @@ uint32_t sim_scripted(World *w, const char *record_to)
     slots_add(s.inv.s, INV_N, B_IRON_ORE, 2);
     slots_add(s.inv.s, INV_N, I_APPLE, 2);
     s.health = 14;
+    s.food = 12;
     if (record_to) recording = rec_start(&rec, record_to, w->seed, GEN_VERSION, &s);
     for (t = 0; t < 1200; t++) {
         in.press = 0; in.op = 0; in.a = in.b = 0; in.craft = 0;
@@ -524,6 +775,15 @@ void sim_pack(const Sim *s, uint8_t *o)
         ow_w16(o + 10, e->burn); ow_w16(o + 12, e->burn_max); ow_w16(o + 14, e->cook);
         o = put_slots(o + 16, e->s, CHEST_N);
     }
+    o[0] = s->food; ow_w16(o + 1, s->tired);
+    o += 3;
+    for (i = 0; i < DROP_MAX; i++, o += 24) {
+        const Drop *d = &s->drop[i];
+        ow_w32(o, (uint32_t)d->x); ow_w32(o + 4, (uint32_t)d->y); ow_w32(o + 8, (uint32_t)d->z); ow_w32(o + 12, (uint32_t)d->vy);
+        put_slots(o + 16, &d->k, 1);
+        ow_w16(o + 22, d->age);
+        o[19] = d->wait;
+    }
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -551,5 +811,14 @@ void sim_unpack(Sim *s, const uint8_t *o)
         e->x = (int32_t)ow_r32(o); e->z = (int32_t)ow_r32(o + 4); e->y = o[8]; e->kind = o[9];
         e->burn = (uint16_t)ow_r16(o + 10); e->burn_max = (uint16_t)ow_r16(o + 12); e->cook = (uint16_t)ow_r16(o + 14);
         o = get_slots(o + 16, e->s, CHEST_N);
+    }
+    s->food = o[0]; s->tired = (uint16_t)ow_r16(o + 1);
+    o += 3;
+    for (i = 0; i < DROP_MAX; i++, o += 24) {
+        Drop *d = &s->drop[i];
+        d->x = (fx32)ow_r32(o); d->y = (fx32)ow_r32(o + 4); d->z = (fx32)ow_r32(o + 8); d->vy = (fx32)ow_r32(o + 12);
+        get_slots(o + 16, &d->k, 1);
+        d->wait = o[19];
+        d->age = (uint16_t)ow_r16(o + 22);
     }
 }

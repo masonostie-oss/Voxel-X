@@ -1,4 +1,4 @@
-# Voxel X 0.4
+# Voxel X 0.4.1
 
 This game was called OstieCraft up to 0.2.
 
@@ -14,17 +14,24 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
   D-pad move, A jump, B sink, hold R to dig, L place or use, X/Y pick a slot, Start pause, Select fly (creative),
   stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory.
 
-## Survival (0.4)
+## Survival (0.4, 0.4.1)
 - **Digging** takes time; the right tool is faster (wood, stone, iron) and wears out. Stone and ores need a pickaxe to drop anything.
-  Drops go straight into your inventory. Leaves sometimes drop an apple.
+  Broken blocks drop as small items on the ground; walk over them to pick them up. Leaves sometimes drop an apple.
+  Items on the ground are saved with the world and vanish after 5 minutes. Breaking a chest or furnace spills what was in it.
 - **Inventory:** 36 slots, the bottom row is the hotbar. Tap a stack, then tap where it goes; the middle button
-  switches between moving all, half or one. Throw deletes the stack you picked up (items have no ground form yet).
+  switches between moving all, half or one. Throw tosses the stack you picked up a block ahead of you.
+  Crafting with a full inventory drops the result at your feet.
 - **Crafting:** planks, sticks, a crafting table and lamps by hand. Place the table and use it (L or right click)
-  for tools, the furnace, the chest and bricks.
+  for tools, the furnace, the chest, bricks, slabs, stairs and doors.
+- **Slabs, stairs and doors** (0.4.1): slabs go on the bottom or top half (aim at the top of a block, or the underside);
+  a slab on a matching slab makes a full block. Stairs face the way you look. Doors are two blocks tall: use one to
+  open or close it (sneak to place a block against it instead). You step up slabs and stairs without jumping.
 - **Furnace:** put the item in the top slot and fuel (coal, charcoal or wood) below. It smelts cobblestone to stone,
-  sand to glass, iron ore to ingots and logs to charcoal. **Chest:** 27 slots.
-- **Health:** 10 hearts. Falls of more than 3 blocks hurt, and you drown after 15 seconds under water. Apples heal;
-  health does not come back by itself. If you die you go back to spawn and keep your items.
+  sand to glass, iron ore to ingots and logs to charcoal, and glows while it burns. **Chest:** 27 slots.
+- **Health:** 10 hearts. Falls of more than 3 blocks hurt, and you drown after 15 seconds under water.
+- **Hunger** (0.4.1): 10 food icons under the hearts. Walking, jumping and digging use it up; apples fill 2 icons.
+  While it is nearly full your health comes back slowly; when it is empty you lose health, down to half a heart.
+  If you die you go back to spawn with full health and food, and your items stay on the ground where you fell.
 - **Day and night:** a day is 20 minutes; the sky light dims at night (no monsters yet).
 - Creative mode keeps instant digging; the Items screen gives any block.
 
@@ -39,6 +46,7 @@ settles them the next time it opens the world. A power cut during a save keeps e
 new one, never a mix. Worlds from a newer version open read-only (or not at all, with a message saying a
 newer version is needed). Worlds made by 0.1 and 0.2 (with a `save.oww` file) do not open in this build.
 Worlds made by 0.3 open in 0.4 and are upgraded the first time they are opened; after that 0.3 says they need a newer version.
+In the same way 0.4 worlds open in 0.4.1 (full food, nothing on the ground) and are then too new for 0.4.
 
 ## Import Save
 Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.

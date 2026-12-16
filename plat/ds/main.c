@@ -14,7 +14,7 @@
 
 static uint16_t top_px[256 * 192], bot_px[256 * 192];
 static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
-static int tex_id[T_COUNT];
+static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
 static volatile uint32_t vblanks;
 
 static void on_vblank(void) { vblanks++; }
@@ -52,6 +52,13 @@ static void gfx_setup(void)
         glBindTexture(GL_TEXTURE_2D, tex_id[t]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0,
                      TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, px);
+    }
+    glGenTextures(I_END - I_STICK, icon_id);           /* icons for plain items lying on the ground */
+    for (t = 0; t < I_END - I_STICK; t++) {
+        item_icon((item_t)(I_STICK + t), px);
+        DC_FlushRange(px, sizeof(px));
+        glBindTexture(GL_TEXTURE_2D, icon_id[t]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
     }
 }
 
@@ -113,6 +120,7 @@ static int gather(const Scene *sc)
 /* is the eye (at the origin) on the front side of this face? */
 static inline int faces_eye(const Quad *q, const Visible *v)
 {
+    if (q->face & QUAD_FINE) return 1;           /* slabs, stairs, doors: the hardware culls them */
     switch (q->face) {
     case 0: return v->x + FXI(q->x + 1) < 0;
     case 1: return v->x + FXI(q->x) > 0;
@@ -151,10 +159,10 @@ static void draw_pass(int pass, int n, int *budget)
             }
             quad_corners(q, pos, uv);
             glBegin(GL_QUADS);
-            GFX_COLOR = shade[q->face][QUAD_LIGHT(q->light, sky_dim)];
+            GFX_COLOR = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
             for (k = 0; k < 4; k++) {
-                glTexCoord2t16(uv[k][0] << 8, uv[k][1] << 8);
-                glVertex3v16(pos[k][0] << 10, pos[k][1] << 10, pos[k][2] << 10);
+                glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */
+                glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
             }
             if (--*budget <= 0) break;
         }
@@ -200,6 +208,54 @@ static void draw_outline(const Scene *sc)
     glPopMatrix(1);
 }
 
+/* items on the ground near the player: block items as small spinning cubes, others as a spinning icon */
+static void draw_drops(const Scene *sc, int *budget)
+{
+    static const signed char cube[6][4][3] = {
+        { {0,0,0},{0,1,0},{1,1,0},{1,0,0} }, { {0,0,1},{1,0,1},{1,1,1},{0,1,1} },
+        { {0,1,0},{0,1,1},{1,1,1},{1,1,0} }, { {0,0,0},{1,0,0},{1,0,1},{0,0,1} },
+        { {0,0,0},{0,0,1},{0,1,1},{0,1,0} }, { {1,0,0},{1,1,0},{1,1,1},{1,0,1} } };
+    static const uint8_t uvs[4][2] = { {0,16},{0,0},{16,0},{16,16} };
+    static const uint8_t face_shade[6] = { 4, 5, 2, 3, 0, 1 };
+    const int S = BLOCK_V16 / 4;                       /* a quarter block */
+    int i, f, k;
+    if (!sc->drops) return;
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(4));
+    for (i = 0; i < DROP_MAX && *budget >= 6; i++) {
+        const Drop *d = &sc->drops[i];
+        int t, l;
+        if (!d->k.count) continue;
+        if (d->x - sc->ex > FXI(24) || sc->ex - d->x > FXI(24) || d->z - sc->ez > FXI(24) || sc->ez - d->z > FXI(24))
+            continue;
+        l = QUAD_LIGHT(world_light(sc->w, fx_floor(d->x), fx_floor(d->y + FX_ONE / 4), fx_floor(d->z)), sky_dim);
+        t = item_icon_tex(d->k.item);
+        if (t < 0 && (d->k.item < I_STICK || d->k.item >= I_END)) continue;
+        glPushMatrix();
+        glTranslatef32((d->x - sc->ex) / 4, (d->y - sc->ey + FX_ONE / 8) / 4, (d->z - sc->ez) / 4);
+        glRotateYi((int)(d->age % 120) * 32768 / 120);
+        glBindTexture(GL_TEXTURE_2D, t >= 0 ? tex_id[t] : icon_id[d->k.item - I_STICK]);
+        glBegin(GL_QUADS);
+        if (t >= 0) {
+            for (f = 0; f < 6; f++) {
+                GFX_COLOR = shade[face_shade[f]][l];
+                for (k = 0; k < 4; k++) {
+                    glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
+                    glVertex3v16(cube[f][k][0] * S - S / 2, cube[f][k][1] * S - S / 2, cube[f][k][2] * S - S / 2);
+                }
+            }
+            *budget -= 6;
+        } else {
+            GFX_COLOR = shade[0][l];
+            for (k = 0; k < 4; k++) {
+                glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
+                glVertex3v16((uvs[k][0] ? 1 : -1) * S * 4 / 5, (uvs[k][1] ? -S / 2 : S * 11 / 10), 0);
+            }
+            *budget -= 1;
+        }
+        glPopMatrix(1);
+    }
+}
+
 static int draw_world(const Scene *sc)
 {
     int n, budget = MAX_SUBMIT;
@@ -223,6 +279,7 @@ static int draw_world(const Scene *sc)
     /* Unlit faces only matter away from open sky (caves, sealed rooms). */
     if ((world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)) >> 4) < 15)
         draw_pass(PASS_DARK, n, &budget);
+    draw_drops(sc, &budget);
     draw_pass(PASS_WATER, n, &budget);
     return MAX_SUBMIT - budget;
 }

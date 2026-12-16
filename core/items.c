@@ -44,6 +44,9 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_PLANKS].burn = 300;
     BLOCK_ITEMS[B_TABLE].burn = 300;
     BLOCK_ITEMS[B_CHEST].burn = 300;
+    BLOCK_ITEMS[B_PLANK_SLAB].burn = 150;
+    BLOCK_ITEMS[B_PLANK_STAIRS].burn = 300;
+    BLOCK_ITEMS[B_DOOR].stack = 1;
     BLOCK_ITEMS[B_COBBLE].smelt = B_STONE;
     BLOCK_ITEMS[B_SAND].smelt = B_GLASS;
     BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
@@ -140,6 +143,11 @@ const Recipe RECIPES[] = {
     R2(I_IRON_SHOVEL,  1, 1, I_IRON_INGOT, 1, I_STICK, 2),
     R2(I_IRON_SWORD,   1, 1, I_IRON_INGOT, 2, I_STICK, 1),
     R2(B_BRICK,        4, 1, B_STONE, 2, B_DIRT, 2),
+    R1(B_PLANK_SLAB,   6, 1, B_PLANKS, 3),
+    R1(B_COBBLE_SLAB,  6, 1, B_COBBLE, 3),
+    R1(B_PLANK_STAIRS, 4, 1, B_PLANKS, 6),
+    R1(B_COBBLE_STAIRS,4, 1, B_COBBLE, 6),
+    R1(B_DOOR,         1, 1, B_PLANKS, 6),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -154,7 +162,8 @@ int can_craft(const Inventory *inv, int r)
 
 const item_t CREATIVE_ITEMS[] = {
     B_GRASS, B_DIRT, B_STONE, B_COBBLE, B_LOG, B_PLANKS, B_LEAVES, B_SAND, B_GLASS, B_BRICK,
-    B_LAMP, B_COAL_ORE, B_IRON_ORE, B_TABLE, B_FURNACE, B_CHEST, B_BEDROCK, B_WATER, 0
+    B_LAMP, B_COAL_ORE, B_IRON_ORE, B_TABLE, B_FURNACE, B_CHEST, B_PLANK_SLAB, B_COBBLE_SLAB,
+    B_PLANK_STAIRS, B_COBBLE_STAIRS, B_DOOR, B_BEDROCK, B_WATER, 0
 };
 
 /* ---- day and night ---- */

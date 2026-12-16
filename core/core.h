@@ -20,13 +20,14 @@ enum {
     B_AIR = 0, B_STONE, B_GRASS, B_DIRT, B_COBBLE, B_PLANKS, B_LOG, B_LEAVES,
     B_SAND, B_WATER, B_GLASS, B_BEDROCK, B_COAL_ORE, B_IRON_ORE, B_LAMP, B_BRICK,
     B_TABLE, B_FURNACE, B_CHEST,
+    B_PLANK_SLAB, B_COBBLE_SLAB, B_PLANK_STAIRS, B_COBBLE_STAIRS, B_DOOR,   /* 0.4.1: shaped blocks */
     B_COUNT
 };
 enum {
     T_STONE = 0, T_GRASS_TOP, T_GRASS_SIDE, T_DIRT, T_COBBLE, T_PLANKS, T_LOG_SIDE,
     T_LOG_TOP, T_LEAVES, T_SAND, T_WATER, T_GLASS, T_BEDROCK, T_COAL_ORE, T_IRON_ORE,
     T_LAMP, T_BRICK, T_TABLE_TOP, T_TABLE_SIDE, T_FURNACE_FRONT, T_FURNACE_SIDE, T_FURNACE_TOP,
-    T_CHEST_FRONT, T_CHEST_SIDE, T_CHEST_TOP, T_COUNT
+    T_CHEST_FRONT, T_CHEST_SIDE, T_CHEST_TOP, T_FURNACE_LIT, T_DOOR_LOW, T_DOOR_TOP, T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -45,7 +46,13 @@ typedef struct {
     uint8_t hard;         /* hardness in tenths; 255 = cannot be broken */
     uint8_t tool;         /* TOOL_* that digs it fastest */
     uint8_t tier;         /* lowest tool tier that gets the drop; 0 = any, even a hand */
+    uint8_t shape;        /* SHAPE_*: 0 = a full cube; anything else is drawn and collides as boxes */
 } BlockInfo;
+/* shaped blocks (slabs, stairs, doors) are made of boxes in quarter-block units, 0..4 on each axis */
+enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS_S, SHAPE_STAIRS_E, SHAPE_STAIRS_W,
+       SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3, SHAPE_COUNT };
+typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
+extern const Shape SHAPES[SHAPE_COUNT];
 extern BlockInfo BLOCKS[STATE_MAX];
 extern int STATE_COUNT;
 void registry_init(void);                         /* idempotent; world_init calls it */
@@ -63,11 +70,14 @@ typedef struct {
     uint16_t nonair;
 } Section;
 
-/* One merged rectangle of faces. Coordinates are local to the section. */
+/* One merged rectangle of faces. Coordinates are local to the section, in blocks;
+ * a FINE quad (a face of a slab, stair or door) has them in quarter blocks instead. */
 /* light: high 4 bits sky light, low 4 bits block light; the renderer dims sky light at night */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
 /* the light a quad shows with the sky dimmed by dark (0 day .. 11 night) */
 #define QUAD_LIGHT(l, dark) ((((l) >> 4) - (dark)) > ((l) & 15) ? (((l) >> 4) - (dark)) : ((l) & 15))
+#define QUAD_FINE 8                   /* flag in face */
+#define QUAD_FACE(q) ((q)->face & 7)
 #define QUADS_PER_CHUNK 32
 typedef struct MeshChunk {
     struct MeshChunk *next;
@@ -136,7 +146,7 @@ void light_block_changed(World *w, int32_t x, int32_t y, int32_t z);
 /* ---- meshing ---- */
 void mesh_section(World *w, Column *c, int sy);
 void mesh_free(World *w, SecSlot *s);
-/* expands a quad into 4 corners (section-local blocks) and texture coords (in blocks) */
+/* expands a quad into 4 corners and texture coords, both in quarter blocks (section-local) */
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);
 /* integer frustum test for a section; rel = section centre minus eye, fx */
 int  view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
@@ -153,7 +163,7 @@ typedef struct { int8_t fwd, strafe; uint8_t jump, down; } TickInput;
 #define EYE_H 6636                    /* 1.62 blocks */
 #define PITCH_MAX 16000
 void player_tick(World *w, Player *p, const TickInput *in);
-typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; } RayHit;
+typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */
 RayHit player_raycast(const World *w, const Player *p);
 int  player_overlaps_block(const Player *p, int32_t x, int32_t y, int32_t z);
 
@@ -175,7 +185,7 @@ typedef struct {
     uint8_t tool, tier;   /* TOOL_*, 1 wood 2 stone 3 iron */
     uint8_t speed;        /* digging speed with the right block, hand = 1 */
     uint16_t uses;        /* 0 = never wears out */
-    uint8_t food;         /* health it gives back when eaten (half hearts) */
+    uint8_t food;         /* hunger it fills when eaten (half drumsticks) */
     uint8_t burn_pad;
     uint16_t burn;        /* furnace fuel, ticks */
     item_t smelt;         /* what a furnace makes of it, 0 = nothing */
@@ -240,10 +250,16 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_CRAFTED = 32, SIM_EV_CRAFT_FAIL = 64, SIM_EV_STALL = 128,
        SIM_EV_OPEN_TABLE = 256, SIM_EV_OPEN_CHEST = 512, SIM_EV_OPEN_FURNACE = 1024,
        SIM_EV_HURT = 2048, SIM_EV_DIED = 4096, SIM_EV_ATE = 8192, SIM_EV_FULL = 16384,
-       SIM_EV_TOOL_BROKE = 32768 };
+       SIM_EV_TOOL_BROKE = 32768, SIM_EV_PICKED = 65536, SIM_EV_DOOR = 131072 };
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE };
 #define HEALTH_MAX 20
 #define AIR_MAX    300
+#define FOOD_MAX   20
+#define TIRED_FOOD 1000                 /* tiredness that costs one point of food */
+#define DROP_MAX   64
+#define DROP_AGE   6000                 /* items on the ground vanish after 5 minutes */
+/* an item stack lying in the world */
+typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Drop;
 typedef struct {
     Player    pl;
     Inventory inv;
@@ -263,6 +279,9 @@ typedef struct {
     uint16_t  dig, dig_need;          /* progress on the block being dug, and what it takes */
     int32_t   open_x, open_y, open_z;
     BlockEnt  ent[ENT_MAX];
+    uint8_t   food;                   /* hunger bar, half drumsticks; health comes back while it is nearly full */
+    uint16_t  tired;                  /* exertion since food last went down */
+    Drop      drop[DROP_MAX];         /* items on the ground (count 0 = free) */
 } Sim;
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
@@ -275,7 +294,7 @@ uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optio
 Slot    *sim_slot(Sim *s, int slot);  /* inventory or open container slot, NULL if none */
 BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
-#define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6))
+#define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24)
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -293,7 +312,7 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    2             /* the block/item set this build knows */
+#define DATA_VERSION    3             /* the block/item set this build knows (3: slabs, stairs, doors) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

@@ -4,7 +4,9 @@
 #include <string.h>
 
 #define BLK(disp, idn, pr, sol, opq, em, top, side, bot, dr, hd, tl, tr) \
-    { disp, idn, pr, sol, opq, em, { side, side, top, bot, side, side }, dr, hd, tl, tr }
+    { disp, idn, pr, sol, opq, em, { side, side, top, bot, side, side }, dr, hd, tl, tr, SHAPE_CUBE }
+#define SHP(disp, idn, pr, tex, dr, hd, tl, tr, shape) \
+    { disp, idn, pr, 1, 0, 0, { tex, tex, tex, tex, tex, tex }, dr, hd, tl, tr, shape }
 
 BlockInfo BLOCKS[STATE_MAX] = {
     /*  display        file name         props          solid opaque emit top          side          bottom        drop        hard tool       tier */
@@ -27,10 +29,75 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLK("Crafting table", "crafting_table", NULL,       1, 1,  0, T_TABLE_TOP,   T_TABLE_SIDE,  T_PLANKS,     B_TABLE,     25, TOOL_AXE,    0),
     BLK("Furnace",     "furnace",        "facing=south", 1, 1, 0, T_FURNACE_TOP, T_FURNACE_SIDE, T_FURNACE_TOP, B_FURNACE, 35, TOOL_PICK,   1),
     BLK("Chest",       "chest",          "facing=south", 1, 1, 0, T_CHEST_TOP,   T_CHEST_SIDE,  T_CHEST_TOP,  B_CHEST,     25, TOOL_AXE,    0),
+    SHP("Oak slab",          "oak_slab",           "type=bottom",  T_PLANKS,   B_PLANK_SLAB,    20, TOOL_AXE,  0, SHAPE_SLAB_LOW),
+    SHP("Cobble slab",       "cobblestone_slab",   "type=bottom",  T_COBBLE,   B_COBBLE_SLAB,   20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
+    SHP("Oak stairs",        "oak_stairs",         "facing=south", T_PLANKS,   B_PLANK_STAIRS,  20, TOOL_AXE,  0, SHAPE_STAIRS_S),
+    SHP("Cobble stairs",     "cobblestone_stairs", "facing=south", T_COBBLE,   B_COBBLE_STAIRS, 20, TOOL_PICK, 1, SHAPE_STAIRS_S),
+    SHP("Oak door",          "oak_door",           "facing=south,half=lower,open=false", T_DOOR_LOW, B_DOOR, 30, TOOL_AXE, 0, SHAPE_PANEL_Z0),
 };
 int STATE_COUNT = B_COUNT;
 
 /* extra states: a copy of the default state with different properties and faces */
+/* boxes in quarter blocks. Stairs climb toward their facing (the way the player looked when placing).
+ * Door panels: a closed door stands on the side nearest the player who placed it */
+const Shape SHAPES[SHAPE_COUNT] = {
+    { 1, { { 0, 0, 0, 4, 4, 4 } } },
+    { 1, { { 0, 0, 0, 4, 2, 4 } } },
+    { 1, { { 0, 2, 0, 4, 4, 4 } } },
+    { 2, { { 0, 0, 0, 4, 2, 4 }, { 0, 2, 0, 4, 4, 2 } } },   /* north: -z */
+    { 2, { { 0, 0, 0, 4, 2, 4 }, { 0, 2, 2, 4, 4, 4 } } },   /* south: +z */
+    { 2, { { 0, 0, 0, 4, 2, 4 }, { 2, 2, 0, 4, 4, 4 } } },   /* east: +x */
+    { 2, { { 0, 0, 0, 4, 2, 4 }, { 0, 2, 0, 2, 4, 4 } } },   /* west: -x */
+    { 1, { { 0, 0, 0, 4, 4, 1 } } },
+    { 1, { { 0, 0, 3, 4, 4, 4 } } },
+    { 1, { { 0, 0, 0, 1, 4, 4 } } },
+    { 1, { { 3, 0, 0, 4, 4, 4 } } },
+};
+
+static const char *const FACING[4] = { "south", "north", "east", "west" };
+
+static BlockInfo *add_state(bid_t base, const char *props)
+{
+    BlockInfo *b = &BLOCKS[STATE_COUNT++];
+    *b = BLOCKS[base];
+    b->props = props;
+    return b;
+}
+
+/* states of the 0.4.1 blocks: slab tops, stair facings, doors, lit furnaces */
+static void shaped_states(void)
+{
+    static const uint8_t STAIR[4] = { SHAPE_STAIRS_S, SHAPE_STAIRS_N, SHAPE_STAIRS_E, SHAPE_STAIRS_W };
+    static const uint8_t SHUT[4] = { SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3 };
+    static const uint8_t OPEN[4] = { SHAPE_PANEL_X0, SHAPE_PANEL_X3, SHAPE_PANEL_Z3, SHAPE_PANEL_Z0 };
+    static const uint8_t FRONT[4] = { 4, 5, 0, 1 };
+    static char door[16][48], stairs[4][16], lit[4][32];
+    int f, h, o, k = 0;
+    add_state(B_PLANK_SLAB, "type=top")->shape = SHAPE_SLAB_HIGH;
+    add_state(B_COBBLE_SLAB, "type=top")->shape = SHAPE_SLAB_HIGH;
+    for (f = 1; f < 4; f++) {
+        snprintf(stairs[f], sizeof(stairs[f]), "facing=%s", FACING[f]);
+        add_state(B_PLANK_STAIRS, stairs[f])->shape = STAIR[f];
+        add_state(B_COBBLE_STAIRS, stairs[f])->shape = STAIR[f];
+    }
+    for (f = 0; f < 4; f++) for (h = 0; h < 2; h++) for (o = 0; o < 2; o++, k++) {
+        BlockInfo *b;
+        if (!f && !h && !o) continue;                   /* the default state */
+        snprintf(door[k], sizeof(door[k]), "facing=%s,half=%s,open=%s", FACING[f], h ? "upper" : "lower", o ? "true" : "false");
+        b = add_state(B_DOOR, door[k]);
+        b->shape = o ? OPEN[f] : SHUT[f];
+        if (h) memset(b->tex, T_DOOR_TOP, 6);
+    }
+    for (f = 0; f < 4; f++) {
+        BlockInfo *b;
+        snprintf(lit[f], sizeof(lit[f]), "facing=%s,lit=true", FACING[f]);
+        b = add_state(B_FURNACE, lit[f]);
+        b->tex[0] = b->tex[1] = b->tex[4] = b->tex[5] = T_FURNACE_SIDE;
+        b->tex[FRONT[f]] = T_FURNACE_LIT;
+        b->emit = 13;
+    }
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -55,6 +122,7 @@ void registry_init(void)
         b->props = X[i].props;
         memcpy(b->tex, X[i].tex, 6);
     }
+    shaped_states();
 }
 
 int state_base(bid_t id)
@@ -208,6 +276,18 @@ void tex_generate(int t, uint16_t out[256])
         case T_FURNACE_TOP:
             c = (t == T_FURNACE_TOP && (x == 0 || y == 0 || x == 15 || y == 15)) ? rgb(80, 80, 82)
                                                                                 : speck(T_COBBLE, x / 2, y / 2, 118, 118, 120, 16);
+            break;
+        case T_FURNACE_LIT:
+            if (x >= 4 && x <= 11 && y >= 8 && y <= 13)
+                c = (y == 13 || x == 4 || x == 11) ? rgb(60, 60, 62) : speck(t, x, y, 250, (y & 1) ? 150 : 200, 40, 30);
+            else c = speck(T_COBBLE, x / 2, y / 2, 118, 118, 120, 16);
+            break;
+        case T_DOOR_LOW:
+        case T_DOOR_TOP:
+            if (x == 0 || x == 15 || y == 0 || y == 15) c = rgb(96, 70, 40);
+            else if (t == T_DOOR_TOP && x >= 3 && x <= 12 && y >= 3 && y <= 12 && x != 7 && x != 8 && y != 7 && y != 8) c = 0;
+            else if (t == T_DOOR_LOW && x == 12 && y >= 1 && y <= 2) c = rgb(60, 60, 64);   /* the handle */
+            else c = speck(t, x / 3, y, 176, 138, 82, 10);
             break;
         case T_CHEST_FRONT:
         case T_CHEST_SIDE:

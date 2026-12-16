@@ -50,6 +50,7 @@ typedef struct {
     int underground;                  /* eye sees no sky */
     int in_water;
     int dark;                         /* 0 day .. 11 night: how far sky light is dimmed */
+    const Drop *drops;                /* DROP_MAX items on the ground; count 0 = empty */
 } Scene;
 
 void app_init(const Platform *p);

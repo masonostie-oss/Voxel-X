@@ -237,6 +237,8 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
  *  item names: u16 n, n x (u8 len, name)           (slots below refer to these by index)
  *  inventory: u8 n, n x slot
  *  block entities: u16 n, n x (i32 x, u8 y, i32 z, u8 kind, u16 burn, u16 burn max, u16 cook, u8 n, n x slot)
+ *  then, from 0.4.1 (older builds stop reading before it; worlds without it get full food and no drops):
+ *  u8 food, u16 tiredness, u16 n, n x (i32 x y z, i32 fall speed, u16 name, u8 count, u16 wear, u16 age, u8 wait)
  *  slot: u8 index, u16 name, u8 count, u16 wear
  * COMMIT (format 2, read only): the same up to pitch, then u8 selected, u16 n, n x (u8 len, name, u16 count) */
 #define NAMES_MAX 64
@@ -293,6 +295,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     t.n = 0;
     body = pack_slots(o, 0, sim->inv.s, INV_N, &t, 0);
     for (i = 0; i < ENT_MAX; i++) if (sim->ent[i].kind) body = pack_slots(o, body, sim->ent[i].s, CHEST_N, &t, 0);
+    for (i = 0; i < DROP_MAX; i++) if (sim->drop[i].k.count) name_ix(&t, sim->drop[i].k.item);
     ow_w16(o + n, (uint32_t)t.n);
     n += 2;
     for (i = 0; i < t.n; i++) {
@@ -314,6 +317,20 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             n = pack_slots(o, n + 16, e->s, CHEST_N, &t, 1);
         }
     }
+    o[n] = sim->food; ow_w16(o + n + 1, sim->tired);
+    n += 5;
+    for (i = 0, nent = 0; i < DROP_MAX; i++) {
+        const Drop *d = &sim->drop[i];
+        int ix;
+        if (!d->k.count || (ix = name_ix(&t, d->k.item)) < 0) continue;
+        ow_w32(o + n, (uint32_t)d->x); ow_w32(o + n + 4, (uint32_t)d->y); ow_w32(o + n + 8, (uint32_t)d->z);
+        ow_w32(o + n + 12, (uint32_t)d->vy);
+        ow_w16(o + n + 16, (uint32_t)ix); o[n + 18] = d->k.count; ow_w16(o + n + 19, d->k.used);
+        ow_w16(o + n + 21, d->age); o[n + 23] = d->wait;
+        n += 24;
+        nent++;
+    }
+    ow_w16(o + n - 24 * nent - 2, (uint32_t)nent);
     return n;
 }
 
@@ -414,6 +431,24 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
             o += 16;
             if (!parse_slots(p, len, &o, e->s, CHEST_N, names, (int)nn)) return 0;
             if (e->kind != ENT_CHEST && e->kind != ENT_FURNACE) memset(e, 0, sizeof(*e));
+        }
+        if (o + 5 <= len) {                             /* 0.4.1: hunger and items on the ground */
+            uint32_t nd, k = 0;
+            sim.food = p[o] > FOOD_MAX ? FOOD_MAX : p[o];
+            sim.tired = (uint16_t)ow_r16(p + o + 1);
+            nd = ow_r16(p + o + 3);
+            o += 5;
+            if (nd > DROP_MAX || o + 24 * nd > len) return 0;
+            for (i = 0; i < nd; i++, o += 24) {
+                Drop *d = &sim.drop[k];
+                int ix = (int)ow_r16(p + o + 16);
+                if (ix >= (int)nn || names[ix] < 0 || !p[o + 18]) continue;   /* unknown item: gone */
+                d->x = (fx32)ow_r32(p + o); d->y = (fx32)ow_r32(p + o + 4); d->z = (fx32)ow_r32(p + o + 8);
+                d->vy = (fx32)ow_r32(p + o + 12);
+                d->k.item = (item_t)names[ix]; d->k.count = p[o + 18]; d->k.used = (uint16_t)ow_r16(p + o + 19);
+                d->age = (uint16_t)ow_r16(p + o + 21); d->wait = p[o + 23];
+                k++;
+            }
         }
     }
     s->seq = seq;

@@ -15,8 +15,20 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
     int32_t y0 = fx_floor(y), y1 = fx_floor(y + HEIGHT - 1);
     int32_t z0 = fx_floor(z - HALF_W), z1 = fx_floor(z + HALF_W - 1);
     int32_t i, j, k;
-    for (j = y0; j <= y1; j++) for (k = z0; k <= z1; k++) for (i = x0; i <= x1; i++)
-        if (BLOCKS[world_get(w, i, j, k)].solid) return 1;
+    for (j = y0; j <= y1; j++) for (k = z0; k <= z1; k++) for (i = x0; i <= x1; i++) {
+        const BlockInfo *b = &BLOCKS[world_get(w, i, j, k)];
+        const Shape *sh;
+        int n;
+        if (!b->solid) continue;
+        if (!b->shape) return 1;
+        sh = &SHAPES[b->shape];                       /* slabs, stairs, doors: only their boxes */
+        for (n = 0; n < sh->n; n++) {
+            const uint8_t *q = sh->box[n];
+            if (x - HALF_W < FXI(i) + q[3] * 1024 && x + HALF_W > FXI(i) + q[0] * 1024 &&
+                y < FXI(j) + q[4] * 1024 && y + HEIGHT > FXI(j) + q[1] * 1024 &&
+                z - HALF_W < FXI(k) + q[5] * 1024 && z + HALF_W > FXI(k) + q[2] * 1024) return 1;
+        }
+    }
     return 0;
 }
 
@@ -45,6 +57,24 @@ static int move_axis(const World *w, Player *p, int axis, fx32 d)
         d -= step;
     }
     return 0;
+}
+
+/* walking into something half a block high (a slab, a stair) steps up onto it */
+static int move_walk(const World *w, Player *p, int axis, fx32 d)
+{
+    fx32 start = axis == 0 ? p->x : p->z, moved;
+    Player t;
+    int hit;
+    if (!move_axis(w, p, axis, d)) return 0;
+    if (!p->on_ground || p->flying || box_hits(w, p->x, p->y + 2048, p->z)) return 1;
+    t = *p;
+    t.y += 2048;
+    hit = move_axis(w, &t, axis, d - ((axis == 0 ? p->x : p->z) - start));
+    moved = axis == 0 ? t.x - p->x : t.z - p->z;
+    if (!moved) return 1;
+    move_axis(w, &t, 1, -2048);                      /* settle onto the step */
+    p->x = t.x; p->y = t.y; p->z = t.z;
+    return hit;
 }
 
 void player_tick(World *w, Player *p, const TickInput *in)
@@ -78,8 +108,8 @@ void player_tick(World *w, Player *p, const TickInput *in)
         if (p->vy < -TERMINAL) p->vy = -TERMINAL;
     }
 
-    hit_x = move_axis(w, p, 0, p->vx);
-    hit_z = move_axis(w, p, 2, p->vz);
+    hit_x = move_walk(w, p, 0, p->vx);
+    hit_z = move_walk(w, p, 2, p->vz);
     p->on_ground = 0;
     if (move_axis(w, p, 1, p->vy)) {
         if (p->vy < 0) p->on_ground = 1;
@@ -90,25 +120,55 @@ void player_tick(World *w, Player *p, const TickInput *in)
     if (p->y < FXI(-32)) { p->y = FXI(WORLD_H); p->vy = 0; }
 }
 
+/* the box of a shaped block that holds a point (fx, relative to the block's corner), or NULL */
+static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
+{
+    const Shape *sh = &SHAPES[b->shape];
+    int n;
+    for (n = 0; n < sh->n; n++) {
+        const uint8_t *q = sh->box[n];
+        if (x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024)
+            return q;
+    }
+    return NULL;
+}
+
 RayHit player_raycast(const World *w, const Player *p)
 {
-    RayHit r = { 0, 0, 0, 0, 0, 0, 0 };
+    RayHit r = { 0, 0, 0, 0, 0, 0, 0, 0 };
     fx32 cp = fx_cos((uint16_t)p->pitch);
     fx32 dx = fx_mul(fx_sin(p->yaw), cp), dy = fx_sin((uint16_t)p->pitch), dz = fx_mul(fx_cos(p->yaw), cp);
     fx32 ex = p->x, ey = p->y + EYE_H, ez = p->z;
-    int32_t lx = fx_floor(ex), ly = fx_floor(ey), lz = fx_floor(ez);
+    int32_t cx = fx_floor(ex), cy = fx_floor(ey), cz = fx_floor(ez), lx = cx, ly = cy, lz = cz;
+    const BlockInfo *b = NULL;                                   /* the shaped block the ray is inside, if any */
     int i;
     for (i = 1; i <= 320; i++) {                                 /* 5 blocks in 1/64 steps */
-        int32_t bx = fx_floor(ex + dx * i / 64), by = fx_floor(ey + dy * i / 64),
-                bz = fx_floor(ez + dz * i / 64);
+        fx32 hx = ex + dx * i / 64, hy = ey + dy * i / 64, hz = ez + dz * i / 64;
+        int32_t bx = fx_floor(hx), by = fx_floor(hy), bz = fx_floor(hz);
         bid_t id;
-        if (bx == lx && by == ly && bz == lz) continue;
-        id = world_get(w, bx, by, bz);
-        if (id != B_AIR && id != B_WATER) {
-            r.hit = 1; r.x = bx; r.y = by; r.z = bz; r.px = lx; r.py = ly; r.pz = lz;
-            return r;
+        if (bx == cx && by == cy && bz == cz) {
+            const uint8_t *q;
+            fx32 ox, oy, oz;
+            if (!b || !(q = in_shape(b, hx - FXI(bx), hy - FXI(by), hz - FXI(bz)))) continue;
+            /* reached the box from inside its own block: "placed against" is the face it came through */
+            ox = ex + dx * (i - 1) / 64 - FXI(bx); oy = ey + dy * (i - 1) / 64 - FXI(by); oz = ez + dz * (i - 1) / 64 - FXI(bz);
+            lx = bx; ly = by; lz = bz;
+            if (oy >= q[4] * 1024) ly++;
+            else if (oy < q[1] * 1024) ly--;
+            else if (ox >= q[3] * 1024) lx++;
+            else if (ox < q[0] * 1024) lx--;
+            else if (oz >= q[5] * 1024) lz++;
+            else lz--;
+        } else {
+            lx = cx; ly = cy; lz = cz;
+            cx = bx; cy = by; cz = bz;
+            id = world_get(w, bx, by, bz);
+            b = BLOCKS[id].shape ? &BLOCKS[id] : NULL;
+            if (id == B_AIR || id == B_WATER) continue;
+            if (b && !in_shape(b, hx - FXI(bx), hy - FXI(by), hz - FXI(bz))) continue;   /* past a slab, over a stair */
         }
-        lx = bx; ly = by; lz = bz;
+        r.hit = 1; r.x = bx; r.y = by; r.z = bz; r.px = lx; r.py = ly; r.pz = lz; r.hy = hy;
+        return r;
     }
     return r;
 }

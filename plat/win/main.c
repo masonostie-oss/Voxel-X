@@ -27,7 +27,7 @@ static char typed;
 static char dropped[520];
 static WINDOWPLACEMENT saved_place = { sizeof(saved_place), 0, 0, { 0, 0 }, { 0, 0 }, { 0, 0, 0, 0 } };
 
-static GLuint tex[T_COUNT], overlay_tex, lists;
+static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, lists;
 #define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * WORLD_SECS_Y)
 static uint32_t cache_rev[SLOTS];
 static uint16_t canvas_px[CANVAS_MAX * CANVAS_H];
@@ -146,10 +146,12 @@ static void gl_setup(void)
 {
     int t, i;
     glGenTextures(T_COUNT, tex);
-    for (t = 0; t < T_COUNT; t++) {
+    glGenTextures(I_END - I_STICK, icon_tex);
+    for (t = 0; t < T_COUNT + I_END - I_STICK; t++) {
         uint16_t px[256];
         uint8_t rgba[256 * 4];
-        tex_generate(t, px);
+        if (t < T_COUNT) tex_generate(t, px);
+        else item_icon((item_t)(I_STICK + t - T_COUNT), px);
         for (i = 0; i < 256; i++) {
             int r = px[i] & 31, g = (px[i] >> 5) & 31, b = (px[i] >> 10) & 31;
             rgba[i * 4] = (uint8_t)(r * 255 / 31);
@@ -157,7 +159,7 @@ static void gl_setup(void)
             rgba[i * 4 + 2] = (uint8_t)(b * 255 / 31);
             rgba[i * 4 + 3] = (uint8_t)((px[i] & 0x8000) ? (t == T_WATER ? 170 : 255) : 0);
         }
-        glBindTexture(GL_TEXTURE_2D, tex[t]);
+        glBindTexture(GL_TEXTURE_2D, t < T_COUNT ? tex[t] : icon_tex[t - T_COUNT]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
@@ -189,17 +191,69 @@ static void compile(const SecSlot *s, GLuint list, int water, int dark)
                 glBegin(GL_QUADS);
                 open = 1;
             }
-            l = (0.07f + 0.93f * powf((float)QUAD_LIGHT(q->light, dark) / 15.0f, 1.4f)) * shade[q->face];
+            l = (0.07f + 0.93f * powf((float)QUAD_LIGHT(q->light, dark) / 15.0f, 1.4f)) * shade[QUAD_FACE(q)];
             glColor3f(l, l, l);
             quad_corners(q, pos, uv);
             for (k = 0; k < 4; k++) {
-                glTexCoord2f(uv[k][0], uv[k][1]);
-                glVertex3f(pos[k][0], pos[k][1], pos[k][2]);
+                glTexCoord2f(uv[k][0] * 0.25f, uv[k][1] * 0.25f);   /* quarter blocks */
+                glVertex3f(pos[k][0] * 0.25f, pos[k][1] * 0.25f, pos[k][2] * 0.25f);
             }
         }
         if (open) glEnd();
     }
     glEndList();
+}
+
+/* items on the ground: block items as small spinning cubes, other items as a spinning flat icon */
+static void draw_drops(const Scene *sc, float ex, float ey, float ez)
+{
+    static const signed char cube[6][4][3] = {
+        { {0,0,0},{0,1,0},{1,1,0},{1,0,0} }, { {0,0,1},{1,0,1},{1,1,1},{0,1,1} },
+        { {0,1,0},{0,1,1},{1,1,1},{1,1,0} }, { {0,0,0},{1,0,0},{1,0,1},{0,0,1} },
+        { {0,0,0},{0,0,1},{0,1,1},{0,1,0} }, { {1,0,0},{1,1,0},{1,1,1},{1,0,1} } };
+    static const float uvs[4][2] = { {0,1},{0,0},{1,0},{1,1} };
+    int i, f, v;
+    if (!sc->drops) return;
+    glDisable(GL_CULL_FACE);
+    for (i = 0; i < DROP_MAX; i++) {
+        const Drop *d = &sc->drops[i];
+        int t, l;
+        float b;
+        if (!d->k.count) continue;
+        l = QUAD_LIGHT(world_light(sc->w, fx_floor(d->x), fx_floor(d->y + FX_ONE / 4), fx_floor(d->z)), sc->dark);
+        b = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+        t = item_icon_tex(d->k.item);
+        glPushMatrix();
+        glTranslatef(d->x / 4096.0f - ex, d->y / 4096.0f - ey + 0.13f, d->z / 4096.0f - ez);
+        glRotatef((float)(d->age % 120) * 3.0f, 0, 1, 0);
+        if (t >= 0) {
+            glBindTexture(GL_TEXTURE_2D, tex[t]);
+            glScalef(0.25f, 0.25f, 0.25f);
+            glTranslatef(-0.5f, -0.5f, -0.5f);
+            glBegin(GL_QUADS);
+            for (f = 0; f < 6; f++) {
+                float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
+                glColor3f(b * sh, b * sh, b * sh);
+                for (v = 0; v < 4; v++) {
+                    glTexCoord2f(uvs[v][0], uvs[v][1]);
+                    glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);
+                }
+            }
+            glEnd();
+        } else if (d->k.item >= I_STICK && d->k.item < I_END) {
+            glBindTexture(GL_TEXTURE_2D, icon_tex[d->k.item - I_STICK]);
+            glColor3f(b, b, b);
+            glBegin(GL_QUADS);
+            glTexCoord2f(0, 1); glVertex3f(-0.2f, -0.13f, 0);
+            glTexCoord2f(1, 1); glVertex3f(0.2f, -0.13f, 0);
+            glTexCoord2f(1, 0); glVertex3f(0.2f, 0.27f, 0);
+            glTexCoord2f(0, 0); glVertex3f(-0.2f, 0.27f, 0);
+            glEnd();
+        }
+        glPopMatrix();
+    }
+    glColor3f(1, 1, 1);
+    glEnable(GL_CULL_FACE);
 }
 
 static void draw_world(const Scene *sc, int *quads)
@@ -281,6 +335,7 @@ static void draw_world(const Scene *sc, int *quads)
     }
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+    draw_drops(sc, ex, ey, ez);
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);
 

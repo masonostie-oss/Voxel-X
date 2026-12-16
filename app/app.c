@@ -15,7 +15,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.4"
+#define VERSION "0.4.1"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
@@ -515,10 +515,10 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_FLY_OFF) toast("Walking");
     if (ev & SIM_EV_CRAFTED) toast("Crafted");
     if (ev & SIM_EV_CRAFT_FAIL) toast(A.sim.creative ? "Creative: take items instead" : "Not enough materials");
-    if (ev & SIM_EV_FULL) toast("No room in your inventory");
+    if (ev & SIM_EV_FULL) toast("Too many chests and furnaces");
     if (ev & SIM_EV_ATE) toast("Ate");
     if (ev & SIM_EV_TOOL_BROKE) toast("Your tool broke");
-    if (ev & SIM_EV_DIED) toast("You died - back at spawn");
+    if (ev & SIM_EV_DIED) toast("You died - your items are where you fell");
     return 1;
 }
 
@@ -589,9 +589,14 @@ static void draw_status(Canvas *top)
             fill(top, x0 + i * 8, 3, 7, 7, COL(3, 1, 1));
             if (hp >= 1) fill(top, x0 + i * 8 + 1, 4, hp >= 2 ? 5 : 2, 5, COL(29, 4, 4));
         }
+        for (i = 0; i < FOOD_MAX / 2; i++) {
+            int f = A.sim.food - i * 2;                  /* same 2 / 1 / 0 steps as hearts */
+            fill(top, x0 + i * 8, 12, 7, 7, COL(5, 3, 1));
+            if (f >= 1) fill(top, x0 + i * 8 + 1, 13, f >= 2 ? 5 : 2, 5, COL(28, 17, 5));
+        }
         if (A.sim.air < AIR_MAX) {
             int b = (A.sim.air + 29) / 30;
-            for (i = 0; i < b; i++) fill(top, x0 + i * 8 + 1, 12, 5, 5, COL(12, 20, 31));
+            for (i = 0; i < b; i++) fill(top, x0 + i * 8 + 1, 21, 5, 5, COL(12, 20, 31));
         }
     }
     if (A.sim.dig && A.sim.dig_need) {
@@ -612,7 +617,7 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     if (A.show_fps) t = mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads);
     t = mix(t, (uint32_t)A.readonly);
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
-    t = mix(mix(mix(t, A.sim.health), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
+    t = mix(mix(mix(mix(t, A.sim.health), A.sim.food), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
     b = mix(mix(b, A.sim.inv.sel), A.save.meta.creative);
     for (i = 0; i < HOTBAR_N; i++)
         b = mix(mix(mix(b, A.sim.inv.s[i].item), A.sim.inv.s[i].count), A.sim.inv.s[i].used);
@@ -816,7 +821,7 @@ static int items_screen(const Input *in, Canvas *bot)
     } else {
         centred(bot, 2, A.sim.creative ? "Inventory (creative)" : at_table ? "Crafting table" : "Inventory", COL(31, 31, 31), 1);
         if (!A.sim.creative) {
-            snprintf(buf, sizeof(buf), "Health %d/%d", A.sim.health, HEALTH_MAX);
+            snprintf(buf, sizeof(buf), "Health %d/%d  Food %d/%d", A.sim.health, HEALTH_MAX, A.sim.food, FOOD_MAX);
             centred(bot, 20, buf, COL(22, 22, 22), 1);
         }
         centred(bot, 40, A.pick >= 0 ? "Now tap where it goes" : "Tap a stack to pick it up", COL(20, 22, 24), 1);
@@ -1090,6 +1095,7 @@ void app_scene(Scene *s)
     s->underground = !(world_light(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) >> 4);
     s->in_water = world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) == B_WATER;
     s->dark = sky_dark(A.sim.time);
+    s->drops = A.sim.drop;
 }
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }

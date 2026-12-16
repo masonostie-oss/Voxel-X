@@ -1,10 +1,11 @@
 /* Replay files: Voxel-X start state and SimIn frames inside an ow-core replay file. SPDX-License-Identifier: MIT
+ * version 3 (0.4.1): the start state also holds hunger and items on the ground.
  * version 2 (0.4): 16-byte frames; the start state is the whole Sim in its fixed byte form. Item and block ids
  * are stored as numbers, so a replay plays only on a build with the same B_COUNT and I_END. */
 #include "core.h"
 #include <string.h>
 
-#define REPLAY_VERSION 2
+#define REPLAY_VERSION 3
 #define HDR_FIXED 20
 #define HDR_BYTES (HDR_FIXED + SIM_PACK_BYTES)
 static uint8_t hdr[HDR_BYTES];

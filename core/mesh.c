@@ -39,21 +39,22 @@ static const uint8_t FLIP[6] = { 1, 0, 1, 0, 0, 1 };
 
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
 {
-    const uint8_t *a = AXES[q->face];
-    uint8_t base[3];
-    int i;
-    base[0] = q->x; base[1] = q->y; base[2] = q->z;
-    if (SIGN[q->face] > 0) base[a[0]]++;
+    int f = QUAD_FACE(q), fine = q->face & QUAD_FINE, sc = fine ? 1 : 4;
+    const uint8_t *a = AXES[f];
+    int base[3], w = q->w * sc, h = q->h * sc, u0 = 0, v0 = 0, i;
+    base[0] = q->x * sc; base[1] = q->y * sc; base[2] = q->z * sc;
+    if (!fine && SIGN[f] > 0) base[a[0]] += 4;    /* fine quads already sit on their plane */
+    if (fine) { u0 = base[a[1]] & 3; v0 = base[a[2]] & 3; }   /* texture keeps its place in the block */
     for (i = 0; i < 4; i++) {
-        int k = FLIP[q->face] ? (4 - i) & 3 : i;
-        int u = (k == 1 || k == 2) ? q->w : 0;
-        int v = (k >= 2) ? q->h : 0;
-        pos[i][0] = base[0]; pos[i][1] = base[1]; pos[i][2] = base[2];
+        int k = FLIP[f] ? (4 - i) & 3 : i;
+        int u = (k == 1 || k == 2) ? w : 0;
+        int v = (k >= 2) ? h : 0;
+        pos[i][0] = (uint8_t)base[0]; pos[i][1] = (uint8_t)base[1]; pos[i][2] = (uint8_t)base[2];
         pos[i][a[1]] = (uint8_t)(pos[i][a[1]] + u);
         pos[i][a[2]] = (uint8_t)(pos[i][a[2]] + v);
-        uv[i][0] = (uint8_t)u;
+        uv[i][0] = (uint8_t)(u0 + u);
         /* side faces: texture row 0 goes at the top of the block */
-        uv[i][1] = (uint8_t)((q->face == 2 || q->face == 3) ? v : q->h - v);
+        uv[i][1] = (uint8_t)((f == 2 || f == 3) ? v0 + v : fine ? 4 - v0 - v : h - v);
     }
 }
 
@@ -63,6 +64,45 @@ typedef char tex_fits_mesh_key[T_COUNT <= 64 ? 1 : -1];   /* the mesh key keeps 
 static uint8_t lean_level(int l)
 {
     return (uint8_t)(!l ? 0 : l > 10 ? 15 : l > 5 ? 9 : 4);
+}
+
+/* slabs, stairs and doors: each face of each box, in quarter blocks. A face on the edge of the
+ * cell is hidden by an opaque neighbour; faces inside the cell are always drawn */
+static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit)
+{
+    static const int STRIDE[3] = { 1, 18 * 18, 18 };
+    int x, y, z, f, i;
+    for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int p = (y + 1) * 324 + (z + 1) * 18 + x + 1, cell[3];
+        const BlockInfo *bi = &BLOCKS[blk[p]];
+        const Shape *sh;
+        uint8_t l;
+        if (!bi->shape) continue;
+        sh = &SHAPES[bi->shape];
+        l = lit[p];
+        if (bi->emit) l |= 15;
+        if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
+        cell[0] = x; cell[1] = y; cell[2] = z;
+        for (i = 0; i < sh->n; i++) {
+            const uint8_t *b = sh->box[i];
+            for (f = 0; f < 6; f++) {
+                const uint8_t *a = AXES[f];
+                int plane = SIGN[f] > 0 ? b[3 + a[0]] : b[a[0]], edge = SIGN[f] > 0 ? plane == 4 : plane == 0;
+                int pos[3];
+                Quad q;
+                if (edge && BLOCKS[blk[p + STRIDE[a[0]] * SIGN[f]]].opaque) continue;
+                pos[a[0]] = cell[a[0]] * 4 + plane;
+                pos[a[1]] = cell[a[1]] * 4 + b[a[1]];
+                pos[a[2]] = cell[a[2]] * 4 + b[a[2]];
+                q.x = (uint8_t)pos[0]; q.y = (uint8_t)pos[1]; q.z = (uint8_t)pos[2];
+                q.w = (uint8_t)(b[3 + a[1]] - b[a[1]]); q.h = (uint8_t)(b[3 + a[2]] - b[a[2]]);
+                q.face = (uint8_t)(f | QUAD_FINE);
+                q.tex = bi->tex[f];
+                q.light = l;
+                emit(w, s, q);
+            }
+        }
+    }
 }
 
 void mesh_section(World *w, Column *c, int sy)
@@ -113,7 +153,7 @@ void mesh_section(World *w, Column *c, int sy)
                     uint8_t tex, l;
                     const BlockInfo *bi;
                     mask[v][u] = 0;
-                    if (b == B_AIR) continue;
+                    if (b == B_AIR || BLOCKS[b].shape) continue;   /* shaped blocks: see shaped_pass */
                     if (BLOCKS[n].opaque || n == b) {
                         /* leaves keep their inner faces so canopies look full */
                         if (w->lean_mesh || !(b == B_LEAVES && n == B_LEAVES && SIGN[f] > 0)) continue;
@@ -150,6 +190,7 @@ void mesh_section(World *w, Column *c, int sy)
             }
         }
     }
+    shaped_pass(w, s, blk, lit);
 }
 
 int view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)

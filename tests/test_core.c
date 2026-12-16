@@ -366,6 +366,10 @@ static void test_save(World *a, World *b)
     sim.ent[5].s[FURN_IN].item = I_APPLE; sim.ent[5].s[FURN_IN].count = 3;
     sim.ent[9].kind = ENT_CHEST; sim.ent[9].x = 2; sim.ent[9].y = 70; sim.ent[9].z = -2;
     sim.ent[9].s[26].item = B_GLASS; sim.ent[9].s[26].count = 64;
+    sim.food = 7; sim.tired = 345;
+    sim.drop[3].x = FXI(5) + 100; sim.drop[3].y = FXI(66); sim.drop[3].z = -FXI(2); sim.drop[3].vy = -300;
+    sim.drop[3].k.item = I_IRON_PICK; sim.drop[3].k.count = 1; sim.drop[3].k.used = 9; sim.drop[3].age = 77; sim.drop[3].wait = 5;
+    sim.drop[8].x = FXI(1); sim.drop[8].k.item = B_DOOR; sim.drop[8].k.count = 1;
     CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
     before = disk_state(b, TS_DIR, &q);
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
@@ -373,6 +377,9 @@ static void test_save(World *a, World *b)
     CHECK(world_get(b, 1, 70, 1) == log_x && world_get(b, -3, 70, -3) == log_x, "block state kept");
     CHECK(save_open(&s, TS_DIR) && inv_count(&s.sim.inv, B_LOG) == 200 && s.sim.inv.sel == 4, "inventory");
     CHECK(s.sim.inv.s[30].item == I_IRON_PICK && s.sim.inv.s[30].used == 17, "tool wear kept");
+    CHECK(s.sim.food == 7 && s.sim.tired == 345 && s.sim.drop[0].k.item == I_IRON_PICK && s.sim.drop[0].k.used == 9
+          && s.sim.drop[0].x == FXI(5) + 100 && s.sim.drop[0].vy == -300 && s.sim.drop[0].age == 77 && s.sim.drop[0].wait == 5
+          && s.sim.drop[1].k.item == B_DOOR && !s.sim.drop[2].k.count, "hunger and items on the ground kept");
     CHECK(s.sim.health == 9 && s.sim.air == 120 && s.sim.time == 30000 && s.sim.spawn_y == 71 && s.sim.rng == 777,
           "health, time and spawn kept");
     {
@@ -722,10 +729,162 @@ static void test_survival(World *w)
           "the furnace smelts cobblestone into stone");
 
     /* a fall of ten blocks costs seven half hearts */
+    CHECK(BLOCKS[world_get(w, fx, y + 1, 8)].props && strstr(BLOCKS[world_get(w, fx, y + 1, 8)].props, "lit=true")
+          && BLOCKS[world_get(w, fx, y + 1, 8)].emit, "a burning furnace looks lit");
+
+    /* a fall of ten blocks costs seven half hearts (food below 18, so nothing heals meanwhile) */
+    s.food = 17;
     s.pl.y += FXI(10); s.fall_top = s.pl.y; s.pl.vy = 0; s.health = HEALTH_MAX;
     step_n(w, &s, &in, 60);
     CHECK(s.health == HEALTH_MAX - 7, "fall damage");
     printf("  survival: health %d after a 10-block fall\n", s.health);
+
+    /* hunger: nearly full food heals, empty food hurts down to one half heart, apples fill it */
+    s.food = FOOD_MAX; s.health = 10; s.tired = 0;
+    step_n(w, &s, &in, 400);
+    CHECK(s.health == 15 && s.food < FOOD_MAX, "full food heals and costs food");
+    s.food = 0; s.health = 3;
+    step_n(w, &s, &in, 400);
+    CHECK(s.health == 1, "an empty food bar hurts, but never kills");
+    memset(&s.inv.s[0], 0, sizeof(Slot));
+    s.inv.s[0].item = I_APPLE; s.inv.s[0].count = 2;
+    in.sel = 0; in.op = OP_EAT;
+    sim_step(w, &s, &in);
+    CHECK(s.food == 4 && s.inv.s[0].count == 1, "an apple fills four");
+    in.op = 0;
+
+    /* a thrown stack lies on the ground, then comes back when the player walks over it */
+    s.food = FOOD_MAX; s.health = HEALTH_MAX;
+    s.inv.s[1].item = B_DIRT; s.inv.s[1].count = 5;
+    in.op = OP_DROP; in.a = 1;
+    sim_step(w, &s, &in);
+    in.op = 0;
+    for (k = 0; k < DROP_MAX && s.drop[k].k.item != B_DIRT; k++) { }
+    CHECK(k < DROP_MAX && s.drop[k].k.count == 5 && !inv_count(&s.inv, B_DIRT), "a thrown stack lands on the ground");
+    step_n(w, &s, &in, 30);
+    CHECK(s.drop[k].k.count == 5 && s.drop[k].vy == 0 && !(s.drop[k].y & (FX_ONE - 1))
+          && BLOCKS[world_get(w, fx_floor(s.drop[k].x), fx_floor(s.drop[k].y) - 1, fx_floor(s.drop[k].z))].solid,
+          "it falls to the floor and waits");
+    s.pl.x = s.drop[k].x; s.pl.z = s.drop[k].z;
+    CHECK((step_n(w, &s, &in, 20) & SIM_EV_PICKED) && inv_count(&s.inv, B_DIRT) == 5 && !s.drop[k].k.count,
+          "walking over it picks it up");
+
+    /* dying leaves everything carried where the player fell */
+    {
+        fx32 dx = s.pl.x, dz = s.pl.z;
+        int on_ground = 0, total = 0, carried = 0;
+        for (k = 0; k < INV_N; k++) carried += s.inv.s[k].count;
+        s.health = 0;
+        CHECK(sim_step(w, &s, &in) & SIM_EV_DIED, "died");
+        for (k = 0; k < INV_N; k++) total += s.inv.s[k].count;
+        for (k = 0; k < DROP_MAX; k++) if (s.drop[k].k.count) {
+            on_ground += s.drop[k].k.count;
+            if (s.drop[k].x < dx - FXI(1) || s.drop[k].x > dx + FXI(1) || s.drop[k].z < dz - FXI(1) || s.drop[k].z > dz + FXI(1)) total = -99;
+        }
+        CHECK(total == 0 && carried > 5 && on_ground == carried, "the items wait where the player died");
+        CHECK(s.health == HEALTH_MAX && s.food == FOOD_MAX, "respawn with full health and food");
+    }
+}
+
+/* ---- slabs, stairs and doors ---- */
+static int fine_quads(World *w, int32_t x, int32_t y, int32_t z)
+{
+    Column *c;
+    const MeshChunk *m;
+    int i, n = 0;
+    world_mesh_step(w, 100000);
+    c = world_column(w, x >> 4, z >> 4);
+    for (m = c->sec[y >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) if (m->q[i].face & QUAD_FINE) n++;
+    return n;
+}
+
+static void test_shapes(World *w)
+{
+    static Sim s;
+    SimIn in;
+    int y = 100, k, x, z, slab = state_from_name("oak_slab[type=top]"), door;
+    world_reset(w, 7, NULL);
+    fill(w);
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {     /* a stone floor high above the land */
+        world_set(w, x, y, z, B_STONE);
+        for (k = y + 1; k < y + 6; k++) world_set(w, x, k, z, B_AIR);
+    }
+    CHECK(slab >= B_COUNT && BLOCKS[slab].shape == SHAPE_SLAB_HIGH, "slab states");
+    CHECK(state_from_name("oak_door[facing=west,half=upper,open=true]") > 0 && state_from_name("furnace[facing=east,lit=true]") > 0,
+          "door and lit furnace states");
+
+    /* drawing: a slab is six faces in quarter blocks, a stair twelve less the hidden ones */
+    world_set(w, 8, y + 1, 8, B_PLANK_SLAB);
+    CHECK(fine_quads(w, 8, y + 1, 8) == 5, "a slab on the ground shows five faces");
+    {
+        Quad q;
+        uint8_t pos[4][3], uv[4][2];
+        q.x = 32; q.y = 2; q.z = 32; q.w = 4; q.h = 4; q.face = 2 | QUAD_FINE; q.tex = 0; q.light = 0;
+        quad_corners(&q, pos, uv);
+        CHECK(pos[0][1] == 2 && pos[2][1] == 2 && (pos[0][0] == 32 || pos[0][0] == 36), "the top of a slab sits half way up");
+        q.x = 2; q.y = 2; q.z = 2; q.w = 1; q.h = 1; q.face = 0;
+        quad_corners(&q, pos, uv);
+        CHECK(pos[0][0] == 12 && uv[0][1] == 4 && uv[2][1] == 0, "whole-block quads come out in quarters");
+    }
+
+    /* walking into the slab steps up onto it; a stair too; a full block stops the player */
+    sim_init(&s, 0);
+    s.pl.x = FXI(6) + 2048; s.pl.z = FXI(8) + 2048; s.pl.y = FXI(y + 1); s.pl.yaw = 16384;   /* looking +x */
+    s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    in.yaw = 16384;
+    step_n(w, &s, &in, 5);
+    in.fwd = 1;
+    {
+        fx32 top = 0;
+        for (k = 0; k < 30; k++) { sim_step(w, &s, &in); if (s.pl.y > top) top = s.pl.y; }
+        CHECK(top == FXI(y + 1) + 2048 && s.pl.x > FXI(10), "walk up over a slab");
+    }
+    world_set(w, 8, y + 1, 8, B_STONE);                    /* a whole block is too high to step onto */
+    s.pl.x = FXI(6) + 2048; s.pl.y = FXI(y + 1); s.pl.vx = 0; s.pl.vy = 0;
+    step_n(w, &s, &in, 30);
+    CHECK(s.pl.x < FXI(8) && s.pl.y < FXI(y + 2), "a full block stops the player");
+    world_set(w, 8, y + 1, 8, B_AIR);
+
+    /* placing: slab on slab makes a full block; a door goes in as two halves and opens and shuts */
+    sim_init(&s, 0);
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(8) + 328; s.pl.y = FXI(y + 1); s.fall_top = s.pl.y;
+    s.inv.s[0].item = B_PLANK_SLAB; s.inv.s[0].count = 2;
+    s.inv.s[1].item = B_DOOR; s.inv.s[1].count = 1;
+    memset(&in, 0, sizeof(in));
+    in.yaw = 0; in.pitch = -8192;                          /* looking +z and 45 degrees down, at the next block */
+    step_n(w, &s, &in, 3);
+    {
+        RayHit r = player_raycast(w, &s.pl);
+        int32_t tx = r.px, ty = r.py, tz = r.pz;
+        CHECK(r.hit && r.py == y + 1, "aiming at the ground ahead");
+        in.press = SIM_PLACE;
+        sim_step(w, &s, &in);
+        CHECK(world_get(w, tx, ty, tz) == B_PLANK_SLAB, "a slab on the ground is a bottom slab");
+        sim_step(w, &s, &in);
+        CHECK(world_get(w, tx, ty, tz) == B_PLANKS && !s.inv.s[0].count, "slab on slab makes planks");
+        world_set(w, tx, ty, tz, B_AIR);
+        in.sel = 1;
+        sim_step(w, &s, &in);
+        door = world_get(w, tx, ty, tz);
+        CHECK(state_base(door) == B_DOOR && state_base(world_get(w, tx, ty + 1, tz)) == B_DOOR
+              && strstr(BLOCKS[door].props, "open=false") && !s.inv.s[1].count, "a door is placed as two halves");
+        CHECK(sim_step(w, &s, &in) & SIM_EV_DOOR, "using a door");
+        CHECK(strstr(BLOCKS[world_get(w, tx, ty, tz)].props, "open=true") && strstr(BLOCKS[world_get(w, tx, ty + 1, tz)].props, "open=true"),
+              "both halves open");
+        s.pl.x = FXI(8) + 200;                             /* the open door is along the side now */
+        CHECK(sim_step(w, &s, &in) & SIM_EV_DOOR, "using it again");
+        CHECK(strstr(BLOCKS[world_get(w, tx, ty, tz)].props, "open=false"), "shut again");
+        s.pl.x = FXI(8) + 2048;
+        /* breaking the top half takes the bottom too, and leaves one door on the ground */
+        in.press = 0; in.held = SIM_BREAK; in.pitch = 2000;
+        s.inv.sel = 0; in.sel = 0;
+        for (k = 0; k < 200 && state_base(world_get(w, tx, ty, tz)) == B_DOOR; k++) sim_step(w, &s, &in);
+        CHECK(world_get(w, tx, ty, tz) == B_AIR && world_get(w, tx, ty + 1, tz) == B_AIR, "a broken door goes whole");
+        in.held = 0;
+        step_n(w, &s, &in, 60);
+        CHECK(inv_count(&s.inv, B_DOOR) == 1 || (s.drop[0].k.item == B_DOOR && s.drop[0].k.count == 1), "one door back");
+    }
 }
 
 int main(void)
@@ -741,6 +900,7 @@ int main(void)
     test_states(a);
     test_sim(a);
     test_survival(a);
+    test_shapes(a);
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");
