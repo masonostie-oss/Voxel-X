@@ -1000,7 +1000,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
                 A.recording = rec_start(&A.rec, rp, A.save.meta.seed, A.w.gen, &A.sim);
                 /* a replay starts from the seed's own terrain, so earlier edits make it play back differently */
                 toast(!A.recording ? "Could not start recording"
-                      : world_has_edits() ? "Recording, but this world was edited: replay may not match"
+                      : world_has_edits() ? "Recording: edited world, may not replay"
                       : "Recording (replay.orp)");
             }
         }
