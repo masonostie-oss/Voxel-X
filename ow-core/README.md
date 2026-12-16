@@ -1,6 +1,6 @@
 # ow-core 0.2.0
 
-The shared engine core of the Ostie Works X line (Voxel-X first, then Unit-X and Civil-Cities-X).
+The shared engine core of the Ostie Works X line, used by Voxel-X and Unit-X, and next by Civil-Cities-X.
 Pure C99, integer only, no OS or GPU headers beyond `stdio.h`, so every machine computes the same numbers.
 
 | File | What it holds |
@@ -28,5 +28,8 @@ needs; drawing and key mapping stay in each game. Voxel-X's region-and-commit sa
 `core/save.c`, built on `ow_log`, until a second game needs it.
 
 ## Where it lives
-For now the source of truth is this folder in Voxel-X. Once ow-core moves to the Studio-X repo, Voxel-X
-keeps a pinned copy here, refreshed with `tools/sync-ow-core.sh /path/to/Studio-X`.
+The source of truth is this folder in the Studio-X repo (moved here from Voxel-X on Dec 16, 2026, unchanged).
+Each game keeps a pinned copy in its own `ow-core/` folder, refreshed with that game's
+`tools/sync-ow-core.sh /path/to/Studio-X`, and then runs its own `make test` to prove its check numbers did
+not move. Change ow-core here, never in a game's copy. The shared rules every game follows are in
+`docs/shared-rules.md`.

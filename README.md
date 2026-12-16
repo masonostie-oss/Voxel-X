@@ -58,17 +58,19 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim 68D7ED94`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim 28D56535`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits).
 
 ## ow-core
 `ow-core/` holds the engine pieces that are not about blocks, shared with the other Ostie Works X games:
 fixed-point math and the sine table, CRC-32, little-endian bytes, the memory arena, crash-safe record logs
-and replay files. It has its own tests and builds without anything from Voxel-X. See `ow-core/README.md`.
+and replay files, plus the Windows and DS layers. It has its own tests and builds without anything from Voxel-X.
+Its main copy lives in the Studio-X repo; this folder is a pinned copy (see `ow-core/PINNED`). Don't edit it here:
+change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `make test`. See `ow-core/README.md`.
 
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Stairs, slabs and doors, item entities (dropped items), mobs, sound, flowing water, a lit look for a burning furnace.
+Mobs, sound, flowing water, biomes and caves.
 At most 64 chests and furnaces per world.
 View distance on DS is short (32 blocks on DSi, 16 on a DS).
