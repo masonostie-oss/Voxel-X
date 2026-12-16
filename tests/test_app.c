@@ -80,9 +80,16 @@ int main(int argc, char **argv)
     tap(128, 138);                                   /* Create */
     load_world();
 
+    /* creative: put a lamp in the first hotbar slot from the items screen */
     memset(&in, 0, sizeof(in));
-    in.slot = 11;                                    /* lamp */
+    in.slot = 1;
     frame(&in);
+    press(K_CRAFT);
+    tap(97, 180);                                    /* All items */
+    tap(74, 47);                                     /* lamp: second row, second column */
+    tap(35, 180);                                    /* Items */
+    tap(35, 180);                                    /* Back */
+    CHECK(app_wants_mouse());
     if (is_ds) {                                     /* drag the stylus to look down */
         memset(&in, 0, sizeof(in));
         in.ptr_down = 1; in.ptr_x = 128; in.ptr_y = 60; in.ptr_moved = 1;
@@ -174,6 +181,37 @@ int main(int argc, char **argv)
         fwrite(is_ds ? bot_px : top_px, 2, 256 * 192, f);
         fclose(f);
     }
+    /* survival: holding break digs the block under the player after a while */
+    tap(128, 152);                                   /* OK */
+    tap(128, 176);                                   /* Back to the title */
+    tap(128, 83);                                    /* Play */
+    tap(128, 74);                                    /* New World (survival) */
+    tap(128, 138);                                   /* Create */
+    load_world();
+    if (is_ds) {
+        memset(&in, 0, sizeof(in));
+        in.ptr_down = 1; in.ptr_x = 128; in.ptr_y = 60; in.ptr_moved = 1;
+        frame(&in);
+        in.ptr_y = 99;
+        frame(&in);
+        frame(NULL);
+    } else {
+        memset(&in, 0, sizeof(in));
+        in.look_dy = 117;
+        frame(&in);
+    }
+    frame(NULL);
+    CHECK(sc.has_target);
+    tx = sc.tx; ty = sc.ty; tz = sc.tz;
+    i = world_get(sc.w, tx, ty, tz);
+    memset(&in, 0, sizeof(in));
+    in.held = K_BREAK;
+    frame(&in);
+    CHECK(world_get(sc.w, tx, ty, tz) == i);         /* not broken at once */
+    for (i = 0; i < 400 && world_get(sc.w, tx, ty, tz) != B_AIR; i++) frame(&in);
+    CHECK(world_get(sc.w, tx, ty, tz) == B_AIR);
+    printf("survival dig ok (%d frames)\n", i);
+
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);
     return 0;

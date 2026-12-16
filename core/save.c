@@ -4,7 +4,7 @@
  *   world.meta       format and reader versions, generator, seed, mode, name, height (written once)
  *   r.<x>.<z>.orr    one file per 32 x 32 columns: an append-only log of records
  *   level.oww        append-only log of COMMIT records; each lists the committed length of every
- *                    region file plus the player and inventory
+ *                    region file plus the player, inventory, health, time, chests and furnaces
  *
  * A checkpoint appends its records to the region files, syncs them, and only then appends one
  * COMMIT to level.oww. Region files are read only up to the length the last valid COMMIT names, so
@@ -23,7 +23,7 @@
 #define PAY_MAX   42000
 #define MAX_POS   0xFFFFFFFFu
 #define META_LEN  64
-enum { R_SECTION = 1, R_COMMIT = 3 };  /* 16..254 are for records of other kinds */
+enum { R_SECTION = 1, R_COMMIT = 3, R_COMMIT2 = 4 };   /* COMMIT: format 2 (0.3), COMMIT2: format 3 (0.4) */  /* 16..254 are for records of other kinds */
 
 static uint8_t recbuf[HDR_LEN + PAY_MAX + 4];
 
@@ -151,6 +151,10 @@ int save_read_meta(const char *dir, WorldMeta *m)
     size_t got;
     join(path, dir, "world.meta");
     f = fopen(path, "rb");
+    if (!f) {                                    /* cut off while world.meta was being replaced */
+        join(path, dir, "world.tmp");
+        f = fopen(path, "rb");
+    }
     if (!f) return 0;
     got = fread(b, 1, META_LEN, f);
     fclose(f);
@@ -181,7 +185,8 @@ int save_is_world_file(const char *n)
     return 0;
 }
 
-int save_create(Save *s, const char *dir, const WorldMeta *m)
+/* writes world.meta through world.tmp; a cut between the two leaves world.tmp, which save_read_meta accepts */
+static int write_meta(const char *dir, const WorldMeta *m)
 {
     char path[SAVE_PATH_MAX + 32], tmp[SAVE_PATH_MAX + 32];
     uint8_t b[META_LEN];
@@ -199,18 +204,25 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
     ow_w16(b + 44, 0);
     ow_w16(b + 46, WORLD_H);
     ow_w32(b + 60, ow_crc32(0, b, 60));
-
-    join(path, dir, "level.oww");
-    remove(path);
     join(tmp, dir, "world.tmp");
     f = fopen(tmp, "wb");
     if (!f) return 0;
     if (!ow_put(f, b, META_LEN)) { fclose(f); return 0; }
     if (!ow_flush_close(f)) return 0;
     join(path, dir, "world.meta");
-    remove(path);
-    if (rename(tmp, path)) return 0;
+    if (rename(tmp, path)) {                     /* Windows will not rename over a file */
+        remove(path);
+        if (rename(tmp, path)) return 0;
+    }
+    return 1;
+}
 
+int save_create(Save *s, const char *dir, const WorldMeta *m)
+{
+    char path[SAVE_PATH_MAX + 32];
+    join(path, dir, "level.oww");
+    remove(path);
+    if (!write_meta(dir, m)) return 0;
     memset(s, 0, sizeof(*s));
     snprintf(s->dir, sizeof(s->dir), "%s", dir);
     if (!save_read_meta(dir, &s->meta)) return 0;
@@ -218,13 +230,50 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
 }
 
 /* ---- level.oww ----
+ * COMMIT2 (format 3):
  *  u32 checkpoint id | u32 n | n x (i32 rx, i32 rz, u32 committed length)
- *  player: i32 x y z, u16 yaw, i16 pitch | inventory: u8 selected, u16 n, n x (u8 len, name, u16 count) */
-static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const Player *p, const Inventory *inv)
+ *  player: i32 x y z, u16 yaw, i16 pitch
+ *  u8 selected, u8 health, u16 air, u32 time, i32 spawn x y z, u32 rng, i32 fall top
+ *  item names: u16 n, n x (u8 len, name)           (slots below refer to these by index)
+ *  inventory: u8 n, n x slot
+ *  block entities: u16 n, n x (i32 x, u8 y, i32 z, u8 kind, u16 burn, u16 burn max, u16 cook, u8 n, n x slot)
+ *  slot: u8 index, u16 name, u8 count, u16 wear
+ * COMMIT (format 2, read only): the same up to pitch, then u8 selected, u16 n, n x (u8 len, name, u16 count) */
+#define NAMES_MAX 64
+typedef struct { int n; item_t it[NAMES_MAX]; } NameTab;
+
+static int name_ix(NameTab *t, item_t it)
+{
+    int i;
+    for (i = 0; i < t->n; i++) if (t->it[i] == it) return i;
+    if (t->n == NAMES_MAX) return -1;
+    t->it[t->n] = it;
+    return t->n++;
+}
+
+static uint32_t pack_slots(uint8_t *o, uint32_t n, const Slot *k, int count, NameTab *t, int write)
+{
+    uint32_t start = n;
+    int i, used = 0;
+    n++;
+    for (i = 0; i < count; i++) {
+        int ix;
+        if (!k[i].count || (ix = name_ix(t, k[i].item)) < 0) continue;
+        if (write) { o[n] = (uint8_t)i; ow_w16(o + n + 1, (uint32_t)ix); o[n + 3] = k[i].count; ow_w16(o + n + 4, k[i].used); }
+        n += 6;
+        used++;
+    }
+    if (write) o[start] = (uint8_t)used;
+    return n;
+}
+
+static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const Sim *sim)
 {
     uint8_t *o = recbuf + HDR_LEN;
-    uint32_t n = 0;
-    int i, items = 0;
+    uint32_t n, body;
+    const Player *p = &sim->pl;
+    NameTab t;
+    int i, pass, nent = 0;
     ow_w32(o, s->seq);
     ow_w32(o + 4, (uint32_t)nlv);
     n = 8;
@@ -235,42 +284,137 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     ow_w32(o + n, (uint32_t)p->x); ow_w32(o + n + 4, (uint32_t)p->y); ow_w32(o + n + 8, (uint32_t)p->z);
     ow_w16(o + n + 12, p->yaw); ow_w16(o + n + 14, (uint16_t)p->pitch);
     n += 16;
-    o[n++] = inv->sel;
-    for (i = 0; i < B_COUNT; i++) items += inv->count[i] != 0;
-    ow_w16(o + n, (uint32_t)items);
+    o[n] = sim->inv.sel; o[n + 1] = sim->health; ow_w16(o + n + 2, sim->air); ow_w32(o + n + 4, sim->time);
+    ow_w32(o + n + 8, (uint32_t)sim->spawn_x); ow_w32(o + n + 12, (uint32_t)sim->spawn_y); ow_w32(o + n + 16, (uint32_t)sim->spawn_z);
+    ow_w32(o + n + 20, sim->rng); ow_w32(o + n + 24, (uint32_t)sim->fall_top);
+    n += 28;
+    for (i = 0; i < ENT_MAX; i++) nent += sim->ent[i].kind != ENT_NONE;
+    /* pass 0 collects the names and sizes the body, pass 1 writes the name table and then the body */
+    t.n = 0;
+    body = pack_slots(o, 0, sim->inv.s, INV_N, &t, 0);
+    for (i = 0; i < ENT_MAX; i++) if (sim->ent[i].kind) body = pack_slots(o, body, sim->ent[i].s, CHEST_N, &t, 0);
+    ow_w16(o + n, (uint32_t)t.n);
     n += 2;
-    for (i = 0; i < B_COUNT; i++) {
-        char name[48];
-        int l;
-        if (!inv->count[i]) continue;
-        l = state_name((bid_t)i, name, sizeof(name));    /* "oak_log[axis=y]": the name parse_commit looks up */
-        if (l <= 0) l = 0;
+    for (i = 0; i < t.n; i++) {
+        const char *nm = item_id_name(t.it[i]);
+        size_t l = strlen(nm);
         o[n++] = (uint8_t)l;
-        memcpy(o + n, name, (size_t)l);
+        memcpy(o + n, nm, l);
         n += (uint32_t)l;
-        ow_w16(o + n, inv->count[i]);
+    }
+    for (pass = 1; pass < 2; pass++) {
+        n = pack_slots(o, n, sim->inv.s, INV_N, &t, 1);
+        ow_w16(o + n, (uint32_t)nent);
         n += 2;
+        for (i = 0; i < ENT_MAX; i++) {
+            const BlockEnt *e = &sim->ent[i];
+            if (!e->kind) continue;
+            ow_w32(o + n, (uint32_t)e->x); o[n + 4] = e->y; ow_w32(o + n + 5, (uint32_t)e->z); o[n + 9] = e->kind;
+            ow_w16(o + n + 10, e->burn); ow_w16(o + n + 12, e->burn_max); ow_w16(o + n + 14, e->cook);
+            n = pack_slots(o, n + 16, e->s, CHEST_N, &t, 1);
+        }
     }
     return n;
 }
 
-static int parse_commit(Save *s, const uint8_t *p, uint32_t len)
+/* reads slots into k (count entries); 0 = damaged */
+static int parse_slots(const uint8_t *p, uint32_t len, uint32_t *o, Slot *k, int count, const int *names, int nnames)
 {
+    uint32_t i, n;
+    if (*o >= len) return 0;
+    n = p[(*o)++];
+    if (*o + 6 * n > len) return 0;
+    for (i = 0; i < n; i++, *o += 6) {
+        int slot = p[*o], ix = (int)ow_r16(p + *o + 1);
+        if (slot >= count || ix >= nnames || names[ix] < 0 || !p[*o + 3]) continue;   /* an item this build does not know: dropped */
+        k[slot].item = (item_t)names[ix];
+        k[slot].count = p[*o + 3];
+        k[slot].used = (uint16_t)ow_r16(p + *o + 4);
+    }
+    return 1;
+}
+
+static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
+{
+    static Sim sim;
     uint32_t n, o, i, items, seq;
     int32_t pitch;
     if (len < 8) return 0;
     seq = ow_r32(p);
     n = ow_r32(p + 4);
-    if (n > SAVE_REGION_MAX || 8 + 12 * n + 19 > len) return 0;
-    o = 8 + 12 * n + 16 + 1;
-    items = ow_r16(p + o);
-    o += 2;
-    for (i = 0; i < items; i++) {                       /* check the whole list before using any of it */
-        uint32_t nl;
-        if (o >= len) return 0;
-        nl = p[o];
-        if (o + 1 + nl + 2 > len) return 0;
-        o += 1 + nl + 2;
+    if (n > SAVE_REGION_MAX || 8 + 12 * n + 16 + (v2 ? 30 : 3) > len) return 0;
+    sim_init(&sim, s->meta.creative);
+    o = 8 + 12 * n;
+    sim.pl.x = (fx32)ow_r32(p + o); sim.pl.y = (fx32)ow_r32(p + o + 4); sim.pl.z = (fx32)ow_r32(p + o + 8);
+    sim.pl.yaw = (uint16_t)ow_r16(p + o + 12);
+    pitch = (int32_t)ow_r16(p + o + 14);
+    if (pitch > 32767) pitch -= 65536;
+    sim.pl.pitch = (int16_t)pitch;
+    o += 16;
+    sim.inv.sel = (uint8_t)(p[o] % HOTBAR_N);
+    if (!v2) {
+        Slot got[INV_N];
+        o++;
+        items = ow_r16(p + o);
+        o += 2;
+        memset(got, 0, sizeof(got));
+        for (i = 0; i < items; i++) {                   /* block counts from 0.3 become stacks */
+            char name[48];
+            uint32_t nl;
+            int id;
+            if (o >= len) return 0;
+            nl = p[o++];
+            if (o + nl + 2 > len) return 0;
+            if (nl && nl < sizeof(name)) {
+                memcpy(name, p + o, nl);
+                name[nl] = 0;
+                id = state_from_name(name);
+                if (id > 0) slots_add(got, INV_N, (item_t)state_base((bid_t)id), (int)ow_r16(p + o + nl));
+            }
+            o += nl + 2;
+        }
+        if (!s->meta.creative) memcpy(sim.inv.s, got, sizeof(got));
+        sim.fall_top = sim.pl.y;
+    } else {
+        static int names[NAMES_MAX];
+        uint32_t nn, ne;
+        sim.health = p[o + 1];
+        if (sim.health > HEALTH_MAX) sim.health = HEALTH_MAX;
+        sim.air = (uint16_t)ow_r16(p + o + 2);
+        sim.time = ow_r32(p + o + 4);
+        sim.spawn_x = (int32_t)ow_r32(p + o + 8); sim.spawn_y = (int32_t)ow_r32(p + o + 12); sim.spawn_z = (int32_t)ow_r32(p + o + 16);
+        sim.rng = ow_r32(p + o + 20);
+        sim.fall_top = (fx32)ow_r32(p + o + 24);
+        o += 28;
+        if (o + 2 > len) return 0;
+        nn = ow_r16(p + o);
+        o += 2;
+        if (nn > NAMES_MAX) return 0;
+        for (i = 0; i < nn; i++) {
+            char name[48];
+            uint32_t nl;
+            if (o >= len) return 0;
+            nl = p[o++];
+            if (o + nl > len) return 0;
+            names[i] = -1;
+            if (nl < sizeof(name)) { memcpy(name, p + o, nl); name[nl] = 0; names[i] = item_from_name(name); }
+            o += nl;
+        }
+        memset(sim.inv.s, 0, sizeof(sim.inv.s));
+        if (!parse_slots(p, len, &o, sim.inv.s, INV_N, names, (int)nn)) return 0;
+        if (o + 2 > len) return 0;
+        ne = ow_r16(p + o);
+        o += 2;
+        if (ne > ENT_MAX) return 0;
+        for (i = 0; i < ne; i++) {
+            BlockEnt *e = &sim.ent[i];
+            if (o + 16 > len) return 0;
+            e->x = (int32_t)ow_r32(p + o); e->y = p[o + 4]; e->z = (int32_t)ow_r32(p + o + 5); e->kind = p[o + 9];
+            e->burn = (uint16_t)ow_r16(p + o + 10); e->burn_max = (uint16_t)ow_r16(p + o + 12); e->cook = (uint16_t)ow_r16(p + o + 14);
+            o += 16;
+            if (!parse_slots(p, len, &o, e->s, CHEST_N, names, (int)nn)) return 0;
+            if (e->kind != ENT_CHEST && e->kind != ENT_FURNACE) memset(e, 0, sizeof(*e));
+        }
     }
     s->seq = seq;
     s->nlv = (int)n;
@@ -279,30 +423,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len)
         s->lv[i].rz = (int32_t)ow_r32(p + 12 + 12 * i);
         s->lv[i].end = ow_r32(p + 16 + 12 * i);
     }
-    o = 8 + 12 * n;
-    memset(&s->player, 0, sizeof(s->player));
-    memset(&s->inv, 0, sizeof(s->inv));
-    s->player.x = (fx32)ow_r32(p + o); s->player.y = (fx32)ow_r32(p + o + 4); s->player.z = (fx32)ow_r32(p + o + 8);
-    s->player.yaw = (uint16_t)ow_r16(p + o + 12);
-    pitch = (int32_t)ow_r16(p + o + 14);
-    if (pitch > 32767) pitch -= 65536;
-    s->player.pitch = (int16_t)pitch;
-    o += 16;
-    s->inv.sel = (uint8_t)(p[o] % HOTBAR_N);
-    o += 3;
-    for (i = 0; i < items; i++) {
-        char name[48];
-        uint32_t nl = p[o];
-        int id;
-        o++;
-        if (nl && nl < sizeof(name)) {
-            memcpy(name, p + o, nl);
-            name[nl] = 0;
-            id = state_from_name(name);
-            if (id >= 0 && id < B_COUNT) s->inv.count[id] = (uint16_t)ow_r16(p + o + nl);
-        }
-        o += nl + 2;
-    }
+    s->sim = sim;
     s->has_player = 1;
     return 1;
 }
@@ -315,7 +436,7 @@ static int level_has_commit(const char *path)
     if (!f) return 0;
     while (get_record(f, off, MAX_POS, &n) == 1) {
         off += n;
-        if (ow_rec_type(&LOG) == R_COMMIT) ok = 1;
+        if (ow_rec_type(&LOG) == R_COMMIT || ow_rec_type(&LOG) == R_COMMIT2) ok = 1;
     }
     fclose(f);
     return ok;
@@ -328,8 +449,8 @@ static void level_scan(Save *s, FILE *f)
     s->has_player = 0;
     s->level_end = 0;
     while (get_record(f, off, MAX_POS, &n) == 1) {
-        if (ow_rec_type(&LOG) == R_COMMIT) {
-            if (!parse_commit(s, recbuf + HDR_LEN, ow_rec_len(&LOG))) break;
+        if (ow_rec_type(&LOG) == R_COMMIT || ow_rec_type(&LOG) == R_COMMIT2) {
+            if (!parse_commit(s, recbuf + HDR_LEN, ow_rec_len(&LOG), ow_rec_type(&LOG) == R_COMMIT2)) break;
             s->level_end = off + n;
         }
         off += n;
@@ -365,6 +486,10 @@ int save_open(Save *s, const char *dir)
         remove(bak);
         level_scan(s, f);
         fclose(f);
+    }
+    /* a 0.3 world: from now on it holds 0.4 commits, so older builds must refuse it */
+    if (!s->readonly && (m->format < SAVE_FORMAT || m->data_version < DATA_VERSION)) {
+        if (!write_meta(dir, m) || !save_read_meta(dir, &s->meta)) s->readonly = 1;
     }
     return 1;
 }
@@ -550,17 +675,17 @@ static int need_add(int32_t *rx, int32_t *rz, int *n, int32_t x, int32_t z)
 }
 
 /* appends one COMMIT naming nlv; on success it is the state of the world */
-static int write_commit(Save *s, const LevelRegion *nlv, int n, const Player *p, const Inventory *inv)
+static int write_commit(Save *s, const LevelRegion *nlv, int n, const Sim *sim)
 {
     char path[SAVE_PATH_MAX + 32];
-    uint32_t len = pack_commit(s, nlv, n, p, inv), lvoff = s->level_end;
+    uint32_t len = pack_commit(s, nlv, n, sim), lvoff = s->level_end;
     FILE *f;
     join(path, s->dir, "level.oww");
     f = fopen(path, "r+b");
     if (!f) f = fopen(path, "w+b");
     if (!f) return 0;
     if (fseek(f, (long)lvoff, SEEK_SET)) { fclose(f); return 0; }
-    if (!put_record(f, R_COMMIT, 0, 0, 0, len, &lvoff)) { fclose(f); return 0; }
+    if (!put_record(f, R_COMMIT2, 0, 0, 0, len, &lvoff)) { fclose(f); return 0; }
     if (!ow_flush_close(f)) return 0;
     if (nlv != s->lv) memcpy(s->lv, nlv, sizeof(LevelRegion) * (size_t)n);
     s->nlv = n;
@@ -583,10 +708,10 @@ static int settle_lengths(Save *s, const int32_t *rx, const int32_t *rz, int n)
         for (i = 0; i < s->nlv; i++)
             if (nlv[i].rx == r->rx && nlv[i].rz == r->rz && nlv[i].end > r->end) { nlv[i].end = r->end; stale = 1; }
     }
-    return !stale || write_commit(s, nlv, s->nlv, &s->player, &s->inv);
+    return !stale || write_commit(s, nlv, s->nlv, &s->sim);
 }
 
-int save_checkpoint(Save *s, World *w, const Player *p, const Inventory *inv)
+int save_checkpoint(Save *s, World *w, const Sim *sim)
 {
     static LevelRegion nlv[SAVE_REGION_MAX];
     char path[SAVE_PATH_MAX + 32];
@@ -658,11 +783,10 @@ int save_checkpoint(Save *s, World *w, const Player *p, const Inventory *inv)
     }
 
     /* the commit: only now do the new records become part of the world */
-    if (!write_commit(s, nlv, n_new, p, inv)) goto fail;
+    if (!write_commit(s, nlv, n_new, sim)) goto fail;
     for (i = 0; i < ncol; i++) w->cols[i].unsaved = 0;
     s->nxtra = 0;
-    s->player = *p;
-    s->inv = *inv;
+    if (sim != &s->sim) s->sim = *sim;
     s->has_player = 1;
     return 1;
 fail:
@@ -736,8 +860,8 @@ static int level_rewrite(Save *s)
     join(bak, s->dir, "level.bak");
     f = fopen(tmp, "wb");
     if (!f) return 0;
-    len = pack_commit(s, s->lv, s->nlv, &s->player, &s->inv);
-    if (!put_record(f, R_COMMIT, 0, 0, 0, len, &off)) { fclose(f); return 0; }
+    len = pack_commit(s, s->lv, s->nlv, &s->sim);
+    if (!put_record(f, R_COMMIT2, 0, 0, 0, len, &off)) { fclose(f); return 0; }
     if (!ow_flush_close(f)) return 0;
     remove(bak);
     if (rename(level, bak)) return 0;

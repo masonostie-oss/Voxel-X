@@ -1,4 +1,4 @@
-# Voxel X 0.3.1
+# Voxel X 0.4
 
 This game was called OstieCraft up to 0.2.
 
@@ -7,23 +7,38 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 
 ## Run it
 - **Windows:** put `Voxel-X.exe` in any folder and run it. Worlds are saved in a `saves` folder next to it.
-  Keys: WASD move, mouse look, left click dig, right click place, 1-9/0/-/= or wheel pick block,
-  Space jump, Shift sink, F fly (creative), E craft, Esc pause, F11 fullscreen.
+  Keys: WASD move, mouse look, hold left click to dig, right click place or use, 1-9 or wheel pick a slot,
+  Space jump, Shift sink, F fly (creative), E items and crafting, Esc pause, F11 fullscreen.
 - **DSi / DS:** copy `Voxel-X.nds` to the SD card and start it from a homebrew launcher
   (TWiLight Menu++, a flashcart menu...). Worlds live in `voxel-x/saves` on the card.
-  D-pad move, A jump, B sink, R dig, L place, X/Y pick block, Start pause, Select fly (creative),
-  stylus drag looks around, tap the hotbar to choose a block.
+  D-pad move, A jump, B sink, hold R to dig, L place or use, X/Y pick a slot, Start pause, Select fly (creative),
+  stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory.
+
+## Survival (0.4)
+- **Digging** takes time; the right tool is faster (wood, stone, iron) and wears out. Stone and ores need a pickaxe to drop anything.
+  Drops go straight into your inventory. Leaves sometimes drop an apple.
+- **Inventory:** 36 slots, the bottom row is the hotbar. Tap a stack, then tap where it goes; the middle button
+  switches between moving all, half or one. Throw deletes the stack you picked up (items have no ground form yet).
+- **Crafting:** planks, sticks, a crafting table and lamps by hand. Place the table and use it (L or right click)
+  for tools, the furnace, the chest and bricks.
+- **Furnace:** put the item in the top slot and fuel (coal, charcoal or wood) below. It smelts cobblestone to stone,
+  sand to glass, iron ore to ingots and logs to charcoal. **Chest:** 27 slots.
+- **Health:** 10 hearts. Falls of more than 3 blocks hurt, and you drown after 15 seconds under water. Apples heal;
+  health does not come back by itself. If you die you go back to spawn and keep your items.
+- **Day and night:** a day is 20 minutes; the sky light dims at night (no monsters yet).
+- Creative mode keeps instant digging; the Items screen gives any block.
 
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;
-- `level.oww`: the log of saves (player, inventory, and how much of each region file is saved);
+- `level.oww`: the log of saves (player, inventory, health, time, chests and furnaces, and how much of each region file is saved);
 - `r.<x>.<z>.orr`: one file per 32 x 32 columns of the world, holding its blocks by name.
 
 `.tmp` and `.bak` files may appear for a moment while a world is tidied up on Save and Quit; the game
 settles them the next time it opens the world. A power cut during a save keeps either the old save or the
 new one, never a mix. Worlds from a newer version open read-only (or not at all, with a message saying a
 newer version is needed). Worlds made by 0.1 and 0.2 (with a `save.oww` file) do not open in this build.
+Worlds made by 0.3 open in 0.4 and are upgraded the first time they are opened; after that 0.3 says they need a newer version.
 
 ## Import Save
 Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.
@@ -35,7 +50,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim CBB33C77`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim 68D7ED94`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits).
 
 ## ow-core
@@ -45,6 +60,7 @@ and replay files. It has its own tests and builds without anything from Voxel-X.
 
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
-## Not in 0.1
-Chests, furnaces, health and fall damage, day and night, sound, item entities, mobs, flowing water.
+## Not in yet
+Stairs, slabs and doors, item entities (dropped items), mobs, sound, flowing water, a lit look for a burning furnace.
+At most 64 chests and furnaces per world.
 View distance on DS is short (32 blocks on DSi, 16 on a DS).

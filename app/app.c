@@ -15,7 +15,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.3.1"
+#define VERSION "0.4"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
@@ -57,12 +57,14 @@ static struct {
     int dragging, drag_x, drag_y;
     char toast[48];
     int toast_ms, fps, quads;
+    int pick, mode, inv_page;         /* items screen: slot picked up (-1 none), move mode, 0 slots 1 recipes 2 creative */
 
     /* settings */
     int look, invert, show_fps, view;
 } A;
 
 static uint16_t tex_px[T_COUNT][256];
+static uint16_t item_px[I_END - I_STICK][256];
 
 /* ---------------------------------------------------------------- drawing */
 static void fill(Canvas *c, int x, int y, int w, int h, uint16_t col)
@@ -108,6 +110,47 @@ static void icon(Canvas *c, int x, int y, int tex, int dim)
         if (!(p & 0x8000) || x + i < 0 || y + j < 0 || x + i >= c->w || y + j >= c->h) continue;
         if (dim) p = (uint16_t)(0x8000 | ((p >> 1) & 0x3DEF));
         c->px[(y + j) * c->w + x + i] = p;
+    }
+}
+
+static const char *item_name(item_t it)
+{
+    const ItemInfo *t = it ? item_info(it) : NULL;
+    return t ? t->name : "Empty hand";
+}
+
+static void item_icon_at(Canvas *c, int x, int y, item_t it, int dim)
+{
+    int t = item_icon_tex(it), i, j;
+    if (t >= 0) { icon(c, x, y, t, dim); return; }
+    if (it < I_STICK || it >= I_END) return;
+    for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
+        uint16_t p = item_px[it - I_STICK][j * 16 + i];
+        if (!(p & 0x8000) || x + i < 0 || y + j < 0 || x + i >= c->w || y + j >= c->h) continue;
+        if (dim) p = (uint16_t)(0x8000 | ((p >> 1) & 0x3DEF));
+        c->px[(y + j) * c->w + x + i] = p;
+    }
+}
+
+/* an item stack in a box of size sz (18 or 20), with its count and, for a worn tool, how much is left */
+static void draw_slot(Canvas *c, int x, int y, int sz, const Slot *k, int hi, int counts)
+{
+    fill(c, x, y, sz, sz, hi ? COL(31, 31, 31) : COL(4, 4, 4));
+    fill(c, x + 1 + hi, y + 1 + hi, sz - 2 - 2 * hi, sz - 2 - 2 * hi, COL(10, 10, 11));
+    if (!k || !k->count) return;
+    item_icon_at(c, x + (sz - 16) / 2, y + (sz - 16) / 2, k->item, 0);
+    if (counts && k->count > 1) {
+        char n[8];
+        snprintf(n, sizeof(n), "%d", k->count);
+        text(c, x + sz - 1 - text_w(n, 1), y + sz - 10, n, COL(31, 31, 31), 1);
+    }
+    if (k->used) {
+        const ItemInfo *t = item_info(k->item);
+        if (t && t->uses) {
+            int left = (t->uses - k->used) * (sz - 4) / t->uses;
+            fill(c, x + 2, y + sz - 3, sz - 4, 2, COL(2, 2, 2));
+            fill(c, x + 2, y + sz - 3, left, 2, left * 3 > sz ? COL(8, 28, 8) : COL(30, 8, 4));
+        }
     }
 }
 
@@ -340,7 +383,7 @@ static int checkpoint(void)
 {
     if (!A.playing || A.readonly) return 1;
     A.since_save = 0;
-    if (save_checkpoint(&A.save, &A.w, &A.sim.pl, &A.sim.inv)) return 1;
+    if (save_checkpoint(&A.save, &A.w, &A.sim)) return 1;
     if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
     else toast("SAVE FAILED: card full or locked?");
     return 0;
@@ -378,8 +421,11 @@ static void start_game(void)
     stop_recording();
     sim_init(&A.sim, A.save.meta.creative);
     A.latch = 0;
-    if (A.save.has_player) { A.sim.pl = A.save.player; A.sim.inv = A.save.inv; }
+    A.pick = -1;
+    if (A.save.has_player) A.sim = A.save.sim;
     else spawn(A.save.meta.seed, &A.sim.pl);
+    A.sim.creative = A.save.meta.creative;
+    A.sim.open = OPEN_NONE;
     A.sim.pl.flying = 0;
     A.readonly = A.save.readonly;    /* a newer build's world: play it, never write it */
     if (A.readonly) toast("Made by a newer version: NOT saving");
@@ -398,6 +444,8 @@ static void finish_loading(void)
         for (y = WORLD_H - 1; y > 0; y--)
             if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
         A.sim.pl.y = FXI(y + 1);
+        A.sim.fall_top = A.sim.pl.y;
+        A.sim.spawn_x = x; A.sim.spawn_y = y + 1; A.sim.spawn_z = z;
         checkpoint();
     }
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
@@ -453,7 +501,6 @@ static void open_world(const char *folder)
     start_game();
 }
 
-static int sel_block(void) { return HOTBAR[A.sim.inv.sel % HOTBAR_N]; }
 
 /* runs one simulation tick and records it; 0 = the terrain is not loaded yet, nothing happened */
 static int step_sim(const SimIn *in)
@@ -463,11 +510,15 @@ static int step_sim(const SimIn *in)
     ev = sim_step(&A.w, &A.sim, in);
     if (ev & SIM_EV_STALL) return 0;
     if (A.recording) rec_tick(&A.rec, in);
-    if (ev & SIM_EV_NO_ITEM) toast("You have none of that");
+    if (ev & SIM_EV_NO_ITEM) toast("Nothing to place");
     if (ev & SIM_EV_FLY_ON) toast("Flying");
     if (ev & SIM_EV_FLY_OFF) toast("Walking");
     if (ev & SIM_EV_CRAFTED) toast("Crafted");
-    if (ev & SIM_EV_CRAFT_FAIL) toast("Not enough materials");
+    if (ev & SIM_EV_CRAFT_FAIL) toast(A.sim.creative ? "Creative: take items instead" : "Not enough materials");
+    if (ev & SIM_EV_FULL) toast("No room in your inventory");
+    if (ev & SIM_EV_ATE) toast("Ate");
+    if (ev & SIM_EV_TOOL_BROKE) toast("Your tool broke");
+    if (ev & SIM_EV_DIED) toast("You died - back at spawn");
     return 1;
 }
 
@@ -496,6 +547,17 @@ static int tick(uint32_t held)
     return 1;
 }
 
+/* a screen action: one paused tick, so the world does not move while a screen is open */
+static void screen_tick(int op, int a, int b, int craft)
+{
+    SimIn t;
+    memset(&t, 0, sizeof(t));
+    t.held = SIM_PAUSED;
+    t.op = (uint8_t)op; t.a = (uint8_t)a; t.b = (uint8_t)b; t.craft = (uint8_t)craft;
+    t.sel = A.sim.inv.sel; t.yaw = A.sim.pl.yaw; t.pitch = A.sim.pl.pitch;
+    step_sim(&t);
+}
+
 static void turn(int dx, int dy)
 {
     int pitch;
@@ -513,17 +575,29 @@ static int hot_x(const Canvas *c) { return (c->w - HOTBAR_N * 20) / 2; }
 static void draw_hotbar(Canvas *c)
 {
     int i, x0 = hot_x(c);
-    for (i = 0; i < HOTBAR_N; i++) {
-        int id = HOTBAR[i], x = x0 + i * 20, have = A.save.meta.creative || A.sim.inv.count[id];
-        fill(c, x, HOT_Y, 20, 20, i == A.sim.inv.sel ? COL(31, 31, 31) : COL(4, 4, 4));
-        fill(c, x + 1 + (i == A.sim.inv.sel), HOT_Y + 1 + (i == A.sim.inv.sel),
-             18 - 2 * (i == A.sim.inv.sel), 18 - 2 * (i == A.sim.inv.sel), COL(10, 10, 11));
-        icon(c, x + 2, HOT_Y + 2, BLOCKS[id].tex[4], !have);
-        if (!A.save.meta.creative && A.sim.inv.count[id]) {
-            char n[8];
-            snprintf(n, sizeof(n), "%d", A.sim.inv.count[id]);
-            text(c, x + 19 - text_w(n, 1), HOT_Y + 10, n, COL(31, 31, 31), 1);
+    for (i = 0; i < HOTBAR_N; i++)
+        draw_slot(c, x0 + i * 20, HOT_Y, 20, &A.sim.inv.s[i], i == A.sim.inv.sel, !A.sim.creative);
+}
+
+/* health, air under water and digging progress on the 3D screen */
+static void draw_status(Canvas *top)
+{
+    int i, x0 = top->w - 10 * 8 - 3;
+    if (!A.sim.creative) {
+        for (i = 0; i < HEALTH_MAX / 2; i++) {
+            int hp = A.sim.health - i * 2;               /* 2 full, 1 half, else empty */
+            fill(top, x0 + i * 8, 3, 7, 7, COL(3, 1, 1));
+            if (hp >= 1) fill(top, x0 + i * 8 + 1, 4, hp >= 2 ? 5 : 2, 5, COL(29, 4, 4));
         }
+        if (A.sim.air < AIR_MAX) {
+            int b = (A.sim.air + 29) / 30;
+            for (i = 0; i < b; i++) fill(top, x0 + i * 8 + 1, 12, 5, 5, COL(12, 20, 31));
+        }
+    }
+    if (A.sim.dig && A.sim.dig_need) {
+        int w = 24 * A.sim.dig / A.sim.dig_need;
+        fill(top, top->w / 2 - 12, top->h / 2 + 8, 24, 3, COL(2, 2, 2));
+        fill(top, top->w / 2 - 12, top->h / 2 + 8, w > 24 ? 24 : w, 3, COL(31, 31, 31));
     }
 }
 
@@ -538,8 +612,10 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     if (A.show_fps) t = mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads);
     t = mix(t, (uint32_t)A.readonly);
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
+    t = mix(mix(mix(t, A.sim.health), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
     b = mix(mix(b, A.sim.inv.sel), A.save.meta.creative);
-    for (i = 0; i < HOTBAR_N; i++) b = mix(b, A.sim.inv.count[HOTBAR[i]]);
+    for (i = 0; i < HOTBAR_N; i++)
+        b = mix(mix(mix(b, A.sim.inv.s[i].item), A.sim.inv.s[i].count), A.sim.inv.s[i].used);
     b = mix(b, (uint32_t)(A.in->ptr_down | (A.was_down << 1)));
     A.dirty = (fresh || !A.p.is_ds || t != A.top_sig ? 1 : 0) | (fresh || !A.p.is_ds || b != A.bot_sig ? 2 : 0);
     A.top_sig = t;
@@ -577,7 +653,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (in->pressed & K_PREV) A.sim.inv.sel = (uint8_t)((A.sim.inv.sel + HOTBAR_N - 1) % HOTBAR_N);
     if (in->wheel) A.sim.inv.sel = (uint8_t)((A.sim.inv.sel + HOTBAR_N - (in->wheel > 0 ? 1 : -1)) % HOTBAR_N);
     if (in->slot >= 1 && in->slot <= HOTBAR_N) A.sim.inv.sel = (uint8_t)(in->slot - 1);
-    if (old_sel != A.sim.inv.sel && !A.p.is_ds) toast(BLOCKS[sel_block()].name);
+    if (old_sel != A.sim.inv.sel && !A.p.is_ds) toast(item_name(sim_held(&A.sim)));
     /* presses are kept until the next tick, so a quick click is never lost between two ticks */
     if ((in->pressed & K_FLY) && A.save.meta.creative) A.latch |= SIM_FLY;
     if (in->pressed & K_BREAK) A.latch |= SIM_BREAK;
@@ -609,14 +685,14 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.p.is_ds) {
         A.focus = -1;                                   /* no d-pad focus in game */
         if (button(bot, 6, 6, 72, 22, "Menu")) open_menu = 1;
-        if (button(bot, 178, 6, 72, 22, "Craft")) open_craft = 1;
+        if (button(bot, 178, 6, 72, 22, "Items")) open_craft = 1;
         A.focus = -1;
         if (A.dirty & 2) {
             centred(bot, 62, "Drag here to look", COL(20, 22, 24), 1);
-            centred(bot, 82, "R dig   L place   A jump", COL(16, 18, 20), 1);
-            centred(bot, 96, "X / Y change block", COL(16, 18, 20), 1);
-            centred(bot, 110, A.save.meta.creative ? "SELECT fly   B sink" : "START pause", COL(16, 18, 20), 1);
-            centred(bot, 146, BLOCKS[sel_block()].name, COL(31, 31, 22), 1);
+            centred(bot, 82, A.sim.creative ? "R break   L place   A jump" : "Hold R dig   L place/use", COL(16, 18, 20), 1);
+            centred(bot, 96, "X / Y change slot", COL(16, 18, 20), 1);
+            centred(bot, 110, A.save.meta.creative ? "SELECT fly   B sink" : "A jump   START pause", COL(16, 18, 20), 1);
+            centred(bot, 146, item_name(sim_held(&A.sim)), COL(31, 31, 22), 1);
         }
     }
 
@@ -632,12 +708,140 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         A.toast_ms -= ms;
         centred(top, A.p.is_ds ? 168 : 152, A.toast, COL(31, 31, 22), 1);
     }
+    if (A.dirty & 1) draw_status(top);
     if (A.dirty & 2) draw_hotbar(bot);
 
     if (in->pressed & K_PAUSE) open_menu = 1;
     if (in->pressed & K_CRAFT) open_craft = 1;
+    if (A.sim.open != OPEN_NONE) open_craft = 1;          /* placed on a table, chest or furnace */
     if (open_menu) { checkpoint(); set_state(ST_PAUSE); }
-    else if (open_craft) set_state(ST_CRAFT);
+    else if (open_craft) { A.pick = -1; A.inv_page = 0; A.page = 0; set_state(ST_CRAFT); }
+}
+
+/* ---------------------------------------------------------------- items screen
+ * Tap a stack to pick it up, then tap where it goes. The move mode says how much goes:
+ * all (different things swap), half, or one. Each move is one paused tick, so it replays. */
+#define SL 18
+
+static int slot_hit(int x, int y)
+{
+    if (A.released && inside(A.press_x, A.press_y, x, y, SL, SL) && inside(A.last_x, A.last_y, x, y, SL, SL)) {
+        A.released = 0;
+        return 1;
+    }
+    return 0;
+}
+
+static void slot_box(Canvas *c, int x, int y, int n)
+{
+    Slot *k = sim_slot(&A.sim, n);
+    draw_slot(c, x, y, SL, k, A.pick == n, !A.sim.creative);
+    if (!slot_hit(x, y) || !k) return;
+    if (A.pick < 0) { if (k->count) A.pick = n; return; }
+    if (A.pick != n) screen_tick(A.mode == 0 ? OP_MOVE : A.mode == 1 ? OP_HALF : OP_MOVE1, A.pick, n, 0);
+    A.pick = -1;
+}
+
+static void recipe_label(char *buf, size_t n, const Recipe *r)
+{
+    int i, len;
+    len = snprintf(buf, n, r->nout > 1 ? "%d %s:" : "%.0d%s:", r->nout, item_name(r->out));
+    for (i = 0; i < 3 && r->n[i] && len < (int)n; i++)
+        len += snprintf(buf + len, n - (size_t)len, "%s %d %s", i ? " +" : "", r->n[i], item_name(r->in[i]));
+}
+
+/* 0 = close the screen */
+static int items_screen(const Input *in, Canvas *bot)
+{
+    static const char *MODES[3] = { "Move: all", "Move: half", "Move: one" };
+    char buf[64];
+    int i, x0 = (bot->w - 9 * SL) / 2, bx = (bot->w - 244) / 2, back = (in->pressed & K_BACK) || (in->pressed & K_CRAFT);
+    int at_table = A.sim.open == OPEN_TABLE;
+
+    if (A.inv_page == 1) {                                /* recipes: by hand, or all of them at a table */
+        int list[32], n = 0, per = 6, pages;
+        for (i = 0; i < RECIPE_N; i++) if (at_table || !RECIPES[i].table) list[n++] = i;
+        pages = (n + per - 1) / per;
+        centred(bot, 4, at_table ? "Crafting table" : "Crafting by hand", COL(31, 31, 31), 1);
+        if (!at_table) centred(bot, 16, "Tools, chests and furnaces need a table", COL(20, 22, 24), 1);
+        for (i = 0; i < per && A.page * per + i < n; i++) {
+            int r = list[A.page * per + i], ok = can_craft(&A.sim.inv, r);
+            recipe_label(buf + 2, sizeof(buf) - 2, &RECIPES[r]);
+            buf[0] = ok ? '>' : ' '; buf[1] = ' ';
+            if (button(bot, (bot->w - 244) / 2, 30 + i * 22, 244, 20, buf)) screen_tick(0, 0, 0, r + 1);
+        }
+        if (A.toast_ms > 0) { A.toast_ms -= 16; centred(bot, 160, A.toast, COL(31, 31, 22), 1); }
+        if (button(bot, bx, 170, 58, 20, "Items") || back) { A.inv_page = 0; A.page = 0; }
+        if (button(bot, bx + 62, 170, 58, 20, "Prev") && A.page > 0) A.page--;
+        if (button(bot, bx + 124, 170, 58, 20, "Next") && A.page + 1 < pages) A.page++;
+        snprintf(buf, sizeof(buf), "%d/%d", A.page + 1, pages < 1 ? 1 : pages);
+        text(bot, bx + 196, 175, buf, COL(22, 22, 22), 1);
+        return 1;
+    }
+    if (A.inv_page == 2) {                                /* creative: pick anything into the hotbar */
+        centred(bot, 4, "Tap to put in the selected slot", COL(31, 31, 31), 1);
+        for (i = 0; CREATIVE_ITEMS[i]; i++) {
+            Slot k;
+            int x = x0 + (i % 9) * SL, y = 20 + (i / 9) * SL;
+            memset(&k, 0, sizeof(k));
+            k.item = CREATIVE_ITEMS[i]; k.count = 1;
+            draw_slot(bot, x, y, SL, &k, 0, 0);
+            if (slot_hit(x, y)) screen_tick(OP_PICK, k.item & 255, k.item >> 8, 0);
+        }
+        for (i = 0; i < HOTBAR_N; i++) {
+            draw_slot(bot, x0 + i * SL, 132, SL, &A.sim.inv.s[i], i == A.sim.inv.sel, 0);
+            if (slot_hit(x0 + i * SL, 132)) A.sim.inv.sel = (uint8_t)i;
+        }
+        if (button(bot, bx, 170, 58, 20, "Items") || back) A.inv_page = 0;
+        return 1;
+    }
+
+    /* slots: the open chest or furnace on top, then the inventory, hotbar last */
+    if (A.sim.open == OPEN_CHEST) {
+        centred(bot, 2, "Chest", COL(31, 31, 31), 1);
+        for (i = 0; i < CHEST_N; i++) slot_box(bot, x0 + (i % 9) * SL, 14 + (i / 9) * SL, SLOT_C + i);
+    } else if (A.sim.open == OPEN_FURNACE) {
+        BlockEnt *e = sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z);
+        centred(bot, 2, "Furnace", COL(31, 31, 31), 1);
+        slot_box(bot, x0 + 36, 14, SLOT_C + FURN_IN);
+        slot_box(bot, x0 + 36, 50, SLOT_C + FURN_FUEL);
+        slot_box(bot, x0 + 108, 32, SLOT_C + FURN_OUT);
+        if (e) {
+            fill(bot, x0 + 60, 39, 40, 4, COL(4, 4, 4));
+            fill(bot, x0 + 60, 39, 40 * e->cook / COOK_TICKS, 4, COL(31, 31, 31));
+            if (e->burn_max) fill(bot, x0 + 40, 35, 10, 10 * e->burn / e->burn_max + 1, COL(31, 16, 2));
+        }
+        text(bot, x0 - 30, 18, "Item", COL(22, 22, 22), 1);
+        text(bot, x0 - 30, 54, "Fuel", COL(22, 22, 22), 1);
+    } else {
+        centred(bot, 2, A.sim.creative ? "Inventory (creative)" : at_table ? "Crafting table" : "Inventory", COL(31, 31, 31), 1);
+        if (!A.sim.creative) {
+            snprintf(buf, sizeof(buf), "Health %d/%d", A.sim.health, HEALTH_MAX);
+            centred(bot, 20, buf, COL(22, 22, 22), 1);
+        }
+        centred(bot, 40, A.pick >= 0 ? "Now tap where it goes" : "Tap a stack to pick it up", COL(20, 22, 24), 1);
+    }
+    for (i = 9; i < INV_N; i++) slot_box(bot, x0 + (i % 9) * SL, 74 + (i / 9 - 1) * SL, i);
+    for (i = 0; i < HOTBAR_N; i++) slot_box(bot, x0 + i * SL, 132, i);
+    {
+        Slot *k = A.pick >= 0 ? sim_slot(&A.sim, A.pick) : NULL;
+        if (k && k->count) {
+            const ItemInfo *t = item_info(k->item);
+            if (t && t->uses) snprintf(buf, sizeof(buf), "%s  %d uses left", t->name, t->uses - k->used);
+            else snprintf(buf, sizeof(buf), "%s", item_name(k->item));
+            centred(bot, 154, buf, COL(31, 31, 22), 1);
+        } else if (A.toast_ms > 0) { A.toast_ms -= 16; centred(bot, 154, A.toast, COL(31, 31, 22), 1); }
+    }
+    if (button(bot, bx, 170, 58, 20, "Back") || back) {
+        if (A.sim.open != OPEN_NONE) screen_tick(OP_CLOSE, 0, 0, 0);
+        A.pick = -1;
+        return 0;
+    }
+    if (button(bot, bx + 62, 170, 58, 20, A.sim.creative ? "All items" : "Craft")) { A.inv_page = A.sim.creative ? 2 : 1; A.page = 0; A.pick = -1; }
+    if (button(bot, bx + 124, 170, 58, 20, MODES[A.mode] + 6)) A.mode = (A.mode + 1) % 3;
+    if (button(bot, bx + 186, 170, 58, 20, "Throw") && A.pick >= 0) { screen_tick(OP_DROP, A.pick, 0, 0); A.pick = -1; }
+    if (A.sim.open != OPEN_NONE && A.sim.open != OPEN_TABLE && !sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z)) return 0;
+    return 1;
 }
 
 /* ---------------------------------------------------------------- menus */
@@ -800,24 +1004,13 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     case ST_PAUSE:
         centred(bot, 44, "Paused - world saved", COL(31, 31, 31), 1);
         if (button(bot, BX, 62, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);
-        else if (button(bot, BX, 90, BW, 24, "Craft")) set_state(ST_CRAFT);
+        else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.inv_page = 0; A.page = 0; set_state(ST_CRAFT); }
         else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
         else if (button(bot, BX, 146, BW, 24, "Save and Quit")) leave_game();
         break;
 
     case ST_CRAFT:
-        centred(bot, 34, A.save.meta.creative ? "Creative: nothing to craft" : "Craft", COL(31, 31, 31), 1);
-        for (i = 0; i < RECIPE_N; i++)
-            if (button(bot, (bot->w - 236) / 2, 48 + i * 22, 236, 20, RECIPES[i].label))
-            {
-                SimIn t;
-                memset(&t, 0, sizeof(t));
-                t.held = SIM_PAUSED; t.craft = (uint8_t)(i + 1);
-                t.sel = A.sim.inv.sel; t.yaw = A.sim.pl.yaw; t.pitch = A.sim.pl.pitch;
-                step_sim(&t);
-            }
-        if (A.toast_ms > 0) { A.toast_ms -= 16; centred(bot, 160, A.toast, COL(31, 31, 22), 1); }
-        if (button(bot, BX, 172, BW, 18, "Back") || back || (in->pressed & K_CRAFT)) set_state(ST_GAME);
+        if (!items_screen(in, bot)) set_state(ST_GAME);
         break;
     }
     return 1;
@@ -831,6 +1024,7 @@ void app_init(const Platform *p)
     memset(&A, 0, sizeof(A));
     A.p = *p;
     for (i = 0; i < T_COUNT; i++) tex_generate(i, tex_px[i]);
+    for (i = I_STICK; i < I_END; i++) item_icon((item_t)i, item_px[i - I_STICK]);
     MKDIR(A.p.data_dir);
     saves_dir(root, sizeof(root));
     MKDIR(root);
@@ -895,6 +1089,7 @@ void app_scene(Scene *s)
     }
     s->underground = !(world_light(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) >> 4);
     s->in_water = world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) == B_WATER;
+    s->dark = sky_dark(A.sim.time);
 }
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }

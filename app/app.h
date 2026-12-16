@@ -49,6 +49,7 @@ typedef struct {
     int32_t tx, ty, tz;
     int underground;                  /* eye sees no sky */
     int in_water;
+    int dark;                         /* 0 day .. 11 night: how far sky light is dimmed */
 } Scene;
 
 void app_init(const Platform *p);

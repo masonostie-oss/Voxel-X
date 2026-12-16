@@ -19,12 +19,14 @@
 enum {
     B_AIR = 0, B_STONE, B_GRASS, B_DIRT, B_COBBLE, B_PLANKS, B_LOG, B_LEAVES,
     B_SAND, B_WATER, B_GLASS, B_BEDROCK, B_COAL_ORE, B_IRON_ORE, B_LAMP, B_BRICK,
+    B_TABLE, B_FURNACE, B_CHEST,
     B_COUNT
 };
 enum {
     T_STONE = 0, T_GRASS_TOP, T_GRASS_SIDE, T_DIRT, T_COBBLE, T_PLANKS, T_LOG_SIDE,
     T_LOG_TOP, T_LEAVES, T_SAND, T_WATER, T_GLASS, T_BEDROCK, T_COAL_ORE, T_IRON_ORE,
-    T_LAMP, T_BRICK, T_COUNT
+    T_LAMP, T_BRICK, T_TABLE_TOP, T_TABLE_SIDE, T_FURNACE_FRONT, T_FURNACE_SIDE, T_FURNACE_TOP,
+    T_CHEST_FRONT, T_CHEST_SIDE, T_CHEST_TOP, T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -39,13 +41,18 @@ typedef struct {
     uint8_t opaque;       /* hides faces behind it, blocks light */
     uint8_t emit;         /* block light 0..15 */
     uint8_t tex[6];       /* per face: +x -x +y -y +z -z */
-    bid_t   drop;         /* block given when broken in survival */
+    uint16_t drop;        /* item given when broken in survival (an item id, see items) */
+    uint8_t hard;         /* hardness in tenths; 255 = cannot be broken */
+    uint8_t tool;         /* TOOL_* that digs it fastest */
+    uint8_t tier;         /* lowest tool tier that gets the drop; 0 = any, even a hand */
 } BlockInfo;
 extern BlockInfo BLOCKS[STATE_MAX];
 extern int STATE_COUNT;
 void registry_init(void);                         /* idempotent; world_init calls it */
 int  state_from_name(const char *name);           /* "oak_log[axis=x]" -> id, -1 if unknown */
 int  state_name(bid_t id, char *out, size_t n);   /* writes the stored name, returns its length */
+int  state_base(bid_t id);                        /* the block a state belongs to (its default state id) */
+int  state_with(bid_t base, const char *props);   /* base block with these properties, or base if none match */
 /* 16x16 RGB555 texels, bit 15 = opaque */
 void tex_generate(int tex, uint16_t out[256]);
 
@@ -57,7 +64,10 @@ typedef struct {
 } Section;
 
 /* One merged rectangle of faces. Coordinates are local to the section. */
+/* light: high 4 bits sky light, low 4 bits block light; the renderer dims sky light at night */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
+/* the light a quad shows with the sky dimmed by dark (0 day .. 11 night) */
+#define QUAD_LIGHT(l, dark) ((((l) >> 4) - (dark)) > ((l) & 15) ? (((l) >> 4) - (dark)) : ((l) & 15))
 #define QUADS_PER_CHUNK 32
 typedef struct MeshChunk {
     struct MeshChunk *next;
@@ -147,19 +157,73 @@ typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; } RayHit;
 RayHit player_raycast(const World *w, const Player *p);
 int  player_overlaps_block(const Player *p, int32_t x, int32_t y, int32_t z);
 
-/* ---- inventory ---- */
-#define HOTBAR_N 12
-extern const uint8_t HOTBAR[HOTBAR_N];
-typedef struct { uint16_t count[B_COUNT]; uint8_t sel; } Inventory;
-typedef struct { const char *label; uint8_t in1, n1, in2, n2, out, nout; } Recipe;
-#define RECIPE_N 5
-extern const Recipe RECIPES[RECIPE_N];
-int craft(Inventory *inv, int recipe);
+/* ---- items (core/items.c) ----
+ * Item ids below B_COUNT are the item form of that block; plain items start at 256.
+ * Ids live only in memory: files store item names, like blocks. */
+typedef uint16_t item_t;
+enum {
+    I_STICK = 256, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_APPLE,
+    I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_SWORD,
+    I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_SWORD,
+    I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_SWORD,
+    I_END
+};
+enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD };
+typedef struct {
+    const char *name, *id_name;
+    uint8_t stack;        /* most in one slot */
+    uint8_t tool, tier;   /* TOOL_*, 1 wood 2 stone 3 iron */
+    uint8_t speed;        /* digging speed with the right block, hand = 1 */
+    uint16_t uses;        /* 0 = never wears out */
+    uint8_t food;         /* health it gives back when eaten (half hearts) */
+    uint8_t burn_pad;
+    uint16_t burn;        /* furnace fuel, ticks */
+    item_t smelt;         /* what a furnace makes of it, 0 = nothing */
+} ItemInfo;
+const ItemInfo *item_info(item_t it);             /* NULL for ids that are not items */
+int  item_from_name(const char *name);            /* -1 if unknown */
+const char *item_id_name(item_t it);
+int  item_icon_tex(item_t it);                    /* block texture for block items, else -1 */
+void item_icon(item_t it, uint16_t out[256]);     /* 16x16 icon for plain items */
+
+/* a stack of items; used = wear on a tool */
+typedef struct { item_t item; uint8_t count, pad; uint16_t used; } Slot;
+#define INV_N    36                   /* slots 0..8 are the hotbar */
+#define HOTBAR_N 9
+typedef struct { Slot s[INV_N]; uint8_t sel; } Inventory;
+/* adds into a slot array, filling matching stacks first; returns how many did not fit */
+int  slots_add(Slot *s, int n, item_t it, int count);
+int  inv_count(const Inventory *inv, item_t it);
+void inv_take(Inventory *inv, item_t it, int count);
+
+typedef struct { item_t out; uint8_t nout; uint8_t table; item_t in[3]; uint8_t n[3]; } Recipe;
+extern const Recipe RECIPES[];
+extern const int RECIPE_N;
+int  can_craft(const Inventory *inv, int recipe);
+extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, ends with 0 */
+
+/* chests and furnaces: block entities, kept for the whole world in the simulation */
+enum { ENT_NONE, ENT_CHEST, ENT_FURNACE };
+#define ENT_MAX 64
+#define CHEST_N 27
+enum { FURN_IN, FURN_FUEL, FURN_OUT };
+typedef struct {
+    int32_t x, z;
+    uint8_t y, kind;
+    uint16_t burn, burn_max, cook;    /* furnace: fuel left, fuel at start, smelt progress */
+    Slot s[CHEST_N];
+} BlockEnt;
+#define COOK_TICKS 200
+#define DAY_TICKS  24000
+int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
 
 /* ---- simulation (core/sim.c): one 50 ms tick; the only code that changes game state ----
  * Everything a tick needs comes in through SimIn, so a recording of the SimIn stream
  * plus the start state replays the game exactly, on any platform and any view radius. */
 enum { SIM_BREAK = 1, SIM_PLACE = 2, SIM_FLY = 4, SIM_PAUSED = 8 };   /* PAUSED: menus only, the world does not move */
+/* screen actions, one per tick. Slots: 0..35 the inventory, SLOT_C + i the open chest or furnace */
+enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP };
+#define SLOT_C 64
 typedef struct {
     int8_t   fwd, strafe;
     uint8_t  jump, down;
@@ -169,26 +233,53 @@ typedef struct {
     uint8_t  craft;                   /* recipe index + 1, 0 = none */
     uint16_t yaw;
     int16_t  pitch;
+    uint8_t  op, a, b, pad;           /* OP_*: MOVE a to b, PICK item a | b << 8 (creative) */
 } SimIn;
-#define SIMIN_BYTES 12
+#define SIMIN_BYTES 16
 enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 8, SIM_EV_FLY_OFF = 16,
-       SIM_EV_CRAFTED = 32, SIM_EV_CRAFT_FAIL = 64, SIM_EV_STALL = 128 };
+       SIM_EV_CRAFTED = 32, SIM_EV_CRAFT_FAIL = 64, SIM_EV_STALL = 128,
+       SIM_EV_OPEN_TABLE = 256, SIM_EV_OPEN_CHEST = 512, SIM_EV_OPEN_FURNACE = 1024,
+       SIM_EV_HURT = 2048, SIM_EV_DIED = 4096, SIM_EV_ATE = 8192, SIM_EV_FULL = 16384,
+       SIM_EV_TOOL_BROKE = 32768 };
+enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE };
+#define HEALTH_MAX 20
+#define AIR_MAX    300
 typedef struct {
     Player    pl;
     Inventory inv;
     uint8_t   creative;
     int8_t    break_wait, place_wait;
+    uint8_t   health;                 /* half hearts */
+    uint16_t  air;                    /* ticks of breath left under water */
+    uint8_t   open;                   /* OPEN_*: the table, chest or furnace in use */
+    uint8_t   digging;
     uint32_t  ticks;
+    uint32_t  time;                   /* world time; DAY_TICKS a day, 0 = sunrise */
     uint32_t  hash;                   /* running hash of positions and edits, independent of view radius */
+    uint32_t  rng;
+    fx32      fall_top;               /* highest point since the player last stood or swam */
+    int32_t   spawn_x, spawn_y, spawn_z;
+    int32_t   dig_x, dig_y, dig_z;
+    uint16_t  dig, dig_need;          /* progress on the block being dug, and what it takes */
+    int32_t   open_x, open_y, open_z;
+    BlockEnt  ent[ENT_MAX];
 } Sim;
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
 int      sim_ready(const World *w, const Sim *s);
 /* returns SIM_EV_* bits; SIM_EV_STALL (nothing changed) if the terrain is not there yet */
 uint32_t sim_step(World *w, Sim *s, const SimIn *in);
-uint32_t sim_digest(const Sim *s);    /* hash + player + inventory */
+uint32_t sim_digest(const Sim *s);    /* hash + player + inventory + health, time and block entities */
 uint32_t sim_selftest(World *w);      /* scripted run, same number on every platform */
 uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optionally recorded to a file */
+Slot    *sim_slot(Sim *s, int slot);  /* inventory or open container slot, NULL if none */
+BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
+/* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
+#define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6))
+void sim_pack(const Sim *s, uint8_t *o);
+void sim_unpack(Sim *s, const uint8_t *o);
+int      can_reach_table(const Sim *s);
+item_t   sim_held(const Sim *s);      /* item in the selected hotbar slot */
 
 /* replay files: start state + SimIn stream (core/replay.c) */
 typedef struct { OwRecorder o; } Recorder;
@@ -201,8 +292,8 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
-#define SAVE_FORMAT     2             /* the newest format this build writes */
-#define DATA_VERSION    1             /* the block/item set this build knows */
+#define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
+#define DATA_VERSION    2             /* the block/item set this build knows */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))
@@ -243,8 +334,7 @@ struct Save {
     LevelRegion lv[SAVE_REGION_MAX];  /* the committed state of every region */
     Region    reg[REGION_CACHE];
     uint32_t  stamp;
-    Player    player;
-    Inventory inv;
+    Sim       sim;                    /* player, inventory, health, time, chests and furnaces as last committed */
     int       has_player;
     int       nxtra;                  /* extra records for the next checkpoint */
     struct { int type, sy; int32_t cx, cz; uint32_t len; uint8_t data[SAVE_XTRA_LEN]; } xtra[SAVE_XTRA_MAX];
@@ -255,7 +345,7 @@ int  save_open(Save *s, const char *dir);             /* 0 = cannot open; s->too
 int  save_is_world_file(const char *name);            /* files that belong to a world folder (for copying) */
 enum { SAVE_ABSENT = 0, SAVE_OK = 1, SAVE_DAMAGED = -1, SAVE_NEWER = -2 };
 int  save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_CELLS]);
-int  save_checkpoint(Save *s, World *w, const Player *p, const Inventory *inv);
+int  save_checkpoint(Save *s, World *w, const Sim *sim);
 /* Compaction rewrites files; call it when no further checkpoint follows in this session. */
 int  save_compact(Save *s, int force);
 /* records of other kinds (entities, block data, things from newer builds): type 16..254,

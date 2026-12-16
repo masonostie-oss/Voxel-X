@@ -7,7 +7,7 @@ Written 2026-12-15 for Mason (Ostie Works). This is the hand-off document: what 
 - **OstieCraft**: the game. A from-scratch Minecraft-style block game.
 - **Voxel PCDS**: the engine under it. One C99 core that runs on **Windows PC** and **Nintendo DSi** (and boots in original-DS mode with a shorter view), built so it can be ported to anything afterwards.
 - **Goal**: match Java Minecraft **Beta 1.7.3** in features and behaviour, with the **DSi as the hardware limit** (not the original DS), then grow toward the best of modern Java and Bedrock. Worlds are saved so a world made on PC opens on DSi and back.
-- **Current version**: 0.3.1 in progress: ow-core is pulled out into `ow-core/` with the check numbers and save bytes unchanged. 0.3 (build checks, save v2, rename, M4.4 checks) is done.
+- **Current version**: 0.4 (survival) on the `survival-0.4` branch: items and stacks, tools and digging time, drops, 20 recipes, health, falls and drowning, day and night, facing blocks, chest and furnace, save format 3. 0.3.1 (ow-core) is on main.
 
 > Honest summary: the engine core, both front ends, the menus, saving, and a small survival-ish game all work and are tested on a PC and in an emulator. **Nothing has been run on a real DSi or a real Windows PC.** The new save format (M4.3) is finished and tested (see section 6); GitHub builds and tests every push.
 
@@ -248,6 +248,13 @@ Gates are checks that must pass before moving on. Details of earlier gates (G0..
 
 ### M5 Survival core (chosen first slice)
 Items and inventory UI with proper stacks (replaces the current block-count inventory, and the save will store items by name), tools and breaking speed, drops, a bigger recipe set, health and damage, day/night cycle, state blocks placed with orientation (logs, stairs, slabs, doors), chest and furnace. **Gate G7.**
+
+0.4 status (written 2026-12-16, branch `survival-0.4`):
+- Done: 36-slot inventory with stacks and tool wear, 9-slot hotbar; items stored by name; 16 plain items (sticks, coal, charcoal, iron ingot, apple, 12 tools); digging time by hardness, tool and tier; drops; 20 recipes (5 by hand, 15 at a crafting table); health (20 half hearts), fall damage, drowning, apples heal, no natural regen, death sends you to spawn with your items; 20-minute day with the sky light dimmed at night on PC and DSi; logs placed by face, furnace and chest facing the player; chests (27 slots) and furnaces (smelting, fuel) kept in the simulation for the whole world, so results never depend on view distance.
+- Save format 3 (`DATA_VERSION` 2): a new commit record holds health, air, time, spawn, the random state and every chest and furnace, items by name. 0.3 commits are still read (block counts become stacks). A 0.3 world is upgraded when 0.4 opens it, and 0.3.1 then refuses it as too new.
+- Replay version 2: 16-byte frames and the whole start state, so replays cover survival. Check numbers: self-check `F6CF6C72` (unchanged), sim `68D7ED94` (new, scripted run is now 1200 ticks).
+- Test (gate G7): unit tests, the 1200-tick scripted replay and the app test (creative item picker, survival dig) pass; the 20-minute play test is Mason's to do by hand, or skipped.
+- Not done, proposed for 0.4.1: stairs, slabs and doors (need non-cube meshing), item entities (drops go straight to the inventory, or are lost if it is full), a lit look for a burning furnace. At most 64 chests and furnaces per world.
 
 ### M6 World
 Biomes, caves, more ores, trees and plants, water/lava flow, structures. New generator versions must be *added*, never edited (`GEN_VERSION` plus keeping every old generator selectable).

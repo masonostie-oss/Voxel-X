@@ -1,0 +1,212 @@
+/* Items, stacks, recipes and furnace rules. SPDX-License-Identifier: MIT */
+#include "core.h"
+#include <string.h>
+
+#define T(n, id, tool, tier, speed, uses) { n, id, 1, tool, tier, speed, uses, 0, 0, 0, 0 }
+static const ItemInfo PLAIN[I_END - I_STICK] = {
+    /*  name               file name         stack tool  tier speed uses food pad burn smelt */
+    { "Stick",          "stick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 100, 0 },
+    { "Coal",           "coal",           64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0 },
+    { "Charcoal",       "charcoal",       64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0 },
+    { "Iron ingot",     "iron_ingot",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0 },
+    { "Apple",          "apple",          64, TOOL_NONE, 0, 1, 0, 4, 0, 0, 0 },
+    T("Wooden pickaxe", "wooden_pickaxe", TOOL_PICK,   1, 2, 59),
+    T("Wooden axe",     "wooden_axe",     TOOL_AXE,    1, 2, 59),
+    T("Wooden shovel",  "wooden_shovel",  TOOL_SHOVEL, 1, 2, 59),
+    T("Wooden sword",   "wooden_sword",   TOOL_SWORD,  1, 1, 59),
+    T("Stone pickaxe",  "stone_pickaxe",  TOOL_PICK,   2, 4, 131),
+    T("Stone axe",      "stone_axe",      TOOL_AXE,    2, 4, 131),
+    T("Stone shovel",   "stone_shovel",   TOOL_SHOVEL, 2, 4, 131),
+    T("Stone sword",    "stone_sword",    TOOL_SWORD,  2, 1, 131),
+    T("Iron pickaxe",   "iron_pickaxe",   TOOL_PICK,   3, 6, 250),
+    T("Iron axe",       "iron_axe",       TOOL_AXE,    3, 6, 250),
+    T("Iron shovel",    "iron_shovel",    TOOL_SHOVEL, 3, 6, 250),
+    T("Iron sword",     "iron_sword",     TOOL_SWORD,  3, 1, 250),
+};
+
+static ItemInfo BLOCK_ITEMS[B_COUNT];
+
+static void build_block_items(void)
+{
+    static int built;
+    int i;
+    if (built) return;
+    built = 1;
+    for (i = 1; i < B_COUNT; i++) {
+        ItemInfo *t = &BLOCK_ITEMS[i];
+        memset(t, 0, sizeof(*t));
+        t->name = BLOCKS[i].name;
+        t->id_name = BLOCKS[i].id_name;
+        t->stack = 64;
+        t->speed = 1;
+    }
+    BLOCK_ITEMS[B_LOG].burn = 300;   BLOCK_ITEMS[B_LOG].smelt = I_CHARCOAL;
+    BLOCK_ITEMS[B_PLANKS].burn = 300;
+    BLOCK_ITEMS[B_TABLE].burn = 300;
+    BLOCK_ITEMS[B_CHEST].burn = 300;
+    BLOCK_ITEMS[B_COBBLE].smelt = B_STONE;
+    BLOCK_ITEMS[B_SAND].smelt = B_GLASS;
+    BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
+}
+
+const ItemInfo *item_info(item_t it)
+{
+    build_block_items();
+    if (it > B_AIR && it < B_COUNT) return &BLOCK_ITEMS[it];
+    if (it >= I_STICK && it < I_END) return &PLAIN[it - I_STICK];
+    return NULL;
+}
+
+const char *item_id_name(item_t it)
+{
+    const ItemInfo *t = item_info(it);
+    return t ? t->id_name : "";
+}
+
+int item_from_name(const char *name)
+{
+    int i;
+    for (i = 1; i < B_COUNT; i++) if (!strcmp(BLOCKS[i].id_name, name)) return i;
+    for (i = I_STICK; i < I_END; i++) if (!strcmp(PLAIN[i - I_STICK].id_name, name)) return i;
+    return -1;
+}
+
+int item_icon_tex(item_t it)
+{
+    return it > B_AIR && it < B_COUNT ? BLOCKS[it].tex[4] : -1;
+}
+
+/* ---- stacks ---- */
+int slots_add(Slot *s, int n, item_t it, int count)
+{
+    const ItemInfo *t = item_info(it);
+    int i, pass;
+    if (!t) return count;
+    for (pass = 0; pass < 2 && count > 0; pass++)
+        for (i = 0; i < n && count > 0; i++) {
+            int room;
+            if (pass == 0 ? (s[i].item != it || !s[i].count) : s[i].count != 0) continue;
+            if (pass == 1) { s[i].item = it; s[i].used = 0; }
+            room = t->stack - s[i].count;
+            if (room > count) room = count;
+            s[i].count = (uint8_t)(s[i].count + room);
+            count -= room;
+        }
+    return count;
+}
+
+int inv_count(const Inventory *inv, item_t it)
+{
+    int i, n = 0;
+    for (i = 0; i < INV_N; i++) if (inv->s[i].count && inv->s[i].item == it) n += inv->s[i].count;
+    return n;
+}
+
+void inv_take(Inventory *inv, item_t it, int count)
+{
+    int i;
+    for (i = INV_N - 1; i >= 0 && count > 0; i--) {      /* the main rows first, the hotbar last */
+        Slot *s = &inv->s[i];
+        int k;
+        if (!s->count || s->item != it) continue;
+        k = s->count < count ? s->count : count;
+        s->count = (uint8_t)(s->count - k);
+        count -= k;
+        if (!s->count) memset(s, 0, sizeof(*s));
+    }
+}
+
+/* ---- recipes: shapeless, with counts. table = needs a crafting table ---- */
+#define R1(o, n, t, a, na)                 { o, n, t, { a, 0, 0 }, { na, 0, 0 } }
+#define R2(o, n, t, a, na, b, nb)          { o, n, t, { a, b, 0 }, { na, nb, 0 } }
+const Recipe RECIPES[] = {
+    R1(B_PLANKS,       4, 0, B_LOG, 1),
+    R1(I_STICK,        4, 0, B_PLANKS, 2),
+    R1(B_TABLE,        1, 0, B_PLANKS, 4),
+    R2(B_LAMP,         4, 0, I_COAL, 1, I_STICK, 1),
+    R2(B_LAMP,         4, 0, I_CHARCOAL, 1, I_STICK, 1),
+    R1(B_FURNACE,      1, 1, B_COBBLE, 8),
+    R1(B_CHEST,        1, 1, B_PLANKS, 8),
+    R2(I_WOOD_PICK,    1, 1, B_PLANKS, 3, I_STICK, 2),
+    R2(I_WOOD_AXE,     1, 1, B_PLANKS, 3, I_STICK, 2),
+    R2(I_WOOD_SHOVEL,  1, 1, B_PLANKS, 1, I_STICK, 2),
+    R2(I_WOOD_SWORD,   1, 1, B_PLANKS, 2, I_STICK, 1),
+    R2(I_STONE_PICK,   1, 1, B_COBBLE, 3, I_STICK, 2),
+    R2(I_STONE_AXE,    1, 1, B_COBBLE, 3, I_STICK, 2),
+    R2(I_STONE_SHOVEL, 1, 1, B_COBBLE, 1, I_STICK, 2),
+    R2(I_STONE_SWORD,  1, 1, B_COBBLE, 2, I_STICK, 1),
+    R2(I_IRON_PICK,    1, 1, I_IRON_INGOT, 3, I_STICK, 2),
+    R2(I_IRON_AXE,     1, 1, I_IRON_INGOT, 3, I_STICK, 2),
+    R2(I_IRON_SHOVEL,  1, 1, I_IRON_INGOT, 1, I_STICK, 2),
+    R2(I_IRON_SWORD,   1, 1, I_IRON_INGOT, 2, I_STICK, 1),
+    R2(B_BRICK,        4, 1, B_STONE, 2, B_DIRT, 2),
+};
+const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
+
+int can_craft(const Inventory *inv, int r)
+{
+    int i;
+    if (r < 0 || r >= RECIPE_N) return 0;
+    for (i = 0; i < 3; i++)
+        if (RECIPES[r].n[i] && inv_count(inv, RECIPES[r].in[i]) < RECIPES[r].n[i]) return 0;
+    return 1;
+}
+
+const item_t CREATIVE_ITEMS[] = {
+    B_GRASS, B_DIRT, B_STONE, B_COBBLE, B_LOG, B_PLANKS, B_LEAVES, B_SAND, B_GLASS, B_BRICK,
+    B_LAMP, B_COAL_ORE, B_IRON_ORE, B_TABLE, B_FURNACE, B_CHEST, B_BEDROCK, B_WATER, 0
+};
+
+/* ---- day and night ---- */
+int sky_dark(uint32_t time)
+{
+    int32_t t = (int32_t)(time % DAY_TICKS);
+    if (t < 12000) return 0;                             /* day */
+    if (t < 13800) return (t - 12000) * 11 / 1800;       /* dusk */
+    if (t < 22200) return 11;                            /* night */
+    return 11 - (t - 22200) * 11 / 1800;                 /* dawn */
+}
+
+/* ---- icons for plain items (original pixel art, drawn by code) ---- */
+static uint16_t px(int r, int g, int b) { return (uint16_t)(0x8000 | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3)); }
+
+void item_icon(item_t it, uint16_t out[256])
+{
+    const ItemInfo *t = item_info(it);
+    uint16_t head = px(150, 112, 66);
+    int x, y;
+    memset(out, 0, 256 * sizeof(uint16_t));
+    if (!t || it < I_STICK) return;
+    if (t->tier == 2) head = px(130, 130, 134);
+    if (t->tier == 3) head = px(220, 220, 226);
+    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+        uint16_t c = 0;
+        int d = x + y;                                     /* the handle runs corner to corner */
+        int handle = (d == 15 || d == 16) && x >= 2 && x <= 10;
+        switch (it) {
+        case I_STICK: if (d == 15 || d == 16) c = (x & 1) ? px(110, 80, 44) : px(150, 112, 66); if (x < 3 || x > 12) c = 0; break;
+        case I_COAL: case I_CHARCOAL:
+            if ((x - 8) * (x - 8) + (y - 8) * (y - 8) < 26) c = ((x * 7 + y * 3) % 5) ? px(36, 34, 36) : px(80, 78, 80);
+            if (it == I_CHARCOAL && c && y < 6) c = px(70, 52, 34);
+            break;
+        case I_IRON_INGOT:
+            if (y >= 6 && y <= 10 && x >= 2 + (10 - y) / 2 && x <= 13 - (10 - y) / 2) c = y == 6 ? px(240, 240, 240) : px(200, 200, 206);
+            break;
+        case I_APPLE:
+            if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);
+            if (x == 8 && y >= 1 && y <= 4) c = px(90, 60, 30);
+            if (y == 2 && (x == 9 || x == 10)) c = px(60, 150, 50);
+            break;
+        default:
+            if (handle) c = px(110, 80, 44);
+            switch (t->tool) {
+            case TOOL_PICK:   if ((y == 3 && x >= 4 && x <= 13) || (y == 4 && (x == 3 || x == 14)) || (x == 12 && y >= 3 && y <= 5)) c = head; break;
+            case TOOL_AXE:    if (x >= 9 && x <= 13 && y >= 2 && y <= 6 && x - y >= 5) c = head; break;
+            case TOOL_SHOVEL: if (x >= 10 && x <= 13 && y >= 2 && y <= 5) c = head; break;
+            case TOOL_SWORD:  if (d == 15 || d == 16) c = x <= 4 ? px(110, 80, 44) : head; if (x == 4 && y == 10) c = px(80, 60, 30); break;
+            }
+            break;
+        }
+        out[y * 16 + x] = c;
+    }
+}

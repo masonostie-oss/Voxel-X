@@ -57,6 +57,14 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
     }
 }
 
+/* fewer light levels merge into bigger quads (lean mesh, for the DS) */
+typedef char tex_fits_mesh_key[T_COUNT <= 64 ? 1 : -1];   /* the mesh key keeps 6 bits of texture */
+
+static uint8_t lean_level(int l)
+{
+    return (uint8_t)(!l ? 0 : l > 10 ? 15 : l > 5 ? 9 : 4);
+}
+
 void mesh_section(World *w, Column *c, int sy)
 {
     /* 18^3 copy of the section and its shell, so inner loops never search for columns */
@@ -113,11 +121,10 @@ void mesh_section(World *w, Column *c, int sy)
                     if (b == B_WATER && f != 2 && n != B_AIR) continue;
                     bi = &BLOCKS[b];
                     tex = bi->tex[f];
-                    l = lit[p + sn];
-                    l = (uint8_t)((l >> 4) > (l & 15) ? (l >> 4) : (l & 15));
-                    if (bi->emit) l = 15;
-                    if (w->lean_mesh && l) l = l > 10 ? 15 : l > 5 ? 9 : 4;
-                    mask[v][u] = (uint16_t)(0x8000 | (l << 8) | tex);
+                    l = lit[p + sn];              /* sky << 4 | block: the renderer dims the sky part at night */
+                    if (bi->emit) l |= 15;
+                    if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
+                    mask[v][u] = (uint16_t)(0x8000 | (l << 6) | tex);
                     any = 1;
                 }
             }
@@ -138,7 +145,7 @@ void mesh_section(World *w, Column *c, int sy)
                 pos[a[0]] = (uint8_t)slice; pos[a[1]] = (uint8_t)u; pos[a[2]] = (uint8_t)v;
                 q.x = pos[0]; q.y = pos[1]; q.z = pos[2];
                 q.w = (uint8_t)qw; q.h = (uint8_t)qh; q.face = (uint8_t)f;
-                q.tex = (uint8_t)(key & 0xFF); q.light = (uint8_t)((key >> 8) & 15);
+                q.tex = (uint8_t)(key & 63); q.light = (uint8_t)((key >> 6) & 0xFF);
                 emit(w, s, q);
             }
         }

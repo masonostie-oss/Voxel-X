@@ -170,7 +170,7 @@ static void gl_setup(void)
     lists = glGenLists(SLOTS * 2);
 }
 
-static void compile(const SecSlot *s, GLuint list, int water)
+static void compile(const SecSlot *s, GLuint list, int water, int dark)
 {
     static const float shade[6] = { 0.80f, 0.80f, 1.00f, 0.50f, 0.65f, 0.65f };
     const MeshChunk *c;
@@ -189,7 +189,7 @@ static void compile(const SecSlot *s, GLuint list, int water)
                 glBegin(GL_QUADS);
                 open = 1;
             }
-            l = (0.07f + 0.93f * powf((float)q->light / 15.0f, 1.4f)) * shade[q->face];
+            l = (0.07f + 0.93f * powf((float)QUAD_LIGHT(q->light, dark) / 15.0f, 1.4f)) * shade[q->face];
             glColor3f(l, l, l);
             quad_corners(q, pos, uv);
             for (k = 0; k < 4; k++) {
@@ -211,7 +211,19 @@ static void draw_world(const Scene *sc, int *quads)
     float aspect = (float)win_w / (float)win_h, top = 0.05f * tanf(35.0f * 3.14159265f / 180.0f);
     fx32 tan_y = 2868, tan_x = (fx32)(2868 * aspect);
     float far_d = (float)((w->radius - 1) * 16);
-    GLfloat fog[4] = { 0.55f, 0.72f, 0.95f, 1.0f };
+    float night = sc->dark / 11.0f;
+    GLfloat fog[4];
+    static int list_dark = -1;
+
+    /* the sky goes from day blue to night blue; lit faces were baked for one darkness, so rebuild them */
+    fog[0] = 0.55f + (0.02f - 0.55f) * night;
+    fog[1] = 0.72f + (0.03f - 0.72f) * night;
+    fog[2] = 0.95f + (0.08f - 0.95f) * night;
+    fog[3] = 1.0f;
+    if (list_dark != sc->dark) {
+        memset(cache_rev, 0, sizeof(cache_rev));
+        list_dark = sc->dark;
+    }
 
     if (sc->underground) { fog[0] = 0.02f; fog[1] = 0.02f; fog[2] = 0.03f; }
     if (sc->in_water) { fog[0] = 0.05f; fog[1] = 0.15f; fog[2] = 0.40f; }
@@ -249,8 +261,8 @@ static void draw_world(const Scene *sc, int *quads)
                               FXI(c->cz * 16 + 8) - sc->ez, sc->yaw, sc->pitch, tan_x, tan_y))
                 continue;
             if (cache_rev[id] != s->rev) {
-                compile(s, lists + id * 2, 0);
-                compile(s, lists + id * 2 + 1, 1);
+                compile(s, lists + id * 2, 0, sc->dark);
+                compile(s, lists + id * 2 + 1, 1, sc->dark);
                 cache_rev[id] = s->rev;
             }
             visible[n++] = id;

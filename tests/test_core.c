@@ -143,8 +143,8 @@ static uint32_t disk_state(World *w, const char *dir, Player *p)
     if (!save_open(&s, dir)) return 0;
     world_reset(w, s.meta.seed, &s);
     fill(w);
-    *p = s.player;
-    return area_hash(w, 1, 0) ^ (uint32_t)s.player.x ^ s.inv.count[B_STONE];
+    *p = s.sim.pl;
+    return area_hash(w, 1, 0) ^ (uint32_t)s.sim.pl.x ^ (uint32_t)inv_count(&s.sim.inv, B_STONE);
 }
 
 /* ---- save format 2 ---- */
@@ -244,15 +244,14 @@ static void power_cuts(World *a, World *b, Save *s, uint32_t edits, fx32 px, uin
 {
     static Snap keep;
     static Save s0;
-    Player p, q;
-    Inventory inv;
+    static Sim sim;
+    Player q;
     uint32_t before, after, got;
     long cut;
     s0 = *s;
     snap_take(&keep, TS_DIR);
     before = disk_state(b, TS_DIR, &q);
-    memset(&p, 0, sizeof(p));
-    memset(&inv, 0, sizeof(inv));
+    sim_init(&sim, 0);
     for (cut = 0; ; cut += (cut < 200 ? 1 : 61)) {
         int ok;
         snap_put(&keep, TS_DIR);
@@ -260,10 +259,11 @@ static void power_cuts(World *a, World *b, Save *s, uint32_t edits, fx32 px, uin
         world_reset(a, s->meta.seed, s);
         fill(a);
         random_edits(a, 60, edits);
-        p.x = px; inv.count[B_STONE] = stone;
-        after = area_hash(a, 1, 0) ^ (uint32_t)p.x ^ stone;
+        memset(sim.inv.s, 0, sizeof(sim.inv.s));
+        sim.pl.x = px; slots_add(sim.inv.s, INV_N, B_STONE, stone);
+        after = area_hash(a, 1, 0) ^ (uint32_t)px ^ stone;
         ow_fail_after = cut;
-        ok = save_checkpoint(s, a, &p, &inv);
+        ok = save_checkpoint(s, a, &sim);
         ow_fail_after = -1;
         got = disk_state(b, TS_DIR, &q);
         if (got == before) (*old_n)++;
@@ -334,14 +334,13 @@ static void test_save(World *a, World *b)
     static Save s;
     static Snap s1, s2;
     WorldMeta m;
-    Player p, q;
-    Inventory inv;
+    static Sim sim;
+    Player *p = &sim.pl, q;
     uint32_t before;
     long cut;
     int old_n = 0, new_n = 0, i, log_x;
     memset(&m, 0, sizeof(m));
-    memset(&p, 0, sizeof(p));
-    memset(&inv, 0, sizeof(inv));
+    sim_init(&sim, 0);
     m.seed = 99;
     strcpy(m.name, "Test");
     mkdir(TS_DIR, 0777);
@@ -358,14 +357,35 @@ static void test_save(World *a, World *b)
     CHECK(log_x >= B_COUNT, "oak_log[axis=x] is a state");
     world_set(a, 1, 70, 1, (bid_t)log_x);
     world_set(a, -3, 70, -3, (bid_t)log_x);
-    p.x = FXI(3); p.y = FXI(-2); p.yaw = 40000; p.pitch = -1200;
-    inv.count[B_STONE] = 7; inv.count[B_LOG] = 300; inv.sel = 4;
-    CHECK(save_checkpoint(&s, a, &p, &inv), "checkpoint");
+    p->x = FXI(3); p->y = FXI(-2); p->yaw = 40000; p->pitch = -1200;
+    slots_add(sim.inv.s, INV_N, B_STONE, 7); slots_add(sim.inv.s, INV_N, B_LOG, 200); sim.inv.sel = 4;
+    sim.inv.s[30].item = I_IRON_PICK; sim.inv.s[30].count = 1; sim.inv.s[30].used = 17;
+    sim.health = 9; sim.air = 120; sim.time = 30000; sim.spawn_x = -4; sim.spawn_y = 71; sim.spawn_z = 12; sim.rng = 777;
+    sim.ent[5].kind = ENT_FURNACE; sim.ent[5].x = -9; sim.ent[5].y = 64; sim.ent[5].z = 3;
+    sim.ent[5].burn = 300; sim.ent[5].burn_max = 1600; sim.ent[5].cook = 41;
+    sim.ent[5].s[FURN_IN].item = I_APPLE; sim.ent[5].s[FURN_IN].count = 3;
+    sim.ent[9].kind = ENT_CHEST; sim.ent[9].x = 2; sim.ent[9].y = 70; sim.ent[9].z = -2;
+    sim.ent[9].s[26].item = B_GLASS; sim.ent[9].s[26].count = 64;
+    CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
     before = disk_state(b, TS_DIR, &q);
-    CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p.x ^ 7u), "round trip");
+    CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
     CHECK(q.x == FXI(3) && q.y == FXI(-2) && q.yaw == 40000 && q.pitch == -1200, "player position");
     CHECK(world_get(b, 1, 70, 1) == log_x && world_get(b, -3, 70, -3) == log_x, "block state kept");
-    CHECK(save_open(&s, TS_DIR) && s.inv.count[B_LOG] == 300 && s.inv.sel == 4, "inventory");
+    CHECK(save_open(&s, TS_DIR) && inv_count(&s.sim.inv, B_LOG) == 200 && s.sim.inv.sel == 4, "inventory");
+    CHECK(s.sim.inv.s[30].item == I_IRON_PICK && s.sim.inv.s[30].used == 17, "tool wear kept");
+    CHECK(s.sim.health == 9 && s.sim.air == 120 && s.sim.time == 30000 && s.sim.spawn_y == 71 && s.sim.rng == 777,
+          "health, time and spawn kept");
+    {
+        int fi = -1, ci = -1, k;
+        for (k = 0; k < ENT_MAX; k++) {
+            if (s.sim.ent[k].kind == ENT_FURNACE) fi = k;
+            if (s.sim.ent[k].kind == ENT_CHEST) ci = k;
+        }
+        CHECK(fi >= 0 && s.sim.ent[fi].x == -9 && s.sim.ent[fi].cook == 41 && s.sim.ent[fi].burn == 300
+              && s.sim.ent[fi].s[FURN_IN].item == I_APPLE && s.sim.ent[fi].s[FURN_IN].count == 3, "furnace kept");
+        CHECK(ci >= 0 && s.sim.ent[ci].z == -2 && s.sim.ent[ci].s[26].item == B_GLASS && s.sim.ent[ci].s[26].count == 64,
+              "chest kept");
+    }
     CHECK(file_size(TS_DIR, "r.0.0.orr") > 0 && file_size(TS_DIR, "r.-1.-1.orr") > 0, "region files");
     CHECK(save_is_world_file("r.-1.0.orr") && save_is_world_file("level.oww") && save_is_world_file("world.meta")
           && save_is_world_file("r.3.4.bak") && !save_is_world_file("notes.txt") && !save_is_world_file("level.txt"),
@@ -414,7 +434,7 @@ static void test_save(World *a, World *b)
         ow_fail_after = (long)live;                    /* every region file is rewritten; the level log is not */
         CHECK(!save_compact(&s, 1) && s.unsafe, "compaction without its commit");
         ow_fail_after = -1;
-        CHECK(!save_checkpoint(&s, a, &p, &inv), "no checkpoint until reopened");
+        CHECK(!save_checkpoint(&s, a, &sim), "no checkpoint until reopened");
         CHECK(disk_state(b, TS_DIR, &q) == before, "state after half a compaction");
         old_n = new_n = 0;
         CHECK(open_loaded(&s, a, TS_DIR), "reopen");
@@ -496,9 +516,9 @@ static void test_save(World *a, World *b)
         CHECK(!save_put_extra(&s, 3, 1, 3, 1, note, sizeof(note)), "reserved type refused");
         CHECK(save_get_extra(&s, 40, 1, 3, 1, got, sizeof(got)) == (int)sizeof(note), "extra before checkpoint");
         random_edits(a, 20, 123);
-        CHECK(save_checkpoint(&s, a, &p, &inv), "checkpoint with extra");
+        CHECK(save_checkpoint(&s, a, &sim), "checkpoint with extra");
         CHECK(save_put_extra(&s, 41, 300, 0, -300, note, 5), "extra in a far region");
-        CHECK(save_checkpoint(&s, NULL, &p, &inv), "checkpoint with only an extra");
+        CHECK(save_checkpoint(&s, NULL, &sim), "checkpoint with only an extra");
         CHECK(file_size(TS_DIR, "r.9.-10.orr") > 0, "far region file");
         before = disk_state(b, TS_DIR, &q);
         CHECK(open_loaded(&s, a, TS_DIR) && save_compact(&s, 1), "compact with extras");
@@ -518,7 +538,7 @@ static void test_save(World *a, World *b)
         snap_take(&s2, TS_DIR);
         CHECK(open_loaded(&s, a, TS_DIR) && s.readonly && !s.too_new, "newer format opens read-only");
         random_edits(a, 30, 9);
-        CHECK(save_checkpoint(&s, a, &p, &inv) && save_compact(&s, 1), "read-only save calls succeed");
+        CHECK(save_checkpoint(&s, a, &sim) && save_compact(&s, 1), "read-only save calls succeed");
         snap_take(&s1, TS_DIR);
         CHECK(snap_same(&s1, &s2), "read-only world unchanged on disk");
         CHECK(rewrite_meta(TS_DIR, SAVE_FORMAT, SAVE_FORMAT, DATA_VERSION + 1), "meta: newer blocks");
@@ -527,6 +547,9 @@ static void test_save(World *a, World *b)
         CHECK(!save_open(&s, TS_DIR) && s.too_new, "newer reader refused");
         CHECK(rewrite_meta(TS_DIR, SAVE_FORMAT, SAVE_FORMAT, DATA_VERSION), "meta: back");
         CHECK(save_open(&s, TS_DIR) && !s.readonly && !s.too_new, "opens normally again");
+        CHECK(rewrite_meta(TS_DIR, 2, 2, 1), "meta: a 0.3 world");
+        CHECK(save_open(&s, TS_DIR) && !s.readonly && s.meta.format == SAVE_FORMAT && s.meta.min_reader == SAVE_FORMAT
+              && s.meta.data_version == DATA_VERSION, "0.3 world upgraded on open");
     }
 
     /* far more sections than format 1 could hold */
@@ -543,7 +566,7 @@ static void test_save(World *a, World *b)
         fill(big);
         world_set(big, 190, 60, -190, B_GLASS);
         for (k = 0; k < big->dim * big->dim; k++) big->cols[k].unsaved = 0xFF;
-        CHECK(save_checkpoint(&s, big, &p, &inv), "checkpoint 5000 sections");
+        CHECK(save_checkpoint(&s, big, &sim), "checkpoint 5000 sections");
         h = area_hash(big, 12, 0);
         CHECK(save_open(&s, TS_DIR "_big"), "reopen big");
         for (cz = -12; cz <= 12; cz++) for (cx = -12; cx <= 12; cx++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
@@ -609,26 +632,26 @@ static void test_sim(World *a)
     printf("  sim digest: %08X\n", (unsigned)h1);
 
     r = replay_run(c, "build/t1.orp", &dg, &ticks, &complete);
-    CHECK(r == 1 && complete && dg == h1 && ticks == 800, "replay reproduces the recorded digest");
+    CHECK(r == 1 && complete && dg == h1 && ticks == 1200, "replay reproduces the recorded digest");
     r = replay_run(d, "build/t1.orp", &rd, &ticks, &complete);
     CHECK(r == 1 && complete && rd == h1, "replay at another radius");
 
     f = fopen("build/t1.orp", "rb");
     size = f ? (long)fread(file, 1, sizeof(file), f) : 0;
     if (f) fclose(f);
-    CHECK(size > 800 * SIMIN_BYTES / 2 && size < (long)sizeof(file), "replay file size sane");
+    CHECK(size > 1200 * SIMIN_BYTES / 2 && size < (long)sizeof(file), "replay file size sane");
 
     /* a flipped byte in the input stream must be noticed */
-    file[400] ^= 0x10;
+    file[size - 4000] ^= 0x10;
     f = fopen("build/t2.orp", "wb"); fwrite(file, 1, (size_t)size, f); fclose(f);
-    file[400] ^= 0x10;
+    file[size - 4000] ^= 0x10;
     r = replay_run(c, "build/t2.orp", &rd, &ticks, &complete);
     CHECK(r != 1 || !complete, "corrupted replay is not reported as verified");
 
     /* a cut-off recording (crash) still replays up to the last full block */
     f = fopen("build/t3.orp", "wb"); fwrite(file, 1, (size_t)size - 200, f); fclose(f);
     r = replay_run(c, "build/t3.orp", &rd, &ticks, &complete);
-    CHECK(r == 1 && !complete && ticks > 600 && ticks < 800, "truncated replay replays what is there");
+    CHECK(r == 1 && !complete && ticks > 1000 && ticks < 1200, "truncated replay replays what is there");
     CHECK(replay_run(c, "build/missing.orp", &rd, &ticks, &complete) == 0, "missing replay file");
 
     /* no terrain around the player: the tick must do nothing at all */
@@ -640,6 +663,69 @@ static void test_sim(World *a)
     CHECK(!sim_ready(c, &s), "no terrain yet");
     CHECK((sim_step(c, &s, &in) & SIM_EV_STALL) && s.ticks == 0 && s.pl.y == FXI(80), "stalled tick changes nothing");
     free(c); free(d);
+}
+
+/* ---- survival: crafting, the furnace through screen actions, fall damage, day and night ---- */
+static uint32_t step_n(World *w, Sim *s, const SimIn *in, int n)
+{
+    uint32_t ev = 0;
+    while (n-- > 0) ev |= sim_step(w, s, in);
+    return ev;
+}
+
+static void test_survival(World *w)
+{
+    static Sim s;
+    SimIn in;
+    int y, k, fx;
+    BlockEnt *e;
+    world_reset(w, 7, NULL);
+    fill(w);
+    for (y = WORLD_H - 1; y > 0 && !BLOCKS[world_get(w, 8, y, 8)].solid; y--) { }
+    sim_init(&s, 0);
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(8) + 2048; s.pl.y = FXI(y + 1); s.fall_top = s.pl.y;
+    s.spawn_x = 8; s.spawn_y = y + 1; s.spawn_z = 8;
+    slots_add(s.inv.s, INV_N, B_LOG, 3);
+    slots_add(s.inv.s, INV_N, B_COBBLE, 2);
+    slots_add(s.inv.s, INV_N, I_COAL, 1);
+    memset(&in, 0, sizeof(in));
+    in.held = SIM_PAUSED;
+    in.craft = 1;
+    CHECK((sim_step(w, &s, &in) & SIM_EV_CRAFTED) && inv_count(&s.inv, B_PLANKS) == 4 && inv_count(&s.inv, B_LOG) == 2,
+          "craft planks by hand");
+    for (k = 0; k < RECIPE_N && RECIPES[k].out != I_WOOD_PICK; k++) { }
+    in.craft = (uint8_t)(k + 1);
+    CHECK((sim_step(w, &s, &in) & SIM_EV_CRAFT_FAIL) && !inv_count(&s.inv, I_WOOD_PICK), "a pickaxe needs a table");
+    CHECK(sky_dark(0) == 0 && sky_dark(DAY_TICKS / 2 + 3000) == 11, "day and night");
+
+    /* a furnace beside the player, filled and emptied with screen actions */
+    fx = 10;
+    world_set(w, fx, y + 1, 8, B_FURNACE);
+    e = &s.ent[0];
+    memset(e, 0, sizeof(*e));
+    e->kind = ENT_FURNACE; e->x = fx; e->y = (uint8_t)(y + 1); e->z = 8;
+    s.open = OPEN_FURNACE; s.open_x = fx; s.open_y = y + 1; s.open_z = 8;
+    in.craft = 0;
+    in.op = OP_MOVE;
+    for (k = 0; k < INV_N && s.inv.s[k].item != B_COBBLE; k++) { }
+    in.a = (uint8_t)k; in.b = SLOT_C + FURN_IN;
+    sim_step(w, &s, &in);
+    for (k = 0; k < INV_N && s.inv.s[k].item != I_COAL; k++) { }
+    in.a = (uint8_t)k; in.b = SLOT_C + FURN_FUEL;
+    sim_step(w, &s, &in);
+    CHECK(e->s[FURN_IN].count == 2 && e->s[FURN_FUEL].count == 1 && !inv_count(&s.inv, B_COBBLE), "fill the furnace");
+    in.op = OP_CLOSE;
+    sim_step(w, &s, &in);
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2 * COOK_TICKS + 20);
+    CHECK(e->s[FURN_OUT].item == B_STONE && e->s[FURN_OUT].count == 2 && !e->s[FURN_IN].count && e->burn > 0,
+          "the furnace smelts cobblestone into stone");
+
+    /* a fall of ten blocks costs seven half hearts */
+    s.pl.y += FXI(10); s.fall_top = s.pl.y; s.pl.vy = 0; s.health = HEALTH_MAX;
+    step_n(w, &s, &in, 60);
+    CHECK(s.health == HEALTH_MAX - 7, "fall damage");
+    printf("  survival: health %d after a 10-block fall\n", s.health);
 }
 
 int main(void)
@@ -654,6 +740,7 @@ int main(void)
     test_save(a, b);
     test_states(a);
     test_sim(a);
+    test_survival(a);
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

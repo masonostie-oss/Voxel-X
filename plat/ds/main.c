@@ -124,6 +124,7 @@ static inline int faces_eye(const Quad *q, const Visible *v)
 }
 
 enum { PASS_LIT, PASS_DARK, PASS_WATER };
+static int sky_dim;                    /* Scene.dark for this frame */
 
 static void draw_pass(int pass, int n, int *budget)
 {
@@ -150,7 +151,7 @@ static void draw_pass(int pass, int n, int *budget)
             }
             quad_corners(q, pos, uv);
             glBegin(GL_QUADS);
-            GFX_COLOR = shade[q->face][q->light & 15];
+            GFX_COLOR = shade[q->face][QUAD_LIGHT(q->light, sky_dim)];
             for (k = 0; k < 4; k++) {
                 glTexCoord2t16(uv[k][0] << 8, uv[k][1] << 8);
                 glVertex3v16(pos[k][0] << 10, pos[k][1] << 10, pos[k][2] << 10);
@@ -203,9 +204,10 @@ static int draw_world(const Scene *sc)
 {
     int n, budget = MAX_SUBMIT;
 
+    sky_dim = sc->dark;
     if (sc->in_water) glClearColor(2, 5, 12, 31);
     else if (sc->underground) glClearColor(1, 1, 1, 31);
-    else glClearColor(17, 22, 29, 31);
+    else glClearColor(17 - 16 * sc->dark / 11, 22 - 21 * sc->dark / 11, 29 - 26 * sc->dark / 11, 31);
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
