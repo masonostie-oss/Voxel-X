@@ -5,7 +5,7 @@
 #include "core.h"
 #include <string.h>
 
-#define REPLAY_VERSION 3
+#define REPLAY_VERSION 4                    /* 4: 0.5 blocks, block updates in the start state, terrain version used */
 #define HDR_FIXED 20
 #define HDR_BYTES (HDR_FIXED + SIM_PACK_BYTES)
 static uint8_t hdr[HDR_BYTES];
@@ -58,12 +58,13 @@ int replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, in
     *complete = 0; *digest = 0; *ticks = 0;
     if (!ow_play_open(&pl, path, SIMIN_BYTES, hdr, sizeof(hdr))) return 0;
     if (memcmp(hdr, "OREP", 4) || ow_r16(hdr + 4) != REPLAY_VERSION || hdr[7] != B_COUNT
-        || ow_r16(hdr + 16) != GEN_VERSION || ow_r16(hdr + 18) != I_END) {
+        || ow_r16(hdr + 16) < 1 || ow_r16(hdr + 16) > GEN_VERSION || ow_r16(hdr + 18) != I_END) {
         ow_play_close(&pl); return 0;
     }
     sim_unpack(&s, hdr + HDR_FIXED);
     t0 = s.ticks;
     world_reset(w, ow_r64(hdr + 8), NULL);
+    w->gen = (uint16_t)ow_r16(hdr + 16);              /* the terrain the recording was made in */
 
     while ((n = ow_play_next(&pl)) > 0) {
         int k;

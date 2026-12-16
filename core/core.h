@@ -12,7 +12,7 @@
 #define WORLD_SECS_Y 8
 #define WORLD_H      128
 #define SEA_LEVEL    63
-#define GEN_VERSION  1
+#define GEN_VERSION  2                /* the newest terrain; 1 (classic) stays selectable */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
 
 /* ---- blocks: IDs are permanent, never renumber ---- */
@@ -21,13 +21,17 @@ enum {
     B_SAND, B_WATER, B_GLASS, B_BEDROCK, B_COAL_ORE, B_IRON_ORE, B_LAMP, B_BRICK,
     B_TABLE, B_FURNACE, B_CHEST,
     B_PLANK_SLAB, B_COBBLE_SLAB, B_PLANK_STAIRS, B_COBBLE_STAIRS, B_DOOR,   /* 0.4.1: shaped blocks */
+    B_GRAVEL, B_SANDSTONE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAVA, B_OBSIDIAN, B_ICE, B_SNOW,   /* 0.5: the new world */
+    B_CACTUS, B_TALL_GRASS, B_DANDELION, B_ROSE, B_DEAD_BUSH,
     B_COUNT
 };
 enum {
     T_STONE = 0, T_GRASS_TOP, T_GRASS_SIDE, T_DIRT, T_COBBLE, T_PLANKS, T_LOG_SIDE,
     T_LOG_TOP, T_LEAVES, T_SAND, T_WATER, T_GLASS, T_BEDROCK, T_COAL_ORE, T_IRON_ORE,
     T_LAMP, T_BRICK, T_TABLE_TOP, T_TABLE_SIDE, T_FURNACE_FRONT, T_FURNACE_SIDE, T_FURNACE_TOP,
-    T_CHEST_FRONT, T_CHEST_SIDE, T_CHEST_TOP, T_FURNACE_LIT, T_DOOR_LOW, T_DOOR_TOP, T_COUNT
+    T_CHEST_FRONT, T_CHEST_SIDE, T_CHEST_TOP, T_FURNACE_LIT, T_DOOR_LOW, T_DOOR_TOP,
+    T_GRAVEL, T_SANDSTONE_TOP, T_SANDSTONE_SIDE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAVA, T_OBSIDIAN, T_ICE,
+    T_SNOW, T_GRASS_SNOW, T_CACTUS_SIDE, T_CACTUS_TOP, T_TALL_GRASS, T_DANDELION, T_ROSE, T_DEAD_BUSH, T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -47,10 +51,20 @@ typedef struct {
     uint8_t tool;         /* TOOL_* that digs it fastest */
     uint8_t tier;         /* lowest tool tier that gets the drop; 0 = any, even a hand */
     uint8_t shape;        /* SHAPE_*: 0 = a full cube; anything else is drawn and collides as boxes */
+    uint8_t liquid;       /* LIQ_*: water or lava */
+    uint8_t level;        /* liquids: 0 = a source, 1..7 = flowing (7 thinnest), 8 = falling */
+    uint8_t flags;        /* BF_* */
 } BlockInfo;
+enum { LIQ_NONE, LIQ_WATER, LIQ_LAVA };
+enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
+       BF_PLANT = 2,      /* breaks when its ground goes; liquids wash it away */
+       BF_REPLACE = 4 };  /* placing a block into it replaces it (tall grass) */
+#define LIQ_FALLING 8
+int liquid_state(int liquid, int level);          /* the water or lava state with that level */
 /* shaped blocks (slabs, stairs, doors) are made of boxes in quarter-block units, 0..4 on each axis */
 enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS_S, SHAPE_STAIRS_E, SHAPE_STAIRS_W,
-       SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3, SHAPE_COUNT };
+       SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3,
+       SHAPE_CROSS, SHAPE_FLUID_1, SHAPE_FLUID_2, SHAPE_FLUID_3, SHAPE_COUNT };   /* 0.5: plants, flowing liquids */
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
 extern BlockInfo BLOCKS[STATE_MAX];
@@ -114,6 +128,7 @@ typedef struct World {
     int      chunks_total, chunks_free;
     LightQueue *q_add, *q_del;
     uint64_t seed;
+    uint16_t gen;                     /* terrain version, 1..GEN_VERSION; world_reset sets 1 */
     int32_t  ccx, ccz;                /* centre column */
     Save    *save;                    /* may be NULL (tests) */
     void   (*checkpoint)(void *);     /* called before an edited column is evicted */
@@ -135,9 +150,12 @@ uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z); /* sky<<4 
 int     world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id);
 int     world_mesh_step(World *w, int max_sections); /* returns sections still dirty */
 
-/* ---- terrain: a pure function of seed and position ---- */
-void gen_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);
-int  gen_height(uint64_t seed, int32_t x, int32_t z);
+/* ---- terrain: a pure function of version, seed and position ---- */
+void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);
+int  gen_height(uint64_t seed, int32_t x, int32_t z);              /* version 1 ground height */
+int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground height for that version */
+enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, BIOME_OCEAN, BIOME_COUNT };
+int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 biome */
 
 /* ---- light ---- */
 void light_column(World *w, Column *c);
@@ -165,6 +183,7 @@ typedef struct { int8_t fwd, strafe; uint8_t jump, down; } TickInput;
 void player_tick(World *w, Player *p, const TickInput *in);
 typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */
 RayHit player_raycast(const World *w, const Player *p);
+RayHit player_raycast_liquid(const World *w, const Player *p);   /* also stops at water and lava */
 int  player_overlaps_block(const Player *p, int32_t x, int32_t y, int32_t z);
 
 /* ---- items (core/items.c) ----
@@ -176,19 +195,23 @@ enum {
     I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_SWORD,
     I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_SWORD,
     I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_SWORD,
+    I_GOLD_INGOT, I_DIAMOND, I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET,   /* 0.5 */
+    I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_SWORD,
+    I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD,
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD };
 typedef struct {
     const char *name, *id_name;
     uint8_t stack;        /* most in one slot */
-    uint8_t tool, tier;   /* TOOL_*, 1 wood 2 stone 3 iron */
+    uint8_t tool, tier;   /* TOOL_*, 1 wood or gold, 2 stone, 3 iron, 4 diamond */
     uint8_t speed;        /* digging speed with the right block, hand = 1 */
     uint16_t uses;        /* 0 = never wears out */
     uint8_t food;         /* hunger it fills when eaten (half drumsticks) */
     uint8_t burn_pad;
     uint16_t burn;        /* furnace fuel, ticks */
     item_t smelt;         /* what a furnace makes of it, 0 = nothing */
+    item_t left;          /* what stays in the slot after it is used up (an empty bucket), 0 = nothing */
 } ItemInfo;
 const ItemInfo *item_info(item_t it);             /* NULL for ids that are not items */
 int  item_from_name(const char *name);            /* -1 if unknown */
@@ -250,7 +273,7 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_CRAFTED = 32, SIM_EV_CRAFT_FAIL = 64, SIM_EV_STALL = 128,
        SIM_EV_OPEN_TABLE = 256, SIM_EV_OPEN_CHEST = 512, SIM_EV_OPEN_FURNACE = 1024,
        SIM_EV_HURT = 2048, SIM_EV_DIED = 4096, SIM_EV_ATE = 8192, SIM_EV_FULL = 16384,
-       SIM_EV_TOOL_BROKE = 32768, SIM_EV_PICKED = 65536, SIM_EV_DOOR = 131072 };
+       SIM_EV_TOOL_BROKE = 32768, SIM_EV_PICKED = 65536, SIM_EV_DOOR = 131072, SIM_EV_BUCKET = 262144 };
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE };
 #define HEALTH_MAX 20
 #define AIR_MAX    300
@@ -260,6 +283,10 @@ enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE };
 #define DROP_AGE   6000                 /* items on the ground vanish after 5 minutes */
 /* an item stack lying in the world */
 typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Drop;
+/* blocks waiting to update: flowing liquids, falling sand, plants losing their ground */
+#define TICK_MAX  512
+#define TICK_STEP 64                    /* most updates done in one tick */
+typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* wait 0 = free */
 typedef struct {
     Player    pl;
     Inventory inv;
@@ -282,6 +309,8 @@ typedef struct {
     uint8_t   food;                   /* hunger bar, half drumsticks; health comes back while it is nearly full */
     uint16_t  tired;                  /* exertion since food last went down */
     Drop      drop[DROP_MAX];         /* items on the ground (count 0 = free) */
+    uint16_t  nticks;                 /* used entries of tick[] */
+    BlockTick tick[TICK_MAX];         /* 0.5: pending block updates, in the order they were made */
 } Sim;
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
@@ -294,7 +323,7 @@ uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optio
 Slot    *sim_slot(Sim *s, int slot);  /* inventory or open container slot, NULL if none */
 BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
-#define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24)
+#define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11)
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -312,7 +341,7 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    3             /* the block/item set this build knows (3: slabs, stairs, doors) */
+#define DATA_VERSION    4             /* the block/item set this build knows (4: the 0.5 world blocks and items) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

@@ -195,7 +195,7 @@ static int write_meta(const char *dir, const WorldMeta *m)
     memcpy(b, "OVW2", 4);
     ow_w16(b + 4, SAVE_FORMAT);
     ow_w16(b + 6, SAVE_FORMAT);
-    ow_w16(b + 8, GEN_VERSION);
+    ow_w16(b + 8, m->gen_version ? m->gen_version : GEN_VERSION);   /* 0 = the newest terrain */
     ow_w16(b + 10, DATA_VERSION);
     ow_w32(b + 12, (uint32_t)m->seed);
     ow_w32(b + 16, (uint32_t)(m->seed >> 32));
@@ -239,6 +239,7 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
  *  block entities: u16 n, n x (i32 x, u8 y, i32 z, u8 kind, u16 burn, u16 burn max, u16 cook, u8 n, n x slot)
  *  then, from 0.4.1 (older builds stop reading before it; worlds without it get full food and no drops):
  *  u8 food, u16 tiredness, u16 n, n x (i32 x y z, i32 fall speed, u16 name, u8 count, u16 wear, u16 age, u8 wait)
+ *  then, from 0.5: u16 n, n x (i32 x, u8 y, i32 z, u16 wait)   blocks waiting to update (liquids, sand, plants)
  *  slot: u8 index, u16 name, u8 count, u16 wear
  * COMMIT (format 2, read only): the same up to pitch, then u8 selected, u16 n, n x (u8 len, name, u16 count) */
 #define NAMES_MAX 64
@@ -331,6 +332,12 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         nent++;
     }
     ow_w16(o + n - 24 * nent - 2, (uint32_t)nent);
+    ow_w16(o + n, sim->nticks);                         /* 0.5: blocks waiting to update */
+    n += 2;
+    for (i = 0; i < sim->nticks; i++, n += 11) {
+        const BlockTick *t = &sim->tick[i];
+        ow_w32(o + n, (uint32_t)t->x); o[n + 4] = t->y; ow_w32(o + n + 5, (uint32_t)t->z); ow_w16(o + n + 9, t->wait);
+    }
     return n;
 }
 
@@ -449,6 +456,17 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                 d->age = (uint16_t)ow_r16(p + o + 21); d->wait = p[o + 23];
                 k++;
             }
+            if (o + 2 <= len) {                         /* 0.5: blocks waiting to update */
+                uint32_t nt = ow_r16(p + o);
+                o += 2;
+                if (nt > TICK_MAX || o + 11 * nt > len) return 0;
+                for (i = 0; i < nt; i++, o += 11) {
+                    BlockTick *t = &sim.tick[i];
+                    t->x = (int32_t)ow_r32(p + o); t->y = p[o + 4]; t->z = (int32_t)ow_r32(p + o + 5);
+                    t->wait = (uint16_t)ow_r16(p + o + 9);
+                }
+                sim.nticks = (uint16_t)nt;
+            }
         }
     }
     s->seq = seq;
@@ -502,7 +520,7 @@ int save_open(Save *s, const char *dir)
     if (!save_read_meta(dir, &s->meta)) return 0;
     m = &s->meta;
     if (m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION) { s->too_new = 1; return 0; }
-    if (m->gen_version != GEN_VERSION) return 0;       /* no older generators exist yet */
+    if (m->gen_version < 1) return 0;
     if (m->format > SAVE_FORMAT || m->data_version > DATA_VERSION || m->height != WORLD_H || m->min_y != 0)
         s->readonly = 1;                                /* readable, but never overwrite what we do not fully understand */
 

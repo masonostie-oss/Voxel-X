@@ -72,7 +72,8 @@ static void put(bid_t out[SEC_CELLS], int x, int y, int z, bid_t id, int only_ai
     out[CIDX(x, y, z)] = id;
 }
 
-void gen_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+/* version 1 ("classic"): never change its output */
+static void gen1_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int32_t ox = cx * 16, oz = cz * 16;
     int oy = sy * 16, x, y, z, i, j, k;
@@ -132,4 +133,190 @@ void gen_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CE
         for (dy = 1; dy < trunk; dy++) put(out, tx, h + dy - oy, tz, B_LOG, 0);
         put(out, tx, h - oy, tz, B_DIRT, 0);
     }
+}
+
+/* ---- version 2 (0.5): biomes, bigger caves, lava, more ores, plants ----
+ * Height is one smooth field; biomes only choose surface blocks and plants, so borders have no cliffs. */
+
+static int mountain_boost(uint64_t seed, int32_t x, int32_t z)
+{
+    int32_t m = noise2(seed, x, z, 8, 1051) - 38000;
+    return m > 0 ? (int)((m * m) / 13500000) : 0;
+}
+
+static int gen2_height(uint64_t seed, int32_t x, int32_t z, int *boost)
+{
+    int32_t base  = noise2(seed, x, z, 7, 1011);
+    int32_t hills = noise2(seed, x, z, 5, 1023);
+    int32_t fine  = noise2(seed, x, z, 3, 1037);
+    int32_t rough = noise2(seed, x, z, 6, 1041);
+    int b = mountain_boost(seed, x, z);
+    int h = 52 + (int)(base / 2650) + (int)((((hills - 32768) / 256) * (rough / 256)) / 1300)
+            + (int)((fine - 32768) / 12000) + b;
+    if (boost) *boost = b;
+    if (h < 8) h = 8;
+    if (h > 116) h = 116;
+    return h;
+}
+
+static int biome_of(uint64_t seed, int32_t x, int32_t z, int h, int boost)
+{
+    int32_t t = noise2(seed, x, z, 8, 1061), u = noise2(seed, x, z, 8, 1063);
+    if (h < SEA_LEVEL - 4) return BIOME_OCEAN;
+    if (boost > 10) return BIOME_MOUNTAINS;
+    if (t > 42000 && u < 32000) return BIOME_DESERT;
+    if (t < 22000) return BIOME_SNOWY;
+    if (u > 34000) return BIOME_FOREST;
+    return BIOME_PLAINS;
+}
+
+int gen_biome(uint64_t seed, int32_t x, int32_t z)
+{
+    int b, h = gen2_height(seed, x, z, &b);
+    return biome_of(seed, x, z, h, b);
+}
+
+int gen_surface(uint64_t seed, int gen, int32_t x, int32_t z)
+{
+    return gen >= 2 ? gen2_height(seed, x, z, NULL) : gen_height(seed, x, z);
+}
+
+static void tree2_info(uint64_t seed, int32_t x, int32_t z, int *h, int *trunk)
+{
+    static const uint8_t CHANCE[BIOME_COUNT] = { 10, 80, 0, 30, 25, 0 };   /* percent of 6x6 cells, by biome */
+    int32_t cx = x >= 0 ? x / 6 : -((-x + 5) / 6), cz = z >= 0 ? z / 6 : -((-z + 5) / 6);
+    uint32_t c = hash3(seed, cx, 2, cz, 1303);
+    int boost, biome;
+    *trunk = 0;
+    if (x != cx * 6 + 1 + (int)(c % 4) || z != cz * 6 + 1 + (int)((c >> 4) % 4)) return;
+    *h = gen2_height(seed, x, z, &boost);
+    biome = biome_of(seed, x, z, *h, boost);
+    if ((int)((c >> 8) % 100) >= CHANCE[biome] || *h <= SEA_LEVEL + 1 || *h > 100) return;
+    *trunk = 4 + (int)(hash3(seed, x, 1, z, 1202) % 3);
+}
+
+/* trilinear lattice noise for one section: corners precomputed, then blended per cell */
+typedef struct { int sx, sy, sz, nx, ny; int32_t c[5 * 3 * 3]; } Lat;
+
+static void lat_fill(Lat *l, uint64_t seed, int32_t ox, int oy, int32_t oz, int sx, int sy, int sz, uint32_t salt)
+{
+    int i, j, k, ny = (16 >> sy) + 1, nx = (16 >> sx) + 1, nz = (16 >> sz) + 1;
+    l->sx = sx; l->sy = sy; l->sz = sz; l->nx = nx; l->ny = ny;
+    for (k = 0; k < nz; k++) for (j = 0; j < ny; j++) for (i = 0; i < nx; i++)
+        l->c[(k * ny + j) * nx + i] = (int32_t)(hash3(seed, floor_shift(ox, sx) + i, (oy >> sy) + j, floor_shift(oz, sz) + k, salt) & 0xFFFF);
+}
+
+static int32_t lat_at(const Lat *l, int x, int y, int z)
+{
+    int i = x >> l->sx, j = y >> l->sy, k = z >> l->sz, nx = l->nx, ny = l->ny;
+    int fx = ((x & ((1 << l->sx) - 1)) * 256) >> l->sx, fy = ((y & ((1 << l->sy) - 1)) * 256) >> l->sy;
+    int fz = ((z & ((1 << l->sz) - 1)) * 256) >> l->sz;
+    const int32_t *c0 = &l->c[(k * ny + j) * nx + i], *c1 = c0 + nx * ny;
+    int32_t a = lerp256(lerp256(c0[0], c0[1], fx), lerp256(c0[nx], c0[nx + 1], fx), fy);
+    int32_t b = lerp256(lerp256(c1[0], c1[1], fx), lerp256(c1[nx], c1[nx + 1], fx), fy);
+    return lerp256(a, b, fz);
+}
+
+static void gen2_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    int32_t ox = cx * 16, oz = cz * 16;
+    int oy = sy * 16, x, y, z, tx, tz, i;
+    static Lat cheese, worm_a, worm_b, blob;
+    int hs[16][16], bs[16][16];
+    bid_t snowy = (bid_t)state_with(B_GRASS, "snowy=true");
+
+    for (i = 0; i < SEC_CELLS; i++) out[i] = B_AIR;
+    lat_fill(&cheese, seed, ox, oy, oz, 3, 2, 3, 1101);
+    lat_fill(&worm_a, seed, ox, oy, oz, 4, 3, 4, 1103);
+    lat_fill(&worm_b, seed, ox, oy, oz, 4, 3, 4, 1105);
+    lat_fill(&blob, seed, ox, oy, oz, 3, 2, 3, 1107);
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int boost;
+        hs[z][x] = gen2_height(seed, ox + x, oz + z, &boost);
+        bs[z][x] = biome_of(seed, ox + x, oz + z, hs[z][x], boost);
+    }
+
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int h = hs[z][x], biome = bs[z][x], wet = h <= SEA_LEVEL + 1;
+        bid_t top, under;
+        int deep;                                  /* how far the surface blocks go down */
+        uint32_t ph = hash3(seed, ox + x, 3, oz + z, 1401);
+        switch (biome) {
+        case BIOME_DESERT:    top = B_SAND; under = B_SAND; deep = 4; break;
+        case BIOME_SNOWY:     top = snowy; under = B_DIRT; deep = 4; break;
+        case BIOME_MOUNTAINS: top = h > 100 ? B_SNOW : h > 90 ? B_STONE : B_GRASS; under = h > 90 ? B_STONE : B_DIRT; deep = 4; break;
+        case BIOME_OCEAN:     top = under = (noise2(seed, ox + x, oz + z, 4, 1071) < 30000) ? B_GRAVEL : B_SAND; deep = 3; break;
+        default:              top = B_GRASS; under = B_DIRT; deep = 4; break;
+        }
+        if (wet && biome != BIOME_OCEAN) top = under = (ph % 7 == 0) ? B_GRAVEL : B_SAND;
+        for (y = 0; y < 16; y++) {
+            int wy = oy + y;
+            bid_t id = B_AIR;
+            if (wy == 0 || (wy <= 4 && hash3(seed, ox + x, wy, oz + z, 1501) % 4 < (uint32_t)(5 - wy))) id = B_BEDROCK;
+            else if (wy <= h) {
+                int32_t n = lat_at(&cheese, x, y, z), a, b;
+                if (wy == h) id = top;
+                else if (wy > h - deep) id = under;
+                else if (biome == BIOME_DESERT && wy > h - deep - 3) id = B_SANDSTONE;
+                else {
+                    uint32_t o = hash3(seed, floor_shift(ox + x, 1), wy >> 1, floor_shift(oz + z, 1), 1404);
+                    id = B_STONE;
+                    if (lat_at(&blob, x, y, z) < 5000 && wy > 6) id = B_GRAVEL;
+                    else if (o % 71 == 0) id = B_COAL_ORE;
+                    else if (wy < 64 && o % 113 == 1) id = B_IRON_ORE;
+                    else if (wy < 32 && o % 331 == 2) id = B_GOLD_ORE;
+                    else if (wy < 16 && o % 761 == 3) id = B_DIAMOND_ORE;
+                }
+                /* caves: big rooms where one noise is high, tunnels where two noises cross their middle.
+                 * They stay below the sea floor so water never hangs over air; the deepest fill with lava */
+                a = lat_at(&worm_a, x, y, z) - 32768;
+                b = lat_at(&worm_b, x, y, z) - 32768;
+                if (wy > 4 && (wet ? wy < h - 5 : 1) &&
+                    (n > 48500 || (a > -2400 && a < 2400 && b > -2400 && b < 2400)))
+                    id = wy <= 10 ? B_LAVA : B_AIR;
+            } else if (wy <= SEA_LEVEL) {
+                id = (wy == SEA_LEVEL && biome == BIOME_SNOWY) ? B_ICE : B_WATER;
+            } else if (wy == h + 1 && h > SEA_LEVEL) {
+                /* plants on the surface */
+                if (biome == BIOME_DESERT) {
+                    if (ph % 150 == 0) id = B_CACTUS;
+                    else if (ph % 90 == 1) id = B_DEAD_BUSH;
+                } else if (top == B_GRASS) {
+                    int grass = biome == BIOME_FOREST ? 8 : biome == BIOME_MOUNTAINS ? 14 : 4;
+                    if (ph % (uint32_t)grass == 0) id = B_TALL_GRASS;
+                    else if (ph % 53 == 1) id = (ph >> 12) & 1 ? B_DANDELION : B_ROSE;
+                }
+            } else if (wy > h + 1 && wy <= h + 3 && biome == BIOME_DESERT && h > SEA_LEVEL && ph % 150 == 0
+                       && (uint32_t)(wy - h) <= 1 + (ph >> 8) % 3) {
+                id = B_CACTUS;                         /* cactus: 1 to 3 tall */
+            }
+            out[CIDX(x, y, z)] = id;
+        }
+    }
+
+    for (tz = -2; tz < 18; tz++) for (tx = -2; tx < 18; tx++) {
+        int h = 0, trunk, top, dy;
+        tree2_info(seed, ox + tx, oz + tz, &h, &trunk);
+        if (!trunk) continue;
+        top = h + trunk;
+        if (top + 2 < oy || h > oy + 15) continue;
+        for (dy = -2; dy <= 1; dy++) {
+            int r = dy < 0 ? 2 : 1, a, b;
+            for (b = -r; b <= r; b++) for (a = -r; a <= r; a++) {
+                int ly = top + dy - oy;
+                if ((a == r || a == -r) && (b == r || b == -r) && (dy >= 0)) continue;
+                if (tx + a >= 0 && tx + a < 16 && tz + b >= 0 && tz + b < 16 && ly >= 0 && ly < 16
+                    && (BLOCKS[out[CIDX(tx + a, ly, tz + b)]].flags & BF_PLANT)) out[CIDX(tx + a, ly, tz + b)] = B_AIR;
+                put(out, tx + a, ly, tz + b, B_LEAVES, 1);
+            }
+        }
+        for (dy = 1; dy < trunk; dy++) put(out, tx, h + dy - oy, tz, B_LOG, 0);
+        put(out, tx, h - oy, tz, B_DIRT, 0);
+    }
+}
+
+void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    if (gen >= 2) gen2_section(seed, cx, sy, cz, out);
+    else gen1_section(seed, cx, sy, cz, out);
 }

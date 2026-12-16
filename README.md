@@ -1,4 +1,4 @@
-# Voxel X 0.4.1
+# Voxel X 0.5
 
 This game was called OstieCraft up to 0.2.
 
@@ -35,6 +35,19 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - **Day and night:** a day is 20 minutes; the sky light dims at night (no monsters yet).
 - Creative mode keeps instant digging; the Items screen gives any block.
 
+## World (0.5)
+- **New worlds have biomes:** plains, forest, desert, snowy land (ice on the water, snow on the ground), mountains and ocean,
+  with caves, lava deep down, gravel, and gold and diamond ore (an iron pickaxe or better). Tall grass, flowers,
+  cactus and dead bushes grow on top. The New World screen has a Terrain button: **Biomes**, or **Classic** for the 0.4 terrain.
+  Old worlds keep the terrain they were made with.
+- **Water and lava flow:** water spreads 7 blocks from a spring, lava 3 (slower), both fall down drops. Two water springs
+  side by side fill the gap between them. Lava touching water turns to obsidian (a lava spring) or cobblestone.
+  Lava burns (4 damage a second) and slows you; water washes away grass and flowers.
+- **Sand and gravel fall** when there is nothing under them. Plants pop off when the block under them goes. Cactus hurts.
+- **Buckets** (3 iron ingots): scoop up a water or lava spring, pour it out again. A lava bucket is a long-burning furnace fuel.
+- **Gold and diamond tools**; sandstone (4 sand). Ice melts to water when broken.
+- Water, lava, sand and plants only move in the 3 x 3 columns around you; farther away they wait until you come back.
+
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;
@@ -46,7 +59,8 @@ settles them the next time it opens the world. A power cut during a save keeps e
 new one, never a mix. Worlds from a newer version open read-only (or not at all, with a message saying a
 newer version is needed). Worlds made by 0.1 and 0.2 (with a `save.oww` file) do not open in this build.
 Worlds made by 0.3 open in 0.4 and are upgraded the first time they are opened; after that 0.3 says they need a newer version.
-In the same way 0.4 worlds open in 0.4.1 (full food, nothing on the ground) and are then too new for 0.4.
+In the same way 0.4 worlds open in 0.4.1 (full food, nothing on the ground) and are then too new for 0.4,
+and 0.4.1 worlds open in 0.5 (still with classic terrain) and are then too new for 0.4.1.
 
 ## Import Save
 Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.
@@ -58,7 +72,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim 28D56535`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim CEB8C2A5`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits).
 
 ## ow-core
@@ -71,6 +85,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Mobs, sound, flowing water, biomes and caves.
+Mobs, sound, structures such as dungeons (planned for 0.6).
 At most 64 chests and furnaces per world.
-View distance on DS is short (32 blocks on DSi, 16 on a DS).
+View distance on DS is short (32 blocks on DSi, 16 on a DS). On the DS, grass and flowers are only drawn within about 20 blocks.

@@ -48,7 +48,7 @@ typedef struct {
     int has_target;
     int32_t tx, ty, tz;
     int underground;                  /* eye sees no sky */
-    int in_water;
+    int in_water;                     /* the eye is in a liquid: 1 water, 2 lava */
     int dark;                         /* 0 day .. 11 night: how far sky light is dimmed */
     const Drop *drops;                /* DROP_MAX items on the ground; count 0 = empty */
 } Scene;

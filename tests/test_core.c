@@ -887,6 +887,222 @@ static void test_shapes(World *w)
     }
 }
 
+/* ---- 0.5: the version 2 terrain, liquids, falling blocks, plants, buckets ---- */
+static void queue(Sim *s, int32_t x, int32_t y, int32_t z)      /* what an edit by the player does */
+{
+    BlockTick *t;
+    if (s->nticks >= TICK_MAX) { printf("  queue full\n"); return; }
+    t = &s->tick[s->nticks++];
+    t->x = x; t->y = (uint8_t)y; t->z = z; t->wait = 0; t->pad = 0;
+}
+
+static int ds_cull, sky_open;            /* count as plat/ds draws; is the eye under open sky */
+/* view_visible with a quad's own size in place of a section's */
+static int in_view(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, fx32 R)
+{
+    fx32 sy = fx_sin(yaw), cy = fx_cos(yaw);
+    fx32 depth = fx_mul(rx, sy) + fx_mul(rz, cy), side = fx_mul(rz, sy) - fx_mul(rx, cy), up = ry;
+    if (depth < -R) return 0;
+    if (side < 0) side = -side;
+    if (up < 0) up = -up;
+    return side <= fx_mul(depth, 3824) + R + fx_mul(R, 3824) && up <= fx_mul(depth, 2868) + R + fx_mul(R, 2868);
+}
+
+/* sections a DS-sized view would send from an eye, counting only faces that point at it (like plat/ds) */
+static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
+{
+    int i, sy, n = 0;
+    sky_open = (world_light(w, fx_floor(ex), fx_floor(ey), fx_floor(ez)) >> 4) == 15;
+    for (i = 0; i < w->dim * w->dim; i++) {
+        const Column *c = &w->cols[i];
+        if (!c->loaded) continue;
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            const MeshChunk *m;
+            fx32 vx = FXI(c->cx * 16) - ex, vy = FXI(sy * 16) - ey, vz = FXI(c->cz * 16) - ez;
+            int k;
+            if (!view_visible(vx + FXI(8), vy + FXI(8), vz + FXI(8), yaw, 0, 3824, 2868)) continue;
+            for (m = c->sec[sy].mesh; m; m = m->next) for (k = 0; k < m->n; k++) {
+                const Quad *q = &m->q[k];
+                int front;
+                switch (q->face) {
+                case 0: front = vx + FXI(q->x + 1) < 0; break;
+                case 1: front = vx + FXI(q->x) > 0; break;
+                case 2: front = vy + FXI(q->y + 1) < 0; break;
+                case 3: front = vy + FXI(q->y) > 0; break;
+                case 4: front = vz + FXI(q->z + 1) < 0; break;
+                case 5: front = vz + FXI(q->z) > 0; break;
+                default: front = !(q->face & 1);       /* fine quads come in back-to-back pairs: the hardware drops one */
+                }
+                if (front && ds_cull) {                /* what plat/ds skips: unlit faces under open sky, far plants */
+                    int32_t dx = fx_floor(vx) + 8, dy = fx_floor(vy) + 8, dz = fx_floor(vz) + 8;
+                    if (q->light == 0 && sky_open) front = 0;
+                    if (q->tex >= T_TALL_GRASS && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
+                }
+                if (front) {                           /* the hardware keeps only what is inside the view */
+                    int fine = q->face & QUAD_FINE, sc = fine ? 1024 : 4096;
+                    fx32 r = (q->w > q->h ? q->w : q->h) * sc + 4096;
+                    front = in_view(vx + q->x * sc + sc / 2, vy + q->y * sc + sc / 2, vz + q->z * sc + sc / 2, yaw, r);
+                }
+                n += front;
+            }
+        }
+    }
+    return n;
+}
+
+static int busiest_view(World *w, int gen, uint64_t seed, int32_t x, int32_t z)
+{
+    int yaw, most = 0;
+    fx32 ey;
+    world_reset(w, seed, NULL);
+    w->gen = (uint16_t)gen;
+    w->lean_mesh = 1;
+    world_set_center(w, floor_shift(x, 4), floor_shift(z, 4));
+    fill(w);
+    while (world_mesh_step(w, 64)) { }
+    {   /* stand on the ground (the eye is 1.6 blocks up), out from under any tree */
+        int top = WORLD_H - 1;
+        while (top > 0 && !BLOCKS[world_get(w, x, top, z)].solid) top--;
+        ey = FXI(top + 1) + 6554;
+    }
+    for (yaw = 0; yaw < 65536; yaw += 8192) {
+        int n = ds_view_quads(w, FXI(x), ey, FXI(z), (uint16_t)yaw);
+        if (n > most) most = n;
+    }
+    w->lean_mesh = 0;
+    return most;
+}
+
+static void test_world05(void)
+{
+    static bid_t s1[SEC_CELLS], s2[SEC_CELLS];
+    static Sim s;
+    World *w = new_world(3, 30000);
+    SimIn in;
+    int found[BIOME_COUNT] = { 0 }, i, x, z, sy, kinds = 0, diff = 0;
+    long count[B_COUNT + 64];
+    uint32_t h = 0;
+
+    /* version 2 is a pure function too, and it is not version 1 */
+    gen_section(99, 2, 3, 2, -5, s1);
+    gen_section(99, 2, 3, 2, -5, s2);
+    CHECK(!memcmp(s1, s2, sizeof(s1)), "gen 2 repeats");
+    gen_section(99, 1, 3, 3, -5, s2);
+    gen_section(99, 2, 3, 3, -5, s1);
+    for (i = 0; i < SEC_CELLS; i++) diff += s1[i] != s2[i];
+    CHECK(diff > 0, "gen 2 differs from gen 1");
+
+    /* every biome shows up, and the new blocks are all there somewhere */
+    for (z = -4096; z < 4096; z += 64) for (x = -4096; x < 4096; x += 64) {
+        int b = gen_biome(1234, x, z);
+        if (!found[b]++) kinds++;
+    }
+    CHECK(kinds == BIOME_COUNT, "every biome appears");
+    memset(count, 0, sizeof(count));
+    for (z = -6; z <= 6; z++) for (x = -6; x <= 6; x++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        gen_section(1234, 2, x * 9, sy, z * 9, s1);
+        for (i = 0; i < SEC_CELLS; i++) count[state_base(s1[i])]++;
+        if (x == 0 && z == 0) h = ov_crc32_blocks(h, s1);
+    }
+    CHECK(count[B_GOLD_ORE] && count[B_DIAMOND_ORE] && count[B_LAVA] && count[B_GRAVEL], "gen 2 ores, gravel, lava");
+    CHECK(count[B_TALL_GRASS] && count[B_DANDELION] + count[B_ROSE] && count[B_LEAVES], "gen 2 plants and trees");
+    printf("  gen 2 hash: %08X  (gold %ld, diamond %ld, lava %ld, cactus %ld, ice %ld)\n", (unsigned)h,
+           count[B_GOLD_ORE], count[B_DIAMOND_ORE], count[B_LAVA], count[B_CACTUS], count[B_ICE]);
+
+    /* the DSi view (radius 3, its own culling): each biome's spot, version 2 against classic terrain there */
+    {
+        World *w2 = new_world(2, 30000);
+        int b2, xx, zz, worst2 = 0, worst1 = 0, worst_small = 0;
+        ds_cull = 1;
+        for (b2 = 0; b2 < BIOME_COUNT; b2++) {
+            int got = 0;
+            for (zz = -4096; zz < 4096 && !got; zz += 64) for (xx = -4096; xx < 4096 && !got; xx += 64) {
+                int v1, v2, v2s;
+                if (gen_biome(1234, xx, zz) != b2 || gen_biome(1234, xx + 24, zz + 24) != b2 || gen_biome(1234, xx - 24, zz - 24) != b2)
+                    continue;
+                got = 1;
+                v2 = busiest_view(w, 2, 1234, xx, zz);
+                v1 = busiest_view(w, 1, 1234, xx, zz);
+                v2s = busiest_view(w2, 2, 1234, xx, zz);
+                if (v2 > worst2) worst2 = v2;
+                if (v1 > worst1) worst1 = v1;
+                if (v2s > worst_small) worst_small = v2s;
+            }
+        }
+        ds_cull = 0;
+        printf("  DSi view, busiest spot: biomes %d, classic %d; at 16 blocks view, biomes %d\n", worst2, worst1, worst_small);
+        CHECK(worst2 <= worst1 + worst1 / 10, "biome worlds draw no more than classic worlds on the DSi");
+        CHECK(worst_small < 1700, "biome worlds under 1700 at the 16 block view");
+    }
+
+    /* a pool on a stone shelf in the sky: water spreads 7 blocks, lava meets water, sand falls, plants pop */
+    world_reset(w, 1234, NULL);
+    world_set_center(w, 0, 0);
+    fill(w);
+    sim_init(&s, 1);
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(115); s.pl.z = FXI(8) + 2048; s.pl.flying = 1;
+    for (z = -12; z <= 28; z++) for (x = -12; x <= 28; x++) world_set(w, x, 100, z, B_STONE);
+    world_set(w, 8, 101, 8, B_WATER);
+    queue(&s, 8, 101, 8);
+    memset(&in, 0, sizeof(in));
+    in.pitch = 0;
+    step_n(w, &s, &in, 200);
+    CHECK(world_get(w, 8, 101, 8) == B_WATER, "the spring stays");
+    CHECK(world_get(w, 9, 101, 8) == liquid_state(LIQ_WATER, 1), "water level 1 next to it");
+    CHECK(world_get(w, 15, 101, 8) == liquid_state(LIQ_WATER, 7), "water level 7 seven blocks out");
+    CHECK(world_get(w, 16, 101, 8) == B_AIR, "and no further");
+    CHECK(world_get(w, 8, 101, 1) == liquid_state(LIQ_WATER, 7), "the same each way");
+    world_set(w, 8, 101, 8, B_AIR);                   /* take the spring away: it all drains */
+    queue(&s, 8, 101, 8); queue(&s, 9, 101, 8); queue(&s, 7, 101, 8); queue(&s, 8, 101, 9); queue(&s, 8, 101, 7);
+    step_n(w, &s, &in, 300);
+    CHECK(world_get(w, 9, 101, 8) == B_AIR && world_get(w, 12, 101, 8) == B_AIR && world_get(w, 8, 101, 3) == B_AIR, "drained");
+
+    world_set(w, 0, 101, 20, B_LAVA);
+    world_set(w, 1, 101, 20, B_WATER);
+    queue(&s, 0, 101, 20); queue(&s, 1, 101, 20);
+    step_n(w, &s, &in, 80);
+    CHECK(world_get(w, 0, 101, 20) == B_OBSIDIAN, "lava and water make obsidian");
+
+    world_set(w, 20, 106, 4, B_SAND);
+    world_set(w, 20, 107, 4, B_GRAVEL);
+    queue(&s, 20, 106, 4);
+    step_n(w, &s, &in, 20);
+    CHECK(world_get(w, 20, 101, 4) == B_SAND && world_get(w, 20, 102, 4) == B_GRAVEL && world_get(w, 20, 106, 4) == B_AIR,
+          "sand and gravel fall");
+
+    world_set(w, 22, 101, 22, B_DIRT);
+    world_set(w, 22, 102, 22, B_ROSE);
+    world_set(w, 22, 101, 22, B_AIR);
+    queue(&s, 22, 102, 22);
+    step_n(w, &s, &in, 5);
+    CHECK(world_get(w, 22, 102, 22) == B_AIR, "a rose with no ground goes");
+
+    /* buckets: fill one from a spring, pour it out again (survival, standing on the shelf) */
+    sim_init(&s, 0);
+    s.pl.x = FXI(-6) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048; s.fall_top = s.pl.y;
+    s.inv.s[0].item = I_WATER_BUCKET; s.inv.s[0].count = 1;
+    memset(&in, 0, sizeof(in));
+    in.pitch = -PITCH_MAX; in.press = SIM_PLACE;
+    CHECK(sim_step(w, &s, &in) & SIM_EV_BUCKET, "pour a water bucket");
+    CHECK(world_get(w, -6, 101, -6) == B_WATER && s.inv.s[0].item == I_BUCKET, "a spring, and an empty bucket");
+    in.press = 0;
+    step_n(w, &s, &in, 4);
+    in.press = SIM_PLACE;
+    CHECK(sim_step(w, &s, &in) & SIM_EV_BUCKET, "fill the bucket");
+    CHECK(s.inv.s[0].item == I_WATER_BUCKET && world_get(w, -6, 101, -6) != B_WATER, "the spring is in the bucket");
+
+    /* the queue goes through the replay byte form */
+    {
+        static uint8_t buf[SIM_PACK_BYTES];
+        static Sim t;
+        queue(&s, 5, 6, 7);
+        sim_pack(&s, buf);
+        sim_unpack(&t, buf);
+        CHECK(sim_digest(&t) == sim_digest(&s) && t.nticks == s.nticks, "block updates pack and unpack");
+    }
+    printf("  world 0.5: water, lava, sand, plants and buckets ok\n");
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -901,6 +1117,7 @@ int main(void)
     test_sim(a);
     test_survival(a);
     test_shapes(a);
+    test_world05();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

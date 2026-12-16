@@ -202,7 +202,8 @@ static void draw_world(const Scene *sc, int *quads)
     }
 
     if (sc->underground) { fog[0] = 0.02f; fog[1] = 0.02f; fog[2] = 0.03f; }
-    if (sc->in_water) { fog[0] = 0.05f; fog[1] = 0.15f; fog[2] = 0.40f; }
+    if (sc->in_water == 2) { fog[0] = 0.80f; fog[1] = 0.25f; fog[2] = 0.02f; }
+    else if (sc->in_water) { fog[0] = 0.05f; fog[1] = 0.15f; fog[2] = 0.40f; }
     glClearColor(fog[0], fog[1], fog[2], 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -221,8 +222,8 @@ static void draw_world(const Scene *sc, int *quads)
     glAlphaFunc(GL_GREATER, 0.3f);
     glEnable(GL_FOG);
     glFogi(GL_FOG_MODE, GL_LINEAR);
-    glFogf(GL_FOG_START, sc->in_water ? 2.0f : far_d * 0.6f);
-    glFogf(GL_FOG_END, sc->in_water ? 24.0f : far_d * 1.15f);
+    glFogf(GL_FOG_START, sc->in_water == 2 ? 0.2f : sc->in_water ? 2.0f : far_d * 0.6f);
+    glFogf(GL_FOG_END, sc->in_water == 2 ? 3.0f : sc->in_water ? 24.0f : far_d * 1.15f);
     glFogfv(GL_FOG_COLOR, fog);
 
     *quads = 0;

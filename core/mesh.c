@@ -66,8 +66,8 @@ static uint8_t lean_level(int l)
     return (uint8_t)(!l ? 0 : l > 10 ? 15 : l > 5 ? 9 : 4);
 }
 
-/* slabs, stairs and doors: each face of each box, in quarter blocks. A face on the edge of the
- * cell is hidden by an opaque neighbour; faces inside the cell are always drawn */
+/* slabs, stairs, doors, plants and flowing liquids: each face of each box, in quarter blocks. A face on
+ * the edge of the cell is hidden by an opaque neighbour (or the same liquid); faces inside are always drawn */
 static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit)
 {
     static const int STRIDE[3] = { 1, 18 * 18, 18 };
@@ -90,7 +90,9 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 int plane = SIGN[f] > 0 ? b[3 + a[0]] : b[a[0]], edge = SIGN[f] > 0 ? plane == 4 : plane == 0;
                 int pos[3];
                 Quad q;
-                if (edge && BLOCKS[blk[p + STRIDE[a[0]] * SIGN[f]]].opaque) continue;
+                const BlockInfo *nb = &BLOCKS[blk[p + STRIDE[a[0]] * SIGN[f]]];
+                if (edge && (nb->opaque || (bi->liquid && nb->liquid == bi->liquid))) continue;
+                if (b[3 + a[1]] == b[a[1]] || b[3 + a[2]] == b[a[2]]) continue;   /* the edge-on side of a flat plane */
                 pos[a[0]] = cell[a[0]] * 4 + plane;
                 pos[a[1]] = cell[a[1]] * 4 + b[a[1]];
                 pos[a[2]] = cell[a[2]] * 4 + b[a[2]];
@@ -158,8 +160,9 @@ void mesh_section(World *w, Column *c, int sy)
                         /* leaves keep their inner faces so canopies look full */
                         if (w->lean_mesh || !(b == B_LEAVES && n == B_LEAVES && SIGN[f] > 0)) continue;
                     }
-                    if (b == B_WATER && f != 2 && n != B_AIR) continue;
                     bi = &BLOCKS[b];
+                    if (bi->liquid && BLOCKS[n].liquid == bi->liquid && !BLOCKS[n].shape) continue;   /* inside a pool */
+                    if (bi->liquid == LIQ_WATER && f != 2 && BLOCKS[n].solid) continue;   /* water sides only show against open space */
                     tex = bi->tex[f];
                     l = lit[p + sn];              /* sky << 4 | block: the renderer dims the sky part at night */
                     if (bi->emit) l |= 15;

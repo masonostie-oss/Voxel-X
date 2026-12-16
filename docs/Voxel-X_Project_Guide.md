@@ -265,6 +265,15 @@ Items and inventory UI with proper stacks (replaces the current block-count inve
 ### M6 World
 Biomes, caves, more ores, trees and plants, water/lava flow, structures. New generator versions must be *added*, never edited (`GEN_VERSION` plus keeping every old generator selectable).
 
+0.5 status (written 2026-12-16, branch `world-0.5`):
+- Done: generator version 2 (`GEN_VERSION` 2), added beside version 1, which is unchanged and still selectable (Terrain: Classic on the New World screen; old worlds keep version 1). Six biomes (plains, forest, desert, snowy, mountains, ocean) from temperature and moisture noise plus a mountain boost; cheese caves and worm tunnels, lava in caves at y 10 and below; gravel; coal, iron, gold and diamond ore by depth; tall grass, dandelions, roses, cactus, dead bushes; ice on snowy seas.
+- Block updates: a queue in the simulation (up to 512 entries, 64 handled a tick), saved with the world and in replays, only worked in the 3 x 3 columns around the player so runs never depend on view distance. Water (spreads 7, every 5 ticks) and lava (spreads 3, every 30 ticks) with 8 levels and a falling state; water makes a new spring between two; lava and water make obsidian or cobblestone. Sand and gravel drop straight to the ground. Plants pop off without ground and are washed away by liquids.
+- Buckets (empty, water, lava), gold and diamond tools, sandstone, ice, snow, obsidian; lava burns and slows, cactus hurts.
+- Data version 4 (new blocks, water and lava levels); the save commit gains a trailing block-update section, read only when present. Replay version 4 (the generator version is in the header). Check numbers: self-check `F6CF6C72` (unchanged), sim `CEB8C2A5` (new).
+- DSi drawing: plants are only drawn in sections within 20 blocks. Measured with the DS's own culling at DSi view (radius 3), the busiest biome spot sends about 2,630 polygons, about the same as classic terrain's busiest spot (about 2,670); the plan's 1,700 is met at the 16-block view (about 1,140). Mason to choose the DSi view for biome worlds.
+- Moved to 0.6: simple structures (dungeons). Liquids spread evenly rather than toward the nearest drop; sand falls instantly rather than as a moving block.
+- Test: unit tests for version 2 (repeatable, differs from version 1, every biome, the new ores and plants), water spreading and draining, lava meeting water, falling sand and gravel, plants losing ground, buckets in survival, the update queue in replays, and the DSi polygon count; the scripted replay and app tests pass. The play test is Mason's to do, or skipped.
+
 ### M7 Mobs
 Entities and their saving (via the preserved-records mechanism), pathing, spawning, combat. The DSi 2,048-polygon cap limits how many can be on screen.
 

@@ -40,6 +40,8 @@ void world_reset(World *w, uint64_t seed, Save *save)
     }
     w->seed = seed;
     w->save = save;
+    /* a saved world keeps the terrain version it was made with; without a save it is classic (tests) */
+    w->gen = (uint16_t)(save && save->meta.gen_version >= 1 && save->meta.gen_version <= GEN_VERSION ? save->meta.gen_version : 1);
     w->ccx = w->ccz = 0;
     w->lost_quads = w->lost_light = 0;
     w->damaged = w->newer = 0;
@@ -75,7 +77,7 @@ static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
         int r = w->save ? save_load_section(w->save, cx, sy, cz, s->s.blocks) : SAVE_ABSENT;
         if (r == SAVE_DAMAGED) w->damaged++;
         if (r == SAVE_NEWER) w->newer++;
-        if (r != SAVE_OK) gen_section(w->seed, cx, sy, cz, s->s.blocks);
+        if (r != SAVE_OK) gen_section(w->seed, w->gen, cx, sy, cz, s->s.blocks);
         for (i = 0; i < SEC_CELLS; i++) n += s->s.blocks[i] != B_AIR;
         s->s.nonair = (uint16_t)n;
         memset(s->s.light, 0, SEC_CELLS);

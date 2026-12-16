@@ -119,6 +119,9 @@ static int pick_up(Sim *s, const Slot *k)
     return k->count;
 }
 
+/* one item into the pockets; returns 1 if there was no room */
+static int pick_up_item(Sim *s, item_t it) { return slots_add(s->inv.s, INV_N, it, 1) != 0; }
+
 static fx32 block_top(bid_t id)                       /* height of the top of a solid block, 0..1 */
 {
     const BlockInfo *b = &BLOCKS[id];
@@ -178,6 +181,224 @@ static void spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n, int wait)
     for (i = 0; i < n; i++) if (k[i].count) {
         drop_spawn(s, x + (fx32)(rand_next(s) % 2048) - 1024, y, z + (fx32)(rand_next(s) % 2048) - 1024, &k[i], wait);
         memset(&k[i], 0, sizeof(k[i]));
+    }
+}
+
+/* ---- block updates (0.5): flowing water and lava, falling sand and gravel, plants losing their ground ----
+ * An edit queues its cell and the 6 around it. A queued cell is only looked at and updated while it is
+ * in the 3 x 3 columns around the player (with a block of margin, so its neighbours are loaded too);
+ * farther ones wait, so a run is the same at any view distance. */
+static int32_t near_x0(const Sim *s) { return (floor_shift(fx_floor(s->pl.x), 4) - 1) * 16; }
+static int32_t near_z0(const Sim *s) { return (floor_shift(fx_floor(s->pl.z), 4) - 1) * 16; }
+static int in_area(const Sim *s, int32_t x, int32_t z, int margin)     /* inside the 3 x 3, less margin blocks */
+{
+    int32_t x0 = near_x0(s), z0 = near_z0(s);
+    return x >= x0 + margin && x < x0 + 48 - margin && z >= z0 + margin && z < z0 + 48 - margin;
+}
+
+static int update_delay(bid_t id)
+{
+    const BlockInfo *b = &BLOCKS[id];
+    if (b->liquid == LIQ_WATER) return 5;
+    if (b->liquid == LIQ_LAVA) return 30;
+    if (b->flags & BF_FALLS) return 2;
+    if (b->flags & BF_PLANT) return 1;
+    return 0;
+}
+
+static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    BlockTick *t;
+    int i, d = 0;
+    if (y < 0 || y >= WORLD_H) return;
+    if (in_area(s, x, z, 0)) {                         /* loaded for sure: skip blocks that never update */
+        d = update_delay(world_get(w, x, y, z));
+        if (!d) return;
+    }
+    for (i = 0; i < s->nticks; i++)
+        if (s->tick[i].x == x && s->tick[i].z == z && s->tick[i].y == y) return;
+    if (s->nticks >= TICK_MAX) return;                 /* full: this one is skipped */
+    t = &s->tick[s->nticks++];
+    t->x = x; t->z = z; t->y = (uint8_t)y; t->pad = 0;
+    t->wait = (uint16_t)d;                              /* 0: look at the block once it is near */
+}
+
+static void schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    schedule(w, s, x, y, z);
+    schedule(w, s, x + 1, y, z); schedule(w, s, x - 1, y, z);
+    schedule(w, s, x, y + 1, z); schedule(w, s, x, y - 1, z);
+    schedule(w, s, x, y, z + 1); schedule(w, s, x, y, z - 1);
+}
+
+/* every change the rules make goes through here: the world, the run's hash, and the neighbours' turn */
+static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    if (!world_set(w, x, y, z, id)) return 0;
+    s->hash = mix_edit(s->hash, x, y, z, id);
+    schedule_around(w, s, x, y, z);
+    return 1;
+}
+
+/* a cell a liquid can run into, or a falling block can drop through */
+static int open_cell(bid_t id)
+{
+    const BlockInfo *b = &BLOCKS[id];
+    return id == B_AIR || (!b->solid && (b->flags & BF_PLANT));
+}
+
+static int plant_ground(bid_t plant, bid_t below)
+{
+    int b = state_base(below);
+    if (plant == B_CACTUS) return b == B_SAND || b == B_CACTUS;
+    if (plant == B_DEAD_BUSH) return b == B_SAND;
+    return b == B_GRASS || b == B_DIRT;
+}
+
+static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait);
+
+static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, bid_t with)
+{
+    if ((BLOCKS[id].flags & BF_PLANT) && BLOCKS[id].drop && !s->creative) {
+        Slot k;
+        k.item = BLOCKS[id].drop; k.count = 1; k.pad = 0; k.used = 0;
+        drop_spawn(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, &k, 10);
+    }
+    set_block(w, s, x, y, z, with);
+}
+
+static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    const BlockInfo *b = &BLOCKS[id];
+    int liq = b->liquid, lvl = b->level, step = liq == LIQ_LAVA ? 2 : 1, most = liq == LIQ_LAVA ? 6 : 7, i, next;
+    bid_t below;
+    if (liq == LIQ_LAVA) {                              /* lava meeting water sets hard */
+        for (i = 0; i < 5; i++) {
+            bid_t n = i < 4 ? world_get(w, x + D[i][0], y, z + D[i][1]) : world_get(w, x, y + 1, z);
+            if (BLOCKS[n].liquid == LIQ_WATER) { set_block(w, s, x, y, z, lvl == 0 ? B_OBSIDIAN : B_COBBLE); return; }
+        }
+    }
+    if (lvl != 0) {                                     /* flowing: as strong as what feeds it, or gone */
+        int want = 99, sources = 0, falling = BLOCKS[world_get(w, x, y + 1, z)].liquid == liq;
+        bid_t now;
+        if (!falling) for (i = 0; i < 4; i++) {
+            const BlockInfo *n = &BLOCKS[world_get(w, x + D[i][0], y, z + D[i][1])];
+            int nl;
+            if (n->liquid != liq) continue;
+            nl = n->level == LIQ_FALLING ? 0 : n->level;
+            if (!n->level) sources++;
+            if (nl + step < want) want = nl + step;
+        }
+        if (!falling && liq == LIQ_WATER && sources >= 2) {          /* two springs side by side make a third */
+            const BlockInfo *u = &BLOCKS[world_get(w, x, y - 1, z)];
+            if (u->solid || (u->liquid == LIQ_WATER && !u->level)) want = 0;
+        }
+        now = falling ? (bid_t)liquid_state(liq, LIQ_FALLING) : want > most ? B_AIR : (bid_t)liquid_state(liq, want);
+        if (now != id) {
+            set_block(w, s, x, y, z, now);
+            if (now == B_AIR) return;
+            id = now; lvl = BLOCKS[id].level;
+        }
+    }
+    below = world_get(w, x, y - 1, z);
+    if (y > 0 && (open_cell(below) || (BLOCKS[below].liquid == liq && BLOCKS[below].level && BLOCKS[below].level != LIQ_FALLING))) {
+        if (below != B_AIR && !BLOCKS[below].liquid) wash_away(w, s, x, y - 1, z, below, (bid_t)liquid_state(liq, LIQ_FALLING));
+        else set_block(w, s, x, y - 1, z, (bid_t)liquid_state(liq, LIQ_FALLING));
+        return;                                         /* it falls rather than spreading */
+    }
+    if (BLOCKS[below].liquid == liq) return;            /* running into a pool */
+    next = (lvl == 0 || lvl == LIQ_FALLING) ? step : lvl + step;
+    if (next > most) return;
+    for (i = 0; i < 4; i++) {
+        int32_t nx = x + D[i][0], nz = z + D[i][1];
+        bid_t n = world_get(w, nx, y, nz);
+        const BlockInfo *nb = &BLOCKS[n];
+        if (open_cell(n)) {
+            if (n != B_AIR) wash_away(w, s, nx, y, nz, n, (bid_t)liquid_state(liq, next));
+            else set_block(w, s, nx, y, nz, (bid_t)liquid_state(liq, next));
+        } else if (nb->liquid == liq && nb->level && nb->level != LIQ_FALLING && nb->level > next) {
+            set_block(w, s, nx, y, nz, (bid_t)liquid_state(liq, next));
+        }
+    }
+}
+
+static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    const BlockInfo *b = &BLOCKS[id];
+    if (b->liquid) { liquid_update(w, s, x, y, z, id); return; }
+    if (b->flags & BF_FALLS) {                          /* sand and gravel drop straight to the ground */
+        int32_t ly = y;
+        bid_t at;
+        while (ly > 0 && (open_cell(at = world_get(w, x, ly - 1, z)) || BLOCKS[at].liquid)) ly--;
+        if (ly == y) return;
+        set_block(w, s, x, y, z, B_AIR);
+        at = world_get(w, x, ly, z);
+        if (at != B_AIR && !BLOCKS[at].liquid) wash_away(w, s, x, ly, z, at, id);
+        else set_block(w, s, x, ly, z, id);
+        return;
+    }
+    if ((b->flags & BF_PLANT) && !plant_ground(state_base(id), world_get(w, x, y - 1, z)))
+        wash_away(w, s, x, y, z, id, B_AIR);           /* no ground: it pops off */
+}
+
+static void updates_tick(World *w, Sim *s)
+{
+    BlockTick due[TICK_STEP];
+    int i, k = 0, nd = 0;
+    for (i = 0; i < s->nticks; i++) {
+        BlockTick t = s->tick[i];
+        if (in_area(s, t.x, t.z, 1)) {
+            if (!t.wait) {                              /* queued from afar: now it can be looked at */
+                t.wait = (uint16_t)update_delay(world_get(w, t.x, t.y, t.z));
+                if (!t.wait) continue;
+            }
+            if (t.wait > 1) t.wait--;
+            else if (nd < TICK_STEP) { due[nd++] = t; continue; }
+        }
+        s->tick[k++] = t;
+    }
+    s->nticks = (uint16_t)k;
+    for (i = 0; i < nd; i++) block_update(w, s, due[i].x, due[i].y, due[i].z);
+}
+
+/* ---- buckets ---- */
+static void hand_over(Sim *s, Slot *k, item_t it)     /* the held stack becomes it (one of a stack of buckets: it goes in the pockets) */
+{
+    Slot one;
+    if (s->creative) return;
+    if (k->count <= 1) { k->item = it; k->count = 1; k->used = 0; return; }
+    k->count--;
+    if (pick_up_item(s, it)) {
+        one.item = it; one.count = 1; one.pad = 0; one.used = 0;
+        drop_spawn(s, s->pl.x, s->pl.y + 1024, s->pl.z, &one, 40);
+    }
+}
+
+static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *solid)
+{
+    if (it == I_BUCKET) {
+        RayHit r = player_raycast_liquid(w, &s->pl);
+        bid_t id;
+        if (!r.hit) return 0;
+        id = world_get(w, r.x, r.y, r.z);
+        if (!BLOCKS[id].liquid || BLOCKS[id].level) return 0;   /* only a source fills a bucket */
+        set_block(w, s, r.x, r.y, r.z, B_AIR);
+        hand_over(s, k, BLOCKS[id].liquid == LIQ_WATER ? I_WATER_BUCKET : I_LAVA_BUCKET);
+        return SIM_EV_BUCKET;
+    } else {
+        int32_t x = solid->px, y = solid->py, z = solid->pz;
+        bid_t at;
+        if (!solid->hit || y < 0 || y >= WORLD_H) return 0;
+        at = world_get(w, solid->x, solid->y, solid->z);
+        if (BLOCKS[at].flags & BF_REPLACE) { x = solid->x; y = solid->y; z = solid->z; }
+        at = world_get(w, x, y, z);
+        if (!open_cell(at) && !BLOCKS[at].liquid) return 0;
+        if (at != B_AIR && !BLOCKS[at].liquid) wash_away(w, s, x, y, z, at, (bid_t)(it == I_WATER_BUCKET ? B_WATER : B_LAVA));
+        else set_block(w, s, x, y, z, (bid_t)(it == I_WATER_BUCKET ? B_WATER : B_LAVA));
+        hand_over(s, k, I_BUCKET);
+        return SIM_EV_BUCKET;
     }
 }
 
@@ -247,12 +468,11 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     uint32_t ev = SIM_EV_BROKE;
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (b->hard == 255) return 0;
-    if (!world_set(w, x, y, z, B_AIR)) return 0;
-    s->hash = mix_edit(s->hash, x, y, z, B_AIR);
+    /* broken ice leaves water (unless there is nothing under it) */
+    if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
     if (state_base(id) == B_DOOR) {                     /* a door is two blocks: the other half goes too */
         int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
-        if (state_base(world_get(w, x, oy, z)) == B_DOOR && world_set(w, x, oy, z, B_AIR))
-            s->hash = mix_edit(s->hash, x, oy, z, B_AIR);
+        if (state_base(world_get(w, x, oy, z)) == B_DOOR) set_block(w, s, x, oy, z, B_AIR);
     }
     if (e) {
         if (!s->creative) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
@@ -349,9 +569,8 @@ static uint32_t use_door(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     for (f += 7; f[n] && f[n] != ',' && n < 7; n++) facing[n] = f[n];
     facing[n] = 0;
     lo = door_state(facing, 0, open); hi = door_state(facing, 1, open);
-    if (world_set(w, x, ly, z, lo)) s->hash = mix_edit(s->hash, x, ly, z, lo);
-    if (state_base(world_get(w, x, ly + 1, z)) == B_DOOR && world_set(w, x, ly + 1, z, hi))
-        s->hash = mix_edit(s->hash, x, ly + 1, z, hi);
+    set_block(w, s, x, ly, z, lo);
+    if (state_base(world_get(w, x, ly + 1, z)) == B_DOOR) set_block(w, s, x, ly + 1, z, hi);
     return SIM_EV_DOOR;
 }
 
@@ -359,12 +578,11 @@ static uint32_t place_door(World *w, Sim *s, const RayHit *r, Slot *k)
 {
     const char *f = look_dir(s);
     bid_t lo = door_state(f, 0, 0), hi = door_state(f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz);
-    if (r->py + 1 >= WORLD_H || (up != B_AIR && up != B_WATER)) return 0;
+    if (r->py + 1 >= WORLD_H || (!open_cell(up) && !BLOCKS[up].liquid)) return 0;
     if (!BLOCKS[world_get(w, r->px, r->py - 1, r->pz)].solid) return 0;   /* it needs a floor */
     if (player_overlaps_block(&s->pl, r->px, r->py, r->pz) || player_overlaps_block(&s->pl, r->px, r->py + 1, r->pz)) return 0;
-    if (!world_set(w, r->px, r->py, r->pz, lo)) return 0;
-    world_set(w, r->px, r->py + 1, r->pz, hi);
-    s->hash = mix_edit(mix_edit(s->hash, r->px, r->py, r->pz, lo), r->px, r->py + 1, r->pz, hi);
+    if (!set_block(w, s, r->px, r->py, r->pz, lo)) return 0;
+    set_block(w, s, r->px, r->py + 1, r->pz, hi);
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     return SIM_EV_PLACED;
 }
@@ -374,31 +592,35 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     RayHit r = player_raycast(w, &s->pl);
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     item_t it = k->count ? k->item : 0;
-    bid_t there, st;
-    int base, i;
-    if (!r.hit) return eat(s);
-    there = world_get(w, r.x, r.y, r.z);
-    base = state_base(there);
-    if (!in->down && base == B_DOOR) return use_door(w, s, r.x, r.y, r.z);
-    if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
-        s->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
-        s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
-        return base == B_TABLE ? SIM_EV_OPEN_TABLE : base == B_CHEST ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE;
+    bid_t there = B_AIR, st;
+    int base = B_AIR, i;
+    if (r.hit) {
+        there = world_get(w, r.x, r.y, r.z);
+        base = state_base(there);
+        if (!in->down && base == B_DOOR) return use_door(w, s, r.x, r.y, r.z);
+        if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
+            s->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
+            s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
+            return base == B_TABLE ? SIM_EV_OPEN_TABLE : base == B_CHEST ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE;
+        }
     }
+    if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
+    if (!r.hit) return eat(s);
     if (!it) return s->creative ? 0 : SIM_EV_NO_ITEM;
     if (it >= B_COUNT) return eat(s);                   /* tools and plain items place nothing */
     if ((it == B_PLANK_SLAB || it == B_COBBLE_SLAB) && base == it &&   /* slab on slab: a full block */
         ((BLOCKS[there].shape == SHAPE_SLAB_LOW && r.py > r.y) || (BLOCKS[there].shape == SHAPE_SLAB_HIGH && r.py < r.y))) {
         st = it == B_PLANK_SLAB ? B_PLANKS : B_COBBLE;
-        if (!world_set(w, r.x, r.y, r.z, st)) return 0;
-        s->hash = mix_edit(s->hash, r.x, r.y, r.z, st);
+        if (!set_block(w, s, r.x, r.y, r.z, st)) return 0;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;
     }
     if (r.py < 0 || r.py >= WORLD_H) return 0;
+    if (BLOCKS[there].flags & BF_REPLACE) { r.px = r.x; r.py = r.y; r.pz = r.z; }   /* over tall grass: it goes */
     if (it == B_DOOR) return place_door(w, s, &r, k);
     there = world_get(w, r.px, r.py, r.pz);
-    if (there != B_AIR && there != B_WATER) return 0;
+    if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
+    if ((BLOCKS[it].flags & BF_PLANT) && !plant_ground(it, world_get(w, r.px, r.py - 1, r.pz))) return 0;
     if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
     if (r.py < 0 || r.py >= WORLD_H) return 0;
     i = ENT_MAX;
@@ -407,13 +629,12 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (i == ENT_MAX) return SIM_EV_FULL;
     }
     st = facing_state(it, s, &r);
-    if (!world_set(w, r.px, r.py, r.pz, st)) return 0;
+    if (!set_block(w, s, r.px, r.py, r.pz, st)) return 0;
     if (i < ENT_MAX) {
         memset(&s->ent[i], 0, sizeof(s->ent[i]));
         s->ent[i].kind = it == B_CHEST ? ENT_CHEST : ENT_FURNACE;
         s->ent[i].x = r.px; s->ent[i].y = (uint8_t)r.py; s->ent[i].z = r.pz;
     }
-    s->hash = mix_edit(s->hash, r.px, r.py, r.pz, st);
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     return SIM_EV_PLACED;
 }
@@ -502,7 +723,11 @@ static void furnace_tick(BlockEnt *e)
     if (e->burn) e->burn--;
     if (!e->burn && can && tf && tf->burn) {
         e->burn = e->burn_max = tf->burn;
-        if (!--fuel->count) memset(fuel, 0, sizeof(*fuel));
+        if (!--fuel->count) {
+            item_t left = tf->left;                    /* a lava bucket leaves its bucket */
+            memset(fuel, 0, sizeof(*fuel));
+            if (left) { fuel->item = left; fuel->count = 1; }
+        }
     }
     if (!e->burn || !can) { e->cook = 0; return; }
     if (++e->cook < COOK_TICKS) return;
@@ -523,11 +748,26 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
         s->fall_top = p->y;
     } else if (p->y > s->fall_top) s->fall_top = p->y;
 
-    if (world_get(w, fx_floor(p->x), fx_floor(p->y + EYE_H), fx_floor(p->z)) == B_WATER) {
+    if (BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + EYE_H), fx_floor(p->z))].liquid == LIQ_WATER) {
         if (s->air) s->air--;
         else if (s->ticks % 20 == 0) *ev |= hurt(s, 2);
     } else {
         s->air = AIR_MAX;
+    }
+    /* lava burns; cactus pricks anything leaning on it */
+    if (s->ticks % 10 == 0) {
+        int32_t x, y, z;
+        int lava = 0, prick = 0;
+        for (y = fx_floor(p->y); y <= fx_floor(p->y + 7372); y++)
+            for (z = fx_floor(p->z - 1485); z <= fx_floor(p->z + 1484); z++)
+                for (x = fx_floor(p->x - 1485); x <= fx_floor(p->x + 1484); x++) {
+                    bid_t id = world_get(w, x, y, z);
+                    int inside = player_overlaps_block(p, x, y, z);
+                    if (inside && BLOCKS[id].liquid == LIQ_LAVA) lava = 1;
+                    if (id == B_CACTUS) prick = 1;
+                }
+        if (lava) *ev |= hurt(s, 4);
+        else if (prick) *ev |= hurt(s, 1);
     }
     /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
     while (s->tired >= TIRED_FOOD) { s->tired = (uint16_t)(s->tired - TIRED_FOOD); if (s->food) s->food--; }
@@ -610,6 +850,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
+    updates_tick(w, s);
 
     s->ticks++;
     s->time++;
@@ -649,6 +890,10 @@ uint32_t sim_digest(const Sim *s)
         h = mix32(mix32(mix32(mix32(h, (uint32_t)d->x), (uint32_t)d->y), (uint32_t)d->z), (uint32_t)d->vy);
         h = mix32(mix_slots(h, &d->k, 1), d->age | ((uint32_t)d->wait << 16));
     }
+    for (i = 0; i < s->nticks; i++) {                  /* nothing queued: the hash is the same as before 0.5 */
+        const BlockTick *t = &s->tick[i];
+        h = mix32(mix32(mix32(h, (uint32_t)t->x), (uint32_t)t->z), t->y | ((uint32_t)t->wait << 16));
+    }
     return h;
 }
 
@@ -674,7 +919,7 @@ uint32_t sim_scripted(World *w, const char *record_to)
     slots_add(s.inv.s, INV_N, I_APPLE, 2);
     s.health = 14;
     s.food = 12;
-    if (record_to) recording = rec_start(&rec, record_to, w->seed, GEN_VERSION, &s);
+    if (record_to) recording = rec_start(&rec, record_to, w->seed, w->gen, &s);
     for (t = 0; t < 1200; t++) {
         in.press = 0; in.op = 0; in.a = in.b = 0; in.craft = 0;
         if (t < 600) {
@@ -757,7 +1002,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     ow_w32(o, (uint32_t)p->x); ow_w32(o + 4, (uint32_t)p->y); ow_w32(o + 8, (uint32_t)p->z);
     ow_w32(o + 12, (uint32_t)p->vx); ow_w32(o + 16, (uint32_t)p->vy); ow_w32(o + 20, (uint32_t)p->vz);
     ow_w16(o + 24, p->yaw); ow_w16(o + 26, (uint16_t)p->pitch);
-    o[28] = (uint8_t)(p->on_ground | (p->in_water << 1) | (p->flying << 2));
+    o[28] = (uint8_t)(p->on_ground | (p->in_water << 1) | (p->flying << 3));
     o = put_slots(o + 29, s->inv.s, INV_N);
     *o++ = s->inv.sel;
     o[0] = s->creative; o[1] = (uint8_t)s->break_wait; o[2] = (uint8_t)s->place_wait; o[3] = s->health;
@@ -784,6 +1029,12 @@ void sim_pack(const Sim *s, uint8_t *o)
         ow_w16(o + 22, d->age);
         o[19] = d->wait;
     }
+    ow_w16(o, s->nticks);
+    o += 2;
+    for (i = 0; i < TICK_MAX; i++, o += 11) {
+        const BlockTick *t = &s->tick[i];
+        ow_w32(o, (uint32_t)t->x); o[4] = t->y; ow_w32(o + 5, (uint32_t)t->z); ow_w16(o + 9, t->wait);
+    }
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -794,7 +1045,7 @@ void sim_unpack(Sim *s, const uint8_t *o)
     p->x = (fx32)ow_r32(o); p->y = (fx32)ow_r32(o + 4); p->z = (fx32)ow_r32(o + 8);
     p->vx = (fx32)ow_r32(o + 12); p->vy = (fx32)ow_r32(o + 16); p->vz = (fx32)ow_r32(o + 20);
     p->yaw = (uint16_t)ow_r16(o + 24); p->pitch = (int16_t)ow_r16(o + 26);
-    p->on_ground = o[28] & 1; p->in_water = (o[28] >> 1) & 1; p->flying = (o[28] >> 2) & 1;
+    p->on_ground = o[28] & 1; p->in_water = (o[28] >> 1) & 3; p->flying = (o[28] >> 3) & 1;
     o = get_slots(o + 29, s->inv.s, INV_N);
     s->inv.sel = *o++;
     s->creative = o[0]; s->break_wait = (int8_t)o[1]; s->place_wait = (int8_t)o[2]; s->health = o[3];
@@ -820,5 +1071,12 @@ void sim_unpack(Sim *s, const uint8_t *o)
         get_slots(o + 16, &d->k, 1);
         d->wait = o[19];
         d->age = (uint16_t)ow_r16(o + 22);
+    }
+    s->nticks = (uint16_t)ow_r16(o);
+    if (s->nticks > TICK_MAX) s->nticks = TICK_MAX;
+    o += 2;
+    for (i = 0; i < TICK_MAX; i++, o += 11) {
+        BlockTick *t = &s->tick[i];
+        t->x = (int32_t)ow_r32(o); t->y = o[4]; t->z = (int32_t)ow_r32(o + 5); t->wait = (uint16_t)ow_r16(o + 9);
     }
 }

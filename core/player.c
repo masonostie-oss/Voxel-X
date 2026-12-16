@@ -84,8 +84,8 @@ void player_tick(World *w, Player *p, const TickInput *in)
     fx32 wx, wz;
     int hit_x, hit_z;
 
-    p->in_water = world_get(w, fx_floor(p->x), fx_floor(p->y + 2048), fx_floor(p->z)) == B_WATER;
-    if (p->in_water && !p->flying) speed = speed / 2;
+    p->in_water = BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + 2048), fx_floor(p->z))].liquid;   /* 1 water, 2 lava */
+    if (p->in_water && !p->flying) speed = p->in_water == LIQ_LAVA ? speed / 4 : speed / 2;
     if (in->fwd && in->strafe) speed = fx_mul(speed, 2896);    /* 1/sqrt(2) */
 
     /* forward = (sin, cos), right = (-cos, sin) */
@@ -123,8 +123,11 @@ void player_tick(World *w, Player *p, const TickInput *in)
 /* the box of a shaped block that holds a point (fx, relative to the block's corner), or NULL */
 static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
 {
+    static const uint8_t PLANT_BOX[6] = { 1, 0, 1, 3, 3, 3 };   /* plants are flat planes; aim at their middle */
     const Shape *sh = &SHAPES[b->shape];
     int n;
+    if (b->shape == SHAPE_CROSS)
+        return x >= 1024 && x < 3072 && y >= 0 && y < 3072 && z >= 1024 && z < 3072 ? PLANT_BOX : NULL;
     for (n = 0; n < sh->n; n++) {
         const uint8_t *q = sh->box[n];
         if (x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024)
@@ -133,7 +136,7 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
     return NULL;
 }
 
-RayHit player_raycast(const World *w, const Player *p)
+static RayHit ray(const World *w, const Player *p, int liquids)
 {
     RayHit r = { 0, 0, 0, 0, 0, 0, 0, 0 };
     fx32 cp = fx_cos((uint16_t)p->pitch);
@@ -163,8 +166,8 @@ RayHit player_raycast(const World *w, const Player *p)
             lx = cx; ly = cy; lz = cz;
             cx = bx; cy = by; cz = bz;
             id = world_get(w, bx, by, bz);
-            b = BLOCKS[id].shape ? &BLOCKS[id] : NULL;
-            if (id == B_AIR || id == B_WATER) continue;
+            b = BLOCKS[id].shape && !BLOCKS[id].liquid ? &BLOCKS[id] : NULL;
+            if (id == B_AIR || (BLOCKS[id].liquid && !liquids)) continue;
             if (b && !in_shape(b, hx - FXI(bx), hy - FXI(by), hz - FXI(bz))) continue;   /* past a slab, over a stair */
         }
         r.hit = 1; r.x = bx; r.y = by; r.z = bz; r.px = lx; r.py = ly; r.pz = lz; r.hy = hy;
@@ -172,6 +175,10 @@ RayHit player_raycast(const World *w, const Player *p)
     }
     return r;
 }
+
+RayHit player_raycast(const World *w, const Player *p) { return ray(w, p, 0); }
+/* the same ray, but it stops at water and lava too (buckets) */
+RayHit player_raycast_liquid(const World *w, const Player *p) { return ray(w, p, 1); }
 
 int player_overlaps_block(const Player *p, int32_t x, int32_t y, int32_t z)
 {

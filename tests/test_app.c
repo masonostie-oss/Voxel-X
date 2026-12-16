@@ -77,7 +77,7 @@ int main(int argc, char **argv)
     tap(128, 83);                                    /* Play */
     tap(128, 74);                                    /* New World */
     tap(128, 78);                                    /* Mode: Creative */
-    tap(128, 138);                                   /* Create */
+    tap(128, 152);                                   /* Create */
     load_world();
 
     /* creative: put a lamp in the first hotbar slot from the items screen */
@@ -186,7 +186,7 @@ int main(int argc, char **argv)
     tap(128, 176);                                   /* Back to the title */
     tap(128, 83);                                    /* Play */
     tap(128, 74);                                    /* New World (survival) */
-    tap(128, 138);                                   /* Create */
+    tap(128, 152);                                   /* Create */
     load_world();
     if (is_ds) {
         memset(&in, 0, sizeof(in));

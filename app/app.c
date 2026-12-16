@@ -15,7 +15,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.4.1"
+#define VERSION "0.5"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
@@ -49,7 +49,7 @@ static struct {
     char path[SAVE_PATH_MAX];
     char msg[3][64];
     uint32_t new_seed;
-    int new_creative, typing_seed;
+    int new_creative, new_classic, typing_seed;
 
     /* game */
     int playing, tick_acc, since_save, load_total;
@@ -400,11 +400,11 @@ static void init_world_mem(void)
     A.w.lean_mesh = (uint8_t)A.p.is_ds;
 }
 
-static void spawn(uint64_t seed, Player *p)
+static void spawn(uint64_t seed, int gen, Player *p)
 {
     int32_t x = 8, z = 8;
     int i;
-    for (i = 0; i < 200 && gen_height(seed, x, z) <= SEA_LEVEL; i++) x += 16;
+    for (i = 0; i < 200 && gen_surface(seed, gen, x, z) <= SEA_LEVEL; i++) x += 16;
     memset(p, 0, sizeof(*p));
     p->x = FXI(x) + 2048;
     p->z = FXI(z) + 2048;
@@ -423,7 +423,7 @@ static void start_game(void)
     A.latch = 0;
     A.pick = -1;
     if (A.save.has_player) A.sim = A.save.sim;
-    else spawn(A.save.meta.seed, &A.sim.pl);
+    else spawn(A.save.meta.seed, A.w.gen, &A.sim.pl);
     A.sim.creative = A.save.meta.creative;
     A.sim.open = OPEN_NONE;
     A.sim.pl.flying = 0;
@@ -479,6 +479,7 @@ static void create_world(void)
     memset(&m, 0, sizeof(m));
     m.seed = A.new_seed;
     m.creative = (uint8_t)A.new_creative;
+    m.gen_version = (uint16_t)(A.new_classic ? 1 : GEN_VERSION);
     snprintf(m.name, sizeof(m.name), "World %d", n);
     if (MKDIR(dir) || !save_create(&A.save, dir, &m)) {
         message(ST_PLAY, "Could not create the world.",
@@ -880,6 +881,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         if (button(bot, BX, 62, BW, 24, "New World")) {
             A.new_seed = (uint32_t)(A.p.entropy() % 1000000000u);
             A.new_creative = 0;
+            A.new_classic = 0;
             A.typing_seed = 0;
             set_state(ST_NEW);
         }
@@ -897,11 +899,13 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         break;
 
     case ST_NEW:
-        centred(bot, 48, "New World", COL(31, 31, 31), 1);
-        if (button(bot, BX, 66, BW, 24, A.new_creative ? "Mode: Creative" : "Mode: Survival"))
+        centred(bot, 42, "New World", COL(31, 31, 31), 1);
+        if (button(bot, BX, 58, BW, 24, A.new_creative ? "Mode: Creative" : "Mode: Survival"))
             A.new_creative = !A.new_creative;
+        if (button(bot, BX, 86, BW, 24, A.new_classic ? "Terrain: Classic" : "Terrain: Biomes"))
+            A.new_classic = !A.new_classic;
         snprintf(buf, sizeof(buf), "Seed: %u  (change)", (unsigned)A.new_seed);
-        if (button(bot, BX, 94, BW, 24, buf)) {
+        if (button(bot, BX, 114, BW, 24, buf)) {
             A.new_seed = (uint32_t)(A.p.entropy() % 1000000000u);
             A.typing_seed = 0;
         }
@@ -909,8 +913,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             if (!A.typing_seed) { A.new_seed = 0; A.typing_seed = 1; }
             if (A.new_seed < 100000000u) A.new_seed = A.new_seed * 10 + (uint32_t)(in->ch - '0');
         }
-        if (button(bot, BX, 126, BW, 24, "Create")) create_world();
-        if (button(bot, BX, 156, BW, 22, "Back") || (back && !in->ch)) set_state(ST_PLAY);
+        if (button(bot, BX, 142, BW, 22, "Create")) create_world();
+        if (button(bot, BX, 168, BW, 22, "Back") || (back && !in->ch)) set_state(ST_PLAY);
         break;
 
     case ST_WORLDS:
@@ -971,7 +975,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             else {
                 char rp[SAVE_PATH_MAX + 16];
                 snprintf(rp, sizeof(rp), "%s/replay.orp", A.save.dir);
-                A.recording = rec_start(&A.rec, rp, A.save.meta.seed, GEN_VERSION, &A.sim);
+                A.recording = rec_start(&A.rec, rp, A.save.meta.seed, A.w.gen, &A.sim);
                 toast(A.recording ? "Recording (replay.orp)" : "Could not start recording");
             }
         }
@@ -1093,7 +1097,7 @@ void app_scene(Scene *s)
         s->tx = r.x; s->ty = r.y; s->tz = r.z;
     }
     s->underground = !(world_light(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) >> 4);
-    s->in_water = world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) == B_WATER;
+    s->in_water = BLOCKS[world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez))].liquid;   /* 1 water, 2 lava */
     s->dark = sky_dark(A.sim.time);
     s->drops = A.sim.drop;
 }

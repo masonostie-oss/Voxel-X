@@ -2,14 +2,14 @@
 #include "core.h"
 #include <string.h>
 
-#define T(n, id, tool, tier, speed, uses) { n, id, 1, tool, tier, speed, uses, 0, 0, 0, 0 }
+#define T(n, id, tool, tier, speed, uses) { n, id, 1, tool, tier, speed, uses, 0, 0, 0, 0, 0 }
 static const ItemInfo PLAIN[I_END - I_STICK] = {
     /*  name               file name         stack tool  tier speed uses food pad burn smelt */
-    { "Stick",          "stick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 100, 0 },
-    { "Coal",           "coal",           64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0 },
-    { "Charcoal",       "charcoal",       64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0 },
-    { "Iron ingot",     "iron_ingot",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0 },
-    { "Apple",          "apple",          64, TOOL_NONE, 0, 1, 0, 4, 0, 0, 0 },
+    { "Stick",          "stick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 100, 0, 0 },
+    { "Coal",           "coal",           64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0, 0 },
+    { "Charcoal",       "charcoal",       64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0, 0 },
+    { "Iron ingot",     "iron_ingot",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Apple",          "apple",          64, TOOL_NONE, 0, 1, 0, 4, 0, 0, 0, 0 },
     T("Wooden pickaxe", "wooden_pickaxe", TOOL_PICK,   1, 2, 59),
     T("Wooden axe",     "wooden_axe",     TOOL_AXE,    1, 2, 59),
     T("Wooden shovel",  "wooden_shovel",  TOOL_SHOVEL, 1, 2, 59),
@@ -22,6 +22,19 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     T("Iron axe",       "iron_axe",       TOOL_AXE,    3, 6, 250),
     T("Iron shovel",    "iron_shovel",    TOOL_SHOVEL, 3, 6, 250),
     T("Iron sword",     "iron_sword",     TOOL_SWORD,  3, 1, 250),
+    { "Gold ingot",     "gold_ingot",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Diamond",        "diamond",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Bucket",         "bucket",         16, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Water bucket",   "water_bucket",    1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, I_BUCKET },
+    { "Lava bucket",    "lava_bucket",     1, TOOL_NONE, 0, 1, 0, 0, 0, 20000, 0, I_BUCKET },
+    T("Golden pickaxe", "golden_pickaxe", TOOL_PICK,   1, 12, 32),
+    T("Golden axe",     "golden_axe",     TOOL_AXE,    1, 12, 32),
+    T("Golden shovel",  "golden_shovel",  TOOL_SHOVEL, 1, 12, 32),
+    T("Golden sword",   "golden_sword",   TOOL_SWORD,  1, 1, 32),
+    T("Diamond pickaxe","diamond_pickaxe",TOOL_PICK,   4, 8, 1561),
+    T("Diamond axe",    "diamond_axe",    TOOL_AXE,    4, 8, 1561),
+    T("Diamond shovel", "diamond_shovel", TOOL_SHOVEL, 4, 8, 1561),
+    T("Diamond sword",  "diamond_sword",  TOOL_SWORD,  4, 1, 1561),
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -50,6 +63,8 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_COBBLE].smelt = B_STONE;
     BLOCK_ITEMS[B_SAND].smelt = B_GLASS;
     BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
+    BLOCK_ITEMS[B_GOLD_ORE].smelt = I_GOLD_INGOT;
+    BLOCK_ITEMS[B_DEAD_BUSH].burn = 100;
 }
 
 const ItemInfo *item_info(item_t it)
@@ -148,6 +163,17 @@ const Recipe RECIPES[] = {
     R1(B_PLANK_STAIRS, 4, 1, B_PLANKS, 6),
     R1(B_COBBLE_STAIRS,4, 1, B_COBBLE, 6),
     R1(B_DOOR,         1, 1, B_PLANKS, 6),
+    /* 0.5: new recipes go at the end, so recorded games keep their recipe numbers */
+    R1(B_SANDSTONE,    1, 0, B_SAND, 4),
+    R1(I_BUCKET,       1, 1, I_IRON_INGOT, 3),
+    R2(I_GOLD_PICK,    1, 1, I_GOLD_INGOT, 3, I_STICK, 2),
+    R2(I_GOLD_AXE,     1, 1, I_GOLD_INGOT, 3, I_STICK, 2),
+    R2(I_GOLD_SHOVEL,  1, 1, I_GOLD_INGOT, 1, I_STICK, 2),
+    R2(I_GOLD_SWORD,   1, 1, I_GOLD_INGOT, 2, I_STICK, 1),
+    R2(I_DIAMOND_PICK, 1, 1, I_DIAMOND, 3, I_STICK, 2),
+    R2(I_DIAMOND_AXE,  1, 1, I_DIAMOND, 3, I_STICK, 2),
+    R2(I_DIAMOND_SHOVEL, 1, 1, I_DIAMOND, 1, I_STICK, 2),
+    R2(I_DIAMOND_SWORD, 1, 1, I_DIAMOND, 2, I_STICK, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -163,7 +189,9 @@ int can_craft(const Inventory *inv, int r)
 const item_t CREATIVE_ITEMS[] = {
     B_GRASS, B_DIRT, B_STONE, B_COBBLE, B_LOG, B_PLANKS, B_LEAVES, B_SAND, B_GLASS, B_BRICK,
     B_LAMP, B_COAL_ORE, B_IRON_ORE, B_TABLE, B_FURNACE, B_CHEST, B_PLANK_SLAB, B_COBBLE_SLAB,
-    B_PLANK_STAIRS, B_COBBLE_STAIRS, B_DOOR, B_BEDROCK, B_WATER, 0
+    B_PLANK_STAIRS, B_COBBLE_STAIRS, B_DOOR, B_BEDROCK, B_WATER,
+    B_GRAVEL, B_SANDSTONE, B_GOLD_ORE, B_DIAMOND_ORE, B_OBSIDIAN, B_ICE, B_SNOW, B_CACTUS,
+    B_TALL_GRASS, B_DANDELION, B_ROSE, B_DEAD_BUSH, I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET, 0
 };
 
 /* ---- day and night ---- */
@@ -188,6 +216,8 @@ void item_icon(item_t it, uint16_t out[256])
     if (!t || it < I_STICK) return;
     if (t->tier == 2) head = px(130, 130, 134);
     if (t->tier == 3) head = px(220, 220, 226);
+    if (t->tier == 4) head = px(110, 230, 226);
+    if (it >= I_GOLD_PICK && it <= I_GOLD_SWORD) head = px(246, 214, 60);
     for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
         uint16_t c = 0;
         int d = x + y;                                     /* the handle runs corner to corner */
@@ -200,6 +230,21 @@ void item_icon(item_t it, uint16_t out[256])
             break;
         case I_IRON_INGOT:
             if (y >= 6 && y <= 10 && x >= 2 + (10 - y) / 2 && x <= 13 - (10 - y) / 2) c = y == 6 ? px(240, 240, 240) : px(200, 200, 206);
+            break;
+        case I_GOLD_INGOT:
+            if (y >= 6 && y <= 10 && x >= 2 + (10 - y) / 2 && x <= 13 - (10 - y) / 2) c = y == 6 ? px(255, 240, 150) : px(240, 200, 50);
+            break;
+        case I_DIAMOND: {
+            int dx = x < 8 ? 7 - x : x - 8;
+            if (y >= 3 && y <= 12 && dx <= (y < 6 ? 2 + (y - 3) * 2 : 12 - y)) c = (dx + y) % 4 ? px(110, 230, 226) : px(220, 255, 255);
+        } break;
+        case I_BUCKET: case I_WATER_BUCKET: case I_LAVA_BUCKET:
+            if (y >= 4 && y <= 13 && x >= 3 + (y - 4) / 4 && x <= 12 - (y - 4) / 4)
+                c = (y == 4 && x > 3 && x < 12 && it != I_BUCKET) ? (it == I_WATER_BUCKET ? px(52, 100, 220) : px(240, 110, 20))
+                  : (y == 4 || x == 3 + (y - 4) / 4 || x == 12 - (y - 4) / 4 || y == 13) ? px(150, 150, 156) : (y == 4 ? 0 : px(200, 200, 206));
+            if (y == 4 && x > 3 && x < 12 && it == I_BUCKET) c = px(60, 60, 64);   /* looking into it */
+            if ((y == 2 || y == 3) && (x == 3 || x == 12)) c = px(150, 150, 156);  /* the handle */
+            if (y == 1 && x >= 4 && x <= 11) c = px(150, 150, 156);
             break;
         case I_APPLE:
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);

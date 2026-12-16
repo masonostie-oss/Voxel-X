@@ -4,9 +4,14 @@
 #include <string.h>
 
 #define BLK(disp, idn, pr, sol, opq, em, top, side, bot, dr, hd, tl, tr) \
-    { disp, idn, pr, sol, opq, em, { side, side, top, bot, side, side }, dr, hd, tl, tr, SHAPE_CUBE }
+    { disp, idn, pr, sol, opq, em, { side, side, top, bot, side, side }, dr, hd, tl, tr, SHAPE_CUBE, 0, 0, 0 }
 #define SHP(disp, idn, pr, tex, dr, hd, tl, tr, shape) \
-    { disp, idn, pr, 1, 0, 0, { tex, tex, tex, tex, tex, tex }, dr, hd, tl, tr, shape }
+    { disp, idn, pr, 1, 0, 0, { tex, tex, tex, tex, tex, tex }, dr, hd, tl, tr, shape, 0, 0, 0 }
+/* 0.5: blocks with flags (falling, plants) */
+#define BLF(disp, idn, sol, opq, top, side, bot, dr, hd, tl, tr, fl) \
+    { disp, idn, NULL, sol, opq, 0, { side, side, top, bot, side, side }, dr, hd, tl, tr, SHAPE_CUBE, 0, 0, fl }
+#define PLANT(disp, idn, tex, dr, fl) \
+    { disp, idn, NULL, 0, 0, 0, { tex, tex, tex, tex, tex, tex }, dr, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT | (fl) }
 
 BlockInfo BLOCKS[STATE_MAX] = {
     /*  display        file name         props          solid opaque emit top          side          bottom        drop        hard tool       tier */
@@ -18,7 +23,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLK("Planks",      "oak_planks",     NULL,          1, 1,  0, T_PLANKS,      T_PLANKS,      T_PLANKS,     B_PLANKS,    20, TOOL_AXE,    0),
     BLK("Log",         "oak_log",        "axis=y",      1, 1,  0, T_LOG_TOP,     T_LOG_SIDE,    T_LOG_TOP,    B_LOG,       20, TOOL_AXE,    0),
     BLK("Leaves",      "oak_leaves",     NULL,          1, 0,  0, T_LEAVES,      T_LEAVES,      T_LEAVES,     B_AIR,        2, TOOL_NONE,   0),
-    BLK("Sand",        "sand",           NULL,          1, 1,  0, T_SAND,        T_SAND,        T_SAND,       B_SAND,       5, TOOL_SHOVEL, 0),
+    BLF("Sand",        "sand",           1, 1, T_SAND,          T_SAND,           T_SAND,          B_SAND,         5, TOOL_SHOVEL, 0, BF_FALLS),
     BLK("Water",       "water",          NULL,          0, 0,  0, T_WATER,       T_WATER,       T_WATER,      B_AIR,      255, TOOL_NONE,   0),
     BLK("Glass",       "glass",          NULL,          1, 0,  0, T_GLASS,       T_GLASS,       T_GLASS,      B_AIR,        3, TOOL_NONE,   0),
     BLK("Bedrock",     "bedrock",        NULL,          1, 1,  0, T_BEDROCK,     T_BEDROCK,     T_BEDROCK,    B_AIR,      255, TOOL_NONE,   0),
@@ -34,6 +39,20 @@ BlockInfo BLOCKS[STATE_MAX] = {
     SHP("Oak stairs",        "oak_stairs",         "facing=south", T_PLANKS,   B_PLANK_STAIRS,  20, TOOL_AXE,  0, SHAPE_STAIRS_S),
     SHP("Cobble stairs",     "cobblestone_stairs", "facing=south", T_COBBLE,   B_COBBLE_STAIRS, 20, TOOL_PICK, 1, SHAPE_STAIRS_S),
     SHP("Oak door",          "oak_door",           "facing=south,half=lower,open=false", T_DOOR_LOW, B_DOOR, 30, TOOL_AXE, 0, SHAPE_PANEL_Z0),
+    /*  display        file name         solid opaque top              side              bottom           drop          hard tool        tier flags */
+    BLF("Gravel",      "gravel",         1, 1, T_GRAVEL,        T_GRAVEL,         T_GRAVEL,        B_GRAVEL,       6, TOOL_SHOVEL, 0, BF_FALLS),
+    BLF("Sandstone",   "sandstone",      1, 1, T_SANDSTONE_TOP, T_SANDSTONE_SIDE, T_SANDSTONE_TOP, B_SANDSTONE,    8, TOOL_PICK,   1, 0),
+    BLF("Gold ore",    "gold_ore",       1, 1, T_GOLD_ORE,      T_GOLD_ORE,       T_GOLD_ORE,      B_GOLD_ORE,    30, TOOL_PICK,   3, 0),
+    BLF("Diamond ore", "diamond_ore",    1, 1, T_DIAMOND_ORE,   T_DIAMOND_ORE,    T_DIAMOND_ORE,   I_DIAMOND,     30, TOOL_PICK,   3, 0),
+    { "Lava", "lava", NULL, 0, 1, 15, { T_LAVA, T_LAVA, T_LAVA, T_LAVA, T_LAVA, T_LAVA }, B_AIR, 255, TOOL_NONE, 0, SHAPE_CUBE, LIQ_LAVA, 0, 0 },
+    BLF("Obsidian",    "obsidian",       1, 1, T_OBSIDIAN,      T_OBSIDIAN,       T_OBSIDIAN,      B_OBSIDIAN,   250, TOOL_PICK,   4, 0),
+    BLF("Ice",         "ice",            1, 0, T_ICE,           T_ICE,            T_ICE,           B_AIR,          5, TOOL_PICK,   0, 0),
+    BLF("Snow",        "snow_block",     1, 1, T_SNOW,          T_SNOW,           T_SNOW,          B_SNOW,         2, TOOL_SHOVEL, 0, 0),
+    BLF("Cactus",      "cactus",         1, 1, T_CACTUS_TOP,    T_CACTUS_SIDE,    T_CACTUS_TOP,    B_CACTUS,       4, TOOL_NONE,   0, BF_PLANT),
+    PLANT("Tall grass",  "tall_grass", T_TALL_GRASS, B_AIR,       BF_REPLACE),
+    PLANT("Dandelion",   "dandelion",  T_DANDELION,  B_DANDELION, 0),
+    PLANT("Rose",        "rose",       T_ROSE,       B_ROSE,      0),
+    PLANT("Dead bush",   "dead_bush",  T_DEAD_BUSH,  B_AIR,       BF_REPLACE),
 };
 int STATE_COUNT = B_COUNT;
 
@@ -52,6 +71,10 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 1, { { 0, 0, 3, 4, 4, 4 } } },
     { 1, { { 0, 0, 0, 1, 4, 4 } } },
     { 1, { { 3, 0, 0, 4, 4, 4 } } },
+    { 2, { { 0, 0, 2, 4, 4, 2 }, { 2, 0, 0, 2, 4, 4 } } },   /* plants: two crossed planes, drawn from both sides */
+    { 1, { { 0, 0, 0, 4, 1, 4 } } },                         /* flowing liquid, thin */
+    { 1, { { 0, 0, 0, 4, 2, 4 } } },
+    { 1, { { 0, 0, 0, 4, 3, 4 } } },
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -98,6 +121,37 @@ static void shaped_states(void)
     }
 }
 
+/* water and lava: level=1..7 flowing (lower as they spread), level=8 falling; the default state is the source */
+static bid_t LIQUID[3][9];
+
+int liquid_state(int liquid, int level)
+{
+    registry_init();
+    if (liquid < LIQ_WATER || liquid > LIQ_LAVA || level < 0 || level > 8) return B_AIR;
+    return LIQUID[liquid][level];
+}
+
+static void world_states(void)
+{
+    static char lv[9][12];
+    int l, k;
+    BlockInfo *b = add_state(B_GRASS, "snowy=true");
+    b->tex[0] = b->tex[1] = b->tex[4] = b->tex[5] = T_GRASS_SNOW;
+    b->tex[2] = T_SNOW;
+    BLOCKS[B_WATER].liquid = LIQ_WATER;
+    LIQUID[LIQ_WATER][0] = B_WATER;
+    LIQUID[LIQ_LAVA][0] = B_LAVA;
+    for (k = LIQ_WATER; k <= LIQ_LAVA; k++) for (l = 1; l <= 8; l++) {
+        snprintf(lv[l], sizeof(lv[l]), "level=%d", l);
+        b = add_state(k == LIQ_WATER ? B_WATER : B_LAVA, lv[l]);
+        b->level = (uint8_t)l;
+        b->shape = l == 8 ? SHAPE_CUBE : l <= 2 ? SHAPE_FLUID_3 : l <= 5 ? SHAPE_FLUID_2 : SHAPE_FLUID_1;
+        b->solid = 0;
+        if (b->shape) b->opaque = 0;       /* thin lava lets you see what is behind it */
+        LIQUID[k][l] = (bid_t)(b - BLOCKS);
+    }
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -123,6 +177,7 @@ void registry_init(void)
         memcpy(b->tex, X[i].tex, 6);
     }
     shaped_states();
+    world_states();
 }
 
 int state_base(bid_t id)
@@ -296,6 +351,47 @@ void tex_generate(int t, uint16_t out[256])
             else if (t != T_CHEST_TOP && y == 6) c = rgb(78, 52, 26);
             else if (t == T_CHEST_FRONT && x >= 7 && x <= 8 && y >= 5 && y <= 8) c = rgb(200, 200, 206);
             else c = speck(t, x / 3, y, 160, 108, 52, 10);
+            break;
+        case T_GRAVEL: {
+            uint32_t g = th(t, x / 2, y / 2) % 5;
+            c = speck(t, x, y, g == 0 ? 96 : g == 1 ? 150 : 124, g == 0 ? 90 : g == 1 ? 140 : 118, g == 0 ? 88 : g == 1 ? 132 : 116, 10);
+        } break;
+        case T_SANDSTONE_TOP:  c = speck(t, x, y, 214, 200, 146, 8); break;
+        case T_SANDSTONE_SIDE: c = (y % 5 == 4) ? speck(t, x, y, 186, 168, 116, 6) : speck(t, x, y / 2, 214, 200, 146, 8); break;
+        case T_GOLD_ORE:
+        case T_DIAMOND_ORE:
+            c = speck(T_STONE, x / 2, y, 128, 128, 132, 14);
+            if (th(t, x / 3, y / 3) % 4 == 0 && h % 4 != 0)
+                c = (t == T_GOLD_ORE) ? speck(t, x, y, 246, 214, 60, 14) : speck(t, x, y, 110, 230, 226, 14);
+            break;
+        case T_LAVA:      c = speck(t, x / 2, (y + x / 3) / 2, 230, (th(t, x / 3, y / 3) & 1) ? 120 : 70, 20, 20); break;
+        case T_OBSIDIAN:  c = speck(t, x / 2, y / 2, (h % 7 == 0) ? 70 : 30, 20, (h % 7 == 0) ? 90 : 44, 8); break;
+        case T_ICE:       c = (x + y == 11 || x + y == 13) && x > 4 ? rgb(230, 244, 255) : speck(t, x / 4, y / 4, 150, 186, 240, 8); break;
+        case T_SNOW:      c = speck(t, x, y, 238, 244, 250, 6); break;
+        case T_GRASS_SNOW:
+            c = (y < 3 + (int)(th(t, x, 0) % 3)) ? speck(t, x, y, 238, 244, 250, 6) : speck(t, x, y, 134, 96, 66, 16);
+            break;
+        case T_CACTUS_SIDE:
+            c = (x == 0 || x == 15) ? rgb(30, 80, 30) : (x % 5 == 2 && y % 4 == 1) ? rgb(220, 220, 180) : speck(t, x / 2, y, 60, 130, 50, 12);
+            break;
+        case T_CACTUS_TOP:
+            c = (x == 0 || y == 0 || x == 15 || y == 15) ? rgb(30, 80, 30) : speck(t, x, y, 90, 150, 70, 10);
+            break;
+        case T_TALL_GRASS: {
+            int blade = (int)(th(t, x, 0) % 9);                           /* how tall this column's blade is */
+            c = (x % 2 == 0 && 15 - y < 5 + blade) ? speck(t, x, y, 80, 150, 56, 20) : 0;
+        } break;
+        case T_DANDELION:
+        case T_ROSE:
+            if (x == 7 && y >= 7) c = rgb(50, 120, 40);                   /* the stem */
+            else if ((x == 6 || x == 9) && y == 11) c = rgb(60, 140, 46); /* leaves */
+            else if (y >= 2 && y <= 6 && x >= 5 && x <= 9 && !((x == 5 || x == 9) && (y == 2 || y == 6)))
+                c = t == T_DANDELION ? speck(t, x, y, 250, 220, 40, 14) : speck(t, x, y, 210, 30, 30, 14);
+            else c = 0;
+            break;
+        case T_DEAD_BUSH:
+            c = ((y >= 9 && (x == 7 || x == 8)) || (y >= 4 && y < 9 && (x - 7 == 9 - y || 8 - x == 9 - y)) ||
+                 (y >= 2 && y < 6 && (x == 3 || x == 12))) ? rgb(130, 96, 50) : 0;
             break;
         default:          c = rgb(255, 0, 255); break;
         }

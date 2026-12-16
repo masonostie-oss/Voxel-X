@@ -8,6 +8,7 @@
 #include "plat/ow_nds.h"
 #include "../../app/app.h"
 
+#define PLANT_DIST (20 * 20)            /* plants are drawn in sections nearer than this (blocks, squared) */
 #define MAX_SUBMIT 3600                 /* quads sent per frame; hardware keeps ~1500 */
 #define BLOCK_V16  1024                 /* 1 block = 0.25 GL units */
 
@@ -145,6 +146,7 @@ static void draw_pass(int pass, int n, int *budget)
             if ((q->tex == T_WATER) != (pass == PASS_WATER)) continue;
             if (pass != PASS_WATER && (q->light == 0) != (pass == PASS_DARK)) continue;
             if (!faces_eye(q, v)) continue;
+            if (q->tex >= T_TALL_GRASS && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only */
             if (q->tex != last) {
                 last = q->tex;
                 glBindTexture(GL_TEXTURE_2D, tex_id[last]);
@@ -253,7 +255,8 @@ static int draw_world(const Scene *sc)
     int n, budget = MAX_SUBMIT;
 
     sky_dim = sc->dark;
-    if (sc->in_water) glClearColor(2, 5, 12, 31);
+    if (sc->in_water == 2) glClearColor(24, 8, 1, 31);
+    else if (sc->in_water) glClearColor(2, 5, 12, 31);
     else if (sc->underground) glClearColor(1, 1, 1, 31);
     else glClearColor(17 - 16 * sc->dark / 11, 22 - 21 * sc->dark / 11, 29 - 26 * sc->dark / 11, 31);
 
