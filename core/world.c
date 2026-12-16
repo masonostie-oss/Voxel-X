@@ -1,0 +1,207 @@
+/* Column pool and streaming. All memory comes from one block handed to world_init.
+ * SPDX-License-Identifier: MIT */
+#include "core.h"
+#include <string.h>
+
+size_t world_mem_size(int radius, int chunks)
+{
+    int dim = 2 * radius + 1;
+    return (size_t)dim * dim * sizeof(Column) + (size_t)chunks * sizeof(MeshChunk)
+           + 2 * sizeof(LightQueue) + 64;
+}
+
+void world_init(World *w, void *mem, int radius, int chunks)
+{
+    uint8_t *p = (uint8_t *)mem;
+    int i;
+    registry_init();
+    MeshChunk *c;
+    memset(w, 0, sizeof(*w));
+    w->radius = radius;
+    w->dim = 2 * radius + 1;
+    w->cols = (Column *)(void *)p;
+    p += (size_t)w->dim * w->dim * sizeof(Column);
+    p += (8 - ((uintptr_t)p & 7)) & 7;
+    c = (MeshChunk *)(void *)p;
+    p += (size_t)chunks * sizeof(MeshChunk);
+    p += (8 - ((uintptr_t)p & 7)) & 7;
+    w->q_add = (LightQueue *)(void *)p;
+    p += sizeof(LightQueue);
+    w->q_del = (LightQueue *)(void *)p;
+    for (i = 0; i < chunks; i++) c[i].next = (i + 1 < chunks) ? &c[i + 1] : NULL;
+    w->free_chunks = c;
+    w->chunks_total = w->chunks_free = chunks;
+    for (i = 0; i < w->dim * w->dim; i++) memset(&w->cols[i], 0, sizeof(Column));
+}
+
+void world_reset(World *w, uint64_t seed, Save *save)
+{
+    int i, s;
+    for (i = 0; i < w->dim * w->dim; i++) {
+        for (s = 0; s < WORLD_SECS_Y; s++) mesh_free(w, &w->cols[i].sec[s]);
+        w->cols[i].loaded = 0;
+        w->cols[i].unsaved = 0;
+    }
+    w->seed = seed;
+    w->save = save;
+    w->ccx = w->ccz = 0;
+    w->lost_quads = w->lost_light = 0;
+    w->damaged = w->newer = 0;
+}
+
+static int wrap(int32_t a, int m) { int r = (int)(a % m); return r < 0 ? r + m : r; }
+
+static Column *slot_for(const World *w, int32_t cx, int32_t cz)
+{
+    return &w->cols[wrap(cz, w->dim) * w->dim + wrap(cx, w->dim)];
+}
+
+Column *world_column(const World *w, int32_t cx, int32_t cz)
+{
+    Column *c = slot_for(w, cx, cz);
+    return (c->loaded && c->cx == cx && c->cz == cz) ? c : NULL;
+}
+
+void world_set_center(World *w, int32_t cx, int32_t cz) { w->ccx = cx; w->ccz = cz; }
+
+static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
+{
+    int sy, i;
+    if (c->loaded && c->unsaved && w->checkpoint) w->checkpoint(w->checkpoint_ctx);
+    c->loaded = 0;
+    c->cx = cx;
+    c->cz = cz;
+    c->unsaved = 0;
+    for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        SecSlot *s = &c->sec[sy];
+        int n = 0;
+        mesh_free(w, s);
+        int r = w->save ? save_load_section(w->save, cx, sy, cz, s->s.blocks) : SAVE_ABSENT;
+        if (r == SAVE_DAMAGED) w->damaged++;
+        if (r == SAVE_NEWER) w->newer++;
+        if (r != SAVE_OK) gen_section(w->seed, cx, sy, cz, s->s.blocks);
+        for (i = 0; i < SEC_CELLS; i++) n += s->s.blocks[i] != B_AIR;
+        s->s.nonair = (uint16_t)n;
+        memset(s->s.light, 0, SEC_CELLS);
+        s->dirty = 1;
+    }
+    c->loaded = 1;
+    light_column(w, c);
+    /* neighbours can now mesh their shared border */
+    for (i = 0; i < 4; i++) {
+        static const int d[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+        Column *n = world_column(w, cx + d[i][0], cz + d[i][1]);
+        if (n) for (sy = 0; sy < WORLD_SECS_Y; sy++) n->sec[sy].dirty = 1;
+    }
+}
+
+/* nearest missing column, or 0 when the area is complete */
+static int next_missing(const World *w, int32_t *ox, int32_t *oz)
+{
+    int best = 1 << 30, dx, dz;
+    for (dz = -w->radius; dz <= w->radius; dz++)
+        for (dx = -w->radius; dx <= w->radius; dx++) {
+            int d = dx * dx + dz * dz;
+            if (d < best && !world_column(w, w->ccx + dx, w->ccz + dz)) {
+                best = d;
+                *ox = w->ccx + dx;
+                *oz = w->ccz + dz;
+            }
+        }
+    return best != (1 << 30);
+}
+
+int world_missing(const World *w)
+{
+    int n = 0, dx, dz;
+    for (dz = -w->radius; dz <= w->radius; dz++)
+        for (dx = -w->radius; dx <= w->radius; dx++)
+            n += !world_column(w, w->ccx + dx, w->ccz + dz);
+    return n;
+}
+
+int world_stream(World *w, int max_columns)
+{
+    int32_t cx = 0, cz = 0;
+    while (max_columns-- > 0 && next_missing(w, &cx, &cz))
+        load_column(w, slot_for(w, cx, cz), cx, cz);
+    return world_missing(w);
+}
+
+bid_t world_get(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    Column *c;
+    if (y < 0) return B_BEDROCK;
+    if (y >= WORLD_H) return B_AIR;
+    c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+    if (!c) return B_BEDROCK;           /* unloaded counts as solid */
+    return c->sec[y >> 4].s.blocks[CIDX(x & 15, y & 15, z & 15)];
+}
+
+uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    Column *c;
+    if (y >= WORLD_H) return 0xF0;
+    if (y < 0) return 0;
+    c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+    if (!c) return 0xF0;
+    return c->sec[y >> 4].s.light[CIDX(x & 15, y & 15, z & 15)];
+}
+
+static void dirty_around(World *w, int32_t x, int32_t y, int32_t z)
+{
+    int dx, dy, dz;
+    for (dz = -1; dz <= 1; dz++) for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
+        int32_t nx = x + dx, ny = y + dy, nz = z + dz;
+        Column *c;
+        if (ny < 0 || ny >= WORLD_H) continue;
+        c = world_column(w, floor_shift(nx, 4), floor_shift(nz, 4));
+        if (c) c->sec[ny >> 4].dirty = 1;
+    }
+}
+
+int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    Column *c;
+    SecSlot *s;
+    int i;
+    if (y < 0 || y >= WORLD_H || id >= STATE_COUNT) return 0;
+    c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+    if (!c) return 0;
+    s = &c->sec[y >> 4];
+    i = CIDX(x & 15, y & 15, z & 15);
+    if (s->s.blocks[i] == id) return 0;
+    s->s.nonair = (uint16_t)(s->s.nonair + (id != B_AIR) - (s->s.blocks[i] != B_AIR));
+    s->s.blocks[i] = id;
+    c->unsaved |= (uint8_t)(1u << (y >> 4));
+    dirty_around(w, x, y, z);
+    light_block_changed(w, x, y, z);
+    return 1;
+}
+
+/* a column can be meshed once all four neighbours exist */
+static int meshable(const World *w, const Column *c)
+{
+    return world_column(w, c->cx + 1, c->cz) && world_column(w, c->cx - 1, c->cz)
+        && world_column(w, c->cx, c->cz + 1) && world_column(w, c->cx, c->cz - 1);
+}
+
+int world_mesh_step(World *w, int max_sections)
+{
+    int left = 0, ring, dx, dz, sy;
+    for (ring = 0; ring <= w->radius; ring++)
+        for (dz = -ring; dz <= ring; dz++) for (dx = -ring; dx <= ring; dx++) {
+            Column *c;
+            if (dx != -ring && dx != ring && dz != -ring && dz != ring) continue;
+            c = world_column(w, w->ccx + dx, w->ccz + dz);
+            if (!c || !meshable(w, c)) continue;
+            for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
+                SecSlot *s = &c->sec[sy];
+                if (!s->dirty) continue;
+                if (!s->s.nonair) { mesh_free(w, s); s->dirty = 0; s->rev++; continue; }
+                if (max_sections > 0) { mesh_section(w, c, sy); max_sections--; }
+                else left++;
+            }
+        }
+    return left;
+}

@@ -1,1 +1,31 @@
-# OstieCraft
+# OstieCraft 0.2 (Voxel PCDS engine)
+
+A block-building game by Ostie Works. The Voxel PCDS engine runs the same world code on Windows and on Nintendo DSi (it also boots on an original DS, with a shorter view).
+Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
+
+## Run it
+- **Windows:** put `OstieCraft.exe` in any folder and run it. Worlds are saved in a `saves` folder next to it.
+  Keys: WASD move, mouse look, left click dig, right click place, 1-9/0/-/= or wheel pick block,
+  Space jump, Shift sink, F fly (creative), E craft, Esc pause, F11 fullscreen.
+- **DSi / DS:** copy `OstieCraft.nds` to the SD card and start it from a homebrew launcher
+  (TWiLight Menu++, a flashcart menu...). Worlds live in `ostiecraft/saves` on the card.
+  D-pad move, A jump, B sink, R dig, L place, X/Y pick block, Start pause, Select fly (creative),
+  stylus drag looks around, tap the hotbar to choose a block.
+
+## Import Save
+Pick a world folder (one containing `world.meta` and `save.oww`). It is copied into My Worlds.
+On the DS it browses the SD card; on Windows it browses drives, and you can also drag a folder onto the window.
+This reads this game's own worlds only, not Minecraft worlds. A world made on one machine opens on the other.
+
+## Build
+- `make test` runs the core and app tests (needs gcc).
+- `make windows` needs `x86_64-w64-mingw32-gcc`.
+- `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim CBB33C77`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
+- Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits).
+
+See `docs/OstieCraft_Project_Guide.md` for the full status, plan and known problems.
+
+## Not in 0.1
+Chests, furnaces, health and fall damage, day and night, sound, item entities, mobs, flowing water.
+View distance on DS is short (32 blocks on DSi, 16 on a DS).

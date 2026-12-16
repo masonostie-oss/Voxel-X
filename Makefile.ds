@@ -1,0 +1,33 @@
+# Nintendo DS / DSi build.  Needs BlocksDS:  make -f Makefile.ds
+# If your C library is not the toolchain default, pass PICOSPEC=/path/picolibc.specs
+BLOCKSDS ?= /opt/wonderful/thirdparty/blocksds/core
+PREFIX   ?= arm-none-eabi-
+CC       := $(PREFIX)gcc
+NDSTOOL  := $(BLOCKSDS)/tools/ndstool/ndstool
+ARM7ELF  ?= $(BLOCKSDS)/sys/arm7/main_core/arm7_minimal.elf
+PICOSPEC ?=
+SPECS    := $(if $(PICOSPEC),-specs=$(PICOSPEC))
+
+ARCH     := -mthumb -mcpu=arm946e-s+nofp
+CFLAGS   := $(ARCH) -O2 -std=gnu2x -Wall -Wextra -Wno-format-truncation -ffunction-sections -fdata-sections \
+            -D__NDS__ -DARM9 -DLIGHT_Q=8192 -I$(BLOCKSDS)/libs/libnds/include $(SPECS)
+LDFLAGS  := $(ARCH) -L$(BLOCKSDS)/libs/libnds/lib -Wl,--gc-sections \
+            -Wl,--start-group -lnds9 -lc -Wl,--end-group \
+            -specs=$(BLOCKSDS)/sys/crts/ds_arm9.specs
+
+SRC      := $(wildcard core/*.c) app/app.c plat/ds/main.c
+OBJ      := $(patsubst %.c,build/ds/%.o,$(SRC))
+
+all: build/OstieCraft.nds
+
+build/ds/%.o: %.c core/core.h app/app.h app/font.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/ds/OstieCraft.elf: $(OBJ)
+	$(CC) $(OBJ) $(LDFLAGS) -o $@
+
+build/OstieCraft.nds: build/ds/OstieCraft.elf plat/ds/icon.bmp
+	$(NDSTOOL) -c $@ -7 $(ARM7ELF) -9 $< -b plat/ds/icon.bmp "OstieCraft;Voxel PCDS v0.2;Ostie Works"
+
+.PHONY: all

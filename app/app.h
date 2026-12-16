@@ -1,0 +1,61 @@
+/* OstieCraft / Voxel PCDS. Everything both platforms share above the core: menus, HUD, game loop, world
+ * management. Platforms supply input and two canvases, and draw the 3D scene.
+ * SPDX-License-Identifier: MIT */
+#ifndef OV_APP_H
+#define OV_APP_H
+#include "../core/core.h"
+
+#define COL(r, g, b) ((uint16_t)(0x8000 | ((b) << 10) | ((g) << 5) | (r)))   /* 0..31 */
+
+/* RGB555 pixels, bit 15 = opaque */
+typedef struct { uint16_t *px; int w, h; } Canvas;
+
+enum {
+    K_UP = 1 << 0, K_DOWN = 1 << 1, K_LEFT = 1 << 2, K_RIGHT = 1 << 3,
+    K_JUMP = 1 << 4, K_SNEAK = 1 << 5, K_BREAK = 1 << 6, K_PLACE = 1 << 7,
+    K_PAUSE = 1 << 8, K_NEXT = 1 << 9, K_PREV = 1 << 10, K_FLY = 1 << 11,
+    K_CRAFT = 1 << 12, K_OK = 1 << 13, K_BACK = 1 << 14,
+    K_MUP = 1 << 15, K_MDOWN = 1 << 16
+};
+
+typedef struct {
+    uint32_t held, pressed;
+    int look_dx, look_dy;             /* mouse movement this frame (PC) */
+    int ptr_down, ptr_x, ptr_y;       /* mouse or stylus on the bottom canvas */
+    int ptr_moved;
+    int wheel;
+    int slot;                         /* number key 1..12, else 0 */
+    char ch;                          /* typed character, else 0 */
+    const char *dropped;              /* folder dragged onto the window (PC) */
+} Input;
+
+typedef struct {
+    int is_ds;
+    char data_dir[256];               /* saves/ and settings live here */
+    char browse_start[256];           /* where Import Save opens */
+    void *world_mem;
+    int max_radius, chunks;
+    unsigned (*drives)(void);         /* Windows drive mask, else NULL */
+    unsigned (*entropy)(void);
+} Platform;
+
+typedef struct {
+    int draw3d;
+    World *w;
+    fx32 ex, ey, ez;                  /* interpolated eye position */
+    uint16_t yaw;
+    int16_t pitch;
+    int has_target;
+    int32_t tx, ty, tz;
+    int underground;                  /* eye sees no sky */
+    int in_water;
+} Scene;
+
+void app_init(const Platform *p);
+int  app_frame(const Input *in, int ms, Canvas *top, Canvas *bottom); /* 0 = quit */
+void app_scene(Scene *s);
+int  app_wants_mouse(void);
+int  app_dirty(void);                 /* bit 0 top, bit 1 bottom changed (DS) */
+void app_suspend(void);               /* save now: lid close, focus loss, exit */
+void app_set_fps(int fps, int quads);
+#endif

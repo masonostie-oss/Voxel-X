@@ -1,0 +1,176 @@
+/* Drives the shared app the way a platform layer does: taps, keys and frames.
+ * Usage: test_app [ds]     SPDX-License-Identifier: MIT */
+#include "../app/app.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
+
+static uint16_t top_px[256 * 192], bot_px[256 * 192];
+static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
+static int is_ds;
+static Scene sc;
+
+static unsigned entropy(void) { static unsigned s = 12345; return s += 7919; }
+
+static void frame(const Input *in)
+{
+    Input none;
+    if (!in) { memset(&none, 0, sizeof(none)); in = &none; }
+    CHECK(app_frame(in, 16, &top, is_ds ? &bot : &top));
+    app_scene(&sc);
+}
+static void tap(int x, int y)
+{
+    Input in;
+    memset(&in, 0, sizeof(in));
+    in.ptr_down = 1; in.ptr_x = x; in.ptr_y = y; in.ptr_moved = 1;
+    frame(&in);
+    in.ptr_down = 0; in.ptr_moved = 0;
+    frame(&in);
+}
+static void press(uint32_t k)
+{
+    Input in;
+    memset(&in, 0, sizeof(in));
+    in.pressed = k; in.held = k;
+    frame(&in);
+    frame(NULL); frame(NULL); frame(NULL);          /* a click acts on the next 50 ms tick */
+}
+static void load_world(void)
+{
+    int i;
+    for (i = 0; i < 3000 && !app_wants_mouse(); i++) frame(NULL);
+    CHECK(app_wants_mouse());
+    for (i = 0; i < 200; i++) frame(NULL);           /* settle on the ground */
+}
+static int count_blocks(const World *w, int32_t x, int32_t y, int32_t z, uint8_t id)
+{
+    int i, j, k, n = 0;
+    for (j = -8; j <= 8; j++) for (k = -8; k <= 8; k++) for (i = -8; i <= 8; i++)
+        if (world_get(w, x + i, y + j, z + k) == id) n++;
+    return n;
+}
+
+int main(int argc, char **argv)
+{
+    Platform p;
+    World *w;
+    Input in;
+    int32_t x, y, z, tx, ty, tz;
+    int i;
+
+    is_ds = argc > 1 && !strcmp(argv[1], "ds");
+    memset(&p, 0, sizeof(p));
+    p.is_ds = is_ds;
+    strcpy(p.data_dir, "build/t_app");
+    strcpy(p.browse_start, "build/t_app/");
+    p.max_radius = is_ds ? 3 : 11;
+    p.chunks = is_ds ? 4500 : 60000;
+    p.world_mem = malloc(world_mem_size(p.max_radius, p.chunks));
+    p.entropy = entropy;
+    CHECK(system("rm -rf build/t_app && mkdir -p build") == 0);
+    app_init(&p);
+    frame(NULL);
+
+    tap(128, 83);                                    /* Play */
+    tap(128, 74);                                    /* New World */
+    tap(128, 78);                                    /* Mode: Creative */
+    tap(128, 138);                                   /* Create */
+    load_world();
+
+    memset(&in, 0, sizeof(in));
+    in.slot = 11;                                    /* lamp */
+    frame(&in);
+    if (is_ds) {                                     /* drag the stylus to look down */
+        memset(&in, 0, sizeof(in));
+        in.ptr_down = 1; in.ptr_x = 128; in.ptr_y = 60; in.ptr_moved = 1;
+        frame(&in);
+        in.ptr_y = 99;
+        frame(&in);
+        frame(NULL);
+    } else {
+        memset(&in, 0, sizeof(in));
+        in.look_dy = 117;
+        frame(&in);
+    }
+    frame(NULL);
+    CHECK(sc.draw3d && sc.has_target);
+    w = sc.w;
+    x = fx_floor(sc.ex); y = fx_floor(sc.ey); z = fx_floor(sc.ez);
+    tx = sc.tx; ty = sc.ty; tz = sc.tz;
+    CHECK(count_blocks(w, x, y, z, B_LAMP) == 0);
+
+    press(K_PLACE);
+    CHECK(count_blocks(w, x, y, z, B_LAMP) == 1);
+    CHECK(world_get(w, sc.tx, sc.ty, sc.tz) == B_LAMP);   /* now looking at it */
+    printf("place ok (target %d %d %d -> %d %d %d)\n", (int)tx, (int)ty, (int)tz,
+           (int)sc.tx, (int)sc.ty, (int)sc.tz);
+
+    press(K_BREAK);
+    CHECK(count_blocks(w, x, y, z, B_LAMP) == 0);
+    printf("break ok\n");
+
+    press(K_PLACE);                                  /* leave a lamp behind */
+    CHECK(count_blocks(w, x, y, z, B_LAMP) == 1);
+    tx = sc.tx; ty = sc.ty; tz = sc.tz;
+
+    /* walking moves the player (try each way: terrain may block some) */
+    {
+        static const uint32_t way[4] = { K_DOWN, K_LEFT, K_RIGHT, K_UP };
+        fx32 sx = sc.ex, sz = sc.ez;
+        int moved = 0, d;
+        for (d = 0; d < 4 && !moved; d++) {
+            memset(&in, 0, sizeof(in));
+            in.held = way[d] | K_JUMP;
+            for (i = 0; i < 60; i++) frame(&in);
+            moved = llabs((long long)sc.ex - sx) > FX_ONE / 2 || llabs((long long)sc.ez - sz) > FX_ONE / 2;
+        }
+        CHECK(moved);
+        printf("walk ok\n");
+    }
+
+    /* save and quit, reopen from My Worlds, the lamp is still there */
+    press(K_PAUSE);
+    CHECK(!app_wants_mouse());
+    tap(128, 158);                                   /* Save and Quit */
+    tap(128, 83);                                    /* Play */
+    tap(128, 102);                                   /* My Worlds */
+    tap(128, 62);                                    /* first world */
+    load_world();
+    CHECK(world_get(sc.w, tx, ty, tz) == B_LAMP);
+    printf("reload ok\n");
+
+    /* import that world from a folder */
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    CHECK(system("mkdir -p build/t_app/card && cp -r build/t_app/saves/world1 build/t_app/card/moved"
+                 " && rm -rf build/t_app/saves/world1") == 0);
+    tap(128, 83);                                    /* Play */
+    tap(128, 130);                                   /* Import Save */
+    tap(128, 58);                                    /* card/ (first entry, sorted) */
+    tap(128, 58);                                    /* [WORLD] moved */
+    tap(128, 152);                                   /* OK */
+    tap(128, 102);                                   /* My Worlds */
+    tap(128, 62);
+    load_world();
+    CHECK(world_get(sc.w, tx, ty, tz) == B_LAMP);
+    printf("import ok\n");
+
+    /* parity check from title settings */
+    press(K_PAUSE);
+    tap(128, 158);
+    tap(128, 115);                                   /* Settings */
+    tap(128, 152);                                   /* Parity check */
+    frame(NULL);
+    {
+        FILE *f = fopen("build/t_app/screen.raw", "wb");
+        CHECK(f);
+        fwrite(is_ds ? bot_px : top_px, 2, 256 * 192, f);
+        fclose(f);
+    }
+    printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
+    free(p.world_mem);
+    return 0;
+}

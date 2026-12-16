@@ -1,0 +1,353 @@
+/* DS / DSi front end (BlocksDS libnds): input, the 3D top screen and two 16-bit
+ * canvases. SPDX-License-Identifier: MIT */
+#include <nds.h>
+#include <fat.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "../../app/app.h"
+
+#define MAX_SUBMIT 3600                 /* quads sent per frame; hardware keeps ~1500 */
+#define BLOCK_V16  1024                 /* 1 block = 0.25 GL units */
+
+static uint16_t top_px[256 * 192], bot_px[256 * 192];
+static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
+static int tex_id[T_COUNT];
+static volatile uint32_t vblanks;
+
+static void on_vblank(void) { vblanks++; }
+static unsigned entropy(void)
+{
+    return cpuGetTiming() * 2654435761u ^ (unsigned)time(NULL) ^ vblanks;
+}
+
+/* ---------------------------------------------------------------- 3D */
+static uint16_t shade[6][16];
+
+static void gfx_setup(void)
+{
+    static const uint8_t curve[16] = { 2, 3, 4, 5, 7, 8, 10, 12, 14, 16, 19, 21, 23, 26, 28, 31 };
+    static const uint8_t face[6] = { 16, 16, 20, 10, 13, 13 };      /* out of 20 */
+    static uint16_t px[256];
+    int f, l, t;
+
+    for (f = 0; f < 6; f++) for (l = 0; l < 16; l++) {
+        int v = curve[l] * face[f] / 20;
+        if (v < 1) v = 1;
+        shade[f][l] = RGB15(v, v, v);
+    }
+    glInit();
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glClearPolyID(63);
+    glClearDepth(GL_MAX_DEPTH);
+    glViewport(0, 0, 255, 191);
+    vramSetBankA(VRAM_A_TEXTURE);
+    glGenTextures(T_COUNT, tex_id);
+    for (t = 0; t < T_COUNT; t++) {
+        tex_generate(t, px);
+        DC_FlushRange(px, sizeof(px));
+        glBindTexture(GL_TEXTURE_2D, tex_id[t]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0,
+                     TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, px);
+    }
+}
+
+/* what each section's mesh contains, so a pass can skip it without walking it */
+typedef struct { uint32_t rev; uint16_t lit, dark, water; } Summary;
+#define MAX_R 3                         /* largest radius the DS front end supports */
+static Summary summary[(2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y];
+
+typedef struct { const SecSlot *s; const Summary *sum; fx32 x, y, z; int32_t dist; } Visible;
+#define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y)
+static Visible vis[MAX_VIS];
+
+static const Summary *summarise(const SecSlot *s, int id)
+{
+    Summary *m = &summary[id];
+    const MeshChunk *c;
+    int i;
+    if (m->rev == s->rev) return m;
+    m->rev = s->rev;
+    m->lit = m->dark = m->water = 0;
+    for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
+        if (c->q[i].tex == T_WATER) m->water++;
+        else if (c->q[i].light) m->lit++;
+        else m->dark++;
+    }
+    return m;
+}
+
+static int gather(const Scene *sc)
+{
+    World *w = sc->w;
+    int i, j, sy, n = 0;
+    for (i = 0; i < w->dim * w->dim; i++) {
+        const Column *c = &w->cols[i];
+        if (!c->loaded) continue;
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            const SecSlot *s = &c->sec[sy];
+            Visible v;
+            int32_t dx, dy, dz;
+            if (!s->quads || n >= MAX_VIS) continue;
+            v.s = s;
+            v.sum = summarise(s, i * WORLD_SECS_Y + sy);
+            v.x = FXI(c->cx * 16) - sc->ex;
+            v.y = FXI(sy * 16) - sc->ey;
+            v.z = FXI(c->cz * 16) - sc->ez;
+            if (!view_visible(v.x + FXI(8), v.y + FXI(8), v.z + FXI(8), sc->yaw, sc->pitch, 3824, 2868))
+                continue;
+            dx = fx_floor(v.x) + 8;
+            dy = fx_floor(v.y) + 8;
+            dz = fx_floor(v.z) + 8;
+            v.dist = dx * dx + dy * dy + dz * dz;
+            for (j = n++; j > 0 && vis[j - 1].dist > v.dist; j--) vis[j] = vis[j - 1];
+            vis[j] = v;
+        }
+    }
+    return n;
+}
+
+/* is the eye (at the origin) on the front side of this face? */
+static inline int faces_eye(const Quad *q, const Visible *v)
+{
+    switch (q->face) {
+    case 0: return v->x + FXI(q->x + 1) < 0;
+    case 1: return v->x + FXI(q->x) > 0;
+    case 2: return v->y + FXI(q->y + 1) < 0;
+    case 3: return v->y + FXI(q->y) > 0;
+    case 4: return v->z + FXI(q->z + 1) < 0;
+    default: return v->z + FXI(q->z) > 0;
+    }
+}
+
+enum { PASS_LIT, PASS_DARK, PASS_WATER };
+
+static void draw_pass(int pass, int n, int *budget)
+{
+    int i, j, k, last = -1;
+    const MeshChunk *c;
+
+    glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2)
+                                 : POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(1));
+    for (i = 0; i < n && *budget > 0; i++) {
+        const Visible *v = &vis[i];
+        if (!(pass == PASS_LIT ? v->sum->lit : pass == PASS_DARK ? v->sum->dark : v->sum->water))
+            continue;
+        glPushMatrix();
+        glTranslatef32(v->x / 4, v->y / 4, v->z / 4);
+        for (c = v->s->mesh; c && *budget > 0; c = c->next) for (j = 0; j < c->n; j++) {
+            const Quad *q = &c->q[j];
+            uint8_t pos[4][3], uv[4][2];
+            if ((q->tex == T_WATER) != (pass == PASS_WATER)) continue;
+            if (pass != PASS_WATER && (q->light == 0) != (pass == PASS_DARK)) continue;
+            if (!faces_eye(q, v)) continue;
+            if (q->tex != last) {
+                last = q->tex;
+                glBindTexture(GL_TEXTURE_2D, tex_id[last]);
+            }
+            quad_corners(q, pos, uv);
+            glBegin(GL_QUADS);
+            GFX_COLOR = shade[q->face][q->light & 15];
+            for (k = 0; k < 4; k++) {
+                glTexCoord2t16(uv[k][0] << 8, uv[k][1] << 8);
+                glVertex3v16(pos[k][0] << 10, pos[k][1] << 10, pos[k][2] << 10);
+            }
+            if (--*budget <= 0) break;
+        }
+        glPopMatrix(1);
+    }
+}
+
+/* one thin strip lying in the plane "axis = at" */
+static void strip(int axis, int at, int u0, int u1, int v0, int v1)
+{
+    int i;
+    for (i = 0; i < 4; i++) {
+        int p[3];
+        p[axis] = at;
+        p[(axis + 1) % 3] = (i == 1 || i == 2) ? u1 : u0;
+        p[(axis + 2) % 3] = i >= 2 ? v1 : v0;
+        glVertex3v16(p[0], p[1], p[2]);
+    }
+}
+
+/* The hardware's wireframe mode is faint and emulators differ, so the target
+ * block is outlined with solid strips along each edge. */
+static void draw_outline(const Scene *sc)
+{
+    const int lo = -4, hi = BLOCK_V16 + 4, t = 24;
+    int axis, side;
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(3));
+    glPushMatrix();
+    /* shrink toward the eye: same place on screen, a little nearer than the block */
+    glScalef32(4050, 4050, 4050);
+    glTranslatef32((FXI(sc->tx) - sc->ex) / 4, (FXI(sc->ty) - sc->ey) / 4, (FXI(sc->tz) - sc->ez) / 4);
+    glBegin(GL_QUADS);
+    GFX_COLOR = RGB15(1, 1, 1);
+    for (axis = 0; axis < 3; axis++) for (side = 0; side < 2; side++) {
+        int at = side ? hi : lo;
+        strip(axis, at, lo, hi, lo, lo + t);
+        strip(axis, at, lo, hi, hi - t, hi);
+        strip(axis, at, lo, lo + t, lo + t, hi - t);
+        strip(axis, at, hi - t, hi, lo + t, hi - t);
+    }
+    glPopMatrix(1);
+}
+
+static int draw_world(const Scene *sc)
+{
+    int n, budget = MAX_SUBMIT;
+
+    if (sc->in_water) glClearColor(2, 5, 12, 31);
+    else if (sc->underground) glClearColor(1, 1, 1, 31);
+    else glClearColor(17, 22, 29, 31);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluPerspectivef32(degreesToAngle(70), inttof32(4) / 3, 154, inttof32(20));
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glRotateXi(-sc->pitch / 2);                 /* libnds: 32768 = one turn */
+    glRotateYi(16384 - sc->yaw / 2);
+
+    if (sc->has_target) draw_outline(sc);
+    n = gather(sc);
+    draw_pass(PASS_LIT, n, &budget);
+    /* Unlit faces only matter away from open sky (caves, sealed rooms). */
+    if ((world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)) >> 4) < 15)
+        draw_pass(PASS_DARK, n, &budget);
+    draw_pass(PASS_WATER, n, &budget);
+    return MAX_SUBMIT - budget;
+}
+
+/* ---------------------------------------------------------------- main */
+static void read_input(Input *in)
+{
+    uint32_t held, down;
+    touchPosition t;
+    static const struct { uint32_t ds, app; } map[] = {
+        { KEY_UP, K_UP | K_MUP }, { KEY_DOWN, K_DOWN | K_MDOWN },
+        { KEY_LEFT, K_LEFT }, { KEY_RIGHT, K_RIGHT },
+        { KEY_A, K_JUMP | K_OK }, { KEY_B, K_SNEAK | K_BACK },
+        { KEY_R, K_BREAK }, { KEY_L, K_PLACE },
+        { KEY_X, K_NEXT }, { KEY_Y, K_PREV },
+        { KEY_START, K_PAUSE }, { KEY_SELECT, K_FLY },
+    };
+    static int lid_was;
+    unsigned i;
+
+    memset(in, 0, sizeof(*in));
+    scanKeys();
+    held = keysHeld();
+    down = keysDown();
+    for (i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
+        if (held & map[i].ds) in->held |= map[i].app;
+        if (down & map[i].ds) in->pressed |= map[i].app;
+    }
+    if (held & KEY_TOUCH) {
+        touchRead(&t);
+        in->ptr_down = 1;
+        in->ptr_moved = 1;
+        in->ptr_x = t.px;
+        in->ptr_y = t.py;
+    }
+    if ((held & KEY_LID) && !lid_was) app_suspend();
+    lid_was = !!(held & KEY_LID);
+}
+
+static void fatal(const char *msg)
+{
+    consoleDemoInit();
+    printf("\n OstieCraft\n\n %s\n", msg);
+    for (;;) swiWaitForVBlank();
+}
+
+int main(int argc, char **argv)
+{
+    Platform p;
+    int bg_top, bg_bot, radius, chunks, quads = 0;
+    uint32_t last_ms = 0, fps_from = 0, frames = 0;
+    const char *root = "fat:/";
+    DIR *d;
+    (void)argc; (void)argv;
+
+    defaultExceptionHandler();
+    if (isDSiMode()) setCpuClock(true);
+    if (!fatInitDefault()) fatal("Could not open the SD card.");
+
+    memset(&p, 0, sizeof(p));
+    p.is_ds = 1;
+    if (isDSiMode() && (d = opendir("sd:/")) != NULL) {
+        closedir(d);
+        root = "sd:/";
+    }
+    snprintf(p.data_dir, sizeof(p.data_dir), "%sostiecraft", root);
+    snprintf(p.browse_start, sizeof(p.browse_start), "%s", root);
+
+    radius = isDSiMode() ? MAX_R : 2;
+    chunks = isDSiMode() ? 4500 : 1800;
+    p.world_mem = malloc(world_mem_size(radius, chunks));
+    if (!p.world_mem && radius > 2) {
+        radius = 2;
+        chunks = 1800;
+        p.world_mem = malloc(world_mem_size(radius, chunks));
+    }
+    if (!p.world_mem) fatal("Not enough memory.");
+    p.max_radius = radius;
+    p.chunks = chunks;
+    p.entropy = entropy;
+
+    lcdMainOnTop();
+    videoSetMode(MODE_5_3D);
+    vramSetBankB(VRAM_B_MAIN_BG_0x06000000);
+    bg_top = bgInit(2, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+    bgSetPriority(bg_top, 0);                   /* canvas over the 3D layer */
+    REG_BG0CNT = BG_PRIORITY(1);
+    videoSetModeSub(MODE_5_2D);
+    vramSetBankC(VRAM_C_SUB_BG);
+    bg_bot = bgInitSub(2, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+    dmaFillHalfWords(0, bgGetGfxPtr(bg_top), 256 * 256 * 2);
+    dmaFillHalfWords(0, bgGetGfxPtr(bg_bot), 256 * 256 * 2);
+
+    cpuStartTiming(0);
+    irqSet(IRQ_VBLANK, on_vblank);
+    gfx_setup();
+    app_init(&p);
+
+    for (;;) {
+        Input in;
+        Scene sc;
+        uint32_t now = vblanks * 1000u / 60u;
+        int ms = (int)(now - last_ms);
+        last_ms = now;
+
+        read_input(&in);
+        app_frame(&in, ms, &top, &bot);
+        app_scene(&sc);
+        if (sc.draw3d) quads = draw_world(&sc);
+        else glClearColor(0, 0, 0, 31);
+        glFlush(0);
+        swiWaitForVBlank();
+
+        if (app_dirty() & 1) {
+            DC_FlushRange(top_px, sizeof(top_px));
+            dmaCopy(top_px, bgGetGfxPtr(bg_top), sizeof(top_px));
+        }
+        if (app_dirty() & 2) {
+            DC_FlushRange(bot_px, sizeof(bot_px));
+            dmaCopy(bot_px, bgGetGfxPtr(bg_bot), sizeof(bot_px));
+        }
+
+        frames++;
+        if (now - fps_from >= 1000) {
+            app_set_fps((int)(frames * 1000u / (now - fps_from)), quads);
+            fps_from = now;
+            frames = 0;
+        }
+    }
+}
