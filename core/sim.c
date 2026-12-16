@@ -6,7 +6,7 @@ static uint32_t mix32(uint32_t crc, uint32_t v)
 {
     uint8_t b[4];
     b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); b[2] = (uint8_t)(v >> 16); b[3] = (uint8_t)(v >> 24);
-    return ov_crc32(crc, b, 4);
+    return ow_crc32(crc, b, 4);
 }
 
 void sim_init(Sim *s, int creative)

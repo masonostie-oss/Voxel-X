@@ -15,7 +15,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.3"
+#define VERSION "0.3.1"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };

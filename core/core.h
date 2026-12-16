@@ -5,10 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stddef.h>
-
-typedef int32_t fx32;                 /* 20.12 fixed point */
-#define FX_ONE   4096
-#define FXI(i)   ((fx32)(i) * FX_ONE)
+#include "ow.h"                       /* fx32 math, CRC, byte order, record logs, replays */
 
 #define SEC_N        16
 #define SEC_CELLS    4096
@@ -17,17 +14,6 @@ typedef int32_t fx32;                 /* 20.12 fixed point */
 #define SEA_LEVEL    63
 #define GEN_VERSION  1
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
-
-/* floor(a / 2^s) for any sign, without right-shifting a negative value */
-static inline int32_t floor_shift(int32_t a, int s)
-{
-    return a >= 0 ? (a >> s) : -(int32_t)((((uint32_t)(-(a + 1))) >> s) + 1u);
-}
-static inline int32_t fx_floor(fx32 a) { return floor_shift(a, 12); }
-static inline fx32 fx_mul(fx32 a, fx32 b) { return (fx32)(((int64_t)a * b) / FX_ONE); }
-static inline fx32 fx_div(fx32 a, fx32 b) { return (fx32)(((int64_t)a * FX_ONE) / b); }
-fx32 fx_sin(uint16_t angle);          /* 65536 = one turn */
-fx32 fx_cos(uint16_t angle);
 
 /* ---- blocks: IDs are permanent, never renumber ---- */
 enum {
@@ -205,7 +191,7 @@ uint32_t sim_selftest(World *w);      /* scripted run, same number on every plat
 uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optionally recorded to a file */
 
 /* replay files: start state + SimIn stream (core/replay.c) */
-typedef struct { FILE *f; uint8_t buf[1 + 64 * SIMIN_BYTES]; int n; uint32_t ticks, crc; int ok; } Recorder;
+typedef struct { OwRecorder o; } Recorder;
 int  rec_start(Recorder *r, const char *path, uint64_t seed, uint16_t gen_version, const Sim *start);
 void rec_tick(Recorder *r, const SimIn *in);
 int  rec_finish(Recorder *r, const Sim *end);       /* 1 = file complete */
@@ -276,12 +262,10 @@ int  save_compact(Save *s, int force);
  * keyed by column and section; stored at the next checkpoint, kept untouched by compaction */
 int  save_put_extra(Save *s, int type, int32_t cx, int sy, int32_t cz, const void *data, uint32_t len);
 int  save_get_extra(Save *s, int type, int32_t cx, int sy, int32_t cz, void *out, uint32_t max);   /* length or -1 */
-uint32_t ov_crc32(uint32_t crc, const void *data, size_t n);
 /* hashes the low bytes of every state id, then the high bytes only if any is non-zero
  * (so worlds that use only ids < 256 keep the hash they had when blocks were one byte) */
 uint32_t ov_crc32_blocks(uint32_t crc, const bid_t b[SEC_CELLS]);
-/* test hook: when >= 0, file writes fail after this many bytes */
-extern long save_fail_after;
+/* test hook: ow_fail_after (ow-core) cuts every save write after that many bytes */
 
 /* ---- determinism self-check ---- */
 uint32_t core_check(World *w);

@@ -1,4 +1,4 @@
-# Voxel X 0.3
+# Voxel X 0.3.1
 
 This game was called OstieCraft up to 0.2.
 
@@ -31,11 +31,17 @@ On the DS it browses the SD card; on Windows it browses drives, and you can also
 This reads this game's own worlds only, not Minecraft worlds. A world made on one machine opens on the other.
 
 ## Build
-- `make test` runs the core and app tests (needs gcc).
+- `make test` runs the ow-core, core and app tests (needs gcc).
+- `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
 - Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim CBB33C77`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits).
+
+## ow-core
+`ow-core/` holds the engine pieces that are not about blocks, shared with the other Ostie Works X games:
+fixed-point math and the sine table, CRC-32, little-endian bytes, the memory arena, crash-safe record logs
+and replay files. It has its own tests and builds without anything from Voxel-X. See `ow-core/README.md`.
 
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 

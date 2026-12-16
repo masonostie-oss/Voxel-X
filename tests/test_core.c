@@ -26,7 +26,7 @@ static uint32_t area_hash(World *w, int r, int light)
         Column *c = world_column(w, dx, dz);
         if (!c) return 0;
         for (sy = 0; sy < WORLD_SECS_Y; sy++)
-            h = light ? ov_crc32(h, c->sec[sy].s.light, SEC_CELLS) : ov_crc32_blocks(h, c->sec[sy].s.blocks);
+            h = light ? ow_crc32(h, c->sec[sy].s.light, SEC_CELLS) : ov_crc32_blocks(h, c->sec[sy].s.blocks);
     }
     return h;
 }
@@ -262,9 +262,9 @@ static void power_cuts(World *a, World *b, Save *s, uint32_t edits, fx32 px, uin
         random_edits(a, 60, edits);
         p.x = px; inv.count[B_STONE] = stone;
         after = area_hash(a, 1, 0) ^ (uint32_t)p.x ^ stone;
-        save_fail_after = cut;
+        ow_fail_after = cut;
         ok = save_checkpoint(s, a, &p, &inv);
-        save_fail_after = -1;
+        ow_fail_after = -1;
         got = disk_state(b, TS_DIR, &q);
         if (got == before) (*old_n)++;
         else if (got == after) (*new_n)++;
@@ -285,7 +285,7 @@ static int rewrite_meta(const char *dir, int format, int min_reader, int data_ve
     m[4] = (uint8_t)format; m[5] = (uint8_t)(format >> 8);
     m[6] = (uint8_t)min_reader; m[7] = (uint8_t)(min_reader >> 8);
     m[10] = (uint8_t)data_version; m[11] = (uint8_t)(data_version >> 8);
-    crc = ov_crc32(0, m, 60);
+    crc = ow_crc32(0, m, 60);
     m[60] = (uint8_t)crc; m[61] = (uint8_t)(crc >> 8); m[62] = (uint8_t)(crc >> 16); m[63] = (uint8_t)(crc >> 24);
     fseek(f, 0, SEEK_SET);
     fwrite(m, 1, 64, f);
@@ -306,7 +306,7 @@ static void patch_section(const char *dir, const Region *r, const SecLoc *l, voi
     if (fread(rec, 1, l->len, f) != l->len) { fclose(f); return; }
     len = l->len - 24;
     edit(rec + 20, len);
-    crc = ov_crc32(0, rec, 20 + len);
+    crc = ow_crc32(0, rec, 20 + len);
     rec[20 + len] = (uint8_t)crc; rec[21 + len] = (uint8_t)(crc >> 8);
     rec[22 + len] = (uint8_t)(crc >> 16); rec[23 + len] = (uint8_t)(crc >> 24);
     fseek(f, (long)l->off, SEEK_SET);
@@ -383,9 +383,9 @@ static void test_save(World *a, World *b)
         int ok;
         snap_put(&s1, TS_DIR);
         CHECK(open_loaded(&s, a, TS_DIR), "reopen");
-        save_fail_after = cut;
+        ow_fail_after = cut;
         ok = save_compact(&s, 1);
-        save_fail_after = -1;
+        ow_fail_after = -1;
         CHECK(disk_state(b, TS_DIR, &q) == before, "cut during compaction");
         if (ok) break;
     }
@@ -411,9 +411,9 @@ static void test_save(World *a, World *b)
             for (j = 0; j < r->nextra; j++) l += r->extra[j].len;
             if (r->end > l) live += l;
         }
-        save_fail_after = (long)live;                    /* every region file is rewritten; the level log is not */
+        ow_fail_after = (long)live;                    /* every region file is rewritten; the level log is not */
         CHECK(!save_compact(&s, 1) && s.unsafe, "compaction without its commit");
-        save_fail_after = -1;
+        ow_fail_after = -1;
         CHECK(!save_checkpoint(&s, a, &p, &inv), "no checkpoint until reopened");
         CHECK(disk_state(b, TS_DIR, &q) == before, "state after half a compaction");
         old_n = new_n = 0;

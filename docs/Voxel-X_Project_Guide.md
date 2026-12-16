@@ -7,7 +7,7 @@ Written 2026-12-15 for Mason (Ostie Works). This is the hand-off document: what 
 - **OstieCraft**: the game. A from-scratch Minecraft-style block game.
 - **Voxel PCDS**: the engine under it. One C99 core that runs on **Windows PC** and **Nintendo DSi** (and boots in original-DS mode with a shorter view), built so it can be ported to anything afterwards.
 - **Goal**: match Java Minecraft **Beta 1.7.3** in features and behaviour, with the **DSi as the hardware limit** (not the original DS), then grow toward the best of modern Java and Bedrock. Worlds are saved so a world made on PC opens on DSi and back.
-- **Current version**: 0.3 in progress: GitHub build checks, save format v2 (M4.3) and the rename are done; the real DSi and PC run (M4.4) is next.
+- **Current version**: 0.3.1 in progress: ow-core is pulled out into `ow-core/` with the check numbers and save bytes unchanged. 0.3 (build checks, save v2, rename, M4.4 checks) is done.
 
 > Honest summary: the engine core, both front ends, the menus, saving, and a small survival-ish game all work and are tested on a PC and in an emulator. **Nothing has been run on a real DSi or a real Windows PC.** The new save format (M4.3) is finished and tested (see section 6); GitHub builds and tests every push.
 
@@ -244,6 +244,7 @@ Gates are checks that must pass before moving on. Details of earlier gates (G0..
   - rebuild Windows and DS; DS emulator run (title, new world, import, edit, save, parity check showing **both** hashes); Wine run;
   - **Gate G6**: all of the above plus tests green.
   - Then update the plan doc and ship 0.3.
+  - Done 2026-12-16: 125,000 sections saved and read back, power cuts safe; DSi memory about 7 MB of 16 MB (an original DS may now refuse to start a world); hardware run reported working, Parity check taken as passed.
 
 ### M5 Survival core (chosen first slice)
 Items and inventory UI with proper stacks (replaces the current block-count inventory, and the save will store items by name), tools and breaking speed, drops, a bigger recipe set, health and damage, day/night cycle, state blocks placed with orientation (logs, stairs, slabs, doors), chest and furnace. **Gate G7.**

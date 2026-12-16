@@ -1,11 +1,7 @@
 /* Block registry, recipes and original procedural textures. SPDX-License-Identifier: MIT */
 #include "core.h"
-#include "sintab.h"
 #include <stdio.h>
 #include <string.h>
-
-fx32 fx_sin(uint16_t a) { return SINTAB[a >> 6]; }
-fx32 fx_cos(uint16_t a) { return SINTAB[(uint16_t)(a + 16384u) >> 6]; }
 
 #define BLK(disp, idn, pr, sol, opq, em, top, side, bot, dr) \
     { disp, idn, pr, sol, opq, em, { side, side, top, bot, side, side }, dr }

@@ -1,31 +1,39 @@
 # Voxel-X.  make test | make windows | make -f Makefile.ds
-CORE   := $(wildcard core/*.c)
+OW     := $(wildcard ow-core/*.c)
+OWH    := $(wildcard ow-core/*.h)
+CORE   := $(wildcard core/*.c) $(OW)
 APP    := app/app.c
-CFLAGS := -std=c99 -Wall -Wextra -O2
+CFLAGS := -std=c99 -Wall -Wextra -O2 -Iow-core
 WINCC  ?= x86_64-w64-mingw32-gcc
 
 all: test windows
 
-test: build/test_core build/test_app float-guard
+test: build/test_ow build/test_core build/test_app float-guard
+	./build/test_ow
 	./build/test_core
 	./build/test_app
 	./build/test_app ds
 
-build/test_app: $(CORE) $(APP) core/core.h app/app.h app/font.h tests/test_app.c
+build/test_app: $(CORE) $(APP) core/core.h $(OWH) app/app.h app/font.h tests/test_app.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) $(APP) tests/test_app.c -o $@
 
-build/test_core: $(CORE) core/core.h tests/test_core.c
+build/test_core: $(CORE) core/core.h $(OWH) tests/test_core.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) tests/test_core.c -o $@
 
+# ow-core on its own: its own tests, nothing from Voxel-X
+build/test_ow: $(OW) $(OWH) ow-core/tests/test_ow.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(OW) ow-core/tests/test_ow.c -o $@
+
 # the simulation must never use floating point
 float-guard:
-	@! grep -nwE 'float|double' core/*.c core/*.h || (echo "float in core/" && false)
+	@! grep -nwE 'float|double' core/*.c core/*.h ow-core/*.c ow-core/*.h || (echo "float in core/ or ow-core/" && false)
 
 windows: build/Voxel-X.exe
 
-build/Voxel-X.exe: $(CORE) $(APP) core/core.h app/app.h app/font.h plat/win/main.c
+build/Voxel-X.exe: $(CORE) $(APP) core/core.h $(OWH) app/app.h app/font.h plat/win/main.c
 	@mkdir -p build
 	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) plat/win/main.c -o $@ \
 	    -lopengl32 -lgdi32 -luser32 -lshell32 -lm

@@ -12,22 +12,18 @@ size_t world_mem_size(int radius, int chunks)
 
 void world_init(World *w, void *mem, int radius, int chunks)
 {
-    uint8_t *p = (uint8_t *)mem;
+    OwArena a;
+    MeshChunk *c;
     int i;
     registry_init();
-    MeshChunk *c;
     memset(w, 0, sizeof(*w));
     w->radius = radius;
     w->dim = 2 * radius + 1;
-    w->cols = (Column *)(void *)p;
-    p += (size_t)w->dim * w->dim * sizeof(Column);
-    p += (8 - ((uintptr_t)p & 7)) & 7;
-    c = (MeshChunk *)(void *)p;
-    p += (size_t)chunks * sizeof(MeshChunk);
-    p += (8 - ((uintptr_t)p & 7)) & 7;
-    w->q_add = (LightQueue *)(void *)p;
-    p += sizeof(LightQueue);
-    w->q_del = (LightQueue *)(void *)p;
+    ow_arena_init(&a, mem, world_mem_size(radius, chunks));
+    w->cols = (Column *)ow_arena_take(&a, (size_t)w->dim * w->dim * sizeof(Column), 8);
+    c = (MeshChunk *)ow_arena_take(&a, (size_t)chunks * sizeof(MeshChunk), 8);
+    w->q_add = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
+    w->q_del = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
     for (i = 0; i < chunks; i++) c[i].next = (i + 1 < chunks) ? &c[i + 1] : NULL;
     w->free_chunks = c;
     w->chunks_total = w->chunks_free = chunks;

@@ -17,47 +17,24 @@
 #include "core.h"
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 
 #define REC_MAGIC 0x3252564Fu          /* "OVR2" */
-#define HDR_LEN   20
+#define HDR_LEN   OW_REC_HDR
 #define PAY_MAX   42000
 #define MAX_POS   0xFFFFFFFFu
 #define META_LEN  64
 enum { R_SECTION = 1, R_COMMIT = 3 };  /* 16..254 are for records of other kinds */
 
-long save_fail_after = -1;
 static uint8_t recbuf[HDR_LEN + PAY_MAX + 4];
-
-uint32_t ov_crc32(uint32_t crc, const void *data, size_t n)
-{
-    static uint32_t t[256];
-    const uint8_t *p = (const uint8_t *)data;
-    if (!t[1]) {
-        uint32_t i, k, c;
-        for (i = 0; i < 256; i++) {
-            for (c = i, k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            t[i] = c;
-        }
-    }
-    crc = ~crc;
-    while (n--) crc = t[(crc ^ *p++) & 0xFF] ^ (crc >> 8);
-    return ~crc;
-}
 
 uint32_t ov_crc32_blocks(uint32_t crc, const bid_t b[SEC_CELLS])
 {
     uint8_t lo[SEC_CELLS], hi[SEC_CELLS];
     int i, any = 0;
     for (i = 0; i < SEC_CELLS; i++) { lo[i] = (uint8_t)b[i]; hi[i] = (uint8_t)(b[i] >> 8); any |= hi[i]; }
-    crc = ov_crc32(crc, lo, SEC_CELLS);
-    return any ? ov_crc32(crc, hi, SEC_CELLS) : crc;
+    crc = ow_crc32(crc, lo, SEC_CELLS);
+    return any ? ow_crc32(crc, hi, SEC_CELLS) : crc;
 }
-
-static void w16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
-static void w32(uint8_t *p, uint32_t v) { w16(p, v); w16(p + 2, v >> 16); }
-static uint32_t r16(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8); }
-static uint32_t r32(const uint8_t *p) { return r16(p) | (r16(p + 2) << 16); }
 
 static void join(char *out, const char *dir, const char *name)
 {
@@ -69,62 +46,19 @@ static void region_path(char *out, const Save *s, int32_t rx, int32_t rz, const 
     snprintf(out, SAVE_PATH_MAX + 32, "%s/r.%d.%d.%s", s->dir, (int)rx, (int)rz, ext);
 }
 
-static int put(FILE *f, const void *data, size_t n)
-{
-    if (save_fail_after >= 0) {                       /* simulated power cut */
-        if ((long)n > save_fail_after) {
-            if (save_fail_after) fwrite(data, 1, (size_t)save_fail_after, f);
-            save_fail_after = 0;
-            return 0;
-        }
-        save_fail_after -= (long)n;
-    }
-    return fwrite(data, 1, n, f) == n;
-}
+/* every file of a world is a log of ow-core records with this magic; the payload sits at
+ * recbuf + HDR_LEN, and the header's sub byte holds the section y, keys a and b the column */
+static const OwLog LOG = { REC_MAGIC, recbuf, PAY_MAX };
 
-static int flush_close(FILE *f)
-{
-    int ok = fflush(f) == 0;
-#ifndef _WIN32
-    if (ok) fsync(fileno(f));
-#else
-    if (ok) _commit(fileno(f));
-#endif
-    return (fclose(f) == 0) && ok;
-}
-
-/* payload must already sit at recbuf + HDR_LEN */
 static int put_record(FILE *f, int type, int32_t cx, int sy, int32_t cz, uint32_t len, uint32_t *off)
 {
-    uint32_t total = HDR_LEN + len + 4;
-    w32(recbuf, REC_MAGIC);
-    recbuf[4] = (uint8_t)type;
-    recbuf[5] = (uint8_t)sy;
-    w16(recbuf + 6, 0);
-    w32(recbuf + 8, (uint32_t)cx);
-    w32(recbuf + 12, (uint32_t)cz);
-    w32(recbuf + 16, len);
-    w32(recbuf + HDR_LEN + len, ov_crc32(0, recbuf, HDR_LEN + len));
-    if (!put(f, recbuf, total)) return 0;
-    *off += total;
-    return 1;
+    return ow_rec_put(f, &LOG, type, sy, cx, cz, len, off);
 }
 
 /* reads the record at off into recbuf. 1 = ok, 0 = clean end of file (or limit), -1 = damaged */
 static int get_record(FILE *f, uint32_t off, uint32_t limit, uint32_t *total)
 {
-    uint32_t len;
-    size_t got;
-    if (off >= limit || fseek(f, (long)off, SEEK_SET)) return 0;
-    got = fread(recbuf, 1, HDR_LEN, f);
-    if (got == 0) return 0;
-    if (got != HDR_LEN || r32(recbuf) != REC_MAGIC) return -1;
-    len = r32(recbuf + 16);
-    if (len > PAY_MAX || (uint64_t)off + HDR_LEN + len + 4 > limit) return -1;
-    if (fread(recbuf + HDR_LEN, 1, len + 4, f) != len + 4) return -1;
-    if (r32(recbuf + HDR_LEN + len) != ov_crc32(0, recbuf, HDR_LEN + len)) return -1;
-    *total = HDR_LEN + len + 4;
-    return 1;
+    return ow_rec_get(f, &LOG, off, limit, total);
 }
 
 /* ---- sections: a palette of names, then runs of palette indexes ----
@@ -141,7 +75,7 @@ static uint32_t pack_section(const bid_t in[SEC_CELLS], uint8_t *out)
         if (map[b] < 0) { map[b] = (int16_t)npal; pal[npal++] = b; }
     }
     out[0] = 1;
-    w16(out + 1, (uint32_t)npal);
+    ow_w16(out + 1, (uint32_t)npal);
     for (i = 0; i < npal; i++) {
         char name[48];
         int len = state_name(pal[i], name, sizeof(name));
@@ -158,9 +92,9 @@ static uint32_t pack_section(const bid_t in[SEC_CELLS], uint8_t *out)
         bid_t b = in[i] < STATE_MAX ? in[i] : B_AIR;
         while (i + run < SEC_CELLS && run < 65535 && in[i + run] == in[i]) run++;
         idx = map[b];
-        w16(out + n, (uint32_t)run);
+        ow_w16(out + n, (uint32_t)run);
         n += 2;
-        if (wide) { w16(out + n, (uint32_t)idx); n += 2; }
+        if (wide) { ow_w16(out + n, (uint32_t)idx); n += 2; }
         else out[n++] = (uint8_t)idx;
         i += run;
     }
@@ -176,7 +110,7 @@ static int unpack_section(const uint8_t *p, uint32_t len, bid_t out[SEC_CELLS])
     if (len < 4) return 0;
     if (p[0] > 1) return -1;
     if (p[0] != 1) return 0;
-    npal = (int)r16(p + 1);
+    npal = (int)ow_r16(p + 1);
     if (npal > 4096) return 0;
     for (i = 0; i < npal; i++) {
         char name[48];
@@ -194,7 +128,7 @@ static int unpack_section(const uint8_t *p, uint32_t len, bid_t out[SEC_CELLS])
     if (wide != 1 && wide != 2) return 0;
     rw = 2u + (uint32_t)wide;
     while (o + rw <= len) {
-        int run = (int)r16(p + o), idx = wide == 1 ? p[o + 2] : (int)r16(p + o + 2), id, k;
+        int run = (int)ow_r16(p + o), idx = wide == 1 ? p[o + 2] : (int)ow_r16(p + o + 2), id, k;
         o += rw;
         if (!run || n + run > SEC_CELLS || idx >= npal) return 0;
         id = map[idx];
@@ -220,18 +154,18 @@ int save_read_meta(const char *dir, WorldMeta *m)
     if (!f) return 0;
     got = fread(b, 1, META_LEN, f);
     fclose(f);
-    if (got != META_LEN || memcmp(b, "OVW2", 4) || r32(b + 60) != ov_crc32(0, b, 60)) return 0;
+    if (got != META_LEN || memcmp(b, "OVW2", 4) || ow_r32(b + 60) != ow_crc32(0, b, 60)) return 0;
     memset(m, 0, sizeof(*m));
-    m->format = (uint16_t)r16(b + 4);
-    m->min_reader = (uint16_t)r16(b + 6);
-    m->gen_version = (uint16_t)r16(b + 8);
-    m->data_version = (uint16_t)r16(b + 10);
-    m->seed = (uint64_t)r32(b + 12) | ((uint64_t)r32(b + 16) << 32);
+    m->format = (uint16_t)ow_r16(b + 4);
+    m->min_reader = (uint16_t)ow_r16(b + 6);
+    m->gen_version = (uint16_t)ow_r16(b + 8);
+    m->data_version = (uint16_t)ow_r16(b + 10);
+    m->seed = (uint64_t)ow_r32(b + 12) | ((uint64_t)ow_r32(b + 16) << 32);
     m->creative = b[20];
     memcpy(m->name, b + 21, 23);
     m->name[23] = 0;
-    m->min_y = (int16_t)r16(b + 44);
-    m->height = (uint16_t)r16(b + 46);
+    m->min_y = (int16_t)ow_r16(b + 44);
+    m->height = (uint16_t)ow_r16(b + 46);
     return 1;
 }
 
@@ -254,25 +188,25 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
     FILE *f;
     memset(b, 0, sizeof(b));
     memcpy(b, "OVW2", 4);
-    w16(b + 4, SAVE_FORMAT);
-    w16(b + 6, SAVE_FORMAT);
-    w16(b + 8, GEN_VERSION);
-    w16(b + 10, DATA_VERSION);
-    w32(b + 12, (uint32_t)m->seed);
-    w32(b + 16, (uint32_t)(m->seed >> 32));
+    ow_w16(b + 4, SAVE_FORMAT);
+    ow_w16(b + 6, SAVE_FORMAT);
+    ow_w16(b + 8, GEN_VERSION);
+    ow_w16(b + 10, DATA_VERSION);
+    ow_w32(b + 12, (uint32_t)m->seed);
+    ow_w32(b + 16, (uint32_t)(m->seed >> 32));
     b[20] = m->creative;
     { int i; for (i = 0; i < 23 && m->name[i]; i++) b[21 + i] = (uint8_t)m->name[i]; }
-    w16(b + 44, 0);
-    w16(b + 46, WORLD_H);
-    w32(b + 60, ov_crc32(0, b, 60));
+    ow_w16(b + 44, 0);
+    ow_w16(b + 46, WORLD_H);
+    ow_w32(b + 60, ow_crc32(0, b, 60));
 
     join(path, dir, "level.oww");
     remove(path);
     join(tmp, dir, "world.tmp");
     f = fopen(tmp, "wb");
     if (!f) return 0;
-    if (!put(f, b, META_LEN)) { fclose(f); return 0; }
-    if (!flush_close(f)) return 0;
+    if (!ow_put(f, b, META_LEN)) { fclose(f); return 0; }
+    if (!ow_flush_close(f)) return 0;
     join(path, dir, "world.meta");
     remove(path);
     if (rename(tmp, path)) return 0;
@@ -291,19 +225,19 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     uint8_t *o = recbuf + HDR_LEN;
     uint32_t n = 0;
     int i, items = 0;
-    w32(o, s->seq);
-    w32(o + 4, (uint32_t)nlv);
+    ow_w32(o, s->seq);
+    ow_w32(o + 4, (uint32_t)nlv);
     n = 8;
     for (i = 0; i < nlv; i++) {
-        w32(o + n, (uint32_t)lv[i].rx); w32(o + n + 4, (uint32_t)lv[i].rz); w32(o + n + 8, lv[i].end);
+        ow_w32(o + n, (uint32_t)lv[i].rx); ow_w32(o + n + 4, (uint32_t)lv[i].rz); ow_w32(o + n + 8, lv[i].end);
         n += 12;
     }
-    w32(o + n, (uint32_t)p->x); w32(o + n + 4, (uint32_t)p->y); w32(o + n + 8, (uint32_t)p->z);
-    w16(o + n + 12, p->yaw); w16(o + n + 14, (uint16_t)p->pitch);
+    ow_w32(o + n, (uint32_t)p->x); ow_w32(o + n + 4, (uint32_t)p->y); ow_w32(o + n + 8, (uint32_t)p->z);
+    ow_w16(o + n + 12, p->yaw); ow_w16(o + n + 14, (uint16_t)p->pitch);
     n += 16;
     o[n++] = inv->sel;
     for (i = 0; i < B_COUNT; i++) items += inv->count[i] != 0;
-    w16(o + n, (uint32_t)items);
+    ow_w16(o + n, (uint32_t)items);
     n += 2;
     for (i = 0; i < B_COUNT; i++) {
         char name[48];
@@ -314,7 +248,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         o[n++] = (uint8_t)l;
         memcpy(o + n, name, (size_t)l);
         n += (uint32_t)l;
-        w16(o + n, inv->count[i]);
+        ow_w16(o + n, inv->count[i]);
         n += 2;
     }
     return n;
@@ -325,11 +259,11 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len)
     uint32_t n, o, i, items, seq;
     int32_t pitch;
     if (len < 8) return 0;
-    seq = r32(p);
-    n = r32(p + 4);
+    seq = ow_r32(p);
+    n = ow_r32(p + 4);
     if (n > SAVE_REGION_MAX || 8 + 12 * n + 19 > len) return 0;
     o = 8 + 12 * n + 16 + 1;
-    items = r16(p + o);
+    items = ow_r16(p + o);
     o += 2;
     for (i = 0; i < items; i++) {                       /* check the whole list before using any of it */
         uint32_t nl;
@@ -341,16 +275,16 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len)
     s->seq = seq;
     s->nlv = (int)n;
     for (i = 0; i < n; i++) {
-        s->lv[i].rx = (int32_t)r32(p + 8 + 12 * i);
-        s->lv[i].rz = (int32_t)r32(p + 12 + 12 * i);
-        s->lv[i].end = r32(p + 16 + 12 * i);
+        s->lv[i].rx = (int32_t)ow_r32(p + 8 + 12 * i);
+        s->lv[i].rz = (int32_t)ow_r32(p + 12 + 12 * i);
+        s->lv[i].end = ow_r32(p + 16 + 12 * i);
     }
     o = 8 + 12 * n;
     memset(&s->player, 0, sizeof(s->player));
     memset(&s->inv, 0, sizeof(s->inv));
-    s->player.x = (fx32)r32(p + o); s->player.y = (fx32)r32(p + o + 4); s->player.z = (fx32)r32(p + o + 8);
-    s->player.yaw = (uint16_t)r16(p + o + 12);
-    pitch = (int32_t)r16(p + o + 14);
+    s->player.x = (fx32)ow_r32(p + o); s->player.y = (fx32)ow_r32(p + o + 4); s->player.z = (fx32)ow_r32(p + o + 8);
+    s->player.yaw = (uint16_t)ow_r16(p + o + 12);
+    pitch = (int32_t)ow_r16(p + o + 14);
     if (pitch > 32767) pitch -= 65536;
     s->player.pitch = (int16_t)pitch;
     o += 16;
@@ -365,7 +299,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len)
             memcpy(name, p + o, nl);
             name[nl] = 0;
             id = state_from_name(name);
-            if (id >= 0 && id < B_COUNT) s->inv.count[id] = (uint16_t)r16(p + o + nl);
+            if (id >= 0 && id < B_COUNT) s->inv.count[id] = (uint16_t)ow_r16(p + o + nl);
         }
         o += nl + 2;
     }
@@ -381,7 +315,7 @@ static int level_has_commit(const char *path)
     if (!f) return 0;
     while (get_record(f, off, MAX_POS, &n) == 1) {
         off += n;
-        if (recbuf[4] == R_COMMIT) ok = 1;
+        if (ow_rec_type(&LOG) == R_COMMIT) ok = 1;
     }
     fclose(f);
     return ok;
@@ -394,8 +328,8 @@ static void level_scan(Save *s, FILE *f)
     s->has_player = 0;
     s->level_end = 0;
     while (get_record(f, off, MAX_POS, &n) == 1) {
-        if (recbuf[4] == R_COMMIT) {
-            if (!parse_commit(s, recbuf + HDR_LEN, r32(recbuf + 16))) break;
+        if (ow_rec_type(&LOG) == R_COMMIT) {
+            if (!parse_commit(s, recbuf + HDR_LEN, ow_rec_len(&LOG))) break;
             s->level_end = off + n;
         }
         off += n;
@@ -466,8 +400,8 @@ static int extra_put(Save *s, Region *r, int type, int sy, int32_t cx, int32_t c
 /* index the record that get_record just read into recbuf */
 static void index_record(Save *s, Region *r, uint32_t off, uint32_t total)
 {
-    int type = recbuf[4], sy = recbuf[5];
-    int32_t cx = (int32_t)r32(recbuf + 8), cz = (int32_t)r32(recbuf + 12);
+    int type = ow_rec_type(&LOG), sy = ow_rec_sub(&LOG);
+    int32_t cx = ow_rec_a(&LOG), cz = ow_rec_b(&LOG);
     if (floor_shift(cx, REGION_SHIFT) != r->rx || floor_shift(cz, REGION_SHIFT) != r->rz) return;
     if (type == R_SECTION && sy < WORLD_SECS_Y) {
         SecLoc *l = &r->sec[sec_slot(cx, cz, sy)];
@@ -543,8 +477,8 @@ int save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_
     region_path(path, s, r->rx, r->rz, "orr");
     f = fopen(path, "rb");
     if (!f) return SAVE_DAMAGED;
-    if (get_record(f, loc->off, MAX_POS, &total) == 1 && total == loc->len && recbuf[4] == R_SECTION) {
-        int u = unpack_section(recbuf + HDR_LEN, r32(recbuf + 16), blocks);
+    if (get_record(f, loc->off, MAX_POS, &total) == 1 && total == loc->len && ow_rec_type(&LOG) == R_SECTION) {
+        int u = unpack_section(recbuf + HDR_LEN, ow_rec_len(&LOG), blocks);
         ok = u > 0 ? SAVE_OK : u < 0 ? SAVE_NEWER : SAVE_DAMAGED;
     }
     fclose(f);
@@ -588,7 +522,7 @@ int save_get_extra(Save *s, int type, int32_t cx, int sy, int32_t cz, void *out,
         f = fopen(path, "rb");
         if (!f) return -1;
         if (get_record(f, e->off, MAX_POS, &total) == 1 && total == e->len) {
-            len = r32(recbuf + 16);
+            len = ow_rec_len(&LOG);
             memcpy(out, recbuf + HDR_LEN, len < max ? len : max);
             res = (int)len;
         }
@@ -627,7 +561,7 @@ static int write_commit(Save *s, const LevelRegion *nlv, int n, const Player *p,
     if (!f) return 0;
     if (fseek(f, (long)lvoff, SEEK_SET)) { fclose(f); return 0; }
     if (!put_record(f, R_COMMIT, 0, 0, 0, len, &lvoff)) { fclose(f); return 0; }
-    if (!flush_close(f)) return 0;
+    if (!ow_flush_close(f)) return 0;
     if (nlv != s->lv) memcpy(s->lv, nlv, sizeof(LevelRegion) * (size_t)n);
     s->nlv = n;
     s->level_end = lvoff;
@@ -712,7 +646,7 @@ int save_checkpoint(Save *s, World *w, const Player *p, const Inventory *inv)
                 fclose(f); goto fail;
             }
         }
-        if (!flush_close(f)) goto fail;
+        if (!ow_flush_close(f)) goto fail;
         r->end = off;
         for (i = 0; i < n_new && !(nlv[i].rx == r->rx && nlv[i].rz == r->rz); i++) { }
         if (i == n_new) {
@@ -765,18 +699,18 @@ static int compact_region(Save *s, Region *r)
         uint32_t total;
         newsec[i].len = 0;
         if (!r->sec[i].len) continue;
-        if (get_record(in, r->sec[i].off, MAX_POS, &total) != 1 || total != r->sec[i].len || !put(out, recbuf, total)) goto fail;
+        if (get_record(in, r->sec[i].off, MAX_POS, &total) != 1 || total != r->sec[i].len || !ow_put(out, recbuf, total)) goto fail;
         newsec[i].off = off; newsec[i].len = total;
         off += total;
     }
     for (i = 0; i < r->nextra; i++) {
         uint32_t total;
-        if (get_record(in, r->extra[i].off, MAX_POS, &total) != 1 || total != r->extra[i].len || !put(out, recbuf, total)) goto fail;
+        if (get_record(in, r->extra[i].off, MAX_POS, &total) != 1 || total != r->extra[i].len || !ow_put(out, recbuf, total)) goto fail;
         newextra[i] = off;
         off += total;
     }
     fclose(in);
-    if (!flush_close(out)) return 0;
+    if (!ow_flush_close(out)) return 0;
     remove(bak);
     if (rename(log, bak)) return 0;
     if (rename(tmp, log)) { rename(bak, log); return 0; }
@@ -804,7 +738,7 @@ static int level_rewrite(Save *s)
     if (!f) return 0;
     len = pack_commit(s, s->lv, s->nlv, &s->player, &s->inv);
     if (!put_record(f, R_COMMIT, 0, 0, 0, len, &off)) { fclose(f); return 0; }
-    if (!flush_close(f)) return 0;
+    if (!ow_flush_close(f)) return 0;
     remove(bak);
     if (rename(level, bak)) return 0;
     if (rename(tmp, level)) { rename(bak, level); return 0; }
