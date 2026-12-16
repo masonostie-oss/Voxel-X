@@ -33,9 +33,9 @@ float-guard:
 
 windows: build/Voxel-X.exe
 
-build/Voxel-X.exe: $(CORE) $(APP) core/core.h $(OWH) app/app.h app/font.h plat/win/main.c
+build/Voxel-X.exe: $(CORE) $(APP) core/core.h $(OWH) app/app.h app/font.h plat/win/main.c ow-core/plat/ow_win.c ow-core/plat/ow_win.h
 	@mkdir -p build
-	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) plat/win/main.c -o $@ \
+	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) ow-core/plat/ow_win.c plat/win/main.c -o $@ \
 	    -lopengl32 -lgdi32 -luser32 -lshell32 -lm
 
 clean:

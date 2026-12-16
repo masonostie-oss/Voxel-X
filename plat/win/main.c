@@ -1,9 +1,8 @@
-/* Windows front end: Win32 window and input, OpenGL 1.1 drawing. No other libraries.
+/* Windows front end: the window, input and timing come from ow-core's Windows layer
+ * (ow-core/plat/ow_win.c); this file maps keys and draws with OpenGL 1.1. No other libraries.
  * SPDX-License-Identifier: MIT */
-#include <windows.h>
-#include <shellapi.h>
+#include "plat/ow_win.h"
 #include <GL/gl.h>
-#include <direct.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,14 +17,9 @@
 #define CANVAS_H   192
 #define CANVAS_MAX 512
 
-static HWND hwnd;
-static HDC hdc;
-static int win_w = 1024, win_h = 768, running = 1, focused = 1, captured;
-static uint32_t key_held, key_pressed;
-static int wheel, slot_key, mouse_x, mouse_y, mouse_down, mouse_click, mouse_moved;
-static char typed;
-static char dropped[520];
-static WINDOWPLACEMENT saved_place = { sizeof(saved_place), 0, 0, { 0, 0 }, { 0, 0 }, { 0, 0, 0, 0 } };
+static OwWin win;
+#define win_w win.w
+#define win_h win.h
 
 static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, lists;
 #define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * WORLD_SECS_Y)
@@ -49,6 +43,8 @@ static uint32_t keybits(WPARAM k)
     case VK_SPACE: return K_JUMP;
     case VK_SHIFT: return K_SNEAK;
     case VK_ESCAPE: return K_PAUSE | K_BACK;
+    case VK_LBUTTON: return K_BREAK;
+    case VK_RBUTTON: return K_PLACE;
     case VK_BACK: return K_BACK;
     case VK_RETURN: return K_OK;
     case VK_TAB: return K_MDOWN;
@@ -58,87 +54,13 @@ static uint32_t keybits(WPARAM k)
     }
 }
 
-static void fullscreen_toggle(void)
+/* number keys 1..9, 0, - and = pick hotbar slots 1..12 */
+static int slot_of(const OwWin *w)
 {
-    DWORD style = GetWindowLong(hwnd, GWL_STYLE);
-    if (style & WS_OVERLAPPEDWINDOW) {
-        MONITORINFO mi = { sizeof(mi), { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, 0 };
-        if (GetWindowPlacement(hwnd, &saved_place)
-            && GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
-            SetWindowLong(hwnd, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
-            SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
-                         mi.rcMonitor.right - mi.rcMonitor.left,
-                         mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-        }
-    } else {
-        SetWindowLong(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
-        SetWindowPlacement(hwnd, &saved_place);
-        SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-    }
-}
-
-static void mouse_button(uint32_t bit, int down)
-{
-    if (down) { key_held |= bit; if (captured) key_pressed |= bit; }
-    else key_held &= ~bit;
-}
-
-static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
-{
-    switch (msg) {
-    case WM_CLOSE: app_suspend(); running = 0; return 0;
-    case WM_QUERYENDSESSION: app_suspend(); return TRUE;
-    case WM_SIZE:
-        if (LOWORD(lp) && HIWORD(lp)) { win_w = LOWORD(lp); win_h = HIWORD(lp); }
-        return 0;
-    case WM_SETFOCUS: focused = 1; return 0;
-    case WM_KILLFOCUS:
-        focused = 0;
-        key_held = 0;
-        mouse_down = 0;
-        if (captured) key_pressed |= K_PAUSE;
-        return 0;
-    case WM_KEYDOWN:
-        if (wp == VK_F11 && !(lp & (1 << 30))) { fullscreen_toggle(); return 0; }
-        key_held |= keybits(wp);
-        if (!(lp & (1 << 30))) {
-            key_pressed |= keybits(wp);
-            if (wp >= '1' && wp <= '9') slot_key = (int)(wp - '0');
-            if (wp == '0') slot_key = 10;
-            if (wp == VK_OEM_MINUS) slot_key = 11;
-            if (wp == VK_OEM_PLUS) slot_key = 12;
-        }
-        return 0;
-    case WM_KEYUP: key_held &= ~keybits(wp); return 0;
-    case WM_CHAR: if (wp >= 32 && wp < 127) typed = (char)wp; return 0;
-    case WM_MOUSEMOVE:
-        mouse_x = (short)LOWORD(lp);
-        mouse_y = (short)HIWORD(lp);
-        mouse_moved = 1;
-        return 0;
-    case WM_LBUTTONDOWN:
-        SetCapture(h);
-        mouse_x = (short)LOWORD(lp);
-        mouse_y = (short)HIWORD(lp);
-        if (!captured) { mouse_down = 1; mouse_click = 1; }
-        mouse_button(K_BREAK, 1);
-        return 0;
-    case WM_LBUTTONUP: ReleaseCapture(); mouse_down = 0; mouse_button(K_BREAK, 0); return 0;
-    case WM_RBUTTONDOWN: mouse_button(K_PLACE, 1); return 0;
-    case WM_RBUTTONUP: mouse_button(K_PLACE, 0); return 0;
-    case WM_MOUSEWHEEL: wheel += GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1; return 0;
-    case WM_DROPFILES: {
-        HDROP d = (HDROP)wp;
-        if (DragQueryFileA(d, 0, dropped, sizeof(dropped) - 1)) {
-            char *p;
-            for (p = dropped; *p; p++) if (*p == '\\') *p = '/';
-        }
-        DragFinish(d);
-        return 0;
-    }
-    default: return DefWindowProc(h, msg, wp, lp);
-    }
+    static const int vk[12] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', VK_OEM_MINUS, VK_OEM_PLUS };
+    int i, slot = 0;
+    for (i = 0; i < 12; i++) if (w->pressed[vk[i]]) slot = i + 1;
+    return slot;
 }
 
 /* ---------------------------------------------------------------- drawing */
@@ -385,60 +307,20 @@ static void draw_overlay(void)
 
 /* ---------------------------------------------------------------- main */
 static unsigned drives(void) { return GetLogicalDrives(); }
-static unsigned entropy(void)
-{
-    LARGE_INTEGER t;
-    QueryPerformanceCounter(&t);
-    return (unsigned)(t.QuadPart * 2654435761u) ^ GetTickCount();
-}
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
-    WNDCLASSA wc;
-    PIXELFORMATDESCRIPTOR pfd;
-    RECT r = { 0, 0, 1024, 768 };
     Platform p;
-    LARGE_INTEGER freq, last, now;
-    char exe[256], *s;
+    char exe[256];
     int frames = 0, fps_ms = 0, quads = 0;
-    typedef BOOL (WINAPI *swap_fn)(int);
-    swap_fn swap_interval;
     (void)prev; (void)cmd;
 
-    SetProcessDPIAware();
-    GetModuleFileNameA(NULL, exe, sizeof(exe) - 1);
-    exe[sizeof(exe) - 1] = 0;
-    for (s = exe; *s; s++) if (*s == '\\') *s = '/';
-    s = strrchr(exe, '/');
-    if (s) s[1] = 0;
-    _chdir(exe);
-
-    memset(&wc, 0, sizeof(wc));
-    wc.style = CS_OWNDC;
-    wc.lpfnWndProc = wndproc;
-    wc.hInstance = inst;
-    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-    wc.lpszClassName = "Voxel X";
-    RegisterClassA(&wc);
-    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    hwnd = CreateWindowA("Voxel X", "Voxel X", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                         CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
-    DragAcceptFiles(hwnd, TRUE);
-    hdc = GetDC(hwnd);
-    memset(&pfd, 0, sizeof(pfd));
-    pfd.nSize = sizeof(pfd);
-    pfd.nVersion = 1;
-    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-    pfd.iPixelType = PFD_TYPE_RGBA;
-    pfd.cColorBits = 32;
-    pfd.cDepthBits = 24;
-    SetPixelFormat(hdc, ChoosePixelFormat(hdc, &pfd), &pfd);
-    if (!wglMakeCurrent(hdc, wglCreateContext(hdc))) {
-        MessageBoxA(hwnd, "Could not start OpenGL.", "Voxel X", MB_ICONERROR);
+    ow_win_exe_dir(exe, sizeof(exe));
+    if (!ow_win_open(&win, inst, "Voxel X", 1024, 768, 1)) {
+        ow_win_alert(&win, "Could not start OpenGL.");
         return 1;
     }
-    swap_interval = (swap_fn)(void *)wglGetProcAddress("wglSwapIntervalEXT");
-    if (swap_interval) swap_interval(1);
+    win.on_close = app_suspend;
     gl_setup();
 
     memset(&p, 0, sizeof(p));
@@ -448,33 +330,24 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     p.chunks = CHUNKS;
     p.world_mem = malloc(world_mem_size(MAX_RADIUS, CHUNKS));
     p.drives = drives;
-    p.entropy = entropy;
+    p.entropy = ow_win_entropy;
     if (!p.world_mem) {
-        MessageBoxA(hwnd, "Not enough memory.", "Voxel X", MB_ICONERROR);
+        ow_win_alert(&win, "Not enough memory.");
         return 1;
     }
     app_init(&p);
 
-    ShowWindow(hwnd, show);
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&last);
+    ow_win_show(&win, show);
 
-    while (running) {
-        MSG msg;
+    for (;;) {
         Input in;
         Scene sc;
-        int ms, want;
+        int ms, k;
         float scale;
 
-        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&msg);
-            DispatchMessage(&msg);
-        }
-        if (!running) break;
-        QueryPerformanceCounter(&now);
-        ms = (int)((now.QuadPart - last.QuadPart) * 1000 / freq.QuadPart);
-        if (ms < 8) { Sleep(8 - ms); continue; }
-        last = now;
+        if (!ow_win_pump(&win)) break;
+        ms = ow_win_elapsed(&win, 8);
+        if (!ms) continue;
 
         canvas.w = CANVAS_H * win_w / win_h;
         if (canvas.w < 256) canvas.w = 256;
@@ -482,55 +355,36 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         scale = (float)canvas.w / (float)win_w;
 
         memset(&in, 0, sizeof(in));
-        in.held = key_held;
-        in.pressed = key_pressed;
-        in.wheel = wheel;
-        in.slot = slot_key;
-        in.ch = typed;
+        for (k = 0; k < 256; k++) {
+            if (win.held[k]) in.held |= keybits((WPARAM)k);
+            if (win.pressed[k]) in.pressed |= keybits((WPARAM)k);
+        }
+        if (win.look_lost) in.pressed |= K_PAUSE;
+        in.wheel = win.wheel;
+        in.slot = slot_of(&win);
+        in.ch = win.typed;
         /* a click shorter than one frame still counts */
-        in.ptr_down = mouse_down || mouse_click;
-        in.ptr_x = (int)(mouse_x * scale);
-        in.ptr_y = mouse_y * CANVAS_H / win_h;
-        in.ptr_moved = mouse_moved;
-        in.dropped = dropped[0] ? dropped : NULL;
+        in.ptr_down = win.mouse_down || win.mouse_click;
+        in.ptr_x = (int)(win.mouse_x * scale);
+        in.ptr_y = win.mouse_y * CANVAS_H / win_h;
+        in.ptr_moved = win.mouse_moved;
+        in.dropped = win.dropped[0] ? win.dropped : NULL;
 
-        want = app_wants_mouse() && focused;
-        if (want) {
-            POINT c, m;
-            c.x = win_w / 2;
-            c.y = win_h / 2;
-            ClientToScreen(hwnd, &c);
-            if (!captured) {
-                ShowCursor(FALSE);
-                captured = 1;
-                SetCursorPos(c.x, c.y);
-            } else if (GetCursorPos(&m)) {
-                in.look_dx = m.x - c.x;
-                in.look_dy = m.y - c.y;
-                if (in.look_dx || in.look_dy) SetCursorPos(c.x, c.y);
-            }
+        ow_win_look(&win, app_wants_mouse(), &in.look_dx, &in.look_dy);
+        if (win.captured) {
             in.ptr_down = 0;
             in.ptr_moved = 0;
-        } else if (captured) {
-            ShowCursor(TRUE);
-            captured = 0;
         }
 
-        key_pressed = 0;
-        wheel = slot_key = 0;
-        typed = 0;
-        mouse_click = 0;
-        mouse_moved = 0;
-
-        if (!app_frame(&in, ms, &canvas, &canvas)) running = 0;
-        dropped[0] = 0;
+        if (!app_frame(&in, ms, &canvas, &canvas)) break;
+        ow_win_end_frame(&win);
 
         glViewport(0, 0, win_w, win_h);
         app_scene(&sc);
         if (sc.draw3d) draw_world(&sc, &quads);
         else glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         draw_overlay();
-        SwapBuffers(hdc);
+        ow_win_swap(&win);
 
         frames++;
         fps_ms += ms;

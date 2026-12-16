@@ -1,12 +1,11 @@
 /* DS / DSi front end (BlocksDS libnds): input, the 3D top screen and two 16-bit
- * canvases. SPDX-License-Identifier: MIT */
+ * canvases. Start-up, clock, SD card and the error screen come from ow-core/plat/ow_nds.c.
+ * SPDX-License-Identifier: MIT */
 #include <nds.h>
-#include <fat.h>
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include "plat/ow_nds.h"
 #include "../../app/app.h"
 
 #define MAX_SUBMIT 3600                 /* quads sent per frame; hardware keeps ~1500 */
@@ -15,13 +14,6 @@
 static uint16_t top_px[256 * 192], bot_px[256 * 192];
 static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
 static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
-static volatile uint32_t vblanks;
-
-static void on_vblank(void) { vblanks++; }
-static unsigned entropy(void)
-{
-    return cpuGetTiming() * 2654435761u ^ (unsigned)time(NULL) ^ vblanks;
-}
 
 /* ---------------------------------------------------------------- 3D */
 static uint16_t shade[6][16];
@@ -297,7 +289,6 @@ static void read_input(Input *in)
         { KEY_X, K_NEXT }, { KEY_Y, K_PREV },
         { KEY_START, K_PAUSE }, { KEY_SELECT, K_FLY },
     };
-    static int lid_was;
     unsigned i;
 
     memset(in, 0, sizeof(*in));
@@ -315,36 +306,24 @@ static void read_input(Input *in)
         in->ptr_x = t.px;
         in->ptr_y = t.py;
     }
-    if ((held & KEY_LID) && !lid_was) app_suspend();
-    lid_was = !!(held & KEY_LID);
+    if (ow_nds_lid_shut(held)) app_suspend();
 }
 
-static void fatal(const char *msg)
-{
-    consoleDemoInit();
-    printf("\n Voxel X\n\n %s\n", msg);
-    for (;;) swiWaitForVBlank();
-}
+static void fatal(const char *msg) { ow_nds_fatal("Voxel X", msg); }
 
 int main(int argc, char **argv)
 {
     Platform p;
     int bg_top, bg_bot, radius, chunks, quads = 0;
     uint32_t last_ms = 0, fps_from = 0, frames = 0;
-    const char *root = "fat:/";
-    DIR *d;
+    char root[8];
     (void)argc; (void)argv;
 
-    defaultExceptionHandler();
-    if (isDSiMode()) setCpuClock(true);
-    if (!fatInitDefault()) fatal("Could not open the SD card.");
+    ow_nds_boot();
+    if (!ow_nds_storage(root, sizeof(root))) fatal("Could not open the SD card.");
 
     memset(&p, 0, sizeof(p));
     p.is_ds = 1;
-    if (isDSiMode() && (d = opendir("sd:/")) != NULL) {
-        closedir(d);
-        root = "sd:/";
-    }
     snprintf(p.data_dir, sizeof(p.data_dir), "%svoxel-x", root);
     snprintf(p.browse_start, sizeof(p.browse_start), "%s", root);
 
@@ -359,7 +338,7 @@ int main(int argc, char **argv)
     if (!p.world_mem) fatal("Not enough memory.");
     p.max_radius = radius;
     p.chunks = chunks;
-    p.entropy = entropy;
+    p.entropy = ow_nds_entropy;
 
     lcdMainOnTop();
     videoSetMode(MODE_5_3D);
@@ -373,15 +352,13 @@ int main(int argc, char **argv)
     dmaFillHalfWords(0, bgGetGfxPtr(bg_top), 256 * 256 * 2);
     dmaFillHalfWords(0, bgGetGfxPtr(bg_bot), 256 * 256 * 2);
 
-    cpuStartTiming(0);
-    irqSet(IRQ_VBLANK, on_vblank);
     gfx_setup();
     app_init(&p);
 
     for (;;) {
         Input in;
         Scene sc;
-        uint32_t now = vblanks * 1000u / 60u;
+        uint32_t now = ow_nds_ms();
         int ms = (int)(now - last_ms);
         last_ms = now;
 

@@ -15,7 +15,7 @@ LDFLAGS  := $(ARCH) -L$(BLOCKSDS)/libs/libnds/lib -Wl,--gc-sections \
             -Wl,--start-group -lnds9 -lc -Wl,--end-group \
             -specs=$(BLOCKSDS)/sys/crts/ds_arm9.specs
 
-SRC      := $(wildcard core/*.c) $(wildcard ow-core/*.c) app/app.c plat/ds/main.c
+SRC      := $(wildcard core/*.c) $(wildcard ow-core/*.c) ow-core/plat/ow_nds.c app/app.c plat/ds/main.c
 OBJ      := $(patsubst %.c,build/ds/%.o,$(SRC))
 
 all: build/Voxel-X.nds
