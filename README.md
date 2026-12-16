@@ -87,4 +87,4 @@ See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems
 ## Not in yet
 Mobs, sound, structures such as dungeons (planned for 0.6).
 At most 64 chests and furnaces per world.
-View distance on DS is short (32 blocks on DSi, 16 on a DS). On the DS, grass and flowers are only drawn within about 20 blocks.
+View distance on DS is short: 32 blocks on DSi (Settings > View can set 16, which draws about half as much and runs smoother in busy biomes; it applies when a world is opened), 16 on a DS. On the DS, grass and flowers are only drawn within about 20 blocks.

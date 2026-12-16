@@ -173,6 +173,7 @@ int main(int argc, char **argv)
     press(K_PAUSE);
     tap(128, 158);
     tap(128, 115);                                   /* Settings */
+    if (is_ds) tap(128, 130);                        /* View: 32 blocks -> 16 */
     tap(128, 152);                                   /* Parity check */
     frame(NULL);
     {
@@ -188,6 +189,16 @@ int main(int argc, char **argv)
     tap(128, 74);                                    /* New World (survival) */
     tap(128, 152);                                   /* Create */
     load_world();
+    if (is_ds) {                                     /* the DSi view setting was kept and used */
+        FILE *f = fopen("build/t_app/settings.txt", "r");
+        char line[64];
+        int found = 0;
+        CHECK(f);
+        while (fgets(line, sizeof(line), f)) found |= !strcmp(line, "dsview=16\n");
+        fclose(f);
+        CHECK(found && sc.w->radius == 2);
+        printf("ds view setting ok\n");
+    }
     if (is_ds) {
         memset(&in, 0, sizeof(in));
         in.ptr_down = 1; in.ptr_x = 128; in.ptr_y = 60; in.ptr_moved = 1;

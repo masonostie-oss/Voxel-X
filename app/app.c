@@ -61,6 +61,7 @@ static struct {
 
     /* settings */
     int look, invert, show_fps, view;
+    int ds_view;                        /* DSi view distance in blocks: 16 or 32 */
 } A;
 
 static uint16_t tex_px[T_COUNT][256];
@@ -353,7 +354,7 @@ static void load_settings(void)
 {
     char path[SAVE_PATH_MAX], line[64];
     FILE *f;
-    A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6;
+    A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = 32;
     settings_path(path, sizeof(path));
     f = fopen(path, "r");
     if (!f) return;
@@ -363,6 +364,7 @@ static void load_settings(void)
         if (sscanf(line, "invert=%d", &v) == 1) A.invert = !!v;
         if (sscanf(line, "fps=%d", &v) == 1) A.show_fps = !!v;
         if (sscanf(line, "view=%d", &v) == 1 && v >= 4 && v <= 10) A.view = v;
+        if (sscanf(line, "dsview=%d", &v) == 1 && (v == 16 || v == 32)) A.ds_view = v;
     }
     fclose(f);
 }
@@ -374,7 +376,7 @@ static void store_settings(void)
     settings_path(path, sizeof(path));
     f = fopen(path, "w");
     if (!f) return;
-    fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\n", A.look, A.invert, A.show_fps, A.view);
+    fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
     fclose(f);
 }
 
@@ -394,7 +396,7 @@ void app_suspend(void) { if (A.playing && A.state != ST_LOADING) checkpoint(); }
 
 static void init_world_mem(void)
 {
-    int radius = A.p.is_ds ? A.p.max_radius : A.view + 1;
+    int radius = A.p.is_ds ? A.ds_view / 16 + 1 : A.view + 1;   /* DS: 16 blocks is radius 2, 32 is radius 3 */
     if (radius > A.p.max_radius) radius = A.p.max_radius;
     world_init(&A.w, A.p.world_mem, radius, A.p.chunks);
     A.w.lean_mesh = (uint8_t)A.p.is_ds;
@@ -967,9 +969,16 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         if (button(bot, BX, 54, BW, 20, buf)) A.look = A.look % 5 + 1;
         if (button(bot, BX, 76, BW, 20, A.invert ? "Invert Y: On" : "Invert Y: Off")) A.invert = !A.invert;
         if (button(bot, BX, 98, BW, 20, A.show_fps ? "Show FPS: On" : "Show FPS: Off")) A.show_fps = !A.show_fps;
-        if (A.p.is_ds) snprintf(buf, sizeof(buf), "View: %d blocks (fixed)", (A.p.max_radius - 1) * 16);
+        if (A.p.is_ds && A.p.max_radius < 3) snprintf(buf, sizeof(buf), "View: 16 blocks (fixed)");
+        else if (A.p.is_ds) snprintf(buf, sizeof(buf), "View: %d blocks", A.ds_view);
         else snprintf(buf, sizeof(buf), "View: %d chunks", A.view);
-        if (button(bot, BX, 120, BW, 20, buf) && !A.p.is_ds) A.view = A.view >= 10 ? 4 : A.view + 1;
+        if (button(bot, BX, 120, BW, 20, buf)) {
+            if (!A.p.is_ds) A.view = A.view >= 10 ? 4 : A.view + 1;
+            else if (A.p.max_radius >= 3) {
+                A.ds_view = A.ds_view == 32 ? 16 : 32;      /* 16 draws about half as much: smoother in busy biomes */
+                if (A.settings_back == ST_PAUSE) toast("View changes when you next open a world");
+            }
+        }
         if (A.settings_back == ST_PAUSE && button(bot, BX, 142, BW, 20, A.recording ? "Recording: On" : "Record replay: Off")) {
             if (A.recording) stop_recording();
             else {
