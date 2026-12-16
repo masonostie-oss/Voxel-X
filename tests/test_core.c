@@ -1076,6 +1076,19 @@ static void test_world05(void)
     step_n(w, &s, &in, 300);
     CHECK(world_get(w, 9, 101, 8) == B_AIR && world_get(w, 12, 101, 8) == B_AIR && world_get(w, 8, 101, 3) == B_AIR, "drained");
 
+    /* 0.5.1: near an edge, water runs only toward the drop, as in Beta */
+    world_set(w, 26, 101, 8, B_WATER);
+    queue(&s, 26, 101, 8);
+    step_n(w, &s, &in, 40);
+    CHECK(world_get(w, 27, 101, 8) == liquid_state(LIQ_WATER, 1) && world_get(w, 28, 101, 8) == liquid_state(LIQ_WATER, 2)
+          && world_get(w, 29, 101, 8) == liquid_state(LIQ_WATER, 3) && world_get(w, 29, 100, 8) == liquid_state(LIQ_WATER, LIQ_FALLING),
+          "water runs toward the edge, and over it");
+    CHECK(world_get(w, 25, 101, 8) == B_AIR && world_get(w, 26, 101, 9) == B_AIR && world_get(w, 26, 101, 7) == B_AIR,
+          "and not the other ways");
+    world_set(w, 26, 101, 8, B_AIR);
+    queue(&s, 26, 101, 8); queue(&s, 27, 101, 8);
+    step_n(w, &s, &in, 60);
+
     world_set(w, 0, 101, 20, B_LAVA);
     world_set(w, 1, 101, 20, B_WATER);
     queue(&s, 0, 101, 20); queue(&s, 1, 101, 20);

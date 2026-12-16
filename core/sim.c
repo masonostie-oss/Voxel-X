@@ -279,11 +279,40 @@ static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
     set_block(w, s, x, y, z, with);
 }
 
+/* Beta's rule: a spreading liquid looks up to 4 blocks along the ground for the nearest drop,
+ * and runs only the shortest way(s) there. With no drop in reach it spreads every way. */
+#define FLOW_LOOK 4
+static const int8_t FLOW_D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+
+static int flow_through(bid_t n, int liq)            /* can the liquid spread into this cell? */
+{
+    return open_cell(n) || (BLOCKS[n].liquid == liq && BLOCKS[n].level);
+}
+
+static int flow_drop(const World *w, int liq, int32_t x, int32_t y, int32_t z)
+{
+    bid_t below = world_get(w, x, y - 1, z);
+    return y > 0 && (open_cell(below) || BLOCKS[below].liquid == liq);
+}
+
+static int flow_cost(const World *w, int liq, int32_t x, int32_t y, int32_t z, int depth, int from)
+{
+    int i, best = 1000;
+    for (i = 0; i < 4; i++) {
+        int32_t nx = x + FLOW_D[i][0], nz = z + FLOW_D[i][1];
+        int c;
+        if (i == (from ^ 1) || !flow_through(world_get(w, nx, y, nz), liq)) continue;   /* no turning back */
+        if (flow_drop(w, liq, nx, y, nz)) return depth;
+        if (depth < FLOW_LOOK && (c = flow_cost(w, liq, nx, y, nz, depth + 1, i)) < best) best = c;
+    }
+    return best;
+}
+
 static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
     const BlockInfo *b = &BLOCKS[id];
-    int liq = b->liquid, lvl = b->level, step = liq == LIQ_LAVA ? 2 : 1, most = liq == LIQ_LAVA ? 6 : 7, i, next;
+    int liq = b->liquid, lvl = b->level, step = liq == LIQ_LAVA ? 2 : 1, most = liq == LIQ_LAVA ? 6 : 7, i, next, wanted[4];
     bid_t below;
     if (liq == LIQ_LAVA) {                              /* lava meeting water sets hard */
         for (i = 0; i < 5; i++) {
@@ -322,10 +351,22 @@ static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
     if (BLOCKS[below].liquid == liq) return;            /* running into a pool */
     next = (lvl == 0 || lvl == LIQ_FALLING) ? step : lvl + step;
     if (next > most) return;
+    {
+        int cost[4], least = 1000;
+        for (i = 0; i < 4; i++) {
+            int32_t nx = x + D[i][0], nz = z + D[i][1];
+            cost[i] = 1000;
+            if (!flow_through(world_get(w, nx, y, nz), liq)) continue;
+            cost[i] = flow_drop(w, liq, nx, y, nz) ? 0 : flow_cost(w, liq, nx, y, nz, 1, i);
+            if (cost[i] < least) least = cost[i];
+        }
+        for (i = 0; i < 4; i++) wanted[i] = cost[i] == least;   /* no drop in reach: every way */
+    }
     for (i = 0; i < 4; i++) {
         int32_t nx = x + D[i][0], nz = z + D[i][1];
         bid_t n = world_get(w, nx, y, nz);
         const BlockInfo *nb = &BLOCKS[n];
+        if (!wanted[i]) continue;
         if (open_cell(n)) {
             if (n != B_AIR) wash_away(w, s, nx, y, nz, n, (bid_t)liquid_state(liq, next));
             else set_block(w, s, nx, y, nz, (bid_t)liquid_state(liq, next));
