@@ -397,9 +397,20 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     bid_t id = world_get(w, x, y, z);
     const BlockInfo *b = &BLOCKS[id];
     if (b->liquid) { liquid_update(w, s, x, y, z, id); return; }
-    if (b->flags & BF_FALLS) {                          /* sand and gravel drop straight to the ground */
+    if (b->flags & BF_FALLS) {                          /* sand and gravel: a falling block, or straight down if all are in use */
         int32_t ly = y;
         bid_t at;
+        if (y <= 0 || !(open_cell(at = world_get(w, x, y - 1, z)) || BLOCKS[at].liquid)) return;
+        if (in_area(s, x, z, 1)) {
+            int i;
+            for (i = 0; i < FALL_MAX && s->fall[i].id; i++) { }
+            if (i < FALL_MAX) {
+                Fall *f = &s->fall[i];
+                f->x = FXI(x) + 2048; f->y = FXI(y); f->z = FXI(z) + 2048; f->vy = 0; f->id = id;
+                set_block(w, s, x, y, z, B_AIR);
+                return;
+            }
+        }
         while (ly > 0 && (open_cell(at = world_get(w, x, ly - 1, z)) || BLOCKS[at].liquid)) ly--;
         if (ly == y) return;
         set_block(w, s, x, y, z, B_AIR);
@@ -410,6 +421,34 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
     if ((b->flags & BF_PLANT) && !plant_ground(w, (bid_t)state_base(id), x, y, z))
         wash_away(w, s, x, y, z, id, B_AIR);           /* no ground: it pops off */
+}
+
+/* 0.6.1: falling sand and gravel. Like drops, they only move in the 3 x 3 columns */
+static void falls_tick(World *w, Sim *s)
+{
+    int i;
+    for (i = 0; i < FALL_MAX; i++) {
+        Fall *f = &s->fall[i];
+        int32_t x, z, cy, ly;
+        fx32 ny;
+        bid_t at;
+        if (!f->id) continue;
+        x = fx_floor(f->x); z = fx_floor(f->z);
+        if (!in_area(s, x, z, 1)) continue;             /* it waits in the air until the player is near */
+        f->vy = fx_mul(f->vy - 164, 4014);               /* gravity 0.04 a tick, drag 0.98 */
+        if (f->vy < -FX_ONE) f->vy = -FX_ONE;            /* never more than a block a tick, so no floor is skipped */
+        ny = f->y + f->vy;
+        cy = fx_floor(ny);
+        at = world_get(w, x, cy, z);
+        if (cy >= 0 && (open_cell(at) || BLOCKS[at].liquid)) { f->y = ny; continue; }
+        ly = cy + 1;                                    /* it lands on top of cy */
+        at = world_get(w, x, ly, z);
+        if (ly < WORLD_H && (at == B_AIR || BLOCKS[at].liquid)) set_block(w, s, x, ly, z, f->id);
+        else if (ly < WORLD_H && open_cell(at)) wash_away(w, s, x, ly, z, at, f->id);
+        else sim_drop_item(s, f->x, f->y, f->z, f->id, 1);   /* something took its place: it breaks into an item */
+        s->hash = mix32(s->hash, 0xFA000000u ^ (uint32_t)ly ^ ((uint32_t)x << 8) ^ ((uint32_t)z << 20));
+        memset(f, 0, sizeof(*f));
+    }
 }
 
 static void updates_tick(World *w, Sim *s)
@@ -472,15 +511,16 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
 }
 
 /* ---- health ---- */
-static uint32_t hurt(Sim *s, int dmg)
+static uint32_t hurt(Sim *s, int dmg, int cause)
 {
     if (s->creative || dmg <= 0) return 0;
+    s->last_hurt = (uint8_t)cause;
     s->health = (uint8_t)(dmg >= s->health ? 0 : s->health - dmg);
     s->hash = mix32(s->hash, 0xD0000000u | (uint32_t)dmg);
     return SIM_EV_HURT;
 }
 
-uint32_t sim_hurt(Sim *s, int dmg) { return hurt(s, dmg); }
+uint32_t sim_hurt(Sim *s, int dmg, int cause) { return hurt(s, dmg, cause); }
 
 static void respawn(Sim *s)
 {
@@ -517,6 +557,7 @@ static uint16_t dig_need(const BlockInfo *b, const ItemInfo *tool)
 {
     uint32_t base = (uint32_t)b->hard * (harvestable(b, tool) ? 3u : 10u), speed = 1;
     if (tool && tool->tool == b->tool && b->tool != TOOL_NONE) speed = tool->speed;
+    if (tool && tool->tool == TOOL_SHEARS && (IS_LEAVES(b - BLOCKS) || b == &BLOCKS[B_WOOL])) speed = tool->speed;   /* 0.6.1 */
     base = (base + speed - 1) / speed;
     return (uint16_t)(base ? base : 1);
 }
@@ -536,7 +577,7 @@ static void dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot ou
     static const struct { item_t it; uint8_t most, weight; } LOOT[] = {
         { I_IRON_INGOT, 4, 10 }, { I_GUNPOWDER, 4, 10 }, { I_STRING, 4, 10 }, { I_BONE, 4, 10 },
         { I_APPLE, 3, 8 }, { I_BUCKET, 1, 6 }, { I_COAL, 6, 8 }, { I_ARROW, 8, 6 }, { I_GOLD_INGOT, 2, 3 },
-        { I_DIAMOND, 1, 1 } };
+        { I_DIAMOND, 1, 1 }, { I_SADDLE, 1, 4 } };   /* 0.6.1: saddles */
     uint32_t h = (uint32_t)seed ^ ((uint32_t)x * 0x9E3779B1u) ^ ((uint32_t)y * 0x85EBCA6Bu) ^ ((uint32_t)z * 0xC2B2AE35u) ^ (uint32_t)(seed >> 32);
     int roll, total = 0, i;
     memset(out, 0, CHEST_N * sizeof(Slot));
@@ -608,7 +649,11 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         memset(e, 0, sizeof(*e));
     }
     if (s->creative) return ev;
-    if (harvestable(b, tool) && b->drop) {
+    if (tool && tool->tool == TOOL_SHEARS && IS_LEAVES(state_base(id))) {   /* 0.6.1: shears keep the leaves */
+        Slot k;
+        k.item = (item_t)state_base(id); k.count = 1; k.pad = 0; k.used = 0;
+        drop_spawn(s, cx, cy, cz, &k, 10);
+    } else if (harvestable(b, tool) && b->drop) {
         Slot k;
         k.item = b->drop; k.count = 1; k.pad = 0; k.used = 0;
         if (id == B_GRAVEL && rand_next(s) % 10 == 0) k.item = I_FLINT;   /* 0.6: gravel sometimes gives flint, as in Beta */
@@ -724,6 +769,10 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     item_t it = k->count ? k->item : 0;
     bid_t there = B_AIR, st;
     int base = B_AIR, i;
+    {
+        uint32_t mev = 0;                               /* 0.6.1: a creature in front comes first */
+        if (mob_use(w, s, &mev)) return mev;
+    }
     if (r.hit) {
         there = world_get(w, r.x, r.y, r.z);
         base = state_base(there);
@@ -738,6 +787,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     }
     if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
     if (it == I_BOW) return bow_shoot(s);
+    if (it == I_EGG) return egg_throw(s);
     if (!r.hit) return eat(s);
     if (!it) return s->creative ? 0 : SIM_EV_NO_ITEM;
     if (it >= B_COUNT) return eat(s);                   /* tools and plain items place nothing */
@@ -877,13 +927,13 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     if (p->flying || p->in_water) s->fall_top = p->y;
     else if (p->on_ground) {
         fx32 d = s->fall_top - p->y;
-        if (d > FXI(3)) *ev |= hurt(s, fx_floor(d - FXI(3) + FX_ONE - 1));
+        if (d > FXI(3)) *ev |= hurt(s, fx_floor(d - FXI(3) + FX_ONE - 1), HURT_FALL);
         s->fall_top = p->y;
     } else if (p->y > s->fall_top) s->fall_top = p->y;
 
     if (BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + EYE_H), fx_floor(p->z))].liquid == LIQ_WATER) {
         if (s->air) s->air--;
-        else if (s->ticks % 20 == 0) *ev |= hurt(s, 2);
+        else if (s->ticks % 20 == 0) *ev |= hurt(s, 2, HURT_DROWN);
     } else {
         s->air = AIR_MAX;
     }
@@ -899,14 +949,14 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
                     if (inside && BLOCKS[id].liquid == LIQ_LAVA) lava = 1;
                     if (id == B_CACTUS) prick = 1;
                 }
-        if (lava) *ev |= hurt(s, 4);
-        else if (prick) *ev |= hurt(s, 1);
+        if (lava) *ev |= hurt(s, 4, HURT_LAVA);
+        else if (prick) *ev |= hurt(s, 1, HURT_CACTUS);
     }
     /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
     while (s->tired >= TIRED_FOOD) { s->tired = (uint16_t)(s->tired - TIRED_FOOD); if (s->food) s->food--; }
     if (s->ticks % 80 == 0 && s->health) {
         if (s->food >= 18 && s->health < HEALTH_MAX) { s->health++; s->tired = (uint16_t)(s->tired + 300); }
-        else if (!s->food && s->health > 1) *ev |= hurt(s, 1);
+        else if (!s->food && s->health > 1) *ev |= hurt(s, 1, HURT_STARVE);
     }
     if (!s->health) {                                   /* everything carried stays where the player fell */
         spill(s, p->x, p->y + 2048, p->z, s->inv.s, INV_N, 40);
@@ -971,7 +1021,11 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         if (in->fwd || in->strafe) s->tired = (uint16_t)(s->tired + 2);
         if (in->jump && s->pl.on_ground && !s->pl.in_water) s->tired = (uint16_t)(s->tired + 50);
     }
-    player_tick(w, &s->pl, &t);
+    if (s->riding && (in->down || !s->mob[s->riding - 1].health)) {   /* 0.6.1: sneak to get off the pig */
+        s->riding = 0;
+        s->fall_top = s->pl.y;
+    }
+    if (!s->riding) player_tick(w, &s->pl, &t);
     if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
         s->digging = 0; s->dig = 0;
         s->break_wait = 6;
@@ -986,9 +1040,17 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (want(SIM_PLACE, in, &s->place_wait)) ev |= do_place(w, s, in);
     if (s->bow_wait) s->bow_wait--;
     ev |= mobs_tick(w, s);
+    if (s->riding) {                                    /* on a pig: the player goes where it goes */
+        const Mob *m = &s->mob[s->riding - 1];
+        s->pl.x = m->b.x; s->pl.y = m->b.y + 2458; s->pl.z = m->b.z;
+        s->pl.vx = s->pl.vy = s->pl.vz = 0;
+        s->pl.on_ground = 1; s->pl.in_water = 0;
+        s->fall_top = s->pl.y;
+    }
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
+    falls_tick(w, s);
     updates_tick(w, s);
 
     s->ticks++;
@@ -1178,6 +1240,10 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += 3;
     for (i = 0; i < MOB_MAX; i++, o += MOB_BYTES) mob_pack(&s->mob[i], o);
     for (i = 0; i < ARROW_MAX; i++, o += ARROW_BYTES) arrow_pack(&s->arrow[i], o);
+    for (i = 0; i < MOB_MAX; i++, o += MOBX_BYTES) mobx_pack(&s->mob[i], o);   /* 0.6.1 */
+    o[0] = s->riding; o[1] = s->last_hurt;
+    o += 2;
+    for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_pack(&s->fall[i], o);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -1226,4 +1292,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += 3;
     for (i = 0; i < MOB_MAX; i++, o += MOB_BYTES) mob_unpack(&s->mob[i], o);
     for (i = 0; i < ARROW_MAX; i++, o += ARROW_BYTES) arrow_unpack(&s->arrow[i], o);
+    for (i = 0; i < MOB_MAX; i++, o += MOBX_BYTES) if (s->mob[i].health) mobx_unpack(&s->mob[i], o);
+    s->riding = o[0] <= MOB_MAX ? o[0] : 0; s->last_hurt = o[1];
+    o += 2;
+    for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_unpack(&s->fall[i], o);
 }

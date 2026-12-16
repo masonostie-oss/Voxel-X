@@ -167,7 +167,8 @@ int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground hei
 enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, BIOME_OCEAN, BIOME_COUNT };
 int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 biome */
 /* version 4 (0.6): at most one dungeon per column, a room with a spawner and up to two chests */
-enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_CREEPER, MOB_SPIDER, MOB_KINDS };
+enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_CREEPER, MOB_SPIDER,
+       MOB_SQUID, MOB_WOLF, MOB_SLIME, MOB_KINDS };   /* 0.6.1: squid, wolves, slimes */
 typedef struct { int32_t x, y, z; int hx, hz; int kind; int nchest; int32_t chest[2][3]; } Dungeon;   /* x, y, z: the spawner */
 int  gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d);   /* 0 = none in this column */
 int  gen_dungeon_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z); /* a dungeon put a chest here */
@@ -217,9 +218,10 @@ enum {
     I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_LEATHER, I_FEATHER, I_STRING, I_BONE,   /* 0.6 */
     I_ARROW, I_GUNPOWDER, I_BOW, I_FLINT,
+    I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC,   /* 0.6.1 */
     I_END
 };
-enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW };
+enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS };
 typedef struct {
     const char *name, *id_name;
     uint8_t stack;        /* most in one slot */
@@ -293,7 +295,8 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_OPEN_TABLE = 256, SIM_EV_OPEN_CHEST = 512, SIM_EV_OPEN_FURNACE = 1024,
        SIM_EV_HURT = 2048, SIM_EV_DIED = 4096, SIM_EV_ATE = 8192, SIM_EV_FULL = 16384,
        SIM_EV_TOOL_BROKE = 32768, SIM_EV_PICKED = 65536, SIM_EV_DOOR = 131072, SIM_EV_BUCKET = 262144,
-       SIM_EV_HIT = 524288, SIM_EV_SHOT = 1048576, SIM_EV_BOOM = 2097152 };   /* 0.6: hit a creature, fired a bow, an explosion */
+       SIM_EV_HIT = 524288, SIM_EV_SHOT = 1048576, SIM_EV_BOOM = 2097152,   /* 0.6: hit a creature, fired a bow, an explosion */
+       SIM_EV_TAMED = 4194304, SIM_EV_RIDE = 8388608 };                     /* 0.6.1: tamed a wolf, got on a pig */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE };
 #define HEALTH_MAX 20
 #define AIR_MAX    300
@@ -311,18 +314,32 @@ typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* 
  * around the player move, like drops, so a run is the same at any view distance */
 #define MOB_MAX   24
 #define ARROW_MAX 16
-enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8 };
+enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };
+enum { MX_SADDLE = 1, MX_PATH = 2 };   /* Mob.extra: a saddled pig; wx, wz hold a way round something */
 typedef struct {
     Player   b;                       /* position, speed and facing */
     uint8_t  kind, health;            /* MOB_*; health 0 = a free entry */
     uint8_t  hurt, flags;             /* hurt: ticks it cannot be hurt again (and shows red); MF_* */
     uint8_t  fuse, cool;              /* creeper fuse; ticks until it can attack again */
     uint16_t age, wait;               /* wait: ticks left of what it is doing now */
+    uint8_t  size, extra;             /* 0.6.1: a slime's size (1, 2 or 4); MX_* */
+    uint8_t  ride, foe;               /* the creature it sits on, and a tame wolf's target: index + 1, 0 = none */
+    uint16_t timer;                   /* a chicken's next egg */
+    int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
-typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from 1 = the player's; age 0 = free */
+typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG };
+/* 0.6.1: sand or gravel on its way down */
+#define FALL_MAX 16
+typedef struct { fx32 x, y, z, vy; bid_t id; } Fall;   /* id 0 = free */
+/* what last hurt the player, for the death message */
+enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HURT_BOOM, HURT_SHOT, HURT_MOB = 16 };   /* HURT_MOB + MOB_* */
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;
-int      mob_model(int kind, int sheared, const MobBox **out);   /* returns the number of boxes */
+int      mob_model(const Mob *m, const MobBox **out, int *scale);   /* returns the number of boxes; scale: 1, 2 or 4 times */
+fx32     mob_width(const Mob *m);                                   /* half width */
+fx32     mob_height(const Mob *m);
+const char *sim_death_text(int cause);                                /* "Slain by a Zombie" and so on */
 const char *mob_name(int kind);
 uint16_t yaw_toward(fx32 dx, fx32 dz);                            /* the yaw that faces along (dx, dz) */
 typedef struct {
@@ -354,6 +371,9 @@ typedef struct {
     uint8_t   bow_wait;
     uint16_t  spawner_wait;
     int32_t   area_cx, area_cz;       /* the loaded 3 x 3 columns this tick works in: around the player as the tick began (not saved) */
+    uint8_t   riding;                 /* 0.6.1: the pig the player sits on, index + 1 */
+    uint8_t   last_hurt;              /* HURT_* */
+    Fall      fall[FALL_MAX];
 } Sim;
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
@@ -367,7 +387,8 @@ Slot    *sim_slot(Sim *s, int slot);  /* inventory or open container slot, NULL 
 BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
-                        + 3 + MOB_MAX * 39 + ARROW_MAX * 28)   /* 0.6: see MOB_BYTES, ARROW_BYTES */
+                        + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
+                        + MOB_MAX * 14 + 2 + FALL_MAX * 18)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -385,7 +406,7 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    6             /* the block/item set this build knows (6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    7             /* the block/item set this build knows (7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

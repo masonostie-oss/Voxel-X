@@ -5,7 +5,7 @@
 #include "core.h"
 #include <string.h>
 
-#define REPLAY_VERSION 6                    /* 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
+#define REPLAY_VERSION 7                    /* 7: 0.6.1 creature extras, falling blocks; 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
 #define HDR_FIXED 20
 #define HDR_BYTES (HDR_FIXED + SIM_PACK_BYTES)
 static uint8_t hdr[HDR_BYTES];

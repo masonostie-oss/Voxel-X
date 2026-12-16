@@ -53,6 +53,7 @@ typedef struct {
     const Drop *drops;                /* DROP_MAX items on the ground; count 0 = empty */
     const Mob *mobs;                  /* MOB_MAX creatures; health 0 = empty (0.6) */
     const Arrow *arrows;              /* ARROW_MAX arrows in flight; age 0 = empty */
+    const Fall *falls;                /* FALL_MAX falling sand and gravel; id 0 = empty (0.6.1) */
 } Scene;
 
 void app_init(const Platform *p);

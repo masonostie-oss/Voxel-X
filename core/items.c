@@ -46,6 +46,13 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     { "Gunpowder",      "gunpowder",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     T("Bow",            "bow",            TOOL_BOW,    0, 1, 385),
     { "Flint",          "flint",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    /* 0.6.1: shears, and what tame and farm creatures give */
+    T("Shears",         "shears",         TOOL_SHEARS, 0, 5, 238),
+    { "Egg",            "egg",            16, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Milk bucket",    "milk_bucket",     1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, I_BUCKET },
+    { "Saddle",         "saddle",          1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Slimeball",      "slime_ball",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Ink sac",        "ink_sac",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -195,6 +202,8 @@ const Recipe RECIPES[] = {
     R2(I_BOW,          1, 1, I_STICK, 3, I_STRING, 3),
     R3(I_ARROW,        4, 1, I_FLINT, 1, I_STICK, 1, I_FEATHER, 1),
     R1(B_WOOL,         1, 0, I_STRING, 4),
+    /* 0.6.1 */
+    R1(I_SHEARS,       1, 0, I_IRON_INGOT, 2),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -216,7 +225,8 @@ const item_t CREATIVE_ITEMS[] = {
     B_BIRCH_LOG, B_BIRCH_LEAVES, B_SPRUCE_LOG, B_SPRUCE_LEAVES, B_SUGAR_CANE, B_PUMPKIN,
     B_BROWN_MUSHROOM, B_RED_MUSHROOM, B_CLAY, B_LAPIS_ORE, B_REDSTONE_ORE, B_SNOW_LAYER,
     B_WOOL, B_MOSSY_COBBLE, B_SPAWNER,
-    I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET, I_BOW, I_ARROW, I_COOKED_PORKCHOP, 0
+    I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET, I_BOW, I_ARROW, I_COOKED_PORKCHOP,
+    I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC, 0
 };
 
 /* ---- day and night ---- */
@@ -263,9 +273,9 @@ void item_icon(item_t it, uint16_t out[256])
             int dx = x < 8 ? 7 - x : x - 8;
             if (y >= 3 && y <= 12 && dx <= (y < 6 ? 2 + (y - 3) * 2 : 12 - y)) c = (dx + y) % 4 ? px(110, 230, 226) : px(220, 255, 255);
         } break;
-        case I_BUCKET: case I_WATER_BUCKET: case I_LAVA_BUCKET:
+        case I_BUCKET: case I_WATER_BUCKET: case I_LAVA_BUCKET: case I_MILK_BUCKET:
             if (y >= 4 && y <= 13 && x >= 3 + (y - 4) / 4 && x <= 12 - (y - 4) / 4)
-                c = (y == 4 && x > 3 && x < 12 && it != I_BUCKET) ? (it == I_WATER_BUCKET ? px(52, 100, 220) : px(240, 110, 20))
+                c = (y == 4 && x > 3 && x < 12 && it != I_BUCKET) ? (it == I_WATER_BUCKET ? px(52, 100, 220) : it == I_MILK_BUCKET ? px(250, 250, 250) : px(240, 110, 20))
                   : (y == 4 || x == 3 + (y - 4) / 4 || x == 12 - (y - 4) / 4 || y == 13) ? px(150, 150, 156) : (y == 4 ? 0 : px(200, 200, 206));
             if (y == 4 && x > 3 && x < 12 && it == I_BUCKET) c = px(60, 60, 64);   /* looking into it */
             if ((y == 2 || y == 3) && (x == 3 || x == 12)) c = px(150, 150, 156);  /* the handle */
@@ -308,6 +318,26 @@ void item_icon(item_t it, uint16_t out[256])
             break;
         case I_FLINT:
             if (y >= 4 && y <= 12 && x >= 5 + (12 - y) / 3 && x <= 11 - (y - 4) / 4) c = (x + y) % 3 ? px(50, 50, 54) : px(100, 100, 106);
+            break;
+        case I_SHEARS:                                     /* two blades crossing, with round grips */
+            if ((d == 15 || d == 16) && x >= 7 && x <= 13) c = px(220, 220, 226);
+            if ((x == y + 1 || x == y + 2) && x >= 7 && x <= 13) c = px(200, 200, 206);
+            if ((x - 4) * (x - 4) + (y - 4) * (y - 4) <= 5 && (x - 4) * (x - 4) + (y - 4) * (y - 4) >= 2) c = px(60, 60, 64);
+            if ((x - 4) * (x - 4) + (y - 11) * (y - 11) <= 5 && (x - 4) * (x - 4) + (y - 11) * (y - 11) >= 2) c = px(60, 60, 64);
+            break;
+        case I_EGG:
+            if ((x - 8) * (x - 8) * 4 + (y - 9) * (y - 9) * 3 < 110 - y * 2) c = (x < 7 && y < 8) ? px(255, 248, 230) : px(236, 220, 190);
+            break;
+        case I_SADDLE:                                     /* the seat, its flaps and a buckle */
+            if (y >= 4 && y <= 8 && x >= 3 && x <= 12) c = y == 4 ? px(170, 100, 54) : px(130, 70, 36);
+            if (y >= 9 && y <= 13 && (x == 4 || x == 5 || x == 10 || x == 11)) c = px(110, 60, 30);
+            if (y == 12 && (x == 4 || x == 11)) c = px(200, 200, 206);
+            break;
+        case I_SLIMEBALL:
+            if ((x - 8) * (x - 8) + (y - 8) * (y - 8) < 22) c = (x < 7 && y < 7) ? px(170, 240, 150) : px(100, 200, 80);
+            break;
+        case I_INK_SAC:
+            if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 24 || (x >= 7 && x <= 9 && y >= 2 && y <= 5)) c = (x < 7 && y < 8) ? px(60, 60, 80) : px(24, 24, 34);
             break;
         case I_APPLE:
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);

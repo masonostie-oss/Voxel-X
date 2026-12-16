@@ -1,4 +1,5 @@
-/* 0.6 creatures: animals and monsters, arrows, spawning, dungeon spawners and explosions.
+/* 0.6 creatures: animals and monsters, arrows, spawning, dungeon spawners and explosions; 0.6.1 squid, wolves,
+ * slimes, finding a way round walls, and what the use button does to a creature.
  * Integer only, and only the 3 x 3 columns around the player change, so a run is the same
  * at any view distance. SPDX-License-Identifier: MIT */
 #include "core.h"
@@ -26,14 +27,60 @@ static const MobInfo MOBS[MOB_KINDS] = {
     { "Skeleton", 20, 1229, 7373, 470, 1, 0, I_ARROW,     2 },
     { "Creeper",  20, 1229, 6963, 450, 1, 0, I_GUNPOWDER, 2 },
     { "Spider",   16, 2867, 3686, 650, 1, 2, I_STRING,    2 },
+    { "Squid",    10, 1638, 3891, 330, 0, 0, I_INK_SAC,   3 },   /* 0.6.1 */
+    { "Wolf",      8, 1229, 3482, 520, 0, 2, 0,           0 },
+    { "Slime",    16, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2 },   /* box and health for size 1; see mob_width */
 };
 
 enum { MF_WALK = 16, MF_PANIC = 32 };
 #define FUSE_TICKS 30
-#define ANIMALS_MAX  8                /* how many animals and monsters at once */
+#define ANIMALS_MAX  8                /* how many animals, monsters and squid at once */
 #define MONSTERS_MAX 8
+#define SQUID_MAX    4
+#define WOLF_HEALTH  20               /* a tame wolf's */
+#define IDX(s, m) ((int)((m) - (s)->mob))
 
 const char *mob_name(int kind) { return kind >= 0 && kind < MOB_KINDS ? MOBS[kind].name : "?"; }
+
+fx32 mob_width(const Mob *m)  { return m->kind == MOB_SLIME ? MOBS[MOB_SLIME].hw * (m->size ? m->size : 1) : MOBS[m->kind].hw; }
+fx32 mob_height(const Mob *m) { return m->kind == MOB_SLIME ? MOBS[MOB_SLIME].h * (m->size ? m->size : 1) : MOBS[m->kind].h; }
+
+static int mob_max_health(const Mob *m)
+{
+    if (m->kind == MOB_SLIME) return m->size * m->size;
+    if (m->kind == MOB_WOLF && (m->flags & MF_TAMED)) return WOLF_HEALTH;
+    return MOBS[m->kind].health;
+}
+
+static int targets_player(const Mob *m)
+{
+    if (m->kind == MOB_WOLF) return (m->flags & (MF_ANGRY | MF_TAMED)) == MF_ANGRY;
+    return MOBS[m->kind].hostile;
+}
+
+static int melee_dmg(const Mob *m)
+{
+    if (m->kind == MOB_SLIME) return m->size >= 2 ? m->size : 0;   /* the smallest slimes only push */
+    return MOBS[m->kind].dmg;
+}
+
+const char *sim_death_text(int cause)
+{
+    static const char *KILLED[MOB_KINDS] = {
+        "A Pig got you", "A Cow got you", "A Sheep got you", "A Chicken got you", "A Zombie got you",
+        "A Skeleton got you", "A Creeper got you", "A Spider got you", "A Squid got you", "A Wolf got you", "A Slime got you" };
+    switch (cause) {
+    case HURT_FALL:   return "You fell too far";
+    case HURT_DROWN:  return "You ran out of air";
+    case HURT_LAVA:   return "Lava burned you";
+    case HURT_CACTUS: return "A cactus pricked you";
+    case HURT_STARVE: return "You starved";
+    case HURT_BOOM:   return "A Creeper blew you up";
+    case HURT_SHOT:   return "A Skeleton's arrow got you";
+    }
+    if (cause >= HURT_MOB && cause < HURT_MOB + MOB_KINDS) return KILLED[cause - HURT_MOB];
+    return "You died";
+}
 
 /* ---- integer helpers ---- */
 static uint32_t isqrt64(uint64_t v)
@@ -119,34 +166,68 @@ static int dark_spot(const World *w, const Sim *s, int32_t x, int32_t y, int32_t
 }
 
 /* ---- life and death ---- */
+/* a free entry, and nothing points at it any more */
+static void mob_free(Sim *s, Mob *m)
+{
+    int i, id = IDX(s, m) + 1;
+    memset(m, 0, sizeof(*m));
+    for (i = 0; i < MOB_MAX; i++) {
+        if (s->mob[i].ride == id) s->mob[i].ride = 0;
+        if (s->mob[i].foe == id) s->mob[i].foe = 0;
+    }
+    if (s->riding == id) { s->riding = 0; s->fall_top = s->pl.y; }
+}
+
+static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z);
+
 static void mob_die(Sim *s, Mob *m)
 {
     const MobInfo *t = &MOBS[m->kind];
-    fx32 x = m->b.x, y = m->b.y + t->h / 2, z = m->b.z;
-    int n = (int)(sim_rand(s) % (t->most + 1u));
+    fx32 x = m->b.x, y = m->b.y + mob_height(m) / 2, z = m->b.z;
+    int n = (int)(sim_rand(s) % (t->most + 1u)), kind = m->kind, size = m->size;
     if (m->kind == MOB_SHEEP) n = (m->flags & MF_SHEARED) ? 0 : 1;
-    sim_drop_item(s, x, y, z, t->drop, n);
+    if (m->kind == MOB_SQUID) n = 1 + (int)(sim_rand(s) % 3);
+    if (m->kind == MOB_SLIME && size > 1) n = 0;        /* only the smallest leave slimeballs */
+    if (t->drop) sim_drop_item(s, x, y, z, t->drop, n);
     if (m->kind == MOB_SKELETON) sim_drop_item(s, x, y, z, I_BONE, (int)(sim_rand(s) % 3));
+    if (m->extra & MX_SADDLE) sim_drop_item(s, x, y, z, I_SADDLE, 1);
     s->hash = sim_mix(s->hash, 0xDE000000u | m->kind);
-    memset(m, 0, sizeof(*m));
+    mob_free(s, m);
+    if (kind == MOB_SLIME && size > 1) {                /* a big slime breaks into 2 to 4 smaller ones */
+        int k, parts = 2 + (int)(sim_rand(s) % 3);
+        for (k = 0; k < parts; k++) {
+            Mob *c = mob_new(s, MOB_SLIME, fx_floor(x), fx_floor(y - MOBS[MOB_SLIME].h * size / 2), fx_floor(z));
+            if (!c) break;
+            c->size = (uint8_t)(size / 2);
+            c->health = (uint8_t)mob_max_health(c);
+            c->b.x = x + (fx32)(sim_rand(s) % 2048) - 1024; c->b.z = z + (fx32)(sim_rand(s) % 2048) - 1024;
+            c->flags |= MF_ANGRY;
+        }
+    }
 }
 
-/* returns 1 if it took the hit (not still flashing from the last one) */
-static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz)
+/* by: 1 the player (or the player's arrow), 0 anything else. Returns 1 if it took the hit (not still flashing) */
+static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
 {
+    int i;
     if (m->hurt || !m->health) return 0;
     m->hurt = 10;
     m->b.vx += kx; m->b.vz += kz;
     if (m->b.on_ground) m->b.vy = 1600;
-    if (MOBS[m->kind].hostile) m->flags |= MF_ANGRY;
+    if (m->kind == MOB_WOLF) {
+        if (by && !(m->flags & MF_TAMED))               /* a wild wolf's pack turns on whoever hit it */
+            for (i = 0; i < MOB_MAX; i++) {
+                Mob *o = &s->mob[i];
+                if (o->health && o->kind == MOB_WOLF && !(o->flags & MF_TAMED) && len3(o->b.x - m->b.x, 0, o->b.z - m->b.z) < FXI(16)) {
+                    o->flags |= MF_ANGRY; o->flags &= (uint8_t)~MF_SIT;
+                }
+            }
+        m->flags &= (uint8_t)~MF_SIT;
+    } else if (MOBS[m->kind].hostile) m->flags |= MF_ANGRY;
     else {                                             /* animals run */
         m->flags = (uint8_t)((m->flags | MF_PANIC | MF_WALK));
         m->wait = 60;
         m->b.yaw = (uint16_t)(yaw_toward(kx, kz) + (int)(sim_rand(s) % 8192) - 4096);
-    }
-    if (m->kind == MOB_SHEEP && !(m->flags & MF_SHEARED)) {   /* a hit sheep sheds its wool, as in Beta */
-        sim_drop_item(s, m->b.x, m->b.y + FXI(1), m->b.z, B_WOOL, 1 + (int)(sim_rand(s) % 3));
-        m->flags |= MF_SHEARED;
     }
     s->hash = sim_mix(s->hash, 0xDA000000u | (uint32_t)dmg);
     if (dmg >= m->health) mob_die(s, m);
@@ -163,7 +244,13 @@ static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
     m = &s->mob[i];
     memset(m, 0, sizeof(*m));
     m->kind = (uint8_t)kind;
+    m->size = 1;
     m->health = MOBS[kind].health;
+    if (kind == MOB_SLIME) {                           /* size 1, 2 or 4 */
+        m->size = (uint8_t)(1 << (sim_rand(s) % 3));
+        m->health = (uint8_t)mob_max_health(m);
+    }
+    if (kind == MOB_CHICKEN) m->timer = (uint16_t)(6000 + sim_rand(s) % 6000);
     m->b.x = FXI(x) + 2048; m->b.y = FXI(y); m->b.z = FXI(z) + 2048;
     m->b.yaw = (uint16_t)sim_rand(s);
     m->wait = (uint16_t)(20 + sim_rand(s) % 60);
@@ -186,7 +273,7 @@ static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z)
     d = len3(s->pl.x - x, s->pl.y + PL_H / 2 - y, s->pl.z - z);
     if (d < FXI(6)) {
         fx32 kx = s->pl.x - x, kz = s->pl.z - z, kl = len3(kx, 0, kz);
-        ev |= sim_hurt(s, fx_floor((FXI(6) - d) * 3));
+        ev |= sim_hurt(s, fx_floor((FXI(6) - d) * 3), HURT_BOOM);
         if (kl > 0) { s->pl.vx += fx_div(kx, kl) / 2; s->pl.vz += fx_div(kz, kl) / 2; }
         s->pl.vy = 1800;
     }
@@ -194,13 +281,13 @@ static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z)
         Mob *m = &s->mob[n];
         if (!m->health) continue;
         d = len3(m->b.x - x, m->b.y - y, m->b.z - z);
-        if (d < FXI(6)) mob_damage(s, m, fx_floor((FXI(6) - d) * 3), 0, 0);
+        if (d < FXI(6)) mob_damage(s, m, fx_floor((FXI(6) - d) * 3), 0, 0, 0);
     }
     s->hash = sim_mix(s->hash, 0xB0000000u ^ (uint32_t)cx ^ ((uint32_t)cz << 12) ^ ((uint32_t)cy << 24));
     return ev;
 }
 
-/* ---- arrows ---- */
+/* ---- arrows and thrown eggs ---- */
 static void arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from)
 {
     int i, old = 0;
@@ -211,29 +298,56 @@ static void arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz,
     a->from = (uint8_t)from; a->pad = 0; a->age = 1;
 }
 
+static void look_dir(const Player *p, fx32 *dx, fx32 *dy, fx32 *dz)
+{
+    fx32 cp = fx_cos((uint16_t)p->pitch);
+    *dx = fx_mul(fx_sin(p->yaw), cp); *dy = fx_sin((uint16_t)p->pitch); *dz = fx_mul(fx_cos(p->yaw), cp);
+}
+
 uint32_t bow_shoot(Sim *s)
 {
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const Player *p = &s->pl;
-    fx32 cp = fx_cos((uint16_t)p->pitch), dx, dy, dz;
+    fx32 dx, dy, dz;
     if (s->bow_wait || !k->count || k->item != I_BOW) return 0;
     if (!s->creative) {
         if (!inv_count(&s->inv, I_ARROW)) return SIM_EV_NO_ITEM;
         inv_take(&s->inv, I_ARROW, 1);
         if (++k->used >= item_info(I_BOW)->uses) memset(k, 0, sizeof(*k));
     }
-    dx = fx_mul(fx_sin(p->yaw), cp); dy = fx_sin((uint16_t)p->pitch); dz = fx_mul(fx_cos(p->yaw), cp);
-    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 5 / 2, dy * 5 / 2, dz * 5 / 2, 1);   /* 2.5 blocks a tick */
+    look_dir(p, &dx, &dy, &dz);
+    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 5 / 2, dy * 5 / 2, dz * 5 / 2, ARROW_PLAYER);   /* 2.5 blocks a tick */
     s->bow_wait = 15;
     s->tired = (uint16_t)(s->tired + 10);
     return SIM_EV_SHOT;
 }
 
+/* 0.6.1: an egg flies like an arrow and sometimes hatches a chicken where it lands */
+uint32_t egg_throw(Sim *s)
+{
+    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const Player *p = &s->pl;
+    fx32 dx, dy, dz;
+    if (!k->count || k->item != I_EGG) return 0;
+    if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+    look_dir(p, &dx, &dy, &dz);
+    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 2, dy * 3 / 2, dz * 3 / 2, ARROW_EGG);
+    return SIM_EV_SHOT;
+}
+
 static int inside_mob(const Mob *m, fx32 x, fx32 y, fx32 z)
 {
-    const MobInfo *t = &MOBS[m->kind];
-    fx32 hw = t->hw + 400;
-    return x > m->b.x - hw && x < m->b.x + hw && z > m->b.z - hw && z < m->b.z + hw && y > m->b.y - 400 && y < m->b.y + t->h + 400;
+    fx32 hw = mob_width(m) + 400;
+    return x > m->b.x - hw && x < m->b.x + hw && z > m->b.z - hw && z < m->b.z + hw && y > m->b.y - 400 && y < m->b.y + mob_height(m) + 400;
+}
+
+static void egg_hatch(World *w, Sim *s, const Arrow *a)
+{
+    Mob *c;
+    int32_t x = fx_floor(a->x - a->vx / 4), y = fx_floor(a->y - a->vy / 4), z = fx_floor(a->z - a->vz / 4);
+    (void)w;
+    if (sim_rand(s) % 8 || !sim_in_area(s, x, z, 2)) return;
+    if ((c = mob_new(s, MOB_CHICKEN, x, y, z)) != NULL) { c->b.x = a->x - a->vx / 4; c->b.z = a->z - a->vz / 4; }
 }
 
 static uint32_t arrows_tick(World *w, Sim *s)
@@ -248,11 +362,12 @@ static uint32_t arrows_tick(World *w, Sim *s)
         for (step = 0; step < 4 && !gone; step++) {
             a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
             if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1)) { gone = 1; break; }
-            if (a->from) {
+            if (a->from != ARROW_SKELETON) {
                 for (n = 0; n < MOB_MAX; n++) {
                     Mob *m = &s->mob[n];
-                    if (m->health && inside_mob(m, a->x, a->y, a->z)) {
-                        mob_damage(s, m, 6, a->vx / 5, a->vz / 5);
+                    if (m->health && inside_mob(m, a->x, a->y, a->z) && !(a->from == ARROW_EGG && a->age < 3 && m->kind == MOB_CHICKEN)) {
+                        if (a->from == ARROW_PLAYER) mob_damage(s, m, 6, a->vx / 5, a->vz / 5, 1);
+                        else { m->b.vx += a->vx / 8; m->b.vz += a->vz / 8; egg_hatch(w, s, a); }
                         ev |= SIM_EV_HIT;
                         gone = 1;
                         break;
@@ -260,18 +375,19 @@ static uint32_t arrows_tick(World *w, Sim *s)
                 }
             } else if (a->x > s->pl.x - PL_HW && a->x < s->pl.x + PL_HW && a->z > s->pl.z - PL_HW && a->z < s->pl.z + PL_HW &&
                        a->y > s->pl.y && a->y < s->pl.y + PL_H) {
-                ev |= sim_hurt(s, 3);
+                ev |= sim_hurt(s, 3, HURT_SHOT);
                 s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
                 gone = 1;
             }
             if (!gone && a->y < FXI(WORLD_H) && solid_at(w, a->x, a->y, a->z)) {
-                if (a->from && !s->creative)              /* the player's arrows can be picked up again */
+                if (a->from == ARROW_PLAYER && !s->creative)   /* the player's arrows can be picked up again */
                     sim_drop_item(s, a->x - a->vx / 4, a->y - a->vy / 4, a->z - a->vz / 4, I_ARROW, 1);
+                if (a->from == ARROW_EGG) egg_hatch(w, s, a);
                 gone = 1;
             }
         }
         if (gone) { memset(a, 0, sizeof(*a)); continue; }
-        a->vy -= 205;                                   /* gravity 0.05, drag 0.99, more in water */
+        a->vy -= a->from == ARROW_EGG ? 123 : 205;      /* gravity (an egg 0.03, an arrow 0.05), drag 0.99, more in water */
         a->vx = fx_mul(a->vx, 4055); a->vy = fx_mul(a->vy, 4055); a->vz = fx_mul(a->vz, 4055);
         if (BLOCKS[world_get(w, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z))].liquid) {
             a->vx = a->vx * 4 / 5; a->vy = a->vy * 4 / 5; a->vz = a->vz * 4 / 5;
@@ -280,18 +396,17 @@ static uint32_t arrows_tick(World *w, Sim *s)
     return ev;
 }
 
-/* ---- the player's click on a creature ---- */
-int mob_attack(World *w, Sim *s, uint32_t *ev)
+/* ---- the player's clicks on a creature ---- */
+/* the creature the player looks at, within reach and before any block; NULL if none */
+static Mob *mob_looked_at(World *w, Sim *s)
 {
     const Player *p = &s->pl;
-    fx32 cp = fx_cos((uint16_t)p->pitch), e[3], d[3], lo[3], hi[3], best = FXI(3) + 2048, tb;
+    fx32 e[3], d[3], lo[3], hi[3], best = FXI(3) + 2048, tb;
     RayHit r = player_raycast(w, p);
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     Mob *hit = NULL;
-    int i, dmg = 1;
+    int i;
     e[0] = p->x; e[1] = p->y + EYE_H; e[2] = p->z;
-    d[0] = fx_mul(fx_sin(p->yaw), cp); d[1] = fx_sin((uint16_t)p->pitch); d[2] = fx_mul(fx_cos(p->yaw), cp);
+    look_dir(p, &d[0], &d[1], &d[2]);
     if (r.hit) {                                        /* a block in the way stops the reach */
         lo[0] = FXI(r.x); lo[1] = FXI(r.y); lo[2] = FXI(r.z);
         hi[0] = lo[0] + FX_ONE; hi[1] = lo[1] + FX_ONE; hi[2] = lo[2] + FX_ONE;
@@ -300,19 +415,40 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
     }
     for (i = 0; i < MOB_MAX; i++) {
         Mob *m = &s->mob[i];
-        const MobInfo *mi;
-        fx32 tm;
-        if (!m->health || !sim_in_area(s, fx_floor(m->b.x), fx_floor(m->b.z), 2)) continue;
-        mi = &MOBS[m->kind];
-        lo[0] = m->b.x - mi->hw; lo[1] = m->b.y; lo[2] = m->b.z - mi->hw;
-        hi[0] = m->b.x + mi->hw; hi[1] = m->b.y + mi->h; hi[2] = m->b.z + mi->hw;
+        fx32 tm, hw;
+        if (!m->health || !sim_in_area(s, fx_floor(m->b.x), fx_floor(m->b.z), 2) || IDX(s, m) + 1 == s->riding) continue;
+        hw = mob_width(m);
+        lo[0] = m->b.x - hw; lo[1] = m->b.y; lo[2] = m->b.z - hw;
+        hi[0] = m->b.x + hw; hi[1] = m->b.y + mob_height(m); hi[2] = m->b.z + hw;
         tm = ray_box(e, d, lo, hi);
         if (tm >= 0 && tm < best) { best = tm; hit = m; }
     }
+    return hit;
+}
+
+/* tame wolves that are not sitting go for this creature */
+static void wolves_go_for(Sim *s, const Mob *foe)
+{
+    int i;
+    if (foe->kind == MOB_WOLF && (foe->flags & MF_TAMED)) return;
+    for (i = 0; i < MOB_MAX; i++) {
+        Mob *o = &s->mob[i];
+        if (o->health && o->kind == MOB_WOLF && (o->flags & MF_TAMED) && !(o->flags & MF_SIT) && o != foe) o->foe = (uint8_t)(IDX(s, foe) + 1);
+    }
+}
+
+int mob_attack(World *w, Sim *s, uint32_t *ev)
+{
+    const Player *p = &s->pl;
+    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    Mob *hit = mob_looked_at(w, s);
+    int dmg = 1;
     if (!hit) return 0;
     if (t && t->tool == TOOL_SWORD) dmg = 3 + t->tier;  /* wood and gold 4, stone 5, iron 6, diamond 7 */
-    else if (t && t->tool && t->tool != TOOL_BOW) dmg = 2;
-    if (mob_damage(s, hit, dmg, fx_sin(p->yaw) * 2 / 5, fx_cos(p->yaw) * 2 / 5)) {
+    else if (t && t->tool && t->tool != TOOL_BOW && t->tool != TOOL_SHEARS) dmg = 2;
+    wolves_go_for(s, hit);
+    if (mob_damage(s, hit, dmg, fx_sin(p->yaw) * 2 / 5, fx_cos(p->yaw) * 2 / 5, 1)) {
         *ev |= SIM_EV_HIT;
         if (t && t->uses && !s->creative) {             /* a sword wears 1 a hit, other tools 2 */
             k->used = (uint16_t)(k->used + (t->tool == TOOL_SWORD ? 1 : 2));
@@ -323,22 +459,185 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
     return 1;
 }
 
+/* 0.6.1: the use button on a creature: shear a sheep, milk a cow, saddle and ride a pig, tame or sit a wolf.
+ * Returns 1 if the click was on a creature (even if nothing came of it) */
+int mob_use(World *w, Sim *s, uint32_t *ev)
+{
+    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    item_t it = k->count ? k->item : 0;
+    Mob *m = mob_looked_at(w, s);
+    if (!m) return 0;
+    switch (m->kind) {
+    case MOB_SHEEP:
+        if (it != I_SHEARS || (m->flags & MF_SHEARED)) return 0;
+        sim_drop_item(s, m->b.x, m->b.y + FXI(1), m->b.z, B_WOOL, 1 + (int)(sim_rand(s) % 3));
+        m->flags |= MF_SHEARED;
+        if (!s->creative && ++k->used >= item_info(I_SHEARS)->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
+        *ev |= SIM_EV_PICKED;
+        break;
+    case MOB_COW:
+        if (it != I_BUCKET) return 0;
+        if (s->creative) { *ev |= SIM_EV_BUCKET; return 1; }
+        if (k->count == 1) { k->item = I_MILK_BUCKET; k->used = 0; }
+        else {
+            k->count--;
+            if (slots_add(s->inv.s, INV_N, I_MILK_BUCKET, 1)) sim_drop_item(s, s->pl.x, s->pl.y + FXI(1), s->pl.z, I_MILK_BUCKET, 1);
+        }
+        *ev |= SIM_EV_BUCKET;
+        break;
+    case MOB_PIG:
+        if (!(m->extra & MX_SADDLE)) {
+            if (it != I_SADDLE) return 0;
+            m->extra |= MX_SADDLE;
+            if (!s->creative) memset(k, 0, sizeof(*k));
+            *ev |= SIM_EV_PLACED;
+        } else if (!s->riding) {
+            s->riding = (uint8_t)(IDX(s, m) + 1);
+            *ev |= SIM_EV_RIDE;
+        } else return 0;
+        break;
+    case MOB_WOLF:
+        if (m->flags & MF_TAMED) {
+            m->flags ^= MF_SIT;
+            m->foe = 0; m->extra &= (uint8_t)~MX_PATH;
+        } else if (it == I_BONE && !(m->flags & MF_ANGRY)) {
+            if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+            if (sim_rand(s) % 3 == 0) {                 /* about one bone in three */
+                m->flags = (uint8_t)((m->flags | MF_TAMED | MF_SIT) & ~(MF_WALK | MF_PANIC));
+                m->health = WOLF_HEALTH;
+                *ev |= SIM_EV_TAMED;
+            }
+        } else return 0;
+        break;
+    default:
+        return 0;
+    }
+    s->hash = sim_mix(s->hash, 0x05E00000u | ((uint32_t)m->kind << 8) | m->flags);
+    return 1;
+}
+
+/* ---- finding a way (0.6.1) ----
+ * A breadth-first search over the blocks around a creature, 21 x 21 columns: a step can climb 1 block,
+ * drop up to 3, and pass an open door. The creature heads for the first block of the way, and looks
+ * again once it gets there. Always in the same order, so a run is the same everywhere. */
+#define PATH_R 10
+#define PATH_N (2 * PATH_R + 1)
+
+static int passable(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    const BlockInfo *b = &BLOCKS[id];
+    if (b->liquid == LIQ_LAVA || id == B_CACTUS) return 0;
+    if (state_base(id) == B_DOOR) return strstr(b->props, "open=true") != NULL;
+    return !b->solid;
+}
+
+/* can a creature c blocks tall stand with its feet in x,y,z? */
+static int stand_ok(const World *w, int32_t x, int32_t y, int32_t z, int c)
+{
+    int i;
+    bid_t g;
+    if (y < 1 || y + c >= WORLD_H) return 0;
+    for (i = 0; i < c; i++) if (!passable(w, x, y + i, z)) return 0;
+    g = world_get(w, x, y - 1, z);
+    return (BLOCKS[g].solid && state_base(g) != B_DOOR && g != B_CACTUS) || BLOCKS[world_get(w, x, y, z)].liquid == LIQ_WATER;
+}
+
+static int path_step(const World *w, const Sim *s, const Mob *m, int32_t tx, int32_t ty, int32_t tz, int32_t *wx, int32_t *wz)
+{
+    static int16_t feet[PATH_N * PATH_N], from[PATH_N * PATH_N], queue[PATH_N * PATH_N];
+    static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    int32_t ox = fx_floor(m->b.x) - PATH_R, oz = fx_floor(m->b.z) - PATH_R, sy = fx_floor(m->b.y + 256);
+    int c = (mob_height(m) + FX_ONE - 1) / FX_ONE, head = 0, tail = 0, best = -1, i, at;
+    int64_t best_d = 0x7FFFFFFFFFFFLL;
+    if (c < 1) c = 1;
+    if (c > 3) c = 3;
+    for (i = 0; i < PATH_N * PATH_N; i++) from[i] = -1;
+    at = PATH_R * PATH_N + PATH_R;
+    feet[at] = (int16_t)sy; from[at] = (int16_t)at; queue[tail++] = (int16_t)at;
+    while (head < tail) {
+        int cur = queue[head++], cx = cur % PATH_N, cz = cur / PATH_N, y = feet[cur], dir;
+        int64_t ddx = ox + cx - tx, ddz = oz + cz - tz, dd = ddx * ddx + ddz * ddz;
+        if (dd < best_d || (dd == best_d && cur == best)) { best_d = dd; best = cur; }
+        if (dd == 0 && y >= ty - 2 && y <= ty + 2) break;   /* there */
+        for (dir = 0; dir < 4; dir++) {
+            int nx = cx + D[dir][0], nz = cz + D[dir][1], n, dy, ny = -1;
+            int32_t X, Z;
+            if (nx < 0 || nz < 0 || nx >= PATH_N || nz >= PATH_N) continue;
+            n = nz * PATH_N + nx;
+            if (from[n] >= 0) continue;
+            X = ox + nx; Z = oz + nz;
+            for (dy = 0; dy >= -3 && ny < 0; dy = dy == 0 ? 1 : dy == 1 ? -1 : dy - 1) {
+                int k, clear = 1;
+                if (!stand_ok(w, X, y + dy, Z, c)) continue;
+                if (dy > 0 && !passable(w, ox + cx, y + c, oz + cz)) continue;   /* room to jump */
+                for (k = y + dy + c; k < y + c && clear; k++) clear = passable(w, X, k, Z);   /* the way down is open */
+                if (clear) ny = y + dy;
+            }
+            if (ny < 0) continue;
+            feet[n] = (int16_t)ny; from[n] = (int16_t)cur; queue[tail++] = (int16_t)n;
+        }
+    }
+    (void)s;
+    if (best < 0 || best == at) return 0;
+    while (from[best] != at) best = from[best];         /* back along the way to its first block */
+    *wx = ox + best % PATH_N; *wz = oz + best / PATH_N;
+    return 1;
+}
+
+/* where in the next block of the way to aim: its middle, or the open part of a doorway beside the door */
+static void way_aim(const World *w, const Mob *m, fx32 *ax, fx32 *az)
+{
+    bid_t id = world_get(w, m->wx, fx_floor(m->b.y + 512), m->wz);
+    const uint8_t *q;
+    *ax = FXI(m->wx) + 2048; *az = FXI(m->wz) + 2048;
+    if (state_base(id) != B_DOOR || !BLOCKS[id].shape) return;
+    q = SHAPES[BLOCKS[id].shape].box[0];                /* a thin panel along one side */
+    if (q[3] - q[0] < 4) *ax = FXI(m->wx) + (q[0] ? q[0] * 512 : (q[3] * 1024 + FX_ONE) / 2);
+    if (q[5] - q[2] < 4) *az = FXI(m->wz) + (q[2] ? q[2] * 512 : (q[5] * 1024 + FX_ONE) / 2);
+}
+
+/* the yaw that heads for x,z: by the found way while there is one, else straight */
+static uint16_t steer(World *w, Sim *s, Mob *m, fx32 x, fx32 y, fx32 z)
+{
+    fx32 dx = x - m->b.x, dz = z - m->b.z;
+    if (m->kind == MOB_SPIDER || m->kind == MOB_SLIME || m->kind == MOB_SQUID || len3(dx, 0, dz) < FXI(2)) {
+        m->extra &= (uint8_t)~MX_PATH;                  /* spiders climb, slimes hop: straight at it */
+        return yaw_toward(dx, dz);
+    }
+    if (m->extra & MX_PATH) {
+        fx32 ex, ez;
+        way_aim(w, m, &ex, &ez);
+        ex -= m->b.x; ez -= m->b.z;
+        if ((ex < 1434 && ex > -1434 && ez < 1434 && ez > -1434) || (m->age + IDX(s, m)) % 40 == 0) m->extra &= (uint8_t)~MX_PATH;
+    }
+    if (!(m->extra & MX_PATH) && (m->b.on_ground || m->b.in_water) &&
+        path_step(w, s, m, fx_floor(x), fx_floor(y), fx_floor(z), &m->wx, &m->wz)) m->extra |= MX_PATH;
+    if (m->extra & MX_PATH) {
+        fx32 ax, az;
+        way_aim(w, m, &ax, &az);
+        return yaw_toward(ax - m->b.x, az - m->b.z);
+    }
+    return yaw_toward(dx, dz);
+}
+
 /* ---- one creature's tick ---- */
 static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 {
     const MobInfo *t = &MOBS[m->kind];
     const Player *p = &s->pl;
     TickInput in;
-    fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed;
+    fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed, hw = mob_width(m), h = mob_height(m);
     int32_t bx = fx_floor(m->b.x), bz = fx_floor(m->b.z);
-    int target, walk;
+    int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding;
+    Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
 
-    /* far away: monsters go at once, animals once they are well out of reach */
-    {
-        int32_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z), lim = t->hostile ? 48 : 96;
-        if (hx * hx + hz * hz > lim * lim || m->b.y < FXI(-16)) { memset(m, 0, sizeof(*m)); return 0; }
-    }
+    /* far away: monsters go at once, animals once they are well out of reach; tame ones and saddled pigs stay */
+    if (!keep) {
+        int32_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z), lim = targets_player(m) ? 48 : 96;
+        if (hx * hx + hz * hz > lim * lim || m->b.y < FXI(-16)) { mob_free(s, m); return 0; }
+    } else if (m->b.y < FXI(-16)) { mob_free(s, m); return 0; }
     if (!sim_in_area(s, bx, bz, 3)) return 0;           /* out of the 3 x 3: it waits where it is */
     m->age++;
     if (m->hurt) m->hurt--;
@@ -346,32 +645,59 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     if (m->wait) m->wait--;
     memset(&in, 0, sizeof(in));
     dist = len3(dx, dy, dz);
+    if (mount && !mount->health) mount = NULL, m->ride = 0;
+    if (foe && !foe->health) foe = NULL, m->foe = 0;
 
-    target = t->hostile && !s->creative && s->health && dist < FXI(16);
+    target = targets_player(m) && !s->creative && s->health && dist < FXI(16);
     if (m->kind == MOB_SPIDER && !(m->flags & MF_ANGRY) && !dark_spot(w, s, bx, fx_floor(m->b.y), bz)) target = 0;   /* spiders leave you be in daylight */
 
     if (m->kind == MOB_CREEPER) {
         if (target && dist < FXI(3)) {
             if (++m->fuse >= FUSE_TICKS) {
                 fx32 x = m->b.x, y = m->b.y + FXI(1), z = m->b.z;
-                memset(m, 0, sizeof(*m));
+                mob_free(s, m);
                 return explode(w, s, x, y, z);
             }
         } else if (m->fuse) m->fuse--;
     }
+    if (m->kind == MOB_CHICKEN && m->timer && !--m->timer) {   /* a chicken lays an egg now and then */
+        sim_drop_item(s, m->b.x, m->b.y + 1024, m->b.z, I_EGG, 1);
+        m->timer = (uint16_t)(6000 + sim_rand(s) % 6000);
+    }
 
-    if (target) {
-        m->b.yaw = yaw_toward(dx, dz);
+    if (m->kind == MOB_WOLF && (m->flags & MF_TAMED)) {  /* a tame wolf: sits, fights for the player, or follows */
+        target = 0;
+        if (m->flags & MF_SIT) m->flags &= (uint8_t)~MF_WALK;
+        else if (foe && len3(foe->b.x - m->b.x, 0, foe->b.z - m->b.z) < FXI(16)) {
+            fx32 fd = len3(foe->b.x - m->b.x, foe->b.y - m->b.y, foe->b.z - m->b.z);
+            m->b.yaw = steer(w, s, m, foe->b.x, foe->b.y, foe->b.z);
+            in.fwd = 1;
+            if (fd < hw + mob_width(foe) + 2048 && !m->cool) {
+                mob_damage(s, foe, 4, fx_sin(m->b.yaw) * 2 / 5, fx_cos(m->b.yaw) * 2 / 5, 0);
+                m->cool = 20;
+                if (!foe->health) m->foe = 0;
+            }
+        } else {
+            m->foe = 0;
+            if (len3(dx, 0, dz) > FXI(12) && s->pl.on_ground) {   /* left behind: it catches up at once */
+                m->b.x = p->x; m->b.y = p->y; m->b.z = p->z; m->b.vx = m->b.vy = m->b.vz = 0;
+                m->extra &= (uint8_t)~MX_PATH;
+            } else if (len3(dx, 0, dz) > FXI(3)) { m->b.yaw = steer(w, s, m, p->x, p->y, p->z); in.fwd = 1; }
+        }
+        if (in.fwd) speed = speed * 3 / 2;
+    } else if (target) {
+        m->b.yaw = steer(w, s, m, p->x, p->y, p->z);
         in.fwd = 1;
         if (m->kind == MOB_CREEPER && m->fuse) in.fwd = 0;
         if (m->kind == MOB_SKELETON && dist < FXI(6) && m->cool) in.fwd = 0;
-        if (t->dmg && !m->cool) {                       /* within arm's reach: a hit */
+        if (melee_dmg(m) && !m->cool) {                 /* within arm's reach: a hit */
             fx32 hd = len3(dx, 0, dz);
-            if (hd < t->hw + PL_HW + 2048 && dy > -FXI(2) && dy < FXI(2) - 1024 + t->h / 2) {
-                ev |= sim_hurt(s, t->dmg);
+            if (hd < hw + PL_HW + 2048 && dy > -FXI(2) && dy < FXI(2) - 1024 + h / 2) {
+                ev |= sim_hurt(s, melee_dmg(m), HURT_MOB + m->kind);
                 s->pl.vx += fx_sin(m->b.yaw) * 2 / 5; s->pl.vz += fx_cos(m->b.yaw) * 2 / 5;
                 if (s->pl.on_ground) s->pl.vy = 1400;
                 m->cool = 20;
+                wolves_go_for(s, m);
             }
         }
         if (m->kind == MOB_SKELETON && !m->cool && dist < FXI(15) &&
@@ -380,7 +706,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             ay += hd / 5;                                   /* aim a little high: the arrow drops */
             l = len3(ax, ay, az);
             if (l > 0) arrow_new(s, m->b.x, m->b.y + 6000, m->b.z,
-                                 (fx32)((int64_t)ax * 6554 / l), (fx32)((int64_t)ay * 6554 / l), (fx32)((int64_t)az * 6554 / l), 0);
+                                 (fx32)((int64_t)ax * 6554 / l), (fx32)((int64_t)ay * 6554 / l), (fx32)((int64_t)az * 6554 / l), ARROW_SKELETON);
             m->cool = (uint8_t)(40 + sim_rand(s) % 20);
         }
         m->flags |= MF_WALK;
@@ -389,10 +715,11 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             m->flags &= (uint8_t)~MF_PANIC;
             if (sim_rand(s) % 3) { m->flags |= MF_WALK; m->b.yaw = (uint16_t)sim_rand(s); m->wait = (uint16_t)(40 + sim_rand(s) % 80); }
             else { m->flags &= (uint8_t)~MF_WALK; m->wait = (uint16_t)(40 + sim_rand(s) % 60); }
+            if (m->kind == MOB_SQUID) m->fuse = (uint8_t)(sim_rand(s) % 3);   /* a squid's way up or down: 0 sink, 1 rise, 2 drift */
         }
         if (m->flags & MF_WALK) {
             fx32 fx = m->b.x + fx_sin(m->b.yaw), fz = m->b.z + fx_cos(m->b.yaw);
-            if (!(m->flags & MF_PANIC) && m->b.on_ground && !solid_at(w, fx, m->b.y - FX_ONE, fz) && !solid_at(w, fx, m->b.y - FXI(2), fz)
+            if (m->kind != MOB_SQUID && !(m->flags & MF_PANIC) && m->b.on_ground && !solid_at(w, fx, m->b.y - FX_ONE, fz) && !solid_at(w, fx, m->b.y - FXI(2), fz)
                 && !BLOCKS[world_get(w, fx_floor(fx), fx_floor(m->b.y - FX_ONE), fx_floor(fz))].liquid) {
                 m->flags &= (uint8_t)~MF_WALK;          /* a drop ahead: stop and think again */
                 m->wait = 10;
@@ -401,39 +728,71 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         if (m->flags & MF_PANIC) speed *= 2;
     }
 
-    walk = in.fwd;
-    if (walk) {                                         /* a block in the way: jump it, or climb it (spiders) */
-        fx32 ahead = t->hw + 1024;
-        fx32 fx = m->b.x + fx_mul(fx_sin(m->b.yaw), ahead), fz = m->b.z + fx_mul(fx_cos(m->b.yaw), ahead);
-        if (solid_at(w, fx, m->b.y + 256, fz)) {
-            if (m->kind == MOB_SPIDER) m->b.vy = 700;
-            else if (!solid_at(w, fx, m->b.y + FXI(1) + 256, fz)) in.jump = 1;
+    if (mount) {                                        /* a spider jockey's rider goes where its spider goes */
+        m->b.x = mount->b.x; m->b.y = mount->b.y + mob_height(mount) - 1024; m->b.z = mount->b.z;
+        m->b.vx = m->b.vy = m->b.vz = 0;
+        m->b.on_ground = 1; m->b.in_water = mount->b.in_water;
+    } else if (m->kind == MOB_SLIME) {                  /* slimes hop: a jump forward, then a rest */
+        if (m->b.on_ground && !m->wait) {
+            if (!target) m->b.yaw = (uint16_t)(m->b.yaw + (int)(sim_rand(s) % 16384) - 8192);
+            in.jump = 1;
+            m->flags |= MF_WALK;
+            m->wait = (uint16_t)((target ? 10 : 20) + sim_rand(s) % 20);
+        }
+        in.fwd = !m->b.on_ground || in.jump;
+        body_move(w, &m->b, &in, hw, h, speed);
+    } else if (m->kind == MOB_SQUID) {
+        int water_above = BLOCKS[world_get(w, bx, fx_floor(m->b.y + h + 1024), bz)].liquid == LIQ_WATER;
+        in.jump = m->b.in_water == LIQ_WATER && water_above && (m->fuse == 1 || (m->fuse == 2 && m->age % 3 == 0));
+        if (m->b.in_water != LIQ_WATER) in.fwd = 0;
+        body_move(w, &m->b, &in, hw, h, speed);
+        if (m->b.in_water != LIQ_WATER && m->age % 20 == 0) { m->hurt = 0; mob_damage(s, m, 1, 0, 0, 0); if (!m->health) return ev; }
+    } else {
+        walk = in.fwd;
+        if (walk) {                                     /* a block in the way: jump it, or climb it (spiders) */
+            fx32 ahead = hw + 1024;
+            fx32 fx = m->b.x + fx_mul(fx_sin(m->b.yaw), ahead), fz = m->b.z + fx_mul(fx_cos(m->b.yaw), ahead);
+            if (solid_at(w, fx, m->b.y + 256, fz)) {
+                if (m->kind == MOB_SPIDER) m->b.vy = 700;
+                else if (!solid_at(w, fx, m->b.y + FXI(1) + 256, fz)) in.jump = 1;
+            }
+        }
+        if (m->b.in_water) in.jump = 1;                 /* stay at the top */
+        body_move(w, &m->b, &in, hw, h, speed);
+    }
+    if (m->kind == MOB_SLIME && target && !m->cool) {    /* a slime hurts by touching */
+        fx32 hd = len3(dx, 0, dz);
+        if (hd < hw + PL_HW + 1024 && dy > -h && dy < h) {
+            int d = melee_dmg(m);
+            if (d) ev |= sim_hurt(s, d, HURT_MOB + MOB_SLIME);
+            m->cool = 20;
         }
     }
-    if (m->b.in_water) in.jump = 1;                     /* stay at the top */
-    body_move(w, &m->b, &in, t->hw, t->h, speed);
 
     /* sunlight burns zombies and skeletons; lava burns everything */
     if (m->age % 20 == 0) {
         m->flags &= (uint8_t)~MF_BURNING;
         if ((m->kind == MOB_ZOMBIE || m->kind == MOB_SKELETON) && sky_dark(s->time) == 0 && !m->b.in_water &&
-            open_sky(w, fx_floor(m->b.x), fx_floor(m->b.y + t->h), fx_floor(m->b.z))) {
+            open_sky(w, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z))) {
             m->flags |= MF_BURNING;
             m->hurt = 0;
-            mob_damage(s, m, 2, 0, 0);
+            mob_damage(s, m, 2, 0, 0, 0);
             if (!m->health) return ev;
         }
     }
-    if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0) { m->hurt = 0; mob_damage(s, m, 4, 0, 0); }
+    if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0) { m->hurt = 0; mob_damage(s, m, 4, 0, 0, 0); }
     return ev;
 }
 
 /* ---- spawning ---- */
-static void count_mobs(const Sim *s, int *animals, int *monsters)
+enum { GROUP_ANIMAL, GROUP_MONSTER, GROUP_WATER };
+static int group_of(int kind) { return kind == MOB_SQUID ? GROUP_WATER : MOBS[kind].hostile ? GROUP_MONSTER : GROUP_ANIMAL; }
+
+static void count_mobs(const Sim *s, int n[3])
 {
     int i;
-    *animals = *monsters = 0;
-    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health) { if (MOBS[s->mob[i].kind].hostile) (*monsters)++; else (*animals)++; }
+    n[0] = n[1] = n[2] = 0;
+    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health) n[group_of(s->mob[i].kind)]++;
 }
 
 static int free_cell(const World *w, int32_t x, int32_t y, int32_t z)
@@ -442,10 +801,19 @@ static int free_cell(const World *w, int32_t x, int32_t y, int32_t z)
     return !BLOCKS[a].solid && !BLOCKS[a].liquid && !BLOCKS[b].solid && !BLOCKS[b].liquid && BLOCKS[g].solid && BLOCKS[g].opaque;
 }
 
-static void spawn_try(World *w, Sim *s, int monster)
+/* about one 16 x 16 column in ten has slimes deep down, whatever the light */
+static int slime_column(uint64_t seed, int32_t cx, int32_t cz)
+{
+    uint32_t h = (uint32_t)seed ^ (uint32_t)(seed >> 32) ^ ((uint32_t)cx * 0x4C1906u) ^ ((uint32_t)cz * 0x5AC0DBu) ^ 0x3AD8025Fu;
+    h *= 2654435761u; h ^= h >> 15; h *= 0x85EBCA6Bu; h ^= h >> 13;
+    return h % 10 == 0;
+}
+
+static void spawn_try(World *w, Sim *s, int group)
 {
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top;
     int kind;
+    Mob *m;
     x = px - 24 + (int32_t)(sim_rand(s) % 48);
     z = pz - 24 + (int32_t)(sim_rand(s) % 48);
     if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
@@ -454,19 +822,39 @@ static void spawn_try(World *w, Sim *s, int monster)
         if (BLOCKS[b].solid || BLOCKS[b].liquid) break;
     }
     if (top <= 1) return;
-    if (!monster) {
+    if (group == GROUP_WATER) {                         /* squid: in open water two blocks deep */
+        y = top - 1 - (int32_t)(sim_rand(s) % 3);
+        if (BLOCKS[world_get(w, x, top, z)].liquid != LIQ_WATER || BLOCKS[world_get(w, x, y, z)].liquid != LIQ_WATER ||
+            BLOCKS[world_get(w, x, y + 1, z)].liquid != LIQ_WATER) return;
+        mob_new(s, MOB_SQUID, x, y, z);
+        return;
+    }
+    if (group == GROUP_ANIMAL) {
+        int b = w->gen >= 2 ? gen_biome(w->seed, x, z) : BIOME_PLAINS;
         if (world_get(w, x, top, z) != B_GRASS || !free_cell(w, x, top + 1, z)) return;
-        mob_new(s, (int)(sim_rand(s) % 4), x, top + 1, z);
+        kind = (int)(sim_rand(s) % 4);
+        if ((b == BIOME_FOREST || b == BIOME_SNOWY) && sim_rand(s) % 5 == 0) kind = MOB_WOLF;   /* wolves keep to the woods and the snow */
+        mob_new(s, kind, x, top + 1, z);
         return;
     }
     y = 2 + (int32_t)(sim_rand(s) % (uint32_t)(top + 16));   /* from deep caves up to just over the ground */
     if (y > top + 1) y = top + 1;
     while (y > 2 && !BLOCKS[world_get(w, x, y - 1, z)].solid && !BLOCKS[world_get(w, x, y - 1, z)].liquid) y--;   /* down to a floor */
-    if (!free_cell(w, x, y, z) || !dark_spot(w, s, x, y, z)) return;
+    if (!free_cell(w, x, y, z)) return;
+    if (y < 40 && slime_column(w->seed, floor_shift(x, 4), floor_shift(z, 4)) && sim_rand(s) % 3 == 0) {
+        mob_new(s, MOB_SLIME, x, y, z);
+        return;
+    }
+    if (!dark_spot(w, s, x, y, z)) return;
     kind = MOB_ZOMBIE + (int)(sim_rand(s) % 4);
     if (kind == MOB_SPIDER && (BLOCKS[world_get(w, x + 1, y, z)].solid || BLOCKS[world_get(w, x - 1, y, z)].solid ||
                                BLOCKS[world_get(w, x, y, z + 1)].solid || BLOCKS[world_get(w, x, y, z - 1)].solid)) kind = MOB_ZOMBIE;   /* too tight for a spider */
-    mob_new(s, kind, x, y, z);
+    m = mob_new(s, kind, x, y, z);
+    if (m && kind == MOB_SPIDER && sim_rand(s) % 100 == 0) {   /* now and then a spider comes with a skeleton on its back */
+        int sp = IDX(s, m);
+        Mob *r = mob_new(s, MOB_SKELETON, x, y + 1, z);
+        if (r) r->ride = (uint8_t)(sp + 1);
+    }
 }
 
 static void spawners_tick(World *w, Sim *s)
@@ -499,13 +887,14 @@ static void spawners_tick(World *w, Sim *s)
 uint32_t mobs_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
-    int i, animals, monsters;
+    int i, n[3];
     for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health) ev |= mob_tick(w, s, &s->mob[i]);
     ev |= arrows_tick(w, s);
     if (s->ticks % 20 == 7) {
-        count_mobs(s, &animals, &monsters);
-        if (animals < ANIMALS_MAX && sky_dark(s->time) < 6) spawn_try(w, s, 0);
-        if (monsters < MONSTERS_MAX) { spawn_try(w, s, 1); spawn_try(w, s, 1); }
+        count_mobs(s, n);
+        if (n[GROUP_ANIMAL] < ANIMALS_MAX && sky_dark(s->time) < 6) spawn_try(w, s, GROUP_ANIMAL);
+        if (n[GROUP_MONSTER] < MONSTERS_MAX) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
+        if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER);
     }
     spawners_tick(w, s);
     return ev;
@@ -523,6 +912,8 @@ uint32_t mob_digest(const Sim *s, uint32_t h)
         h = sim_mix(h, m->b.yaw | ((uint32_t)m->kind << 16) | ((uint32_t)m->health << 24));
         h = sim_mix(h, m->hurt | ((uint32_t)m->flags << 8) | ((uint32_t)m->fuse << 16) | ((uint32_t)m->cool << 24));
         h = sim_mix(h, m->age | ((uint32_t)m->wait << 16));
+        h = sim_mix(h, m->size | ((uint32_t)m->extra << 8) | ((uint32_t)m->ride << 16) | ((uint32_t)m->foe << 24));   /* 0.6.1 */
+        h = sim_mix(sim_mix(sim_mix(h, m->timer), (uint32_t)m->wx), (uint32_t)m->wz);
     }
     for (i = 0; i < ARROW_MAX; i++) {
         const Arrow *a = &s->arrow[i];
@@ -530,6 +921,12 @@ uint32_t mob_digest(const Sim *s, uint32_t h)
         h = sim_mix(sim_mix(sim_mix(h, (uint32_t)a->x), (uint32_t)a->y), (uint32_t)a->z);
         h = sim_mix(sim_mix(sim_mix(h, (uint32_t)a->vx), (uint32_t)a->vy), (uint32_t)a->vz);
         h = sim_mix(h, a->from | ((uint32_t)a->age << 8));
+    }
+    h = sim_mix(h, s->riding | ((uint32_t)s->last_hurt << 8));
+    for (i = 0; i < FALL_MAX; i++) {
+        const Fall *f = &s->fall[i];
+        if (!f->id) continue;
+        h = sim_mix(sim_mix(sim_mix(sim_mix(sim_mix(h, (uint32_t)f->x), (uint32_t)f->y), (uint32_t)f->z), (uint32_t)f->vy), f->id);
     }
     return h;
 }
@@ -553,7 +950,25 @@ void mob_unpack(Mob *m, const uint8_t *o)
     m->b.on_ground = o[28] & 1; m->b.in_water = (o[28] >> 1) & 3; m->b.flying = (o[28] >> 3) & 1;
     m->kind = o[29]; m->health = o[30]; m->hurt = o[31]; m->flags = o[32]; m->fuse = o[33];
     m->age = (uint16_t)ow_r16(o + 34); m->wait = (uint16_t)ow_r16(o + 36); m->cool = o[38];
-    if (m->kind >= MOB_KINDS || m->health > MOBS[m->kind].health) memset(m, 0, sizeof(*m));
+    m->size = 1; m->extra = m->ride = m->foe = 0; m->timer = 0; m->wx = m->wz = 0;   /* the extras follow in their own bytes */
+    if (m->kind >= MOB_KINDS || m->health > WOLF_HEALTH) memset(m, 0, sizeof(*m));
+}
+
+/* the 0.6.1 extras; ride and foe are passed through as they are (callers renumber them) */
+void mobx_pack(const Mob *m, uint8_t *o)
+{
+    o[0] = m->size; o[1] = m->extra; o[2] = m->ride; o[3] = m->foe;
+    ow_w16(o + 4, m->timer); ow_w32(o + 6, (uint32_t)m->wx); ow_w32(o + 10, (uint32_t)m->wz);
+}
+
+void mobx_unpack(Mob *m, const uint8_t *o)
+{
+    m->size = o[0]; m->extra = o[1]; m->ride = o[2]; m->foe = o[3];
+    m->timer = (uint16_t)ow_r16(o + 4); m->wx = (int32_t)ow_r32(o + 6); m->wz = (int32_t)ow_r32(o + 10);
+    if (m->size != 1 && m->size != 2 && m->size != 4) m->size = 1;
+    if (m->ride > MOB_MAX) m->ride = 0;
+    if (m->foe > MOB_MAX) m->foe = 0;
+    if (m->health && m->health > mob_max_health(m)) m->health = (uint8_t)mob_max_health(m);
 }
 
 void arrow_pack(const Arrow *a, uint8_t *o)
@@ -567,13 +982,27 @@ void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24]; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
+    a->from = o[24] <= ARROW_EGG ? o[24] : ARROW_PLAYER; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
+}
+
+void fall_pack(const Fall *f, uint8_t *o)
+{
+    ow_w32(o, (uint32_t)f->x); ow_w32(o + 4, (uint32_t)f->y); ow_w32(o + 8, (uint32_t)f->z); ow_w32(o + 12, (uint32_t)f->vy);
+    ow_w16(o + 16, f->id);
+}
+
+void fall_unpack(Fall *f, const uint8_t *o)
+{
+    f->x = (fx32)ow_r32(o); f->y = (fx32)ow_r32(o + 4); f->z = (fx32)ow_r32(o + 8); f->vy = (fx32)ow_r32(o + 12);
+    f->id = (bid_t)ow_r16(o + 16);
+    if (f->id >= B_COUNT) f->id = 0;
 }
 
 /* ---- how they look (boxes in 1/16 blocks, facing +z) ---- */
 #define BX(x0, y0, z0, x1, y1, z1, r, g, b) { x0, y0, z0, x1, y1, z1, r, g, b, 0 }
 static const MobBox PIG[]     = { BX(-5, 5, -8, 5, 13, 7, 30, 19, 19), BX(-4, 7, 7, 4, 15, 13, 30, 19, 19),
-                                  BX(-4, 0, 3, 4, 5, 6, 27, 16, 16),  BX(-4, 0, -7, 4, 5, -4, 27, 16, 16) };
+                                  BX(-4, 0, 3, 4, 5, 6, 27, 16, 16),  BX(-4, 0, -7, 4, 5, -4, 27, 16, 16),
+                                  BX(-5, 13, -3, 5, 14, 3, 14, 8, 4) };   /* the saddle, when it has one */
 static const MobBox COW[]     = { BX(-6, 10, -9, 6, 20, 8, 12, 8, 5), BX(-4, 14, 8, 4, 22, 14, 14, 10, 7),
                                   BX(-5, 0, 4, 5, 10, 7, 9, 6, 4),    BX(-5, 0, -8, 5, 10, -5, 9, 6, 4) };
 static const MobBox SHEEP[]   = { BX(-5, 9, -8, 5, 19, 7, 28, 28, 27), BX(-3, 13, 7, 3, 20, 13, 22, 20, 18),
@@ -590,18 +1019,33 @@ static const MobBox CREEPER[] = { BX(-4, 6, -2, 4, 18, 2, 8, 22, 6),   BX(-4, 18
                                   BX(-4, 0, 2, 4, 6, 6, 6, 18, 5),     BX(-4, 0, -6, 4, 6, -2, 6, 18, 5) };
 static const MobBox SPIDER[]  = { BX(-5, 3, -8, 5, 11, 2, 6, 5, 5),    BX(-4, 4, 2, 4, 11, 9, 8, 6, 6),
                                   BX(-11, 4, -4, 11, 6, 4, 5, 4, 4) };
+static const MobBox SQUID[]   = { BX(-6, 6, -6, 6, 18, 6, 5, 9, 17),   BX(-5, 0, -5, 5, 6, 5, 4, 7, 14) };
+static const MobBox WOLF[]    = { BX(-3, 6, -6, 3, 12, 4, 25, 25, 24), BX(-3, 8, 4, 3, 14, 9, 25, 25, 24),
+                                  BX(-1, 9, 9, 1, 12, 12, 22, 22, 21), BX(-3, 0, -5, 3, 6, 3, 23, 23, 22),
+                                  BX(-1, 9, -10, 1, 11, -6, 23, 23, 22),
+                                  BX(-3, 7, 3, 3, 9, 5, 28, 4, 4) };       /* the collar, when it is tame */
+static const MobBox WOLF_SIT[]= { BX(-3, 3, -5, 3, 11, 3, 25, 25, 24), BX(-3, 8, 3, 3, 14, 8, 25, 25, 24),
+                                  BX(-1, 9, 8, 1, 12, 11, 22, 22, 21), BX(-3, 0, -6, 3, 3, 3, 23, 23, 22),
+                                  BX(-1, 0, -9, 1, 2, -5, 23, 23, 22),
+                                  BX(-3, 7, 2, 3, 9, 4, 28, 4, 4) };
+static const MobBox SLIME[]   = { BX(-5, 0, -5, 5, 10, 5, 10, 24, 8),  BX(-3, 5, 5, -1, 7, 6, 3, 8, 3),
+                                  BX(1, 5, 5, 3, 7, 6, 3, 8, 3) };
 
-int mob_model(int kind, int sheared, const MobBox **out)
+int mob_model(const Mob *m, const MobBox **out, int *scale)
 {
-    switch (kind) {
-    case MOB_PIG:      *out = PIG;      return 4;
+    *scale = 1;
+    switch (m->kind) {
+    case MOB_PIG:      *out = PIG;      return (m->extra & MX_SADDLE) ? 5 : 4;
     case MOB_COW:      *out = COW;      return 4;
-    case MOB_SHEEP:    *out = sheared ? SHORN : SHEEP; return 4;
+    case MOB_SHEEP:    *out = (m->flags & MF_SHEARED) ? SHORN : SHEEP; return 4;
     case MOB_CHICKEN:  *out = CHICKEN;  return 4;
     case MOB_ZOMBIE:   *out = ZOMBIE;   return 4;
     case MOB_SKELETON: *out = SKELETON; return 4;
     case MOB_CREEPER:  *out = CREEPER;  return 4;
     case MOB_SPIDER:   *out = SPIDER;   return 3;
+    case MOB_SQUID:    *out = SQUID;    return 2;
+    case MOB_WOLF:     *out = (m->flags & MF_SIT) ? WOLF_SIT : WOLF; return (m->flags & MF_TAMED) ? 6 : 5;
+    case MOB_SLIME:    *out = SLIME;    *scale = m->size ? m->size : 1; return 3;
     }
     *out = NULL;
     return 0;
