@@ -1,15 +1,15 @@
-# Voxel X 0.5
+# Voxel X 0.5.1
 
 This game was called OstieCraft up to 0.2.
 
-A block-building game by Ostie Works. It runs the same world code on Windows and on Nintendo DSi (it also boots on an original DS, with a shorter view).
+A block-building game by Ostie Works. It runs the same world code on Windows and on Nintendo DSi. The DSi is the target; an original DS may not have enough memory.
 Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 
 ## Run it
 - **Windows:** put `Voxel-X.exe` in any folder and run it. Worlds are saved in a `saves` folder next to it.
   Keys: WASD move, mouse look, hold left click to dig, right click place or use, 1-9 or wheel pick a slot,
   Space jump, Shift sink, F fly (creative), E items and crafting, Esc pause, F11 fullscreen.
-- **DSi / DS:** copy `Voxel-X.nds` to the SD card and start it from a homebrew launcher
+- **DSi:** copy `Voxel-X.nds` to the SD card and start it from a homebrew launcher
   (TWiLight Menu++, a flashcart menu...). Worlds live in `voxel-x/saves` on the card.
   D-pad move, A jump, B sink, hold R to dig, L place or use, X/Y pick a slot, Start pause, Select fly (creative),
   stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory.
@@ -48,6 +48,16 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - **Gold and diamond tools**; sandstone (4 sand). Ice melts to water when broken.
 - Water, lava, sand and plants only move in the 3 x 3 columns around you; farther away they wait until you come back.
 
+## More of Beta's world (0.5.1)
+- **New blocks in new worlds:** birch trees in forests, spruce trees in snowy land and mountains, sugar cane beside water,
+  pumpkins, brown and red mushrooms in caves, clay under shallow water, lapis ore (below y 32, stone pickaxe or better),
+  redstone ore (below y 16, iron pickaxe or better), and a thin layer of snow on snowy ground. Birch and spruce logs make planks.
+  Sugar cane needs water next to the block it stands on; mushrooms need a solid block under them.
+- **Water and lava run toward the nearest drop** within 4 blocks instead of spreading evenly.
+- Worlds made by 0.5 keep their 0.5 terrain; the new blocks appear in worlds made with 0.5.1 (Terrain: Biomes).
+- Recording a replay on a world that already has edits now warns that it may not replay.
+- The FPS line shows lost lighting updates and lost quads when the DSi runs out of room for them.
+
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;
@@ -60,11 +70,11 @@ new one, never a mix. Worlds from a newer version open read-only (or not at all,
 newer version is needed). Worlds made by 0.1 and 0.2 (with a `save.oww` file) do not open in this build.
 Worlds made by 0.3 open in 0.4 and are upgraded the first time they are opened; after that 0.3 says they need a newer version.
 In the same way 0.4 worlds open in 0.4.1 (full food, nothing on the ground) and are then too new for 0.4,
-and 0.4.1 worlds open in 0.5 (still with classic terrain) and are then too new for 0.4.1.
+0.4.1 worlds open in 0.5 (still with classic terrain) and are then too new for 0.4.1, and 0.5 worlds open in 0.5.1 and are then too new for 0.5.
 
 ## Import Save
 Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.
-On the DS it browses the SD card; on Windows it browses drives, and you can also drag a folder onto the window.
+On the DSi it browses the SD card; on Windows it browses drives, and you can also drag a folder onto the window.
 This reads this game's own worlds only, not Minecraft worlds. A world made on one machine opens on the other.
 
 ## Build
@@ -72,8 +82,8 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim CEB8C2A5`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DS.)
-- Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits).
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim E703ED75`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core
 `ow-core/` holds the engine pieces that are not about blocks, shared with the other Ostie Works X games:
@@ -87,4 +97,4 @@ See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems
 ## Not in yet
 Mobs, sound, structures such as dungeons (planned for 0.6).
 At most 64 chests and furnaces per world.
-View distance on DS is short: 32 blocks on DSi (Settings > View can set 16, which draws about half as much and runs smoother in busy biomes; it applies when a world is opened), 16 on a DS. On the DS, grass and flowers are only drawn within about 20 blocks.
+View distance on the DSi is short: 32 blocks (Settings > View can set 16, which draws about half as much and runs smoother in busy biomes; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

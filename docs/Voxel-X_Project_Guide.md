@@ -1,62 +1,57 @@
 # Voxel-X: Project Guide
 
-This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renamed Voxel-X for 0.3; on screen it is "Voxel X". Sections below written before the rename still use the old names.
+This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renamed Voxel-X for 0.3; on screen it is "Voxel X". The history sections (5, 6) keep the old names where they describe that time.
 
-Written 2026-12-15 for Mason (Ostie Works). This is the hand-off document: what the project is, what exists, what has been proven, what is broken or unfinished, and what to do next.
+Started 2026-12-15 for Mason (Ostie Works), updated for 0.5.1 on 2026-12-16. This is the hand-off document: what the project is, what exists, what has been proven, what is unfinished, and what to do next.
 
-- **OstieCraft**: the game. A from-scratch Minecraft-style block game.
-- **Voxel PCDS**: the engine under it. One C99 core that runs on **Windows PC** and **Nintendo DSi** (and boots in original-DS mode with a shorter view), built so it can be ported to anything afterwards.
-- **Goal**: match Java Minecraft **Beta 1.7.3** in features and behaviour, with the **DSi as the hardware limit** (not the original DS), then grow toward the best of modern Java and Bedrock. Worlds are saved so a world made on PC opens on DSi and back.
-- **Current version**: 0.4.1 (survival follow-up) on the `survival-0.4.1` branch: items on the ground, hunger and regen, death drops, slabs, stairs and doors, a lit furnace. 0.4 (survival) is on main.
+- **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
+- **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
+- **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
+- **Current version**: 0.5.1 (finishing 0.3 to 0.5) on the `finish-0.5.1` branch: missing Beta blocks as terrain version 3, water and lava flowing toward the nearest drop, a replay warning on edited worlds, lost lighting and quads shown in the FPS line. 0.5 (World) is on main.
 
-> Honest summary: the engine core, both front ends, the menus, saving, and a small survival-ish game all work and are tested on a PC and in an emulator. **Nothing has been run on a real DSi or a real Windows PC.** The new save format (M4.3) is finished and tested (see section 6); GitHub builds and tests every push.
+> Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
 ---
 
-## 1. Contents of this zip
+## 1. What is in the repo
 
 ```
-OstieCraft/
+Voxel-X/
   README.md                  player-facing readme (controls, import, build)
-  LICENSE                    MIT
-  THIRD_PARTY.md             non-affiliation note (no Mojang code/assets used)
+  LICENSE, THIRD_PARTY.md    MIT; non-affiliation note (no Mojang code/assets used)
   Makefile                   make test | make windows
-  Makefile.ds                DS/DSi build (needs BlocksDS)
-  core/                      the engine: pure C99, integer-only, no OS or GPU headers
+  Makefile.ds                DSi build (needs BlocksDS)
+  .github/workflows/build.yml  tests, Windows and DSi builds on every push
+  core/                      the game engine: pure C99, integer-only, no OS or GPU headers
+  ow-core/                   pinned copy of the shared engine pieces (main copy in Studio-X)
   app/                       menus, HUD, game loop, bitmap font (shared by both platforms)
   plat/win/main.c            Windows front end (Win32 + OpenGL 1.1, no SDL)
-  plat/ds/                   DS/DSi front end (libnds) + icon
+  plat/ds/                   DSi front end (libnds) + icon
   tests/                     test_core.c, test_app.c
-  tools/                     gen_tables.py (sin table), gen_icon.py
-  binaries/OstieCraft.exe    Windows build of THIS source (see 3.3 for what is verified)
-  binaries/OstieCraft.nds    DS/DSi build of THIS source
-  docs/
-    OstieCraft_Project_Guide.md      this file
-    Portable_Voxel_Engine_Blueprint_v2.md   the original blueprint, improved
-  wip/save-v2/               UNFINISHED save format v2 (never compiled), see section 6
+  tools/                     gen_tables.py, gen_icon.py, sync-ow-core.sh
+  docs/                      this guide, the original engine blueprint
+  binaries/                  old 0.2 builds under the OstieCraft name (out of date; CI builds current ones)
+  wip/save-v2/               the save v2 draft, kept for history (the finished code is in core/save.c)
 ```
 
-The main tree (`core/`, `app/`, `tests/`) is the **last fully green state**: it builds with no warnings and every test passes. The half-finished v2 save code is kept out of it on purpose, in `wip/`.
+`main` is always green: it builds with no warnings and every test passes. Work happens on a branch and is merged when Mason says so.
 
-The master plan and roadmap also live in your Claude Doc **"Voxel engine build plan"** (https://claude.ai/artifact/8QXePsejXg35H8hngP3yPu). That doc has not yet been updated for M4 (see section 9).
+The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (https://claude.ai/artifact/2YpKERez6eYsZLk8nuMUvK).
 
 ---
 
 ## 2. Status at a glance
 
-| Area | State |
-|---|---|
-| Engine core (world, terrain, light, meshing, physics) | Done, tested on PC, parity-checked on DS emulator |
-| Windows front end | Done; last run under Wine on 0.1 only |
-| DS/DSi front end | Done; last run in DeSmuME (DS mode) on 0.2 |
-| Home screen: Play (New World / My Worlds / Import Save), Settings | Done |
-| Save format v1 (what ships now) | Works, power-cut tested, but capped at 4,096 saved sections |
-| **M4.1** block states (16-bit ids, names, variants) | **Done**, tests green, parity hash unchanged |
-| **M4.2** deterministic sim step + replay recorder | **Done** on PC; DS value not yet verified |
-| **M4.3** save format v2 | **Written, never compiled** (wip/) |
-| M4.4 scale tests, rebuild, emulator runs | Not started |
-| M5 onward (survival, mobs, redstone, ...) | Planned |
-| Real hardware (DSi, real Windows PC) | **Never tested** |
+| Version | What | State |
+|---|---|---|
+| 0.3 | CI, save format v2 (no section cap, blocks by name), rename to Voxel X | On main; Mason reported it working on hardware |
+| 0.3.1 | ow-core extracted (later: shared PC/DSi layers, main copy in Studio-X) | On main |
+| 0.4 | Survival: inventory, tools, recipes, health, day/night, chest, furnace | On main |
+| 0.4.1 | Ground items, hunger, death drops, slabs, stairs, doors, lit furnace | On main |
+| 0.5 | World: biomes, caves, ores, flowing water and lava, falling sand, plants, buckets | On main |
+| 0.5.1 | Finish 0.3 to 0.5: missing Beta blocks, flow toward drops, replay warning, lost counters, docs | Branch `finish-0.5.1`, waiting for Mason |
+| 0.6 | Mobs and dungeons | Next |
+| Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
 
@@ -66,33 +61,36 @@ The master plan and roadmap also live in your Claude Doc **"Voxel engine build p
 ```
 make test
 ```
-Builds `test_core` and `test_app` and runs them three ways (core; app in PC layout; app in DS two-screen layout). Expected end of output:
+Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
-power cuts: 355 kept the old state, 1 the new
-sim digest: CBB33C77
+power cuts: 467 kept the old state, 1 the new
+sim digest: E703ED75
+gen 2 hash: FECF138B  (...)
+gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
+DSi view, busiest spot: biomes 2627 (0.5 terrain 2628), classic 2673; at 16 blocks view, biomes 1141
 self-check hash: F6CF6C72
 all core tests passed
 ALL APP TESTS PASSED (pc)
 ALL APP TESTS PASSED (ds layout)
 ```
-It also runs a *float guard*: the build fails if the words `float` or `double` appear anywhere in `core/`. The simulation must be integer-only so PC and DSi agree bit for bit.
+CI fails if the self-check or sim digest changes. The gen 2 hash must never change (old worlds must keep their terrain). It also runs a *float guard*: the build fails if the words `float` or `double` appear anywhere in `core/` or `ow-core/`. The simulation must be integer-only so PC and DSi agree bit for bit.
 
 ### 3.2 Windows exe
 ```
-make windows          # needs x86_64-w64-mingw32-gcc; output build/OstieCraft.exe
+make windows          # needs x86_64-w64-mingw32-gcc; output build/Voxel-X.exe
 ```
 
 ### 3.3 DS/DSi rom
 ```
 make -f Makefile.ds BLOCKSDS=/path/to/blocksds
 ```
-**Toolchain disclosure (important):** the `.nds` in this zip was built in a sandbox with a **self-assembled BlocksDS/libnds toolchain**, not the official BlocksDS release. I had to hand-patch third-party files there (picolibc specs, a `dirent.h` layout fix, a gnu23-to-gnu2x switch) and rebuild libnds. The game source is not affected, but you should **rebuild the ROM yourself with the official BlocksDS** and use that one. The Makefile.ds header explains the variables.
+Since 0.3, GitHub builds the DSi ROM on every push with the official BlocksDS image (`skylyrac/blocksds`) and keeps the `.nds` as a build artifact. The old 0.2 ROM in `binaries/` was built with a self-assembled toolchain; don't use it.
 
 ### 3.4 Running
-Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A jump, B sink, R dig, L place, stylus drag to look, tap the hotbar to pick blocks. DSi: copy the `.nds` to the SD card and launch it with TWiLight Menu++ or a flashcart menu. Worlds live in `ostiecraft/saves` on the card, or in a `saves` folder next to the exe on PC.
+Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A jump, B sink, R dig, L place, stylus drag to look, tap the hotbar to pick blocks. DSi: copy the `.nds` to the SD card and launch it with TWiLight Menu++ or a flashcart menu. Worlds live in `voxel-x/saves` on the card, or in a `saves` folder next to the exe on PC.
 
-### 3.5 What was and was not verified for the binaries in this zip
-- Host tests (above): **pass** on the exact source in this zip.
+### 3.5 What was verified (history, 0.2 era)
+- Host tests (above): passed on the 0.2 source.
 - Windows exe: compiles cleanly. **Not re-run under Wine** since the M4 changes. The 0.1 exe was run under Wine earlier (screens, mouse look, number keys, digging).
 - DS rom: compiles cleanly. **Not re-run in the emulator** since M4.1/M4.2. The 0.2 rom was run in DeSmuME (DS mode only; it cannot emulate the DSi 16 MB mode).
 
@@ -127,7 +125,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC and DS emulator both give **F6CF6C72**. It is unchanged through the whole M4.1 refactor.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **CBB33C77** at every view radius. **Not yet seen on DS.**
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **E703ED75** at every view radius (0.5.1; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -160,7 +158,7 @@ Tools: gcc strict warnings, `-fanalyzer`, clang-tidy (bugprone, analyzer), manua
 
 ## 6. Done: M4.3, save format v2
 
-Finished Dec 16, 2026 and merged to main. `core/save.c` and `core/core.h` hold it, the tests in 6.4 are in `tests/test_core.c`, and two draft bugs were fixed: inventory items are stored under their full state name, and a region file shorter than its committed length gets its true length committed before new records go in. The text below is the plan as it was written.
+Finished Dec 16, 2026 and merged to main as part of 0.3. `core/save.c` and `core/core.h` hold it, the tests in 6.4 are in `tests/test_core.c`, and two draft bugs were fixed: inventory items are stored under their full state name, and a region file shorter than its committed length gets its true length committed before new records go in. The text below is the plan as it was written.
 
 ### 6.1 Why
 v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error message "SAVE FAILED - check card/disk" is misleading). It also stores raw block ids, so any change to the block list breaks old worlds. You asked for a format that can hold the **full modern block set from the start** so versions convert cleanly. Old 0.1/0.2 worlds may be broken by this; that was approved.
@@ -207,26 +205,22 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 
 ## 7. Known problems and things that need fixing
 
-### Bugs / risks in the current green tree
-1. **4,096-section save cap** and a misleading error message (v1). Fixed by v2.
-2. **Memory**: blocks are now 16-bit, so each section is 4 KB bigger. Previously measured pool sizes (see 5.2) were before this. **Re-measure**, especially DS mode (4 MB). The DSi (16 MB) is the target; if DS mode no longer fits, show "Not enough memory" or shrink the view rather than crash. This is the first item of M4.4.
-3. **DSi power button / lid close** may lose up to 60 s of edits (autosave interval). Unverified; needs real hardware.
-4. **Light queue overflow** is only counted (`lost_light`), never reported. Zero in all tests, but large explosions later could trigger it.
-5. **Click latency** up to 50 ms (see 5.3). If it feels bad on hardware, the sim could be ticked from the input path.
-6. **Replay limits**: a recording only verifies if started on a world with no earlier edits (it replays from the seed). The in-game toggle does not warn about this. Never tested on hardware.
-7. `core_check()` and `sim_selftest()` are two separate checks; the old one still has its own copy of the movement script rather than going through `sim_step`. Harmless, but should be unified at M5.
-8. `build/` was committed into the local git baseline during development. Irrelevant for this zip (excluded) but clean it if you put the project in git.
+### Open
+1. **DSi power button / lid close** may lose up to 60 s of edits (autosave interval). Unverified; needs real hardware.
+2. **Click latency** up to 50 ms (see 5.3). If it feels bad on hardware, the sim could be ticked from the input path.
+3. **Replay limits**: a recording only verifies if started on a world with no earlier edits (it replays from the seed). Since 0.5.1 the in-game toggle warns ("Recording: edited world, may not replay").
+4. `core_check()` and `sim_selftest()` are two separate checks; the old one still has its own copy of the movement script rather than going through `sim_step`. Harmless.
+5. **Original DS**: not a target (Mason, 2026-12-16). DSi memory is about 7 MB of 16 MB; an original DS (4 MB) may refuse to start a world, and that is accepted.
+6. **DSi polygons**: the busiest spot at the 32-block view sends about 2,630 polygons, over the hardware's 2,048; Settings > View (16 blocks, about 1,140) is the fix when it stutters.
 
-### Never tested anywhere
-- A real DSi, a real DS, a real Windows PC (everything so far: host tests, DeSmuME DS mode, Wine).
-- DSi 16 MB mode (the emulator cannot do it).
+### Fixed since this list was first written
+- The 4,096-section save cap (save v2, 0.3); the 16-bit block memory re-measure (0.3: about 7 MB on DSi); `build/` in git.
+- Light queue and quad pool overflows are now shown: the FPS line reads "lost: N light, N quads" when either is above zero (0.5.1).
+
+### Never tested on hardware
+- 0.4 onward on a real DSi or Windows PC (0.3 was reported working).
 - Real SD-card power-cut durability.
-- The sim digest `CBB33C77` on DS.
 - A 10-minute replay run (gate G5).
-- The renamed 0.2 / M4 exe under Wine.
-
-### Toolchain
-- The ROM was built with a self-assembled toolchain (section 3.3). Rebuild with the official BlocksDS.
 
 ---
 
@@ -271,8 +265,17 @@ Biomes, caves, more ores, trees and plants, water/lava flow, structures. New gen
 - Buckets (empty, water, lava), gold and diamond tools, sandstone, ice, snow, obsidian; lava burns and slows, cactus hurts.
 - Data version 4 (new blocks, water and lava levels); the save commit gains a trailing block-update section, read only when present. Replay version 4 (the generator version is in the header). Check numbers: self-check `F6CF6C72` (unchanged), sim `CEB8C2A5` (new).
 - DSi drawing: plants are only drawn in sections within 20 blocks. Measured with the DS's own culling at DSi view (radius 3), the busiest biome spot sends about 2,630 polygons, about the same as classic terrain's busiest spot (about 2,670); the plan's 1,700 is met at the 16-block view (about 1,140). Mason chose an in-game setting: Settings > View on the DSi switches between 32 blocks (default) and 16, kept in settings.txt and used when a world is opened.
-- Moved to 0.6: simple structures (dungeons). Liquids spread evenly rather than toward the nearest drop; sand falls instantly rather than as a moving block.
+- Moved to 0.6: simple structures (dungeons). Sand falls instantly rather than as a moving block.
 - Test: unit tests for version 2 (repeatable, differs from version 1, every biome, the new ores and plants), water spreading and draining, lava meeting water, falling sand and gravel, plants losing ground, buckets in survival, the update queue in replays, and the DSi polygon count; the scripted replay and app tests pass. The play test is Mason's to do, or skipped.
+
+0.5.1 status (written 2026-12-16, branch `finish-0.5.1`), finishing 0.3 to 0.5 before 0.6:
+- Generator version 3 (`GEN_VERSION` 3), added beside 1 and 2 (version 2's output is unchanged, hash `FECF138B`): birch trees in forests, spruce in snowy land and mountains, sugar cane by water, pumpkin patches, brown and red mushrooms on cave floors, clay under shallow water, lapis ore below y 32 and redstone ore below y 16, thin snow on snowy ground. Birch and spruce logs make planks and burn. New worlds get version 3; 0.5 worlds keep version 2.
+- Water and lava run toward the nearest drop within 4 blocks, as in Beta; with no drop in reach they spread every way as before.
+- Recording a replay on a world that already has edits shows a warning. The FPS line shows lost lighting updates and lost quads when there are any.
+- Data version 5, replay version 5 (block ids moved). Check numbers: self-check `F6CF6C72` (unchanged), gen 2 `FECF138B` (unchanged), sim `E703ED75` (new, because the scripted run's log states have new ids).
+- DSi drawing: the busiest spot stays at about 2,630 polygons (snowy land 2,195 with the thin snow merged), under classic terrain's 2,670.
+- Dropped: a low-memory fallback for the original DS (not a target).
+- Test: unit tests for version 3's counts, the DSi polygon count, water running toward an edge, sugar cane needing water, and spruce planks; the scripted replay and app tests pass.
 
 ### M7 Mobs
 Entities and their saving (via the preserved-records mechanism), pathing, spawning, combat. The DSi 2,048-polygon cap limits how many can be on screen.
@@ -288,14 +291,14 @@ Taller worlds, modern blocks and mechanics. The v2 format already stores names a
 
 The Beta 1.7.3 list below is from memory and **must be checked against a reference at each milestone**.
 
-**Exists today:** 16 blocks (air, stone, grass, dirt, cobblestone, planks, log, leaves, sand, water, glass, bedrock, coal ore, iron ore, lamp, brick) plus log axis variants; terrain with hills, water, trees and ores; creative and a minimal survival mode (dig to collect, place to spend); a 12-slot hotbar; 5 hard-coded crafting recipes; walking, jumping, swimming, flying (creative); light with day-style sky light only (no day/night); autosave every 60 s; New World / My Worlds / Import Save / Settings.
+**Exists in 0.5.1:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; creative mode; autosave; New World / My Worlds / Import Save / Settings.
 
-**Missing (all planned):** health and damage (including fall damage), day/night and sun/moon, tools, tool durability and mining speed, drops other than the block itself, full recipe/crafting grid, furnace/smelting, chests, doors, stairs/slabs, ladders, signs, beds, torches, flowing water and lava, falling sand/gravel, fire, TNT, farmland and crops, mobs (zombie, skeleton, creeper, spider, pig, cow, sheep, chicken), item entities, weather, sound and music, redstone, minecart/boat, portals and the Nether, biomes, caves and ravines, dungeons/villages, multiplayer (not in scope), controller/touch polish.
+**Missing (planned for 0.6 to 1.0):** mobs (zombie, skeleton, creeper, spider, pig, cow, sheep, chicken) and combat, dungeons, ladders, signs, beds, torches, fences, fire, TNT, farmland and crops (wheat, bread), wool and dyes, more recipes (lapis, redstone and the blocks that use them), redstone wiring, minecarts and rails, boats, portals and the Nether, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
 - A world-picker screen with delete/rename/world info.
-- Settings: view distance on PC is adjustable; on DS it is fixed. Add key rebinding on PC.
+- Settings: view distance on PC is adjustable; on DSi it is 32 or 16 blocks. Add key rebinding on PC.
 - Documentation of the file formats for outside tools.
 
 ---
@@ -304,8 +307,11 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 | Decision | Choice |
 |---|---|
-| Names | Game: OstieCraft. Engine: Voxel PCDS. |
-| Target | Beta 1.7.3 features and behaviour first; DSi is the limit (not the DS) |
+| Names | Game: Voxel X (repo Voxel-X), was OstieCraft up to 0.2. Shared engine: ow-core. |
+| Target | 1.0 = Beta 1.7.3 features and behaviour on PC and DSi; DSi only, not the original DS |
+| New terrain | Added as a new generator version; old versions stay unchanged and selectable |
+| DSi view | In-game setting: 32 blocks (default) or 16 |
+| Work flow | Each version on a branch, merged when Mason says; long play tests are his to do or skip |
 | Seed/terrain | "Beta-like, not identical": own integer generator; seeds do not match real Beta |
 | Save format | Plan for the full modern block set from the start (names + properties); add a converter only if a future version needs one; breaking old 0.1/0.2 worlds is OK |
 | First slice | Survival core |
@@ -324,9 +330,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Finish M4.3 (section 6.4), keeping `make test` green at each step.
-2. M4.4: re-measure memory, run the 100,000-section test, rebuild both targets.
-3. Run the new `.nds` in the emulator and check **both** parity hashes (`F6CF6C72` and `sim CBB33C77`). Run the `.exe` under Wine.
-4. Rebuild the ROM with the **official** BlocksDS and try it on real hardware if you can; this is the single most valuable unknown to close.
-5. Update the Claude Doc plan (G6 notes, section-pool/air elision **deferred** because it is not needed at DSi view radius 3 and should be revisited for tall modern worlds, replay recorder done).
-6. Start M5.
+1. Merge 0.5.1 when Mason says.
+2. 0.6: mobs (entities saved through the preserved-records mechanism, pathing, spawning, combat) and dungeons. Keep the DSi polygon count in the test, since mobs add polygons.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim E703ED75`).
