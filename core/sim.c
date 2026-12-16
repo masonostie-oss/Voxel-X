@@ -247,11 +247,23 @@ static int open_cell(bid_t id)
     return id == B_AIR || (!b->solid && (b->flags & BF_PLANT));
 }
 
-static int plant_ground(bid_t plant, bid_t below)
+/* can this plant stand at x,y,z? */
+static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32_t z)
 {
-    int b = state_base(below);
+    bid_t below = world_get(w, x, y - 1, z);
+    int b = state_base(below), i;
     if (plant == B_CACTUS) return b == B_SAND || b == B_CACTUS;
     if (plant == B_DEAD_BUSH) return b == B_SAND;
+    if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM || plant == B_SNOW_LAYER)
+        return BLOCKS[below].solid && BLOCKS[below].opaque;
+    if (plant == B_SUGAR_CANE) {                        /* on cane, or on ground that touches water */
+        static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+        if (b == B_SUGAR_CANE) return 1;
+        if (b != B_GRASS && b != B_DIRT && b != B_SAND) return 0;
+        for (i = 0; i < 4; i++)
+            if (BLOCKS[world_get(w, x + D[i][0], y - 1, z + D[i][1])].liquid == LIQ_WATER) return 1;
+        return 0;
+    }
     return b == B_GRASS || b == B_DIRT;
 }
 
@@ -339,7 +351,7 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         else set_block(w, s, x, ly, z, id);
         return;
     }
-    if ((b->flags & BF_PLANT) && !plant_ground(state_base(id), world_get(w, x, y - 1, z)))
+    if ((b->flags & BF_PLANT) && !plant_ground(w, (bid_t)state_base(id), x, y, z))
         wash_away(w, s, x, y, z, id, B_AIR);           /* no ground: it pops off */
 }
 
@@ -519,10 +531,10 @@ static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
 /* ---- placing ---- */
 static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
 {
-    if (it == B_LOG) {
-        if (r->px != r->x) return (bid_t)state_with(B_LOG, "axis=x");
-        if (r->pz != r->z) return (bid_t)state_with(B_LOG, "axis=z");
-        return B_LOG;
+    if (IS_LOG(it)) {
+        if (r->px != r->x) return (bid_t)state_with(it, "axis=x");
+        if (r->pz != r->z) return (bid_t)state_with(it, "axis=z");
+        return it;
     }
     if (it == B_PLANK_STAIRS || it == B_COBBLE_STAIRS) {   /* they climb the way the player looks */
         fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
@@ -620,7 +632,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (it == B_DOOR) return place_door(w, s, &r, k);
     there = world_get(w, r.px, r.py, r.pz);
     if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
-    if ((BLOCKS[it].flags & BF_PLANT) && !plant_ground(it, world_get(w, r.px, r.py - 1, r.pz))) return 0;
+    if ((BLOCKS[it].flags & BF_PLANT) && !plant_ground(w, it, r.px, r.py, r.pz)) return 0;
     if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
     if (r.py < 0 || r.py >= WORLD_H) return 0;
     i = ENT_MAX;

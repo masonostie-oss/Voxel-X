@@ -23,7 +23,7 @@ static void set(uint8_t *l, int ch, int v)
 static int cost(bid_t b)
 {
     if (BLOCKS[b].opaque) return 15;
-    return (BLOCKS[b].liquid == LIQ_WATER || b == B_LEAVES || b == B_ICE) ? 2 : 1;
+    return (BLOCKS[b].liquid == LIQ_WATER || IS_LEAVES(b) || b == B_ICE) ? 2 : 1;
 }
 
 static void q_clear(LightQueue *q) { q->head = q->tail = 0; }

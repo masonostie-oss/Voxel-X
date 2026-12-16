@@ -53,6 +53,19 @@ BlockInfo BLOCKS[STATE_MAX] = {
     PLANT("Dandelion",   "dandelion",  T_DANDELION,  B_DANDELION, 0),
     PLANT("Rose",        "rose",       T_ROSE,       B_ROSE,      0),
     PLANT("Dead bush",   "dead_bush",  T_DEAD_BUSH,  B_AIR,       BF_REPLACE),
+    /* 0.5.1: the rest of Beta's world. Lapis and redstone ore drop themselves until their uses arrive */
+    BLK("Birch log",     "birch_log",      "axis=y",    1, 1,  0, T_LOG_TOP,      T_BIRCH_SIDE,    T_LOG_TOP,      B_BIRCH_LOG,  20, TOOL_AXE,  0),
+    BLK("Birch leaves",  "birch_leaves",   NULL,        1, 0,  0, T_BIRCH_LEAVES, T_BIRCH_LEAVES,  T_BIRCH_LEAVES, B_AIR,         2, TOOL_NONE, 0),
+    BLK("Spruce log",    "spruce_log",     "axis=y",    1, 1,  0, T_LOG_TOP,      T_SPRUCE_SIDE,   T_LOG_TOP,      B_SPRUCE_LOG, 20, TOOL_AXE,  0),
+    BLK("Spruce leaves", "spruce_leaves",  NULL,        1, 0,  0, T_SPRUCE_LEAVES,T_SPRUCE_LEAVES, T_SPRUCE_LEAVES,B_AIR,         2, TOOL_NONE, 0),
+    PLANT("Sugar cane",    "sugar_cane",     T_SUGAR_CANE,     B_SUGAR_CANE,     0),
+    BLF("Pumpkin",       "pumpkin",        1, 1, T_PUMPKIN_TOP, T_PUMPKIN_SIDE, T_PUMPKIN_TOP, B_PUMPKIN,     10, TOOL_AXE,    0, 0),
+    PLANT("Brown mushroom","brown_mushroom", T_BROWN_MUSHROOM, B_BROWN_MUSHROOM, 0),
+    PLANT("Red mushroom",  "red_mushroom",   T_RED_MUSHROOM,   B_RED_MUSHROOM,   0),
+    BLF("Clay",          "clay",           1, 1, T_CLAY,        T_CLAY,         T_CLAY,        B_CLAY,         6, TOOL_SHOVEL, 0, 0),
+    BLF("Lapis ore",     "lapis_ore",      1, 1, T_LAPIS_ORE,   T_LAPIS_ORE,    T_LAPIS_ORE,   B_LAPIS_ORE,   30, TOOL_PICK,   2, 0),
+    BLF("Redstone ore",  "redstone_ore",   1, 1, T_REDSTONE_ORE,T_REDSTONE_ORE, T_REDSTONE_ORE,B_REDSTONE_ORE,30, TOOL_PICK,   3, 0),
+    { "Snow layer", "snow", NULL, 0, 0, 0, { T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW }, B_AIR, 1, TOOL_SHOVEL, 0, SHAPE_LAYER, 0, 0, BF_PLANT | BF_REPLACE },
 };
 int STATE_COUNT = B_COUNT;
 
@@ -75,6 +88,7 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 1, { { 0, 0, 0, 4, 1, 4 } } },                         /* flowing liquid, thin */
     { 1, { { 0, 0, 0, 4, 2, 4 } } },
     { 1, { { 0, 0, 0, 4, 3, 4 } } },
+    { 1, { { 0, 0, 0, 4, 1, 4 } } },                         /* a thin layer of snow */
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -158,6 +172,10 @@ void registry_init(void)
     static const struct { bid_t base; const char *props; uint8_t tex[6]; } X[] = {
         { B_LOG, "axis=x", { T_LOG_TOP, T_LOG_TOP, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE } },
         { B_LOG, "axis=z", { T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_TOP, T_LOG_TOP } },
+        { B_BIRCH_LOG,  "axis=x", { T_LOG_TOP, T_LOG_TOP, T_BIRCH_SIDE, T_BIRCH_SIDE, T_BIRCH_SIDE, T_BIRCH_SIDE } },
+        { B_BIRCH_LOG,  "axis=z", { T_BIRCH_SIDE, T_BIRCH_SIDE, T_BIRCH_SIDE, T_BIRCH_SIDE, T_LOG_TOP, T_LOG_TOP } },
+        { B_SPRUCE_LOG, "axis=x", { T_LOG_TOP, T_LOG_TOP, T_SPRUCE_SIDE, T_SPRUCE_SIDE, T_SPRUCE_SIDE, T_SPRUCE_SIDE } },
+        { B_SPRUCE_LOG, "axis=z", { T_SPRUCE_SIDE, T_SPRUCE_SIDE, T_SPRUCE_SIDE, T_SPRUCE_SIDE, T_LOG_TOP, T_LOG_TOP } },
         /* faces: +x -x +y -y +z -z. south = front on +z */
         { B_FURNACE, "facing=north", { S, S, U, U, S, F } },
         { B_FURNACE, "facing=east",  { F, S, U, U, S, S } },
@@ -392,6 +410,41 @@ void tex_generate(int t, uint16_t out[256])
         case T_DEAD_BUSH:
             c = ((y >= 9 && (x == 7 || x == 8)) || (y >= 4 && y < 9 && (x - 7 == 9 - y || 8 - x == 9 - y)) ||
                  (y >= 2 && y < 6 && (x == 3 || x == 12))) ? rgb(130, 96, 50) : 0;
+            break;
+        case T_SUGAR_CANE:                                            /* three stalks with joints */
+            if (x == 3 || x == 8 || x == 12) c = ((y + x) % 6 == 0) ? rgb(150, 190, 110) : speck(t, x, y, 120, 180, 90, 12);
+            else if ((x == 4 || x == 9 || x == 13) && (y + x) % 6 == 1) c = rgb(100, 160, 70);
+            else c = 0;
+            break;
+        case T_BROWN_MUSHROOM:
+        case T_RED_MUSHROOM:
+            if (x >= 7 && x <= 8 && y >= 10) c = rgb(220, 210, 190);     /* the stem */
+            else if (y >= 6 && y <= 9 && x >= 4 && x <= 11 && !((x == 4 || x == 11) && y == 6)) {
+                if (t == T_RED_MUSHROOM) c = (th(t, x, y) % 5 == 0) ? rgb(240, 240, 240) : speck(t, x, y, 200, 30, 30, 10);
+                else c = speck(t, x, y, 150, 110, 80, 10);
+            } else c = 0;
+            break;
+        case T_BIRCH_SIDE:
+            c = (th(t, x / 3, y / 2) % 7 == 0) ? rgb(50, 50, 46) : speck(t, x, y / 4, 216, 214, 204, 8);
+            break;
+        case T_BIRCH_LEAVES:
+            c = (h % 6 == 0) ? 0 : speck(t, x, y, 96, 140, 60, 24);
+            break;
+        case T_SPRUCE_SIDE: c = speck(t, x, y / 5, (x % 3 == 0) ? 52 : 82, (x % 3 == 0) ? 36 : 58, 30, 8); break;
+        case T_SPRUCE_LEAVES:
+            c = (h % 7 == 0) ? 0 : speck(t, x, y, 40, 80, 52, 18);
+            break;
+        case T_PUMPKIN_TOP:
+            if (x >= 7 && x <= 8 && y >= 7 && y <= 8) c = rgb(90, 80, 30);   /* the stalk */
+            else c = speck(t, x, y, 214, 120, 24, 12);
+            break;
+        case T_PUMPKIN_SIDE: c = (x % 4 == 0) ? speck(t, x, y, 170, 88, 16, 8) : speck(t, x, y, 220, 128, 28, 10); break;
+        case T_CLAY:         c = speck(t, x / 2, y / 2, 160, 166, 178, 8); break;
+        case T_LAPIS_ORE:
+        case T_REDSTONE_ORE:
+            c = speck(T_STONE, x / 2, y, 128, 128, 132, 14);
+            if (th(t, x / 3, y / 3) % 4 == 0 && h % 4 != 0)
+                c = (t == T_LAPIS_ORE) ? speck(t, x, y, 30, 60, 170, 14) : speck(t, x, y, 200, 20, 20, 14);
             break;
         default:          c = rgb(255, 0, 255); break;
         }

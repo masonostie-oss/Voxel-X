@@ -92,6 +92,9 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 Quad q;
                 const BlockInfo *nb = &BLOCKS[blk[p + STRIDE[a[0]] * SIGN[f]]];
                 if (edge && (nb->opaque || (bi->liquid && nb->liquid == bi->liquid))) continue;
+                if (edge && bi->shape == SHAPE_LAYER && nb == bi && f != 2) continue;   /* snow beside snow: no walls */
+                if (bi->shape == SHAPE_LAYER && (f == 2 || w->lean_mesh) && blk[p - 324] != B_AIR && !BLOCKS[blk[p - 324]].shape)
+                    continue;    /* its top was drawn with the block under it; small screens draw it flat, with no sides */
                 if (b[3 + a[1]] == b[a[1]] || b[3 + a[2]] == b[a[2]]) continue;   /* the edge-on side of a flat plane */
                 pos[a[0]] = cell[a[0]] * 4 + plane;
                 pos[a[1]] = cell[a[1]] * 4 + b[a[1]];
@@ -156,9 +159,17 @@ void mesh_section(World *w, Column *c, int sy)
                     const BlockInfo *bi;
                     mask[v][u] = 0;
                     if (b == B_AIR || BLOCKS[b].shape) continue;   /* shaped blocks: see shaped_pass */
+                    if (f == 2 && BLOCKS[n].shape == SHAPE_LAYER) {
+                        /* thin snow: its top is drawn here, a quarter up (flat on small screens), so a snowfield merges into few quads */
+                        l = lit[p + sn];
+                        if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
+                        mask[v][u] = (uint16_t)(0xC000 | (l << 6) | BLOCKS[n].tex[2]);
+                        any = 1;
+                        continue;
+                    }
                     if (BLOCKS[n].opaque || n == b) {
                         /* leaves keep their inner faces so canopies look full */
-                        if (w->lean_mesh || !(b == B_LEAVES && n == B_LEAVES && SIGN[f] > 0)) continue;
+                        if (w->lean_mesh || !(IS_LEAVES(b) && n == b && SIGN[f] > 0)) continue;
                     }
                     bi = &BLOCKS[b];
                     if (bi->liquid && BLOCKS[n].liquid == bi->liquid && !BLOCKS[n].shape) continue;   /* inside a pool */
@@ -188,6 +199,10 @@ void mesh_section(World *w, Column *c, int sy)
                 pos[a[0]] = (uint8_t)slice; pos[a[1]] = (uint8_t)u; pos[a[2]] = (uint8_t)v;
                 q.x = pos[0]; q.y = pos[1]; q.z = pos[2];
                 q.w = (uint8_t)qw; q.h = (uint8_t)qh; q.face = (uint8_t)f;
+                if (key & 0x4000) {                        /* the top of thin snow, in quarter blocks */
+                    q.x = (uint8_t)(q.x * 4); q.y = (uint8_t)(q.y * 4 + (w->lean_mesh ? 4 : 5)); q.z = (uint8_t)(q.z * 4);
+                    q.w = (uint8_t)(qw * 4); q.h = (uint8_t)(qh * 4); q.face = (uint8_t)(f | QUAD_FINE);
+                }
                 q.tex = (uint8_t)(key & 63); q.light = (uint8_t)((key >> 6) & 0xFF);
                 emit(w, s, q);
             }

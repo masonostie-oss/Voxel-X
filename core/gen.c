@@ -181,18 +181,43 @@ int gen_surface(uint64_t seed, int gen, int32_t x, int32_t z)
     return gen >= 2 ? gen2_height(seed, x, z, NULL) : gen_height(seed, x, z);
 }
 
-static void tree2_info(uint64_t seed, int32_t x, int32_t z, int *h, int *trunk)
+enum { TREE_OAK, TREE_BIRCH, TREE_SPRUCE };
+
+/* version 3 adds birch (some of the forest) and spruce (snowy lands and mountains); version 2 grows oak only */
+static void tree2_info(uint64_t seed, int v3, int32_t x, int32_t z, int *h, int *trunk, int *kind)
 {
     static const uint8_t CHANCE[BIOME_COUNT] = { 10, 80, 0, 30, 25, 0 };   /* percent of 6x6 cells, by biome */
     int32_t cx = x >= 0 ? x / 6 : -((-x + 5) / 6), cz = z >= 0 ? z / 6 : -((-z + 5) / 6);
     uint32_t c = hash3(seed, cx, 2, cz, 1303);
     int boost, biome;
     *trunk = 0;
+    *kind = TREE_OAK;
     if (x != cx * 6 + 1 + (int)(c % 4) || z != cz * 6 + 1 + (int)((c >> 4) % 4)) return;
     *h = gen2_height(seed, x, z, &boost);
     biome = biome_of(seed, x, z, *h, boost);
     if ((int)((c >> 8) % 100) >= CHANCE[biome] || *h <= SEA_LEVEL + 1 || *h > 100) return;
     *trunk = 4 + (int)(hash3(seed, x, 1, z, 1202) % 3);
+    if (!v3) return;
+    if (biome == BIOME_SNOWY || (biome == BIOME_MOUNTAINS && (c >> 20) % 3 != 0)) {
+        *kind = TREE_SPRUCE;
+        *trunk += 2;                                     /* spruce stand taller */
+    } else if (biome == BIOME_FOREST && (c >> 20) % 5 == 0) {
+        *kind = TREE_BIRCH;
+        *trunk += 1;
+    }
+}
+
+/* does any side of x,z sit lower than the sea (so water touches the shore block)? */
+static int by_water(uint64_t seed, int hs[16][16], int32_t ox, int32_t oz, int x, int z)
+{
+    static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    int i;
+    for (i = 0; i < 4; i++) {
+        int nx = x + D[i][0], nz = z + D[i][1];
+        int nh = (nx >= 0 && nx < 16 && nz >= 0 && nz < 16) ? hs[nz][nx] : gen2_height(seed, ox + nx, oz + nz, NULL);
+        if (nh < SEA_LEVEL) return 1;
+    }
+    return 0;
 }
 
 /* trilinear lattice noise for one section: corners precomputed, then blended per cell */
@@ -217,7 +242,8 @@ static int32_t lat_at(const Lat *l, int x, int y, int z)
     return lerp256(a, b, fz);
 }
 
-static void gen2_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+/* versions 2 and 3. Version 3 only adds (v3 checks): version 2's output must never change */
+static void gen2_section(uint64_t seed, int v3, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int32_t ox = cx * 16, oz = cz * 16;
     int oy = sy * 16, x, y, z, tx, tz, i;
@@ -249,13 +275,19 @@ static void gen2_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t ou
         default:              top = B_GRASS; under = B_DIRT; deep = 4; break;
         }
         if (wet && biome != BIOME_OCEAN) top = under = (ph % 7 == 0) ? B_GRAVEL : B_SAND;
+        /* v3: clay patches under shallow water */
+        int clay = v3 && h < SEA_LEVEL && h > SEA_LEVEL - 8 && noise2(seed, ox + x, oz + z, 3, 1081) < 13000;
+        /* v3: sugar cane on shore blocks that touch the sea, 1 to 3 tall */
+        int cane = v3 && h == SEA_LEVEL && biome != BIOME_SNOWY && top != B_GRAVEL && ph % 5 == 2
+                   && by_water(seed, hs, ox, oz, x, z) ? 1 + (int)((ph >> 9) % 3) : 0;
         for (y = 0; y < 16; y++) {
             int wy = oy + y;
             bid_t id = B_AIR;
             if (wy == 0 || (wy <= 4 && hash3(seed, ox + x, wy, oz + z, 1501) % 4 < (uint32_t)(5 - wy))) id = B_BEDROCK;
             else if (wy <= h) {
                 int32_t n = lat_at(&cheese, x, y, z), a, b;
-                if (wy == h) id = top;
+                if (clay && wy > h - 2) id = B_CLAY;
+                else if (wy == h) id = top;
                 else if (wy > h - deep) id = under;
                 else if (biome == BIOME_DESERT && wy > h - deep - 3) id = B_SANDSTONE;
                 else {
@@ -266,6 +298,8 @@ static void gen2_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t ou
                     else if (wy < 64 && o % 113 == 1) id = B_IRON_ORE;
                     else if (wy < 32 && o % 331 == 2) id = B_GOLD_ORE;
                     else if (wy < 16 && o % 761 == 3) id = B_DIAMOND_ORE;
+                    else if (v3 && wy < 32 && o % 401 == 4) id = B_LAPIS_ORE;
+                    else if (v3 && wy < 16 && o % 127 == 5) id = B_REDSTONE_ORE;
                 }
                 /* caves: big rooms where one noise is high, tunnels where two noises cross their middle.
                  * They stay below the sea floor so water never hangs over air; the deepest fill with lava */
@@ -276,11 +310,18 @@ static void gen2_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t ou
                     id = wy <= 10 ? B_LAVA : B_AIR;
             } else if (wy <= SEA_LEVEL) {
                 id = (wy == SEA_LEVEL && biome == BIOME_SNOWY) ? B_ICE : B_WATER;
+            } else if (cane && wy > h && wy <= h + cane) {
+                id = B_SUGAR_CANE;
             } else if (wy == h + 1 && h > SEA_LEVEL) {
                 /* plants on the surface */
                 if (biome == BIOME_DESERT) {
                     if (ph % 150 == 0) id = B_CACTUS;
                     else if (ph % 90 == 1) id = B_DEAD_BUSH;
+                } else if (v3 && top == snowy) {
+                    id = B_SNOW_LAYER;                         /* v3: thin snow over snowy ground */
+                } else if (v3 && top == B_GRASS && ph % 6 == 3
+                           && hash3(seed, floor_shift(ox + x, 3), 4, floor_shift(oz + z, 3), 1411) % 60 == 0) {
+                    id = B_PUMPKIN;                            /* v3: a few pumpkin patches */
                 } else if (top == B_GRASS) {
                     int grass = biome == BIOME_FOREST ? 8 : biome == BIOME_MOUNTAINS ? 14 : 4;
                     if (ph % (uint32_t)grass == 0) id = B_TALL_GRASS;
@@ -294,12 +335,39 @@ static void gen2_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t ou
         }
     }
 
+    /* v3: mushrooms on cave floors (in the dark, as in Beta) */
+    if (v3) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) for (y = 1; y < 16; y++) {
+        int wy = oy + y;
+        uint32_t m;
+        if (out[CIDX(x, y, z)] != B_AIR || wy >= hs[z][x] - 4 || wy <= 10) continue;
+        if (!BLOCKS[out[CIDX(x, y - 1, z)]].opaque || !BLOCKS[out[CIDX(x, y - 1, z)]].solid) continue;
+        m = hash3(seed, ox + x, wy, oz + z, 1421);
+        if (m % 60 == 0) out[CIDX(x, y, z)] = (m >> 8) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;
+    }
+
     for (tz = -2; tz < 18; tz++) for (tx = -2; tx < 18; tx++) {
-        int h = 0, trunk, top, dy;
-        tree2_info(seed, ox + tx, oz + tz, &h, &trunk);
+        int h = 0, trunk, top, dy, kind;
+        bid_t log, leaves;
+        tree2_info(seed, v3, ox + tx, oz + tz, &h, &trunk, &kind);
         if (!trunk) continue;
         top = h + trunk;
         if (top + 2 < oy || h > oy + 15) continue;
+        log = kind == TREE_BIRCH ? B_BIRCH_LOG : kind == TREE_SPRUCE ? B_SPRUCE_LOG : B_LOG;
+        leaves = kind == TREE_BIRCH ? B_BIRCH_LEAVES : kind == TREE_SPRUCE ? B_SPRUCE_LEAVES : B_LEAVES;
+        if (kind == TREE_SPRUCE) {                       /* a cone: rings of 1 and 2 down the trunk, a tip on top */
+            for (dy = 1; dy >= 3 - trunk; dy--) {
+                int k = 1 - dy, r = k == 0 ? 0 : k <= 2 ? 1 : 2, a, b, ly = top + dy - oy;
+                for (b = -r; b <= r; b++) for (a = -r; a <= r; a++) {
+                    if (r == 2 && (a == r || a == -r) && (b == r || b == -r)) continue;
+                    if (tx + a >= 0 && tx + a < 16 && tz + b >= 0 && tz + b < 16 && ly >= 0 && ly < 16
+                        && (BLOCKS[out[CIDX(tx + a, ly, tz + b)]].flags & BF_PLANT)) out[CIDX(tx + a, ly, tz + b)] = B_AIR;
+                    put(out, tx + a, ly, tz + b, leaves, 1);
+                }
+            }
+            for (dy = 1; dy < trunk; dy++) put(out, tx, h + dy - oy, tz, log, 0);
+            put(out, tx, h - oy, tz, B_DIRT, 0);
+            continue;
+        }
         for (dy = -2; dy <= 1; dy++) {
             int r = dy < 0 ? 2 : 1, a, b;
             for (b = -r; b <= r; b++) for (a = -r; a <= r; a++) {
@@ -307,16 +375,16 @@ static void gen2_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t ou
                 if ((a == r || a == -r) && (b == r || b == -r) && (dy >= 0)) continue;
                 if (tx + a >= 0 && tx + a < 16 && tz + b >= 0 && tz + b < 16 && ly >= 0 && ly < 16
                     && (BLOCKS[out[CIDX(tx + a, ly, tz + b)]].flags & BF_PLANT)) out[CIDX(tx + a, ly, tz + b)] = B_AIR;
-                put(out, tx + a, ly, tz + b, B_LEAVES, 1);
+                put(out, tx + a, ly, tz + b, leaves, 1);
             }
         }
-        for (dy = 1; dy < trunk; dy++) put(out, tx, h + dy - oy, tz, B_LOG, 0);
+        for (dy = 1; dy < trunk; dy++) put(out, tx, h + dy - oy, tz, log, 0);
         put(out, tx, h - oy, tz, B_DIRT, 0);
     }
 }
 
 void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
-    if (gen >= 2) gen2_section(seed, cx, sy, cz, out);
+    if (gen >= 2) gen2_section(seed, gen >= 3, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
 }

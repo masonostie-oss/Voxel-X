@@ -12,7 +12,7 @@
 #define WORLD_SECS_Y 8
 #define WORLD_H      128
 #define SEA_LEVEL    63
-#define GEN_VERSION  2                /* the newest terrain; 1 (classic) stays selectable */
+#define GEN_VERSION  3                /* the newest terrain; 1 (classic) and 2 stay selectable or readable */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
 
 /* ---- blocks: IDs are permanent, never renumber ---- */
@@ -23,6 +23,8 @@ enum {
     B_PLANK_SLAB, B_COBBLE_SLAB, B_PLANK_STAIRS, B_COBBLE_STAIRS, B_DOOR,   /* 0.4.1: shaped blocks */
     B_GRAVEL, B_SANDSTONE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAVA, B_OBSIDIAN, B_ICE, B_SNOW,   /* 0.5: the new world */
     B_CACTUS, B_TALL_GRASS, B_DANDELION, B_ROSE, B_DEAD_BUSH,
+    B_BIRCH_LOG, B_BIRCH_LEAVES, B_SPRUCE_LOG, B_SPRUCE_LEAVES, B_SUGAR_CANE, B_PUMPKIN,   /* 0.5.1: the rest of Beta's world */
+    B_BROWN_MUSHROOM, B_RED_MUSHROOM, B_CLAY, B_LAPIS_ORE, B_REDSTONE_ORE, B_SNOW_LAYER,
     B_COUNT
 };
 enum {
@@ -31,7 +33,10 @@ enum {
     T_LAMP, T_BRICK, T_TABLE_TOP, T_TABLE_SIDE, T_FURNACE_FRONT, T_FURNACE_SIDE, T_FURNACE_TOP,
     T_CHEST_FRONT, T_CHEST_SIDE, T_CHEST_TOP, T_FURNACE_LIT, T_DOOR_LOW, T_DOOR_TOP,
     T_GRAVEL, T_SANDSTONE_TOP, T_SANDSTONE_SIDE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAVA, T_OBSIDIAN, T_ICE,
-    T_SNOW, T_GRASS_SNOW, T_CACTUS_SIDE, T_CACTUS_TOP, T_TALL_GRASS, T_DANDELION, T_ROSE, T_DEAD_BUSH, T_COUNT
+    T_SNOW, T_GRASS_SNOW, T_CACTUS_SIDE, T_CACTUS_TOP, T_TALL_GRASS, T_DANDELION, T_ROSE, T_DEAD_BUSH,
+    T_SUGAR_CANE, T_BROWN_MUSHROOM, T_RED_MUSHROOM,                  /* plants stay together: T_TALL_GRASS..T_PLANT_LAST */
+    T_BIRCH_SIDE, T_BIRCH_LEAVES, T_SPRUCE_SIDE, T_SPRUCE_LEAVES, T_PUMPKIN_TOP, T_PUMPKIN_SIDE,
+    T_CLAY, T_LAPIS_ORE, T_REDSTONE_ORE, T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -59,12 +64,16 @@ enum { LIQ_NONE, LIQ_WATER, LIQ_LAVA };
 enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
        BF_PLANT = 2,      /* breaks when its ground goes; liquids wash it away */
        BF_REPLACE = 4 };  /* placing a block into it replaces it (tall grass) */
+#define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
+#define IS_LEAVES(b) ((b) == B_LEAVES || (b) == B_BIRCH_LEAVES || (b) == B_SPRUCE_LEAVES)
+#define IS_LOG(b)    ((b) == B_LOG || (b) == B_BIRCH_LOG || (b) == B_SPRUCE_LOG)   /* default states only */
 #define LIQ_FALLING 8
 int liquid_state(int liquid, int level);          /* the water or lava state with that level */
 /* shaped blocks (slabs, stairs, doors) are made of boxes in quarter-block units, 0..4 on each axis */
 enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS_S, SHAPE_STAIRS_E, SHAPE_STAIRS_W,
        SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3,
-       SHAPE_CROSS, SHAPE_FLUID_1, SHAPE_FLUID_2, SHAPE_FLUID_3, SHAPE_COUNT };   /* 0.5: plants, flowing liquids */
+       SHAPE_CROSS, SHAPE_FLUID_1, SHAPE_FLUID_2, SHAPE_FLUID_3,   /* 0.5: plants, flowing liquids */
+       SHAPE_LAYER, SHAPE_COUNT };                                /* 0.5.1: thin snow */
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
 extern BlockInfo BLOCKS[STATE_MAX];
@@ -341,7 +350,7 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    4             /* the block/item set this build knows (4: the 0.5 world blocks and items) */
+#define DATA_VERSION    5             /* the block/item set this build knows (5: the 0.5.1 trees, plants and ores) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

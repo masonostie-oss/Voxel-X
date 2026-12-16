@@ -936,7 +936,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
                 if (front && ds_cull) {                /* what plat/ds skips: unlit faces under open sky, far plants */
                     int32_t dx = fx_floor(vx) + 8, dy = fx_floor(vy) + 8, dz = fx_floor(vz) + 8;
                     if (q->light == 0 && sky_open) front = 0;
-                    if (q->tex >= T_TALL_GRASS && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
+                    if (q->tex >= T_TALL_GRASS && q->tex <= T_PLANT_LAST && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
                 }
                 if (front) {                           /* the hardware keeps only what is inside the view */
                     int fine = q->face & QUAD_FINE, sc = fine ? 1024 : 4096;
@@ -1009,29 +1009,48 @@ static void test_world05(void)
     printf("  gen 2 hash: %08X  (gold %ld, diamond %ld, lava %ld, cactus %ld, ice %ld)\n", (unsigned)h,
            count[B_GOLD_ORE], count[B_DIAMOND_ORE], count[B_LAVA], count[B_CACTUS], count[B_ICE]);
 
+    /* version 3 adds the rest of Beta's world on top of version 2 */
+    memset(count, 0, sizeof(count));
+    for (z = -6; z <= 6; z++) for (x = -6; x <= 6; x++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        gen_section(1234, 3, x * 9, sy, z * 9, s1);
+        for (i = 0; i < SEC_CELLS; i++) count[state_base(s1[i])]++;
+    }
+    CHECK(count[B_BIRCH_LOG] && count[B_SPRUCE_LOG] && count[B_SPRUCE_LEAVES] && count[B_LOG], "gen 3 trees");
+    CHECK(count[B_SUGAR_CANE] && count[B_CLAY] && count[B_SNOW_LAYER] && count[B_PUMPKIN], "gen 3 cane, clay, snow, pumpkins");
+    CHECK(count[B_LAPIS_ORE] && count[B_REDSTONE_ORE] && count[B_BROWN_MUSHROOM] + count[B_RED_MUSHROOM], "gen 3 ores, mushrooms");
+    printf("  gen 3: birch %ld, spruce %ld, cane %ld, clay %ld, pumpkin %ld, lapis %ld, redstone %ld, mushrooms %ld\n",
+           count[B_BIRCH_LOG], count[B_SPRUCE_LOG], count[B_SUGAR_CANE], count[B_CLAY], count[B_PUMPKIN],
+           count[B_LAPIS_ORE], count[B_REDSTONE_ORE], count[B_BROWN_MUSHROOM] + count[B_RED_MUSHROOM]);
+
     /* the DSi view (radius 3, its own culling): each biome's spot, version 2 against classic terrain there */
     {
         World *w2 = new_world(2, 30000);
-        int b2, xx, zz, worst2 = 0, worst1 = 0, worst_small = 0;
+        int b2, xx, zz, worst2 = 0, worst3 = 0, worst1 = 0, worst_small = 0;
         ds_cull = 1;
         for (b2 = 0; b2 < BIOME_COUNT; b2++) {
             int got = 0;
             for (zz = -4096; zz < 4096 && !got; zz += 64) for (xx = -4096; xx < 4096 && !got; xx += 64) {
-                int v1, v2, v2s;
+                int v1, v2, v2s, v3, v3s;
                 if (gen_biome(1234, xx, zz) != b2 || gen_biome(1234, xx + 24, zz + 24) != b2 || gen_biome(1234, xx - 24, zz - 24) != b2)
                     continue;
                 got = 1;
                 v2 = busiest_view(w, 2, 1234, xx, zz);
                 v1 = busiest_view(w, 1, 1234, xx, zz);
                 v2s = busiest_view(w2, 2, 1234, xx, zz);
+                v3 = busiest_view(w, 3, 1234, xx, zz);
+                v3s = busiest_view(w2, 3, 1234, xx, zz);
+                if (v3 > worst3) worst3 = v3;
+                if (v3s > worst_small) worst_small = v3s;
                 if (v2 > worst2) worst2 = v2;
                 if (v1 > worst1) worst1 = v1;
                 if (v2s > worst_small) worst_small = v2s;
             }
         }
         ds_cull = 0;
-        printf("  DSi view, busiest spot: biomes %d, classic %d; at 16 blocks view, biomes %d\n", worst2, worst1, worst_small);
-        CHECK(worst2 <= worst1 + worst1 / 10, "biome worlds draw no more than classic worlds on the DSi");
+        printf("  DSi view, busiest spot: biomes %d (0.5 terrain %d), classic %d; at 16 blocks view, biomes %d\n",
+               worst3, worst2, worst1, worst_small);
+        CHECK(worst2 <= worst1 + worst1 / 10, "0.5 biome worlds draw no more than classic worlds on the DSi");
+        CHECK(worst3 <= worst1 + worst1 / 10, "biome worlds draw no more than classic worlds on the DSi");
         CHECK(worst_small < 1700, "biome worlds under 1700 at the 16 block view");
     }
 
@@ -1077,6 +1096,28 @@ static void test_world05(void)
     step_n(w, &s, &in, 5);
     CHECK(world_get(w, 22, 102, 22) == B_AIR, "a rose with no ground goes");
 
+    /* 0.5.1: sugar cane needs water beside its ground; take the water away and the stalk goes */
+    world_set(w, 25, 99, 24, B_STONE);
+    world_set(w, 25, 100, 24, B_WATER);                /* a one-block pool sunk in the shelf */
+    world_set(w, 24, 100, 24, B_SAND);
+    world_set(w, 24, 101, 24, B_SUGAR_CANE);
+    world_set(w, 24, 102, 24, B_SUGAR_CANE);
+    queue(&s, 24, 101, 24); queue(&s, 24, 102, 24);
+    step_n(w, &s, &in, 5);
+    CHECK(world_get(w, 24, 101, 24) == B_SUGAR_CANE && world_get(w, 24, 102, 24) == B_SUGAR_CANE, "cane by water stays");
+    world_set(w, 25, 100, 24, B_STONE);
+    queue(&s, 24, 101, 24);
+    step_n(w, &s, &in, 10);
+    CHECK(world_get(w, 24, 101, 24) == B_AIR && world_get(w, 24, 102, 24) == B_AIR, "cane with no water goes");
+    {
+        Inventory inv;
+        int r;
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, B_SPRUCE_LOG, 1);
+        for (r = 0; r < RECIPE_N; r++) if (RECIPES[r].in[0] == B_SPRUCE_LOG) break;
+        CHECK(r < RECIPE_N && RECIPES[r].out == B_PLANKS && can_craft(&inv, r), "spruce logs make planks");
+    }
+
     /* buckets: fill one from a spring, pour it out again (survival, standing on the shelf) */
     sim_init(&s, 0);
     s.pl.x = FXI(-6) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048; s.fall_top = s.pl.y;
@@ -1100,7 +1141,7 @@ static void test_world05(void)
         sim_unpack(&t, buf);
         CHECK(sim_digest(&t) == sim_digest(&s) && t.nticks == s.nticks, "block updates pack and unpack");
     }
-    printf("  world 0.5: water, lava, sand, plants and buckets ok\n");
+    printf("  world 0.5: water, lava, sand, plants, cane and buckets ok\n");
 }
 
 int main(void)

@@ -146,7 +146,7 @@ static void draw_pass(int pass, int n, int *budget)
             if ((q->tex == T_WATER) != (pass == PASS_WATER)) continue;
             if (pass != PASS_WATER && (q->light == 0) != (pass == PASS_DARK)) continue;
             if (!faces_eye(q, v)) continue;
-            if (q->tex >= T_TALL_GRASS && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only */
+            if (q->tex >= T_TALL_GRASS && q->tex <= T_PLANT_LAST && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only */
             if (q->tex != last) {
                 last = q->tex;
                 glBindTexture(GL_TEXTURE_2D, tex_id[last]);
