@@ -207,6 +207,15 @@ static void message(int back, const char *a, const char *b, const char *c)
     set_state(ST_MESSAGE);
 }
 
+/* any block changed in this world, saved or not yet saved? */
+static int world_has_edits(void)
+{
+    int i;
+    for (i = 0; i < A.save.nlv; i++) if (A.save.lv[i].end) return 1;
+    for (i = 0; i < A.w.dim * A.w.dim; i++) if (A.w.cols[i].loaded && A.w.cols[i].unsaved) return 1;
+    return 0;
+}
+
 static void toast(const char *t)
 {
     snprintf(A.toast, sizeof(A.toast), "%s", t);
@@ -617,7 +626,7 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     uint32_t t = 2166136261u, b = 2166136261u;
     const char *s;
     int i;
-    if (A.show_fps) t = mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads);
+    if (A.show_fps) t = mix(mix(mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads), A.w.lost_light), A.w.lost_quads);
     t = mix(t, (uint32_t)A.readonly);
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
     t = mix(mix(mix(mix(t, A.sim.health), A.sim.food), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
@@ -710,6 +719,10 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.show_fps) {
         snprintf(buf, sizeof(buf), "%d fps  %d quads", A.fps, A.quads);
         text(top, 3, 3, buf, COL(31, 31, 31), 1);
+        if (A.w.lost_light || A.w.lost_quads) {      /* overflows: lighting or the quad pool ran out of room */
+            snprintf(buf, sizeof(buf), "lost: %u light, %u quads", (unsigned)A.w.lost_light, (unsigned)A.w.lost_quads);
+            text(top, 3, A.p.is_ds ? 12 : 25, buf, COL(31, 20, 8), 1);
+        }
     }
     if (A.readonly && (A.dirty & 1)) text(top, 3, A.p.is_ds ? 180 : 14, "READ-ONLY: changes are not saved", COL(31, 12, 8), 1);
     if (A.toast_ms > 0) {
@@ -985,7 +998,10 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
                 char rp[SAVE_PATH_MAX + 16];
                 snprintf(rp, sizeof(rp), "%s/replay.orp", A.save.dir);
                 A.recording = rec_start(&A.rec, rp, A.save.meta.seed, A.w.gen, &A.sim);
-                toast(A.recording ? "Recording (replay.orp)" : "Could not start recording");
+                /* a replay starts from the seed's own terrain, so earlier edits make it play back differently */
+                toast(!A.recording ? "Could not start recording"
+                      : world_has_edits() ? "Recording, but this world was edited: replay may not match"
+                      : "Recording (replay.orp)");
             }
         }
         if (A.settings_back == ST_TITLE && button(bot, BX, 142, BW, 20, "Parity check")) {
