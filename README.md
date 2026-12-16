@@ -12,8 +12,19 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
   D-pad move, A jump, B sink, R dig, L place, X/Y pick block, Start pause, Select fly (creative),
   stylus drag looks around, tap the hotbar to choose a block.
 
+## World folders
+Each world is a folder holding:
+- `world.meta`: name, seed, mode, and which versions can read it;
+- `level.oww`: the log of saves (player, inventory, and how much of each region file is saved);
+- `r.<x>.<z>.orr`: one file per 32 x 32 columns of the world, holding its blocks by name.
+
+`.tmp` and `.bak` files may appear for a moment while a world is tidied up on Save and Quit; the game
+settles them the next time it opens the world. A power cut during a save keeps either the old save or the
+new one, never a mix. Worlds from a newer version open read-only (or not at all, with a message saying a
+newer version is needed). Worlds made by 0.1 and 0.2 (with a `save.oww` file) do not open in this build.
+
 ## Import Save
-Pick a world folder (one containing `world.meta` and `save.oww`). It is copied into My Worlds.
+Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.
 On the DS it browses the SD card; on Windows it browses drives, and you can also drag a folder onto the window.
 This reads this game's own worlds only, not Minecraft worlds. A world made on one machine opens on the other.
 

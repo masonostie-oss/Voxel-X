@@ -214,33 +214,68 @@ int  rec_finish(Recorder *r, const Sim *end);       /* 1 = file complete */
 int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, int *complete);
 
 /* ---- save files (see core/save.c) ---- */
-#define SAVE_PATH_MAX 512
-#define SAVE_INDEX_MAX 4096
+#define SAVE_PATH_MAX   512
+#define SAVE_FORMAT     2             /* the newest format this build writes */
+#define DATA_VERSION    1             /* the block/item set this build knows */
+#define REGION_SHIFT    5             /* a region is 32 x 32 columns */
+#define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
+#define REGION_COLS     (1 << (2 * REGION_SHIFT))
+#define REGION_EXTRA_MAX 1024         /* records this build does not interpret, per region */
+#define SAVE_REGION_MAX 1024          /* regions per world */
+#define SAVE_XTRA_MAX   8             /* extra records waiting for the next checkpoint */
+#define SAVE_XTRA_LEN   256
 typedef struct {
     uint64_t seed;
     uint16_t gen_version;
     uint8_t  creative;
     char     name[24];
+    uint16_t format, min_reader, data_version, height;   /* as found in world.meta */
+    int16_t  min_y;
 } WorldMeta;
-typedef struct { int32_t sx, sz; uint8_t sy; uint32_t off, len; } SaveEntry;
+typedef struct { uint32_t off, len; } SecLoc;                 /* len 0 = not saved */
+typedef struct { int32_t cx, cz; uint8_t type, sy; uint32_t off, len; } ExtraLoc;
+typedef struct {
+    int       used;
+    int32_t   rx, rz;
+    uint32_t  stamp;                  /* least recently used goes first */
+    uint32_t  end;                    /* where the next record is appended */
+    int       truncated;              /* a damaged record cut the scan short */
+    int       nextra;
+    SecLoc    sec[REGION_COLS * WORLD_SECS_Y];
+    ExtraLoc  extra[REGION_EXTRA_MAX];
+} Region;
+typedef struct { int32_t rx, rz; uint32_t end; } LevelRegion;  /* committed length of one region file */
 struct Save {
     char      dir[SAVE_PATH_MAX];
     WorldMeta meta;
+    int       readonly;               /* made by a newer build: never write */
+    int       too_new;                /* set when save_open refused for that reason */
+    int       unsafe;                 /* a compaction could not be committed: reopen before saving */
     uint32_t  seq;                    /* id of the next checkpoint */
-    uint32_t  end;                    /* offset just past the last commit */
-    int       n;
-    SaveEntry e[SAVE_INDEX_MAX];
+    uint32_t  level_end;              /* offset just past the last valid commit in level.oww */
+    int       nlv;
+    LevelRegion lv[SAVE_REGION_MAX];  /* the committed state of every region */
+    Region    reg[REGION_CACHE];
+    uint32_t  stamp;
     Player    player;
     Inventory inv;
     int       has_player;
+    int       nxtra;                  /* extra records for the next checkpoint */
+    struct { int type, sy; int32_t cx, cz; uint32_t len; uint8_t data[SAVE_XTRA_LEN]; } xtra[SAVE_XTRA_MAX];
 };
-int  save_read_meta(const char *dir, WorldMeta *m);   /* 1 = ok */
+int  save_read_meta(const char *dir, WorldMeta *m);   /* 1 = a world.meta this build can parse */
 int  save_create(Save *s, const char *dir, const WorldMeta *m);
-int  save_open(Save *s, const char *dir);
+int  save_open(Save *s, const char *dir);             /* 0 = cannot open; s->too_new says if a newer build is needed */
+int  save_is_world_file(const char *name);            /* files that belong to a world folder (for copying) */
 enum { SAVE_ABSENT = 0, SAVE_OK = 1, SAVE_DAMAGED = -1, SAVE_NEWER = -2 };
-int  save_load_section(Save *s, int32_t sx, int sy, int32_t sz, bid_t blocks[SEC_CELLS]);
+int  save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_CELLS]);
 int  save_checkpoint(Save *s, World *w, const Player *p, const Inventory *inv);
+/* Compaction rewrites files; call it when no further checkpoint follows in this session. */
 int  save_compact(Save *s, int force);
+/* records of other kinds (entities, block data, things from newer builds): type 16..254,
+ * keyed by column and section; stored at the next checkpoint, kept untouched by compaction */
+int  save_put_extra(Save *s, int type, int32_t cx, int sy, int32_t cz, const void *data, uint32_t len);
+int  save_get_extra(Save *s, int type, int32_t cx, int sy, int32_t cz, void *out, uint32_t max);   /* length or -1 */
 uint32_t ov_crc32(uint32_t crc, const void *data, size_t n);
 /* hashes the low bytes of every state id, then the high bytes only if any is non-zero
  * (so worlds that use only ids < 256 keep the hash they had when blocks were one byte) */

@@ -243,13 +243,29 @@ static int copy_file(const char *from, const char *to)
     return ok;
 }
 
+/* removes the files of a world folder that this build knows, then the folder if it is empty */
+static void remove_world_files(const char *dir)
+{
+    char path[SAVE_PATH_MAX];
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    while (d && (e = readdir(d)) != NULL) {
+        if (!save_is_world_file(e->d_name)) continue;
+        path_join(path, sizeof(path), dir, e->d_name);
+        remove(path);
+    }
+    if (d) closedir(d);
+    rmdir(dir);
+}
+
 static void import_world(const char *src)
 {
-    static const char *files[] = { "world.meta", "save.oww", "save.tmp", "save.bak" };
     char root[SAVE_PATH_MAX], dst[SAVE_PATH_MAX], a[SAVE_PATH_MAX], b[SAVE_PATH_MAX], name[40];
     const char *base = src, *p;
     WorldMeta m;
-    int i, n = 1, ok = 1;
+    DIR *d;
+    struct dirent *e;
+    int i, n = 1, ok = 1, copied = 0;
     if (!save_read_meta(src, &m)) {
         message(ST_PLAY, "That folder is not a world", "this version can open.", "");
         return;
@@ -267,14 +283,20 @@ static void import_world(const char *src)
         path_join(dst, sizeof(dst), root, alt);
     }
     if (MKDIR(dst)) { message(ST_PLAY, "Could not create the folder", "Is the card full?", ""); return; }
-    for (i = 0; i < 4; i++) {
-        path_join(a, sizeof(a), src, files[i]);
-        path_join(b, sizeof(b), dst, files[i]);
-        if (copy_file(a, b) == 0) ok = 0;
+    /* a world is world.meta, level.oww and one r.<x>.<z>.orr per region, plus any .tmp/.bak
+     * left by an interrupted compaction (save_open settles those in the copy) */
+    d = opendir(src);
+    if (!d) ok = 0;
+    while (ok && (e = readdir(d)) != NULL) {
+        if (!save_is_world_file(e->d_name)) continue;
+        path_join(a, sizeof(a), src, e->d_name);
+        path_join(b, sizeof(b), dst, e->d_name);
+        if (copy_file(a, b) <= 0) ok = 0;
+        else copied++;
     }
-    if (!ok) {
-        for (i = 0; i < 4; i++) { path_join(b, sizeof(b), dst, files[i]); remove(b); }
-        rmdir(dst);
+    if (d) closedir(d);
+    if (!ok || !copied) {
+        remove_world_files(dst);
         message(ST_PLAY, "Copy failed.", "Is the card full?", "");
         return;
     }
@@ -319,7 +341,8 @@ static int checkpoint(void)
     if (!A.playing || A.readonly) return 1;
     A.since_save = 0;
     if (save_checkpoint(&A.save, &A.w, &A.sim.pl, &A.sim.inv)) return 1;
-    toast("SAVE FAILED - check card/disk");
+    if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
+    else toast("SAVE FAILED: card full or locked?");
     return 0;
 }
 static void checkpoint_cb(void *ctx) { (void)ctx; checkpoint(); }
@@ -358,7 +381,8 @@ static void start_game(void)
     if (A.save.has_player) { A.sim.pl = A.save.player; A.sim.inv = A.save.inv; }
     else spawn(A.save.meta.seed, &A.sim.pl);
     A.sim.pl.flying = 0;
-    A.readonly = 0;
+    A.readonly = A.save.readonly;    /* a newer build's world: play it, never write it */
+    if (A.readonly) toast("Made by a newer version: NOT saving");
     A.seen_damaged = 0;
     world_set_center(&A.w, floor_shift(fx_floor(A.sim.pl.x), 4), floor_shift(fx_floor(A.sim.pl.z), 4));
     A.load_total = world_missing(&A.w);
@@ -421,7 +445,11 @@ static void open_world(const char *folder)
     char root[SAVE_PATH_MAX], dir[SAVE_PATH_MAX];
     saves_dir(root, sizeof(root));
     path_join(dir, sizeof(dir), root, folder);
-    if (!save_open(&A.save, dir)) { message(ST_PLAY, "Could not open that world.", "", ""); return; }
+    if (!save_open(&A.save, dir)) {
+        if (A.save.too_new) message(ST_PLAY, "This world needs a newer", "version of " TITLE ".", "");
+        else message(ST_PLAY, "Could not open that world.", "", "");
+        return;
+    }
     start_game();
 }
 

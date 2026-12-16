@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <dirent.h>
+#include <unistd.h>
 
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
@@ -145,142 +147,417 @@ static uint32_t disk_state(World *w, const char *dir, Player *p)
     return area_hash(w, 1, 0) ^ (uint32_t)s.player.x ^ s.inv.count[B_STONE];
 }
 
-static void test_save(World *a, World *b)
+/* ---- save format 2 ---- */
+#define TS_DIR "build/t_save"
+#define TS_FILES 32
+typedef struct { char name[256]; long n; uint8_t *data; } SnapFile;
+typedef struct { int n; SnapFile f[TS_FILES]; } Snap;
+
+static long file_size(const char *dir, const char *name)
 {
-    static Save s;
-    WorldMeta m;
+    char path[600];
+    struct stat st;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    return stat(path, &st) ? -1 : (long)st.st_size;
+}
+
+static void snap_free(Snap *sn)
+{
+    int i;
+    for (i = 0; i < sn->n; i++) free(sn->f[i].data);
+    sn->n = 0;
+}
+
+/* every file of the world folder, byte for byte */
+static void snap_take(Snap *sn, const char *dir)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    snap_free(sn);
+    while (d && (e = readdir(d)) != NULL) {
+        char path[600];
+        struct stat st;
+        FILE *f;
+        SnapFile *s;
+        if (e->d_name[0] == '.' || sn->n >= TS_FILES) continue;
+        s = &sn->f[sn->n];
+        snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+        if (stat(path, &st) || !S_ISREG(st.st_mode)) continue;
+        snprintf(s->name, sizeof(s->name), "%s", e->d_name);
+        f = fopen(path, "rb");
+        if (!f) continue;
+        fseek(f, 0, SEEK_END);
+        s->n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        s->data = (uint8_t *)malloc((size_t)s->n + 1);
+        if (fread(s->data, 1, (size_t)s->n, f) != (size_t)s->n) s->n = 0;
+        fclose(f);
+        sn->n++;
+    }
+    if (d) closedir(d);
+}
+
+static void snap_put(const Snap *sn, const char *dir)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    int i;
+    while (d && (e = readdir(d)) != NULL) {         /* remove what was not there */
+        char path[600];
+        if (e->d_name[0] == '.') continue;
+        snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+        remove(path);
+    }
+    if (d) closedir(d);
+    for (i = 0; i < sn->n; i++) {
+        char path[600];
+        FILE *f;
+        snprintf(path, sizeof(path), "%s/%s", dir, sn->f[i].name);
+        f = fopen(path, "wb");
+        fwrite(sn->f[i].data, 1, (size_t)sn->f[i].n, f);
+        fclose(f);
+    }
+}
+
+static int snap_same(const Snap *x, const Snap *y)
+{
+    int i, j;
+    if (x->n != y->n) return 0;
+    for (i = 0; i < x->n; i++) {
+        for (j = 0; j < y->n && strcmp(x->f[i].name, y->f[j].name); j++) { }
+        if (j == y->n || x->f[i].n != y->f[j].n || memcmp(x->f[i].data, y->f[j].data, (size_t)x->f[i].n)) return 0;
+    }
+    return 1;
+}
+
+/* opens a world and loads the area round the origin, so its regions are in the cache */
+static int open_loaded(Save *s, World *w, const char *dir)
+{
+    if (!save_open(s, dir)) return 0;
+    world_reset(w, s->meta.seed, s);
+    fill(w);
+    return 1;
+}
+
+/* a checkpoint cut short at every kind of offset must leave the old state or the new, never a mix */
+static void power_cuts(World *a, World *b, Save *s, uint32_t edits, fx32 px, uint16_t stone, int *old_n, int *new_n)
+{
+    static Snap keep;
+    static Save s0;
     Player p, q;
     Inventory inv;
     uint32_t before, after, got;
     long cut;
-    int old_n = 0, new_n = 0;
+    s0 = *s;
+    snap_take(&keep, TS_DIR);
+    before = disk_state(b, TS_DIR, &q);
+    memset(&p, 0, sizeof(p));
+    memset(&inv, 0, sizeof(inv));
+    for (cut = 0; ; cut += (cut < 200 ? 1 : 61)) {
+        int ok;
+        snap_put(&keep, TS_DIR);
+        *s = s0;
+        world_reset(a, s->meta.seed, s);
+        fill(a);
+        random_edits(a, 60, edits);
+        p.x = px; inv.count[B_STONE] = stone;
+        after = area_hash(a, 1, 0) ^ (uint32_t)p.x ^ stone;
+        save_fail_after = cut;
+        ok = save_checkpoint(s, a, &p, &inv);
+        save_fail_after = -1;
+        got = disk_state(b, TS_DIR, &q);
+        if (got == before) (*old_n)++;
+        else if (got == after) (*new_n)++;
+        else { CHECK(0, "power cut left a mixed state"); break; }
+        if (ok) { CHECK(got == after, "completed save not visible"); break; }
+    }
+}
+
+static int rewrite_meta(const char *dir, int format, int min_reader, int data_version)
+{
+    char path[600];
+    uint8_t m[64];
+    uint32_t crc;
+    FILE *f;
+    snprintf(path, sizeof(path), "%s/world.meta", dir);
+    f = fopen(path, "r+b");
+    if (!f || fread(m, 1, 64, f) != 64) { if (f) fclose(f); return 0; }
+    m[4] = (uint8_t)format; m[5] = (uint8_t)(format >> 8);
+    m[6] = (uint8_t)min_reader; m[7] = (uint8_t)(min_reader >> 8);
+    m[10] = (uint8_t)data_version; m[11] = (uint8_t)(data_version >> 8);
+    crc = ov_crc32(0, m, 60);
+    m[60] = (uint8_t)crc; m[61] = (uint8_t)(crc >> 8); m[62] = (uint8_t)(crc >> 16); m[63] = (uint8_t)(crc >> 24);
+    fseek(f, 0, SEEK_SET);
+    fwrite(m, 1, 64, f);
+    fclose(f);
+    return 1;
+}
+
+/* rewrites one section record in place after edit() changes its payload, with a valid checksum */
+static void patch_section(const char *dir, const Region *r, const SecLoc *l, void (*edit)(uint8_t *pay, uint32_t len))
+{
+    static uint8_t rec[50000];
+    char path[600];
+    uint32_t len, crc;
+    FILE *f;
+    snprintf(path, sizeof(path), "%s/r.%d.%d.orr", dir, (int)r->rx, (int)r->rz);
+    f = fopen(path, "r+b");
+    fseek(f, (long)l->off, SEEK_SET);
+    if (fread(rec, 1, l->len, f) != l->len) { fclose(f); return; }
+    len = l->len - 24;
+    edit(rec + 20, len);
+    crc = ov_crc32(0, rec, 20 + len);
+    rec[20 + len] = (uint8_t)crc; rec[21 + len] = (uint8_t)(crc >> 8);
+    rec[22 + len] = (uint8_t)(crc >> 16); rec[23 + len] = (uint8_t)(crc >> 24);
+    fseek(f, (long)l->off, SEEK_SET);
+    fwrite(rec, 1, l->len, f);
+    fclose(f);
+}
+static void name_from_future(uint8_t *p, uint32_t len) { (void)len; p[4] = 'z'; }   /* first palette name: "zir" etc. */
+static void name_too_long(uint8_t *p, uint32_t len) { p[3] = (uint8_t)len; }       /* first name runs off the end */
+
+static long region_bytes(const char *dir)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    long n = 0;
+    while (d && (e = readdir(d)) != NULL) {
+        size_t l = strlen(e->d_name);
+        if (l > 4 && !strcmp(e->d_name + l - 4, ".orr")) n += file_size(dir, e->d_name);
+    }
+    if (d) closedir(d);
+    return n;
+}
+
+static void test_save(World *a, World *b)
+{
+    static Save s;
+    static Snap s1, s2;
+    WorldMeta m;
+    Player p, q;
+    Inventory inv;
+    uint32_t before;
+    long cut;
+    int old_n = 0, new_n = 0, i, log_x;
     memset(&m, 0, sizeof(m));
     memset(&p, 0, sizeof(p));
     memset(&inv, 0, sizeof(inv));
     m.seed = 99;
     strcpy(m.name, "Test");
-    mkdir("build/t_save", 0777);
-    CHECK(save_create(&s, "build/t_save", &m), "create");
+    mkdir(TS_DIR, 0777);
+    snap_free(&s1);
+    snap_put(&s1, TS_DIR);                               /* start from an empty folder */
+    CHECK(save_create(&s, TS_DIR, &m), "create");
+    CHECK(s.meta.format == SAVE_FORMAT && s.meta.data_version == DATA_VERSION && s.meta.height == WORLD_H, "meta fields");
+
+    /* round trip: blocks (with a block state), player and inventory, across four region files */
     world_reset(a, m.seed, &s);
     fill(a);
     random_edits(a, 100, 5);
-    p.x = FXI(3); inv.count[B_STONE] = 7;
+    log_x = state_from_name("oak_log[axis=x]");
+    CHECK(log_x >= B_COUNT, "oak_log[axis=x] is a state");
+    world_set(a, 1, 70, 1, (bid_t)log_x);
+    world_set(a, -3, 70, -3, (bid_t)log_x);
+    p.x = FXI(3); p.y = FXI(-2); p.yaw = 40000; p.pitch = -1200;
+    inv.count[B_STONE] = 7; inv.count[B_LOG] = 300; inv.sel = 4;
     CHECK(save_checkpoint(&s, a, &p, &inv), "checkpoint");
-    before = disk_state(b, "build/t_save", &q);
+    before = disk_state(b, TS_DIR, &q);
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p.x ^ 7u), "round trip");
-    CHECK(q.x == FXI(3), "player position");
-    {   /* the log ends in a zeroed marker, so leftovers of a failed write never read as records */
-        uint8_t tail[4] = { 1, 1, 1, 1 };
-        FILE *f = fopen("build/t_save/save.oww", "rb");
-        fseek(f, (long)s.end, SEEK_SET);
-        CHECK(fread(tail, 1, 4, f) == 4, "read tail");
-        fclose(f);
-        CHECK(!tail[0] && !tail[1] && !tail[2] && !tail[3], "no end marker after the last commit");
-    }
+    CHECK(q.x == FXI(3) && q.y == FXI(-2) && q.yaw == 40000 && q.pitch == -1200, "player position");
+    CHECK(world_get(b, 1, 70, 1) == log_x && world_get(b, -3, 70, -3) == log_x, "block state kept");
+    CHECK(save_open(&s, TS_DIR) && s.inv.count[B_LOG] == 300 && s.inv.sel == 4, "inventory");
+    CHECK(file_size(TS_DIR, "r.0.0.orr") > 0 && file_size(TS_DIR, "r.-1.-1.orr") > 0, "region files");
+    CHECK(save_is_world_file("r.-1.0.orr") && save_is_world_file("level.oww") && save_is_world_file("world.meta")
+          && save_is_world_file("r.3.4.bak") && !save_is_world_file("notes.txt") && !save_is_world_file("level.txt"),
+          "world file names");
 
-    /* cut the power at every kind of offset during the next checkpoint */
-    {
-        static uint8_t keep[1 << 20];
-        size_t keep_n;
-        Save s0 = s;
-        FILE *f = fopen("build/t_save/save.oww", "rb");
-        keep_n = fread(keep, 1, sizeof(keep), f);
-        fclose(f);
-        for (cut = 0; ; cut += (cut < 200 ? 1 : 37)) {
-            int ok;
-            f = fopen("build/t_save/save.oww", "wb");
-            fwrite(keep, 1, keep_n, f);
-            fclose(f);
-            s = s0;
-            world_reset(a, m.seed, &s);
-            fill(a);
-            random_edits(a, 60, 77);
-            p.x = FXI(9); inv.count[B_STONE] = 1;
-            after = area_hash(a, 1, 0) ^ (uint32_t)p.x ^ 1u;
-            save_fail_after = cut;
-            ok = save_checkpoint(&s, a, &p, &inv);
-            save_fail_after = -1;
-            got = disk_state(b, "build/t_save", &q);
-            if (got == before) old_n++;
-            else if (got == after) new_n++;
-            else { CHECK(0, "power cut left a mixed state"); break; }
-            if (ok) { CHECK(got == after, "completed save not visible"); break; }
-        }
-    }
+    /* power cuts during the next checkpoint, which touches four region files and the level log */
+    CHECK(open_loaded(&s, a, TS_DIR), "reopen");
+    power_cuts(a, b, &s, 77, FXI(9), 1, &old_n, &new_n);
     printf("  power cuts: %d kept the old state, %d the new\n", old_n, new_n);
 
     /* compaction, including being cut off part way */
-    CHECK(save_open(&s, "build/t_save"), "reopen");
-    before = disk_state(b, "build/t_save", &q);
-    for (cut = 0; cut < 4000; cut += 61) {
-        CHECK(save_open(&s, "build/t_save"), "reopen");
+    before = disk_state(b, TS_DIR, &q);
+    snap_take(&s1, TS_DIR);
+    for (cut = 0; ; cut += 499) {
+        int ok;
+        snap_put(&s1, TS_DIR);
+        CHECK(open_loaded(&s, a, TS_DIR), "reopen");
         save_fail_after = cut;
-        save_compact(&s, 1);
+        ok = save_compact(&s, 1);
         save_fail_after = -1;
-        CHECK(disk_state(b, "build/t_save", &q) == before, "cut during compaction");
+        CHECK(disk_state(b, TS_DIR, &q) == before, "cut during compaction");
+        if (ok) break;
     }
-    CHECK(save_open(&s, "build/t_save") && save_compact(&s, 1), "compact");
-    CHECK(disk_state(b, "build/t_save", &q) == before, "state after compaction");
+    snap_put(&s1, TS_DIR);
+    {
+        long was = region_bytes(TS_DIR);
+        CHECK(open_loaded(&s, a, TS_DIR) && save_compact(&s, 1), "compact");
+        CHECK(region_bytes(TS_DIR) < was, "compaction drops old records");
+        CHECK(disk_state(b, TS_DIR, &q) == before, "state after compaction");
+    }
 
-    /* damaged bytes must be rejected, not crash */
-    for (cut = 0; cut < 400; cut += 13) {
-        FILE *f = fopen("build/t_save/save.oww", "r+b");
-        int c;
-        fseek(f, cut, SEEK_SET);
-        c = fgetc(f);
-        fseek(f, cut, SEEK_SET);
-        fputc(c ^ 0x5A, f);
-        fclose(f);
-        disk_state(b, "build/t_save", &q);
-        f = fopen("build/t_save/save.oww", "r+b");
-        fseek(f, cut, SEEK_SET);
-        fputc(c, f);
-        fclose(f);
+    /* a compaction whose level log never got written, then cut checkpoints on top of it */
+    {
+        uint32_t live = 0;
+        int k, j;
+        snap_put(&s1, TS_DIR);
+        CHECK(open_loaded(&s, a, TS_DIR), "reopen");
+        for (k = 0; k < REGION_CACHE; k++) {
+            const Region *r = &s.reg[k];
+            uint32_t l = 0;
+            if (!r->used) continue;
+            for (j = 0; j < REGION_COLS * WORLD_SECS_Y; j++) l += r->sec[j].len;
+            for (j = 0; j < r->nextra; j++) l += r->extra[j].len;
+            if (r->end > l) live += l;
+        }
+        save_fail_after = (long)live;                    /* every region file is rewritten; the level log is not */
+        CHECK(!save_compact(&s, 1) && s.unsafe, "compaction without its commit");
+        save_fail_after = -1;
+        CHECK(!save_checkpoint(&s, a, &p, &inv), "no checkpoint until reopened");
+        CHECK(disk_state(b, TS_DIR, &q) == before, "state after half a compaction");
+        old_n = new_n = 0;
+        CHECK(open_loaded(&s, a, TS_DIR), "reopen");
+        power_cuts(a, b, &s, 91, FXI(5), 2, &old_n, &new_n);
+        CHECK(old_n > 0 && new_n == 1, "cuts after half a compaction");
+        CHECK(open_loaded(&s, a, TS_DIR) && save_compact(&s, 1), "compact again");
+        before = disk_state(b, TS_DIR, &q);
     }
-    CHECK(disk_state(b, "build/t_save", &q) == before, "state after repair");
+
+    /* damaged bytes anywhere must be rejected, not crash */
+    snap_take(&s1, TS_DIR);
+    for (i = 0; i < s1.n; i++) {
+        long n = s1.f[i].n, step = n / 16 + 1;
+        if (!strcmp(s1.f[i].name, "world.meta")) continue;
+        for (cut = 0; cut < n; cut += step) {
+            s1.f[i].data[cut] ^= 0x5A;
+            snap_put(&s1, TS_DIR);
+            disk_state(b, TS_DIR, &q);
+            s1.f[i].data[cut] ^= 0x5A;
+        }
+    }
+    snap_put(&s1, TS_DIR);
+    CHECK(disk_state(b, TS_DIR, &q) == before, "state after repair");
 
     /* unreadable data is reported, not silently replaced */
     {
         static bid_t blocks[SEC_CELLS];
+        const Region *r;
+        SecLoc l;
+        int slot;
         FILE *f;
-        CHECK(save_open(&s, "build/t_save") && s.n > 0, "reopen for damage checks");
+        CHECK(save_open(&s, TS_DIR), "reopen for damage checks");
         CHECK(save_load_section(&s, 1 << 20, 0, 1 << 20, blocks) == SAVE_ABSENT, "absent section");
-        CHECK(save_load_section(&s, s.e[0].sx, s.e[0].sy, s.e[0].sz, blocks) == SAVE_OK, "good section");
-        f = fopen("build/t_save/save.oww", "r+b");          /* flip a byte inside the first section */
-        fseek(f, (long)s.e[0].off + 24, SEEK_SET);
-        { int c = fgetc(f); fseek(f, (long)s.e[0].off + 24, SEEK_SET); fputc(c ^ 0x33, f); }
+        CHECK(save_load_section(&s, 0, 4, 0, blocks) == SAVE_OK, "good section");
+        for (r = &s.reg[0]; r < &s.reg[REGION_CACHE - 1] && !(r->used && r->rx == 0 && r->rz == 0); r++) { }
+        CHECK(r->used && r->rx == 0 && r->rz == 0, "region in cache");
+        slot = 4;                                        /* column 0,0, section 4 */
+        l = r->sec[slot];
+        CHECK(l.len > 0, "section is saved");
+        f = fopen(TS_DIR "/r.0.0.orr", "r+b");            /* flip a byte inside it */
+        fseek(f, (long)l.off + 30, SEEK_SET);
+        { int c = fgetc(f); fseek(f, (long)l.off + 30, SEEK_SET); fputc(c ^ 0x33, f); }
         fclose(f);
-        CHECK(save_load_section(&s, s.e[0].sx, s.e[0].sy, s.e[0].sz, blocks) == SAVE_DAMAGED, "damaged section");
-        /* undo, then give the section a block id from the future, with a valid checksum */
-        f = fopen("build/t_save/save.oww", "r+b");
-        fseek(f, (long)s.e[0].off + 24, SEEK_SET);
-        { int c = fgetc(f); fseek(f, (long)s.e[0].off + 24, SEEK_SET); fputc(c ^ 0x33, f); }
-        fclose(f);
+        CHECK(save_load_section(&s, 0, 4, 0, blocks) == SAVE_DAMAGED, "damaged section");
+        snap_put(&s1, TS_DIR);
+        patch_section(TS_DIR, r, &l, name_from_future);
+        CHECK(save_load_section(&s, 0, 4, 0, blocks) == SAVE_NEWER, "section with a block from a newer build");
+        snap_put(&s1, TS_DIR);
+        patch_section(TS_DIR, r, &l, name_too_long);
+        CHECK(save_load_section(&s, 0, 4, 0, blocks) == SAVE_DAMAGED, "damaged palette name");
+        snap_put(&s1, TS_DIR);
+        CHECK(save_load_section(&s, 0, 4, 0, blocks) == SAVE_OK, "repaired section");
+
+        /* a region file cut short inside a record: what it lost reads as damaged, not as never saved.
+         * (A cut exactly between two records looks like a compacted file and reads as a shorter save.) */
         {
-            static uint8_t rec[8300];
-            uint32_t len = s.e[0].len - 24, crc;
-            f = fopen("build/t_save/save.oww", "r+b");
-            fseek(f, (long)s.e[0].off, SEEK_SET);
-            CHECK(fread(rec, 1, s.e[0].len, f) == s.e[0].len, "read record");
-            rec[21] = 200;                                   /* first run's block id */
-            crc = ov_crc32(0, rec, 20 + len);
-            rec[20 + len] = (uint8_t)crc; rec[21 + len] = (uint8_t)(crc >> 8);
-            rec[22 + len] = (uint8_t)(crc >> 16); rec[23 + len] = (uint8_t)(crc >> 24);
-            fseek(f, (long)s.e[0].off, SEEK_SET);
-            fwrite(rec, 1, s.e[0].len, f);
-            fclose(f);
-            CHECK(save_load_section(&s, s.e[0].sx, s.e[0].sy, s.e[0].sz, blocks) == SAVE_NEWER, "newer-build section");
-            rec[21] = 1;                                     /* put a valid id back; contents differ, so just check it loads */
-            crc = ov_crc32(0, rec, 20 + len);
-            rec[20 + len] = (uint8_t)crc; rec[21 + len] = (uint8_t)(crc >> 8);
-            rec[22 + len] = (uint8_t)(crc >> 16); rec[23 + len] = (uint8_t)(crc >> 24);
-            f = fopen("build/t_save/save.oww", "r+b");
-            fseek(f, (long)s.e[0].off, SEEK_SET);
-            fwrite(rec, 1, s.e[0].len, f);
-            fclose(f);
+            uint32_t keep = l.off + l.len + 9;
+            int lost = 0, sy, cx, cz;
+            CHECK(truncate(TS_DIR "/r.0.0.orr", (off_t)keep) == 0, "truncate");
+            CHECK(save_open(&s, TS_DIR), "reopen truncated");
+            CHECK(save_load_section(&s, 0, 4, 0, blocks) == SAVE_OK, "section before the cut");
+            for (cz = 0; cz < 2; cz++) for (cx = 0; cx < 2; cx++) for (sy = 0; sy < WORLD_SECS_Y; sy++)
+                lost += save_load_section(&s, cx, sy, cz, blocks) == SAVE_DAMAGED;
+            CHECK(lost > 0, "sections after the cut are damaged");
+            world_reset(b, s.meta.seed, &s);
+            fill(b);
+            CHECK(b->damaged > 0, "world counts damaged sections");
+            snap_put(&s1, TS_DIR);
         }
-        CHECK(save_load_section(&s, s.e[0].sx, s.e[0].sy, s.e[0].sz, blocks) == SAVE_OK, "repaired section");
     }
+
+    /* records of other kinds survive checkpoints, compaction and reopening */
+    {
+        static const char note[] = "a chest from a newer build";
+        char got[64];
+        int n;
+        CHECK(open_loaded(&s, a, TS_DIR), "reopen");
+        CHECK(save_put_extra(&s, 40, 1, 3, 1, note, sizeof(note)), "put extra");
+        CHECK(!save_put_extra(&s, 3, 1, 3, 1, note, sizeof(note)), "reserved type refused");
+        CHECK(save_get_extra(&s, 40, 1, 3, 1, got, sizeof(got)) == (int)sizeof(note), "extra before checkpoint");
+        random_edits(a, 20, 123);
+        CHECK(save_checkpoint(&s, a, &p, &inv), "checkpoint with extra");
+        CHECK(save_put_extra(&s, 41, 300, 0, -300, note, 5), "extra in a far region");
+        CHECK(save_checkpoint(&s, NULL, &p, &inv), "checkpoint with only an extra");
+        CHECK(file_size(TS_DIR, "r.9.-10.orr") > 0, "far region file");
+        before = disk_state(b, TS_DIR, &q);
+        CHECK(open_loaded(&s, a, TS_DIR) && save_compact(&s, 1), "compact with extras");
+        CHECK(save_open(&s, TS_DIR), "reopen");
+        memset(got, 0, sizeof(got));
+        n = save_get_extra(&s, 40, 1, 3, 1, got, sizeof(got));
+        CHECK(n == (int)sizeof(note) && !strcmp(got, note), "extra after compaction");
+        CHECK(save_get_extra(&s, 41, 300, 0, -300, got, sizeof(got)) == 5, "far extra");
+        CHECK(save_get_extra(&s, 40, 1, 2, 1, got, sizeof(got)) == -1, "missing extra");
+        CHECK(disk_state(b, TS_DIR, &q) == before, "blocks after compaction with extras");
+    }
+
+    /* worlds from newer builds: readable ones are never written, others are refused */
+    snap_take(&s1, TS_DIR);
+    {
+        CHECK(rewrite_meta(TS_DIR, SAVE_FORMAT + 1, SAVE_FORMAT, DATA_VERSION), "meta: newer format");
+        snap_take(&s2, TS_DIR);
+        CHECK(open_loaded(&s, a, TS_DIR) && s.readonly && !s.too_new, "newer format opens read-only");
+        random_edits(a, 30, 9);
+        CHECK(save_checkpoint(&s, a, &p, &inv) && save_compact(&s, 1), "read-only save calls succeed");
+        snap_take(&s1, TS_DIR);
+        CHECK(snap_same(&s1, &s2), "read-only world unchanged on disk");
+        CHECK(rewrite_meta(TS_DIR, SAVE_FORMAT, SAVE_FORMAT, DATA_VERSION + 1), "meta: newer blocks");
+        CHECK(save_open(&s, TS_DIR) && s.readonly, "newer data version opens read-only");
+        CHECK(rewrite_meta(TS_DIR, SAVE_FORMAT + 1, SAVE_FORMAT + 1, DATA_VERSION), "meta: needs newer reader");
+        CHECK(!save_open(&s, TS_DIR) && s.too_new, "newer reader refused");
+        CHECK(rewrite_meta(TS_DIR, SAVE_FORMAT, SAVE_FORMAT, DATA_VERSION), "meta: back");
+        CHECK(save_open(&s, TS_DIR) && !s.readonly && !s.too_new, "opens normally again");
+    }
+
+    /* far more sections than format 1 could hold */
+    {
+        World *big = new_world(12, 100), *big2 = new_world(12, 100);
+        int k, saved = 0, ok = 1, cx, cz, sy;
+        uint32_t h;
+        static bid_t blocks[SEC_CELLS];
+        mkdir(TS_DIR "_big", 0777);
+        snap_free(&s2);
+        snap_put(&s2, TS_DIR "_big");
+        CHECK(save_create(&s, TS_DIR "_big", &m), "create big");
+        world_reset(big, m.seed, &s);
+        fill(big);
+        world_set(big, 190, 60, -190, B_GLASS);
+        for (k = 0; k < big->dim * big->dim; k++) big->cols[k].unsaved = 0xFF;
+        CHECK(save_checkpoint(&s, big, &p, &inv), "checkpoint 5000 sections");
+        h = area_hash(big, 12, 0);
+        CHECK(save_open(&s, TS_DIR "_big"), "reopen big");
+        for (cz = -12; cz <= 12; cz++) for (cx = -12; cx <= 12; cx++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            int st = save_load_section(&s, cx, sy, cz, blocks);
+            saved += st == SAVE_OK;
+            ok &= st == SAVE_OK;
+        }
+        CHECK(ok && saved == 25 * 25 * WORLD_SECS_Y && saved > 4096, "every section saved");
+        world_reset(big2, m.seed, &s);
+        fill(big2);
+        CHECK(area_hash(big2, 12, 0) == h && world_get(big2, 190, 60, -190) == B_GLASS && !big2->damaged, "big round trip");
+    }
+    snap_free(&s1);
+    snap_free(&s2);
 }
 
 /* block states: every id has a unique stored name that maps back to the same id */

@@ -146,7 +146,9 @@ int main(int argc, char **argv)
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
     CHECK(system("mkdir -p build/t_app/card && cp -r build/t_app/saves/world1 build/t_app/card/moved"
-                 " && rm -rf build/t_app/saves/world1") == 0);
+                 " && rm -rf build/t_app/saves/world1"
+                 " && echo not-a-world-file > build/t_app/card/moved/notes.txt") == 0);
+    CHECK(system("ls build/t_app/card/moved/r.*.orr > /dev/null && test -f build/t_app/card/moved/level.oww") == 0);
     tap(128, 83);                                    /* Play */
     tap(128, 130);                                   /* Import Save */
     tap(128, 58);                                    /* card/ (first entry, sorted) */
@@ -156,6 +158,8 @@ int main(int argc, char **argv)
     tap(128, 62);
     load_world();
     CHECK(world_get(sc.w, tx, ty, tz) == B_LAMP);
+    CHECK(system("ls build/t_app/saves/moved/r.*.orr > /dev/null && test -f build/t_app/saves/moved/world.meta"
+                 " && test ! -e build/t_app/saves/moved/notes.txt") == 0);   /* every world file, nothing else */
     printf("import ok\n");
 
     /* parity check from title settings */

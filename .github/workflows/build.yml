@@ -1,0 +1,61 @@
+# Checks every push: host tests (with the float guard), the Windows build and the DSi build.
+# The binaries are kept as build artifacts on the run; nothing is published.
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: make test
+        run: make test 2>&1 | tee tests.log; exit ${PIPESTATUS[0]}
+        shell: bash
+      - name: check numbers
+        shell: bash
+        run: |
+          grep -q "self-check hash: F6CF6C72" tests.log
+          grep -q "sim digest: CBB33C77" tests.log
+          grep "power cuts" tests.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: log-tests, path: tests.log}
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64
+      - name: make windows
+        shell: bash
+        run: make windows 2>&1 | tee windows.log; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: log-windows, path: windows.log}
+      - uses: actions/upload-artifact@v4
+        with: {name: voxel-x-windows, path: build/*.exe}
+
+  dsi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: make -f Makefile.ds (BlocksDS in Docker)
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work skylyrac/blocksds:slim-latest sh -c '
+            set -e
+            B=/opt/wonderful/thirdparty/blocksds/core
+            TC=/opt/wonderful/toolchain/gcc-arm-none-eabi/bin/arm-none-eabi-
+            A7=$(ls $B/sys/arm7/main_core/arm7_minimal.elf $B/sys/default_arm7/arm7.elf 2>/dev/null | head -n 1)
+            echo "arm7: $A7"
+            make -f Makefile.ds BLOCKSDS=$B PREFIX=$TC ARM7ELF=$A7
+          ' 2>&1 | tee dsi.log; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: log-dsi, path: dsi.log}
+      - uses: actions/upload-artifact@v4
+        with: {name: voxel-x-dsi, path: build/*.nds}
