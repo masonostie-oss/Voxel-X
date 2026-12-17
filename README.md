@@ -1,4 +1,4 @@
-# Voxel X 0.9.3
+# Voxel X 0.9.4
 
 This game was called OstieCraft up to 0.2.
 
@@ -135,6 +135,15 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
+
+## Smoother DSi, sprinting and no floating snow (0.9.4)
+- **Smoother on the DSi:** new ground lights up a little at a time instead of in one long frame (the worst loading frame drops from about 15 ms, or 49 ms in the Nether, to under 7 ms), meshing and new ground cost less, TNT blasts cost about half (one TNT: 81 ms to 35 ms), and the busy tick is about a third cheaper. The picture and the game play exactly as before; a column now shows a few frames later as it arrives.
+- **Floating snow is gone:** snow no longer hangs over cave openings in new ground, it only lands on blocks that hold it (leaves too, as in Beta), and snow left over nothing in saved worlds clears itself as you play. Snow that breaks drops nothing, as in Beta.
+- **Sprinting:** double-tap forward, or hold Sprint (Ctrl on PC, left stick click on a controller, SELECT + Up or Up twice on the DSi). It's 1.3x walking, stops when you sneak, hit a wall or get hungry (3 shanks or less), and uses more food.
+- **Settings:** Auto-jump (Controls; on by default on the DSi, off on PC), Toggle sneak (Controls), View bobbing (Video), and a Keys tab on PC for the bindings, with Sprint added.
+- **Pick block:** middle mouse (controller: d-pad down) picks the block you aim at: in creative it puts it in your hotbar, in survival it selects it if it's already there.
+- **Sneaking as in Beta:** slower, and you can't walk off an edge while sneaking. On a controller, zoom moved to right stick click.
+- **DSi screens:** two long messages that ran off the screen now wrap onto two lines.
 
 ## Finishing everything before 1.0 (0.9.3)
 - **Beta's last pieces:** the locked chest (it glows and vanishes, as Beta's April joke did), suffocation when your head is inside a solid block, a sword digs anything a bit faster, shears keep tall grass, ferns and dead bushes, a powered repeater glows, and a redstone torch flipped 8 times quickly burns out for a while.
