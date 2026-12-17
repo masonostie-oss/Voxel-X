@@ -447,7 +447,7 @@ enum { INSTR_HARP, INSTR_BASS_DRUM, INSTR_SNARE, INSTR_CLICKS, INSTR_BASS };
 int  note_instrument(const World *w, int32_t x, int32_t y, int32_t z);   /* from the block under the note block */
 const char *note_instrument_name(int instr);
 const char *note_name(int pitch);                 /* "F#" for 0 .. "F#" again for 24 */
-const char *disc_title(item_t it);                /* "C418 - 13", or NULL if it is not a disc */
+const char *disc_title(item_t it);                /* "Disc 13", or NULL if it is not a disc */
 
 /* ---- simulation (core/sim.c): one 50 ms tick; the only code that changes game state ----
  * Everything a tick needs comes in through SimIn, so a recording of the SimIn stream

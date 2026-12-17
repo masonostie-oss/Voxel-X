@@ -4308,7 +4308,7 @@ static void test_music09(void)
         for (n = 0, r = 0; n < 256; n++) r += (px16[n] & 0x8000) != 0;
         if (r < 100) ok = 0;
     }
-    CHECK(ok && strcmp(disc_title(I_DISC_CAT), "C418 - cat") == 0 && !disc_title(I_APPLE), "discs have pictures and titles");
+    CHECK(ok && strcmp(disc_title(I_DISC_CAT), "Disc cat") == 0 && !disc_title(I_APPLE), "discs have pictures and titles");
     world_set(w, 0, 101, 0, B_GLASS); world_set(w, 1, 101, 0, B_SAND); world_set(w, 2, 101, 0, B_SPRUCE_PLANKS);
     world_set(w, 3, 101, 0, B_WOOL);
     CHECK(note_instrument(w, 0, 102, 0) == INSTR_CLICKS && note_instrument(w, 1, 102, 0) == INSTR_SNARE
@@ -4366,7 +4366,7 @@ static void test_music09(void)
     CLICK(1);
     e = sim_ent(&s, 11, 101, 6);
     CHECK((ev & SIM_EV_CLICK) && !s.inv.s[1].count && e && e->kind == ENT_JUKEBOX && e->s[0].item == I_DISC_13, "a disc goes in");
-    CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Now playing: C418 - 13"), "the jukebox says what it plays");
+    CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Now playing: Disc 13"), "the jukebox says what it plays");
     CLICK(1);
     CHECK((ev & SIM_EV_CLICK) && drops_of(&s, I_DISC_13) == 1 && !sim_ent(&s, 11, 101, 6), "using it again throws the disc out");
     CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Jukebox: empty"), "then it is empty");

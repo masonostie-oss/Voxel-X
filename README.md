@@ -1,4 +1,4 @@
-# Voxel X 0.9
+# Voxel X 0.9.1
 
 This game was called OstieCraft up to 0.2.
 
@@ -136,6 +136,14 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## Sound and music (0.9.1)
+- **Sound:** steps and digging that sound like what you walk on and dig, every creature, explosions, fire, water, rain and thunder, doors, chests, redstone parts, bows, minecarts, boats, note blocks (the block below picks the instrument) and jukeboxes. Sounds fade with distance.
+- **Music:** an original soundtrack made in code, with a title theme and songs for day, night, the Nether and creative, plus the two discs. Songs come now and then with quiet gaps between them. To hear every song without playing, run `make sounds` (WAV files in build/sounds/).
+- **Settings > Audio:** Master, Music and Effects volume.
+- **Fixes:** dying while riding no longer puts you back in the boat or cart; dispenser arrows hit you and don't anger wolves; stray fires go out; TNT, note blocks and jukeboxes have their map colours; "Riding" only shows when you get on.
+- **Speed (DSi):** new ground, the view test, meshing and lighting all cost less.
+- Chain armor will be craftable from chains when chains are added after 1.0.
+
 ## Fire, TNT, weather, boats and minecarts (0.9)
 - **Worlds:** My Worlds has a "..." button on each world for Play, Rename, Info and Delete (with a confirm). New worlds use terrain 5: ferns in snowy land, and about 1 oak in 10 grows big with branches (saplings too). Older worlds keep their terrain.
 - **Keys (PC):** Settings > Controls lets you rebind each action; Reset keys puts them back. The DSi's buttons stay fixed.
@@ -145,7 +153,7 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - **Boats, minecarts and rails:** boats on water; plain, storage and powered minecarts; rails with slopes and curves, powered rails and detector rails.
 - **Music blocks:** note blocks (tune and play them, floating notes show the pitch), jukeboxes with the 13 and cat discs (from creepers shot by skeletons, and dungeon chests), and dispensers that fire arrows, snowballs and eggs or drop items. There is no sound yet, so a toast shows what would play.
 - **Cookies:** 2 wheat and cocoa beans make 8.
-- Chain armor's recipe uses fire, as in Beta, so it still can't be made in survival.
+- Chain armor's recipe uses fire, as in Beta, so it still can't be made in survival (until chains arrive after 1.0).
 - Worlds saved by 0.9 open read-only in 0.8.3. Replays from before 0.9 don't play.
 
 ## Maps and more chests (0.8.3)
@@ -237,6 +245,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Sound and music (note blocks and jukeboxes work, but silently). Villages and other structures (after 1.0). Torches never burn out, as in Beta.
+Controller and touch polish (1.0). Villages and other structures (after 1.0). Torches never burn out, as in Beta.
 At most 1,024 chests, furnaces and signs per world (0.8.3; it was 64).
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

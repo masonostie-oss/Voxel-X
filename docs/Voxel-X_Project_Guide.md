@@ -7,7 +7,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.9 (fire, TNT, weather, boats, minecarts and more) on the `world-0.9` branch. 0.8.3 is on main.
+- **Current version**: 0.9.1 (sound, music, a bug pass and a speed pass) on the `sound-0.9.1` branch. 0.9 is on main.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -61,7 +61,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.8.1 | Fixes: shape-drawn cubes lit (spruce planks no longer black), columns load a section at a time, lighter map updates, 0.8 leftovers (bone meal on grass, sheep colours and regrowth, trampling creatures, cocoa beans), 7 bug fixes | On main |
 | 0.8.2 | Second bug hunt (torches on fences, paintings over grass and in water, sugar cane pops off, one door per explosion, brown mushroom light, aiming at edges, items lost on save past 64 kinds, furnace output swap and more) and a speed pass (walking frames about half the cost on the host) | On main |
 | 0.8.3 | Finish 0.3 to 0.8.2: DSi sign text in the world and fishing line, Beta explored maps, up to 1,024 chests, furnaces and signs, open items sorted (section 8, 0.8.3), held armor and bows no longer wear or hit hard, spawners stop by a torch, bed respawn beside the bed, grass spread, snow and ice melt by torches | On main |
-| 0.9 | World picker, PC key rebinding, cookies, ferns, big oaks, fire, TNT, weather and lightning, boats, minecarts and rails, jukebox, note block, dispenser, chain armor | On branch `world-0.9` |
+| 0.9 | World picker, PC key rebinding, cookies, ferns, big oaks, fire, TNT, weather and lightning, boats, minecarts and rails, jukebox, note block, dispenser, chain armor | On main |
+| 0.9.1 | Sound effects and an original soundtrack, all made in code; Master/Music/Effects volume; 5 bug fixes; DSi speed pass (terrain 2.6x and frustum test 2.7x cheaper) | On branch `sound-0.9.1` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -435,16 +436,30 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
 
+### Sound, music, bugs and speed (0.9.1)
+Built on branch `sound-0.9.1` from Mason's ask for "the sound track for everything as a 0.9.1 as well as another little pass for bugs" and how performance looks, in four parts side by side after one commit set out the audio interface (app/audio.h).
+- All sound and music is original and made in code: nothing is sampled, and nothing copies Minecraft's sounds or its soundtrack. The discs are our own pieces that keep Beta's item names ("Disc 13", "Disc cat").
+- Sound effects (app/sound.c, core/sfx.c): 72 effects synthesized at start-up (464 KB) for steps and digging by material, placing and breaking, hurt, every creature, explosions and fuses, fire, lava, water, rain, thunder, doors, chests, buttons, levers, plates, pistons, bows, eating, pick-ups, tools breaking, portals, minecarts, boats, dispensers, note blocks (instrument by the block below, as in Beta) and jukeboxes. 16 voices, volume by distance. The Sim keeps a list of the tick's sound events that is never saved, packed or hashed, so the sim digest is unchanged.
+- Music (app/song.c): 12 songs composed in code on a 6-voice integer synth: Title, Day 1-4, Night 1-2, Nether 1-2, Creative 1, Disc 13, Disc cat, 2 to 3 minutes each, varied a little by seed. Songs come with quiet gaps of 2 to 5 minutes, as in Beta; a playing disc holds them. `make sounds` writes every song to build/sounds/ as WAV.
+- Settings > Audio (PC and DSi): Master, Music and Effects volume (100/70/100), in settings.txt as `master=`, `music=`, `effects=`.
+- Output: Windows through winmm waveOut (22050 Hz, about 140 ms of buffers, no thread); DSi through one looping libnds sound channel at 16384 Hz, refilled after each VBlank and timed by ARM9 timers 2 and 3. The CI's ARM7 (arm7_minimal) serves libnds sound.
+- Bug fixes: dying while riding put you back in the vehicle; dispenser arrows, snowballs and eggs never hit the player and counted as the player's shots (angering wolves and pigmen, breaking boats in creative); a fire lit while the update list was full burned forever; TNT showed grey and note blocks and jukeboxes as stone on maps; "Riding" showed when getting off. New hurt kind HURT_ARROW (11).
+- Speed (DSi; the host barely changes because x86 divides in hardware): terrain no longer divides per block (about 2.6x cheaper), frustum test 2.7x cheaper, meshing about 17% and lighting about 20% cheaper, ticks 10-15%. On the DSi, a frame that spent its time loading meshes nothing, and the next frame meshes first. New block flag BFL_EMIT.
+- Where performance stands (DSi numbers from ARM9 instruction counts under qemu, at 2 cycles an instruction): a section of new ground about 6 ms, lighting a new column about 18 ms (the biggest cost left), meshing a section about 10 ms (22 ms worst), game tick about 2 ms calm and 4 ms busy, a TNT blast tick about 76 ms (one dropped frame), music about 4% of the ARM9. Busiest gen-5 view 1,480 of 1,536 quads; memory about 7 of 16 MB. PC: section 40-47 us, mesh about 57 us, tick 8-17 us.
+- Left for later: water and lava don't wash fire away yet, rain only puts out fire under open sky, primed TNT doesn't hop or get pushed, splitting a column's lighting across frames. Nothing of 0.9.1 has been heard on a DSi or in melonDS yet.
+- Tests: test_sound091, test_song091 (test_app.c), test_bugs091, test_speed091 (test_core.c). Checks unchanged: sim digest 955D3B09, self-check 9D79E90B.
+
 ### Fire, TNT, weather, boats, minecarts and more (0.9)
-Built on branch `world-0.9` from Mason's "Start 0.9", in six parts side by side after one commit set aside every new id (STATE_MAX went from 512 to 1024).
+Built on branch `world-0.9` from Mason's "Start 0.9" and merged to main 2026-12-17, in six parts side by side after one commit set aside every new id (STATE_MAX went from 512 to 1024).
 - World picker (Play, Rename, Info, Delete) on PC and DSi; PC key rebinding in Settings > Controls (settings.txt `key_<action>=`).
 - Terrain 5 (GEN_VERSION 5): ferns in the snowy biome, big oaks (1 oak in 10, also from saplings). Terrains 1 to 4 are unchanged. Cookie recipe.
 - Fire (core/fire.c): Beta's spread and burn tables, ages 0-15, burns forever on netherrack, lava ignites, burning player and creatures, flint and steel on any face, fire in an obsidian frame lights the portal. Rain puts out fire and burning. TNT (primed TNT rides the falling-block slots, FALL_MAX 32). Nether beds explode (power 5).
 - Weather (core/weather.c): rain and thunder spells from a hash of seed and time (not the Sim's rng), snow builds up in snowy land and freezes still water, lightning (fire, 5 damage, charged creepers, pigs to pigmen), darker sky, sleep in thunderstorms.
 - Rails and vehicles (core/ride.c): rails with Beta's joining logic, slopes and curves, powered and detector rails; boats, minecarts, storage and powered carts (MOB_BOAT, MOB_MINECART; a storage cart's slots are an ENT_CART record).
-- Music (core/music.c): note blocks (ENT_NOTE), jukeboxes and discs (ENT_JUKEBOX), dispensers (ENT_DISPENSER, 9 slots). No sound yet: floating notes and a toast stand in.
+- Music (core/music.c): note blocks (ENT_NOTE), jukeboxes and discs (ENT_JUKEBOX), dispensers (ENT_DISPENSER, 9 slots). Floating notes as in Beta; sound came in 0.9.1.
 - DATA_VERSION 14, REPLAY_VERSION 14. Sim digest 955D3B09 (the new blocks moved variant state ids, as in 0.8); self-check 9D79E90B and the gen 2 and gen 3 numbers are unchanged. New: `gen 5: ferns 784, dead bushes 27, tall grass 1941, big oaks 6, small oaks 78, oak logs 392`.
-- For Mason: chain armor still can't be crafted in survival (Beta's recipe uses fire); a punched boat drops the boat item (Beta drops planks and sticks only on a crash); rain spells last 0.5 to 1 day as in Beta's code. Nothing of 0.9 has been seen on a DSi or in melonDS yet.
+- Chain armor stays uncraftable in survival (Beta's recipe uses fire). Mason, 2026-12-17: it becomes craftable from chains when chains are added after 1.0.
+- For Mason: a punched boat drops the boat item (Beta drops planks and sticks only on a crash); rain spells last 0.5 to 1 day as in Beta's code. Nothing of 0.9 has been seen on a DSi or in melonDS yet.
 
 ### Explored maps and more block entities (0.8.3)
 Built on branch `083-map`: two leftovers.
@@ -509,7 +524,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 **Also in 0.7.3:** birch and spruce wood sets, sponge, cobweb. The full Beta 1.7.3 block and item checklist is in the plan doc.
 
-**Missing (planned for 1.0):** sound and music, controller/touch polish (fire, TNT, minecarts, boats and weather came in 0.9). Multiplayer is not in scope.
+**Missing (planned for 1.0):** controller/touch polish (fire, TNT, minecarts, boats and weather came in 0.9; sound and music in 0.9.1). Multiplayer is not in scope.
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
@@ -547,6 +562,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. 0.8.3 is on main (merged 2026-12-17). 0.9 (all six parts joined) is on branch `world-0.9`; merge when Mason says. The Beta design calls in the 0.8.3 and 0.9 sections are his to decide. Check 0.9's rain, fire, rails and notes in melonDS or on a DSi.
-2. Then sweep 0.3 to 0.9 for anything open, and ask Mason before the next version.
+1. 0.9 is on main (merged 2026-12-17). 0.9.1 (sound, music, bug and speed passes) is on branch `sound-0.9.1`; merge when Mason says. The Beta design calls in the 0.8.3 and 0.9 sections are his to decide. Listen with `make sounds`, and check 0.9 and 0.9.1 in melonDS or on a DSi.
+2. Then sweep 0.3 to 0.9.1 for anything open, and ask Mason before 1.0.
 3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim 955D3B09`), and try a circuit, the Nether, a sapling and armor on both machines.
