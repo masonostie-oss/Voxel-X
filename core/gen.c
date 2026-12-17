@@ -208,7 +208,7 @@ static void tree2_info(uint64_t seed, int v3, int32_t x, int32_t z, int *h, int 
 }
 
 /* does any side of x,z sit lower than the sea (so water touches the shore block)? */
-static int by_water(uint64_t seed, int hs[16][16], int32_t ox, int32_t oz, int x, int z)
+static int by_water(uint64_t seed, const int (*hs)[16], int32_t ox, int32_t oz, int x, int z)
 {
     static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
     int i;
@@ -242,25 +242,85 @@ static int32_t lat_at(const Lat *l, int x, int y, int z)
     return lerp256(a, b, fz);
 }
 
+/* 0.7.4: one x,z column of a lattice, blended across x ahead of time, so each cell down the column only
+ * blends across y and z. Same sums in the same order as lat_at, so the same numbers come out. */
+typedef struct { int sy, fz; int32_t a[5], b[5]; } LatCol;
+
+static void lat_col(const Lat *l, int x, int z, LatCol *o)
+{
+    int i = x >> l->sx, k = z >> l->sz, nx = l->nx, ny = l->ny, j;
+    int fx = ((x & ((1 << l->sx) - 1)) * 256) >> l->sx;
+    const int32_t *c0 = &l->c[k * ny * nx + i], *c1 = c0 + nx * ny;
+    o->sy = l->sy;
+    o->fz = ((z & ((1 << l->sz) - 1)) * 256) >> l->sz;
+    for (j = 0; j < ny; j++) {
+        o->a[j] = lerp256(c0[j * nx], c0[j * nx + 1], fx);
+        o->b[j] = lerp256(c1[j * nx], c1[j * nx + 1], fx);
+    }
+}
+
+static int32_t latc_at(const LatCol *o, int y)
+{
+    int j = y >> o->sy, fy = ((y & ((1 << o->sy) - 1)) * 256) >> o->sy;
+    return lerp256(lerp256(o->a[j], o->a[j + 1], fy), lerp256(o->b[j], o->b[j + 1], fy), o->fz);
+}
+
 /* versions 2 and 3. Version 3 only adds (v3 checks): version 2's output must never change */
+/* 0.7.4: what every section of a column shares (heights, biomes and the trees that can reach it) is worked
+ * out once per column, not once per section. The output is the same; only the time changes. */
+typedef struct { int16_t tx, tz, h, trunk; int8_t kind; } TreeAt;
+typedef struct {
+    int ok, v3, maxh, ntree;
+    uint64_t seed;
+    int32_t cx, cz;
+    int hs[16][16], bs[16][16];
+    TreeAt tree[64];
+} ColInfo;
+
+static const ColInfo *col_info(uint64_t seed, int v3, int32_t cx, int32_t cz)
+{
+    static ColInfo ci;
+    int32_t ox = cx * 16, oz = cz * 16;
+    int x, z, tx, tz;
+    if (ci.ok && ci.seed == seed && ci.v3 == v3 && ci.cx == cx && ci.cz == cz) return &ci;
+    ci.ok = 0;
+    ci.maxh = 0;
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int boost;
+        ci.hs[z][x] = gen2_height(seed, ox + x, oz + z, &boost);
+        ci.bs[z][x] = biome_of(seed, ox + x, oz + z, ci.hs[z][x], boost);
+        if (ci.hs[z][x] > ci.maxh) ci.maxh = ci.hs[z][x];
+    }
+    ci.ntree = 0;
+    for (tz = -2; tz < 18; tz++) for (tx = -2; tx < 18; tx++) {
+        int h = 0, trunk, kind;
+        tree2_info(seed, v3, ox + tx, oz + tz, &h, &trunk, &kind);
+        if (!trunk || ci.ntree >= 64) continue;          /* one tree per 6 x 6 cell: at most 25 here */
+        ci.tree[ci.ntree].tx = (int16_t)tx; ci.tree[ci.ntree].tz = (int16_t)tz;
+        ci.tree[ci.ntree].h = (int16_t)h; ci.tree[ci.ntree].trunk = (int16_t)trunk;
+        ci.tree[ci.ntree].kind = (int8_t)kind;
+        ci.ntree++;
+    }
+    ci.seed = seed; ci.v3 = v3; ci.cx = cx; ci.cz = cz; ci.ok = 1;
+    return &ci;
+}
+
 static void gen2_section(uint64_t seed, int v3, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int32_t ox = cx * 16, oz = cz * 16;
-    int oy = sy * 16, x, y, z, tx, tz, i;
+    int oy = sy * 16, x, y, z, tx, tz, i, t;
     static Lat cheese, worm_a, worm_b, blob;
-    int hs[16][16], bs[16][16];
+    const ColInfo *ci = col_info(seed, v3, cx, cz);
+    const int (*hs)[16] = ci->hs, (*bs)[16] = ci->bs;
     bid_t snowy = (bid_t)state_with(B_GRASS, "snowy=true");
 
     for (i = 0; i < SEC_CELLS; i++) out[i] = B_AIR;
+    /* high in the sky every cell is air (plants and cactus reach 3 above the ground): only trees can be here */
+    if (oy > ci->maxh + 3 && oy > SEA_LEVEL && oy > 4) goto trees;
     lat_fill(&cheese, seed, ox, oy, oz, 3, 2, 3, 1101);
     lat_fill(&worm_a, seed, ox, oy, oz, 4, 3, 4, 1103);
     lat_fill(&worm_b, seed, ox, oy, oz, 4, 3, 4, 1105);
     lat_fill(&blob, seed, ox, oy, oz, 3, 2, 3, 1107);
-    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-        int boost;
-        hs[z][x] = gen2_height(seed, ox + x, oz + z, &boost);
-        bs[z][x] = biome_of(seed, ox + x, oz + z, hs[z][x], boost);
-    }
 
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         int h = hs[z][x], biome = bs[z][x], wet = h <= SEA_LEVEL + 1;
@@ -280,20 +340,29 @@ static void gen2_section(uint64_t seed, int v3, int32_t cx, int sy, int32_t cz, 
         /* v3: sugar cane on shore blocks that touch the sea, 1 to 3 tall */
         int cane = v3 && h == SEA_LEVEL && biome != BIOME_SNOWY && top != B_GRAVEL && ph % 5 == 2
                    && by_water(seed, hs, ox, oz, x, z) ? 1 + (int)((ph >> 9) % 3) : 0;
+        LatCol lc, lwa, lwb, lb;
+        int ore_y = -1000;
+        uint32_t ore = 0;
+        if (oy <= h) {                             /* ground in this section: blend the lattices across x once */
+            lat_col(&cheese, x, z, &lc); lat_col(&worm_a, x, z, &lwa);
+            lat_col(&worm_b, x, z, &lwb); lat_col(&blob, x, z, &lb);
+        }
         for (y = 0; y < 16; y++) {
             int wy = oy + y;
             bid_t id = B_AIR;
             if (wy == 0 || (wy <= 4 && hash3(seed, ox + x, wy, oz + z, 1501) % 4 < (uint32_t)(5 - wy))) id = B_BEDROCK;
             else if (wy <= h) {
-                int32_t n = lat_at(&cheese, x, y, z), a, b;
+                int32_t a, b;
                 if (clay && wy > h - 2) id = B_CLAY;
                 else if (wy == h) id = top;
                 else if (wy > h - deep) id = under;
                 else if (biome == BIOME_DESERT && wy > h - deep - 3) id = B_SANDSTONE;
                 else {
-                    uint32_t o = hash3(seed, floor_shift(ox + x, 1), wy >> 1, floor_shift(oz + z, 1), 1404);
+                    uint32_t o;
+                    if ((wy >> 1) != ore_y) ore_y = wy >> 1, ore = hash3(seed, floor_shift(ox + x, 1), ore_y, floor_shift(oz + z, 1), 1404);
+                    o = ore;                       /* one draw per 2 x 2 x 2 blocks, kept for the pair of rows */
                     id = B_STONE;
-                    if (lat_at(&blob, x, y, z) < 5000 && wy > 6) id = B_GRAVEL;
+                    if (latc_at(&lb, y) < 5000 && wy > 6) id = B_GRAVEL;
                     else if (o % 71 == 0) id = B_COAL_ORE;
                     else if (wy < 64 && o % 113 == 1) id = B_IRON_ORE;
                     else if (wy < 32 && o % 331 == 2) id = B_GOLD_ORE;
@@ -303,10 +372,9 @@ static void gen2_section(uint64_t seed, int v3, int32_t cx, int sy, int32_t cz, 
                 }
                 /* caves: big rooms where one noise is high, tunnels where two noises cross their middle.
                  * They stay below the sea floor so water never hangs over air; the deepest fill with lava */
-                a = lat_at(&worm_a, x, y, z) - 32768;
-                b = lat_at(&worm_b, x, y, z) - 32768;
                 if (wy > 4 && (wet ? wy < h - 5 : 1) &&
-                    (n > 48500 || (a > -2400 && a < 2400 && b > -2400 && b < 2400)))
+                    (latc_at(&lc, y) > 48500 || ((a = latc_at(&lwa, y) - 32768) > -2400 && a < 2400
+                                   && (b = latc_at(&lwb, y) - 32768) > -2400 && b < 2400)))
                     id = wy <= 10 ? B_LAVA : B_AIR;
             } else if (wy <= SEA_LEVEL) {
                 id = (wy == SEA_LEVEL && biome == BIOME_SNOWY) ? B_ICE : B_WATER;
@@ -345,11 +413,11 @@ static void gen2_section(uint64_t seed, int v3, int32_t cx, int sy, int32_t cz, 
         if (m % 60 == 0) out[CIDX(x, y, z)] = (m >> 8) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;
     }
 
-    for (tz = -2; tz < 18; tz++) for (tx = -2; tx < 18; tx++) {
-        int h = 0, trunk, top, dy, kind;
+trees:
+    for (t = 0; t < ci->ntree; t++) {
+        int h = ci->tree[t].h, trunk = ci->tree[t].trunk, top, dy, kind = ci->tree[t].kind;
         bid_t log, leaves;
-        tree2_info(seed, v3, ox + tx, oz + tz, &h, &trunk, &kind);
-        if (!trunk) continue;
+        tx = ci->tree[t].tx; tz = ci->tree[t].tz;
         top = h + trunk;
         if (top + 2 < oy || h > oy + 15) continue;
         log = kind == TREE_BIRCH ? B_BIRCH_LOG : kind == TREE_SPRUCE ? B_SPRUCE_LOG : B_LOG;

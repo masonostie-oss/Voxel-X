@@ -135,11 +135,25 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
     }
 }
 
+static void shell_cell(Column *nb[3][3], int x, int wy, int z, bid_t *b, uint8_t *l)
+{
+    const Column *k;
+    int i;
+    if (wy < 0) { *b = B_BEDROCK; *l = 0; return; }
+    if (wy >= WORLD_H) { *b = B_AIR; *l = 0xF0; return; }
+    k = nb[z < 0 ? 0 : z > 15 ? 2 : 1][x < 0 ? 0 : x > 15 ? 2 : 1];
+    if (!k) { *b = B_BEDROCK; *l = 0xF0; return; }   /* unloaded counts as solid, lit by the sky */
+    i = CIDX(x & 15, wy & 15, z & 15);
+    *b = k->sec[wy >> 4].s.blocks[i];
+    *l = k->sec[wy >> 4].s.light[i];
+}
+
 void mesh_section(World *w, Column *c, int sy)
 {
     /* 18^3 copy of the section and its shell, so inner loops never search for columns */
     static bid_t blk[18 * 18 * 18];
-    static uint8_t lit[18 * 18 * 18];
+    static uint8_t lit[18 * 18 * 18], fl[18 * 18 * 18];
+    enum { FL_AIR = 1, FL_OPAQUE = 2, FL_SHAPE = 4, FL_LAYER = 8, FL_FLAT = 16 };
     static const int STRIDE[3] = { 1, 18 * 18, 18 };   /* x, y, z */
     SecSlot *s = &c->sec[sy];
     int x, y, z, f;
@@ -150,23 +164,43 @@ void mesh_section(World *w, Column *c, int sy)
         static uint32_t serial;       /* never repeats, even across worlds */
         s->rev = ++serial;
     }
-    for (y = -1; y <= 16; y++) for (z = -1; z <= 16; z++) {
-        int i = (y + 1) * 324 + (z + 1) * 18;
-        int wy = sy * 16 + y;
-        if (y >= 0 && y < 16 && z >= 0 && z < 16) {
-            memcpy(&blk[i + 1], &s->s.blocks[CIDX(0, y, z)], 16 * sizeof(bid_t));
-            memcpy(&lit[i + 1], &s->s.light[CIDX(0, y, z)], 16);
-            x = -1;
-            blk[i] = world_get(w, c->cx * 16 + x, wy, c->cz * 16 + z);
-            lit[i] = world_light(w, c->cx * 16 + x, wy, c->cz * 16 + z);
-            blk[i + 17] = world_get(w, c->cx * 16 + 16, wy, c->cz * 16 + z);
-            lit[i + 17] = world_light(w, c->cx * 16 + 16, wy, c->cz * 16 + z);
-        } else {
-            for (x = -1; x <= 16; x++) {
-                blk[i + x + 1] = world_get(w, c->cx * 16 + x, wy, c->cz * 16 + z);
-                lit[i + x + 1] = world_light(w, c->cx * 16 + x, wy, c->cz * 16 + z);
+    {
+        /* 0.7.4: the 3 x 3 columns around are looked up once, not once per shell cell (same values as world_get
+         * and world_light give) */
+        Column *nb[3][3];
+        int i, j;
+        for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) nb[j][i] = world_column(w, c->cx + i - 1, c->cz + j - 1);
+        for (y = -1; y <= 16; y++) for (z = -1; z <= 16; z++) {
+            int r = (y + 1) * 324 + (z + 1) * 18;
+            int wy = sy * 16 + y;
+            if (y >= 0 && y < 16 && z >= 0 && z < 16) {
+                memcpy(&blk[r + 1], &s->s.blocks[CIDX(0, y, z)], 16 * sizeof(bid_t));
+                memcpy(&lit[r + 1], &s->s.light[CIDX(0, y, z)], 16);
+                shell_cell(nb, -1, wy, z, &blk[r], &lit[r]);
+                shell_cell(nb, 16, wy, z, &blk[r + 17], &lit[r + 17]);
+            } else {
+                for (x = -1; x <= 16; x++) shell_cell(nb, x, wy, z, &blk[r + x + 1], &lit[r + x + 1]);
             }
         }
+    }
+
+    /* 0.7.4: a section packed with whole opaque blocks (and the sides of the next sections too) has no face to
+     * draw: deep stone with no cave is the common case, so skip the face search there */
+    {
+        int open = 0;
+        for (y = -1; y <= 16 && !open; y++) for (z = -1; z <= 16 && !open; z++) for (x = -1; x <= 16; x++) {
+            bid_t b;
+            if ((x < 0 || x > 15) + (y < 0 || y > 15) + (z < 0 || z > 15) > 1) continue;   /* edges touch no face */
+            b = blk[(y + 1) * 324 + (z + 1) * 18 + x + 1];
+            if (b == B_AIR || !BLOCKS[b].opaque || BLOCKS[b].shape || IS_LEAVES(b)) { open = 1; break; }
+        }
+        if (!open) return;
+    }
+    /* 0.7.4: what the face search asks of each block, read from the block table once per cell */
+    for (x = 0; x < 18 * 18 * 18; x++) {
+        const BlockInfo *bi = &BLOCKS[blk[x]];
+        fl[x] = (uint8_t)((blk[x] == B_AIR ? FL_AIR : 0) | (bi->opaque ? FL_OPAQUE : 0) | (bi->shape ? FL_SHAPE : 0)
+                          | (bi->shape == SHAPE_LAYER ? FL_LAYER : 0) | (bi->shape == SHAPE_FLAT ? FL_FLAT : 0));
     }
 
     for (f = 0; f < 6; f++) {
@@ -179,12 +213,13 @@ void mesh_section(World *w, Column *c, int sy)
             for (v = 0; v < 16; v++) {
                 int p = 1 + 18 + 324 + slice * STRIDE[a[0]] + v * sv;
                 for (u = 0; u < 16; u++, p += su) {
-                    bid_t b = blk[p], n = blk[p + sn];
-                    uint8_t tex, l;
+                    bid_t b, n;
+                    uint8_t tex, l, fn;
                     const BlockInfo *bi;
                     mask[v][u] = 0;
-                    if (b == B_AIR || BLOCKS[b].shape) continue;   /* shaped blocks: see shaped_pass */
-                    if (f == 2 && BLOCKS[n].shape == SHAPE_LAYER) {
+                    if (fl[p] & (FL_AIR | FL_SHAPE)) continue;   /* shaped blocks: see shaped_pass */
+                    b = blk[p]; n = blk[p + sn]; fn = fl[p + sn];
+                    if (f == 2 && (fn & FL_LAYER)) {
                         /* thin snow: its top is drawn here, a quarter up (flat on small screens), so a snowfield merges into few quads */
                         l = lit[p + sn];
                         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
@@ -192,8 +227,8 @@ void mesh_section(World *w, Column *c, int sy)
                         any = 1;
                         continue;
                     }
-                    if (f == 2 && BLOCKS[n].shape == SHAPE_FLAT) continue;   /* 0.7: wire lies here and is drawn in its place */
-                    if (BLOCKS[n].opaque || n == b) {
+                    if (f == 2 && (fn & FL_FLAT)) continue;   /* 0.7: wire lies here and is drawn in its place */
+                    if ((fn & FL_OPAQUE) || n == b) {
                         /* leaves keep their inner faces so canopies look full */
                         if (w->lean_mesh || !(IS_LEAVES(b) && n == b && SIGN[f] > 0)) continue;
                     }

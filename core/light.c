@@ -47,19 +47,27 @@ static void spread(World *w, int ch)
 {
     LightNode n;
     while (q_pop(w->q_add, &n)) {
-        uint8_t *l = cell(w, n.x, n.y, n.z, NULL, NULL);
-        int level, d;
+        Column *home;
+        uint8_t *l = cell(w, n.x, n.y, n.z, NULL, &home);
+        int level, d, lx = n.x & 15, lz = n.z & 15;
         if (!l) continue;
         level = get(l, ch);
         for (d = 0; d < 6; d++) {
             int32_t x = n.x + DIRS[d][0], z = n.z + DIRS[d][2];
-            int y = n.y + DIRS[d][1], k, nv;
+            int y = n.y + DIRS[d][1], k, nv, ix = lx + DIRS[d][0], iz = lz + DIRS[d][2];
             bid_t b;
             uint8_t *m;
             Column *c;
             if (y < 0 || y >= WORLD_H) continue;
-            m = cell(w, x, y, z, &b, &c);
-            if (!m) continue;
+            if (ix >= 0 && ix < 16 && iz >= 0 && iz < 16) {    /* 0.7.4: same column, no search */
+                int i = CIDX(ix, y & 15, iz);
+                c = home;
+                b = c->sec[y >> 4].s.blocks[i];
+                m = &c->sec[y >> 4].s.light[i];
+            } else {
+                m = cell(w, x, y, z, &b, &c);
+                if (!m) continue;
+            }
             k = cost(b);
             if (k >= 15) continue;
             /* full sunlight falls straight down through air and glass without fading */
