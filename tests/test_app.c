@@ -178,8 +178,11 @@ int main(int argc, char **argv)
     press(K_PAUSE);
     tap(128, 158);
     tap(128, 115);                                   /* Settings */
-    if (is_ds) tap(128, 130);                        /* View: 32 blocks -> 16 */
-    tap(128, 152);                                   /* Parity check */
+    /* 0.7.4: settings come in pages. DSi page 1: look, invert, view, brightness; page 2: hand, FPS, parity.
+     * PC page 1: look, invert, view, field of view; page 2: brightness, hand, FPS, parity */
+    if (is_ds) tap(128, 108);                        /* View: 32 blocks -> 16 */
+    tap(128, 152);                                   /* More settings */
+    tap(128, is_ds ? 108 : 130);                     /* Parity check */
     frame(NULL);
     {
         FILE *f = fopen("build/t_app/screen.raw", "wb");

@@ -64,6 +64,9 @@ static struct {
     /* settings */
     int look, invert, show_fps, view;
     int ds_view;                        /* DSi view distance in blocks: 16 or 32 */
+    int fov, bright, hand, vsync, fullscreen;   /* 0.7.4 */
+    int set_page;
+    int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
 } A;
 
 static uint16_t tex_px[T_COUNT][256];
@@ -457,6 +460,7 @@ static void load_settings(void)
     char path[SAVE_PATH_MAX], line[64];
     FILE *f;
     A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = 32;
+    A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0;
     settings_path(path, sizeof(path));
     f = fopen(path, "r");
     if (!f) return;
@@ -467,6 +471,11 @@ static void load_settings(void)
         if (sscanf(line, "fps=%d", &v) == 1) A.show_fps = !!v;
         if (sscanf(line, "view=%d", &v) == 1 && v >= 4 && v <= 10) A.view = v;
         if (sscanf(line, "dsview=%d", &v) == 1 && (v == 16 || v == 32)) A.ds_view = v;
+        if (sscanf(line, "fov=%d", &v) == 1 && v >= 50 && v <= 110) A.fov = v / 10 * 10;
+        if (sscanf(line, "bright=%d", &v) == 1 && v >= 0 && v <= 2) A.bright = v;
+        if (sscanf(line, "hand=%d", &v) == 1) A.hand = !!v;
+        if (sscanf(line, "vsync=%d", &v) == 1) A.vsync = !!v;
+        if (sscanf(line, "fullscreen=%d", &v) == 1) A.fullscreen = !!v;
     }
     fclose(f);
 }
@@ -478,8 +487,63 @@ static void store_settings(void)
     settings_path(path, sizeof(path));
     f = fopen(path, "w");
     if (!f) return;
+    if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();   /* F11 changes it too */
     fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
+    fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen);
     fclose(f);
+}
+
+/* 0.7.4: one list of settings for every build. Each says which builds show it: the PC gets them all, the DSi a
+ * smaller set that suits its screen and speed, and a later port adds its own bit and picks what makes sense. */
+enum { ON_PC = 1, ON_DSI = 2 };
+enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_FULL, S_VSYNC, S_RECORD, S_PARITY, S_COUNT };
+static const uint8_t SETTING_ON[S_COUNT] = {
+    ON_PC | ON_DSI,     /* look speed */
+    ON_PC | ON_DSI,     /* invert up and down */
+    ON_PC | ON_DSI,     /* view distance: chunks on PC, 16 or 32 blocks on DSi */
+    ON_PC,              /* field of view: wider draws more, so the DSi keeps 70 */
+    ON_PC | ON_DSI,     /* brightness */
+    ON_PC | ON_DSI,     /* show the hand */
+    ON_PC | ON_DSI,     /* FPS and frame time */
+    ON_PC,              /* full screen (F11 too) */
+    ON_PC,              /* vsync: the DSi always waits for the screen */
+    ON_PC | ON_DSI,     /* record a replay (in a world) */
+    ON_PC | ON_DSI,     /* parity check (from the title) */
+};
+static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
+
+static int setting_shown(int k)
+{
+    if (!(SETTING_ON[k] & (A.p.is_ds ? ON_DSI : ON_PC))) return 0;
+    if (k == S_FULL && !A.p.set_fullscreen) return 0;
+    if (k == S_VSYNC && !A.p.set_vsync) return 0;
+    if (k == S_RECORD) return A.settings_back == ST_PAUSE;
+    if (k == S_PARITY) return A.settings_back == ST_TITLE;
+    return 1;
+}
+
+static void setting_label(int k, char *buf, size_t n)
+{
+    switch (k) {
+    case S_LOOK:   snprintf(buf, n, "Look speed: %d", A.look); break;
+    case S_INVERT: snprintf(buf, n, "%s", A.invert ? "Invert Y: On" : "Invert Y: Off"); break;
+    case S_VIEW:
+        if (A.p.is_ds && A.p.max_radius < 3) snprintf(buf, n, "%s", "View: 16 blocks (fixed)");
+        else if (A.p.is_ds) snprintf(buf, n, "View: %d blocks", A.ds_view);
+        else snprintf(buf, n, "View: %d chunks", A.view);
+        break;
+    case S_FOV:    snprintf(buf, n, "Field of view: %d", A.fov); break;
+    case S_BRIGHT: snprintf(buf, n, "Brightness: %s", BRIGHT_NAME[A.bright]); break;
+    case S_HAND:   snprintf(buf, n, "%s", A.hand ? "Show hand: On" : "Show hand: Off"); break;
+    case S_FPS:    snprintf(buf, n, "%s", A.show_fps ? "FPS and frame time: On" : "FPS and frame time: Off"); break;
+    case S_FULL:
+        if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();
+        snprintf(buf, n, "%s", A.fullscreen ? "Full screen: On" : "Full screen: Off");
+        break;
+    case S_VSYNC:  snprintf(buf, n, "%s", A.vsync ? "VSync: On" : "VSync: Off"); break;
+    case S_RECORD: snprintf(buf, n, "%s", A.recording ? "Recording: On" : "Record replay: Off"); break;
+    default:       snprintf(buf, n, "%s", "Parity check"); break;
+    }
 }
 
 /* ---------------------------------------------------------------- game */
@@ -768,7 +832,7 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     uint32_t t = 2166136261u, b = 2166136261u;
     const char *s;
     int i;
-    if (A.show_fps) t = mix(mix(mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads), A.w.lost_light), A.w.lost_quads);
+    if (A.show_fps) t = mix(mix(mix(mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads), A.w.lost_light), A.w.lost_quads), (uint32_t)A.worst);
     t = mix(t, (uint32_t)A.readonly);
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
     t = mix(mix(mix(mix(t, A.sim.health), A.sim.food), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
@@ -861,7 +925,8 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     fill(top, top->w / 2 - 4, top->h / 2, 9, 1, COL(31, 31, 31));
     fill(top, top->w / 2, top->h / 2 - 4, 1, 9, COL(31, 31, 31));
     if (A.show_fps) {
-        snprintf(buf, sizeof(buf), "%d fps  %d quads", A.fps, A.quads);
+        /* 0.7.4: frame time too: the average, and the slowest frame (a hitch shows there, not in the average) */
+        snprintf(buf, sizeof(buf), "%d fps  %d ms (worst %d)  %d quads", A.fps, A.fps ? 1000 / A.fps : 0, A.worst, A.quads);
         text(top, 3, 3, buf, COL(31, 31, 31), 1);
         if (A.w.lost_light || A.w.lost_quads) {      /* overflows: lighting or the quad pool ran out of room */
             snprintf(buf, sizeof(buf), "lost: %u light, %u quads", (unsigned)A.w.lost_light, (unsigned)A.w.lost_quads);
@@ -1225,23 +1290,38 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         break;
     }
 
-    case ST_SETTINGS:
-        centred(bot, 40, "Settings", COL(31, 31, 31), 1);
-        snprintf(buf, sizeof(buf), "Look speed: %d", A.look);
-        if (button(bot, BX, 54, BW, 20, buf)) A.look = A.look % 5 + 1;
-        if (button(bot, BX, 76, BW, 20, A.invert ? "Invert Y: On" : "Invert Y: Off")) A.invert = !A.invert;
-        if (button(bot, BX, 98, BW, 20, A.show_fps ? "Show FPS: On" : "Show FPS: Off")) A.show_fps = !A.show_fps;
-        if (A.p.is_ds && A.p.max_radius < 3) snprintf(buf, sizeof(buf), "View: 16 blocks (fixed)");
-        else if (A.p.is_ds) snprintf(buf, sizeof(buf), "View: %d blocks", A.ds_view);
-        else snprintf(buf, sizeof(buf), "View: %d chunks", A.view);
-        if (button(bot, BX, 120, BW, 20, buf)) {
+    case ST_SETTINGS: {
+        int list[S_COUNT], n = 0, per, pages, k, slot, pressed = -1;
+        for (k = 0; k < S_COUNT; k++) if (setting_shown(k)) list[n++] = k;
+        per = n > 5 ? 4 : 5;                          /* five rows fit above Back; with more, the fifth turns the page */
+        pages = (n + per - 1) / per;
+        if (A.set_page >= pages) A.set_page = 0;
+        snprintf(buf, sizeof(buf), pages > 1 ? "Settings (%d of %d)" : "Settings", A.set_page + 1, pages);
+        centred(bot, 40, buf, COL(31, 31, 31), 1);
+        for (slot = 0; slot < per && A.set_page * per + slot < n; slot++) {
+            k = list[A.set_page * per + slot];
+            setting_label(k, buf, sizeof(buf));
+            if (button(bot, BX, 54 + slot * 22, BW, 20, buf)) pressed = k;
+        }
+        if (pages > 1 && button(bot, BX, 142, BW, 20, A.set_page + 1 < pages ? "More settings" : "First page"))
+            A.set_page = (A.set_page + 1) % pages;
+        switch (pressed) {
+        case S_LOOK:   A.look = A.look % 5 + 1; break;
+        case S_INVERT: A.invert = !A.invert; break;
+        case S_VIEW:
             if (!A.p.is_ds) A.view = A.view >= 10 ? 4 : A.view + 1;
             else if (A.p.max_radius >= 3) {
                 A.ds_view = A.ds_view == 32 ? 16 : 32;      /* 16 draws about half as much: smoother in busy biomes */
                 if (A.settings_back == ST_PAUSE) toast("View changes when you next open a world");
             }
-        }
-        if (A.settings_back == ST_PAUSE && button(bot, BX, 142, BW, 20, A.recording ? "Recording: On" : "Record replay: Off")) {
+            break;
+        case S_FOV:    A.fov = A.fov >= 110 ? 50 : A.fov + 10; break;
+        case S_BRIGHT: A.bright = (A.bright + 1) % 3; break;
+        case S_HAND:   A.hand = !A.hand; break;
+        case S_FPS:    A.show_fps = !A.show_fps; break;
+        case S_FULL:   A.fullscreen = !A.fullscreen; A.p.set_fullscreen(A.fullscreen); break;
+        case S_VSYNC:  A.vsync = !A.vsync; A.p.set_vsync(A.vsync); break;
+        case S_RECORD: {
             if (A.recording) stop_recording();
             else {
                 char rp[SAVE_PATH_MAX + 16];
@@ -1252,8 +1332,9 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
                       : world_has_edits() ? "Recording: edited world, may not replay"
                       : "Recording (replay.orp)");
             }
+            break;
         }
-        if (A.settings_back == ST_TITLE && button(bot, BX, 142, BW, 20, "Parity check")) {
+        case S_PARITY: {
             uint32_t h, h2;
             init_world_mem();
             h = core_check(&A.w);
@@ -1263,8 +1344,12 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             message(ST_SETTINGS, "Simulation check finished.", buf, "PC and DSi should match.");
             break;
         }
-        if (button(bot, BX, 166, BW, 20, "Back") || back) { store_settings(); set_state(A.settings_back); }
+        default: break;
+        }
+        if (A.state != ST_SETTINGS) break;
+        if (button(bot, BX, 166, BW, 20, "Back") || back) { store_settings(); A.set_page = 0; set_state(A.settings_back); }
         break;
+    }
 
     case ST_MESSAGE:
         for (i = 0; i < 3; i++) centred(bot, 70 + i * 16, A.msg[i], COL(31, 31, 31), 1);
@@ -1312,6 +1397,8 @@ void app_init(const Platform *p)
     saves_dir(root, sizeof(root));
     MKDIR(root);
     load_settings();
+    if (A.p.set_vsync) A.p.set_vsync(A.vsync);
+    if (A.p.set_fullscreen && A.fullscreen) A.p.set_fullscreen(1);
     init_world_mem();
     set_state(ST_TITLE);
 }
@@ -1321,6 +1408,7 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     int alive = 1;
     A.in = in;
     A.frame++;
+    if (ms > A.worst_run) A.worst_run = ms;
     if (in->ptr_down) {
         if (!A.was_down) { A.press_x = in->ptr_x; A.press_y = in->ptr_y; }
         A.last_x = in->ptr_x;
@@ -1380,10 +1468,13 @@ void app_scene(Scene *s)
     s->falls = A.sim.fall;
     s->held = sim_held(&A.sim);
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
+    s->fov = A.p.is_ds ? 70 : A.fov;
+    s->bright = A.bright;
+    s->show_hand = A.hand;
 }
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }
 int app_dirty(void) { return A.dirty; }
 Sim *app_sim(void) { return &A.sim; }
 
-void app_set_fps(int fps, int quads) { A.fps = fps; A.quads = quads; }
+void app_set_fps(int fps, int quads) { A.fps = fps; A.quads = quads; A.worst = A.worst_run; A.worst_run = 0; }

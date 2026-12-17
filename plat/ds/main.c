@@ -18,19 +18,32 @@ static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
 
 /* ---------------------------------------------------------------- 3D */
 static uint16_t shade[6][16];
+static int shade_bright = -1;
 
-static void gfx_setup(void)
+/* light level to colour, per face; 0.7.4: one curve per brightness setting (moody, normal, bright) */
+static void make_shade(int bright)
 {
-    static const uint8_t curve[16] = { 2, 3, 4, 5, 7, 8, 10, 12, 14, 16, 19, 21, 23, 26, 28, 31 };
+    static const uint8_t curve[3][16] = {
+        { 1, 2, 2, 3, 4, 5, 7, 9, 11, 13, 16, 19, 22, 25, 28, 31 },
+        { 2, 3, 4, 5, 7, 8, 10, 12, 14, 16, 19, 21, 23, 26, 28, 31 },
+        { 6, 8, 9, 11, 12, 14, 16, 17, 19, 21, 22, 24, 26, 28, 29, 31 } };
     static const uint8_t face[6] = { 16, 16, 20, 10, 13, 13 };      /* out of 20 */
-    static uint16_t px[256];
-    int f, l, t;
-
+    int f, l;
+    if (bright < 0 || bright > 2) bright = 1;
     for (f = 0; f < 6; f++) for (l = 0; l < 16; l++) {
-        int v = curve[l] * face[f] / 20;
+        int v = curve[bright][l] * face[f] / 20;
         if (v < 1) v = 1;
         shade[f][l] = RGB15(v, v, v);
     }
+    shade_bright = bright;
+}
+
+static void gfx_setup(void)
+{
+    static uint16_t px[256];
+    int t;
+
+    make_shade(1);
     glInit();
     glEnable(GL_TEXTURE_2D);
     glEnable(GL_BLEND);
@@ -401,6 +414,7 @@ static int draw_world(const Scene *sc)
     int n, budget = MAX_SUBMIT;
 
     sky_dim = sc->dark;
+    if (sc->bright != shade_bright) make_shade(sc->bright);
     if (sc->in_water == 2) glClearColor(24, 8, 1, 31);
     else if (sc->in_water) glClearColor(2, 5, 12, 31);
     else if (sc->nether) glClearColor(9, 2, 1, 31);
@@ -424,7 +438,7 @@ static int draw_world(const Scene *sc)
     draw_drops(sc, &budget);
     draw_mobs(sc, &budget);
     draw_pass(PASS_WATER, n, &budget);
-    draw_hand(sc, &budget);                            /* 0.7.3 */
+    if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */
     return MAX_SUBMIT - budget;
 }
 

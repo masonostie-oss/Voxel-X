@@ -108,6 +108,25 @@ static uint32_t usec_now(void)
     return (uint32_t)(t.QuadPart * 1000000 / f.QuadPart);
 }
 
+/* light level 0..15 to brightness; 0.7.4: the brightness setting picks the curve (normal is the old one) */
+static int bright_now = 1;
+static float lum(int l)
+{
+    if (bright_now == 0) return 0.03f + 0.97f * powf((float)l / 15.0f, 1.7f);
+    if (bright_now == 2) return 0.18f + 0.82f * (float)l / 15.0f;
+    return 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+}
+
+/* 0.7.4: full screen and vsync from the settings screen */
+static int is_fullscreen(void) { return !(GetWindowLong(win.hwnd, GWL_STYLE) & WS_OVERLAPPEDWINDOW); }
+static void set_fullscreen(int on) { if (is_fullscreen() != !!on) ow_win_fullscreen_toggle(&win); }
+static void set_vsync(int on)
+{
+    typedef BOOL (WINAPI *swap_fn)(int);
+    swap_fn f = (swap_fn)(void *)wglGetProcAddress("wglSwapIntervalEXT");
+    if (f) f(on ? 1 : 0);
+}
+
 /* 0.7.3: sort the quads by texture once (a counting sort), then build both lists in one walk each */
 static void compile(const SecSlot *s, GLuint list, int water, int dark)
 {
@@ -140,7 +159,7 @@ static void compile(const SecSlot *s, GLuint list, int water, int dark)
         for (i = start[t]; i < start[t + 1]; i++) {
             const Quad *q = order[i];
             uint8_t pos[4][3], uv[4][2];
-            float l = (0.07f + 0.93f * powf((float)QUAD_LIGHT(q->light, dark) / 15.0f, 1.4f)) * shade[QUAD_FACE(q)];
+            float l = lum(QUAD_LIGHT(q->light, dark)) * shade[QUAD_FACE(q)];
             glColor3f(l, l, l);
             quad_corners(q, pos, uv);
             for (k = 0; k < 4; k++) {
@@ -170,7 +189,7 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
         float b;
         if (!d->k.count) continue;
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(d->x), fx_floor(d->y + FX_ONE / 4), fx_floor(d->z)), sc->dark);
-        b = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+        b = lum(l);
         t = item_icon_tex(d->k.item);
         glPushMatrix();
         glTranslatef(d->x / 4096.0f - ex, d->y / 4096.0f - ey + 0.13f, d->z / 4096.0f - ez);
@@ -207,7 +226,7 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
         float b;
         if (!fb->id) continue;
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(fb->x), fx_floor(fb->y + FX_ONE / 2), fx_floor(fb->z)), sc->dark);
-        b = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+        b = lum(l);
         t = item_icon_tex(fb->id);
         if (t < 0) continue;
         glPushMatrix();
@@ -264,7 +283,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         if (!m->health) continue;
         n = mob_model(m, &bx, &scale);
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sc->dark);
-        light = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+        light = lum(l);
         glPushMatrix();
         glTranslatef(m->b.x / 4096.0f - ex, m->b.y / 4096.0f - ey, m->b.z / 4096.0f - ez);
         glRotatef(m->b.yaw * 360.0f / 65536.0f, 0, 1, 0);
@@ -307,7 +326,7 @@ static void draw_hand(const Scene *sc)
     static const MobBox ARM = { -2, -2, -12, 2, 2, 0, 27, 20, 15, 0 };   /* 4 x 4 x 12 sixteenths, skin coloured */
     float s1 = fx_sin((uint16_t)(sc->swing * 8)) / 4096.0f, s2 = fx_sin((uint16_t)(sc->swing * 16)) / 4096.0f;
     int l = QUAD_LIGHT(world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)), sc->dark);
-    float b = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+    float b = lum(l);
     int t = sc->held ? item_icon_tex(sc->held) : -1, f, v;
     if (s1 < 0) s1 = 0;
     glClear(GL_DEPTH_BUFFER_BIT);
@@ -367,8 +386,10 @@ static void draw_world(const Scene *sc, int *quads)
     World *w = sc->w;
     int n = 0, i, sy, pass;
     float ex = sc->ex / 4096.0f, ey = sc->ey / 4096.0f, ez = sc->ez / 4096.0f;
-    float aspect = (float)win_w / (float)win_h, top = 0.05f * tanf(35.0f * 3.14159265f / 180.0f);
-    fx32 tan_y = 2868, tan_x = (fx32)(2868 * aspect);
+    float half = (float)(sc->fov >= 30 && sc->fov <= 120 ? sc->fov : 70) * 0.5f * 3.14159265f / 180.0f;
+    float aspect = (float)win_w / (float)win_h, top = 0.05f * tanf(half);
+    fx32 tan_y = (fx32)(tanf(half) * 4096.0f), tan_x = (fx32)(tan_y * aspect);   /* 0.7.4: the field of view setting */
+    int key = sc->dark * 4 + sc->bright;           /* faces are baked for one darkness and one brightness */
     float far_d = (float)((w->radius - 1) * 16);
     float night = sc->dark / 11.0f;
     GLfloat fog[4];
@@ -377,6 +398,7 @@ static void draw_world(const Scene *sc, int *quads)
     int nstale;
     uint32_t t0;
 
+    bright_now = sc->bright;
     /* the sky goes from day blue to night blue; lit faces were baked for one darkness, so rebuild them */
     fog[0] = 0.55f + (0.02f - 0.55f) * night;
     fog[1] = 0.72f + (0.03f - 0.72f) * night;
@@ -424,7 +446,7 @@ static void draw_world(const Scene *sc, int *quads)
             if (!s->quads) continue;
             if (!view_visible(vx, vy, vz, sc->yaw, sc->pitch, tan_x, tan_y)) continue;
             mine = cache_ok[id] && cache_col[id] == c->serial;
-            if (!mine || cache_rev[id] != s->rev || cache_dark[id] != sc->dark) {
+            if (!mine || cache_rev[id] != s->rev || cache_dark[id] != key) {
                 int32_t dx = fx_floor(vx), dy = fx_floor(vy), dz = fx_floor(vz), d = dx * dx + dy * dy + dz * dz, j;
                 for (j = nstale++; j > 0 && stale_d[j - 1] > d; j--) { stale[j] = stale[j - 1]; stale_d[j] = stale_d[j - 1]; }
                 stale[j] = id;
@@ -446,7 +468,7 @@ static void draw_world(const Scene *sc, int *quads)
         compile(s, lists + id * 2, 0, sc->dark);
         compile(s, lists + id * 2 + 1, 1, sc->dark);
         cache_rev[id] = s->rev;
-        cache_dark[id] = (signed char)sc->dark;
+        cache_dark[id] = (signed char)key;
         cache_col[id] = c->serial;
         cache_ok[id] = 1;
         if (fresh) { visible[n++] = id; *quads += s->quads; }
@@ -481,7 +503,7 @@ static void draw_world(const Scene *sc, int *quads)
         }
         glEnd();
     }
-    draw_hand(sc);                                       /* 0.7.3 */
+    if (sc->show_hand) draw_hand(sc);                    /* 0.7.3; 0.7.4 can turn it off */
 }
 
 static void draw_overlay(void)
@@ -540,6 +562,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     p.drives = drives;
     p.entropy = ow_win_entropy;
     p.usec = usec_now;
+    p.set_fullscreen = set_fullscreen;
+    p.is_fullscreen = is_fullscreen;
+    p.set_vsync = set_vsync;
     if (!p.world_mem) {
         ow_win_alert(&win, "Not enough memory.");
         return 1;

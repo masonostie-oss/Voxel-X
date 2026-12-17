@@ -38,6 +38,10 @@ typedef struct {
     unsigned (*drives)(void);         /* Windows drive mask, else NULL */
     unsigned (*entropy)(void);
     uint32_t (*usec)(void);           /* 0.7.3: a microsecond clock for the per-frame work budget, or NULL */
+    /* 0.7.4: window settings, where the platform has them (NULL otherwise) */
+    void (*set_fullscreen)(int on);
+    int  (*is_fullscreen)(void);
+    void (*set_vsync)(int on);
 } Platform;
 
 typedef struct {
@@ -58,6 +62,9 @@ typedef struct {
     const Fall *falls;                /* FALL_MAX falling sand and gravel; id 0 = empty (0.6.1) */
     item_t held;                      /* 0.7.3: what the hand holds, 0 = the bare hand */
     int swing;                        /* 0.7.3: how far through a swing the hand is, 0..4095; 0 = at rest */
+    int fov;                          /* 0.7.4: field of view top to bottom, in degrees (the DSi keeps 70) */
+    int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */
+    int show_hand;                    /* 0.7.4: draw the hand */
 } Scene;
 
 void app_init(const Platform *p);
