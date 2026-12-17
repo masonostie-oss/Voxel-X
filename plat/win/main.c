@@ -242,6 +242,32 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
     glEnable(GL_CULL_FACE);
 }
 
+/* 0.9: floating notes over note blocks and jukeboxes: a head and a stem turned to face the eye, full bright */
+static void draw_notes(const Scene *sc, float ex, float ey, float ez)
+{
+    static const float Q[2][4] = { { -3, 0, 1, 3 }, { 0, 3, 1, 9 } };   /* x0 y0 x1 y1 in 1/16 blocks */
+    int i, q;
+    if (!sc->notes || !sc->nnotes) return;
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    for (i = 0; i < sc->nnotes; i++) {
+        const NoteFx *n = &sc->notes[i];
+        if (!world_point_seen(sc->w, fx_floor(n->x), fx_floor(n->y), fx_floor(n->z))) continue;
+        glPushMatrix();
+        glTranslatef(n->x / 4096.0f - ex, n->y / 4096.0f - ey, n->z / 4096.0f - ez);
+        glRotatef(sc->yaw * 360.0f / 65536.0f, 0, 1, 0);
+        glColor3f(n->r / 31.0f, n->g / 31.0f, n->b / 31.0f);
+        glBegin(GL_QUADS);
+        for (q = 0; q < 2; q++) {
+            glVertex3f(Q[q][0] / 16.0f, Q[q][1] / 16.0f, 0); glVertex3f(Q[q][2] / 16.0f, Q[q][1] / 16.0f, 0);
+            glVertex3f(Q[q][2] / 16.0f, Q[q][3] / 16.0f, 0); glVertex3f(Q[q][0] / 16.0f, Q[q][3] / 16.0f, 0);
+        }
+        glEnd();
+        glPopMatrix();
+    }
+    glEnable(GL_CULL_FACE);
+}
+
 /* 0.6: creatures as a few coloured boxes, arrows as thin sticks */
 static void box16(const MobBox *b, float r, float g, float bl, float light)
 {
@@ -590,6 +616,7 @@ static void draw_world(const Scene *sc, int *quads)
     glDisable(GL_BLEND);
     draw_drops(sc, ex, ey, ez);
     draw_mobs(sc, ex, ey, ez);
+    draw_notes(sc, ex, ey, ez);                      /* 0.9 */
     draw_signs(sc, ex, ey, ez);
     if (sc->rain || sc->bolt) draw_weather(sc, ex, ey, ez);   /* 0.9 */
     glDisable(GL_TEXTURE_2D);

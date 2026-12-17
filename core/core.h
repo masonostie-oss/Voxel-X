@@ -408,7 +408,9 @@ void craft_take(Inventory *inv, int recipe);
 extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, ends with 0 */
 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
-enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN, ENT_CART };   /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
+enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN,      /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
+       ENT_CART,                                         /* 0.9: a storage minecart's 27 slots */
+       ENT_NOTE, ENT_JUKEBOX, ENT_DISPENSER };           /* 0.9: a note block's pitch in burn; a jukebox's disc in slot 0; 9 slots */
 /* 0.9: a storage minecart's 27 slots live in an ENT_CART record, keyed off the map: x is the cart's id, y CART_ENT_Y, z CART_ENT_Z */
 #define CART_ENT_Y 255
 #define CART_ENT_Z (-2147483647 - 1)
@@ -417,6 +419,7 @@ enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN, ENT_CART };   /* 0.8: a sign 
 #define ENT_MAX 1024
 #define CHEST_N 27
 enum { FURN_IN, FURN_FUEL, FURN_OUT };
+#define DISPENSER_N 9                                    /* 0.9 */
 /* a sign: 4 lines of 15 letters, three to a slot (count, then used's low and high bytes); burn is the cursor */
 #define SIGN_LINES 4
 #define SIGN_COLS  15
@@ -437,6 +440,13 @@ int  sign_facing(bid_t id, int *wall);
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
 int  bed_time(uint32_t time);                     /* 0.8: late enough in the evening to sleep */
 int  fence_joins(bid_t id);                       /* 0.8: a fence beside this block runs a rail to it */
+/* 0.9: note blocks and jukeboxes (core/music.c). There is no sound yet, so what they play shows instead */
+#define NOTE_PITCHES 25
+enum { INSTR_HARP, INSTR_BASS_DRUM, INSTR_SNARE, INSTR_CLICKS, INSTR_BASS };
+int  note_instrument(const World *w, int32_t x, int32_t y, int32_t z);   /* from the block under the note block */
+const char *note_instrument_name(int instr);
+const char *note_name(int pitch);                 /* "F#" for 0 .. "F#" again for 24 */
+const char *disc_title(item_t it);                /* "C418 - 13", or NULL if it is not a disc */
 
 /* ---- simulation (core/sim.c): one 50 ms tick; the only code that changes game state ----
  * Everything a tick needs comes in through SimIn, so a recording of the SimIn stream
@@ -467,7 +477,7 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_CLICK = 16777216, SIM_EV_PORTAL = 33554432, SIM_EV_LIT = 67108864,
        SIM_EV_SLEPT = 134217728, SIM_EV_NO_SLEEP = 268435456,              /* 0.8: slept the night through, could not sleep */
        SIM_EV_OPEN_SIGN = 536870912, SIM_EV_CAUGHT = 1073741824 };           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
-enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN };
+enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER };   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 20
 #define AIR_MAX    300
 #define FOOD_MAX   20
@@ -525,6 +535,9 @@ fx32     mob_height(const Mob *m);
 const char *sim_death_text(int cause);                                /* "Slain by a Zombie" and so on */
 const char *mob_name(int kind);
 uint16_t yaw_toward(fx32 dx, fx32 dz);                            /* the yaw that faces along (dx, dz) */
+/* 0.9: a note played this tick, for the screen to show (a jukebox's notes are drawn from its block entity) */
+#define NOTE_FX_MAX 8
+typedef struct { int32_t x, z; uint8_t y, pitch; } NotePlay;
 typedef struct {
     Player    pl;
     Inventory inv;
@@ -571,6 +584,8 @@ typedef struct {
     uint8_t   raining, thundering;    /* 0.9: a thunderstorm is both */
     uint8_t   bolt, bolt_y;           /* 0.9: ticks left of the last lightning strike's flash, and where it struck */
     int32_t   bolt_x, bolt_z;
+    uint8_t   note_n;                 /* 0.9: notes played this tick (cleared each tick; only for the screen: not saved or hashed) */
+    NotePlay  note_fx[NOTE_FX_MAX];
 } Sim;
 /* 0.9: weather (core/weather.c) */
 int      sim_sky_dark(const Sim *s);  /* sky_dark, dimmed further by rain (3 levels by day) and thunderstorms (5) */
@@ -578,6 +593,9 @@ int      sim_bed_time(const Sim *s);  /* a bed can be slept in: night, or a thun
 /* 1 rain or 2 snow is falling on the block (raining, the overworld, open sky above, not a desert); 0 none */
 int      sim_rain_at(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z);
 void     weather_set(const World *w, Sim *s, int rain, int thunder);   /* tests: start or stop rain and thunder now */
+int      note_pitch(Sim *s, int32_t x, int32_t y, int32_t z);    /* 0.9: a note block's pitch 0..24 (0 if never tuned) */
+int      music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, char *out, int n);   /* 0.9: a line about the note
+                                                               * block or jukebox at x,y,z; 0 if it is neither */
 int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */
 void     sim_init(Sim *s, int creative);
@@ -618,7 +636,7 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    13            /* the block/item set this build knows (13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    14            /* the block/item set this build knows (14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

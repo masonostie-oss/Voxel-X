@@ -66,6 +66,10 @@ typedef struct {
     void (*set_vsync)(int on);
 } Platform;
 
+/* 0.9: a note floating up from a note block or a playing jukebox, in its pitch's colour (0..31 a channel) */
+#define NOTE_SHOW 8
+typedef struct { fx32 x, y, z; uint8_t r, g, b, pad; } NoteFx;
+
 typedef struct {
     int draw3d;
     World *w;
@@ -93,6 +97,8 @@ typedef struct {
     int bolt;                         /* 0.9: ticks left of a lightning strike's flash, 0 = none; it struck at bolt_x, bolt_y, bolt_z */
     int32_t bolt_x, bolt_y, bolt_z;
     uint32_t ms;                      /* 0.9: a clock for the falling rain, in ms */
+    const NoteFx *notes;              /* 0.9: floating notes over note blocks and jukebox (drawn full bright, facing the eye) */
+    int nnotes;
 } Scene;
 
 void app_init(const Platform *p);

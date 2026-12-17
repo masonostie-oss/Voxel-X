@@ -2620,6 +2620,7 @@ static void test_left081(void)
             for (k = 0; k < CHEST_N; k++) {
                 if (!loot[k].count) continue;
                 if (loot[k].item == I_COCOA_BEANS) { here++; if (loot[k].count != 1) odd++; continue; }
+                if (loot[k].item == I_DISC_13 || loot[k].item == I_DISC_CAT) continue;   /* 0.9: likewise only in empty slots */
                 h = h * 31u + (uint32_t)(k * 65536 + loot[k].item * 64 + loot[k].count);
             }
             chests++; cocoa += here; with += here > 0;
@@ -3321,8 +3322,8 @@ static void test_map083(void)
     meta.seed = 4242; strcpy(meta.name, "Maps");
     mkdir(sdir, 0777); snap_put(&none, sdir);
     ok = save_create(&sv, sdir, &meta) && save_checkpoint(&sv, w, &s) && save_open(&sv, sdir);
-    CHECK(ok && sv.sim.map_next == 7 && sv.sim.inv.s[4].used == 6 && sv.meta.data_version == 13,
-          "the map count and a map's number come back from the save (data version 13)");
+    CHECK(ok && sv.sim.map_next == 7 && sv.sim.inv.s[4].used == 6 && sv.meta.data_version >= 13,
+          "the map count and a map's number come back from the save (data version 13 or later)");
     for (i = 0, n = 0; i < ENT_MAX; i++) n += !memcmp(&sv.sim.ent[i], &s.ent[i], sizeof(BlockEnt));
     CHECK(n == ENT_MAX, "1024 block entities, full chests too, come back from the save");
     for (i = 0, n = 0; i < ENT_MAX; i++) n += s.ent[i].kind != ENT_NONE;
@@ -4243,6 +4244,239 @@ static void test_ride09(void)
     free(w);
 }
 
+/* 0.9: note blocks, jukeboxes and discs, dispensers */
+static int music_steps(World *w, Sim *s, SimIn *in, int n)   /* runs n ticks; returns the notes played in them */
+{
+    int notes = 0;
+    while (n-- > 0) { sim_step(w, s, in); notes += s->note_n; }
+    return notes;
+}
+
+static void test_music09(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    static Save sv;
+    static uint16_t px16[256];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    BlockEnt *e;
+    Slot *k;
+    WorldMeta m;
+    char line[64];
+    uint32_t ev;
+    int i, n, r, ok, discs = 0, with = 0;
+    Slot loot[CHEST_N];
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    memset(&in, 0, sizeof(in));
+#define STAND(a, b) do { s.pl.x = FXI(a) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(b) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; } while (0)
+#define CLICK(slot) do { memset(s.mob, 0, sizeof(s.mob)); in.sel = (uint8_t)(slot); in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
+
+    /* recipes, pictures and the instrument from the block below */
+    r = recipe_for(B_NOTE_BLOCK, 1);
+    CHECK(r >= 0 && RECIPES[r].table, "note blocks are made at a table");
+    {
+        Inventory inv;
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, B_BIRCH_PLANKS, 8); slots_add(inv.s, INV_N, I_REDSTONE, 1);
+        CHECK(r >= 0 && can_craft(&inv, r), "8 planks of any wood and redstone make a note block");
+        r = recipe_for(B_JUKEBOX, 1);
+        CHECK(r >= 0 && !can_craft(&inv, r), "a jukebox needs a diamond");
+        slots_add(inv.s, INV_N, I_DIAMOND, 1);
+        CHECK(r >= 0 && can_craft(&inv, r), "8 planks and a diamond make a jukebox");
+        r = recipe_for(B_DISPENSER, 1);
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, B_COBBLE, 7); slots_add(inv.s, INV_N, I_BOW, 1); slots_add(inv.s, INV_N, I_REDSTONE, 1);
+        CHECK(r >= 0 && can_craft(&inv, r), "7 cobblestone, a bow and redstone make a dispenser");
+    }
+    for (i = 0, ok = 1; i < 4; i++) {
+        static const int T[4] = { T_NOTE_BLOCK, T_JUKEBOX_TOP, T_JUKEBOX_SIDE, T_DISPENSER_FRONT };
+        tex_generate(T[i], px16);
+        for (n = 0; n < 256; n++) if (px16[n] == 0xFC1F) ok = 0;   /* the magenta of a texture nobody drew */
+    }
+    CHECK(ok, "the note block, jukebox and dispenser textures are drawn");
+    for (i = 0, ok = 1; i < 2; i++) {
+        item_icon((item_t)(I_DISC_13 + i), px16);
+        for (n = 0, r = 0; n < 256; n++) r += (px16[n] & 0x8000) != 0;
+        if (r < 100) ok = 0;
+    }
+    CHECK(ok && strcmp(disc_title(I_DISC_CAT), "C418 - cat") == 0 && !disc_title(I_APPLE), "discs have pictures and titles");
+    world_set(w, 0, 101, 0, B_GLASS); world_set(w, 1, 101, 0, B_SAND); world_set(w, 2, 101, 0, B_SPRUCE_PLANKS);
+    world_set(w, 3, 101, 0, B_WOOL);
+    CHECK(note_instrument(w, 0, 102, 0) == INSTR_CLICKS && note_instrument(w, 1, 102, 0) == INSTR_SNARE
+          && note_instrument(w, 2, 102, 0) == INSTR_BASS && note_instrument(w, 3, 102, 0) == INSTR_HARP
+          && note_instrument(w, 4, 101, 0) == INSTR_BASS_DRUM, "the block below picks the instrument");
+    for (i = 0; i < 4; i++) world_set(w, i, 101, 0, B_AIR);
+
+    /* 1. a note block: the use button tunes it up a step and plays it; round again after 24 */
+    put(w, &s, 8, 101, 6, "note_block");
+    STAND(8, 4);
+    step_n(w, &s, &in, 2);
+    in.pitch = (int16_t)aim_pitch(w, &s.pl, 8, 101, 6);
+    CLICK(0);
+    CHECK((ev & SIM_EV_CLICK) && s.note_n == 1 && s.note_fx[0].pitch == 1 && s.note_fx[0].x == 8 && s.note_fx[0].y == 101,
+          "using a note block tunes it up and plays it");
+    e = sim_ent(&s, 8, 101, 6);
+    CHECK(e && e->kind == ENT_NOTE && note_pitch(&s, 8, 101, 6) == 1, "its pitch is kept in a block entity");
+    CHECK(music_status(w, &s, 8, 101, 6, line, sizeof(line)) && !strcmp(line, "Bass drum: G (1)"), "tuning shows the instrument and pitch");
+    for (i = 0; i < 24; i++) CLICK(0);
+    CHECK(note_pitch(&s, 8, 101, 6) == 0 && s.note_fx[0].pitch == 0, "after 24 it comes round to the start");
+    put(w, &s, 8, 102, 6, "stone");
+    CLICK(0);
+    CHECK(note_pitch(&s, 8, 101, 6) == 1 && s.note_n == 0, "with a block on top it tunes but plays nothing");
+    sim_set_block(w, &s, 8, 102, 6, B_AIR);
+    in.press = in.held = SIM_BREAK;
+    n = music_steps(w, &s, &in, 1);
+    in.press = 0;
+    n += music_steps(w, &s, &in, 3);
+    in.held = 0;
+    step_n(w, &s, &in, 1);
+    CHECK(n == 1 && state_base(world_get(w, 8, 101, 6)) == B_NOTE_BLOCK, "hitting it plays it once");
+    /* a lever on its side: it plays on the rising edge only */
+    put(w, &s, 9, 101, 6, "lever[facing=east,powered=false]");
+    step_n(w, &s, &in, 3);
+    rs_use(w, &s, 9, 101, 6);
+    n = music_steps(w, &s, &in, 6);
+    CHECK(n == 1 && has_prop(w, 8, 101, 6, "powered=true"), "power reaching it plays it once");
+    rs_use(w, &s, 9, 101, 6);
+    n = music_steps(w, &s, &in, 6);
+    CHECK(n == 0 && world_get(w, 8, 101, 6) == B_NOTE_BLOCK, "power going away plays nothing");
+    rs_use(w, &s, 9, 101, 6);
+    CHECK(music_steps(w, &s, &in, 6) == 1, "and power coming back plays it again");
+    rs_use(w, &s, 9, 101, 6);
+    step_n(w, &s, &in, 4);
+
+    /* 2. a jukebox: a disc goes in, comes out again, and comes out when it is broken */
+    put(w, &s, 11, 101, 6, "jukebox");
+    STAND(11, 4);
+    step_n(w, &s, &in, 2);
+    in.pitch = (int16_t)aim_pitch(w, &s.pl, 11, 101, 6);
+    memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop));
+    s.inv.s[1].item = I_DISC_13; s.inv.s[1].count = 1;
+    CLICK(0);
+    CHECK(!(ev & SIM_EV_CLICK) && !sim_ent(&s, 11, 101, 6), "an empty hand on an empty jukebox does nothing");
+    CLICK(1);
+    e = sim_ent(&s, 11, 101, 6);
+    CHECK((ev & SIM_EV_CLICK) && !s.inv.s[1].count && e && e->kind == ENT_JUKEBOX && e->s[0].item == I_DISC_13, "a disc goes in");
+    CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Now playing: C418 - 13"), "the jukebox says what it plays");
+    CLICK(1);
+    CHECK((ev & SIM_EV_CLICK) && drops_of(&s, I_DISC_13) == 1 && !sim_ent(&s, 11, 101, 6), "using it again throws the disc out");
+    CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Jukebox: empty"), "then it is empty");
+    memset(s.drop, 0, sizeof(s.drop));
+    s.inv.s[1].item = I_DISC_CAT; s.inv.s[1].count = 1;
+    CLICK(1);
+    sim_pack(&s, buf);
+    memset(&t, 0, sizeof(t));
+    sim_unpack(&t, buf);
+    e = sim_ent(&t, 11, 101, 6);
+    CHECK(e && e->kind == ENT_JUKEBOX && e->s[0].item == I_DISC_CAT && note_pitch(&t, 8, 101, 6) == 1, "jukebox and note block survive packing");
+    in.press = in.held = SIM_BREAK;
+    for (i = 0; i < 400 && world_get(w, 11, 101, 6) != B_AIR; i++) { sim_step(w, &s, &in); in.press = 0; }
+    in.held = 0;
+    CHECK(world_get(w, 11, 101, 6) == B_AIR && drops_of(&s, I_DISC_CAT) + inv_count(&s.inv, I_DISC_CAT) == 1
+          && !sim_ent(&s, 11, 101, 6), "breaking a jukebox gives its disc back");
+
+    /* 3. a dispenser faces the player, opens to 9 slots, and fires one thing on each rising edge */
+    memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop)); memset(s.arrow, 0, sizeof(s.arrow));
+    s.inv.s[0].item = B_DISPENSER; s.inv.s[0].count = 1;
+    STAND(14, 4);
+    step_n(w, &s, &in, 2);
+    in.pitch = (int16_t)aim_pitch(w, &s.pl, 14, 100, 6);
+    CLICK(0);
+    CHECK((ev & SIM_EV_PLACED) && state_base(world_get(w, 14, 101, 6)) == B_DISPENSER && has_prop(w, 14, 101, 6, "facing=north")
+          && BLOCKS[world_get(w, 14, 101, 6)].tex[5] == T_DISPENSER_FRONT, "a dispenser is placed facing the player");
+    in.pitch = (int16_t)aim_pitch(w, &s.pl, 14, 101, 6);
+    CLICK(0);
+    CHECK(s.open == OPEN_DISPENSER && sim_slot(&s, SLOT_C + 8) && !sim_slot(&s, SLOT_C + 9), "it opens to 9 slots");
+    k = sim_slot(&s, SLOT_C + 4);
+    k->item = I_ARROW; k->count = 2;
+    in.op = OP_CLOSE; sim_step(w, &s, &in); in.op = 0;
+    put(w, &s, 15, 101, 6, "lever[facing=east,powered=false]");
+    step_n(w, &s, &in, 3);
+    rs_use(w, &s, 15, 101, 6);
+    for (i = 0, ok = 0; i < 8 && !ok; i++) {
+        sim_step(w, &s, &in);
+        for (n = 0; n < ARROW_MAX; n++) if (s.arrow[n].age && s.arrow[n].from == ARROW_PLAYER && s.arrow[n].vz < -3000) ok = i + 1;
+    }
+    e = sim_ent(&s, 14, 101, 6);
+    CHECK(ok >= 3 && e && e->kind == ENT_DISPENSER && e->s[4].count == 1, "a powered dispenser shoots an arrow out of its front, after a moment");
+    rs_use(w, &s, 15, 101, 6);
+    step_n(w, &s, &in, 8);
+    memset(s.arrow, 0, sizeof(s.arrow));
+    memset(&e->s[4], 0, sizeof(Slot));
+    e->s[7].item = B_COBBLE; e->s[7].count = 3;
+    rs_use(w, &s, 15, 101, 6);
+    step_n(w, &s, &in, 6);
+    for (n = 0, ok = 0; n < DROP_MAX; n++) if (s.drop[n].k.count && s.drop[n].k.item == B_COBBLE && s.drop[n].z < FXI(6)) ok = 1;
+    CHECK(ok && drops_of(&s, B_COBBLE) == 1 && e->s[7].count == 2, "anything else drops out of its front");
+    step_n(w, &s, &in, 6);
+    CHECK(e->s[7].count == 2, "it fires once while it stays powered");
+    rs_use(w, &s, 15, 101, 6);
+    step_n(w, &s, &in, 8);
+    memset(&e->s[7], 0, sizeof(Slot));
+    e->s[0].item = I_SNOWBALL; e->s[0].count = 1;
+    rs_use(w, &s, 15, 101, 6);
+    for (i = 0, ok = 0; i < 8 && !ok; i++) {
+        sim_step(w, &s, &in);
+        for (n = 0; n < ARROW_MAX; n++) if (s.arrow[n].age && s.arrow[n].from == ARROW_SNOWBALL) ok = 1;
+    }
+    CHECK(ok && !e->s[0].count, "a snowball is thrown");
+    rs_use(w, &s, 15, 101, 6);
+    step_n(w, &s, &in, 8);
+    e->s[2].item = I_IRON_PICK; e->s[2].count = 1; e->s[2].used = 33;
+    /* the new block entities come back from a saved world */
+    memset(&m, 0, sizeof(m));
+    m.seed = 4242;
+    strcpy(m.name, "Music");
+    mkdir("build/t_music", 0777);
+    {
+        static Snap none;
+        World *w2 = new_world(2, 600);
+        snap_put(&none, "build/t_music");
+        CHECK(save_create(&sv, "build/t_music", &m), "music world created");
+        world_reset(w2, m.seed, &sv);
+        fill(w2);
+        CHECK(save_checkpoint(&sv, w2, &s), "music world saved");
+        memset(&sv, 0, sizeof(sv));
+        CHECK(save_open(&sv, "build/t_music"), "music world opened");
+        for (i = 0, n = 0; i < ENT_MAX; i++) {
+            const BlockEnt *f = &sv.sim.ent[i];
+            if (f->kind == ENT_NOTE && f->x == 8 && f->burn == 1) n |= 1;
+            if (f->kind == ENT_DISPENSER && f->x == 14 && f->s[2].item == I_IRON_PICK && f->s[2].used == 33) n |= 2;
+        }
+        CHECK(n == 3, "note blocks and dispensers are saved");
+        free(w2);
+    }
+
+    /* 4. a creeper killed by a skeleton's arrow leaves a music disc */
+    memset(s.drop, 0, sizeof(s.drop)); memset(s.arrow, 0, sizeof(s.arrow)); memset(s.mob, 0, sizeof(s.mob));
+    STAND(-4, 2);
+    put_mob(&s, 0, MOB_CREEPER, 3, FXI(2) + 2048, FXI(101), FXI(9) + 2048);
+    s.arrow[0].x = FXI(2) + 2048; s.arrow[0].y = FXI(101) + 3000; s.arrow[0].z = FXI(7);
+    s.arrow[0].vz = 2400; s.arrow[0].from = ARROW_SKELETON; s.arrow[0].age = 5;
+    for (i = 0; i < 6 && s.mob[0].health; i++) sim_step(w, &s, &in);
+    CHECK(!s.mob[0].health && drops_of(&s, I_DISC_13) + drops_of(&s, I_DISC_CAT) == 1, "a creeper shot dead by a skeleton drops a disc");
+    /* 5. now and then a dungeon chest holds one */
+    for (i = 0; i < 2000; i++) {
+        int here = 0;
+        sim_dungeon_loot(4242, i * 7 - 1300, 20 + i % 30, i * 13 - 2000, loot);
+        for (n = 0; n < CHEST_N; n++) here += loot[n].count && (loot[n].item == I_DISC_13 || loot[n].item == I_DISC_CAT);
+        discs += here; with += here > 0;
+    }
+    printf("  0.9 dungeon chests: %d music discs in %d of 2000 chests\n", discs, with);
+    CHECK(with > 40 && with < 400, "now and then a dungeon chest has a disc");
+#undef STAND
+#undef CLICK
+    free(w);
+    printf("0.9 music ok\n");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -4804,6 +5038,7 @@ int main(void)
     test_fire09();
     test_weather09();
     test_ride09();
+    test_music09();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");
