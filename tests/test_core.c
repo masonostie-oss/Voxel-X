@@ -970,6 +970,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
                     int32_t dx = fx_floor(vx) + 8, dy = fx_floor(vy) + 8, dz = fx_floor(vz) + 8;
                     if (q->light == 0 && sky_open) front = 0;
                     if (q->tex >= T_TALL_GRASS && q->tex <= T_PLANT_LAST && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
+                    if (front && !quad_within(q, vx, vy, vz, DS_REACH(w))) front = 0;   /* 0.7.6: the round view */
                 }
                 if (front) {                           /* the hardware keeps only what is inside the view */
                     int fine = q->face & QUAD_FINE, sc = fine ? 1024 : 4096;
@@ -1158,12 +1159,14 @@ static void test_world05(void)
             }
         }
         ds_cull = 0;
-        printf("  DSi view, busiest spot: biomes %d (0.5 terrain %d), classic %d; at 16 blocks view, biomes %d\n",
+        printf("  DSi view, busiest spot: biomes %d (0.5 terrain %d), classic %d; at 24 blocks view, biomes %d\n",
                worst3, worst2, worst1, worst_small);
         test_cull_counts(w);
-        CHECK(worst2 <= worst1 + worst1 / 10, "0.5 biome worlds draw no more than classic worlds on the DSi");
-        CHECK(worst3 <= worst1 + worst1 / 10, "biome worlds draw no more than classic worlds on the DSi");
-        CHECK(worst_small < 1700, "biome worlds under 1700 at the 16 block view");
+        /* until 0.7.5 these were held against classic worlds; 0.7.6's round view holds every kind to the hardware */
+        CHECK(worst1 <= 1450 && worst2 <= 1450, "classic and 0.5 worlds fit the DSi too");
+        CHECK(worst_small < 1700, "biome worlds under 1700 at the 24 block view");
+        /* 0.7.6: quads take 4 of the hardware's 6,144 vertices, so about 1,536 fit; leave room for creatures */
+        CHECK(worst3 <= 1450 && worst_small <= 1450, "the busiest DSi view fits the hardware");
     }
 
     /* a pool on a stone shelf in the sky: water spreads 7 blocks, lava meets water, sand falls, plants pop */

@@ -63,7 +63,7 @@ static struct {
 
     /* settings */
     int look, invert, show_fps, view;
-    int ds_view;                        /* DSi view distance in blocks: 16 or 32 */
+    int ds_view;                        /* DSi view distance in blocks: 24 or 32 (0.7.6: drawn round, was 16 or 32) */
     int fov, bright, hand, vsync, fullscreen;   /* 0.7.4 */
     int set_page;
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
@@ -474,7 +474,7 @@ static void load_settings(void)
         if (sscanf(line, "invert=%d", &v) == 1) A.invert = !!v;
         if (sscanf(line, "fps=%d", &v) == 1) A.show_fps = !!v;
         if (sscanf(line, "view=%d", &v) == 1 && v >= 4 && v <= 10) A.view = v;
-        if (sscanf(line, "dsview=%d", &v) == 1 && (v == 16 || v == 32)) A.ds_view = v;
+        if (sscanf(line, "dsview=%d", &v) == 1 && (v == 16 || v == 24 || v == 32)) A.ds_view = v == 32 ? 32 : 24;
         if (sscanf(line, "fov=%d", &v) == 1 && v >= 50 && v <= 110) A.fov = v / 10 * 10;
         if (sscanf(line, "bright=%d", &v) == 1 && v >= 0 && v <= 2) A.bright = v;
         if (sscanf(line, "hand=%d", &v) == 1) A.hand = !!v;
@@ -505,7 +505,7 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
-    ON_PC | ON_DSI,     /* view distance: chunks on PC, 16 or 32 blocks on DSi */
+    ON_PC | ON_DSI,     /* view distance: chunks on PC, 24 or 32 blocks on DSi */
     ON_PC,              /* field of view: wider draws more, so the DSi keeps 70 */
     ON_PC | ON_DSI,     /* brightness */
     ON_PC | ON_DSI,     /* show the hand */
@@ -535,7 +535,7 @@ static void setting_label(int k, char *buf, size_t n)
     case S_LOOK:   snprintf(buf, n, "Look speed: %d", A.look); break;
     case S_INVERT: snprintf(buf, n, "%s", A.invert ? "Invert Y: On" : "Invert Y: Off"); break;
     case S_VIEW:
-        if (A.p.is_ds && A.p.max_radius < 3) snprintf(buf, n, "%s", "View: 16 blocks (fixed)");
+        if (A.p.is_ds && A.p.max_radius < 3) snprintf(buf, n, "%s", "View: 24 blocks (fixed)");
         else if (A.p.is_ds) snprintf(buf, n, "View: %d blocks", A.ds_view);
         else snprintf(buf, n, "View: %d chunks", A.view);
         break;
@@ -600,7 +600,7 @@ void app_suspend(void) { if (A.playing && A.state != ST_LOADING) checkpoint(); }
 
 static void init_world_mem(void)
 {
-    int radius = A.p.is_ds ? A.ds_view / 16 + 1 : A.view + 1;   /* DS: 16 blocks is radius 2, 32 is radius 3 */
+    int radius = A.p.is_ds ? A.ds_view / 16 + 1 : A.view + 1;   /* DS: 24 blocks is radius 2, 32 is radius 3 */
     if (radius > A.p.max_radius) radius = A.p.max_radius;
     world_init(&A.w, A.p.world_mem, radius, A.p.chunks);
     A.w.lean_mesh = (uint8_t)A.p.is_ds;
@@ -1612,7 +1612,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         case S_INVERT: A.invert = !A.invert; break;
         case S_VIEW:
             if (!A.p.is_ds) A.view = A.view >= 10 ? 4 : A.view + 1;
-            else if (A.p.max_radius >= 3) A.ds_view = A.ds_view == 32 ? 16 : 32;   /* 16 draws about half as much: smoother in busy biomes */
+            else if (A.p.max_radius >= 3) A.ds_view = A.ds_view == 32 ? 24 : 32;   /* 24 draws about half as much: smoother in busy biomes */
             /* 0.7.5: the PC said nothing here before; on both, a new view distance needs the world loaded again */
             if (A.settings_back == ST_PAUSE && (!A.p.is_ds || A.p.max_radius >= 3)) toast("View changes when you next open a world");
             break;

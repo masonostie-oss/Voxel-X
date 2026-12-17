@@ -245,6 +245,10 @@ void mesh_free(World *w, SecSlot *s);
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);
 /* integer frustum test for a section; rel = section centre minus eye, fx */
 int  view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
+/* 0.7.6: does any part of a quad lie within reach blocks of the eye? rel = section corner minus eye, fx.
+ * The DSi draws a round view with this, so far corners of the loaded square cost no faces */
+int  quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach);
+#define DS_REACH(w) ((w)->dim >= 7 ? 32 : 24)   /* DSi view, blocks: Far loads 3 columns out, Near 2 */
 
 /* ---- player ---- */
 typedef struct {

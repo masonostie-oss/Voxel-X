@@ -331,6 +331,21 @@ void mesh_section(World *w, Column *c, int sy)
     shaped_pass(w, s, blk, lit);
 }
 
+int quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach)
+{
+    int sc = (q->face & QUAD_FINE) ? 1 : 4, k;
+    int32_t e = (q->w > q->h ? q->w : q->h) * sc, d = 0;
+    int32_t p[3];                        /* quarter blocks from the eye to the quad's low corner */
+    p[0] = floor_shift(rx, 10) + q->x * sc;
+    p[1] = floor_shift(ry, 10) + q->y * sc;
+    p[2] = floor_shift(rz, 10) + q->z * sc;
+    for (k = 0; k < 3; k++) {            /* nearest point of the box the quad sits in */
+        int32_t n = p[k] > 0 ? p[k] : p[k] + e < 0 ? p[k] + e : 0;
+        d += n * n;
+    }
+    return d <= reach * reach * 16;
+}
+
 int view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)
 {
     const fx32 R = FXI(14);            /* bounding sphere of a section */

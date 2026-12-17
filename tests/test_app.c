@@ -200,7 +200,7 @@ int main(int argc, char **argv)
     tap_row(0, 4); CHECK(setting("look") == 3);      /* 1..5 and round */
     tap_row(1, 1); CHECK(setting("invert") == 1);
     tap_row(1, 1); CHECK(setting("invert") == 0);
-    if (is_ds) { tap_row(2, 1); CHECK(setting("dsview") == 16); }   /* 32 -> 16, kept for the world below */
+    if (is_ds) { tap_row(2, 1); CHECK(setting("dsview") == 24); }   /* 32 -> 24, kept for the world below */
     else { tap_row(2, 1); CHECK(setting("view") == 7); tap_row(2, 6); CHECK(setting("view") == 6); }
     if (!is_ds) { tap_row(3, 1); CHECK(setting("fov") == 80); tap_row(3, 6); CHECK(setting("fov") == 70); }
     else { tap_row(3, 1); CHECK(setting("bright") == 2); tap_row(3, 2); CHECK(setting("bright") == 1); }
@@ -235,7 +235,7 @@ int main(int argc, char **argv)
         char line[64];
         int found = 0;
         CHECK(f);
-        while (fgets(line, sizeof(line), f)) found |= !strcmp(line, "dsview=16\n");
+        while (fgets(line, sizeof(line), f)) found |= !strcmp(line, "dsview=24\n");
         fclose(f);
         CHECK(found && sc.w->radius == 2);
         printf("ds view setting ok\n");

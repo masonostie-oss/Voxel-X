@@ -74,6 +74,7 @@ typedef struct { uint32_t rev; uint16_t lit, dark, water; } Summary;
 static Summary summary[(2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y];
 
 typedef struct { const SecSlot *s; const Summary *sum; fx32 x, y, z; int32_t dist; } Visible;
+static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
 #define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y)
 static Visible vis[MAX_VIS];
 
@@ -116,6 +117,7 @@ static int gather(const Scene *sc)
             dy = fx_floor(v.y) + 8;
             dz = fx_floor(v.z) + 8;
             v.dist = dx * dx + dy * dy + dz * dz;
+            if (v.dist > (reach + 14) * (reach + 14)) continue;    /* 0.7.6: wholly past the round view */
             for (j = n++; j > 0 && vis[j - 1].dist > v.dist; j--) vis[j] = vis[j - 1];
             vis[j] = v;
         }
@@ -137,6 +139,31 @@ static inline int faces_eye(const Quad *q, const Visible *v)
     }
 }
 
+/* 0.7.6: the DSi draws a round view, reach blocks out, and fades its edge into the sky with the hardware fog.
+ * The corners of the loaded square used to cost about half the faces, past the ~1,536 quads the hardware
+ * can hold (6,144 vertices). Fog works on the depth buffer, which is far from even: work out the table here. */
+
+static int fog_z(float blocks)                 /* the 15-bit depth the hardware compares, at this distance */
+{
+    const float n = 154 / 4096.0f, f = 20, d = blocks / 4;   /* the projection's near and far, GL units */
+    float z = (f + n) / (f - n) - 2 * f * n / ((f - n) * d);
+    return (int)(0x3FFF + 0x4000 * z);
+}
+
+static void fog_setup(int r)
+{
+    int z0 = fog_z(r * 0.75f), z1 = fog_z((float)r), span = z1 - z0, shift = 10, i;
+    while (shift > 0 && 32 * (0x400 >> shift) < span) shift--;      /* each table entry covers 0x400 >> shift */
+    glFogShift(shift);
+    glFogDepth((uint16)z0);
+    for (i = 0; i < 32; i++) {
+        int d = i * (0x400 >> shift) * 127 / (span > 0 ? span : 1);
+        glFogDensity(i, d > 127 ? 127 : d);
+    }
+    glEnable(GL_FOG);
+    fog_reach = r;
+}
+
 enum { PASS_LIT, PASS_DARK, PASS_WATER };
 static int sky_dim;                    /* Scene.dark for this frame */
 
@@ -145,8 +172,8 @@ static void draw_pass(int pass, int n, int *budget)
     int i, j, k, last = -1;
     const MeshChunk *c;
 
-    glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2)
-                                 : POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(1));
+    glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2) | POLY_FOG
+                                 : POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(1) | POLY_FOG);
     for (i = 0; i < n && *budget > 0; i++) {
         const Visible *v = &vis[i];
         if (!(pass == PASS_LIT ? v->sum->lit : pass == PASS_DARK ? v->sum->dark : v->sum->water))
@@ -160,6 +187,7 @@ static void draw_pass(int pass, int n, int *budget)
             if (pass != PASS_WATER && (q->light == 0) != (pass == PASS_DARK)) continue;
             if (!faces_eye(q, v)) continue;
             if (q->tex >= T_TALL_GRASS && q->tex <= T_PLANT_LAST && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only */
+            if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
             if (q->tex != last) {
                 last = q->tex;
                 glBindTexture(GL_TEXTURE_2D, tex_id[last]);
@@ -248,7 +276,7 @@ static void draw_mobs(const Scene *sc, int *budget)
     static const MobBox EGG = { -1, -1, -1, 1, 2, 1, 31, 30, 27, 0 };
     int i, j, n;
     if (!sc->mobs) return;
-    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(5));
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(5) | POLY_FOG);
     glBindTexture(GL_TEXTURE_2D, 0);
     for (i = 0; i < MOB_MAX && *budget >= 24; i++) {
         const Mob *m = &sc->mobs[i];
@@ -292,7 +320,7 @@ static void draw_drops(const Scene *sc, int *budget)
     const int S = BLOCK_V16 / 4;                       /* a quarter block */
     int i, f, k;
     if (!sc->drops) return;
-    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(4));
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(4) | POLY_FOG);
     for (i = 0; i < DROP_MAX && *budget >= 6; i++) {
         const Drop *d = &sc->drops[i];
         int t, l;
@@ -414,13 +442,19 @@ static int draw_world(const Scene *sc)
 {
     int n, budget = MAX_SUBMIT;
 
+    int sky[3];
+
     sky_dim = sc->dark;
     if (sc->bright != shade_bright) make_shade(sc->bright);
-    if (sc->in_water == 2) glClearColor(24, 8, 1, 31);
-    else if (sc->in_water) glClearColor(2, 5, 12, 31);
-    else if (sc->nether) glClearColor(9, 2, 1, 31);
-    else if (sc->underground) glClearColor(1, 1, 1, 31);
-    else glClearColor(17 - 16 * sc->dark / 11, 22 - 21 * sc->dark / 11, 29 - 26 * sc->dark / 11, 31);
+    if (sc->in_water == 2) { sky[0] = 24; sky[1] = 8; sky[2] = 1; }
+    else if (sc->in_water) { sky[0] = 2; sky[1] = 5; sky[2] = 12; }
+    else if (sc->nether) { sky[0] = 9; sky[1] = 2; sky[2] = 1; }
+    else if (sc->underground) { sky[0] = 1; sky[1] = 1; sky[2] = 1; }
+    else { sky[0] = 17 - 16 * sc->dark / 11; sky[1] = 22 - 21 * sc->dark / 11; sky[2] = 29 - 26 * sc->dark / 11; }
+    glClearColor(sky[0], sky[1], sky[2], 31);
+    reach = DS_REACH(sc->w);
+    if (reach != fog_reach) fog_setup(reach);
+    glFogColor(sky[0], sky[1], sky[2], 31);      /* the far edge fades into whatever is behind it */
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
