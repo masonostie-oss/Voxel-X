@@ -41,6 +41,7 @@ enum {
     B_PINK_WOOL, B_GRAY_WOOL, B_LIGHT_GRAY_WOOL, B_CYAN_WOOL, B_PURPLE_WOOL,
     B_BLUE_WOOL, B_BROWN_WOOL, B_GREEN_WOOL, B_RED_WOOL, B_BLACK_WOOL,
     B_FERN, B_FIRE, B_TNT, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
+    B_LOCKED_CHEST,                                           /* 0.9.3: Beta's locked chest (glows, vanishes on a random tick) */
     B_COUNT
 };
 enum {
@@ -530,6 +531,7 @@ enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HU
        HURT_FIRE, HURT_BLAST,         /* 0.9: burned, and TNT or a bed in the Nether */
        HURT_LIGHTNING,                /* 0.9: struck by lightning */
        HURT_ARROW,                    /* 0.9.1: an arrow a dispenser shot */
+       HURT_SUFFOCATE,                /* 0.9.3: the head inside a solid block */
        HURT_MOB = 16 };               /* HURT_MOB + MOB_* */
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;
@@ -556,6 +558,21 @@ int  sound_material(bid_t id);                    /* the MAT_* a block sounds li
 /* 0.9: a note played this tick, for the screen to show (a jukebox's notes are drawn from its block entity) */
 #define NOTE_FX_MAX 8
 typedef struct { int32_t x, z; uint8_t y, pitch; } NotePlay;
+/* 0.9.3: Beta's redstone torch burnout. Each time a torch is turned off it is written down; a torch with 8 turn-offs in
+ * the last 100 ticks fizzes and will not light again until they are older (Beta keeps no more, and saves none of it) */
+#define RS_BURN_MAX 24
+#define RS_BURN_N   8
+#define RS_BURN_TICKS 100
+typedef struct { int32_t x, z; uint8_t y; uint32_t t; } RsBurn;     /* t: Sim.ticks when it went off */
+/* 0.9.3: Beta's 16 achievements, in Beta's order (core/achieve.c). The Sim only reports one as it happens (Sim.ach, this
+ * tick's, never saved, packed or hashed); the app keeps the earned ones for every world, as Beta does */
+enum { ACH_INVENTORY, ACH_WOOD, ACH_TABLE, ACH_PICKAXE, ACH_FURNACE, ACH_IRON, ACH_HOE, ACH_BREAD, ACH_CAKE,
+       ACH_BETTER_PICK, ACH_FISH, ACH_RAIL, ACH_SWORD, ACH_MONSTER, ACH_COW, ACH_PIG, ACH_COUNT };
+#define ACH_EV_MAX 8
+const char *ach_name(int a);
+const char *ach_text(int a);                      /* what earns it, in a line */
+int         ach_parent(int a);                    /* the one to earn first, -1 for none */
+int         ach_earn(uint32_t *got, int a);       /* 1 if newly earned now (its parent already was), 0 otherwise */
 typedef struct {
     Player    pl;
     Inventory inv;
@@ -607,6 +624,12 @@ typedef struct {
     uint8_t   snd_n;                  /* 0.9.1: sounds this tick (cleared each tick; only for the speakers: not saved or hashed) */
     SoundEv   snd[SND_MAX];
     fx32      snd_walk;               /* 0.9.1: distance walked since the last footstep (not saved: a footstep may come early after a load) */
+    uint8_t   rs_burn_n;              /* 0.9.3: torch turn-offs written down, oldest first (packed for replays, not saved or hashed) */
+    RsBurn    rs_burn[RS_BURN_MAX];
+    uint8_t   ach_n, ach[ACH_EV_MAX];  /* 0.9.3: achievements reported this tick (ACH_*), and what the cart and pig ones */
+    uint8_t   ach_cart, ach_pig;       /* follow; none of it saved, packed or hashed */
+    int32_t   ach_cart_x, ach_cart_z;
+    fx32      ach_pig_top;
 } Sim;
 /* 0.9: weather (core/weather.c) */
 int      sim_sky_dark(const Sim *s);  /* sky_dark, dimmed further by rain (3 levels by day) and thunderstorms (5) */
@@ -633,7 +656,8 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
                         + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
                         + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2 \
-                        + 2 + MOB_MAX * 2 + FALL_MAX + 20)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather */
+                        + 2 + MOB_MAX * 2 + FALL_MAX + 20 \
+                        + 1 + RS_BURN_MAX * 13)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

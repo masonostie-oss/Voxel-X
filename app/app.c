@@ -21,7 +21,8 @@
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
-       ST_WORLD, ST_RENAME, ST_DELETE, ST_WINFO };      /* 0.9: the world picker */
+       ST_WORLD, ST_RENAME, ST_DELETE, ST_WINFO,        /* 0.9: the world picker */
+       ST_ACH };                                         /* 0.9.3: achievements */
 
 #define MAX_ENTRIES 96
 typedef struct { char name[64]; uint8_t is_world, creative; char title[24]; } Entry;   /* 0.9: title, the name in world.meta */
@@ -77,6 +78,7 @@ static struct {
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
     int map;                            /* 0.7.5: the minimap: 0 small, 1 large, 2 off */
     int vol_master, vol_music, vol_fx;  /* 0.9.1: 0..100 each */
+    uint32_t ach;                       /* 0.9.3: achievements earned (bit per ACH_*), kept in settings.txt for every world */
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
@@ -710,6 +712,10 @@ static void load_settings(void)
         if (sscanf(line, "master=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_master = v;   /* 0.9.1 */
         if (sscanf(line, "music=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_music = v;
         if (sscanf(line, "effects=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_fx = v;
+        {                                               /* 0.9.3 */
+            unsigned u;
+            if (sscanf(line, "achievements=%x", &u) == 1) A.ach = u & ((1u << ACH_COUNT) - 1);
+        }
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -741,6 +747,7 @@ static void store_settings(void)
     fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
     fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\nmap=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen, A.map);
     fprintf(f, "master=%d\nmusic=%d\neffects=%d\n", A.vol_master, A.vol_music, A.vol_fx);   /* 0.9.1 */
+    fprintf(f, "achievements=%x\n", (unsigned)A.ach);  /* 0.9.3 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
         for (a = 0; a < KA_COUNT; a++) fprintf(f, "key_%s=%d\n", KA_FILE[a], A.keys[a]);
@@ -1028,10 +1035,21 @@ static int notes_shown(NoteFx out[NOTE_SHOW])
 
 #define SWING_MS 300                    /* 0.7.3: one swing of the hand, as long as Beta's */
 
+/* 0.9.3: an achievement happened; it counts once its parent is earned, never in creative, and is kept at once */
+static void earn(int a)
+{
+    char t[sizeof(A.toast)];
+    if (A.sim.creative || !ach_earn(&A.ach, a)) return;
+    snprintf(t, sizeof(t), "Achievement: %s", ach_name(a));
+    toast(t);
+    store_settings();
+}
+
 /* runs one simulation tick and records it; 0 = the terrain is not loaded yet, nothing happened */
 static int step_sim(const SimIn *in)
 {
     uint32_t ev;
+    int i;
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     ev = sim_step(&A.w, &A.sim, in);
     if (ev & SIM_EV_STALL) return 0;
@@ -1076,6 +1094,7 @@ static int step_sim(const SimIn *in)
         toast(t);
         A.bed_wait = A.sim.has_bed;
     }
+    for (i = 0; i < A.sim.ach_n; i++) earn(A.sim.ach[i]);   /* 0.9.3: last, so its toast shows */
     return 1;
 }
 
@@ -1661,7 +1680,10 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.sim.open != OPEN_NONE) open_craft = 1;          /* placed on a table, chest or furnace */
     if (A.sim.open == OPEN_SIGN) { open_craft = 0; open_menu = 0; set_state(ST_SIGN); return; }   /* 0.8: a sign to write on */
     if (open_menu) { checkpoint(); set_state(ST_PAUSE); }
-    else if (open_craft) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); }
+    else if (open_craft) {
+        if (A.sim.open == OPEN_NONE) earn(ACH_INVENTORY);   /* 0.9.3: the inventory itself, as in Beta */
+        A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT);
+    }
 }
 
 /* ---------------------------------------------------------------- items screen
@@ -2826,7 +2848,23 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); }
         else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
         else if (button(bot, BX, 146, BW, 24, "Save and Quit")) leave_game();
+        else if (button(bot, BX, 172, BW, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
         break;
+
+    case ST_ACH: {                                     /* 0.9.3: Beta's 16, two columns: earned bright, open grey, locked dark */
+        int n = 0, cw = (bot->w - 8) / 2;
+        for (i = 0; i < ACH_COUNT; i++) n += (int)(A.ach >> i & 1);
+        snprintf(buf, sizeof(buf), "Achievements %d / %d", n, ACH_COUNT);
+        centred(bot, 6, buf, COL(31, 31, 31), 1);
+        for (i = 0; i < ACH_COUNT; i++) {
+            int got = (int)(A.ach >> i & 1), p = ach_parent(i), open = p < 0 || (A.ach >> p & 1);
+            int x = 4 + (i / 8) * cw, y = 22 + (i % 8) * 17;
+            fill(bot, x, y, cw - 4, 15, got ? COL(6, 14, 6) : COL(4, 4, 5));
+            text(bot, x + 3, y + 3, ach_name(i), got ? COL(31, 31, 20) : open ? COL(22, 22, 22) : COL(11, 11, 12), 1);
+        }
+        if (button(bot, BX, 162, BW, 24, "Back") || back) set_state(ST_PAUSE);
+        break;
+    }
 
     case ST_SIGN:
         sign_screen(in, top, bot);

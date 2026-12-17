@@ -3498,7 +3498,8 @@ static void test_gen09(void)
         gen_section(4242, 4, x * 3, sy, z * 3 - 1, s4);
         h = ov_crc32_blocks(h, s4);
     }
-    CHECK(h == 0x0807C9A7u, "terrain 4 is the same as in 0.8.3");
+    CHECK(h == 0x489616D1u, "terrain 4 is the same as in 0.8.3");   /* 0.9.3: was 0807C9A7; the locked chest moved every
+                                                                      * non-default state id up one (the same blocks, checked by name) */
 
     /* terrain 5: the same rock, caves, ores and dungeons as 4 under the ground; ferns, dead bushes and big oaks on it */
     memset(count, 0, sizeof(count));
@@ -4598,7 +4599,8 @@ static void test_speed091(void)
         if (gen >= 4) { gen_ns[gen - 4] += d; if (d > gen_max[gen - 4]) gen_max[gen - 4] = d; }
         gh[gen - 1] = ov_crc32_blocks(gh[gen - 1], out);
     }
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x62FB6DB8u && gh[3] == 0x67D9B806u && gh[4] == 0xC95D999Fu,
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xA75ADFB8u && gh[3] == 0x67D9B806u && gh[4] == 0x81E004BFu,   /* 0.9.3: 3 and 5 were
+          * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
     /* 2. meshing (big screens and the DSi's lean meshes) and the loading parts while walking east across 40 sections */
@@ -4708,6 +4710,185 @@ static void test_speed091(void)
     CHECK(gen_ns[1] / 512 < 2000000 && mesh_ns[1] / n_mesh[1] < 3000000 && tick_ns[1] / 300 < 10000000, "nothing got several times slower");
     (void)n_step;
     free(w);
+}
+
+/* 0.9.3 parity: the locked chest, fuel, a powered repeater's light, suffocation, swords, shears on plants, the creative
+ * list, redstone torch burnout and Beta's achievements */
+static int got_ach(const Sim *s, int a)
+{
+    int i;
+    for (i = 0; i < s->ach_n; i++) if (s->ach[i] == a) return 1;
+    return 0;
+}
+static int dig_ticks(World *w, Sim *s, SimIn *in, int32_t x, int32_t y, int32_t z)   /* ticks to dig it out, 0 if it never goes */
+{
+    int k;
+    if (!aim_at(w, s, in, x, y, z)) return 0;
+    in->held = SIM_BREAK;
+    for (k = 1; k < 400; k++) { calm_step(w, s, in); if (world_get(w, x, y, z) == B_AIR) break; }
+    in->held = 0;
+    return k < 400 ? k : 0;
+}
+static void test_parity093(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, n, hand, sword, lit_n, seen;
+    uint32_t got = 0;
+    bid_t torch;
+
+    /* 1. the tables: the locked chest, wooden fuel, the repeater's light, the creative list */
+    registry_init();
+    CHECK(!strcmp(BLOCKS[B_LOCKED_CHEST].id_name, "locked_chest") && BLOCKS[B_LOCKED_CHEST].emit == 15
+          && BLOCKS[B_LOCKED_CHEST].hard == 0 && BLOCKS[B_LOCKED_CHEST].drop == B_LOCKED_CHEST, "a locked chest");
+    i = state_from_name("locked_chest[facing=east]");
+    CHECK(i > 0 && state_base((bid_t)i) == B_LOCKED_CHEST && BLOCKS[i].tex[0] == T_CHEST_FRONT, "a locked chest faces 4 ways");
+    CHECK(item_info(B_NOTE_BLOCK)->burn == 300 && item_info(B_JUKEBOX)->burn == 300 && item_info(B_LOCKED_CHEST)->burn == 300,
+          "note blocks and jukeboxes burn as wood");
+    CHECK(BLOCKS[state_from_name("repeater[facing=east,delay=3,powered=true]")].emit == 9
+          && BLOCKS[state_from_name("repeater[facing=east,delay=3,powered=false]")].emit == 0, "a powered repeater gives light 9");
+    for (n = 0, i = I_STICK; i < I_END; i++) {
+        int k, in_list = 0;
+        for (k = 0; CREATIVE_ITEMS[k]; k++) in_list |= CREATIVE_ITEMS[k] == i;
+        n += !in_list;
+    }
+    CHECK(n == 0, "creative offers every plain item");
+    CHECK(!strcmp(sim_death_text(HURT_SUFFOCATE), "You suffocated in a wall"), "the suffocation death text");
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 2;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    calm_n(w, &s, &in, 2);
+
+    /* 2. locked chests go at their first random tick */
+    for (i = 0; i < 128; i++) world_set(w, i % 16, 104, -4 + i / 16, B_LOCKED_CHEST);
+    calm_n(w, &s, &in, 400);
+    for (n = 0, i = 0; i < 128; i++) n += world_get(w, i % 16, 104, -4 + i / 16) == B_LOCKED_CHEST;
+    printf("  0.9.3 locked chests left after 400 ticks: %d of 128\n", n);
+    CHECK(n > 0 && n < 120, "locked chests vanish on random ticks");
+    for (i = 0; i < 128; i++) world_set(w, i % 16, 104, -4 + i / 16, B_AIR);
+
+    /* 3. a head inside stone chokes (not glass), half a heart every half second */
+    s.health = HEALTH_MAX;
+    world_set(w, 8, 102, 8, B_GLASS);
+    calm_n(w, &s, &in, 20);
+    CHECK(s.health == HEALTH_MAX, "glass at the eyes does not choke");
+    world_set(w, 8, 102, 8, B_STONE);
+    calm_n(w, &s, &in, 20);
+    CHECK(s.health == HEALTH_MAX - 2 && s.last_hurt == HURT_SUFFOCATE, "stone at the eyes chokes");
+    world_set(w, 8, 102, 8, B_AIR);
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.health = HEALTH_MAX;
+
+    /* 4. a sword digs anything 1.5 times as fast as a hand */
+    world_set(w, 10, 101, 8, B_PLANKS);
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    s.inv.sel = in.sel = 0;
+    hand = dig_ticks(w, &s, &in, 10, 101, 8);
+    world_set(w, 10, 101, 8, B_PLANKS);
+    s.inv.s[0].item = I_WOOD_SWORD; s.inv.s[0].count = 1;
+    sword = dig_ticks(w, &s, &in, 10, 101, 8);
+    printf("  0.9.3 planks: %d ticks by hand, %d with a sword\n", hand, sword);
+    CHECK(hand > 50 && sword > 30 && sword * 3 <= hand * 2 + 3, "a sword digs 1.5 times as fast");
+
+    /* 5. shears keep tall grass, ferns and dead bushes (and no seeds) */
+    memset(s.drop, 0, sizeof(s.drop));
+    s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1; s.inv.s[0].used = 0;
+    {                                                   /* one at a time, each on ground it can stand on */
+        static const bid_t PL[3] = { B_TALL_GRASS, B_FERN, B_DEAD_BUSH };
+        for (n = 0, i = 0; i < 3; i++) {
+            world_set(w, 10, 100, 8, PL[i] == B_DEAD_BUSH ? B_SAND : B_GRASS);
+            world_set(w, 10, 101, 8, PL[i]);
+            n += dig_ticks(w, &s, &in, 10, 101, 8) > 0;
+        }
+        world_set(w, 10, 100, 8, B_STONE);
+        CHECK(n == 3, "plants cut");
+    }
+    calm_n(w, &s, &in, 30);
+    CHECK(count_item(&s, B_TALL_GRASS) == 1 && count_item(&s, B_FERN) == 1 && count_item(&s, B_DEAD_BUSH) == 1
+          && count_item(&s, I_SEEDS) == 0 && s.inv.s[0].used == 3, "shears keep the plants");
+
+    /* 6. torch burnout: a lever on the block a torch hangs on, flipped fast. The 8th time off it fizzes and stays off */
+    world_set(w, 12, 101, 4, B_STONE);
+    world_set(w, 12, 102, 4, st("lever[facing=up,powered=false]"));
+    world_set(w, 13, 101, 4, st("redstone_torch[facing=east,lit=true]"));
+    torch = world_get(w, 13, 101, 4);
+    for (i = 0, lit_n = 0, seen = 0; i < 9; i++) {
+        rs_use(w, &s, 12, 102, 4);                      /* on: the torch goes out */
+        calm_n(w, &s, &in, 4);
+        seen += world_get(w, 13, 101, 4) != torch;
+        rs_use(w, &s, 12, 102, 4);                      /* off: it lights again, until it burns out */
+        calm_n(w, &s, &in, 4);
+        lit_n += world_get(w, 13, 101, 4) == torch;
+    }
+    printf("  0.9.3 torch flipped 9 times: off %d, lit again %d\n", seen, lit_n);
+    CHECK(seen == 9 && lit_n == 7, "a torch burns out at its 8th turn-off in 100 ticks");
+    calm_n(w, &s, &in, 120);
+    CHECK(world_get(w, 13, 101, 4) != torch, "a burnt out torch waits for an update");
+    rs_use(w, &s, 12, 102, 4); calm_n(w, &s, &in, 4);
+    rs_use(w, &s, 12, 102, 4); calm_n(w, &s, &in, 4);
+    CHECK(world_get(w, 13, 101, 4) == torch && s.rs_burn_n == 0, "after 100 ticks it lights again");   /* it was already out, so the lever on wrote nothing */
+    {                                                   /* the turn-offs come back from a packed Sim */
+        static Sim t;
+        static uint8_t buf[SIM_PACK_BYTES];
+        sim_pack(&s, buf);
+        memset(&t, 0, sizeof(t));
+        sim_unpack(&t, buf);
+        CHECK(t.rs_burn_n == s.rs_burn_n && !memcmp(&t.rs_burn[0], &s.rs_burn[0], sizeof(RsBurn) - 3), "burnout is packed");
+    }
+
+    /* 7. achievements: Beta's tree, and the Sim's reports */
+    CHECK(!ach_earn(&got, ACH_WOOD) && ach_earn(&got, ACH_INVENTORY) && ach_earn(&got, ACH_WOOD) && !ach_earn(&got, ACH_WOOD)
+          && got == 3, "an achievement waits for its parent");
+    for (n = 0, i = 0; i < ACH_COUNT; i++) n += ach_parent(i) < i && ach_name(i)[0] && ach_text(i)[0];
+    CHECK(n == ACH_COUNT && !strcmp(ach_name(ACH_PIG), "When Pigs Fly"), "16 achievements, each after its parent");
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    s.inv.s[1].item = B_PLANKS; s.inv.s[1].count = 4;
+    in.craft = (uint16_t)(recipe_of(B_TABLE) + 1);
+    calm_step(w, &s, &in);
+    in.craft = 0;
+    CHECK(got_ach(&s, ACH_TABLE) && inv_count(&s.inv, B_TABLE) == 1, "crafting a table reports Benchmarking");
+    calm_step(w, &s, &in);
+    CHECK(s.ach_n == 0, "only that tick");
+    sim_drop_item(&s, s.pl.x, s.pl.y, s.pl.z, B_BIRCH_LOG, 1);
+    for (i = 0, n = 0; i < 40 && !n; i++) { calm_step(w, &s, &in); n = got_ach(&s, ACH_WOOD); }
+    CHECK(n, "picking up a log reports Getting Wood");
+    s.inv.s[0].item = I_IRON_SWORD; s.inv.s[0].count = 1; s.inv.s[0].used = 0; s.inv.sel = in.sel = 0;
+    in.yaw = 0; in.pitch = -6000;
+    for (i = 0, n = 0; i < 40 && !n; i++) {
+        if (!s.mob[0].health) put_mob(&s, 0, MOB_PIG, 10, s.pl.x, s.pl.y, s.pl.z + FXI(1) + 2048);
+        s.mob[0].kind = MOB_ZOMBIE;
+        s.mob[0].b.x = s.pl.x; s.mob[0].b.z = s.pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0;
+        in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
+        n = got_ach(&s, ACH_MONSTER);
+    }
+    CHECK(n && !s.mob[0].health, "killing a zombie reports Monster Hunter");
+    memset(s.mob, 0, sizeof(s.mob));
+    put_mob(&s, 0, MOB_PIG, 10, FXI(8), FXI(120), FXI(8));
+    s.riding = 1; s.ach_n = 0;
+    ach_ride_tick(&s);
+    s.mob[0].b.y = FXI(114); s.mob[0].b.on_ground = 1;
+    ach_ride_tick(&s);
+    CHECK(got_ach(&s, ACH_PIG), "a ridden pig landing from 6 blocks reports When Pigs Fly");
+    s.mob[0].kind = MOB_MINECART; s.ach_n = 0;
+    ach_ride_tick(&s);
+    s.mob[0].b.x += FXI(800); s.mob[0].b.z += FXI(599);
+    ach_ride_tick(&s);
+    CHECK(!got_ach(&s, ACH_RAIL), "999.6 blocks is not yet 1 km");
+    s.mob[0].b.z += FXI(1);
+    ach_ride_tick(&s);
+    CHECK(got_ach(&s, ACH_RAIL), "a minecart 1 km from where it began reports On A Rail");
+    s.riding = 0;
+    memset(s.mob, 0, sizeof(s.mob));
+    free(w);
+    printf("0.9.3 parity ok\n");
 }
 
 static void test_fixes081(void)
@@ -5274,6 +5455,7 @@ int main(void)
     test_music09();
     test_bugs091();
     test_speed091();
+    test_parity093();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

@@ -105,6 +105,7 @@ const char *sim_death_text(int cause)
     case HURT_BLAST:  return "You blew up";
     case HURT_LIGHTNING: return "Lightning struck you";   /* 0.9 */
     case HURT_ARROW:  return "An arrow got you";      /* 0.9.1: from a dispenser */
+    case HURT_SUFFOCATE: return "You suffocated in a wall";   /* 0.9.3 */
     }
     if (cause >= HURT_MOB && cause < HURT_MOB + MOB_KINDS) return KILLED[cause - HURT_MOB];
     return "You died";
@@ -287,6 +288,9 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
         m->b.yaw = (uint16_t)(yaw_toward(kx, kz) + (int)(sim_rand(s) % 8192) - 4096);
     }
     s->hash = sim_mix(s->hash, 0xDA000000u | (uint32_t)dmg);
+    if (dmg >= m->health && by && (m->kind == MOB_ZOMBIE || m->kind == MOB_SKELETON || m->kind == MOB_CREEPER
+                                   || m->kind == MOB_SPIDER || m->kind == MOB_PIGMAN))
+        sim_achieve(s, ACH_MONSTER);                    /* 0.9.3: Beta's monsters (not slimes or ghasts) */
     if (dmg >= m->health) mob_die(s, m);
     else {
         m->health = (uint8_t)(m->health - dmg);
