@@ -368,7 +368,7 @@ static void test_app09(const Platform *p)
     tab(1);
     tap(206, 175);
     CHECK(setting("key_jump") == 0x20 && setting("key_place") == 2 && setting("key_fly") == 'F');
-    CHECK(app_bind_key(KA_JUMP, 'J') == 1);          /* a doubled key in the file: all back to the defaults */
+    CHECK(app_bind_key(KA_JUMP, 'J') == 1);          /* a doubled key in the file: 0.9.2: only that pair goes back */
     settings_back();
     {
         FILE *f = fopen("build/t_app/settings.txt", "a");
@@ -377,7 +377,7 @@ static void test_app09(const Platform *p)
         fclose(f);
     }
     app_init(p);
-    CHECK(app_key_of(KA_JUMP) == 0x20 && app_key_of(KA_FLY) == 'F' && app_key_of(KA_FORWARD) == 'W');
+    CHECK(app_key_of(KA_JUMP) == 'J' && app_key_of(KA_FLY) == 'F' && app_key_of(KA_FORWARD) == 'W');
     frame(NULL);
     printf("key bindings ok\n");
 }
@@ -615,6 +615,209 @@ static void test_song091(void)
     song_start(&s, SONG_NONE, 16384, 1);
     CHECK(song_render(&s, buf, 10) == 0);
     printf("song 0.9.1 soundtrack ok\n");
+}
+
+/* 0.9.2: a game controller and touch. The controller is faked through Input.pad: the d-pad moves the focus
+ * to the nearest button that way and round from the last to the first; the Gamepad settings are kept; key clashes
+ * in settings.txt reset only the pair; a controller press binds no key; in a world the sticks move and look,
+ * the shoulders change the hotbar slot, the triggers dig and place, X throws, Y opens the items and the d-pad
+ * and A move a stack there; a hurt shakes it; a stylus drag moves a stack, splits it in half mode, and a tap
+ * that slips over a slot's edge still picks up the slot it began on */
+static void pad_frame(uint16_t buttons, int lx, int ly, int rx, int ry, int lt, int rt)
+{
+    Input in;
+    memset(&in, 0, sizeof(in));
+    in.pad.on = 1;
+    in.pad.buttons = buttons;
+    in.pad.lx = (int16_t)lx; in.pad.ly = (int16_t)ly; in.pad.rx = (int16_t)rx; in.pad.ry = (int16_t)ry;
+    in.pad.lt = (uint8_t)lt; in.pad.rt = (uint8_t)rt;
+    frame(&in);
+}
+static void pad_press(uint16_t buttons)                    /* down for a frame, then up, then a few frames for the tick */
+{
+    pad_frame(buttons, 0, 0, 0, 0, 0, 0);
+    pad_frame(0, 0, 0, 0, 0, 0, 0);
+    pad_frame(0, 0, 0, 0, 0, 0, 0); pad_frame(0, 0, 0, 0, 0, 0, 0); pad_frame(0, 0, 0, 0, 0, 0, 0);
+}
+static void drag(int x0, int y0, int x1, int y1)
+{
+    Input in;
+    int k;
+    memset(&in, 0, sizeof(in));
+    in.ptr_down = 1; in.ptr_moved = 1;
+    for (k = 0; k <= 4; k++) {
+        in.ptr_x = x0 + (x1 - x0) * k / 4; in.ptr_y = y0 + (y1 - y0) * k / 4;
+        frame(&in);
+    }
+    in.ptr_down = 0; in.ptr_moved = 0;
+    frame(&in);
+}
+static void test_controls092(const Platform *p)
+{
+    Input in;
+    Sim *s;
+    int i, last = is_ds ? 2 : 3, sel;
+    fx32 x0, z0;
+    uint16_t yaw0;
+    int16_t pitch0;
+
+    /* the title's buttons with the d-pad: up from Play goes round to the last, down comes back */
+    memset(&in, 0, sizeof(in));
+    in.ptr_moved = 1; in.ptr_x = 128; in.ptr_y = 80;  /* the mouse over Play */
+    frame(&in);
+    CHECK(app_focus() == 0);
+    pad_press(PAD_UP);
+    CHECK(app_focus() == last);
+    pad_press(PAD_DOWN);
+    CHECK(app_focus() == 0);
+    pad_press(PAD_DOWN);
+    CHECK(app_focus() == 1);
+    pad_press(PAD_A);                                 /* Settings */
+    if (is_ds) {
+        int inv0 = setting("invert");
+        tab(1);
+        tap_row(1);                                  /* we are in Settings: Invert Y changes */
+        CHECK(setting("invert") == !inv0);
+        tap_row(1);
+        pad_press(PAD_B);                            /* B: back to the title */
+    } else {
+        tab(5);                                      /* Gamepad */
+        row_plus(0); tap_row(1); tap_row(2);
+        CHECK(setting("pad_look") == 4 && setting("pad_invert") == 1 && setting("rumble") == 0);
+        pad_press(PAD_B);
+        app_init(p);                                 /* read back: each changes from what was kept */
+        frame(NULL);
+        tap(128, 110);
+        tab(5);
+        row_minus(0); tap_row(1); tap_row(2);
+        CHECK(setting("pad_look") == 3 && setting("pad_invert") == 0 && setting("rumble") == 1);
+        dump("build/t_app/gamepad.raw", top_px);
+        /* a controller press while a key is awaited binds nothing, and the wait ends */
+        tab(1);
+        sel = app_key_of(KA_JUMP);
+        tap(108, 155);                               /* Jump */
+        pad_press(PAD_A);
+        memset(&in, 0, sizeof(in));
+        in.key = 'K'; in.pressed = app_key_bits('K');
+        frame(&in);
+        CHECK(app_key_of(KA_JUMP) == sel && setting("key_jump") == sel);
+        CHECK(app_bind_key(KA_ZOOM, 0x04) == 1 && !strcmp(app_key_name(0x04), "MMB"));   /* the middle button, Alt */
+        CHECK(app_bind_key(KA_ZOOM, 0x12) == 1 && !strcmp(app_key_name(0x12), "Alt") && (app_key_bits(0x12) & K_ZOOM));
+        settings_back();
+        {                                            /* clashes in the file: only those go back */
+            FILE *f = fopen("build/t_app/settings.txt", "a");
+            CHECK(f);
+            fputs("key_jump=74\nkey_left=87\nkey_sneak=13\nkey_place=4\n", f);   /* J; W (Forward's); Enter (fixed); middle */
+            fclose(f);
+        }
+        app_init(p);
+        CHECK(app_key_of(KA_JUMP) == 'J' && app_key_of(KA_LEFT) == 'A' && app_key_of(KA_FORWARD) == 'W');
+        CHECK(app_key_of(KA_SNEAK) == 0x10 && app_key_of(KA_PLACE) == 0x04 && app_key_of(KA_ZOOM) == 0x12);
+        app_keys_default();
+        frame(NULL);
+        tap(128, 110);                               /* Settings and back: the defaults kept */
+        settings_back();
+        CHECK(setting("key_jump") == 0x20 && setting("key_zoom") == 'C');
+    }
+    printf("controller menus, wrapping and gamepad settings ok\n");
+
+    /* a new survival world, played with the controller */
+    tap(128, 83); tap(128, 74); tap(128, 152);       /* Play, New World, Create */
+    load_world();
+    s = app_sim();
+    x0 = s->pl.x; z0 = s->pl.z;
+    for (i = 0; i < 20; i++) pad_frame(0, 0, 8000, 0, 0, 0, 0);   /* inside the dead zone: still */
+    CHECK(s->pl.x == x0 && s->pl.z == z0);
+    for (i = 0; i < 30; i++) pad_frame(0, 0, 32767, 0, 0, 0, 0);
+    pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK((s->pl.x - x0) * (s->pl.x - x0) / FX_ONE + (s->pl.z - z0) * (s->pl.z - z0) / FX_ONE > FX_ONE / 4);
+    yaw0 = s->pl.yaw; pitch0 = s->pl.pitch;
+    for (i = 0; i < 10; i++) pad_frame(0, 0, 0, 5000, -5000, 0, 0);   /* a resting stick turns nothing */
+    CHECK(s->pl.yaw == yaw0 && s->pl.pitch == pitch0);
+    for (i = 0; i < 10; i++) pad_frame(0, 0, 0, 32767, 0, 0, 0);
+    CHECK((int16_t)(s->pl.yaw - yaw0) < -3000);        /* right turns right, as the mouse does */
+    s->pl.pitch = 0;
+    for (i = 0; i < 5; i++) pad_frame(0, 0, 0, 0, 32767, 0, 0);
+    CHECK(s->pl.pitch > 1000);                         /* up looks up */
+    sel = s->inv.sel;
+    pad_press(PAD_RB); CHECK(s->inv.sel == (sel + 1) % HOTBAR_N);
+    pad_press(PAD_LB); CHECK(s->inv.sel == sel);
+    pad_press(PAD_RIGHT); CHECK(s->inv.sel == (sel + 1) % HOTBAR_N);
+    pad_press(PAD_LEFT); CHECK(s->inv.sel == sel);
+    s->inv.s[sel].item = B_DIRT; s->inv.s[sel].count = 5; s->inv.s[sel].used = 0;
+    s->pl.pitch = -8000;                             /* look at the ground ahead */
+    pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK(sc.has_target);
+    pad_frame(0, 0, 0, 0, 0, 0, 255);               /* RT: a hit, and the hand swings */
+    pad_frame(0, 0, 0, 0, 0, 0, 255);
+    CHECK(sc.swing > 0);
+    pad_frame(0, 0, 0, 0, 0, 0, 0);
+    pad_frame(0, 0, 0, 0, 0, 255, 0);               /* LT: place */
+    for (i = 0; i < 6; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK(s->inv.s[sel].count == 4);
+    pad_press(PAD_X);                                /* X throws the held stack */
+    CHECK(s->inv.s[sel].count == 0);
+    printf("controller move, look, hotbar, use, attack and throw ok\n");
+
+    /* Y: the items, focus on the hotbar's slot; A picks up, the d-pad moves, A puts down; B closes */
+    s->inv.sel = 0;
+    s->inv.s[0].item = B_DIRT; s->inv.s[0].count = 10;
+    memset(&s->inv.s[1], 0, sizeof(s->inv.s[1]));
+    pad_press(PAD_Y);
+    CHECK(!app_wants_mouse() && app_focus_slot() == 0);
+    pad_press(PAD_A);
+    pad_press(PAD_RIGHT);
+    CHECK(app_focus_slot() == 1);
+    pad_press(PAD_A);
+    CHECK(s->inv.s[1].item == B_DIRT && s->inv.s[1].count == 10 && s->inv.s[0].count == 0);
+    pad_press(PAD_UP);
+    CHECK(app_focus_slot() == 28);                    /* the main row above the hotbar */
+    pad_press(PAD_DOWN);
+    CHECK(app_focus_slot() == 1);
+    pad_press(PAD_LEFT); pad_press(PAD_LEFT);         /* past slot 0: round to the row's far end */
+    CHECK(app_focus_slot() != 0 && app_focus_slot() != 1);
+    dump("build/t_app/pad_items.raw", is_ds ? bot_px : top_px);
+    pad_press(PAD_B);
+    CHECK(app_wants_mouse());
+    pad_press(PAD_START);
+    CHECK(!app_wants_mouse());
+    pad_press(PAD_START);
+    CHECK(app_wants_mouse());
+    printf("controller items screen ok\n");
+
+    /* hurt: a fall shakes the controller */
+    s->health = 20;
+    s->pl.y += FXI(12);
+    for (i = 0; i < 300 && s->health >= 20; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK(s->health < 20 && app_rumble() > 0);
+    for (i = 0; i < 40; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK(app_rumble() == 0);
+    printf("controller rumble ok\n");
+
+    /* touch: drag a stack, split it, and a tap that slips over a slot's edge */
+    press(K_CRAFT);
+    for (i = 9; i <= 12; i++) memset(&s->inv.s[i], 0, sizeof(s->inv.s[i]));
+    s->inv.s[9].item = B_DIRT; s->inv.s[9].count = 10;
+    drag(10, 107, 29, 107);                          /* slot 9 to slot 10 */
+    CHECK(s->inv.s[10].item == B_DIRT && s->inv.s[10].count == 10 && s->inv.s[9].count == 0);
+    tap(33, 183);                                    /* Move: half */
+    drag(29, 107, 47, 107);                          /* slot 10 to 11: half each */
+    CHECK(s->inv.s[10].count == 5 && s->inv.s[11].count == 5);
+    tap(33, 183); tap(33, 183);                      /* back to Move: all */
+    memset(&in, 0, sizeof(in));
+    in.ptr_down = 1; in.ptr_moved = 1; in.ptr_x = 37; in.ptr_y = 107;   /* slot 10's right edge */
+    frame(&in);
+    in.ptr_x = 39;                                   /* slips into slot 11 */
+    frame(&in);
+    in.ptr_down = 0; in.ptr_moved = 0;
+    frame(&in);
+    tap(64, 107);                                    /* slot 12 */
+    CHECK(s->inv.s[12].count == 5 && s->inv.s[10].count == 0 && s->inv.s[11].count == 5);
+    tap(246, 8);                                     /* X */
+    CHECK(app_wants_mouse());
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    printf("touch drag, split and edge tap ok\n");
 }
 
 int main(int argc, char **argv)
@@ -1023,6 +1226,7 @@ int main(int argc, char **argv)
     test_app09(&p);
     test_sound091();
     if (!is_ds) test_song091();                     /* 0.9.1: the songs do not depend on the layout */
+    test_controls092(&p);
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);

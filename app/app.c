@@ -24,6 +24,8 @@ enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_WORLD, ST_RENAME, ST_DELETE, ST_WINFO };      /* 0.9: the world picker */
 
 #define MAX_ENTRIES 96
+#define FOCUS_MAX 160                   /* 0.9.2: focusable areas a screen keeps for the d-pad */
+#define SLOT_RECS 96                    /* 0.9.2: inventory slots a screen keeps for drags */
 typedef struct { char name[64]; uint8_t is_world, creative; char title[24]; } Entry;   /* 0.9: title, the name in world.meta */
 
 static struct {
@@ -46,6 +48,21 @@ static struct {
     const Input *in;
     int was_down, press_x, press_y, last_x, last_y, released;
     int focus, nbtn, prev_nbtn;
+    /* 0.9.2: the d-pad finds the nearest area that way from last frame's areas; slots for drags */
+    int16_t frect[FOCUS_MAX][4], pfrect[FOCUS_MAX][4];
+    int focus_slot, focus_want;         /* the slot with focus this frame; a slot to focus when a screen opens, -1 none */
+    int slot_n;
+    struct { int16_t x, y; uint8_t n; } slot_rec[SLOT_RECS];
+    int drag_owned;                     /* a slider has this press, so it is no swipe */
+    Input min;                          /* the frame's input with the controller merged in */
+    uint32_t pad_prev;                  /* the controller's buttons, triggers and stick directions last frame */
+    int pad_on, pad_map;
+    int look_rx, look_ry;               /* stick look not yet turned, in 1/1024 steps */
+    uint32_t nav_dirs;                  /* a menu direction held, and for how long, for repeats */
+    int nav_ms;
+    int rumble_ms, rumble_lvl;
+    uint8_t drop_latch;                 /* throw the held stack on the next tick */
+    uint32_t pad_press;                 /* K_ bits the controller pressed this frame */
 
     /* menus */
     Entry ent[MAX_ENTRIES];
@@ -77,6 +94,7 @@ static struct {
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
     int map;                            /* 0.7.5: the minimap: 0 small, 1 large, 2 off */
     int vol_master, vol_music, vol_fx;  /* 0.9.1: 0..100 each */
+    int pad_look, pad_invert, pad_rumble;   /* 0.9.2 (PC): stick look speed 1..5, invert it, vibration */
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
@@ -308,20 +326,64 @@ static int inside(int px, int py, int x, int y, int w, int h)
     return px >= x && px < x + w && py >= y && py < y + h;
 }
 
+/* 0.9.2: a tap on an area: pressed in it and let go in it, or let go within 5 pixels of where it went down (a
+ * stylus often slips a little as it lifts, which near an edge landed in the next slot or on nothing) */
+static int tapped(int x, int y, int w, int h)
+{
+    int dx = A.last_x - A.press_x, dy = A.last_y - A.press_y;
+    if (!inside(A.press_x, A.press_y, x, y, w, h)) return 0;
+    return inside(A.last_x, A.last_y, x, y, w, h) || dx * dx + dy * dy <= 25;
+}
+
 /* 0.7.6: one tappable or focusable area. d-pad focus and taps work as for every button: it counts
- * when the press and the release are both inside it, or OK is pressed while it has focus */
+ * when it is tapped, or OK is pressed while it has focus. 0.9.2: kept for the d-pad's next move */
 static int hit_area(int x, int y, int w, int h, int *focused)
 {
     int id = A.nbtn++;
+    if (id < FOCUS_MAX) {
+        A.frect[id][0] = (int16_t)x; A.frect[id][1] = (int16_t)y;
+        A.frect[id][2] = (int16_t)w; A.frect[id][3] = (int16_t)h;
+    }
     if (A.in->ptr_moved && inside(A.in->ptr_x, A.in->ptr_y, x, y, w, h)) A.focus = id;
     *focused = A.focus == id;
-    if (A.released && inside(A.press_x, A.press_y, x, y, w, h)
-        && inside(A.last_x, A.last_y, x, y, w, h)) {
+    if (A.released && tapped(x, y, w, h)) {
         A.released = 0;
         return 1;
     }
     if (*focused && (A.in->pressed & K_OK)) return 1;
     return 0;
+}
+
+/* 0.9.2: how far apart two spans are, 0 when they overlap or touch */
+static int span_gap(int a, int aw, int b, int bw)
+{
+    int lo = a > b ? a : b, hi = a + aw < b + bw ? a + aw : b + bw;
+    return lo > hi ? lo - hi : 0;
+}
+
+/* 0.9.2: the d-pad (and a controller's, and the DSi's): the nearest area that way from area from, among last
+ * frame's, lined up with it if one is; with nothing that way, round to the far side (the top for down) */
+static int focus_step(int from, int dx, int dy)
+{
+    const int16_t *c = A.pfrect[from];
+    int n = A.prev_nbtn < FOCUS_MAX ? A.prev_nbtn : FOCUS_MAX, i, best = -1, bs = 0, wrap;
+    int ccx = c[0] + c[2] / 2, ccy = c[1] + c[3] / 2;
+    for (wrap = 0; wrap < 2 && best < 0; wrap++)
+        for (i = 0; i < n; i++) {
+            const int16_t *r = A.pfrect[i];
+            int cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2, s;
+            int along = dx ? (cx - ccx) * dx : (cy - ccy) * dy;
+            int gap = dx ? span_gap(r[1], r[3], c[1], c[3]) : span_gap(r[0], r[2], c[0], c[2]);
+            int off = dx ? cy - ccy : cx - ccx;
+            if (i == from || r[2] <= 0 || r[3] <= 0) continue;
+            if (off < 0) off = -off;
+            if (!wrap) {
+                if (along <= 2) continue;
+                s = along * 2 + gap * 8 + off / 4;
+            } else s = gap * 4096 + along;
+            if (best < 0 || s < bs) { best = i; bs = s; }
+        }
+    return best < 0 ? from : best;
 }
 
 /* 0.7.6: flat buttons, as on Bedrock: a solid face with a darker bottom edge and a thin dark outline.
@@ -360,6 +422,28 @@ static int button_lit(Canvas *c, int x, int y, int w, int h, const char *label, 
 static int button(Canvas *c, int x, int y, int w, int h, const char *label)
 {
     return button_lit(c, x, y, w, h, label, 0);
+}
+
+/* 0.9.2: a small button whose tap area is bigger than its face (w by h around it), for the stylus */
+static int small_button(Canvas *c, int x, int y, int w, int h, int hx, int hy, int hw, int hh, const char *label)
+{
+    int on, hit = hit_area(hx, hy, hw, hh, &on);
+    button_face(c, x, y, w, h, label, on, 0);
+    if (hit) sound_click();
+    return hit;
+}
+
+/* 0.9.2: a drag across an area, let go: 1 for up (or left, if across counts), on to what follows; -1 for down or
+ * right; else 0. Lists page with it, so a stylus can scroll them */
+static int swipe(int x, int y, int w, int h, int across)
+{
+    int dx = A.last_x - A.press_x, dy = A.last_y - A.press_y, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, d;
+    if (!A.released || A.drag_owned || A.swallow || !inside(A.press_x, A.press_y, x, y, w, h)) return 0;
+    if (ay >= 20 && ay > ax) d = dy;
+    else if (across && ax >= 20 && ax > ay) d = dx;
+    else return 0;
+    A.released = 0;
+    return d < 0 ? 1 : -1;
 }
 
 static void message(int back, const char *a, const char *b, const char *c)
@@ -635,8 +719,8 @@ uint32_t app_key_bits(int k)
     switch (k) {
     case KC_UP:        b = K_UP | K_MUP; break;
     case KC_DOWN:      b = K_DOWN | K_MDOWN; break;
-    case KC_LEFT:      b = K_LEFT; break;
-    case KC_RIGHT:     b = K_RIGHT; break;
+    case KC_LEFT:      b = K_LEFT | K_MLEFT; break;     /* 0.9.2: and focus left and right in menus */
+    case KC_RIGHT:     b = K_RIGHT | K_MRIGHT; break;
     case KC_ESC:       b = K_PAUSE | K_BACK; break;
     case KC_BACKSPACE: b = K_BACK; break;
     case KC_ENTER:     b = K_OK; break;
@@ -689,6 +773,7 @@ static void load_settings(void)
     A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = 32;
     A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
     A.vol_master = 100; A.vol_music = 70; A.vol_fx = 100;   /* 0.9.1 */
+    A.pad_look = 3; A.pad_invert = 0; A.pad_rumble = 1;     /* 0.9.2 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
     settings_path(path, sizeof(path));
@@ -710,6 +795,9 @@ static void load_settings(void)
         if (sscanf(line, "master=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_master = v;   /* 0.9.1 */
         if (sscanf(line, "music=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_music = v;
         if (sscanf(line, "effects=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_fx = v;
+        if (sscanf(line, "pad_look=%d", &v) == 1 && v >= 1 && v <= 5) A.pad_look = v;   /* 0.9.2 */
+        if (sscanf(line, "pad_invert=%d", &v) == 1) A.pad_invert = !!v;
+        if (sscanf(line, "rumble=%d", &v) == 1) A.pad_rumble = !!v;
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -720,13 +808,21 @@ static void load_settings(void)
     }
     fclose(f);
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
-    {                                                   /* 0.9: a fixed or doubled key in the file: back to the defaults */
-        int a, b, bad = 0;
-        for (a = 0; a < KA_COUNT; a++) {
-            if (key_fixed(A.keys[a])) bad = 1;
-            for (b = 0; b < a; b++) if (A.keys[b] == A.keys[a]) bad = 1;
+    {   /* 0.9.2: a fixed key in the file goes back to its default, and two actions on one key both do; the rest
+         * stay (0.9 reset them all). A default that lands on a kept key sends that one back too; it settles in
+         * a few rounds, and should it not, every key goes back */
+        int a, b, round, clash = 1;
+        for (a = 0; a < KA_COUNT; a++) if (key_fixed(A.keys[a])) A.keys[a] = KA_DEFAULT[a];
+        for (round = 0; round <= KA_COUNT && clash; round++) {
+            clash = 0;
+            for (a = 0; a < KA_COUNT; a++) for (b = 0; b < a; b++)
+                if (A.keys[a] == A.keys[b] && (A.keys[a] != KA_DEFAULT[a] || A.keys[b] != KA_DEFAULT[b])) {
+                    A.keys[a] = KA_DEFAULT[a];
+                    A.keys[b] = KA_DEFAULT[b];
+                    clash = 1;
+                }
         }
-        if (bad) app_keys_default();
+        if (clash) app_keys_default();
     }
 }
 
@@ -741,6 +837,7 @@ static void store_settings(void)
     fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
     fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\nmap=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen, A.map);
     fprintf(f, "master=%d\nmusic=%d\neffects=%d\n", A.vol_master, A.vol_music, A.vol_fx);   /* 0.9.1 */
+    if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
         for (a = 0; a < KA_COUNT; a++) fprintf(f, "key_%s=%d\n", KA_FILE[a], A.keys[a]);
@@ -752,7 +849,8 @@ static void store_settings(void)
  * smaller set that suits its screen and speed, and a later port adds its own bit and picks what makes sense. */
 enum { ON_PC = 1, ON_DSI = 2 };
 enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, S_VSYNC, S_RECORD, S_PARITY,
-       S_MASTER, S_MUSIC, S_EFFECTS, S_COUNT };     /* 0.9.1: volumes */
+       S_MASTER, S_MUSIC, S_EFFECTS,                /* 0.9.1: volumes */
+       S_PAD_LOOK, S_PAD_INVERT, S_RUMBLE, S_COUNT }; /* 0.9.2: the controller */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -769,6 +867,9 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* 0.9.1: master volume */
     ON_PC | ON_DSI,     /* music volume */
     ON_PC | ON_DSI,     /* sound effects volume */
+    ON_PC,              /* 0.9.2: stick look speed */
+    ON_PC,              /* invert the stick's up and down */
+    ON_PC,              /* vibration */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -1029,12 +1130,28 @@ static int notes_shown(NoteFx out[NOTE_SHOW])
 #define SWING_MS 300                    /* 0.7.3: one swing of the hand, as long as Beta's */
 
 /* runs one simulation tick and records it; 0 = the terrain is not loaded yet, nothing happened */
+/* 0.9.2: shake the controller at level (0..100) for ms, unless it is shaking harder already */
+static void rumble(int level, int ms)
+{
+    if (level > 100) level = 100;
+    if (A.rumble_ms <= 0 || level >= A.rumble_lvl) { A.rumble_lvl = level; A.rumble_ms = ms; }
+}
+
 static int step_sim(const SimIn *in)
 {
     uint32_t ev;
+    int hp = A.sim.health, i;
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     ev = sim_step(&A.w, &A.sim, in);
     if (ev & SIM_EV_STALL) return 0;
+    if (A.sim.health < hp) rumble(50 + (hp - A.sim.health) * 5, 200);   /* 0.9.2: a short shake when hurt */
+    for (i = 0; i < A.sim.snd_n; i++) if (A.sim.snd[i].id == SND_EXPLODE) {   /* and a harder one for a blast nearby */
+        int32_t dx = A.sim.snd[i].x - fx_floor(A.sim.pl.x), dy = A.sim.snd[i].y - fx_floor(A.sim.pl.y);
+        int32_t dz = A.sim.snd[i].z - fx_floor(A.sim.pl.z), d;
+        dx = dx < 0 ? -dx : dx; dy = dy < 0 ? -dy : dy; dz = dz < 0 ? -dz : dz;
+        d = dx > dy ? (dx > dz ? dx : dz) : (dy > dz ? dy : dz);
+        if (d < 16) rumble(100 - (int)d * 4, 400);
+    }
     sound_listen(A.sim.pl.x, A.sim.pl.y + EYE_H, A.sim.pl.z);   /* 0.9.1: this tick's sounds, heard from the eye */
     sound_events(A.sim.snd, A.sim.snd_n);
     {                                                   /* 0.9: the rain fades in and out */
@@ -1099,8 +1216,10 @@ static int tick(uint32_t held)
     t.sel = A.sim.inv.sel;
     t.yaw = A.sim.pl.yaw;
     t.pitch = A.sim.pl.pitch;
+    if (A.drop_latch) { t.op = OP_DROP; t.a = A.sim.inv.sel; }   /* 0.9.2: a controller's X throws the held stack */
     if (!step_sim(&t)) return 0;
     A.latch = 0;
+    A.drop_latch = 0;
     held_map_tick();                                    /* 0.8.3 */
     return 1;
 }
@@ -1125,6 +1244,100 @@ static void turn(int dx, int dy)
     if (pitch > PITCH_MAX) pitch = PITCH_MAX;
     if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
     A.sim.pl.pitch = (int16_t)pitch;
+}
+
+/* ---------------------------------------------------------------- 0.9.2: a game controller
+ * The platform passes the controller as it is; here it becomes the same K_ bits as keys and buttons (so a tick's
+ * SimIn is made just as before and replays match), stick look, and menu focus. Gamepad settings are the PC's */
+#define PAD_LT 0x00400u                                 /* the triggers and the left stick's directions as more */
+#define PAD_RT 0x00800u                                 /* bits, in places XInput leaves free */
+#define PAD_SU 0x10000u
+#define PAD_SD 0x20000u
+#define PAD_SL 0x40000u
+#define PAD_SR 0x80000u
+
+static uint32_t pad_bits(const Pad *p)
+{
+    uint32_t b = p->buttons, was = A.pad_prev;
+    const int on = 13000, off = 9000;                   /* past 40% to start, back under 27% to stop: no flicker */
+    if (p->lt > ((was & PAD_LT) ? 20 : 40)) b |= PAD_LT;
+    if (p->rt > ((was & PAD_RT) ? 20 : 40)) b |= PAD_RT;
+    if (p->ly > ((was & PAD_SU) ? off : on)) b |= PAD_SU;
+    if (p->ly < -((was & PAD_SD) ? off : on)) b |= PAD_SD;
+    if (p->lx < -((was & PAD_SL) ? off : on)) b |= PAD_SL;
+    if (p->lx > ((was & PAD_SR) ? off : on)) b |= PAD_SR;
+    return b;
+}
+
+typedef struct { uint32_t pad, k; } PadMap;
+static const PadMap PAD_GAME[] = {
+    { PAD_SU, K_UP }, { PAD_SD, K_DOWN }, { PAD_SL, K_LEFT }, { PAD_SR, K_RIGHT },
+    { PAD_A, K_JUMP }, { PAD_B, K_SNEAK }, { PAD_RT, K_BREAK }, { PAD_LT, K_PLACE }, { PAD_Y, K_CRAFT },
+    { PAD_X, K_DROP }, { PAD_START, K_PAUSE }, { PAD_BACK, K_FLY }, { PAD_LS, K_ZOOM },
+    { PAD_RB | PAD_RIGHT, K_NEXT }, { PAD_LB | PAD_LEFT, K_PREV } };
+static const PadMap PAD_MENU[] = {
+    { PAD_UP | PAD_SU, K_MUP }, { PAD_DOWN | PAD_SD, K_MDOWN }, { PAD_LEFT | PAD_SL, K_MLEFT },
+    { PAD_RIGHT | PAD_SR, K_MRIGHT }, { PAD_A, K_OK }, { PAD_B, K_BACK }, { PAD_Y, K_CRAFT }, { PAD_X, K_DROP },
+    { PAD_START, K_PAUSE }, { PAD_RB, K_NEXT }, { PAD_LB, K_PREV } };
+
+/* this frame's input with the controller's buttons added to the keys' */
+static void pad_merge(const Input *in)
+{
+    const PadMap *t = A.state == ST_GAME ? PAD_GAME : PAD_MENU;
+    int i, n = A.state == ST_GAME ? (int)(sizeof(PAD_GAME) / sizeof(PAD_GAME[0])) : (int)(sizeof(PAD_MENU) / sizeof(PAD_MENU[0]));
+    uint32_t b, pr;
+    A.min = *in;
+    A.pad_press = 0;
+    A.pad_on = in->pad.on;
+    if (!in->pad.on) { A.pad_prev = 0; A.look_rx = A.look_ry = 0; return; }
+    b = pad_bits(&in->pad);
+    pr = b & ~A.pad_prev;
+    A.pad_prev = b;
+    for (i = 0; i < n; i++) {
+        if (b & t[i].pad) A.min.held |= t[i].k;
+        if (pr & t[i].pad) A.pad_press |= t[i].k;
+    }
+    A.min.pressed |= A.pad_press;
+    if (A.state == ST_GAME && (pr & PAD_UP)) A.pad_map = 1;   /* the d-pad's up changes the map */
+}
+
+/* a stick from -32768..32767 to -1024..1024: nothing in the middle 21%, then a curve between straight and
+ * squared, so small moves aim finely and a full push turns fast */
+static int stick_curve(int v)
+{
+    const int dz = 7000;
+    int a = v < 0 ? -v : v, s;
+    if (a <= dz) return 0;
+    if (a > 32767) a = 32767;
+    s = (a - dz) * 1024 / (32767 - dz);
+    s = (s * s + s * 1024) / 2048;
+    return v < 0 ? -s : s;
+}
+
+/* the right stick looks: right turns right, up looks up (unless inverted) */
+static void pad_look(const Pad *p, int ms)
+{
+    int rate = 12 + 12 * A.pad_look, dyaw, dpitch, pitch;   /* yaw steps a ms at full tilt: 1 about 130, 5 about 400 degrees a second */
+    if (A.zoomed) rate /= 4;
+    if (ms > 100) ms = 100;
+    A.look_rx += stick_curve(p->rx) * rate * ms;
+    A.look_ry += stick_curve(p->ry) * rate * ms * 3 / 4;
+    dyaw = A.look_rx / 1024; A.look_rx -= dyaw * 1024;
+    dpitch = A.look_ry / 1024; A.look_ry -= dpitch * 1024;
+    A.sim.pl.yaw = (uint16_t)(A.sim.pl.yaw - dyaw);
+    pitch = A.sim.pl.pitch + (A.pad_invert ? -dpitch : dpitch);
+    if (pitch > PITCH_MAX) pitch = PITCH_MAX;
+    if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
+    A.sim.pl.pitch = (int16_t)pitch;
+}
+
+/* a menu direction held: again after 0.4 s, then 8 times a second */
+static void nav_repeat(int ms)
+{
+    uint32_t d = A.min.held & (K_MUP | K_MDOWN | K_MLEFT | K_MRIGHT);
+    if (A.state == ST_GAME || !d || d != A.nav_dirs) { A.nav_dirs = d; A.nav_ms = 0; return; }
+    A.nav_ms += ms;
+    if (A.nav_ms >= 400) { A.min.pressed |= d; A.nav_ms -= 120; }
 }
 
 /* ---------------------------------------------------------------- hotbar */
@@ -1530,7 +1743,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         /* stylus: tap a slot, or drag anywhere above the hotbar to look */
         if (in->ptr_down) {
             if (!A.was_down) {
-                A.dragging = in->ptr_y > 32 && in->ptr_y < HOT_Y;
+                A.dragging = in->ptr_y > 28 && in->ptr_y < HOT_Y;   /* 0.9.2: from just under the buttons (was 32) */
                 if (in->ptr_y >= HOT_Y && in->ptr_x >= hot_x(bot)
                     && in->ptr_x < hot_x(bot) + HOTBAR_N * 20)
                     A.sim.inv.sel = (uint8_t)((in->ptr_x - hot_x(bot)) / 20);
@@ -1550,6 +1763,12 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     } else {
         turn(in->look_dx, in->look_dy);
     }
+    if (in->pad.on) pad_look(&in->pad, ms);           /* 0.9.2 */
+    if (A.pad_map) {                                    /* 0.9.2: the d-pad's up: the map small, large, off */
+        A.pad_map = 0;
+        if (!holding_map()) { A.map = (A.map + 1) % 3; store_settings(); }
+    }
+    if (in->pressed & K_DROP) A.drop_latch = 1;          /* 0.9.2: thrown on the next tick */
 
     if (in->pressed & K_NEXT) A.sim.inv.sel = (uint8_t)((A.sim.inv.sel + 1) % HOTBAR_N);
     if (in->pressed & K_PREV) A.sim.inv.sel = (uint8_t)((A.sim.inv.sel + HOTBAR_N - 1) % HOTBAR_N);
@@ -1661,30 +1880,53 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.sim.open != OPEN_NONE) open_craft = 1;          /* placed on a table, chest or furnace */
     if (A.sim.open == OPEN_SIGN) { open_craft = 0; open_menu = 0; set_state(ST_SIGN); return; }   /* 0.8: a sign to write on */
     if (open_menu) { checkpoint(); set_state(ST_PAUSE); }
-    else if (open_craft) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); }
+    else if (open_craft) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
 }
 
 /* ---------------------------------------------------------------- items screen
  * Tap a stack to pick it up, then tap where it goes. The move mode says how much goes:
  * all (different things swap), half, or one. Each move is one paused tick, so it replays. */
 #define SL 18
+#define GRID_COLS 5
+#define GRID_ROWS 3
+#define HOLD_FRAMES 30                    /* holding Craft this long makes as many as possible */
+#define YELLOW COL(31, 31, 22)
+#define GREY COL(19, 20, 22)
 
-static int slot_hit(int x, int y)
+static void outline(Canvas *c, int x, int y, int w, int h, uint16_t col);
+
+/* 0.9.2: a slot is a focusable area too, so the d-pad and a controller reach it; focus draws a yellow ring */
+static int slot_hit(Canvas *c, int x, int y)
 {
-    if (A.released && inside(A.press_x, A.press_y, x, y, SL, SL) && inside(A.last_x, A.last_y, x, y, SL, SL)) {
-        A.released = 0;
-        return 1;
-    }
-    return 0;
+    int on, hit = hit_area(x, y, SL, SL, &on);
+    if (on) { outline(c, x, y, SL, SL, YELLOW); outline(c, x + 1, y + 1, SL - 2, SL - 2, YELLOW); }
+    return hit;
 }
+
+/* 0.9.2: the slot under a point this frame, for drags; -1 none */
+static int slot_at(int px, int py)
+{
+    int i;
+    for (i = 0; i < A.slot_n; i++)
+        if (inside(px, py, A.slot_rec[i].x, A.slot_rec[i].y, SL, SL)) return A.slot_rec[i].n;
+    return -1;
+}
+
+static const uint8_t MODE_OP[3] = { OP_MOVE, OP_HALF, OP_MOVE1 };   /* the move mode's screen action */
 
 static void slot_box(Canvas *c, int x, int y, int n)
 {
     Slot *k = sim_slot(&A.sim, n);
     draw_slot(c, x, y, SL, k, A.pick == n, !A.sim.creative);
-    if (!slot_hit(x, y) || !k) return;
+    if (A.slot_n < SLOT_RECS) {                         /* 0.9.2 */
+        A.slot_rec[A.slot_n].x = (int16_t)x; A.slot_rec[A.slot_n].y = (int16_t)y; A.slot_rec[A.slot_n].n = (uint8_t)n;
+        A.slot_n++;
+    }
+    if (A.focus_want == n) { A.focus = A.nbtn; A.focus_want = -1; }   /* 0.9.2: focus starts on the hotbar's slot */
+    if (A.focus == A.nbtn) A.focus_slot = n;
+    if (!slot_hit(c, x, y) || !k) return;
     if (A.pick < 0) { if (k->count) A.pick = n; return; }
-    if (A.pick != n) screen_tick(A.mode == 0 ? OP_MOVE : A.mode == 1 ? OP_HALF : OP_MOVE1, A.pick, n, 0);
+    if (A.pick != n) screen_tick(MODE_OP[A.mode], A.pick, n, 0);
     A.pick = -1;
 }
 
@@ -1709,11 +1951,6 @@ static int rb_best(item_t out)
  * centred, on the PC. Every change to a slot is still one paused tick, so it replays. */
 enum { CAT_BUILD, CAT_EQUIP, CAT_ITEMS, CAT_NATURE, CATS };
 static const char *const INV_TAB_NAME[CATS] = { "Build", "Equip", "Items", "Nature" };
-#define GRID_COLS 5
-#define GRID_ROWS 3
-#define HOLD_FRAMES 30                    /* holding Craft this long makes as many as possible */
-#define YELLOW COL(31, 31, 22)
-#define GREY COL(19, 20, 22)
 
 static int cat_of(item_t it)
 {
@@ -1893,6 +2130,11 @@ static int inv_screen(const Input *in, Canvas *bot)
 
     /* keys: while the search field has focus, letters go there (E too); Esc leaves it, Backspace deletes */
     if (!has_search) A.typing = 0;
+    A.slot_n = 0;                                         /* 0.9.2 */
+    if (crafting && !A.typing && (in->pressed & (K_NEXT | K_PREV))) {   /* 0.9.2: shoulder buttons (DSi X, Y): the next tab */
+        A.rb_tab = (A.rb_tab + ((in->pressed & K_NEXT) ? 1 : CATS - 1)) % CATS;
+        A.page = 0; A.search[0] = 0;
+    }
     if (A.typing) {
         size_t len = strlen(A.search);
         if (in->pressed & K_PAUSE) A.typing = 0;
@@ -1913,10 +2155,10 @@ static int inv_screen(const Input *in, Canvas *bot)
         if (A.typing || A.search[0]) snprintf(buf, sizeof(buf), "Find: %s%s", A.search, A.typing ? "_" : "");
         else snprintf(buf, sizeof(buf), "Search");
         if (strlen(s) > 17) s += strlen(s) - 17;
-        if (button(bot, ox + 90, 1, 110, 14, s)) A.typing = 1;
+        if (small_button(bot, ox + 90, 1, 110, 14, ox + 90, 0, 110, 16, s)) A.typing = 1;   /* 0.9.2: taps the bar's height */
         if (A.typing) outline(bot, ox + 90, 1, 110, 14, YELLOW);
     } else if (!crafting) title_status(bot, ox + 3 + text_w(title, 1) + 12, ox + 234);
-    if (button(bot, ox + 238, 1, 17, 14, "X")) close = 1;
+    if (small_button(bot, ox + 238, 1, 17, 14, ox + 237, 0, 19, 16, "X")) close = 1;
 
     if (chest) {                                          /* the chest's 27 slots and moving everything at once */
         int inv[INV_N], box[CHEST_N];
@@ -1988,15 +2230,20 @@ static int inv_screen(const Input *in, Canvas *bot)
                 memset(&k, 0, sizeof(k));
                 k.item = (item_t)v; k.count = 1;
                 draw_slot(bot, x, y, SL, &k, 0, 0);
-                if (slot_hit(x, y)) { screen_tick(OP_PICK, v & 255, v >> 8, 0); A.pick = -1; }
+                if (slot_hit(bot, x, y)) { screen_tick(OP_PICK, v & 255, v >> 8, 0); A.pick = -1; }
             } else {
                 int best = rb_best(RECIPES[v].out), ok = can_craft(&A.sim.inv, best);
                 int hi = A.rb_sel >= 0 && A.rb_sel < RECIPE_N && RECIPES[A.rb_sel].out == RECIPES[best].out;
                 fill(bot, x, y, SL, SL, hi ? COL(31, 31, 31) : COL(4, 4, 4));
                 fill(bot, x + 1 + hi, y + 1 + hi, SL - 2 - 2 * hi, SL - 2 - 2 * hi, ok ? COL(9, 14, 9) : COL(8, 8, 9));
                 item_icon_at(bot, x + 1, y + 1, RECIPES[best].out, !ok);
-                if (slot_hit(x, y)) { A.rb_sel = best; A.pick = -1; }
+                if (slot_hit(bot, x, y)) { A.rb_sel = best; A.pick = -1; }
             }
+        }
+        {                                                 /* 0.9.2: a swipe across the grid turns the page */
+            int sw = swipe(ox + 45, 17, GRID_COLS * SL + 2, GRID_ROWS * SL + 2, 1);
+            if (sw > 0 && A.page + 1 < pages) A.page++;
+            if (sw < 0 && A.page > 0) A.page--;
         }
         if (!n) para(bot, ox + 48, 24, 86, A.search[0] ? "Nothing found" : A.rb_only ? "Nothing here can be made yet"
                      : "Nothing in this tab", COL(26, 26, 28));
@@ -2094,6 +2341,21 @@ static int inv_screen(const Input *in, Canvas *bot)
         text(bot, ox + 254 - text_w(buf, 1), 179, buf, COL(22, 22, 22), 1);
     }
 
+    {   /* 0.9.2: a stack dragged from one slot to another moves as the move mode says (half splits it); a
+         * controller's X (K_DROP) throws what is picked up, or the stack with focus */
+        int from = A.pick < 0 ? slot_at(A.press_x, A.press_y) : -1, mx = A.last_x - A.press_x, my = A.last_y - A.press_y;
+        Slot *k = from >= 0 ? sim_slot(&A.sim, from) : NULL;
+        if (k && k->count && mx * mx + my * my > 25) {
+            int to = slot_at(A.last_x, A.last_y);
+            if (A.released && to >= 0 && to != from) { screen_tick(MODE_OP[A.mode], from, to, 0); A.released = 0; }
+            else if (in->ptr_down) item_icon_at(bot, A.last_x - 8, A.last_y - 8, k->item, 0);   /* the stack under the stylus */
+        }
+        if (in->pressed & K_DROP) {
+            int s = A.pick >= 0 ? A.pick : A.focus_slot;
+            Slot *d = s >= 0 ? sim_slot(&A.sim, s) : NULL;
+            if (d && d->count) { screen_tick(OP_DROP, s, 0, 0); A.pick = -1; }
+        }
+    }
     if (close) {
         if (A.sim.open != OPEN_NONE) screen_tick(OP_CLOSE, 0, 0, 0);
         A.pick = -1;
@@ -2141,8 +2403,8 @@ static void title_art(Canvas *top)
  * Two-state settings are switches, numbers are sliders, short lists of named values are segmented
  * buttons. Which settings a build shows is still SETTING_ON[] and setting_shown(); a tab with nothing
  * shown is left out. Laid out on 256x192 and centred on a wider PC canvas. */
-enum { CAT_VIDEO, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_COUNT };   /* 0.9.1: Audio */
-static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Controls", "Map", "World", "Audio" };
+enum { CAT_VIDEO, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_PAD, CAT_COUNT };   /* 0.9.1: Audio; 0.9.2: Gamepad */
+static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Controls", "Map", "World", "Audio", "Gamepad" };
 static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_CONTROLS, CAT_CONTROLS,                         /* look speed, invert */
     CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO,   /* view, field of view, brightness, hand, FPS */
@@ -2150,6 +2412,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_VIDEO, CAT_VIDEO,                               /* full screen, vsync */
     CAT_WORLD, CAT_WORLD,                               /* record a replay, parity check */
     CAT_AUDIO, CAT_AUDIO, CAT_AUDIO,                    /* 0.9.1: master, music, effects */
+    CAT_PAD, CAT_PAD, CAT_PAD,                          /* 0.9.2: stick look, invert, vibration */
 };
 static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
 
@@ -2173,14 +2436,16 @@ static void draw_switch(Canvas *c, int x, int y, int on, int focused)
 static int slider(Canvas *c, int x, int y, int v, int lo, int hi, int st)
 {
     int n = (hi - lo) / st, bx = x + 16, bw = 46, kw = 6, pos;
-    if (button(c, x, y + 2, 14, 14, "-") && v > lo) v -= st;
+    /* 0.9.2: - and + take taps 16 wide and the row's height, up to the bar */
+    if (small_button(c, x, y + 2, 14, 14, x - 2, y, 16, SET_ROW_H, "-") && v > lo) v -= st;
     if (A.in->ptr_down && !A.swallow && inside(A.press_x, A.press_y, bx - 1, y, bw + 2, SET_ROW_H)) {
         int i = ((A.last_x - bx - kw / 2) * n + (bw - kw) / 2) / (bw - kw);
         if (A.last_x - bx - kw / 2 < 0) i = 0;
         if (i > n) i = n;
         v = lo + i * st;
+        A.drag_owned = 1;                               /* 0.9.2: no swipe */
     }
-    if (button(c, bx + bw + 2, y + 2, 14, 14, "+") && v < hi) v += st;
+    if (small_button(c, bx + bw + 2, y + 2, 14, 14, bx + bw + 1, y, 16, SET_ROW_H, "+") && v < hi) v += st;
     pos = (v - lo) / st * (bw - kw) / n;
     fill(c, bx, y + 7, bw, 4, COL(2, 2, 2));
     fill(c, bx, y + 7, pos + kw / 2, 4, COL(9, 20, 8));
@@ -2221,6 +2486,9 @@ static int setting_value(int k)
     case S_MASTER: return A.vol_master;             /* 0.9.1 */
     case S_MUSIC:  return A.vol_music;
     case S_EFFECTS: return A.vol_fx;
+    case S_PAD_LOOK: return A.pad_look;             /* 0.9.2 */
+    case S_PAD_INVERT: return A.pad_invert;
+    case S_RUMBLE: return A.pad_rumble;
     default:       return 0;
     }
 }
@@ -2238,6 +2506,8 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_FULL:   name = "Full screen"; break;
     case S_VSYNC:  name = "VSync"; break;
     case S_RECORD: name = "Record replay"; break;
+    case S_PAD_INVERT: name = "Invert stick Y"; break;   /* 0.9.2 */
+    case S_RUMBLE: name = "Vibration"; break;
     default: break;
     }
     if (name) {                                         /* a switch: the whole row is the target */
@@ -2249,8 +2519,8 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     }
     fill(c, px, y, SET_PW, SET_ROW_H, COL(4, 4, 5));
     switch (k) {
-    case S_LOOK:
-        snprintf(buf, sizeof(buf), "Look speed: %d", v);
+    case S_LOOK: case S_PAD_LOOK:
+        snprintf(buf, sizeof(buf), "%s: %d", k == S_LOOK ? "Look speed" : "Stick look", v);
         text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
         return slider(c, r - 78, y, v, 1, 5, 1);
     case S_FOV:
@@ -2326,6 +2596,18 @@ static void bind_take(int key)
         if (b != a && A.keys[b] == old) snprintf(A.bind_note, sizeof(A.bind_note), "Swapped: %s is now %s", KA_NAME[b], app_key_name(old));
 }
 
+/* 0.9.2 (PC): the Gamepad tab's picture of the controller under its settings */
+static void pad_panel(Canvas *c, int ox, int row)
+{
+    static const char *const LINES[8] = {
+        "L stick  move     R stick  look", "RT  break, hit    LT  use, place", "A  jump   B  sneak   X  throw",
+        "Y  items          Start  pause", "RB LB  hotbar     View  fly", "L click  zoom     D-pad up  map",
+        "D-pad left right  hotbar", "Menus: d-pad, A ok, B back" };
+    int i, x = ox + SET_PX + 3, y = SET_ROW_Y(row) + 2;
+    text(c, x, y, A.pad_on ? "Controller connected" : "No controller (plug one in)", A.pad_on ? COL(12, 30, 12) : COL(26, 26, 18), 1);
+    for (i = 0; i < 8; i++) text(c, x, y + 14 + i * 11, LINES[i], COL(24, 24, 26), 1);
+}
+
 static void settings_screen(Canvas *bot, int back)
 {
     char buf[64];
@@ -2335,6 +2617,12 @@ static void settings_screen(Canvas *bot, int back)
     if (A.set_tab < 0 || A.set_tab >= CAT_COUNT || !has[A.set_tab])
         for (A.set_tab = 0; A.set_tab < CAT_COUNT - 1 && !has[A.set_tab]; A.set_tab++) {}
     if (A.set_tab != CAT_CONTROLS || A.p.is_ds) { A.bind_wait = 0; A.bind_note[0] = 0; }
+    if (A.bind_wait && A.pad_press && !A.in->key) {   /* 0.9.2: a controller's button binds nothing */
+        A.bind_wait = 0;
+        A.min.pressed &= ~A.pad_press;
+        back = 0;
+        snprintf(A.bind_note, sizeof(A.bind_note), "Keys only: the controller is fixed");
+    }
     if (A.bind_wait) { back = 0; bind_take(A.in->key); }   /* 0.9: Esc while waiting keeps the key, and stays here */
     centred(bot, 7, A.bind_note[0] ? A.bind_note : "Settings", A.bind_note[0] ? COL(31, 31, 18) : COL(31, 31, 31), 1);
     for (cat = 0; cat < CAT_COUNT; cat++) {
@@ -2354,6 +2642,12 @@ static void settings_screen(Canvas *bot, int back)
                  COL(20, 20, 21), 1);
     }
     if (A.set_tab == CAT_CONTROLS && !A.p.is_ds) keys_panel(bot, ox, row);   /* 0.9 */
+    if (A.set_tab == CAT_PAD) pad_panel(bot, ox, row);    /* 0.9.2 */
+    {                                                   /* 0.9.2: a swipe up or down the panel: the next or last tab */
+        int sw = swipe(ox + SET_PX, 20, SET_PW, 146, 0), t = A.set_tab;
+        while (sw && (t = (t + sw + CAT_COUNT) % CAT_COUNT) != A.set_tab && !has[t]) {}
+        if (sw) { A.set_tab = t; A.bind_wait = 0; A.bind_note[0] = 0; }
+    }
     switch (pressed) {
     case S_LOOK:   A.look = nv; break;
     case S_INVERT: A.invert = nv; break;
@@ -2371,6 +2665,9 @@ static void settings_screen(Canvas *bot, int back)
     case S_MASTER: A.vol_master = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;   /* 0.9.1 */
     case S_MUSIC:  A.vol_music = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;
     case S_EFFECTS: A.vol_fx = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;
+    case S_PAD_LOOK: A.pad_look = nv; break;        /* 0.9.2 */
+    case S_PAD_INVERT: A.pad_invert = nv; break;
+    case S_RUMBLE: A.pad_rumble = nv; break;
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -2584,6 +2881,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             }
         }
         if (A.state != ST_REPLAYS) break;
+        if ((i = swipe((bot->w - 236) / 2, 52, 236, per * 22, 0)) != 0 && A.page + i >= 0 && A.page + i < pages) A.page += i;   /* 0.9.2 */
         i = (bot->w - 244) / 2;
         if (button(bot, i, 166, 58, 20, "Back") || back) { set_state(ST_TITLE); break; }
         if (button(bot, i + 124, 166, 58, 20, "Prev") && A.page > 0) A.page--;
@@ -2689,6 +2987,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             }
         }
         if (A.state != ST_WORLDS && A.state != ST_IMPORT) break;
+        if ((i = swipe((bot->w - 236) / 2, list_top, 236, per * 22, 0)) != 0 && A.page + i >= 0 && A.page + i < pages) A.page += i;   /* 0.9.2 */
         i = (bot->w - 244) / 2;
         if (button(bot, i, 166, 58, 20, "Back") || back) { set_state(ST_PLAY); break; }
         if (imp && button(bot, i + 62, 166, 58, 20, "Up")) {
@@ -2823,7 +3122,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     case ST_PAUSE:
         centred(bot, 44, "Paused - world saved", COL(31, 31, 31), 1);
         if (button(bot, BX, 62, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);
-        else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); }
+        else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
         else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
         else if (button(bot, BX, 146, BW, 24, "Save and Quit")) leave_game();
         break;
@@ -2854,6 +3153,7 @@ void app_init(const Platform *p)
     saves_dir(root, sizeof(root));
     MKDIR(root);
     load_settings();
+    A.focus_want = -1;                                  /* 0.9.2 */
     if (A.p.set_vsync) A.p.set_vsync(A.vsync);
     if (A.p.set_fullscreen && A.fullscreen) A.p.set_fullscreen(1);
     init_world_mem();
@@ -2877,22 +3177,32 @@ static void sound_frame(void)
 
 int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 {
-    int alive = 1;
+    int alive = 1, state0 = A.state;
+    pad_merge(in);                                      /* 0.9.2: the controller, as keys */
+    nav_repeat(ms);
+    in = &A.min;
     A.in = in;
     A.frame++;
     if (ms > A.worst_run) A.worst_run = ms;
     if (in->ptr_down) {
-        if (!A.was_down) { A.press_x = in->ptr_x; A.press_y = in->ptr_y; A.press_frame = A.frame; }
+        if (!A.was_down) { A.press_x = in->ptr_x; A.press_y = in->ptr_y; A.press_frame = A.frame; A.drag_owned = 0; }
         A.last_x = in->ptr_x;
         A.last_y = in->ptr_y;
     }
     A.released = A.was_down && !in->ptr_down;
     if (A.swallow) { A.released = 0; if (!in->ptr_down) A.swallow = 0; }   /* 0.9 */
-    if (A.prev_nbtn > 0) {
-        if (in->pressed & K_MDOWN) A.focus = (A.focus + 1) % A.prev_nbtn;
-        if (in->pressed & K_MUP) A.focus = (A.focus + A.prev_nbtn - 1) % A.prev_nbtn;
+    if (A.prev_nbtn > 0) {                              /* 0.9.2: the d-pad goes to the nearest area that way */
+        int dx = 0, dy = 0;
+        if (in->pressed & K_MDOWN) dy = 1;
+        else if (in->pressed & K_MUP) dy = -1;
+        else if (in->pressed & K_MRIGHT) dx = 1;
+        else if (in->pressed & K_MLEFT) dx = -1;
+        if (dx || dy) A.focus = A.focus < 0 || A.focus >= A.prev_nbtn || A.focus >= FOCUS_MAX ? 0 : focus_step(A.focus, dx, dy);
     }
     A.nbtn = 0;
+    A.focus_slot = -1;
+    if (A.rumble_ms > 0) A.rumble_ms -= ms;
+    if (A.state != ST_GAME) A.rumble_ms = 0;
 
     if (in->dropped && !A.playing) import_world(in->dropped);
 
@@ -2909,7 +3219,8 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     }
 
     sound_frame();                                  /* 0.9.1 */
-    A.prev_nbtn = A.nbtn;
+    A.prev_nbtn = A.state == state0 ? A.nbtn : 0;   /* 0.9.2: a new screen's areas come next frame */
+    memcpy(A.pfrect, A.frect, sizeof(A.pfrect));
     A.was_down = in->ptr_down;
     return alive;
 }
@@ -2968,6 +3279,9 @@ void app_scene(Scene *s)
 }
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }
+int app_rumble(void) { return A.pad_rumble && A.rumble_ms > 0 && A.state == ST_GAME ? A.rumble_lvl : 0; }
+int app_focus(void) { return A.focus; }
+int app_focus_slot(void) { return A.focus_slot; }
 int app_dirty(void) { return A.dirty; }
 Sim *app_sim(void) { return &A.sim; }
 const MapData *app_held_map(void) { return held_map(); }

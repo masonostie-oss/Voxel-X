@@ -47,6 +47,61 @@ static int slot_of(const OwWin *w)
     return slot;
 }
 
+/* ---------------------------------------------------------------- 0.9.2: game controller
+ * Xbox-style controllers through XInput, loaded when the game starts (no import library), so the exe runs on a
+ * PC with no XInput and no controller. The first connected controller plays; empty slots are looked at again
+ * once a second, as asking about an empty one is slow, so a controller can be plugged in or out at any time */
+typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } XGamepad;   /* XInput's own layouts */
+typedef struct { DWORD packet; XGamepad pad; } XState;
+typedef struct { WORD left, right; } XVibration;
+typedef DWORD (WINAPI *xget_fn)(DWORD, XState *);
+typedef DWORD (WINAPI *xset_fn)(DWORD, XVibration *);
+static xget_fn xget;
+static xset_fn xset;
+static int pad_user = -1, pad_wait, pad_shake = -1;
+
+static void pad_open(void)
+{
+    static const char *const DLL[3] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
+    int i;
+    for (i = 0; i < 3 && !xget; i++) {
+        HMODULE m = LoadLibraryA(DLL[i]);
+        if (!m) continue;
+        xget = (xget_fn)(void (*)(void))GetProcAddress(m, "XInputGetState");
+        xset = (xset_fn)(void (*)(void))GetProcAddress(m, "XInputSetState");
+        if (!xget) { xset = NULL; FreeLibrary(m); }
+    }
+}
+
+static void pad_read(Pad *p, int ms)
+{
+    XState st;
+    DWORD u;
+    memset(p, 0, sizeof(*p));
+    if (!xget) return;
+    if (pad_user >= 0 && xget((DWORD)pad_user, &st) != ERROR_SUCCESS) { pad_user = -1; pad_wait = 0; pad_shake = -1; }
+    if (pad_user < 0) {
+        if ((pad_wait -= ms) > 0) return;
+        pad_wait = 1000;
+        for (u = 0; u < 4 && pad_user < 0; u++) if (xget(u, &st) == ERROR_SUCCESS) pad_user = (int)u;
+        if (pad_user < 0) return;
+    }
+    p->on = 1;
+    p->buttons = st.pad.buttons;
+    p->lt = st.pad.lt; p->rt = st.pad.rt;
+    p->lx = st.pad.lx; p->ly = st.pad.ly; p->rx = st.pad.rx; p->ry = st.pad.ry;
+}
+
+/* level 0..100 on both motors, sent only when it changes */
+static void pad_rumble(int level)
+{
+    XVibration v;
+    if (!xset || pad_user < 0 || level == pad_shake) return;
+    v.left = (WORD)(level * 655);                   /* the big, slow motor */
+    v.right = (WORD)(level * 400);                  /* the small, fast one, a little softer */
+    if (xset((DWORD)pad_user, &v) == ERROR_SUCCESS) pad_shake = level;
+}
+
 /* ---------------------------------------------------------------- drawing */
 static void gl_setup(void)
 {
@@ -748,7 +803,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     Platform p;
     char exe[256];
     int frames = 0, fps_ms = 0, quads = 0;
-    uint8_t mouse_was[3] = { 0, 0, 0 };
+    uint8_t mouse_was[5] = { 0, 0, 0, 0, 0 };
     (void)prev; (void)cmd;
 
     ow_win_exe_dir(exe, sizeof(exe));
@@ -775,6 +830,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         ow_win_alert(&win, "Not enough memory.");
         return 1;
     }
+    pad_open();                                     /* 0.9.2 */
     sound_init(AU_RATE);                            /* 0.9.1: before app_init, which sets the volumes from settings */
     app_init(&p);
     audio_open();
@@ -805,10 +861,12 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
                 if (!in.key) in.key = k;                /* 0.9: for binding a key */
             }
         }
-        for (k = VK_LBUTTON; k <= VK_RBUTTON; k++) {   /* 0.9: mouse buttons outside mouse-look, from held */
+        for (k = VK_LBUTTON; k <= VK_MBUTTON; k++) {   /* 0.9: mouse buttons outside mouse-look, from held (0.9.2: the middle too) */
+            if (k == VK_CANCEL) continue;
             if (win.held[k] && !mouse_was[k] && !in.key) in.key = k;
             mouse_was[k] = win.held[k];
         }
+        if (win.focused) pad_read(&in.pad, ms);     /* 0.9.2: never a key, so never bound; ignored in the background */
         if (win.look_lost) in.pressed |= K_PAUSE;
         in.wheel = win.wheel;
         in.slot = slot_of(&win);
@@ -827,6 +885,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         }
 
         if (!app_frame(&in, ms, &canvas, &canvas)) break;
+        pad_rumble(win.focused ? app_rumble() : 0);   /* 0.9.2 */
         ow_win_end_frame(&win);
 
         glViewport(0, 0, win_w, win_h);
@@ -843,6 +902,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
             frames = fps_ms = 0;
         }
     }
+    pad_rumble(0);
     app_suspend();
     audio_close();
     return 0;

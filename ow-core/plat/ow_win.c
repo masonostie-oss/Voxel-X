@@ -57,6 +57,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (!(lp & (1 << 30))) w->pressed[wp & 255] = 1;
         return 0;
     case WM_KEYUP: w->held[wp & 255] = 0; return 0;
+    /* Alt (and F10, and any key while Alt is down) comes as a system key: kept like any other key, so it can be
+     * bound, but Alt+F4 still goes to Windows to close the window. Letting the rest through would open the
+     * window menu on Alt's release and freeze the game until another key */
+    case WM_SYSKEYDOWN:
+        if (wp == VK_F4 && (lp & (1 << 29))) return DefWindowProc(h, msg, wp, lp);
+        w->held[wp & 255] = 1;
+        if (!(lp & (1 << 30))) w->pressed[wp & 255] = 1;
+        return 0;
+    case WM_SYSKEYUP: w->held[wp & 255] = 0; return 0;
+    case WM_SYSCHAR: return 0;                         /* no beep for Alt and a letter */
     case WM_CHAR: if (wp >= 32 && wp < 127) w->typed = (char)wp; return 0;
     case WM_MOUSEMOVE:
         w->mouse_x = (short)LOWORD(lp);
@@ -73,6 +83,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP: ReleaseCapture(); w->mouse_down = 0; mouse_button(w, VK_LBUTTON, 0); return 0;
     case WM_RBUTTONDOWN: mouse_button(w, VK_RBUTTON, 1); return 0;
     case WM_RBUTTONUP: mouse_button(w, VK_RBUTTON, 0); return 0;
+    case WM_MBUTTONDOWN: mouse_button(w, VK_MBUTTON, 1); return 0;   /* the middle button, so it can be bound */
+    case WM_MBUTTONUP: mouse_button(w, VK_MBUTTON, 0); return 0;
     case WM_MOUSEWHEEL: w->wheel += GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1; return 0;
     case WM_DROPFILES: {
         HDROP d = (HDROP)wp;

@@ -632,7 +632,7 @@ static void read_input(Input *in)
     touchPosition t;
     static const struct { uint32_t ds, app; } map[] = {
         { KEY_UP, K_UP | K_MUP }, { KEY_DOWN, K_DOWN | K_MDOWN },
-        { KEY_LEFT, K_LEFT }, { KEY_RIGHT, K_RIGHT },
+        { KEY_LEFT, K_LEFT | K_MLEFT }, { KEY_RIGHT, K_RIGHT | K_MRIGHT },   /* 0.9.2: menu focus left and right too */
         { KEY_A, K_JUMP | K_OK }, { KEY_B, K_SNEAK | K_BACK },
         { KEY_R, K_BREAK }, { KEY_L, K_PLACE },
         { KEY_X, K_NEXT }, { KEY_Y, K_PREV },

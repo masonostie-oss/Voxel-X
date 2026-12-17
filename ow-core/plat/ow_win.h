@@ -14,7 +14,7 @@ typedef struct {
     int  w, h;                        /* client size in pixels */
     int  running, focused;
     int  captured;                    /* mouse-look on: cursor hidden and held in the middle */
-    uint8_t held[256];                /* virtual keys down now (VK_LBUTTON, VK_RBUTTON too) */
+    uint8_t held[256];                /* virtual keys down now (VK_LBUTTON, VK_RBUTTON, VK_MBUTTON too; Alt too) */
     uint8_t pressed[256];             /* keys that went down this frame, not counting auto-repeat;
                                          mouse buttons count only during mouse-look */
     int  wheel;                       /* wheel notches this frame, + = away from you */
