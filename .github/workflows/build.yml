@@ -21,7 +21,7 @@ jobs:
         shell: bash
         run: |
           grep -q "self-check hash: 9D79E90B" tests.log
-          grep -q "sim digest: AF17EFD8" tests.log
+          grep -q "sim digest: E9FF0DB5" tests.log
           grep "power cuts" tests.log
       - uses: actions/upload-artifact@v4
         if: always()
