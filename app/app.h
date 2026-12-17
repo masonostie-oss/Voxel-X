@@ -79,4 +79,26 @@ void app_set_fps(int fps, int quads);
 Sim *app_sim(void);                   /* 0.7.3: for the tests */
 const char *app_message(void);        /* 0.7.5: for the tests: the message box's first line, or NULL */
 const char *app_toast(void);          /* 0.8: for the tests: the short message showing, or NULL */
+
+/* 0.8.3: what the DSi needs to write on signs and draw the fishing line, worked out here so the tests can check it.
+ * The sign font: the 6x10 glyphs in 8x10 cells, 16 to a row, in a 128x64 RGB555 texture (bit 15 = opaque). */
+#define SIGN_FONT_W 128
+#define SIGN_FONT_H 64
+#define SIGN_GLYPH_W 246                  /* a letter on the board: 0.06 by 0.1 block, in 1/4096 blocks */
+#define SIGN_GLYPH_H 410
+void sign_font(uint16_t px[SIGN_FONT_W * SIGN_FONT_H]);
+void sign_font_uv(int g, int *u, int *v); /* glyph g (a letter minus 32) starts at texel (u, v); it is 6 by 10 */
+/* up to most signs with writing within range blocks of the eye, seen through the cave culling and, given a
+ * frustum, on screen; nearest first. Their indexes in s->ents go in out; returns how many */
+int sign_nearest(const Scene *s, const Frustum *view, int range, int most, int out[]);
+/* the middle of a sign's writing, lift (1/4096 blocks) in front of the board, and the reader's right (rx, rz) */
+typedef struct { fx32 x, y, z; int rx, rz; } SignFace;
+int sign_face(bid_t id, const BlockEnt *e, fx32 lift, SignFace *f);   /* 0 if id is not a sign */
+/* each letter's bottom left corner from the middle of the writing (x along the reader's right, y up; 1/4096 blocks),
+ * and its glyph; spaces are left out. Returns how many letters */
+typedef struct { int16_t x, y; uint8_t g; } SignGlyph;
+int sign_glyphs(const BlockEnt *e, SignGlyph out[SIGN_CHARS]);
+/* the fishing line from the rod's tip (eye space: x right, y up, -z ahead; 1/4096 blocks) to the top of the bobber,
+ * as a strip about 1.5 pixels wide at any distance, its 4 corners in eye space. 0 if there is nothing to draw */
+int rod_line(const Scene *s, const Arrow *a, const fx32 tip[3], fx32 q[4][3]);
 #endif

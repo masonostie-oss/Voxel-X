@@ -13,10 +13,14 @@
                                            on-screen quads are sent now, so this is the real limit; was 3600) */
 #define KEEP_FOR_THINGS 150             /* 0.7.6: held back from the ground for creatures, drops, water and the hand */
 #define BLOCK_V16  1024                 /* 1 block = 0.25 GL units */
+#define SIGN_RANGE 10                   /* 0.8.3: signs nearer than this many blocks show their writing, */
+#define SIGN_MOST  4                    /* only the nearest few, */
+#define SIGN_QUADS 96                   /* and at most this many letters a frame (a quad each), out of the shared budget */
 
 static uint16_t top_px[256 * 192], bot_px[256 * 192];
 static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
 static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
+static int font_id;                     /* 0.8.3: the sign font, 128 x 64 */
 
 /* ---------------------------------------------------------------- 3D */
 static uint16_t shade[6][16];
@@ -68,6 +72,14 @@ static void gfx_setup(void)
         DC_FlushRange(px, sizeof(px));
         glBindTexture(GL_TEXTURE_2D, icon_id[t]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+    }
+    {   /* 0.8.3: the 6x10 font for writing on signs: 16 KB more in banks A and D, which had about 104 KB free */
+        static uint16_t fpx[SIGN_FONT_W * SIGN_FONT_H];
+        sign_font(fpx);
+        DC_FlushRange(fpx, sizeof(fpx));
+        glGenTextures(1, &font_id);
+        glBindTexture(GL_TEXTURE_2D, font_id);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_128, TEXTURE_SIZE_64, 0, TEXGEN_TEXCOORD, fpx);
     }
 }
 
@@ -271,6 +283,25 @@ static void box16(const MobBox *b, int tint, int l)
     }
 }
 
+/* 0.8.3: the fishing line, one thin quad from the rod's tip to the bobber, worked out in eye space (app.c rod_line)
+ * and drawn like the hand, from the eye. Returns the quads it sent */
+static int draw_rod_line(const Scene *sc, const Arrow *a)
+{
+    /* the rod's tip at rest in draw_hand: texel (13, 3) of the rod's picture, turned 20 degrees, about
+     * (0.21, -0.095, -0.2) blocks from the eye, in 1/4096 blocks */
+    static const fx32 TIP[3] = { 866, -389, -819 };
+    fx32 q[4][3];
+    int k;
+    if (!rod_line(sc, a, TIP, q)) return 0;
+    glPushMatrix();
+    glLoadIdentity();
+    glBegin(GL_QUADS);
+    GFX_COLOR = RGB15(3, 3, 3);
+    for (k = 0; k < 4; k++) glVertex3v16(q[k][0] / 4, q[k][1] / 4, q[k][2] / 4);   /* 1 block = 1024 */
+    glPopMatrix(1);
+    return 1;
+}
+
 static int near_eye(const Scene *sc, fx32 x, fx32 z)
 {
     return x - sc->ex <= FXI(20) && sc->ex - x <= FXI(20) && z - sc->ez <= FXI(20) && sc->ez - z <= FXI(20);
@@ -280,7 +311,7 @@ static void draw_mobs(const Scene *sc, int *budget)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
     static const MobBox EGG = { -1, -1, -1, 1, 2, 1, 31, 30, 27, 0 };
-    static const MobBox BOBBER = { -1, -1, -1, 1, 2, 1, 30, 6, 6, 0 };   /* 0.8: a red bobber (no line on the DSi) */
+    static const MobBox BOBBER = { -1, -1, -1, 1, 2, 1, 30, 6, 6, 0 };   /* 0.8: a red bobber; 0.8.3: and its line */
     int i, j, n;
     if (!sc->mobs) return;
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(5) | POLY_FOG);
@@ -313,6 +344,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         box16(a->from == ARROW_BOBBER ? &BOBBER : a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? &EGG : &STICK, 0, 15);   /* a thrown egg is a small white box */
         glPopMatrix(1);
         *budget -= 6;
+        if (a->from == ARROW_BOBBER && *budget >= 1) *budget -= draw_rod_line(sc, a);
     }
 }
 
@@ -381,6 +413,45 @@ static void draw_drops(const Scene *sc, int *budget)
         }
         glPopMatrix(1);
         *budget -= 6;
+    }
+}
+
+/* 0.8.3: the writing on the nearest few signs, black letters from the font texture just in front of the board, as
+ * on PC; a quad a letter, whole signs only, nearest first, within SIGN_QUADS and leaving room for the hand */
+static void draw_sign_text(const Scene *sc, int *budget)
+{
+    static SignGlyph gl[SIGN_CHARS];
+    int pick[SIGN_MOST], n, i, j, left = *budget - 6;
+    if (left > SIGN_QUADS) left = SIGN_QUADS;
+    if (left <= 0 || !(n = sign_nearest(sc, &view, SIGN_RANGE, SIGN_MOST, pick))) return;
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(7) | POLY_FOG);
+    glBindTexture(GL_TEXTURE_2D, font_id);
+    for (i = 0; i < n; i++) {
+        const BlockEnt *e = &sc->ents[pick[i]];
+        SignFace f;
+        int m;
+        if (!sign_face(world_get(sc->w, e->x, e->y, e->z), e, 123, &f)) continue;   /* 0.03 block out: PC's 0.02 plus a little for the DSi's depth */
+        m = sign_glyphs(e, gl);
+        if (m > left) break;
+        glPushMatrix();
+        glTranslatef32((f.x - sc->ex) / 4, (f.y - sc->ey) / 4, (f.z - sc->ez) / 4);
+        glBegin(GL_QUADS);
+        GFX_COLOR = RGB15(2, 1, 1);
+        for (j = 0; j < m; j++) {
+            int u, v, x0 = gl[j].x / 4, x1 = (gl[j].x + SIGN_GLYPH_W) / 4, y0 = gl[j].y / 4, y1 = (gl[j].y + SIGN_GLYPH_H) / 4;
+            sign_font_uv(gl[j].g, &u, &v);
+            glTexCoord2t16(u << 4, (v + 10) << 4);
+            glVertex3v16(f.rx * x0, y0, f.rz * x0);
+            glTexCoord2t16((u + 6) << 4, (v + 10) << 4);
+            glVertex3v16(f.rx * x1, y0, f.rz * x1);
+            glTexCoord2t16((u + 6) << 4, v << 4);
+            glVertex3v16(f.rx * x1, y1, f.rz * x1);
+            glTexCoord2t16(u << 4, v << 4);
+            glVertex3v16(f.rx * x0, y1, f.rz * x0);
+        }
+        glPopMatrix(1);
+        left -= m;
+        *budget -= m;
     }
 }
 
@@ -483,6 +554,7 @@ static int draw_world(const Scene *sc)
     budget += KEEP_FOR_THINGS;
     draw_drops(sc, &budget);
     draw_mobs(sc, &budget);
+    draw_sign_text(sc, &budget);                /* 0.8.3 */
     draw_pass(PASS_WATER, n, &budget);
     if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */
     return MAX_SUBMIT - budget;

@@ -2345,3 +2345,144 @@ const char *app_message(void) { return A.state == ST_MESSAGE ? A.msg[0] : NULL; 
 const char *app_toast(void) { return A.toast_ms > 0 ? A.toast : NULL; }
 
 void app_set_fps(int fps, int quads) { A.fps = fps; A.quads = quads; A.worst = A.worst_run; A.worst_run = 0; }
+
+/* ---------------------------------------------------------------- 0.8.3: sign writing and the fishing line for the DSi */
+void sign_font(uint16_t px[SIGN_FONT_W * SIGN_FONT_H])
+{
+    int g, r, b;
+    memset(px, 0, SIGN_FONT_W * SIGN_FONT_H * sizeof(px[0]));
+    for (g = 0; g < 95; g++) for (r = 0; r < 10; r++) for (b = 0; b < 6; b++)
+        if (FONT6X10[g][r] & (0x20 >> b)) px[((g / 16) * 10 + r) * SIGN_FONT_W + (g % 16) * 8 + b] = COL(31, 31, 31);
+}
+
+void sign_font_uv(int g, int *u, int *v)
+{
+    if (g < 0 || g >= 95) g = 0;
+    *u = (g % 16) * 8;
+    *v = (g / 16) * 10;
+}
+
+static int sign_written(const BlockEnt *e)
+{
+    int ln;
+    for (ln = 0; ln < SIGN_LINES; ln++) if (sign_line(e, ln, NULL)) return 1;
+    return 0;
+}
+
+int sign_nearest(const Scene *s, const Frustum *view, int range, int most, int out[])
+{
+    int32_t dist[16], lim;
+    int i, j, n = 0;
+    if (!s->ents || !s->w || most <= 0 || range <= 0) return 0;
+    if (most > 16) most = 16;
+    if (range > 30) range = 30;
+    lim = (FXI(range) >> 6) * (FXI(range) >> 6);
+    for (i = 0; i < ENT_MAX; i++) {
+        const BlockEnt *e = &s->ents[i];
+        fx32 dx, dy, dz;
+        int32_t ax, ay, az, d;
+        if (e->kind != ENT_SIGN || !sign_written(e)) continue;
+        dx = FXI(e->x) + FX_ONE / 2 - s->ex;
+        dy = FXI(e->y) + FX_ONE / 2 - s->ey;
+        dz = FXI(e->z) + FX_ONE / 2 - s->ez;
+        ax = dx < 0 ? -dx : dx; ay = dy < 0 ? -dy : dy; az = dz < 0 ? -dz : dz;
+        if (ax > FXI(range) || ay > FXI(range) || az > FXI(range)) continue;
+        d = (ax >> 6) * (ax >> 6) + (ay >> 6) * (ay >> 6) + (az >> 6) * (az >> 6);
+        if (d > lim) continue;
+        if (sign_facing(world_get(s->w, e->x, e->y, e->z), NULL) < 0) continue;   /* its block is gone or not loaded */
+        if (!world_point_seen(s->w, e->x, e->y, e->z)) continue;
+        if (view && !view_in(view, dx, dy, dz, FX_ONE)) continue;
+        if (n == most && d >= dist[n - 1]) continue;
+        j = n < most ? n++ : n - 1;
+        for (; j > 0 && dist[j - 1] > d; j--) { dist[j] = dist[j - 1]; out[j] = out[j - 1]; }
+        dist[j] = d;
+        out[j] = i;
+    }
+    return n;
+}
+
+int sign_face(bid_t id, const BlockEnt *e, fx32 lift, SignFace *f)
+{
+    static const signed char F[4][2] = { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } };   /* x, z: south, north, east, west */
+    int wall = 0, d = sign_facing(id, &wall);
+    fx32 out;
+    if (d < 0 || !e || !f) return 0;
+    out = lift - (wall ? FX_ONE / 4 : 0);            /* a wall sign's board sits a quarter block out from the wall */
+    f->x = FXI(e->x) + FX_ONE / 2 + F[d][0] * out;
+    f->y = FXI(e->y) + (wall ? FX_ONE / 2 : FX_ONE * 3 / 4);
+    f->z = FXI(e->z) + FX_ONE / 2 + F[d][1] * out;
+    f->rx = F[d][1];                                 /* to the right, for someone reading it (as on PC) */
+    f->rz = -F[d][0];
+    return 1;
+}
+
+int sign_glyphs(const BlockEnt *e, SignGlyph out[SIGN_CHARS])
+{
+    int ln, k, n = 0;
+    for (ln = 0; ln < SIGN_LINES; ln++) {
+        char t[SIGN_COLS + 1];
+        int len = sign_line(e, ln, t);
+        for (k = 0; k < len; k++) {
+            int g = (unsigned char)t[k] - 32;
+            if (g <= 0 || g >= 95) continue;
+            out[n].x = (int16_t)(-len * SIGN_GLYPH_W / 2 + k * SIGN_GLYPH_W);
+            out[n].y = (int16_t)((1 - ln) * SIGN_GLYPH_H);   /* four lines, centred on the middle of the board */
+            out[n].g = (uint8_t)g;
+            n++;
+        }
+    }
+    return n;
+}
+
+int rod_line(const Scene *s, const Arrow *a, const fx32 tip[3], fx32 q[4][3])
+{
+    const fx32 NEAR = 700, FAR = FXI(30);            /* in front of the DSi's near plane (0.15 block); in v16 range */
+    const int hw = s->fov < 70 ? 6 : 22;             /* 0.75 pixel, per block of depth over 4096: 192 rows over 70 (or 20) degrees */
+    fx32 sy, cy, sp, cp, rx, ry, rz, flat, b[3], da, db, wa, wb;
+    int64_t dx, dy, ax, ay, len, px, py;
+    int k;
+    if (!a || !a->age || a->from != ARROW_BOBBER) return 0;
+    rx = a->x - s->ex;
+    ry = a->y - s->ey + 492 - (BOBBER_BITING(a) ? 480 : 0);   /* the bobber's top; it ducks on a bite */
+    rz = a->z - s->ez;
+    if (rx > FAR || -rx > FAR || ry > FAR || -ry > FAR || rz > FAR || -rz > FAR) return 0;
+    sy = fx_sin(s->yaw); cy = fx_cos(s->yaw);
+    sp = fx_sin((uint16_t)s->pitch); cp = fx_cos((uint16_t)s->pitch);
+    flat = fx_mul(rx, sy) + fx_mul(rz, cy);          /* the same axes as view_in */
+    b[0] = fx_mul(rz, sy) - fx_mul(rx, cy);
+    b[1] = fx_mul(ry, cp) - fx_mul(flat, sp);
+    b[2] = -(fx_mul(flat, cp) + fx_mul(ry, sp));
+    da = -tip[2];
+    db = -b[2];
+    if (da < NEAR) return 0;
+    if (db < NEAR) {                                 /* the bobber is behind the eye: cut the line short */
+        int64_t t = (int64_t)(da - NEAR) * FX_ONE / (da - db);
+        for (k = 0; k < 3; k++) b[k] = tip[k] + (fx32)((int64_t)(b[k] - tip[k]) * t / FX_ONE);
+        db = -b[2];
+        if (db < NEAR) db = NEAR;
+    }
+    for (k = 0; k < 3; k++) if (b[k] > FAR || -b[k] > FAR) return 0;
+    /* across the line on screen, so it shows as a strip whatever way it runs */
+    dx = (int64_t)b[0] * FX_ONE / db - (int64_t)tip[0] * FX_ONE / da;
+    dy = (int64_t)b[1] * FX_ONE / db - (int64_t)tip[1] * FX_ONE / da;
+    ax = dx < 0 ? -dx : dx;
+    ay = dy < 0 ? -dy : dy;
+    len = ax > ay ? ax + ay * 3 / 8 : ay + ax * 3 / 8;   /* near enough the length, without a square root */
+    if (len == 0) { px = FX_ONE; py = 0; }
+    else { px = -dy * FX_ONE / len; py = dx * FX_ONE / len; }
+    wa = (fx32)((int64_t)hw * da / FX_ONE);
+    wb = (fx32)((int64_t)hw * db / FX_ONE);
+    if (wa < 1) wa = 1;
+    if (wb < 1) wb = 1;
+    for (k = 0; k < 2; k++) {
+        int64_t p = k ? py : px;
+        fx32 oa = (fx32)(p * wa / FX_ONE), ob = (fx32)(p * wb / FX_ONE);
+        q[0][k] = tip[k] - oa;
+        q[1][k] = tip[k] + oa;
+        q[2][k] = b[k] + ob;
+        q[3][k] = b[k] - ob;
+    }
+    q[0][2] = q[1][2] = tip[2];
+    q[2][2] = q[3][2] = b[2];
+    return 1;
+}

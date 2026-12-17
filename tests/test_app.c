@@ -1,6 +1,7 @@
 /* Drives the shared app the way a platform layer does: taps, keys and frames.
  * Usage: test_app [ds]     SPDX-License-Identifier: MIT */
 #include "../app/app.h"
+#include "../app/font.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +108,154 @@ static void settings_back(void) { tap(29, 178); }
 /* a pretend clock: every reading is 0.7 ms after the last, so the per-frame budgets are exercised */
 static uint32_t fake_us;
 static uint32_t fake_usec(void) { return fake_us += 700; }
+
+/* 0.8.3: writing on signs and the fishing line, as the DSi draws them (plat/ds can't be built here) */
+static void put_sign_text(BlockEnt *e, int line, const char *t)    /* three letters to a slot, as core/sim.c keeps them */
+{
+    int k;
+    for (k = 0; t[k] && k < SIGN_COLS; k++) {
+        int i = line * SIGN_COLS + k;
+        Slot *sl = &e->s[i / 3];
+        if (i % 3 == 0) sl->count = (uint8_t)t[k];
+        else if (i % 3 == 1) sl->used = (uint16_t)((sl->used & 0xFF00) | (uint8_t)t[k]);
+        else sl->used = (uint16_t)((sl->used & 0x00FF) | ((uint8_t)t[k] << 8));
+        sl->item = B_SIGN;
+    }
+}
+static void test_dsi083(void)
+{
+    static uint16_t font[SIGN_FONT_W * SIGN_FONT_H];
+    static BlockEnt ents[ENT_MAX];
+    SignGlyph gl[SIGN_CHARS];
+    SignFace f;
+    Scene s = sc;
+    Arrow a;
+    Frustum v;
+    fx32 q[4][3], tip[3] = { 866, -389, -819 };
+    bid_t wall = state_from_name("wall_sign[facing=south]"), post = state_from_name("sign[rotation=east]");
+    int i, j, k, g, u, vv, n, pick[8], wall_out, dir;
+    int32_t ex = fx_floor(sc.ex), ey = fx_floor(sc.ey), ez = fx_floor(sc.ez), spot[4][3];
+    bid_t was[4];
+
+    /* the font: every glyph's bits, in its own 6x10 corner of an 8x10 cell, and nothing else */
+    sign_font(font);
+    n = 0;
+    for (g = 0; g < 95; g++) {
+        sign_font_uv(g, &u, &vv);
+        CHECK(u + 8 <= SIGN_FONT_W && vv + 10 <= SIGN_FONT_H);
+        for (j = 0; j < 10; j++) for (k = 0; k < 6; k++) {
+            int on = (FONT6X10[g][j] & (0x20 >> k)) != 0;
+            CHECK(((font[(vv + j) * SIGN_FONT_W + u + k] & 0x8000) != 0) == on);
+            n += on;
+        }
+    }
+    for (i = 0, k = 0; i < SIGN_FONT_W * SIGN_FONT_H; i++) k += (font[i] & 0x8000) != 0;
+    CHECK(k == n && n > 400);
+    sign_font_uv('H' - 32, &u, &vv);
+    CHECK(u == 8 * (40 % 16) && vv == 10 * (40 / 16));
+
+    /* where the writing goes: a wall sign facing south sits a quarter block off the wall to its north */
+    CHECK(sign_facing(wall, &wall_out) == 0 && wall_out == 1);
+    CHECK(sign_facing(post, &wall_out) == 2 && wall_out == 0);
+    memset(ents, 0, sizeof(ents));
+    ents[0].kind = ENT_SIGN; ents[0].x = 10; ents[0].y = 64; ents[0].z = 20;
+    CHECK(sign_face(wall, &ents[0], 123, &f));
+    CHECK(f.x == FXI(10) + 2048 && f.y == FXI(64) + 2048 && f.z == FXI(20) + 2048 - 1024 + 123);
+    CHECK(f.rx == 1 && f.rz == 0);
+    CHECK(sign_face(post, &ents[0], 123, &f));
+    CHECK(f.x == FXI(10) + 2048 + 123 && f.y == FXI(64) + 3072 && f.z == FXI(20) + 2048 && f.rx == 0 && f.rz == -1);
+    CHECK(!sign_face(B_STONE, &ents[0], 123, &f));
+
+    /* the letters: spaces left out, each line centred, four lines over 0.4 block, all on the board */
+    put_sign_text(&ents[0], 0, "Hi there");
+    put_sign_text(&ents[0], 3, "XXXXXXXXXXXXXXX");
+    n = sign_glyphs(&ents[0], gl);
+    CHECK(n == 7 + 15);
+    CHECK(gl[0].x == -8 * SIGN_GLYPH_W / 2 && gl[0].y == SIGN_GLYPH_H && gl[0].g == 'H' - 32);
+    CHECK(gl[2].x == gl[0].x + 3 * SIGN_GLYPH_W && gl[2].g == 't' - 32);
+    CHECK(gl[7].y == -2 * SIGN_GLYPH_H && gl[7].x == -15 * SIGN_GLYPH_W / 2);
+    for (i = 0; i < n; i++) {
+        CHECK(gl[i].x >= -2048 && gl[i].x + SIGN_GLYPH_W <= 2048);          /* inside the one-block board */
+        CHECK(gl[i].y >= -1024 && gl[i].y + SIGN_GLYPH_H <= 1024);          /* and its half block of height */
+    }
+
+    /* which signs: written, near, seen, nearest first, the nearest few; four air spots by the eye */
+    dir = 0;
+    for (i = 0; i < 4; i++) {
+        static const int OFF[4][3] = { { 3, 0, 0 }, { -2, 0, 0 }, { 0, 0, 5 }, { 0, 0, -7 } };
+        spot[i][0] = ex + OFF[i][0]; spot[i][1] = ey; spot[i][2] = ez + OFF[i][2];
+        was[i] = world_get(s.w, spot[i][0], spot[i][1], spot[i][2]);
+        if (was[i] == B_AIR) dir++;
+    }
+    if (dir == 4) {
+        memset(ents, 0, sizeof(ents));
+        for (i = 0; i < 4; i++) {
+            BlockEnt *e = &ents[10 + i * 5];
+            world_set(s.w, spot[i][0], spot[i][1], spot[i][2], wall);
+            e->kind = ENT_SIGN; e->x = spot[i][0]; e->y = (uint8_t)spot[i][1]; e->z = spot[i][2];
+            put_sign_text(e, 1, "Voxel X");
+        }
+        ents[2].kind = ENT_SIGN; ents[2].x = ex + 1; ents[2].y = (uint8_t)ey; ents[2].z = ez;   /* blank, and no sign block */
+        ents[3].kind = ENT_CHEST; ents[3].x = ex; ents[3].y = (uint8_t)ey; ents[3].z = ez + 1;
+        s.ents = ents;
+        world_cull(s.w, ex, ey, ez);
+        n = sign_nearest(&s, NULL, 10, 8, pick);
+        CHECK(n == 4);
+        CHECK(pick[0] == 15 && pick[1] == 10 && pick[2] == 20 && pick[3] == 25);   /* 2, 3, 5 then 7 blocks off */
+        CHECK(sign_nearest(&s, NULL, 6, 8, pick) == 3);
+        CHECK(sign_nearest(&s, NULL, 10, 2, pick) == 2 && pick[0] == 15 && pick[1] == 10);
+        view_set(&v, 0, 0, 3824, 2868);                                       /* looking south, +z */
+        n = sign_nearest(&s, &v, 10, 8, pick);
+        CHECK(n == 1 && pick[0] == 20);                                      /* the others are beside or behind */
+        put_sign_text(&ents[10], 0, "");
+        memset(ents[15].s, 0, sizeof(ents[15].s));                         /* rubbed out: no longer drawn */
+        CHECK(sign_nearest(&s, NULL, 10, 8, pick) == 3 && pick[0] == 10);
+        for (i = 0; i < 4; i++) world_set(s.w, spot[i][0], spot[i][1], spot[i][2], was[i]);
+        world_cull(s.w, ex, ey, ez);
+    } else printf("dsi 0.8.3: no open spots by the eye, sign picking not checked\n");
+
+    /* the fishing line: facing south, level, the bobber 5 blocks ahead and its top a block down */
+    s.yaw = 0; s.pitch = 0; s.fov = 70;
+    memset(&a, 0, sizeof(a));
+    a.from = ARROW_BOBBER; a.age = 1;
+    a.x = s.ex; a.y = s.ey - FXI(1) - 492; a.z = s.ez + FXI(5);
+    CHECK(rod_line(&s, &a, tip, q));
+    for (k = 0; k < 3; k++) {
+        CHECK((q[0][k] + q[1][k]) / 2 - tip[k] <= 1 && (q[0][k] + q[1][k]) / 2 - tip[k] >= -1);
+        for (i = 0; i < 4; i++) CHECK(q[i][k] / 4 < 32768 && q[i][k] / 4 >= -32768);   /* v16 */
+    }
+    CHECK((q[2][0] + q[3][0]) / 2 <= 2 && (q[2][0] + q[3][0]) / 2 >= -2);
+    CHECK((q[2][1] + q[3][1]) / 2 - -FXI(1) <= 2 && (q[2][1] + q[3][1]) / 2 - -FXI(1) >= -2);
+    CHECK(q[2][2] == -FXI(5) && q[0][2] == -819);
+    {   /* about 1.5 pixels wide at each end: 0.0073 block a pixel per block of depth */
+        int32_t wa = (q[1][0] - q[0][0]) * (q[1][0] - q[0][0]) + (q[1][1] - q[0][1]) * (q[1][1] - q[0][1]);
+        int32_t wb = (q[2][0] - q[3][0]) * (q[2][0] - q[3][0]) + (q[2][1] - q[3][1]) * (q[2][1] - q[3][1]);
+        CHECK(wb > 180 * 180 && wb < 260 * 260);                           /* 1.5 px at 5 blocks is 0.055 block = 224 */
+        CHECK(wa >= 4 && wa < 16 * 16);
+        /* across the line as it shows on screen */
+        int64_t dot = (int64_t)(q[2][0] - q[3][0]) * ((q[2][0] + q[3][0]) / 2 * 4096 / FXI(5) - tip[0] * 4096 / 819)
+                    + (int64_t)(q[2][1] - q[3][1]) * ((q[2][1] + q[3][1]) / 2 * 4096 / FXI(5) - tip[1] * 4096 / 819);
+        CHECK(dot < 50000 && dot > -50000);                                 /* |width| x |run| is about 1,000,000 */
+    }
+    a.vz = 1; a.pad = BOB_WATER;                                             /* a bite: the bobber ducks */
+    CHECK(BOBBER_BITING(&a) && rod_line(&s, &a, tip, q));
+    CHECK((q[2][1] + q[3][1]) / 2 + FXI(1) + 480 <= 2 && (q[2][1] + q[3][1]) / 2 + FXI(1) + 480 >= -2);
+    a.vz = 0; a.pad = 0;
+    s.fov = 20;                                                              /* zoomed: thinner, the same number of pixels */
+    CHECK(rod_line(&s, &a, tip, q) && (q[2][0] - q[3][0]) * (q[2][0] - q[3][0]) < 70 * 70);
+    s.fov = 70;
+    s.yaw = 16384;                                                           /* facing east: ahead is +x */
+    a.x = s.ex + FXI(5); a.z = s.ez;
+    CHECK(rod_line(&s, &a, tip, q) && q[2][2] == -FXI(5));
+    s.yaw = 0;
+    a.x = s.ex; a.z = s.ez - FXI(3);                                         /* behind: cut off in front of the eye */
+    CHECK(rod_line(&s, &a, tip, q) && q[2][2] <= -690 && q[2][2] >= -710);
+    a.z = s.ez + FXI(40);                                                    /* too far for the DSi's vertex range */
+    CHECK(!rod_line(&s, &a, tip, q));
+    a.z = s.ez + FXI(5); a.from = ARROW_PLAYER;
+    CHECK(!rod_line(&s, &a, tip, q));
+    printf("dsi 0.8.3 sign writing and fishing line ok\n");
+}
 
 int main(int argc, char **argv)
 {
@@ -469,6 +618,8 @@ int main(int argc, char **argv)
         frame(NULL);
         printf("held map and compass ok\n");
     }
+
+    test_dsi083();
 
     /* 0.7.5: record a replay in a new world, then Check replay from the title */
     press(K_PAUSE);
