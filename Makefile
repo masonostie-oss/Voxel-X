@@ -2,7 +2,7 @@
 OW     := $(wildcard ow-core/*.c)
 OWH    := $(wildcard ow-core/*.h)
 CORE   := $(wildcard core/*.c) $(OW)
-APP    := app/app.c
+APP    := $(wildcard app/*.c)
 CFLAGS := -std=c99 -Wall -Wextra -O2 -Iow-core
 WINCC  ?= x86_64-w64-mingw32-gcc
 
@@ -14,7 +14,7 @@ test: build/test_ow build/test_core build/test_app float-guard
 	./build/test_app
 	./build/test_app ds
 
-build/test_app: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/font.h tests/test_app.c
+build/test_app: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/font.h app/audio.h tests/test_app.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) $(APP) tests/test_app.c -o $@
 
@@ -33,7 +33,7 @@ float-guard:
 
 windows: build/Voxel-X.exe
 
-build/Voxel-X.exe: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/font.h plat/win/main.c ow-core/plat/ow_win.c ow-core/plat/ow_win.h
+build/Voxel-X.exe: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/font.h app/audio.h plat/win/main.c ow-core/plat/ow_win.c ow-core/plat/ow_win.h
 	@mkdir -p build
 	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) ow-core/plat/ow_win.c plat/win/main.c -o $@ \
 	    -lopengl32 -lgdi32 -luser32 -lshell32 -lm
