@@ -1991,6 +1991,67 @@ static void test_polish073(void)
     free(w);
 }
 
+/* ---- 0.7.4: a column that leaves the view with edits is kept in memory, not saved on the spot ---- */
+static int stash_ok, stash_full;
+static Save *stash_save;
+static void stash_cb(void *ctx, const Column *c)
+{
+    World *w = (World *)ctx;
+    static Sim sim;
+    if (save_stash_column(stash_save, c)) { stash_ok++; return; }
+    stash_full++;
+    sim_init(&sim, 0);
+    save_checkpoint(stash_save, w, &sim);
+}
+
+static void test_stash(World *a, World *b)
+{
+    static Save s;
+    static Snap s1;
+    static Sim sim;
+    WorldMeta m;
+    int k, bad = 0, seen = 0;
+    const int far = 80;                                  /* columns walked east: past two regions */
+    memset(&m, 0, sizeof(m));
+    m.seed = 4242;
+    strcpy(m.name, "Stash");
+    mkdir(TS_DIR, 0777);
+    snap_free(&s1);
+    snap_put(&s1, TS_DIR);
+    CHECK(save_create(&s, TS_DIR, &m), "stash: create");
+    world_reset(a, m.seed, &s);
+    stash_save = &s; stash_ok = stash_full = 0;
+    a->checkpoint = stash_cb; a->checkpoint_ctx = a;
+    for (k = 0; k <= far; k++) {
+        world_set_center(a, k, 0);
+        fill(a);
+        world_set(a, k * 16 + 8, 70, 8, B_GLASS);
+    }
+    for (k = far; k >= 0; k -= 7) {                      /* walk back: stashed columns must come back */
+        world_set_center(a, k, 0);
+        fill(a);
+        seen++;
+        if (world_get(a, k * 16 + 8, 70, 8) != B_GLASS) bad++;
+    }
+    CHECK(stash_ok > far / 2, "stash: most columns left the view with no save");
+    CHECK(stash_full > 0, "stash: a full save still runs when the stash spans too many regions");
+    CHECK(!bad, "stash: edits come back after walking away");
+    sim_init(&sim, 0);
+    CHECK(save_checkpoint(&s, a, &sim) && s.nstash == 0, "stash: emptied by a save");
+    a->checkpoint = NULL;
+    CHECK(save_open(&s, TS_DIR), "stash: reopen");
+    world_reset(b, s.meta.seed, &s);
+    bad = 0;
+    for (k = 0; k <= far; k += 3) {
+        world_set_center(b, k, 0);
+        fill(b);
+        if (world_get(b, k * 16 + 8, 70, 8) != B_GLASS) bad++;
+    }
+    CHECK(!bad, "stash: every edit is on disk after the save");
+    printf("  stash 0.7.4: %d columns left the view without a save, %d full saves, %d of %d checked\n",
+           stash_ok, stash_full, seen, seen);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -2001,6 +2062,7 @@ int main(void)
     test_light(a);
     test_mesh(a);
     test_save(a, b);
+    test_stash(a, b);
     test_states(a);
     test_sim(a);
     test_survival(a);

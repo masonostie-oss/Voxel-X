@@ -492,7 +492,13 @@ static int checkpoint(void)
     else toast("SAVE FAILED: card full or locked?");
     return 0;
 }
-static void checkpoint_cb(void *ctx) { (void)ctx; checkpoint(); }
+/* 0.7.4: a column with edits is leaving the view. Keep its edits in memory for the next save rather
+ * than saving now, which stalled the game; save now only when that memory is full */
+static void checkpoint_cb(void *ctx, const Column *c)
+{
+    (void)ctx;
+    if (A.readonly || !A.playing || !save_stash_column(&A.save, c)) checkpoint();
+}
 
 /* 0.7.3: load and mesh within a time budget, not a fixed count, so a slow machine loads less per
  * frame and a fast one more. Without a clock, the old fixed counts. At least one of each always runs. */

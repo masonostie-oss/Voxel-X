@@ -27,6 +27,7 @@
 enum { R_SECTION = 1, R_COMMIT = 3, R_COMMIT2 = 4 };   /* COMMIT: format 2 (0.3), COMMIT2: format 3 (0.4) */  /* 16..254 are for records of other kinds */
 
 static uint8_t recbuf[HDR_LEN + PAY_MAX + 4];
+static int stash_find(const Save *s, int32_t cx, int sy, int32_t cz);
 
 uint32_t ov_crc32_blocks(uint32_t crc, const bid_t b[SEC_CELLS])
 {
@@ -709,6 +710,13 @@ int save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_
     uint32_t total = 0;
     int ok = SAVE_DAMAGED;
     if (sy < 0 || sy >= WORLD_SECS_Y) return SAVE_ABSENT;
+    {                                                   /* 0.7.4: edits waiting in memory are newer than the files */
+        int k = stash_find(s, cx, sy, cz);
+        if (k >= 0) {
+            int u = unpack_section(s->stash_data + s->stash[k].off, s->stash[k].len, blocks);
+            return u > 0 ? SAVE_OK : SAVE_DAMAGED;
+        }
+    }
     r = region_get(s, floor_shift(cx, REGION_SHIFT), floor_shift(cz, REGION_SHIFT));
     loc = &r->sec[sec_slot(cx, cz, sy)];
     if (!loc->len) return r->truncated ? SAVE_DAMAGED : SAVE_ABSENT;   /* a cut-short region may have lost it */
@@ -824,7 +832,77 @@ static int settle_lengths(Save *s, const int32_t *rx, const int32_t *rz, int n)
     return !stale || write_commit(s, nlv, s->nlv, &s->sim);
 }
 
+static int stash_find(const Save *s, int32_t cx, int sy, int32_t cz)
+{
+    int i;
+    for (i = s->nstash - 1; i >= 0; i--)
+        if (s->stash[i].cx == cx && s->stash[i].cz == cz && s->stash[i].sy == sy) return i;
+    return -1;
+}
+
+static int region_count(const Save *s, int32_t extra_rx, int32_t extra_rz)
+{
+    int32_t rx[SAVE_STASH_MAX + 1], rz[SAVE_STASH_MAX + 1];
+    int n = 0, i, k;
+    rx[n] = extra_rx; rz[n] = extra_rz; n++;
+    for (i = 0; i < s->nstash; i++) {
+        int32_t x = floor_shift(s->stash[i].cx, REGION_SHIFT), z = floor_shift(s->stash[i].cz, REGION_SHIFT);
+        for (k = 0; k < n && !(rx[k] == x && rz[k] == z); k++) { }
+        if (k == n) { rx[n] = x; rz[n] = z; n++; }
+    }
+    return n;
+}
+
+int save_stash_column(Save *s, const Column *c)
+{
+    int sy, n0 = s->nstash;
+    uint32_t u0 = s->stash_used;
+    if (s->readonly) return 1;
+    if (s->unsafe) return 0;
+    if (region_count(s, floor_shift(c->cx, REGION_SHIFT), floor_shift(c->cz, REGION_SHIFT)) > 2) return 0;   /* the checkpoint can hold 4 */
+    for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        uint32_t len;
+        if (!(c->unsaved & (1u << sy))) continue;
+        len = pack_section(c->sec[sy].s.blocks, recbuf + HDR_LEN);
+        if (s->nstash >= SAVE_STASH_MAX || s->stash_used + len > SAVE_STASH_BYTES) { s->nstash = n0; s->stash_used = u0; return 0; }
+        memcpy(s->stash_data + s->stash_used, recbuf + HDR_LEN, len);
+        s->stash[s->nstash].cx = c->cx; s->stash[s->nstash].cz = c->cz; s->stash[s->nstash].sy = sy;
+        s->stash[s->nstash].off = s->stash_used; s->stash[s->nstash].len = len;
+        s->nstash++;
+        s->stash_used += len;
+    }
+    return 1;
+}
+
+static int checkpoint_once(Save *s, World *w, const Sim *sim);
 int save_checkpoint(Save *s, World *w, const Sim *sim)
+{
+    /* 0.7.4: with stashed sections the regions to write can outnumber the cache. Then the stash goes
+     * first, under the last committed player state (an older, whole state), then the rest */
+    if (s->nstash && !s->readonly && !s->unsafe) {
+        int32_t rx[REGION_CACHE], rz[REGION_CACHE];
+        int n = 0, i, over = 0, ncol = w ? w->dim * w->dim : 0;
+        for (i = 0; i < s->nstash && !over; i++)
+            over = !need_add(rx, rz, &n, floor_shift(s->stash[i].cx, REGION_SHIFT), floor_shift(s->stash[i].cz, REGION_SHIFT));
+        for (i = 0; i < ncol && !over; i++)
+            if (w->cols[i].loaded && w->cols[i].unsaved)
+                over = !need_add(rx, rz, &n, floor_shift(w->cols[i].cx, REGION_SHIFT), floor_shift(w->cols[i].cz, REGION_SHIFT));
+        for (i = 0; i < s->nxtra && !over; i++)
+            over = !need_add(rx, rz, &n, floor_shift(s->xtra[i].cx, REGION_SHIFT), floor_shift(s->xtra[i].cz, REGION_SHIFT));
+        if (over) {
+            static Sim old;
+            int nx = s->nxtra;
+            old = s->sim;
+            s->nxtra = 0;                                /* extra records wait for the full checkpoint */
+            i = checkpoint_once(s, NULL, &old);
+            s->nxtra = nx;
+            if (!i) return 0;
+        }
+    }
+    return checkpoint_once(s, w, sim);
+}
+
+static int checkpoint_once(Save *s, World *w, const Sim *sim)
 {
     static LevelRegion nlv[SAVE_REGION_MAX];
     char path[SAVE_PATH_MAX + 32];
@@ -844,6 +922,9 @@ int save_checkpoint(Save *s, World *w, const Sim *sim)
     for (i = 0; i < s->nxtra; i++)
         if (!need_add(nrx, nrz, &nneed, floor_shift(s->xtra[i].cx, REGION_SHIFT), floor_shift(s->xtra[i].cz, REGION_SHIFT)))
             return 0;
+    for (i = 0; i < s->nstash; i++)
+        if (!need_add(nrx, nrz, &nneed, floor_shift(s->stash[i].cx, REGION_SHIFT), floor_shift(s->stash[i].cz, REGION_SHIFT)))
+            return 0;
     for (k = 0; k < nneed; k++) { Region *r = region_find(s, nrx[k], nrz[k]); if (r) touch(s, r); }
     for (k = 0; k < nneed; k++) if (!region_get(s, nrx[k], nrz[k])) return 0;
     if (!settle_lengths(s, nrx, nrz, nneed)) goto fail;
@@ -860,6 +941,15 @@ int save_checkpoint(Save *s, World *w, const Sim *sim)
         if (!f) goto fail;
         off = r->end;
         if (fseek(f, (long)off, SEEK_SET)) { fclose(f); goto fail; }
+        for (i = 0; i < s->nstash; i++) {                /* 0.7.4: stashed first, so a loaded column's newer edits win */
+            uint32_t start = off;
+            int32_t cx = s->stash[i].cx, cz = s->stash[i].cz;
+            if (floor_shift(cx, REGION_SHIFT) != r->rx || floor_shift(cz, REGION_SHIFT) != r->rz) continue;
+            memcpy(recbuf + HDR_LEN, s->stash_data + s->stash[i].off, s->stash[i].len);
+            if (!put_record(f, R_SECTION, cx, s->stash[i].sy, cz, s->stash[i].len, &off)) { fclose(f); goto fail; }
+            r->sec[sec_slot(cx, cz, s->stash[i].sy)].off = start;
+            r->sec[sec_slot(cx, cz, s->stash[i].sy)].len = off - start;
+        }
         for (i = 0; i < ncol; i++) {
             Column *c = &w->cols[i];
             if (!c->loaded || !c->unsaved) continue;
@@ -899,6 +989,7 @@ int save_checkpoint(Save *s, World *w, const Sim *sim)
     if (!write_commit(s, nlv, n_new, sim)) goto fail;
     for (i = 0; i < ncol; i++) w->cols[i].unsaved = 0;
     s->nxtra = 0;
+    s->nstash = 0; s->stash_used = 0;
     if (sim != &s->sim) s->sim = *sim;
     s->has_player = 1;
     return 1;

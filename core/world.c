@@ -66,7 +66,7 @@ static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
 {
     static uint32_t serial;
     int sy, i;
-    if (c->loaded && c->unsaved && w->checkpoint) w->checkpoint(w->checkpoint_ctx);
+    if (c->loaded && c->unsaved && w->checkpoint) w->checkpoint(w->checkpoint_ctx, c);
     c->loaded = 0;
     c->cx = cx;
     c->cz = cz;

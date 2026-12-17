@@ -183,7 +183,7 @@ typedef struct World {
     uint16_t gen;                     /* terrain version, 1..GEN_VERSION; world_reset sets 1 */
     int32_t  ccx, ccz;                /* centre column */
     Save    *save;                    /* may be NULL (tests) */
-    void   (*checkpoint)(void *);     /* called before an edited column is evicted */
+    void   (*checkpoint)(void *, const Column *);   /* called before an edited column is evicted (0.7.4: with that column) */
     void    *checkpoint_ctx;
     uint32_t lost_quads, lost_light;  /* pool overflow counters */
     uint8_t  lean_mesh;               /* small screens: fewer light steps, plain leaves */
@@ -485,6 +485,8 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 #define SAVE_REGION_MAX 1024          /* regions per world */
 #define SAVE_XTRA_MAX   8             /* extra records waiting for the next checkpoint */
 #define SAVE_XTRA_LEN   256
+#define SAVE_STASH_MAX  512           /* 0.7.4: edited sections of columns that left the view, waiting for the next checkpoint */
+#define SAVE_STASH_BYTES (192 * 1024)
 typedef struct {
     uint64_t seed;
     uint16_t gen_version;
@@ -522,6 +524,10 @@ struct Save {
     int       has_player;
     int       nxtra;                  /* extra records for the next checkpoint */
     struct { int type, sy; int32_t cx, cz; uint32_t len; uint8_t data[SAVE_XTRA_LEN]; } xtra[SAVE_XTRA_MAX];
+    int       nstash;                 /* 0.7.4: packed sections kept in memory until the next checkpoint; the newest wins */
+    uint32_t  stash_used;
+    struct { int32_t cx, cz; int sy; uint32_t off, len; } stash[SAVE_STASH_MAX];
+    uint8_t   stash_data[SAVE_STASH_BYTES];
 };
 int  save_read_meta(const char *dir, WorldMeta *m);   /* 1 = a world.meta this build can parse */
 int  save_create(Save *s, const char *dir, const WorldMeta *m);
@@ -530,6 +536,9 @@ int  save_is_world_file(const char *name);            /* files that belong to a 
 enum { SAVE_ABSENT = 0, SAVE_OK = 1, SAVE_DAMAGED = -1, SAVE_NEWER = -2 };
 int  save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_CELLS]);
 int  save_checkpoint(Save *s, World *w, const Sim *sim);
+/* 0.7.4: keep a leaving column's edited sections in memory for the next checkpoint, so it leaves
+ * without a save. 0 = no room (or too many regions): checkpoint instead. */
+int  save_stash_column(Save *s, const Column *c);
 /* Compaction rewrites files; call it when no further checkpoint follows in this session. */
 int  save_compact(Save *s, int force);
 /* records of other kinds (entities, block data, things from newer builds): type 16..254,
