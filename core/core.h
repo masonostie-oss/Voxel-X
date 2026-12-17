@@ -51,7 +51,9 @@ enum {
     T_PORTAL,
     T_OAK_SAPLING, T_BIRCH_SAPLING, T_SPRUCE_SAPLING, T_IRON_DOOR_LOW, T_IRON_DOOR_TOP,   /* 0.7.1, on shaped blocks only */
     T_SLAB_SIDE, T_SLAB_TOP, T_JACK_FACE, T_IRON_BLOCK, T_GOLD_BLOCK, T_DIAMOND_BLOCK, T_LAPIS_BLOCK,
-    T_COUNT
+    T_TORCH_LEAN, T_TORCH_LEAN_R, T_RTORCH_ON_LEAN, T_RTORCH_ON_LEAN_R, T_RTORCH_OFF_LEAN, T_RTORCH_OFF_LEAN_R,   /* 0.7.2: torches on walls */
+    T_WIRE_J_OFF, T_WIRE_J_ON = T_WIRE_J_OFF + 16,             /* 0.7.2: wire joined to its neighbours, 16 ways each */
+    T_COUNT = T_WIRE_J_ON + 16
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -96,7 +98,9 @@ enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS
        SHAPE_KNOB_DOWN, SHAPE_KNOB_S, SHAPE_KNOB_N, SHAPE_KNOB_E, SHAPE_KNOB_W,   /* levers and buttons: on the floor, or on a wall facing away from it */
        SHAPE_PISTON_UP, SHAPE_PISTON_DOWN, SHAPE_PISTON_S, SHAPE_PISTON_N, SHAPE_PISTON_E, SHAPE_PISTON_W,   /* a pushed-out base */
        SHAPE_HEAD_UP, SHAPE_HEAD_DOWN, SHAPE_HEAD_S, SHAPE_HEAD_N, SHAPE_HEAD_E, SHAPE_HEAD_W,
-       SHAPE_PORTAL_X, SHAPE_PORTAL_Z, SHAPE_COUNT };
+       SHAPE_PORTAL_X, SHAPE_PORTAL_Z,
+       SHAPE_TORCH_S, SHAPE_TORCH_N, SHAPE_TORCH_E, SHAPE_TORCH_W,   /* 0.7.2: a torch leaning out from a wall to the north, south, west, east */
+       SHAPE_COUNT };
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
 extern BlockInfo BLOCKS[STATE_MAX];
@@ -369,7 +373,7 @@ typedef struct {
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
-enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL };   /* 0.7: a ghast's fireball; 0.7.1 snowballs */
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back */
 /* 0.6.1: sand or gravel on its way down */
 #define FALL_MAX 16
 typedef struct { fx32 x, y, z, vy; bid_t id; } Fall;   /* id 0 = free */

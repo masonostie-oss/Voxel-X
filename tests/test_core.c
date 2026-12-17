@@ -1726,6 +1726,88 @@ static void test_gaps071(void)
     free(w);
 }
 
+/* ---- 0.7.2: wall torches, wire that joins up, fireballs hit back, water in the Nether ---- */
+static int wire_tex(World *w, int32_t x, int32_t y, int32_t z)
+{
+    Column *c;
+    const MeshChunk *m;
+    int i;
+    world_mesh_step(w, 100000);
+    c = world_column(w, x >> 4, z >> 4);
+    for (m = c->sec[y >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+        const Quad *q = &m->q[i];
+        if ((q->face & QUAD_FINE) && QUAD_FACE(q) == 2 && q->x == (x & 15) * 4 && q->y == (y & 15) * 4 && q->z == (z & 15) * 4) return q->tex;
+    }
+    return -1;
+}
+
+static void test_fixes072(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, back = -1, ghast_gone = 0, wet = 0;
+    const BlockInfo *b;
+
+    /* a torch on a wall leans out from it; one on the floor stands up */
+    b = &BLOCKS[st("torch[facing=south]")];
+    CHECK(b->shape == SHAPE_TORCH_S && b->tex[0] == T_TORCH_LEAN && b->tex[4] == T_TORCH, "a torch on a north wall leans south");
+    b = &BLOCKS[st("redstone_torch[facing=west,lit=false]")];
+    CHECK(b->shape == SHAPE_TORCH_W && b->tex[4] == T_RTORCH_OFF_LEAN_R && b->tex[0] == T_RTORCH_OFF, "redstone torches lean too");
+    CHECK(BLOCKS[st("torch[facing=up]")].shape == SHAPE_CROSS, "a floor torch stands up");
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+
+    /* wire joins the wire beside it: a line runs straight, a corner turns, a lone wire is a cross */
+    put(w, &s, 16, 101, 2, "redstone_wire[power=0]");
+    put(w, &s, 17, 101, 2, "redstone_wire[power=0]");
+    put(w, &s, 18, 101, 2, "redstone_wire[power=0]");
+    put(w, &s, 18, 101, 3, "redstone_wire[power=0]");
+    put(w, &s, 20, 101, 6, "redstone_wire[power=0]");
+    CHECK(wire_tex(w, 17, 101, 2) == T_WIRE_J_OFF + 12, "wire in a line runs straight through");
+    CHECK(wire_tex(w, 16, 101, 2) == T_WIRE_J_OFF + 12, "the end of a line runs on to the edge");
+    CHECK(wire_tex(w, 18, 101, 2) == T_WIRE_J_OFF + 6, "a corner joins west and south");
+    CHECK(wire_tex(w, 20, 101, 6) == T_WIRE_J_OFF + 15, "a lone wire shows a cross");
+
+    /* a fireball punched back flies the way the player looks and kills the ghast it hits */
+    put_mob(&s, 0, MOB_GHAST, 10, FXI(-3) + 2048, FXI(101), FXI(14));
+    s.mob[0].cool = 250;
+    s.arrow[0].x = FXI(-3) + 2048; s.arrow[0].y = s.pl.y + EYE_H; s.arrow[0].z = FXI(2) + 2048;
+    s.arrow[0].vz = -3277; s.arrow[0].from = ARROW_FIREBALL; s.arrow[0].age = 1;
+    in.press = SIM_BREAK;
+    sim_step(w, &s, &in);
+    in.press = 0;
+    CHECK(s.arrow[0].age && s.arrow[0].from == ARROW_FIREBALL_BACK && s.arrow[0].vz > 3000, "a punched fireball turns round");
+    for (i = 0; i < 40 && !ghast_gone; i++) { sim_step(w, &s, &in); if (!s.mob[0].health) ghast_gone = 1, back = i; }
+    CHECK(ghast_gone && s.health == 20, "it kills the ghast and spares the player");
+
+    /* water poured in the Nether dries up and leaves an empty bucket */
+    world_set_center(w, (NETHER_MID + 8) >> 4, 0);
+    fill(w);
+    for (i = 0; i < 9 * 9 * 5; i++) world_set(w, NETHER_MID + 4 + i % 9, 60 + i / 81, 4 + (i / 9) % 9, i < 81 ? B_STONE : B_AIR);
+    fill(w);
+    sim_init(&s, 0);
+    s.pl.x = FXI(NETHER_MID + 8) + 2048; s.pl.y = FXI(61); s.pl.z = FXI(8) + 2048;
+    s.inv.s[0].item = I_WATER_BUCKET; s.inv.s[0].count = 1;
+    step_n(w, &s, &in, 2);
+    in.pitch = -16000; in.press = SIM_PLACE;
+    sim_step(w, &s, &in);
+    in.press = 0;
+    step_n(w, &s, &in, 10);
+    for (i = 0; i < 9 * 9 * 4; i++) wet += BLOCKS[world_get(w, NETHER_MID + 4 + i % 9, 61 + i / 81, 4 + (i / 9) % 9)].liquid != 0;
+    CHECK(!wet && s.inv.s[0].item == I_BUCKET, "water in the Nether dries up");
+    printf("  fixes 0.7.2: wire joins, fireball back in %d ticks, Nether water dries\n", back);
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -1745,6 +1827,7 @@ int main(void)
     test_mobs061();
     test_redstone07();
     test_gaps071();
+    test_fixes072();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

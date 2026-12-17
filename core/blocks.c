@@ -159,6 +159,11 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 2, { { 0, 0, 0, 1, 4, 4 }, { 1, 1, 1, 4, 3, 3 } } },
     { 1, { { 0, 0, 1, 4, 4, 3 } } },                         /* portals: a sheet across x */
     { 1, { { 1, 0, 0, 3, 4, 4 } } },                         /* across z */
+    /* 0.7.2: wall torches, two planes: one along the wall, one across it showing the stick leaning out */
+    { 2, { { 0, 0, 1, 4, 4, 1 }, { 2, 0, 0, 2, 4, 4 } } },   /* facing south: on a wall to the north */
+    { 2, { { 0, 0, 3, 4, 4, 3 }, { 2, 0, 0, 2, 4, 4 } } },   /* facing north */
+    { 2, { { 1, 0, 0, 1, 4, 4 }, { 0, 0, 2, 4, 4, 2 } } },   /* facing east: on a wall to the west */
+    { 2, { { 3, 0, 0, 3, 4, 4 }, { 0, 0, 2, 4, 4, 2 } } },   /* facing west */
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -239,6 +244,17 @@ static void world_states(void)
 /* 0.7: redstone and portal states. Directions: 0 south (+z), 1 north, 2 east (+x), 3 west, 4 up, 5 down */
 static const char *const DIR6[6] = { "south", "north", "east", "west", "up", "down" };
 
+/* 0.7.2: a torch on a wall (d: 0 south, 1 north, 2 east, 3 west, the way it faces) leans out from it. The plane across
+ * the wall shows the leaning stick (lean: the texture with the stick's foot at the small end, lean + 1 the other way) */
+static void wall_torch(BlockInfo *b, int d, int lean)
+{
+    static const uint8_t SH[4] = { SHAPE_TORCH_S, SHAPE_TORCH_N, SHAPE_TORCH_E, SHAPE_TORCH_W };
+    int up = b->tex[0], across = d < 2 ? 0 : 4;          /* x faces show z, z faces show x */
+    b->shape = SH[d];
+    b->tex[across] = b->tex[across + 1] = (uint8_t)(lean + (d & 1));
+    b->tex[4 - across] = b->tex[5 - across] = (uint8_t)up;
+}
+
 static void redstone_states(void)
 {
     static const uint8_t KNOB[4] = { SHAPE_KNOB_S, SHAPE_KNOB_N, SHAPE_KNOB_E, SHAPE_KNOB_W };
@@ -250,7 +266,7 @@ static void redstone_states(void)
     BlockInfo *b;
     for (f = 0; f < 4; f++) {
         snprintf(torch[f], sizeof(torch[f]), "facing=%s", DIR6[f]);
-        add_state(B_TORCH, torch[f]);
+        wall_torch(add_state(B_TORCH, torch[f]), f, T_TORCH_LEAN);
     }
     for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 5; f++) {   /* lit on the walls, then every way unlit */
         int d = f < 4 ? f : 4;
@@ -258,6 +274,7 @@ static void redstone_states(void)
         snprintf(rtorch[i], sizeof(rtorch[i]), "facing=%s,lit=%s", DIR6[d], k ? "false" : "true");
         b = add_state(B_REDSTONE_TORCH, rtorch[i++]);
         if (k) { memset(b->tex, T_RTORCH_OFF, 6); b->emit = 0; }
+        if (d < 4) wall_torch(b, d, k ? T_RTORCH_OFF_LEAN : T_RTORCH_ON_LEAN);
     }
     for (p = 1; p <= 15; p++) {
         snprintf(wire[p], sizeof(wire[p]), "power=%d", p);
@@ -477,6 +494,16 @@ static uint16_t speck(int t, int x, int y, int r, int g, int b, int amp)
     return rgb(r + n, g + n, b + n);
 }
 
+static uint16_t torch_px(int t, int x, int y)
+{
+    if ((x == 7 || x == 8) && y >= 6) return speck(t, x, y, 120, 88, 50, 8);       /* the stick */
+    if (x >= 6 && x <= 9 && y >= 2 && y <= 5) {                                   /* the flame or the dust */
+        if (t == T_TORCH) return (y == 2 || x == 6 || x == 9) ? rgb(250, 160, 40) : rgb(255, 240, 150);
+        return t == T_RTORCH_ON ? speck(t, x, y, 250, 40, 30, 10) : speck(t, x, y, 100, 30, 26, 6);
+    }
+    return 0;
+}
+
 void tex_generate(int t, uint16_t out[256])
 {
     int x, y;
@@ -668,12 +695,14 @@ void tex_generate(int t, uint16_t out[256])
         case T_TORCH:
         case T_RTORCH_ON:
         case T_RTORCH_OFF:
-            if ((x == 7 || x == 8) && y >= 6) c = speck(t, x, y, 120, 88, 50, 8);       /* the stick */
-            else if (x >= 6 && x <= 9 && y >= 2 && y <= 5) {                           /* the flame or the dust */
-                if (t == T_TORCH) c = (y == 2 || x == 6 || x == 9) ? rgb(250, 160, 40) : rgb(255, 240, 150);
-                else c = t == T_RTORCH_ON ? speck(t, x, y, 250, 40, 30, 10) : speck(t, x, y, 100, 30, 26, 6);
-            } else c = 0;
+            c = torch_px(t, x, y);
             break;
+        case T_TORCH_LEAN: case T_TORCH_LEAN_R: case T_RTORCH_ON_LEAN: case T_RTORCH_ON_LEAN_R:
+        case T_RTORCH_OFF_LEAN: case T_RTORCH_OFF_LEAN_R: {             /* 0.7.2: the same torch, its foot moved toward the wall */
+            static const uint8_t UP[3] = { T_TORCH, T_RTORCH_ON, T_RTORCH_OFF };
+            int k = t - T_TORCH_LEAN, shift = (y > 2 ? y - 2 : 0) * 6 / 13, sx = (k & 1) ? x - shift : x + shift;
+            c = sx >= 0 && sx < 16 ? torch_px(UP[k / 2], sx, y) : 0;
+        } break;
         case T_WIRE_OFF:
         case T_WIRE_ON: {                                                 /* dust ground into the floor, a line each way */
             int line = (x == 7 || x == 8 || y == 7 || y == 8), lit = t == T_WIRE_ON;
@@ -750,6 +779,14 @@ void tex_generate(int t, uint16_t out[256])
             else c = speck(t, x / 2, y / 2, k[0], k[1], k[2], 8);
         } break;
         default:
+            if (t >= T_WIRE_J_OFF && t < T_WIRE_J_ON + 16) {             /* 0.7.2: dust with a line to each joined side */
+                int m = (t - T_WIRE_J_OFF) & 15, lit = t >= T_WIRE_J_ON, cx = x == 7 || x == 8, cy = y == 7 || y == 8;
+                int line = (cx && cy) || (cx && ((y < 8 && (m & 1)) || (y > 7 && (m & 2))))
+                                      || (cy && ((x < 8 && (m & 4)) || (x > 7 && (m & 8))));
+                c = line ? speck(T_WIRE_ON - !lit, x, y, lit ? 240 : 110, lit ? 30 : 10, lit ? 20 : 10, 12)
+                         : speck(T_WIRE_ON - !lit, x, y, lit ? 120 : 70, lit ? 30 : 28, lit ? 26 : 26, 8);
+                break;
+            }
             if (t >= T_REPEATER && t < T_REPEATER + 8) {               /* a stone slab with an arrow along its facing */
                 static const int8_t D[4][2] = { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } };
                 int f = (t - T_REPEATER) & 3, lit = t >= T_REPEATER + 4;

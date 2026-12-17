@@ -382,7 +382,10 @@ static uint32_t arrows_tick(World *w, Sim *s)
                 for (n = 0; n < MOB_MAX; n++) {
                     Mob *m = &s->mob[n];
                     if (m->health && inside_mob(m, a->x, a->y, a->z) && !(a->from == ARROW_EGG && a->age < 3 && m->kind == MOB_CHICKEN)) {
-                        if (a->from == ARROW_PLAYER) mob_damage(s, m, 6, a->vx / 5, a->vz / 5, 1);
+                        if (a->from == ARROW_FIREBALL_BACK) {      /* 0.7.2: a fireball sent back hits hard, then bursts */
+                            mob_damage(s, m, 20, a->vx / 5, a->vz / 5, 1);
+                            ev |= explode(w, s, a->x, a->y, a->z, 1, HURT_MOB + MOB_GHAST);
+                        } else if (a->from == ARROW_PLAYER) mob_damage(s, m, 6, a->vx / 5, a->vz / 5, 1);
                         else { m->b.vx += a->vx / 8; m->b.vz += a->vz / 8; if (a->from == ARROW_EGG) egg_hatch(w, s, a); }   /* a snowball only pushes */
                         ev |= SIM_EV_HIT;
                         gone = 1;
@@ -397,7 +400,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
                 gone = 1;
             }
             if (!gone && a->y < FXI(WORLD_H) && solid_at(w, a->x, a->y, a->z)) {
-                if (a->from == ARROW_FIREBALL) {        /* 0.7: a fireball bursts where it lands */
+                if (a->from == ARROW_FIREBALL || a->from == ARROW_FIREBALL_BACK) {   /* 0.7: a fireball bursts where it lands */
                     ev |= explode(w, s, a->x - a->vx / 4, a->y - a->vy / 4, a->z - a->vz / 4, 1, HURT_MOB + MOB_GHAST);
                     gone = 1;
                     break;
@@ -409,7 +412,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
             }
         }
         if (gone) { memset(a, 0, sizeof(*a)); continue; }
-        if (a->from == ARROW_FIREBALL) continue;        /* a fireball flies straight, through liquids too */
+        if (a->from == ARROW_FIREBALL || a->from == ARROW_FIREBALL_BACK) continue;   /* a fireball flies straight, through liquids too */
         a->vy -= a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? 123 : 205;   /* gravity (an egg or snowball 0.03, an arrow 0.05), drag 0.99, more in water */
         a->vx = fx_mul(a->vx, 4055); a->vy = fx_mul(a->vy, 4055); a->vz = fx_mul(a->vz, 4055);
         if (BLOCKS[world_get(w, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z))].liquid) {
@@ -460,13 +463,48 @@ static void wolves_go_for(Sim *s, const Mob *foe)
     }
 }
 
+/* 0.7.2: a click on a ghast's fireball within reach sends it back the way the player looks */
+static int fireball_back(World *w, Sim *s, uint32_t *ev)
+{
+    const Player *p = &s->pl;
+    fx32 e[3], d[3], lo[3], hi[3], best = FXI(3) + 2048, t;
+    RayHit r = player_raycast(w, p);
+    Arrow *pick = NULL;
+    int i;
+    e[0] = p->x; e[1] = p->y + EYE_H; e[2] = p->z;
+    look_dir(p, &d[0], &d[1], &d[2]);
+    if (r.hit) {
+        lo[0] = FXI(r.x); lo[1] = FXI(r.y); lo[2] = FXI(r.z);
+        hi[0] = lo[0] + FX_ONE; hi[1] = lo[1] + FX_ONE; hi[2] = lo[2] + FX_ONE;
+        t = ray_box(e, d, lo, hi);
+        if (t >= 0 && t < best) best = t;
+    }
+    for (i = 0; i < ARROW_MAX; i++) {
+        Arrow *a = &s->arrow[i];
+        if (!a->age || a->from != ARROW_FIREBALL) continue;
+        lo[0] = a->x - 2048; lo[1] = a->y - 2048; lo[2] = a->z - 2048;
+        hi[0] = a->x + 2048; hi[1] = a->y + 2048; hi[2] = a->z + 2048;
+        t = ray_box(e, d, lo, hi);
+        if (t >= 0 && t < best) { best = t; pick = a; }
+    }
+    if (!pick) return 0;
+    pick->vx = fx_mul(d[0], 3277); pick->vy = fx_mul(d[1], 3277); pick->vz = fx_mul(d[2], 3277);
+    pick->from = ARROW_FIREBALL_BACK;
+    pick->age = 1;
+    s->hash = sim_mix(s->hash, 0xFB000000u ^ (uint32_t)(pick - s->arrow));
+    *ev |= SIM_EV_HIT;
+    return 1;
+}
+
 int mob_attack(World *w, Sim *s, uint32_t *ev)
 {
     const Player *p = &s->pl;
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
-    Mob *hit = mob_looked_at(w, s);
+    Mob *hit;
     int dmg = 1;
+    if (fireball_back(w, s, ev)) return 1;
+    hit = mob_looked_at(w, s);
     if (!hit) return 0;
     if (t && t->tool == TOOL_SWORD) dmg = 3 + t->tier;  /* wood and gold 4, stone 5, iron 6, diamond 7 */
     else if (t && t->tool && t->tool != TOOL_BOW && t->tool != TOOL_SHEARS) dmg = 2;
@@ -1039,7 +1077,7 @@ void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24] <= ARROW_SNOWBALL ? o[24] : ARROW_PLAYER; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
+    a->from = o[24] <= ARROW_FIREBALL_BACK ? o[24] : ARROW_PLAYER; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
 }
 
 void fall_pack(const Fall *f, uint8_t *o)

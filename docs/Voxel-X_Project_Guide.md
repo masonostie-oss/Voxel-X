@@ -317,7 +317,7 @@ Built on branch `nether-redstone-0.7`.
 - Nether creatures: ghasts (fly, keep their distance, shoot fireballs that blow up a little) and zombie pigmen (leave you alone until you hit one, then every pigman within 16 blocks comes for you). Neither takes lava damage. Ghasts drop gunpowder, pigmen cooked porkchop.
 - Screens: recipe buttons too long for one line now take two; the recipe list holds every recipe (it had room for 32, there are 53). Recipes that make one item no longer show a stray "1" before the name (a 0.4 mistake). Toasts for lighting a portal and going through. The Nether has a dark red haze and a floor of dim light instead of the sky.
 - Saving: time in a portal goes at the end of the save commit, read only when present. Data version 8, replay version 8. Block names can now be up to 64 characters (powered doors needed it). Check numbers: self-check `F6CF6C72` and gen 2 `FECF138B` unchanged, sim `926747CF` (new).
-- Not done: fire (flint and steel only lights portals), torches burning out, wall torches are drawn as a plain cross, wire is drawn plainly (no lines between neighbours), ghast fireballs cannot be hit back, water poured in the Nether does not dry up.
+- Not done: fire (flint and steel only lights portals). Wall torches, joined wire, hitting fireballs back and water drying in the Nether came in 0.7.2. Torches never burn out in Beta, so they don't here.
 - Test: a lever lights a 14-wire line (15 down to 2), a torch inverter, a repeater on 4 (about 8 ticks), a sticky piston pushing and pulling, a pressure plate pressed and let go, a lever opening and shutting a door, lighting a portal, travel there and back (80 ticks each way, the far portal found or built), the Nether's floor, roof and lava, pigmen or ghasts appearing, a Nether run repeating from its packed state, time in a portal through a save. Not play-tested on PC or DSi.
 
 ### Gaps from 0.3 to 0.7 (0.7.1)
@@ -332,6 +332,15 @@ Built on branch `fill-gaps-0.7.1`.
 - Saving: armor and its damage remainder go at the end of the save commit, read only when present, so 0.7 worlds open. Data version 9, replay version 9. Check numbers: self-check `F6CF6C72` and gen 2 `FECF138B` and the gen 3 counts unchanged, sim `AE408C9D` (new, the packed state and digest now hold armor).
 - Not done: chain armor recipe (needs fire, 0.9), armor drawn on the player (there is no player model), snow golems, a sapling's bonemeal (dyes, 0.8).
 - Test: an oak grows from a sapling, its leaves wither when the trunk is cut, placed leaves stay, a lever opens and shuts an iron door, a full iron set cuts a zombie hit by 80% and wears, falls go through, boots break when worn out, only the right piece goes in each slot, armor through a save and the packed state, stew leaves its bowl, slabs, the new recipes and a thrown snowball. Not play-tested on PC or DSi.
+
+### Small fixes after 0.7.1 (0.7.2)
+Built on branch `fixes-0.7.2`, from the sweep of 0.7.1 and earlier.
+- Wall torches (plain and redstone, lit and unlit) are drawn as two planes: one along the wall, one across it with the stick leaning out (shapes `SHAPE_TORCH_S/N/E/W`, textures `T_*_LEAN` and `T_*_LEAN_R`). They are aimed at by a small box by the wall.
+- Redstone wire picks one of 16 textures per power state when meshed, by the sides it joins: wire beside it or a step up or down, or a redstone torch, lever, button, plate or repeater. One side or two facing sides make a straight line; none makes a cross. Drawing only: the sim and its check number are unchanged.
+- A click on a ghast's fireball within reach (before any creature) sends it back along the look direction at its own speed as `ARROW_FIREBALL_BACK`: it no longer hurts the player, does 20 damage to a creature it hits and bursts there or where it lands.
+- Water from a bucket in the Nether is not placed; the bucket comes back empty. Ice broken in the Nether leaves air.
+- Check numbers: self-check `F6CF6C72`, gen 2 `FECF138B`, gen 3 counts and sim `AE408C9D` all unchanged. Data and replay versions unchanged.
+- Test: torch states and textures, wire in a line, at a corner and alone, a punched fireball turning and killing a ghast, water in the Nether (shown to fail without the fix). Not play-tested on PC or DSi.
 
 ### M9 Weather, sound, extras
 ### M10 Modern target
@@ -382,6 +391,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Merge 0.7.1 when Mason says.
-2. Before 0.8, sweep 0.7.1 and earlier for anything open, then 0.8 as the plan doc lists it.
+1. Merge 0.7.2 when Mason says.
+2. Then 0.8 as the plan doc lists it, after a sweep of 0.7.2 and earlier.
 3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim AE408C9D`), and try a circuit, the Nether, a sapling and armor on both machines.

@@ -112,6 +112,12 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
   shows an armor row above it when you wear any.
 - The creative item grid now has pages (there are more items than fit one screen).
 
+## Small fixes (0.7.2)
+- Torches on a wall lean out from it instead of showing as a plain cross.
+- Redstone wire joins up with the wire and redstone parts beside it: a line runs straight, a corner turns.
+- Hit a ghast's fireball to send it back the way you look; it hits hard and bursts where it lands.
+- Water poured in the Nether dries up at once (the bucket comes back empty), and ice broken there leaves no water.
+
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;

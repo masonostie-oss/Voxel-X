@@ -66,6 +66,30 @@ static uint8_t lean_level(int l)
     return (uint8_t)(!l ? 0 : l > 10 ? 15 : l > 5 ? 9 : 4);
 }
 
+/* 0.7.2: which sides a wire joins: another wire beside it (or a step up or down), or a redstone part. A wire joined
+ * on one side, or two facing sides, runs straight through; on none it shows a cross. Bits: 1 north, 2 south, 4 west, 8 east */
+static int wire_joins(int id)
+{
+    int b = state_base((bid_t)id);
+    return b == B_WIRE || b == B_REDSTONE_TORCH || b == B_LEVER || b == B_BUTTON || b == B_STONE_PLATE
+        || b == B_WOOD_PLATE || b == B_REPEATER;
+}
+
+static int wire_mask(const bid_t *blk, int p)
+{
+    static const int SIDE[4] = { -18, 18, -1, 1 };
+    int i, m = 0, open_up = !BLOCKS[blk[p + 324]].opaque;
+    for (i = 0; i < 4; i++) {
+        int q = p + SIDE[i];
+        if (wire_joins(blk[q]) || (!BLOCKS[blk[q]].opaque && state_base(blk[q - 324]) == B_WIRE)
+            || (open_up && state_base(blk[q + 324]) == B_WIRE)) m |= 1 << i;
+    }
+    if (!m) return 15;
+    if (!(m & 12)) m |= 3;
+    if (!(m & 3)) m |= 12;
+    return m;
+}
+
 /* slabs, stairs, doors, plants and flowing liquids: each face of each box, in quarter blocks. A face on
  * the edge of the cell is hidden by an opaque neighbour (or the same liquid); faces inside are always drawn */
 static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit)
@@ -103,6 +127,8 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 q.w = (uint8_t)(b[3 + a[1]] - b[a[1]]); q.h = (uint8_t)(b[3 + a[2]] - b[a[2]]);
                 q.face = (uint8_t)(f | QUAD_FINE);
                 q.tex = bi->tex[f];
+                if (bi->shape == SHAPE_FLAT && (q.tex == T_WIRE_OFF || q.tex == T_WIRE_ON))
+                    q.tex = (uint8_t)((q.tex == T_WIRE_ON ? T_WIRE_J_ON : T_WIRE_J_OFF) + wire_mask(blk, p));
                 q.light = l;
                 emit(w, s, q);
             }

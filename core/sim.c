@@ -549,6 +549,11 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
         if (BLOCKS[at].flags & BF_REPLACE) { x = solid->x; y = solid->y; z = solid->z; }
         at = world_get(w, x, y, z);
         if (!open_cell(at) && !BLOCKS[at].liquid) return 0;
+        if (it == I_WATER_BUCKET && IN_NETHER(x)) {         /* 0.7.2: water poured in the Nether dries up at once */
+            s->hash = sim_mix(s->hash, 0xD7000000u ^ (uint32_t)y);
+            hand_over(s, k, I_BUCKET);
+            return SIM_EV_BUCKET;
+        }
         if (at != B_AIR && !BLOCKS[at].liquid) wash_away(w, s, x, y, z, at, (bid_t)(it == I_WATER_BUCKET ? B_WATER : B_LAVA));
         else set_block(w, s, x, y, z, (bid_t)(it == I_WATER_BUCKET ? B_WATER : B_LAVA));
         hand_over(s, k, I_BUCKET);
@@ -724,7 +729,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (!s->creative) spill(s, cx, cy, cz, loot, CHEST_N, 10);
     }
     /* broken ice leaves water (unless there is nothing under it) */
-    if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
+    if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && !IN_NETHER(x) && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
     if (IS_DOOR(state_base(id))) {                      /* a door is two blocks: the other half goes too */
         int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
         if (state_base(world_get(w, x, oy, z)) == state_base(id)) set_block(w, s, x, oy, z, B_AIR);
