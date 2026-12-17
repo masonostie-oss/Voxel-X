@@ -118,6 +118,16 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - Hit a ghast's fireball to send it back the way you look; it hits hard and bursts where it lands.
 - Water poured in the Nether dries up at once (the bucket comes back empty), and ice broken there leaves no water.
 
+## Polish pass (0.7.3)
+- Crafting is a recipe book: tabs (All, Build, Tools, Redstone, Other), one tile per thing you can make (green when you have what it needs), the ingredients with how many you have, and Make 1 or Make all. "Other way" switches between recipes for the same thing; "Can make" hides what you can't make yet.
+- Blocks in the inventory and hotbar are drawn as small 3D shapes (stairs, slabs and plates keep their shape; doors show both halves).
+- Birch and spruce logs make their own planks, and those make birch and spruce slabs, stairs, doors, buttons and pressure plates. Tools, sticks and tables take any planks.
+- Cactus can't be placed beside a block and grows up to three tall; sugar cane grows too. Ice is slippery.
+- Walking, jumping and falling work as in Beta: speed builds up and dies away, a jump keeps its speed in the air and goes about 1.25 blocks up.
+- You can see your hand, holding the block or tool you picked, and it swings when you dig or place.
+- Chunk loading no longer stalls: loading and meshing new ground is spread over frames by time, and on PC the nearest parts are rebuilt first.
+- Sponge and cobweb, from Beta's block list. A cobweb slows anything that walks into it to a crawl, breaks a fall and gives string; a sword or shears cut it quickly. A sponge is a plain block, as in Beta. Both are in the creative list only.
+
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;
@@ -144,7 +154,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim AF17EFD8`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim E9FF0DB5`, new in 0.7.3). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core

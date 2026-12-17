@@ -65,7 +65,7 @@ make test
 Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
 power cuts: 467 kept the old state, 1 the new
-sim digest: AF17EFD8
+sim digest: E9FF0DB5
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
 DSi view, busiest spot: biomes 2627 (0.5 terrain 2628), classic 2673; at 16 blocks view, biomes 1141
@@ -127,7 +127,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC gives **9D79E90B** (0.7.3: Beta-style walking changed it; it was F6CF6C72 from M4.1 through 0.7.2, matched by the DS emulator). The new value is not yet checked on DSi.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **AF17EFD8** at every view radius (0.7.3; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **E9FF0DB5** at every view radius (0.7.3, with sponge and cobweb; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -342,6 +342,20 @@ Built on branch `fixes-0.7.2`, from the sweep of 0.7.1 and earlier.
 - Check numbers: self-check `F6CF6C72`, gen 2 `FECF138B`, gen 3 counts and sim `AE408C9D` all unchanged. Data and replay versions unchanged.
 - Test: torch states and textures, wire in a line, at a corner and alone, a punched fireball turning and killing a ghast, water in the Nether (shown to fail without the fix). Not play-tested on PC or DSi.
 
+### Polish pass (0.7.3)
+Built on branch `polish-0.7.3`, from Mason's play notes.
+- Recipe book crafting screen (`recipe_book` in app.c): five tabs by `rb_group`, a 9x3 grid of outputs, ingredients with have/need counts, Make 1, Make all (up to 64 while it fits), Other way, and a Can make filter.
+- 3D block icons: `build_block_icon` ray-casts each block's shape from the corner and shades top, left and right faces. Liquids and the repeater stay flat; doors show both halves.
+- Birch and spruce planks, slabs, stairs, doors, buttons and pressure plates (block ids appended). Tools, sticks and tables take any planks.
+- Cactus may not touch a solid block at its sides and grows to three tall; sugar cane grows. Ice keeps 0.98 of the speed per tick.
+- Beta walking: speed is pushed in each tick and friction taken after the move (ground 0.546, ice 0.892, air 0.91); a jump goes about 1.25 blocks up and keeps its speed. This changed the self-check to `9D79E90B`.
+- First-person hand with the held item.
+- Chunk loading: `Platform.usec` lets the app spend a time budget per frame on loading columns and meshing sections (DSi 6 ms, PC 8 ms). On PC, display lists are rebuilt nearest first within a budget, a dusk or dawn light change no longer rebuilds every list in one frame, and quads are sorted by texture once per list. `Column.serial` tells a reused slot from the column that was there before.
+- Sponge and cobweb (ids appended): a cobweb scales movement by 1/4 across and 1/20 up and down and zeroes speed, as Beta does, resets the fall height, drops string and is cut 15x faster by a sword or shears. A sponge does nothing, as in Beta. Creative list only.
+- Check numbers: self-check `9D79E90B`, sim `E9FF0DB5`; gen 2 `FECF138B` and gen 3 counts unchanged. Data and replay versions unchanged.
+- Tests: cactus, ice, jump, wood sets, cobweb walking and falls, and the recipe book making planks on PC and DS layouts. Not play-tested on PC or DSi.
+- Left for a 0.7.4 performance pass: saving an evicted column without a stall, faster column generation on DSi, and an on-screen frame-time readout.
+
 ### M9 Weather, sound, extras
 ### M10 Modern target
 Taller worlds, modern blocks and mechanics. The v2 format already stores names and a height, so a converter should rarely be needed.
@@ -353,6 +367,8 @@ Taller worlds, modern blocks and mechanics. The v2 format already stores names a
 The Beta 1.7.3 list below is from memory and **must be checked against a reference at each milestone**.
 
 **Exists in 0.7.1:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; pigs, cows, sheep, chickens, squid, wolves (taming), zombies, skeletons, creepers, spiders, spider jockeys and slimes, path finding, shears, eggs, milk, saddles and riding, fighting, bow and arrows, dungeons with spawners and loot; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; torches, redstone wiring, levers, buttons, plates, repeaters, pistons; portals and the Nether, ghasts and zombie pigmen; saplings and tree growth, leaf decay, iron door, stone and sandstone slabs, jack o'lanterns, ore blocks, paper, sugar, mushroom stew, bricks from clay, snowballs, armor; creative mode; autosave; New World / My Worlds / Import Save / Settings.
+
+**Also in 0.7.3:** birch and spruce wood sets, sponge, cobweb. The full Beta 1.7.3 block and item checklist is in the plan doc.
 
 **Missing (planned for 0.8 to 1.0):** dyes, ladders, signs, beds, fences, fire, TNT, farmland and crops (wheat, bread), dyed wool, fishing, maps, books, minecarts and rails, boats, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
 
@@ -391,6 +407,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Merge 0.7.2 when Mason says.
-2. Then 0.8 as the plan doc lists it, after a sweep of 0.7.2 and earlier.
-3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim AF17EFD8`), and try a circuit, the Nether, a sapling and armor on both machines.
+1. Merge 0.7.3 when Mason says.
+2. Then 0.8 as the plan doc lists it (rebase `home-farming-0.8` first), after a sweep of 0.7.3 and earlier.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim E9FF0DB5`), and try a circuit, the Nether, a sapling and armor on both machines.
