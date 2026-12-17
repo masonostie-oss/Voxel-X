@@ -248,6 +248,12 @@ int  view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 t
 /* 0.7.6: does any part of a quad lie within reach blocks of the eye? rel = section corner minus eye, fx.
  * The DSi draws a round view with this, so far corners of the loaded square cost no faces */
 int  quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach);
+/* 0.7.6: the same frustum test, set up once a frame and used per quad. The DSi sent about twice as many
+ * quads as it kept on screen; testing each one first halves what goes down the hardware's command queue */
+typedef struct { fx32 sy, cy, sp, cp, tx, ty; } Frustum;
+void view_set(Frustum *v, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
+int  view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R);
+int  quad_in_view(const Frustum *v, const Quad *q, fx32 rx, fx32 ry, fx32 rz);   /* rel = section corner minus eye */
 #define DS_REACH(w) ((w)->dim >= 7 ? 32 : 24)   /* DSi view, blocks: Far loads 3 columns out, Near 2 */
 
 /* ---- player ---- */

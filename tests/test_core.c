@@ -927,22 +927,13 @@ static void queue(Sim *s, int32_t x, int32_t y, int32_t z)      /* what an edit 
 }
 
 static int ds_cull, sky_open;            /* count as plat/ds draws; is the eye under open sky */
-/* view_visible with a quad's own size in place of a section's */
-static int in_view(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, fx32 R)
-{
-    fx32 sy = fx_sin(yaw), cy = fx_cos(yaw);
-    fx32 depth = fx_mul(rx, sy) + fx_mul(rz, cy), side = fx_mul(rz, sy) - fx_mul(rx, cy), up = ry;
-    if (depth < -R) return 0;
-    if (side < 0) side = -side;
-    if (up < 0) up = -up;
-    return side <= fx_mul(depth, 3824) + R + fx_mul(R, 3824) && up <= fx_mul(depth, 2868) + R + fx_mul(R, 2868);
-}
-
 /* sections a DS-sized view would send from an eye, counting only faces that point at it (like plat/ds) */
 static int ds_vis;                       /* 0.7.5: skip sections the cave-culling walk did not reach */
 static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
 {
     int i, sy, n = 0;
+    Frustum view;
+    view_set(&view, yaw, 0, 3824, 2868);
     if (ds_vis) world_cull(w, fx_floor(ex), fx_floor(ey), fx_floor(ez));
     sky_open = (world_light(w, fx_floor(ex), fx_floor(ey), fx_floor(ez)) >> 4) == 15;
     for (i = 0; i < w->dim * w->dim; i++) {
@@ -972,11 +963,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
                     if (q->tex >= T_TALL_GRASS && q->tex <= T_PLANT_LAST && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
                     if (front && !quad_within(q, vx, vy, vz, DS_REACH(w))) front = 0;   /* 0.7.6: the round view */
                 }
-                if (front) {                           /* the hardware keeps only what is inside the view */
-                    int fine = q->face & QUAD_FINE, sc = fine ? 1024 : 4096;
-                    fx32 r = (q->w > q->h ? q->w : q->h) * sc + 4096;
-                    front = in_view(vx + q->x * sc + sc / 2, vy + q->y * sc + sc / 2, vz + q->z * sc + sc / 2, yaw, r);
-                }
+                if (front) front = quad_in_view(&view, q, vx, vy, vz);   /* only what is inside the view (plat/ds tests it too) */
                 n += front;
             }
         }

@@ -346,19 +346,37 @@ int quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach)
     return d <= reach * reach * 16;
 }
 
-int view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)
+void view_set(Frustum *v, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)
 {
-    const fx32 R = FXI(14);            /* bounding sphere of a section */
     uint16_t pa = (uint16_t)pitch;
-    fx32 sy = fx_sin(yaw), cy = fx_cos(yaw), sp = fx_sin(pa), cp = fx_cos(pa);
-    fx32 flat = fx_mul(rx, sy) + fx_mul(rz, cy);
-    fx32 depth = fx_mul(flat, cp) + fx_mul(ry, sp);
-    fx32 side = fx_mul(rz, sy) - fx_mul(rx, cy);
-    fx32 up = fx_mul(ry, cp) - fx_mul(flat, sp);
+    v->sy = fx_sin(yaw); v->cy = fx_cos(yaw); v->sp = fx_sin(pa); v->cp = fx_cos(pa);
+    v->tx = tan_x; v->ty = tan_y;
+}
+
+int view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
+{
+    fx32 flat = fx_mul(rx, v->sy) + fx_mul(rz, v->cy);
+    fx32 depth = fx_mul(flat, v->cp) + fx_mul(ry, v->sp);
+    fx32 side = fx_mul(rz, v->sy) - fx_mul(rx, v->cy);
+    fx32 up = fx_mul(ry, v->cp) - fx_mul(flat, v->sp);
     if (depth < -R) return 0;
     if (side < 0) side = -side;
     if (up < 0) up = -up;
-    if (side > fx_mul(depth, tan_x) + R + fx_mul(R, tan_x)) return 0;
-    if (up > fx_mul(depth, tan_y) + R + fx_mul(R, tan_y)) return 0;
+    if (side > fx_mul(depth, v->tx) + R + fx_mul(R, v->tx)) return 0;
+    if (up > fx_mul(depth, v->ty) + R + fx_mul(R, v->ty)) return 0;
     return 1;
+}
+
+int view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)
+{
+    Frustum v;
+    view_set(&v, yaw, pitch, tan_x, tan_y);
+    return view_in(&v, rx, ry, rz, FXI(14));      /* bounding sphere of a section */
+}
+
+int quad_in_view(const Frustum *v, const Quad *q, fx32 rx, fx32 ry, fx32 rz)
+{
+    int sc = (q->face & QUAD_FINE) ? 1024 : 4096;
+    fx32 r = (q->w > q->h ? q->w : q->h) * sc + 4096;
+    return view_in(v, rx + q->x * sc + sc / 2, ry + q->y * sc + sc / 2, rz + q->z * sc + sc / 2, r);
 }

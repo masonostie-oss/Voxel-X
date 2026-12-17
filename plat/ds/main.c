@@ -9,7 +9,9 @@
 #include "../../app/app.h"
 
 #define PLANT_DIST (20 * 20)            /* plants are drawn in sections nearer than this (blocks, squared) */
-#define MAX_SUBMIT 3600                 /* quads sent per frame; hardware keeps ~1500 */
+#define MAX_SUBMIT 1500                 /* quads sent per frame: each takes 4 of the hardware's 6,144 vertices (0.7.6: only
+                                           on-screen quads are sent now, so this is the real limit; was 3600) */
+#define KEEP_FOR_THINGS 150             /* 0.7.6: held back from the ground for creatures, drops, water and the hand */
 #define BLOCK_V16  1024                 /* 1 block = 0.25 GL units */
 
 static uint16_t top_px[256 * 192], bot_px[256 * 192];
@@ -75,6 +77,7 @@ static Summary summary[(2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y];
 
 typedef struct { const SecSlot *s; const Summary *sum; fx32 x, y, z; int32_t dist; } Visible;
 static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
+static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
 #define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y)
 static Visible vis[MAX_VIS];
 
@@ -188,6 +191,7 @@ static void draw_pass(int pass, int n, int *budget)
             if (!faces_eye(q, v)) continue;
             if (q->tex >= T_TALL_GRASS && q->tex <= T_PLANT_LAST && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only */
             if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
+            if (!quad_in_view(&view, q, v->x, v->y, v->z)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
             if (q->tex != last) {
                 last = q->tex;
                 glBindTexture(GL_TEXTURE_2D, tex_id[last]);
@@ -465,11 +469,15 @@ static int draw_world(const Scene *sc)
     glRotateYi(16384 - sc->yaw / 2);
 
     if (sc->has_target) draw_outline(sc);
+    view_set(&view, sc->yaw, sc->pitch, sc->fov < 70 ? 963 : 3824, sc->fov < 70 ? 722 : 2868);
     n = gather(sc);
+    budget -= KEEP_FOR_THINGS;                  /* 0.7.6: the ground never crowds out creatures, drops and the hand */
     draw_pass(PASS_LIT, n, &budget);
     /* Unlit faces only matter away from open sky (caves, sealed rooms). */
     if ((world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)) >> 4) < 15)
         draw_pass(PASS_DARK, n, &budget);
+    if (budget < 0) budget = 0;
+    budget += KEEP_FOR_THINGS;
     draw_drops(sc, &budget);
     draw_mobs(sc, &budget);
     draw_pass(PASS_WATER, n, &budget);
