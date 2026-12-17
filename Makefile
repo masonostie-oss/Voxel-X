@@ -38,6 +38,12 @@ build/Voxel-X.exe: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h ap
 	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) ow-core/plat/ow_win.c plat/win/main.c -o $@ \
 	    -lopengl32 -lgdi32 -luser32 -lshell32 -lwinmm -lm
 
+# 0.9.1: every song as a WAV in build/sounds, to listen to
+sounds: tools/songs_wav.c app/song.c app/audio.h
+	@mkdir -p build/sounds
+	$(CC) $(CFLAGS) tools/songs_wav.c app/song.c -o build/songs_wav
+	./build/songs_wav
+
 clean:
 	rm -rf build
 
