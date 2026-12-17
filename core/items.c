@@ -404,6 +404,11 @@ const Recipe RECIPES[] = {
     R2(I_MAP,           1, 1, I_PAPER, 8, I_COMPASS, 1),
     R2(B_BROWN_WOOL,    1, 0, I_COCOA_BEANS, 1, B_WOOL, 1),      /* 0.8.1: cocoa beans dye wool brown */
     R2(I_COOKIE,        8, 1, I_WHEAT, 2, I_COCOA_BEANS, 1),     /* 0.9: wheat, cocoa, wheat in a row, as in Beta */
+    R2(B_TNT,           1, 1, I_GUNPOWDER, 5, B_SAND, 4),        /* 0.9: gunpowder and sand in an X */
+    R1(I_CHAIN_HELMET,  1, 1, B_FIRE, 5),                        /* 0.9: Beta's chain armor is made of fire, which no */
+    R1(I_CHAIN_CHEST,   1, 1, B_FIRE, 8),                        /* survival player can hold, so as there it is never made */
+    R1(I_CHAIN_LEGS,    1, 1, B_FIRE, 7),
+    R1(I_CHAIN_BOOTS,   1, 1, B_FIRE, 4),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 

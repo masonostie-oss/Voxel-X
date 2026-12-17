@@ -40,6 +40,20 @@ uint32_t portal_tick(World *w, Sim *s);                       /* standing in one
 void     portal_arrive(World *w, Sim *s);                     /* the far side is loaded: find or build its portal */
 void     sim_wear(Sim *s, uint32_t *ev);                      /* the held tool wears by one use */
 void     sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]);   /* what a dungeon chest holds */
+int      portal_try(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* 0.9: lights a frame this cell is inside of: 1 if lit */
+int      rs_block_powered(const World *w, int32_t x, int32_t y, int32_t z);   /* 0.9: core/redstone.c: power reaches this cell */
+/* core/fire.c (0.9): fire and TNT */
+int      fire_burns(bid_t id);                         /* Beta's flammability: the odds it catches, 0 = never */
+int      fire_delay(bid_t id);                         /* ticks before a fire or TNT update; 0 = neither */
+int      fire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);   /* 1 if it was fire or TNT */
+int      fire_place(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int age);     /* fire here, if it can be (or a portal) */
+void     fire_neighbour_changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* fire beside a change may go out */
+void     fire_tick_begin(void);                        /* once a tick, before the block updates */
+void     fire_lava_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* a random tick of lava */
+uint32_t fire_light(World *w, Sim *s, const RayHit *r);   /* flint and steel used on a block */
+int      tnt_prime(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int fuse);   /* the TNT at x,y,z (already taken away) is lit */
+uint32_t tnt_fall_tick(World *w, Sim *s, Fall *f);     /* primed TNT falls, rests and goes off */
+uint32_t mob_explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause, int flaming);   /* core/mob.c */
 
 /* core/mob.c */
 uint32_t mobs_tick(World *w, Sim *s);                  /* creatures, arrows, spawning */

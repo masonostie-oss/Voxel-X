@@ -72,7 +72,13 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     int32_t fx = x, fz = z;
     if (state_base(id) != B_BED) return 0;
     if (strstr(BLOCKS[id].props, "part=head") && !home_bed_other(w, id, x, y, z, &fx, &fz)) return 0;
-    if (IN_NETHER(x) || !bed_time(s->time)
+    if (IN_NETHER(x)) {                                 /* 0.9: as in Beta, a bed used in the Nether is gone in a blast that sets fires */
+        int32_t ox, oz;
+        if (home_bed_other(w, id, x, y, z, &ox, &oz) && state_base(world_get(w, ox, y, oz)) == B_BED) sim_set_block(w, s, ox, y, oz, B_AIR);
+        sim_set_block(w, s, x, y, z, B_AIR);
+        return mob_explode(w, s, FXI(x) + 2048, FXI(y) + 2048, FXI(z) + 2048, 5, HURT_BLAST, 1);
+    }
+    if (!bed_time(s->time)
         || mob_monster_near(s, FXI(fx) + 2048, FXI(y), FXI(fz) + 2048, 8)) return SIM_EV_NO_SLEEP;
     s->has_bed = 1;
     s->bed_x = fx; s->bed_y = y; s->bed_z = fz;

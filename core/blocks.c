@@ -559,6 +559,17 @@ static void home_states(void)
     }
 }
 
+/* 0.9: fire ages 0..15 (in level), as in Beta; it looks the same at every age */
+static void fire_states(void)
+{
+    static char age[16][8];
+    int k;
+    for (k = 1; k < 16; k++) {
+        snprintf(age[k], sizeof(age[k]), "age=%d", k);
+        add_state(B_FIRE, age[k])->level = (uint8_t)k;
+    }
+}
+
 uint8_t BLOCK_FL[STATE_MAX];
 uint8_t LIGHT_COST[STATE_MAX];
 static uint16_t base_of[STATE_MAX];          /* 0.8.2: state_base's answers, worked out once */
@@ -621,6 +632,7 @@ void registry_init(void)
     gap_states();
     wood_states();
     home_states();
+    fire_states();
     block_tables();
 }
 
@@ -913,6 +925,26 @@ void tex_generate(int t, uint16_t out[256])
         case T_CACTUS_TOP:
             c = (x == 0 || y == 0 || x == 15 || y == 15) ? rgb(30, 80, 30) : speck(t, x, y, 90, 150, 70, 10);
             break;
+        case T_FIRE: {                                                    /* 0.9: tongues of flame, see-through above */
+            int top = 15 - (6 + (int)(th(t, x, 0) % 7) + ((x == 7 || x == 8) ? 3 : 0)), d = y - top;
+            if (y < top || ((x == 0 || x == 15) && y < 9)) c = 0;
+            else if (d < 2) c = rgb(200, 40, 16);
+            else if (d < 5 && y < 12) c = speck(t, x, y, 238, 110, 24, 16);
+            else c = speck(t, x, y, 252, (y > 12) ? 236 : 186, (y > 12) ? 150 : 60, 10);
+        } break;
+        case T_TNT_SIDE: {                                                /* 0.9: sticks of red, a white band saying TNT */
+            static const char *const W[5] = { "### #  # ###", " #  ## #  # ", " #  # ##  # ", " #  #  #  # ", " #  #  #  # " };
+            if (y >= 5 && y <= 11) {
+                int lx = x - 2, ly = y - 6;
+                c = (ly >= 0 && ly < 5 && lx >= 0 && lx < 12 && W[ly][lx] == '#') ? rgb(26, 26, 26) : speck(t, x, y, 236, 236, 228, 4);
+            } else c = (x % 4 == 3) ? rgb(130, 28, 20) : speck(t, x, y / 3, 204, 56, 40, 10);
+        } break;
+        case T_TNT_TOP: case T_TNT_BOTTOM: {                              /* the ends of the sticks; the top has the fuse */
+            int cx = x % 8 - 4, cy = y % 8 - 4, r2 = cx * cx + cy * cy;
+            if (t == T_TNT_TOP && x >= 7 && x <= 8 && y >= 7 && y <= 8) c = rgb(60, 60, 60);
+            else if (r2 <= 6) c = t == T_TNT_TOP ? speck(t, x, y, 200, 180, 160, 8) : speck(t, x, y, 150, 140, 130, 8);
+            else c = speck(t, x, y, 186, 48, 36, 10);
+        } break;
         case T_TALL_GRASS: {
             int blade = (int)(th(t, x, 0) % 9);                           /* how tall this column's blade is */
             c = (x % 2 == 0 && 15 - y < 5 + blade) ? speck(t, x, y, 80, 150, 56, 20) : 0;

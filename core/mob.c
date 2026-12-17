@@ -99,6 +99,8 @@ const char *sim_death_text(int cause)
     case HURT_STARVE: return "You starved";
     case HURT_BOOM:   return "A Creeper blew you up";
     case HURT_SHOT:   return "A Skeleton's arrow got you";
+    case HURT_FIRE:   return "You burned to death";    /* 0.9 */
+    case HURT_BLAST:  return "You blew up";
     }
     if (cause >= HURT_MOB && cause < HURT_MOB + MOB_KINDS) return KILLED[cause - HURT_MOB];
     return "You died";
@@ -193,6 +195,7 @@ static void mob_free(Sim *s, Mob *m)
 {
     int i, id = IDX(s, m) + 1;
     memset(m, 0, sizeof(*m));
+    s->mob_burn[id - 1] = 0;                            /* 0.9 */
     for (i = 0; i < MOB_MAX; i++) {
         if (s->mob[i].ride == id) s->mob[i].ride = 0;
         if (s->mob[i].foe == id) s->mob[i].foe = 0;
@@ -210,7 +213,9 @@ static void mob_die(Sim *s, Mob *m)
     if (m->kind == MOB_SHEEP) n = (m->flags & MF_SHEARED) ? 0 : 1;
     if (m->kind == MOB_SQUID) n = 1 + (int)(sim_rand(s) % 3);
     if (m->kind == MOB_SLIME && size > 1) n = 0;        /* only the smallest leave slimeballs */
-    if (t->drop) sim_drop_item(s, x, y, z, m->kind == MOB_SHEEP ? (item_t)WOOL_OF(m->extra >> 4) : t->drop, n);   /* 0.8: its own colour */
+    item_t drop = m->kind == MOB_SHEEP ? (item_t)WOOL_OF(m->extra >> 4) : t->drop;   /* 0.8: its own colour */
+    if (m->kind == MOB_PIG && s->mob_burn[IDX(s, m)]) drop = I_COOKED_PORKCHOP;   /* 0.9: a pig that burns to death, as in Beta */
+    if (drop) sim_drop_item(s, x, y, z, drop, n);
     if (m->kind == MOB_SKELETON) sim_drop_item(s, x, y, z, I_BONE, (int)(sim_rand(s) % 3));
     if (m->extra & MX_SADDLE) sim_drop_item(s, x, y, z, I_SADDLE, 1);
     s->hash = sim_mix(s->hash, 0xDE000000u | m->kind);
@@ -271,6 +276,7 @@ static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
     if (i == MOB_MAX) return NULL;
     m = &s->mob[i];
     memset(m, 0, sizeof(*m));
+    s->mob_burn[i] = 0;                                 /* 0.9 */
     m->kind = (uint8_t)kind;
     m->size = 1;
     m->health = MOBS[kind].health;
@@ -288,8 +294,9 @@ static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
 }
 
 /* ---- explosions ---- */
-/* r: 3 for a creeper, 1 for a ghast's fireball (0.7), which hurts less and breaks less */
-static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause)
+/* r: 3 for a creeper, 1 for a ghast's fireball (0.7), which hurts less and breaks less; 0.9: 4 for TNT, 5 for a bed in
+ * the Nether, which also sets fire (flaming) to a third of the cells it emptied that have a solid block under them */
+static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause, int flaming)
 {
     int32_t cx = fx_floor(x), cy = fx_floor(y), cz = fx_floor(z), i, j, k;
     uint32_t ev = SIM_EV_BOOM;
@@ -300,6 +307,12 @@ static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cau
         if (cy + j < 1 || cy + j >= WORLD_H) continue;
         if (r2 <= in || (r2 <= edge && sim_rand(s) % 2)) sim_blast_block(w, s, cx + i, cy + j, cz + k);
     }
+    if (flaming)
+        for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
+            if (i * i + j * j + k * k > edge || cy + j < 1 || cy + j >= WORLD_H) continue;
+            if (world_get(w, cx + i, cy + j, cz + k) == B_AIR && BLOCKS[world_get(w, cx + i, cy + j - 1, cz + k)].opaque
+                && sim_rand(s) % 3 == 0) fire_place(w, s, cx + i, cy + j, cz + k, 0);
+        }
     d = len3(s->pl.x - x, s->pl.y + PL_H / 2 - y, s->pl.z - z);
     if (d < reach) {
         fx32 kx = s->pl.x - x, kz = s->pl.z - z, kl = len3(kx, 0, kz);
@@ -316,6 +329,8 @@ static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cau
     s->hash = sim_mix(s->hash, 0xB0000000u ^ (uint32_t)cx ^ ((uint32_t)cz << 12) ^ ((uint32_t)cy << 24));
     return ev;
 }
+static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause) { return explode_at(w, s, x, y, z, r, cause, 0); }
+uint32_t mob_explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause, int flaming) { return explode_at(w, s, x, y, z, r, cause, flaming); }
 
 /* ---- arrows and thrown eggs ---- */
 static void arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from)
@@ -800,6 +815,27 @@ static void mob_landed(World *w, Sim *s, const Mob *m, int was_ground, fx32 vy0)
 }
 
 /* ---- one creature's tick ---- */
+/* 0.9: standing in fire hurts and sets a creature alight for 15 seconds (lava: 30), as in Beta; burning hurts once a
+ * second; water puts it out. Ghasts and zombie pigmen never burn */
+static void mob_fire(World *w, Sim *s, Mob *m)
+{
+    uint16_t *burn = &s->mob_burn[IDX(s, m)];
+    fx32 hw = mob_width(m) - 4, h = mob_height(m) - 4;
+    int32_t x, y, z;
+    int fire = 0;
+    if (m->b.in_water == LIQ_WATER || m->kind == MOB_GHAST || m->kind == MOB_PIGMAN) { *burn = 0; return; }
+    for (y = fx_floor(m->b.y + 4); y <= fx_floor(m->b.y + h) && !fire; y++)
+        for (z = fx_floor(m->b.z - hw); z <= fx_floor(m->b.z + hw) && !fire; z++)
+            for (x = fx_floor(m->b.x - hw); x <= fx_floor(m->b.x + hw) && !fire; x++)
+                fire = state_base(world_get(w, x, y, z)) == B_FIRE;
+    if (m->b.in_water == LIQ_LAVA) *burn = 600;
+    if (fire) {
+        if (*burn < 300) *burn = 300;
+        if (m->age % 10 == 0) { m->hurt = 0; mob_damage(s, m, 1, 0, 0, 0); }
+    } else if (*burn && m->b.in_water != LIQ_LAVA && !(--*burn % 20)) { m->hurt = 0; mob_damage(s, m, 1, 0, 0, 0); }
+    if (m->health && *burn) m->flags |= MF_BURNING;
+}
+
 static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 {
     const MobInfo *t = &MOBS[m->kind];
@@ -986,6 +1022,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         }
     }
     if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0 && m->kind != MOB_GHAST && m->kind != MOB_PIGMAN) { m->hurt = 0; mob_damage(s, m, 4, 0, 0, 0); }
+    if (m->health) mob_fire(w, s, m);                   /* 0.9 */
     return ev;
 }
 
@@ -1141,6 +1178,7 @@ uint32_t mob_digest(const Sim *s, uint32_t h)
         h = sim_mix(h, m->age | ((uint32_t)m->wait << 16));
         h = sim_mix(h, m->size | ((uint32_t)m->extra << 8) | ((uint32_t)m->ride << 16) | ((uint32_t)m->foe << 24));   /* 0.6.1 */
         h = sim_mix(sim_mix(sim_mix(h, m->timer), (uint32_t)m->wx), (uint32_t)m->wz);
+        if (s->mob_burn[i]) h = sim_mix(h, 0xF1000000u | s->mob_burn[i]);   /* 0.9: only while it burns, so older runs keep their digest */
     }
     for (i = 0; i < ARROW_MAX; i++) {
         const Arrow *a = &s->arrow[i];
@@ -1154,6 +1192,7 @@ uint32_t mob_digest(const Sim *s, uint32_t h)
         const Fall *f = &s->fall[i];
         if (!f->id) continue;
         h = sim_mix(sim_mix(sim_mix(sim_mix(sim_mix(h, (uint32_t)f->x), (uint32_t)f->y), (uint32_t)f->z), (uint32_t)f->vy), f->id);
+        if (f->fuse) h = sim_mix(h, f->fuse);           /* 0.9: primed TNT */
     }
     return h;
 }

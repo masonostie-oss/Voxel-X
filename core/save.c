@@ -402,6 +402,10 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += 13;
         ow_w16(o + n, sim->map_next);                   /* 0.8.3: maps handed out so far */
         n += 2;
+        ow_w16(o + n, sim->burn);                       /* 0.9: the player burning; then the kept creatures' burning and */
+        n += 2;                                         /* the kept primed TNT's fuses, in the orders written above */
+        for (i = 0; i < MOB_MAX; i++) if (sim->mob[i].health) { ow_w16(o + n, sim->mob_burn[i]); n += 2; }
+        for (i = 0; i < FALL_MAX; i++) if (sim->fall[i].id) o[n++] = sim->fall[i].fuse;
     }
     return n;
 }
@@ -562,6 +566,12 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                     sim.bed_z = (int32_t)ow_r32(p + o + 9);
                                     o += 13;
                                     if (o + 2 <= len) { sim.map_next = (uint16_t)ow_r16(p + o); o += 2; }   /* 0.8.3 */
+                                    if (o + 2 + 2 * nm + nf <= len) {   /* 0.9: burning and fuses */
+                                        sim.burn = (uint16_t)ow_r16(p + o);
+                                        o += 2;
+                                        for (i = 0; i < nm; i++, o += 2) sim.mob_burn[i] = sim.mob[i].health ? (uint16_t)ow_r16(p + o) : 0;
+                                        for (i = 0; i < nf; i++, o++) sim.fall[i].fuse = sim.fall[i].id == B_TNT ? p[o] : 0;
+                                    }
                                 }
                             }
                         }
