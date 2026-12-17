@@ -85,8 +85,14 @@ uint32_t portal_tick(World *w, Sim *s)
     s->port_build = 1;
     s->riding = 0;
     if (IN_NETHER(px)) {
-        s->pl.x = FXI(((px - NETHER_MID) * 8)) + 2048;
-        s->pl.z = FXI(pz * 8) + 2048;
+        int32_t ox = (px - NETHER_MID) * 8, oz = pz;   /* 0.9.3: kept inside the overworld (and the numbers), not past
+                                                         * its edge into the Nether or wrapped round */
+        if (ox < -NETHER_X0) ox = -NETHER_X0;
+        if (ox > NETHER_X0 - 64) ox = NETHER_X0 - 64;
+        if (oz < -NETHER_X0 / 8) oz = -NETHER_X0 / 8;
+        if (oz > NETHER_X0 / 8) oz = NETHER_X0 / 8;
+        s->pl.x = FXI(ox) + 2048;
+        s->pl.z = FXI(oz * 8) + 2048;
     } else {
         s->pl.x = FXI(NETHER_MID + (px >> 3)) + 2048;
         s->pl.z = FXI(pz >> 3) + 2048;
@@ -127,6 +133,7 @@ void portal_arrive(World *w, Sim *s)
             bid_t b;
             if (k == 0) b = (i == -1 || i == 2 || j == -1 || j == 3) ? B_OBSIDIAN : B_AIR;
             else b = j == -1 ? B_OBSIDIAN : B_AIR;   /* a floor to stand on either side, and room above it */
+            if (world_get(w, x + i, y + j, z + k) != b) sim_drop_ent(w, s, x + i, y + j, z + k);   /* 0.9.3: a chest in the way spills */
             sim_set_block(w, s, x + i, y + j, z + k, b);
         }
         fill(w, s, x, y, z, 1);

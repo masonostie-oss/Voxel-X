@@ -4710,6 +4710,82 @@ static void test_speed091(void)
     free(w);
 }
 
+/* 0.9.3: the bug hunt through 0.3 to 0.8 */
+static void test_bugs093(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    BlockEnt *e;
+    Arrow a, b;
+    uint8_t buf[32];
+    uint32_t ev;
+    int i, n, ok;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    calm_n(w, &s, &in, 2);
+
+    /* 1. a portal frame built on the far side over a chest: its contents spill, none left behind for a new chest */
+    for (i = 6; i <= 11; i++) for (n = 101; n < WORLD_H; n++) for (ok = 6; ok <= 10; ok++) world_set(w, i, n, ok, B_AIR);
+    world_set(w, 9, 102, 9, B_CHEST);
+    e = &s.ent[0];
+    memset(e, 0, sizeof(*e));
+    e->kind = ENT_CHEST; e->x = 9; e->y = 102; e->z = 9;
+    e->s[3].item = B_COBBLE; e->s[3].count = 5;
+    memset(s.drop, 0, sizeof(s.drop));
+    portal_arrive(w, &s);
+    for (i = 0, n = 0; i < DROP_MAX; i++) n += s.drop[i].k.item == B_COBBLE ? s.drop[i].k.count : 0;
+    CHECK(world_get(w, 9, 102, 9) == B_AIR && !sim_ent(&s, 9, 102, 9) && n == 5, "a portal frame built over a chest spills it");
+
+    /* 2. a chest put where an old entry was left behind starts empty */
+    memset(s.drop, 0, sizeof(s.drop));
+    for (i = -2; i <= 3; i++) for (n = 99; n <= 106; n++) for (ok = 5; ok <= 11; ok++) world_set(w, i + 8, n, ok, n < 101 ? B_STONE : B_AIR);
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; s.fall_top = s.pl.y;
+    memset(e, 0, sizeof(*e));
+    e->kind = ENT_CHEST; e->x = 8; e->y = 101; e->z = 9;
+    e->s[0].item = B_COBBLE; e->s[0].count = 64;
+    s.inv.s[0].item = B_CHEST; s.inv.s[0].count = 1; in.sel = 0;
+    ok = aim_at(w, &s, &in, 8, 100, 9);
+    in.press = in.held = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = in.held = 0;
+    for (i = 0, n = 0; i < ENT_MAX; i++) n += s.ent[i].kind && s.ent[i].x == 8 && s.ent[i].y == 101 && s.ent[i].z == 9;
+    e = sim_ent(&s, 8, 101, 9);
+    CHECK(ok && (ev & SIM_EV_PLACED) && n == 1 && e && e->kind == ENT_CHEST && !e->s[0].count, "a new chest is empty");
+
+    /* 3. a dispenser's arrow stays one through a save or a replay's start */
+    memset(&a, 0, sizeof(a));
+    a.from = ARROW_PLAYER; a.pad = ARROW_DISPENSED; a.age = 7;
+    arrow_pack(&a, buf); arrow_unpack(&b, buf);
+    CHECK(b.from == ARROW_PLAYER && b.pad == ARROW_DISPENSED && b.age == 7, "a dispensed arrow is packed as one");
+
+    /* 4. armor guards against a dispenser's arrow as against a skeleton's */
+    for (i = 0; i < ARMOR_N; i++) { s.armor[i].item = (item_t)(I_DIAMOND_HELMET + i); s.armor[i].count = 1; s.armor[i].used = 0; }
+    s.health = HEALTH_MAX; s.armor_carry = 0;
+    sim_hurt(&s, 3, HURT_ARROW);
+    CHECK(s.health == HEALTH_MAX && s.armor[1].used > 0, "armor takes a dispenser's arrow");
+    memset(s.armor, 0, sizeof(s.armor));
+
+    /* 5. a portal far out in the Nether comes out inside the overworld, not in the Nether */
+    world_set_center(w, (NETHER_MID + 40000) >> 4, 0);
+    fill(w);
+    s.pl.x = FXI(NETHER_MID + 40000) + 2048; s.pl.y = FXI(70); s.pl.z = FXI(8) + 2048;
+    world_set(w, NETHER_MID + 40000, 70, 8, B_PORTAL);
+    s.portal = 200; s.port_cool = s.port_build = 0;
+    ev = portal_tick(w, &s);
+    CHECK((ev & SIM_EV_PORTAL) && !IN_NETHER(fx_floor(s.pl.x)) && fx_floor(s.pl.x) > 0 && fx_floor(s.pl.z) == 64,
+          "a portal far out in the Nether leads into the overworld");
+    free(w);
+    printf("0.9.3 bug hunt ok\n");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -5260,6 +5336,7 @@ int main(void)
     test_farm08();
     test_home08();
     test_signs08();
+    test_bugs093();
     test_fixes081();
     test_left081();
     test_speed082();
