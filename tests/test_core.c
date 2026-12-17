@@ -1164,7 +1164,7 @@ static void test_world05(void)
         memset(&inv, 0, sizeof(inv));
         slots_add(inv.s, INV_N, B_SPRUCE_LOG, 1);
         for (r = 0; r < RECIPE_N; r++) if (RECIPES[r].in[0] == B_SPRUCE_LOG) break;
-        CHECK(r < RECIPE_N && RECIPES[r].out == B_PLANKS && can_craft(&inv, r), "spruce logs make planks");
+        CHECK(r < RECIPE_N && RECIPES[r].out == B_SPRUCE_PLANKS && can_craft(&inv, r), "spruce logs make spruce planks");   /* 0.7.3 */
     }
 
     /* buckets: fill one from a spring, pour it out again (survival, standing on the shelf) */
@@ -1808,6 +1808,114 @@ static void test_fixes072(void)
     free(w);
 }
 
+/* ---- 0.7.3: Mason's play notes. Cactus, sugar cane, ice, and every wood's own planks, slabs, stairs, doors, buttons, plates ---- */
+static int recipe_of(item_t out) { int r; for (r = 0; r < RECIPE_N; r++) if (RECIPES[r].out == out) return r; return -1; }
+
+static void test_polish073(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    Inventory inv;
+    int i, k, grown = 0, cacti = 0, r;
+    fx32 v_stone, v_ice;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+
+    /* a cactus may not touch a solid block at its sides: one put beside it knocks it off */
+    world_set(w, 12, 100, 8, B_SAND);
+    put(w, &s, 12, 101, 8, "cactus");
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 12, 101, 8) == B_CACTUS, "a lone cactus on sand stays");
+    put(w, &s, 12, 101, 9, "stone");
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 12, 101, 8) == B_AIR, "a block beside a cactus knocks it off");
+
+    /* cactus and sugar cane grow by themselves, up to three tall */
+    for (i = 0; i < 35; i++) {
+        int32_t x = -5 + (i % 7) * 3, z = -5 + (i / 7) * 3;
+        world_set(w, x, 100, z, B_SAND);
+        world_set(w, x, 101, z, B_CACTUS);
+    }
+    for (k = 0; k < 6000; k++) {
+        sim_step(w, &s, &in);
+        s.pl.x = FXI(-3) + 2048; s.pl.z = FXI(0) + 2048; s.health = 20; s.food = 20;
+    }
+    for (i = 0; i < 35; i++) {
+        int32_t x = -5 + (i % 7) * 3, z = -5 + (i / 7) * 3, h = 0;
+        while (world_get(w, x, 101 + h, z) == B_CACTUS) h++;
+        if (h) cacti++;
+        if (h > 1) grown++;
+        CHECK(h <= 3, "a cactus stops at three tall");
+    }
+    CHECK(cacti == 35 && grown > 0, "cactus grows");
+
+    /* ice is slippery: speed builds up and dies away slowly */
+    for (k = 0; k < 2; k++) {
+        fx32 v;
+        for (i = 0; i < 9 * 9; i++) world_set(w, -6 + i % 9, 100, -6 + i / 9, k ? B_ICE : B_STONE);
+        sim_init(&s, 0);
+        s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+        memset(&in, 0, sizeof(in));
+        step_n(w, &s, &in, 3);
+        in.fwd = 1;
+        step_n(w, &s, &in, 20);
+        in.fwd = 0;
+        step_n(w, &s, &in, 3);
+        v = s.pl.vz < 0 ? -s.pl.vz : s.pl.vz;
+        if (k) v_ice = v; else v_stone = v;
+    }
+    CHECK(v_ice > 4 * v_stone && v_ice > 0, "on ice the player slides on");
+
+    /* each log makes its own planks; tools take any planks; slabs, stairs, doors, buttons and plates keep their wood */
+    memset(&inv, 0, sizeof(inv));
+    slots_add(inv.s, INV_N, B_BIRCH_LOG, 1);
+    r = recipe_of(B_BIRCH_PLANKS);
+    CHECK(r >= 0 && RECIPES[r].in[0] == B_BIRCH_LOG && can_craft(&inv, r), "birch logs make birch planks");
+    memset(&inv, 0, sizeof(inv));
+    slots_add(inv.s, INV_N, B_BIRCH_PLANKS, 6);
+    CHECK(can_craft(&inv, recipe_of(I_STICK)) && can_craft(&inv, recipe_of(B_TABLE)), "birch planks make sticks and a table");
+    CHECK(!can_craft(&inv, recipe_of(B_DOOR)) && can_craft(&inv, recipe_of(B_BIRCH_DOOR)), "birch planks make a birch door, not an oak one");
+    CHECK(can_craft(&inv, recipe_of(B_BIRCH_SLAB)) && can_craft(&inv, recipe_of(B_BIRCH_STAIRS))
+          && can_craft(&inv, recipe_of(B_BIRCH_BUTTON)) && can_craft(&inv, recipe_of(B_BIRCH_PLATE))
+          && !can_craft(&inv, recipe_of(B_PLANK_SLAB)), "and birch slabs, stairs, buttons and plates");
+    craft_take(&inv, recipe_of(I_STICK));
+    CHECK(inv_count(&inv, B_BIRCH_PLANKS) == 4, "sticks take the birch planks");
+    CHECK(BLOCKS[st("spruce_door[facing=east,half=upper,open=true,powered=true]")].shape
+          && BLOCKS[st("birch_button[facing=west,powered=true]")].shape == SHAPE_KNOB_W, "the new doors and buttons have every state");
+
+    /* a birch door opens as a birch door; a spruce button springs back; a birch plate goes down under the player */
+    sim_init(&s, 0);
+    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    put(w, &s, 10, 101, 8, "birch_door[facing=south,half=lower,open=false]");
+    put(w, &s, 10, 102, 8, "birch_door[facing=south,half=upper,open=false]");
+    rs_door_set(w, &s, 10, 101, 8, 1, 0);
+    CHECK(world_get(w, 10, 101, 8) == st("birch_door[facing=south,half=lower,open=true]")
+          && world_get(w, 10, 102, 8) == st("birch_door[facing=south,half=upper,open=true]"), "a birch door opens as birch");
+    world_set(w, 8, 101, 3, B_STONE);
+    put(w, &s, 8, 101, 2, "spruce_button[facing=north,powered=false]");
+    CHECK(rs_use(w, &s, 8, 101, 2) && rs_on(world_get(w, 8, 101, 2)) && state_base(world_get(w, 8, 101, 2)) == B_SPRUCE_BUTTON,
+          "a spruce button goes in");
+    step_n(w, &s, &in, 40);
+    CHECK(world_get(w, 8, 101, 2) == st("spruce_button[facing=north,powered=false]"), "and springs back");
+    world_set(w, -3, 100, 0, B_STONE);                 /* a plate needs a solid block under it, and ice is not one */
+    put(w, &s, -3, 101, 0, "birch_pressure_plate[powered=false]");
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, -3, 101, 0) == st("birch_pressure_plate[powered=true]"), "a birch plate goes down under the player");
+    printf("  polish 0.7.3: %d of 35 cacti grew, ice %d vs stone %d after letting go, %d recipes\n", grown, (int)v_ice, (int)v_stone, RECIPE_N);
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -1828,6 +1936,7 @@ int main(void)
     test_redstone07();
     test_gaps071();
     test_fixes072();
+    test_polish073();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

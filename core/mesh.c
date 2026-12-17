@@ -71,8 +71,7 @@ static uint8_t lean_level(int l)
 static int wire_joins(int id)
 {
     int b = state_base((bid_t)id);
-    return b == B_WIRE || b == B_REDSTONE_TORCH || b == B_LEVER || b == B_BUTTON || b == B_STONE_PLATE
-        || b == B_WOOD_PLATE || b == B_REPEATER;
+    return b == B_WIRE || b == B_REDSTONE_TORCH || b == B_LEVER || IS_BUTTON(b) || IS_PLATE(b) || b == B_REPEATER;
 }
 
 static int wire_mask(const bid_t *blk, int p)

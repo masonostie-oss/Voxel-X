@@ -107,13 +107,17 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_CHEST].burn = 300;
     BLOCK_ITEMS[B_PLANK_SLAB].burn = 150;
     BLOCK_ITEMS[B_PLANK_STAIRS].burn = 300;
-    BLOCK_ITEMS[B_DOOR].stack = 1;
+    BLOCK_ITEMS[B_BIRCH_PLANKS].burn = BLOCK_ITEMS[B_SPRUCE_PLANKS].burn = 300;     /* 0.7.3 */
+    BLOCK_ITEMS[B_BIRCH_SLAB].burn = BLOCK_ITEMS[B_SPRUCE_SLAB].burn = 150;
+    BLOCK_ITEMS[B_BIRCH_STAIRS].burn = BLOCK_ITEMS[B_SPRUCE_STAIRS].burn = 300;
+    BLOCK_ITEMS[B_DOOR].stack = BLOCK_ITEMS[B_BIRCH_DOOR].stack = BLOCK_ITEMS[B_SPRUCE_DOOR].stack = 1;
     BLOCK_ITEMS[B_COBBLE].smelt = B_STONE;
     BLOCK_ITEMS[B_SAND].smelt = B_GLASS;
     BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
     BLOCK_ITEMS[B_GOLD_ORE].smelt = I_GOLD_INGOT;
     BLOCK_ITEMS[B_DEAD_BUSH].burn = 100;
-    BLOCK_ITEMS[B_WOOD_PLATE].burn = 300;
+    BLOCK_ITEMS[B_WOOD_PLATE].burn = BLOCK_ITEMS[B_BIRCH_PLATE].burn = BLOCK_ITEMS[B_SPRUCE_PLATE].burn = 300;
+    BLOCK_ITEMS[B_BIRCH_BUTTON].burn = BLOCK_ITEMS[B_SPRUCE_BUTTON].burn = 100;
     BLOCK_ITEMS[B_REDSTONE_ORE].smelt = I_REDSTONE;
     BLOCK_ITEMS[B_PISTON_HEAD].stack = 0;               /* never an item */
     BLOCK_ITEMS[B_PORTAL].stack = 0;
@@ -234,8 +238,8 @@ const Recipe RECIPES[] = {
     R2(I_DIAMOND_SHOVEL, 1, 1, I_DIAMOND, 1, I_STICK, 2),
     R2(I_DIAMOND_SWORD, 1, 1, I_DIAMOND, 2, I_STICK, 1),
     /* 0.5.1: every log makes planks, as in Beta */
-    R1(B_PLANKS,       4, 0, B_BIRCH_LOG, 1),
-    R1(B_PLANKS,       4, 0, B_SPRUCE_LOG, 1),
+    R1(B_BIRCH_PLANKS, 4, 0, B_BIRCH_LOG, 1),    /* 0.7.3: each log makes its own planks */
+    R1(B_SPRUCE_PLANKS, 4, 0, B_SPRUCE_LOG, 1),
     /* 0.6 */
     R2(I_BOW,          1, 1, I_STICK, 3, I_STRING, 3),
     R3(I_ARROW,        4, 1, I_FLINT, 1, I_STICK, 1, I_FEATHER, 1),
@@ -290,15 +294,58 @@ const Recipe RECIPES[] = {
     R1(I_DIAMOND_CHEST,  1, 1, I_DIAMOND, 8),
     R1(I_DIAMOND_LEGS,   1, 1, I_DIAMOND, 7),
     R1(I_DIAMOND_BOOTS,  1, 1, I_DIAMOND, 4),
+    /* 0.7.3: birch and spruce make their own slabs, stairs, doors, buttons and plates */
+    R1(B_BIRCH_SLAB,    6, 1, B_BIRCH_PLANKS, 3),
+    R1(B_SPRUCE_SLAB,   6, 1, B_SPRUCE_PLANKS, 3),
+    R1(B_BIRCH_STAIRS,  4, 1, B_BIRCH_PLANKS, 6),
+    R1(B_SPRUCE_STAIRS, 4, 1, B_SPRUCE_PLANKS, 6),
+    R1(B_BIRCH_DOOR,    1, 1, B_BIRCH_PLANKS, 6),
+    R1(B_SPRUCE_DOOR,   1, 1, B_SPRUCE_PLANKS, 6),
+    R1(B_BIRCH_BUTTON,  1, 0, B_BIRCH_PLANKS, 1),
+    R1(B_SPRUCE_BUTTON, 1, 0, B_SPRUCE_PLANKS, 1),
+    R1(B_BIRCH_PLATE,   1, 0, B_BIRCH_PLANKS, 2),
+    R1(B_SPRUCE_PLATE,  1, 0, B_SPRUCE_PLANKS, 2),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
+
+/* 0.7.3: a recipe that asks for oak planks takes planks of any wood, unless what it makes is of one wood */
+static int any_wood(int r, int i)
+{
+    item_t o = RECIPES[r].out;
+    return RECIPES[r].in[i] == B_PLANKS && !IS_SLAB(o) && !IS_STAIRS(o) && !IS_PLANKS(o) && !IS_WOOD_DOOR(o)
+        && !IS_BUTTON(o) && !IS_WOOD_PLATE(o);
+}
+
+int craft_count(const Inventory *inv, int r, int i)
+{
+    if (any_wood(r, i)) return inv_count(inv, B_PLANKS) + inv_count(inv, B_BIRCH_PLANKS) + inv_count(inv, B_SPRUCE_PLANKS);
+    return inv_count(inv, RECIPES[r].in[i]);
+}
+
+void craft_take(Inventory *inv, int r)
+{
+    int i;
+    for (i = 0; i < RECIPE_IN; i++) {
+        int n = RECIPES[r].n[i];
+        if (!n) continue;
+        if (any_wood(r, i)) {                           /* oak first, then birch, then spruce */
+            static const item_t W[3] = { B_PLANKS, B_BIRCH_PLANKS, B_SPRUCE_PLANKS };
+            int k;
+            for (k = 0; k < 3 && n > 0; k++) {
+                int have = inv_count(inv, W[k]), take = have < n ? have : n;
+                inv_take(inv, W[k], take);
+                n -= take;
+            }
+        } else inv_take(inv, RECIPES[r].in[i], n);
+    }
+}
 
 int can_craft(const Inventory *inv, int r)
 {
     int i;
     if (r < 0 || r >= RECIPE_N) return 0;
     for (i = 0; i < RECIPE_IN; i++)
-        if (RECIPES[r].n[i] && inv_count(inv, RECIPES[r].in[i]) < RECIPES[r].n[i]) return 0;
+        if (RECIPES[r].n[i] && craft_count(inv, r, i) < RECIPES[r].n[i]) return 0;
     return 1;
 }
 
@@ -320,7 +367,9 @@ const item_t CREATIVE_ITEMS[] = {
     I_PAPER, I_SUGAR, I_BOWL, I_MUSHROOM_STEW, I_CLAY_BALL, I_BRICK, I_LAPIS, I_SNOWBALL,
     I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS,
     I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS,
-    I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, 0
+    I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS,
+    B_BIRCH_PLANKS, B_SPRUCE_PLANKS, B_BIRCH_SLAB, B_SPRUCE_SLAB, B_BIRCH_STAIRS, B_SPRUCE_STAIRS,   /* 0.7.3 */
+    B_BIRCH_DOOR, B_SPRUCE_DOOR, B_BIRCH_BUTTON, B_SPRUCE_BUTTON, B_BIRCH_PLATE, B_SPRUCE_PLATE, 0
 };
 
 /* ---- day and night ---- */

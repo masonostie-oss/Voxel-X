@@ -108,8 +108,13 @@ static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
     /* forward = (sin, cos), right = (-cos, sin) */
     wx = fx_mul(speed, s * in->fwd - c * in->strafe);
     wz = fx_mul(speed, c * in->fwd + s * in->strafe);
-    p->vx = (p->vx + wx) / 2;
-    p->vz = (p->vz + wz) / 2;
+    if (p->on_ground && !p->flying && state_base(world_get(w, fx_floor(p->x), fx_floor(p->y - 256), fx_floor(p->z))) == B_ICE) {
+        p->vx = p->vx - p->vx / 10 + wx / 10;              /* 0.7.3: ice is slippery: speed comes and goes slowly */
+        p->vz = p->vz - p->vz / 10 + wz / 10;
+    } else {
+        p->vx = (p->vx + wx) / 2;
+        p->vz = (p->vz + wz) / 2;
+    }
     if (!in->fwd && !in->strafe) {
         if (p->vx > -16 && p->vx < 16) p->vx = 0;
         if (p->vz > -16 && p->vz < 16) p->vz = 0;

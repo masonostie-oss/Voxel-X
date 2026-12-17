@@ -32,6 +32,8 @@ enum {
     B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, B_IRON_DOOR,                       /* 0.7.1: filling the gaps */
     B_STONE_SLAB, B_SANDSTONE_SLAB, B_SMOOTH_STONE, B_JACK_O_LANTERN,
     B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK,
+    B_BIRCH_PLANKS, B_SPRUCE_PLANKS, B_BIRCH_SLAB, B_SPRUCE_SLAB, B_BIRCH_STAIRS, B_SPRUCE_STAIRS,   /* 0.7.3: each wood has its own */
+    B_BIRCH_DOOR, B_SPRUCE_DOOR, B_BIRCH_BUTTON, B_SPRUCE_BUTTON, B_BIRCH_PLATE, B_SPRUCE_PLATE,
     B_COUNT
 };
 enum {
@@ -53,7 +55,9 @@ enum {
     T_SLAB_SIDE, T_SLAB_TOP, T_JACK_FACE, T_IRON_BLOCK, T_GOLD_BLOCK, T_DIAMOND_BLOCK, T_LAPIS_BLOCK,
     T_TORCH_LEAN, T_TORCH_LEAN_R, T_RTORCH_ON_LEAN, T_RTORCH_ON_LEAN_R, T_RTORCH_OFF_LEAN, T_RTORCH_OFF_LEAN_R,   /* 0.7.2: torches on walls */
     T_WIRE_J_OFF, T_WIRE_J_ON = T_WIRE_J_OFF + 16,             /* 0.7.2: wire joined to its neighbours, 16 ways each */
-    T_COUNT = T_WIRE_J_ON + 16
+    T_BIRCH_PLANKS = T_WIRE_J_ON + 16, T_SPRUCE_PLANKS,             /* 0.7.3 */
+    T_BIRCH_DOOR_LOW, T_BIRCH_DOOR_TOP, T_SPRUCE_DOOR_LOW, T_SPRUCE_DOOR_TOP,
+    T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -85,8 +89,16 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
 #define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
 #define IS_LEAVES(b) ((b) == B_LEAVES || (b) == B_BIRCH_LEAVES || (b) == B_SPRUCE_LEAVES)
 #define IS_LOG(b)    ((b) == B_LOG || (b) == B_BIRCH_LOG || (b) == B_SPRUCE_LOG)   /* default states only */
-#define IS_DOOR(b)   ((b) == B_DOOR || (b) == B_IRON_DOOR)                          /* 0.7.1 */
+#define IS_WOOD_DOOR(b) ((b) == B_DOOR || (b) == B_BIRCH_DOOR || (b) == B_SPRUCE_DOOR)  /* 0.7.3: one of each wood */
+#define IS_DOOR(b)   (IS_WOOD_DOOR(b) || (b) == B_IRON_DOOR)                        /* 0.7.1 */
+#define IS_BUTTON(b) ((b) == B_BUTTON || (b) == B_BIRCH_BUTTON || (b) == B_SPRUCE_BUTTON)
+#define IS_WOOD_PLATE(b) ((b) == B_WOOD_PLATE || (b) == B_BIRCH_PLATE || (b) == B_SPRUCE_PLATE)
+#define IS_PLATE(b)  ((b) == B_STONE_PLATE || IS_WOOD_PLATE(b))
 #define IS_SAPLING(b) ((b) == B_OAK_SAPLING || (b) == B_BIRCH_SAPLING || (b) == B_SPRUCE_SAPLING)
+#define IS_PLANKS(b) ((b) == B_PLANKS || (b) == B_BIRCH_PLANKS || (b) == B_SPRUCE_PLANKS)    /* 0.7.3 */
+#define IS_SLAB(b)   ((b) == B_PLANK_SLAB || (b) == B_COBBLE_SLAB || (b) == B_STONE_SLAB || (b) == B_SANDSTONE_SLAB \
+                      || (b) == B_BIRCH_SLAB || (b) == B_SPRUCE_SLAB)
+#define IS_STAIRS(b) ((b) == B_PLANK_STAIRS || (b) == B_COBBLE_STAIRS || (b) == B_BIRCH_STAIRS || (b) == B_SPRUCE_STAIRS)
 #define LIQ_FALLING 8
 int liquid_state(int liquid, int level);          /* the water or lava state with that level */
 /* shaped blocks (slabs, stairs, doors) are made of boxes in quarter-block units, 0..4 on each axis */
@@ -298,6 +310,9 @@ typedef struct { item_t out; uint8_t nout; uint8_t table; item_t in[RECIPE_IN]; 
 extern const Recipe RECIPES[];
 extern const int RECIPE_N;
 int  can_craft(const Inventory *inv, int recipe);
+/* 0.7.3: what a recipe counts and takes. Planks of any wood do, unless the recipe makes something of one wood (a slab, stairs) */
+int  craft_count(const Inventory *inv, int recipe, int input);
+void craft_take(Inventory *inv, int recipe);
 extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, ends with 0 */
 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
@@ -458,7 +473,7 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    9             /* the block/item set this build knows (9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    10            /* the block/item set this build knows (10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

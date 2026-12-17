@@ -23,7 +23,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLK("Grass",       "grass_block",    NULL,          1, 1,  0, T_GRASS_TOP,   T_GRASS_SIDE,  T_DIRT,       B_DIRT,       6, TOOL_SHOVEL, 0),
     BLK("Dirt",        "dirt",           NULL,          1, 1,  0, T_DIRT,        T_DIRT,        T_DIRT,       B_DIRT,       5, TOOL_SHOVEL, 0),
     BLK("Cobble",      "cobblestone",    NULL,          1, 1,  0, T_COBBLE,      T_COBBLE,      T_COBBLE,     B_COBBLE,    20, TOOL_PICK,   1),
-    BLK("Planks",      "oak_planks",     NULL,          1, 1,  0, T_PLANKS,      T_PLANKS,      T_PLANKS,     B_PLANKS,    20, TOOL_AXE,    0),
+    BLK("Oak planks",  "oak_planks",     NULL,          1, 1,  0, T_PLANKS,      T_PLANKS,      T_PLANKS,     B_PLANKS,    20, TOOL_AXE,    0),
     BLK("Log",         "oak_log",        "axis=y",      1, 1,  0, T_LOG_TOP,     T_LOG_SIDE,    T_LOG_TOP,    B_LOG,       20, TOOL_AXE,    0),
     BLK("Leaves",      "oak_leaves",     NULL,          1, 0,  0, T_LEAVES,      T_LEAVES,      T_LEAVES,     B_AIR,        2, TOOL_NONE,   0),
     BLF("Sand",        "sand",           1, 1, T_SAND,          T_SAND,           T_SAND,          B_SAND,         5, TOOL_SHOVEL, 0, BF_FALLS),
@@ -112,6 +112,21 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_DIAMOND_BLOCK, 50, TOOL_PICK, 3, SHAPE_BLOCK, 0, 0, 0 },
     { "Lapis block",   "lapis_block",    NULL, 1, 1, 0, { T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK },
       B_LAPIS_BLOCK, 30, TOOL_PICK, 2, SHAPE_BLOCK, 0, 0, 0 },
+    /* 0.7.3: birch and spruce planks, slabs and stairs (Beta made every log into oak planks) */
+    { "Birch planks",  "birch_planks",   NULL, 1, 1, 0, { T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS },
+      B_BIRCH_PLANKS, 20, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Spruce planks", "spruce_planks",  NULL, 1, 1, 0, { T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS },
+      B_SPRUCE_PLANKS, 20, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    SHP("Birch slab",     "birch_slab",     "type=bottom",  T_BIRCH_PLANKS,  B_BIRCH_SLAB,    20, TOOL_AXE, 0, SHAPE_SLAB_LOW),
+    SHP("Spruce slab",    "spruce_slab",    "type=bottom",  T_SPRUCE_PLANKS, B_SPRUCE_SLAB,   20, TOOL_AXE, 0, SHAPE_SLAB_LOW),
+    SHP("Birch stairs",   "birch_stairs",   "facing=south", T_BIRCH_PLANKS,  B_BIRCH_STAIRS,  20, TOOL_AXE, 0, SHAPE_STAIRS_S),
+    SHP("Spruce stairs",  "spruce_stairs",  "facing=south", T_SPRUCE_PLANKS, B_SPRUCE_STAIRS, 20, TOOL_AXE, 0, SHAPE_STAIRS_S),
+    SHP("Birch door",     "birch_door",     "facing=south,half=lower,open=false", T_BIRCH_DOOR_LOW,  B_BIRCH_DOOR,  30, TOOL_AXE, 0, SHAPE_PANEL_Z0),
+    SHP("Spruce door",    "spruce_door",    "facing=south,half=lower,open=false", T_SPRUCE_DOOR_LOW, B_SPRUCE_DOOR, 30, TOOL_AXE, 0, SHAPE_PANEL_Z0),
+    RS("Birch button",    "birch_button",   "facing=south,powered=false", 0, T_BIRCH_PLANKS,  B_BIRCH_BUTTON,  5, SHAPE_KNOB_S),
+    RS("Spruce button",   "spruce_button",  "facing=south,powered=false", 0, T_SPRUCE_PLANKS, B_SPRUCE_BUTTON, 5, SHAPE_KNOB_S),
+    RS("Birch plate",     "birch_pressure_plate",  "powered=false",       0, T_BIRCH_PLANKS,  B_BIRCH_PLATE,   5, SHAPE_PLATE),
+    RS("Spruce plate",    "spruce_pressure_plate", "powered=false",       0, T_SPRUCE_PLANKS, B_SPRUCE_PLATE,  5, SHAPE_PLATE),
 };
 typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
 int STATE_COUNT = B_COUNT;
@@ -379,6 +394,43 @@ static void gap_states(void)
     add_state(B_SPRUCE_SAPLING, "stage=1");
 }
 
+/* 0.7.3: the new woods' slabs, stairs, doors, buttons and plates have the same states as oak's (stone's, for the button) */
+static void wood_states(void)
+{
+    static const uint8_t STAIR[4] = { SHAPE_STAIRS_S, SHAPE_STAIRS_N, SHAPE_STAIRS_E, SHAPE_STAIRS_W };
+    static const uint8_t SHUT[4] = { SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3 };
+    static const uint8_t OPEN[4] = { SHAPE_PANEL_X0, SHAPE_PANEL_X3, SHAPE_PANEL_Z3, SHAPE_PANEL_Z0 };
+    static const uint8_t KNOB[4] = { SHAPE_KNOB_S, SHAPE_KNOB_N, SHAPE_KNOB_E, SHAPE_KNOB_W };
+    static char stairs[4][16], door[2][16][64], button[8][40];
+    int f, h, o, p, i, k, w;
+    add_state(B_BIRCH_SLAB, "type=top")->shape = SHAPE_SLAB_HIGH;
+    add_state(B_SPRUCE_SLAB, "type=top")->shape = SHAPE_SLAB_HIGH;
+    for (f = 1; f < 4; f++) {
+        snprintf(stairs[f], sizeof(stairs[f]), "facing=%s", FACING[f]);
+        add_state(B_BIRCH_STAIRS, stairs[f])->shape = STAIR[f];
+        add_state(B_SPRUCE_STAIRS, stairs[f])->shape = STAIR[f];
+    }
+    for (p = 0; p < 2; p++)
+        for (f = 0, i = 0; f < 4; f++) for (h = 0; h < 2; h++) for (o = 0; o < 2; o++, i++) {
+            if (!p && !f && !h && !o) continue;
+            snprintf(door[p][i], sizeof(door[p][i]), "facing=%s,half=%s,open=%s%s", FACING[f], h ? "upper" : "lower",
+                     o ? "true" : "false", p ? ",powered=true" : "");
+            for (w = 0; w < 2; w++) {
+                BlockInfo *b = add_state(w ? B_SPRUCE_DOOR : B_BIRCH_DOOR, door[p][i]);
+                b->shape = o ? OPEN[f] : SHUT[f];
+                if (h) memset(b->tex, w ? T_SPRUCE_DOOR_TOP : T_BIRCH_DOOR_TOP, 6);
+            }
+        }
+    for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 4; f++) {
+        if (!k && !f) continue;
+        snprintf(button[i], sizeof(button[i]), "facing=%s,powered=%s", FACING[f], k ? "true" : "false");
+        add_state(B_BIRCH_BUTTON, button[i])->shape = KNOB[f];
+        add_state(B_SPRUCE_BUTTON, button[i++])->shape = KNOB[f];
+    }
+    add_state(B_BIRCH_PLATE, "powered=true");
+    add_state(B_SPRUCE_PLATE, "powered=true");
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -411,6 +463,7 @@ void registry_init(void)
     world_states();
     redstone_states();
     gap_states();
+    wood_states();
 }
 
 int state_base(bid_t id)
@@ -526,6 +579,14 @@ void tex_generate(int t, uint16_t out[256])
             if (y % 4 == 3 || x == (y / 4) * 5 % 16) c = rgb(110, 84, 48);
             else c = speck(t, x / 3, y, 176, 138, 82, 10);
             break;
+        case T_BIRCH_PLANKS:                                              /* 0.7.3: pale birch, dark spruce */
+            if (y % 4 == 3 || x == (y / 4) * 5 % 16) c = rgb(156, 140, 96);
+            else c = speck(t, x / 3, y, 206, 190, 136, 8);
+            break;
+        case T_SPRUCE_PLANKS:
+            if (y % 4 == 3 || x == (y / 4) * 5 % 16) c = rgb(70, 50, 28);
+            else c = speck(t, x / 3, y, 120, 88, 54, 8);
+            break;
         case T_LOG_SIDE:  c = speck(t, x, y / 5, (x % 4 == 0) ? 74 : 112, (x % 4 == 0) ? 54 : 84, 48, 10); break;
         case T_LOG_TOP: {
             int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
@@ -582,11 +643,16 @@ void tex_generate(int t, uint16_t out[256])
             break;
         case T_DOOR_LOW:
         case T_DOOR_TOP:
-            if (x == 0 || x == 15 || y == 0 || y == 15) c = rgb(96, 70, 40);
-            else if (t == T_DOOR_TOP && x >= 3 && x <= 12 && y >= 3 && y <= 12 && x != 7 && x != 8 && y != 7 && y != 8) c = 0;
-            else if (t == T_DOOR_LOW && x == 12 && y >= 1 && y <= 2) c = rgb(60, 60, 64);   /* the handle */
-            else c = speck(t, x / 3, y, 176, 138, 82, 10);
-            break;
+        case T_BIRCH_DOOR_LOW: case T_BIRCH_DOOR_TOP: case T_SPRUCE_DOOR_LOW: case T_SPRUCE_DOOR_TOP: {
+            int top = t == T_DOOR_TOP || t == T_BIRCH_DOOR_TOP || t == T_SPRUCE_DOOR_TOP;
+            int wd = t >= T_SPRUCE_DOOR_LOW ? 2 : t >= T_BIRCH_DOOR_LOW ? 1 : 0;      /* 0.7.3: oak, birch, spruce */
+            static const uint8_t EDGE[3][3] = { { 96, 70, 40 }, { 150, 134, 92 }, { 58, 40, 22 } };
+            static const uint8_t WOOD[3][3] = { { 176, 138, 82 }, { 206, 190, 136 }, { 120, 88, 54 } };
+            if (x == 0 || x == 15 || y == 0 || y == 15) c = rgb(EDGE[wd][0], EDGE[wd][1], EDGE[wd][2]);
+            else if (top && x >= 3 && x <= 12 && y >= 3 && y <= 12 && x != 7 && x != 8 && y != 7 && y != 8) c = 0;
+            else if (!top && x == 12 && y >= 1 && y <= 2) c = rgb(60, 60, 64);   /* the handle */
+            else c = speck(t, x / 3, y, WOOD[wd][0], WOOD[wd][1], WOOD[wd][2], 10);
+        } break;
         case T_CHEST_FRONT:
         case T_CHEST_SIDE:
         case T_CHEST_TOP:

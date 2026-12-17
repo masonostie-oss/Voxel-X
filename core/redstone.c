@@ -11,8 +11,21 @@ static const char *const DIRN[6] = { "south", "north", "east", "west", "up", "do
 /* what each state is, worked out once from its properties */
 static int8_t  DIR[STATE_MAX];      /* its facing, -1 none */
 static uint8_t ON[STATE_MAX];       /* lit, powered or pushed out */
-static bid_t   WIRE[16], RTORCH[6][2], LEVER[6][2], BUTTON[6][2], PLATE[2][2], REP[4][5][2], PISTON[2][6][2], HEAD[6][2];
+static bid_t   WIRE[16], RTORCH[6][2], LEVER[6][2], BUTTON[3][6][2], PLATE[4][2], REP[4][5][2], PISTON[2][6][2], HEAD[6][2];
 static int     ready;
+
+/* 0.7.3: birch and spruce buttons, plates and doors work as the oak (stone, for the button) ones do.
+ * kind() is what a block works as; the index says which of a kind it is */
+static int kind(int b)
+{
+    if (IS_BUTTON(b)) return B_BUTTON;
+    if (IS_WOOD_PLATE(b)) return B_WOOD_PLATE;
+    if (IS_WOOD_DOOR(b)) return B_DOOR;
+    return b;
+}
+static int button_i(int b) { return b == B_BIRCH_BUTTON ? 1 : b == B_SPRUCE_BUTTON ? 2 : 0; }
+static int kind_of(bid_t id) { return kind(state_base(id)); }
+static int plate_i(int b)  { return b == B_WOOD_PLATE ? 1 : b == B_BIRCH_PLATE ? 2 : b == B_SPRUCE_PLATE ? 3 : 0; }
 
 static int prop_dir(const char *p)
 {
@@ -40,9 +53,8 @@ static void rs_init(void)
         if (b == B_WIRE) WIRE[BLOCKS[i].level] = (bid_t)i;
         else if (b == B_REDSTONE_TORCH && d >= 0) RTORCH[d][on] = (bid_t)i;
         else if (b == B_LEVER && d >= 0) LEVER[d][on] = (bid_t)i;
-        else if (b == B_BUTTON && d >= 0) BUTTON[d][on] = (bid_t)i;
-        else if (b == B_STONE_PLATE) PLATE[0][on] = (bid_t)i;
-        else if (b == B_WOOD_PLATE) PLATE[1][on] = (bid_t)i;
+        else if (IS_BUTTON(b) && d >= 0) BUTTON[button_i(b)][d][on] = (bid_t)i;
+        else if (IS_PLATE(b)) PLATE[plate_i(b)][on] = (bid_t)i;
         else if (b == B_REPEATER && d >= 0 && d < 4) REP[d][BLOCKS[i].level][on] = (bid_t)i;
         else if ((b == B_PISTON || b == B_STICKY_PISTON) && d >= 0) PISTON[b == B_STICKY_PISTON][d][on] = (bid_t)i;
         else if (b == B_PISTON_HEAD && d >= 0) HEAD[d][on] = (bid_t)i;
@@ -58,7 +70,7 @@ static int solid_cube(bid_t id) { return BLOCKS[id].solid && BLOCKS[id].opaque; 
 /* where a part hangs on: the block it faces away from */
 static void held_by(bid_t id, int32_t x, int32_t y, int32_t z, int32_t *ax, int32_t *ay, int32_t *az)
 {
-    int d = DIR[id], b = state_base(id);
+    int d = DIR[id], b = kind_of(id);
     if (b == B_WIRE || b == B_STONE_PLATE || b == B_WOOD_PLATE || b == B_REPEATER || d < 0) d = 4;
     *ax = x - DX[d]; *ay = y - DY[d]; *az = z - DZ[d];
 }
@@ -73,7 +85,7 @@ int rs_supported(const World *w, bid_t id, int32_t x, int32_t y, int32_t z)
 }
 
 /* ---- who powers whom ---- */
-static int is_wire(const World *w, int32_t x, int32_t y, int32_t z) { return state_base(world_get(w, x, y, z)) == B_WIRE; }
+static int is_wire(const World *w, int32_t x, int32_t y, int32_t z) { return kind_of(world_get(w, x, y, z)) == B_WIRE; }
 
 /* the directions (bit per horizontal direction) a wire joins something in */
 static int wire_links(const World *w, int32_t x, int32_t y, int32_t z)
@@ -82,7 +94,7 @@ static int wire_links(const World *w, int32_t x, int32_t y, int32_t z)
     for (k = 0; k < 4; k++) {
         int32_t cx = x + DX[k], cz = z + DZ[k];
         bid_t c = world_get(w, cx, y, cz);
-        int b = state_base(c);
+        int b = kind_of(c);
         if (b == B_WIRE || b == B_REDSTONE_TORCH || b == B_LEVER || b == B_BUTTON || b == B_STONE_PLATE || b == B_WOOD_PLATE
             || (b == B_REPEATER && (DIR[c] >> 1) == (k >> 1))
             || (!BLOCKS[c].opaque && is_wire(w, cx, y - 1, cz))
@@ -107,7 +119,7 @@ static int block_power(const World *w, int32_t x, int32_t y, int32_t z)
     for (k = 0; k < 6; k++) {
         int32_t nx = x + DX[k], ny = y + DY[k], nz = z + DZ[k];
         bid_t n = world_get(w, nx, ny, nz);
-        int b = state_base(n);
+        int b = kind_of(n);
         if (!ON[n] && b != B_WIRE) continue;
         switch (b) {
         case B_REDSTONE_TORCH: if (k == 5) return 2; break;              /* a lit torch under it */
@@ -130,7 +142,7 @@ static int block_power(const World *w, int32_t x, int32_t y, int32_t z)
 static int gives(const World *w, int32_t nx, int32_t ny, int32_t nz, int32_t px, int32_t py, int32_t pz)
 {
     bid_t n = world_get(w, nx, ny, nz);
-    int b = state_base(n);
+    int b = kind_of(n);
     if (b == B_WIRE) {
         if (!BLOCKS[n].level || py > ny) return 0;
         if (py < ny) return 1;
@@ -194,7 +206,7 @@ static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         for (k = 0; k < 6 && !pw[i]; k++) {
             int32_t cx = nx[i] + DX[k], cy = ny[i] + DY[k], cz = nz[i] + DZ[k];
             bid_t c = world_get(w, cx, cy, cz);
-            int b = state_base(c);
+            int b = kind_of(c);
             if (b == B_WIRE || k == 4) continue;
             if (solid_cube(c) ? block_power(w, cx, cy, cz) == 2 : gives(w, cx, cy, cz, nx[i], ny[i], nz[i])) pw[i] = 15;
         }
@@ -221,7 +233,7 @@ static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 #define PUSH_MAX 12
 static int unmovable(bid_t id)
 {
-    int b = state_base(id);
+    int b = kind_of(id);
     return BLOCKS[id].hard == 255 || b == B_OBSIDIAN || b == B_CHEST || b == B_FURNACE || b == B_SPAWNER || IS_DOOR(b)
         || b == B_PISTON_HEAD || b == B_PORTAL || ((b == B_PISTON || b == B_STICKY_PISTON) && ON[id]);
 }
@@ -250,10 +262,10 @@ static void drop_block(Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 
 static void piston_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
-    int d = DIR[id], sticky = state_base(id) == B_STICKY_PISTON, on = ON[id], want = powered(w, x, y, z, d), i, n;
+    int d = DIR[id], sticky = kind_of(id) == B_STICKY_PISTON, on = ON[id], want = powered(w, x, y, z, d), i, n;
     int32_t hx = x + DX[d], hy = y + DY[d], hz = z + DZ[d];
     bid_t head = world_get(w, hx, hy, hz);
-    if (on && !(state_base(head) == B_PISTON_HEAD && DIR[head] == d)) {   /* its head is gone */
+    if (on && !(kind_of(head) == B_PISTON_HEAD && DIR[head] == d)) {   /* its head is gone */
         changed(w, s, x, y, z, PISTON[sticky][d][0]);
         return;
     }
@@ -302,7 +314,7 @@ static int door_powered(const World *w, int32_t x, int32_t y, int32_t z, int upp
 /* ---- the update for one redstone block; 0 if the block is not one of them ---- */
 int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
-    int b = state_base(id);
+    int b = kind_of(id);
     rs_init();
     if ((BLOCKS[id].flags & BF_ATTACH) && !rs_supported(w, id, x, y, z)) {   /* what held it is gone */
         drop_block(s, x, y, z, id);
@@ -320,10 +332,10 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
         return 1;
     }
     case B_BUTTON:
-        if (ON[id]) changed(w, s, x, y, z, BUTTON[DIR[id]][0]);   /* a pressed button springs back */
+        if (ON[id]) changed(w, s, x, y, z, BUTTON[button_i(state_base(id))][DIR[id]][0]);   /* a pressed button springs back */
         return 1;
     case B_STONE_PLATE: case B_WOOD_PLATE:
-        if (ON[id] && !rs_plate_pressed(s, x, y, z, b == B_WOOD_PLATE)) changed(w, s, x, y, z, PLATE[b == B_WOOD_PLATE][0]);
+        if (ON[id] && !rs_plate_pressed(s, x, y, z, b == B_WOOD_PLATE)) changed(w, s, x, y, z, PLATE[plate_i(state_base(id))][0]);
         else if (ON[id]) sim_schedule(w, s, x, y, z);  /* still stood on: look again later */
         return 1;
     case B_REPEATER: {
@@ -336,7 +348,7 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
     case B_PISTON_HEAD: {
         int d = DIR[id];
         bid_t base = world_get(w, x - DX[d], y - DY[d], z - DZ[d]);
-        int bb = state_base(base);
+        int bb = kind_of(base);
         if (!((bb == B_PISTON || bb == B_STICKY_PISTON) && ON[base] && DIR[base] == d)) sim_set_block(w, s, x, y, z, B_AIR);
         return 1;
     }
@@ -353,7 +365,7 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 /* how long a block waits before its update; 0 = it has none here */
 int rs_delay(bid_t id)
 {
-    int b = state_base(id);
+    int b = kind_of(id);
     rs_init();
     switch (b) {
     case B_REDSTONE_TORCH: return 2;
@@ -368,10 +380,10 @@ int rs_delay(bid_t id)
 uint32_t rs_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
-    int b = state_base(id);
+    int b = kind_of(id);
     rs_init();
     if (b == B_LEVER) changed(w, s, x, y, z, LEVER[DIR[id]][!ON[id]]);
-    else if (b == B_BUTTON) { if (!ON[id]) changed(w, s, x, y, z, BUTTON[DIR[id]][1]); }
+    else if (b == B_BUTTON) { if (!ON[id]) changed(w, s, x, y, z, BUTTON[button_i(state_base(id))][DIR[id]][1]); }
     else if (b == B_REPEATER) sim_set_block(w, s, x, y, z, REP[DIR[id]][BLOCKS[id].level % 4 + 1][ON[id]]);
     else return 0;
     return SIM_EV_CLICK;
@@ -389,19 +401,22 @@ bid_t rs_place_state(const World *w, const Sim *s, item_t it, const RayHit *r)
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         look = ac >= as ? (cs > 0 ? 0 : 1) : (sn > 0 ? 2 : 3);
     }
+    if (IS_BUTTON(it)) {                                /* 0.7.3: stone, birch or spruce */
+        bid_t st;
+        if (face < 0 || face > 3) return 0;
+        st = BUTTON[button_i(it)][face][0];
+        return rs_supported(w, st, r->px, r->py, r->pz) ? st : 0;
+    }
+    if (IS_PLATE(it) || it == I_REDSTONE) {
+        bid_t st = it == I_REDSTONE ? B_WIRE : (bid_t)it;
+        return rs_supported(w, st, r->px, r->py, r->pz) ? st : 0;
+    }
     switch (it) {
     case B_TORCH: case B_REDSTONE_TORCH: case B_LEVER: {
         bid_t st;
         if (face < 0 || face == 5) return 0;            /* nothing hangs under a ceiling */
         st = it == B_TORCH ? (bid_t)(face == 4 ? B_TORCH : state_with(B_TORCH, face == 0 ? "facing=south" : face == 1 ? "facing=north" : face == 2 ? "facing=east" : "facing=west"))
            : it == B_LEVER ? LEVER[face][0] : RTORCH[face][1];
-        return rs_supported(w, st, r->px, r->py, r->pz) ? st : 0;
-    }
-    case B_BUTTON:
-        if (face < 0 || face > 3) return 0;
-        return rs_supported(w, BUTTON[face][0], r->px, r->py, r->pz) ? BUTTON[face][0] : 0;
-    case B_STONE_PLATE: case B_WOOD_PLATE: case I_REDSTONE: {
-        bid_t st = it == I_REDSTONE ? B_WIRE : (bid_t)it;
         return rs_supported(w, st, r->px, r->py, r->pz) ? st : 0;
     }
     case B_REPEATER:
@@ -465,9 +480,9 @@ void rs_plates_tick(World *w, Sim *s)
         else { const Drop *d = &s->drop[i - MOB_MAX]; if (!d->k.count) continue; px = d->x; py = d->y; pz = d->z; }
         if (!sim_in_area(s, fx_floor(px), fx_floor(pz), 1)) continue;
         id = world_get(w, fx_floor(px), fx_floor(py + 256), fx_floor(pz));
-        b = state_base(id);
+        b = kind_of(id);
         if ((b == B_STONE_PLATE && i < MOB_MAX) || b == B_WOOD_PLATE)
-            if (!ON[id]) changed(w, s, fx_floor(px), fx_floor(py + 256), fx_floor(pz), PLATE[b == B_WOOD_PLATE][1]);
+            if (!ON[id]) changed(w, s, fx_floor(px), fx_floor(py + 256), fx_floor(pz), PLATE[plate_i(state_base(id))][1]);
     }
 }
 

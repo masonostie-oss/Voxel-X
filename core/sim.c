@@ -274,7 +274,11 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
 {
     bid_t below = world_get(w, x, y - 1, z);
     int b = state_base(below), i;
-    if (plant == B_CACTUS) return b == B_SAND || b == B_CACTUS;
+    if (plant == B_CACTUS) {                            /* 0.7.3: as in Beta, nothing solid may touch its sides */
+        static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+        for (i = 0; i < 4; i++) if (BLOCKS[world_get(w, x + D[i][0], y, z + D[i][1])].solid) return 0;
+        return b == B_SAND || b == B_CACTUS;
+    }
     if (plant == B_DEAD_BUSH) return b == B_SAND;
     if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM || plant == B_SNOW_LAYER)
         return BLOCKS[below].solid && BLOCKS[below].opaque;
@@ -807,13 +811,13 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         if (r->pz != r->z) return (bid_t)state_with(it, "axis=z");
         return it;
     }
-    if (it == B_PLANK_STAIRS || it == B_COBBLE_STAIRS) {   /* they climb the way the player looks */
+    if (IS_STAIRS(it)) {                                /* they climb the way the player looks */
         fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         return (bid_t)state_with(it, ac >= as ? (cs > 0 ? "facing=south" : "facing=north") : (sn > 0 ? "facing=east" : "facing=west"));
     }
     if (IS_LEAVES(it)) return (bid_t)state_with(it, "persistent=true");   /* 0.7.1: placed leaves never wither */
-    if (it == B_PLANK_SLAB || it == B_COBBLE_SLAB || it == B_STONE_SLAB || it == B_SANDSTONE_SLAB) {   /* the top half when aimed at the upper half or from below */
+    if (IS_SLAB(it)) {                                  /* the top half when aimed at the upper half or from below */
         fx32 frac = r->hy - FXI(r->y);
         if (r->py < r->y || (r->py == r->y && frac >= 2048)) return (bid_t)state_with(it, "type=top");
         return it;
@@ -848,14 +852,15 @@ static uint32_t use_door(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     char facing[8];
     int upper = strstr(p, "half=upper") != NULL, open = strstr(p, "open=true") == NULL, n = 0;
     int32_t ly = upper ? y - 1 : y;
+    int door = state_base(world_get(w, x, y, z));         /* 0.7.3: oak, birch or spruce */
     bid_t lo, hi;
     if (!f) return 0;
     for (f += 7; f[n] && f[n] != ',' && n < 7; n++) facing[n] = f[n];
     facing[n] = 0;
-    lo = door_state(B_DOOR, facing, 0, open); hi = door_state(B_DOOR, facing, 1, open);
+    lo = door_state(door, facing, 0, open); hi = door_state(door, facing, 1, open);
     if (rs_door_powered(world_get(w, x, y, z))) { rs_door_set(w, s, x, y, z, open, 1); return SIM_EV_DOOR; }   /* 0.7 */
     set_block(w, s, x, ly, z, lo);
-    if (state_base(world_get(w, x, ly + 1, z)) == B_DOOR) set_block(w, s, x, ly + 1, z, hi);
+    if (state_base(world_get(w, x, ly + 1, z)) == door) set_block(w, s, x, ly + 1, z, hi);
     return SIM_EV_DOOR;
 }
 
@@ -886,8 +891,8 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (r.hit) {
         there = world_get(w, r.x, r.y, r.z);
         base = state_base(there);
-        if (!in->down && (base == B_LEVER || base == B_BUTTON || base == B_REPEATER)) return rs_use(w, s, r.x, r.y, r.z);   /* 0.7 */
-        if (!in->down && base == B_DOOR) return use_door(w, s, r.x, r.y, r.z);
+        if (!in->down && (base == B_LEVER || IS_BUTTON(base) || base == B_REPEATER)) return rs_use(w, s, r.x, r.y, r.z);   /* 0.7 */
+        if (!in->down && IS_WOOD_DOOR(base)) return use_door(w, s, r.x, r.y, r.z);
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
             if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && gen_dungeon_chest(w->seed, w->gen, r.x, r.y, r.z)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
@@ -905,9 +910,10 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (it == I_REDSTONE) rs = 1;                       /* 0.7: redstone dust places wire */
     else if (it >= B_COUNT) return eat(s);              /* tools and plain items place nothing */
     else rs = (BLOCKS[it].flags & BF_ATTACH) || it == B_PISTON || it == B_STICKY_PISTON;
-    if ((it == B_PLANK_SLAB || it == B_COBBLE_SLAB || it == B_STONE_SLAB || it == B_SANDSTONE_SLAB) && base == it &&   /* slab on slab: a full block */
+    if (IS_SLAB(it) && base == it &&                    /* slab on slab: a full block */
         ((BLOCKS[there].shape == SHAPE_SLAB_LOW && r.py > r.y) || (BLOCKS[there].shape == SHAPE_SLAB_HIGH && r.py < r.y))) {
-        st = it == B_PLANK_SLAB ? B_PLANKS : it == B_COBBLE_SLAB ? B_COBBLE : it == B_STONE_SLAB ? B_SMOOTH_STONE : B_SANDSTONE;
+        st = it == B_PLANK_SLAB ? B_PLANKS : it == B_COBBLE_SLAB ? B_COBBLE : it == B_STONE_SLAB ? B_SMOOTH_STONE
+           : it == B_BIRCH_SLAB ? B_BIRCH_PLANKS : it == B_SPRUCE_SLAB ? B_SPRUCE_PLANKS : B_SANDSTONE;
         if (!set_block(w, s, r.x, r.y, r.z, st)) return 0;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;
@@ -1015,7 +1021,7 @@ static uint32_t do_craft(Sim *s, int r)
     k = &RECIPES[r];
     if ((k->table && !can_reach_table(s)) || !can_craft(&s->inv, r)) return SIM_EV_CRAFT_FAIL;
     t = s->inv;
-    for (i = 0; i < RECIPE_IN; i++) if (k->n[i]) inv_take(&t, k->in[i], k->n[i]);
+    craft_take(&t, r);                                  /* 0.7.3: planks of any wood where any will do */
     i = slots_add(t.s, INV_N, k->out, k->nout);
     s->inv = t;
     if (i) {                                            /* no room: the rest lands at the player's feet */
@@ -1114,16 +1120,29 @@ static void furnace_look(World *w, const BlockEnt *e)
     world_set(w, e->x, e->y, e->z, (bid_t)state_with(B_FURNACE, want));
 }
 
+/* 0.7.3: cactus and sugar cane grow one block on top, up to 3 tall, as in Beta (where it takes 16 random ticks; here 1 in 16) */
+static void grow_stack(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int32_t low = y;
+    while (low > 0 && world_get(w, x, low - 1, z) == id) low--;
+    while (y + 1 < WORLD_H && world_get(w, x, y + 1, z) == id) y++;
+    if (y - low + 1 >= 3 || y + 1 >= WORLD_H || world_get(w, x, y + 1, z) != B_AIR) return;
+    if (!plant_ground(w, id, x, y + 1, z)) return;
+    set_block(w, s, x, y + 1, z, id);
+}
+
 /* 0.7.1: random ticks. Each tick, 3 cells in each 16-high section of the 3 x 3 columns get a turn, picked by a
  * hash of the tick (never the run's random numbers, so a world with nothing that grows runs as before).
- * For now only saplings use the turn */
+ * Saplings use the turn; 0.7.3: so do cactus and sugar cane */
 static void grow_tick(World *w, Sim *s)
 {
     int c, sy, k;
     for (c = 0; c < 9; c++) for (sy = 0; sy < WORLD_H / 16; sy++) for (k = 0; k < 3; k++) {
         uint32_t h = mix32(mix32(0x6A0E0000u ^ s->ticks, (uint32_t)(c * 64 + sy * 4 + k)), (uint32_t)s->area_cx ^ ((uint32_t)s->area_cz << 16));
         int32_t x = near_x0(s) + (c % 3) * 16 + (int32_t)(h & 15), y = sy * 16 + (int32_t)((h >> 4) & 15), z = near_z0(s) + (c / 3) * 16 + (int32_t)((h >> 8) & 15);
-        if (IS_SAPLING(state_base(world_get(w, x, y, z)))) sim_grow(w, s, x, y, z, h >> 12);
+        bid_t id = world_get(w, x, y, z);
+        if (IS_SAPLING(state_base(id))) sim_grow(w, s, x, y, z, h >> 12);
+        else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
     }
 }
 
