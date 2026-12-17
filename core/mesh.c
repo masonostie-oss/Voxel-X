@@ -174,6 +174,17 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
     }
 }
 
+/* 0.9.1: a row of 16 blocks and their light copied by hand. On the DSi each memcpy here was a library call (two a row,
+ * about 650 a section) costing more than the 16 copies, at an odd place in the shell that rules out word copies. */
+static void copy_row(bid_t *b, uint8_t *l, const bid_t *fb, const uint8_t *fl)
+{
+    int i;
+    for (i = 0; i < 16; i += 4) {
+        b[i] = fb[i]; b[i + 1] = fb[i + 1]; b[i + 2] = fb[i + 2]; b[i + 3] = fb[i + 3];
+        l[i] = fl[i]; l[i + 1] = fl[i + 1]; l[i + 2] = fl[i + 2]; l[i + 3] = fl[i + 3];
+    }
+}
+
 static void shell_cell(Column *nb[3][3], int x, int wy, int z, bid_t *b, uint8_t *l)
 {
     const Column *k;
@@ -202,8 +213,7 @@ static void shell_row(Column *nb[3][3], int wy, int z, bid_t *b, uint8_t *l)
         for (i = 1; i <= 16; i++) { b[i] = fb; l[i] = fl; }
         return;
     }
-    memcpy(&b[1], &k->sec[wy >> 4].s.blocks[CIDX(0, wy & 15, z & 15)], 16 * sizeof(bid_t));
-    memcpy(&l[1], &k->sec[wy >> 4].s.light[CIDX(0, wy & 15, z & 15)], 16);
+    copy_row(&b[1], &l[1], &k->sec[wy >> 4].s.blocks[CIDX(0, wy & 15, z & 15)], &k->sec[wy >> 4].s.light[CIDX(0, wy & 15, z & 15)]);
 }
 
 /* 0.7.5: the cave-culling graph. Cells that are not whole opaque cubes are open; a flood fill over them finds
@@ -287,7 +297,13 @@ int column_reach(const Column *c, int sy, int cell)
 /* 0.8.2: the lowest set bit's place; bits is never 0 */
 static int low_bit(uint32_t bits)
 {
-#if defined(__GNUC__)
+#if defined(__thumb__) && !defined(__thumb2__)
+    /* 0.9.1: the DSi's Thumb code has no count-zeros instruction (__builtin_ctz was a library call): the lowest bit
+     * alone, times a de Bruijn number, gives a different top 5 bits for each place */
+    static const uint8_t PLACE[32] = { 0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
+                                       31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9 };
+    return PLACE[((bits & (0u - bits)) * 0x077CB531u) >> 27];
+#elif defined(__GNUC__)
     return __builtin_ctz(bits);
 #else
     int i = 0;
@@ -324,8 +340,7 @@ void mesh_section(World *w, Column *c, int sy)
             int r = (y + 1) * 324 + (z + 1) * 18;
             int wy = sy * 16 + y;
             if (y >= 0 && y < 16 && z >= 0 && z < 16) {
-                memcpy(&blk[r + 1], &s->s.blocks[CIDX(0, y, z)], 16 * sizeof(bid_t));
-                memcpy(&lit[r + 1], &s->s.light[CIDX(0, y, z)], 16);
+                copy_row(&blk[r + 1], &lit[r + 1], &s->s.blocks[CIDX(0, y, z)], &s->s.light[CIDX(0, y, z)]);
                 shell_cell(nb, -1, wy, z, &blk[r], &lit[r]);
                 shell_cell(nb, 16, wy, z, &blk[r + 17], &lit[r + 17]);
             } else {
@@ -370,12 +385,16 @@ void mesh_section(World *w, Column *c, int sy)
         }
     }
 
+    /* 0.9.1: the mask is cleared once here, not once a slice: an entry is set only with its bit in rows, and the merge
+     * below clears every entry it takes, so each slice leaves it all clear again */
+    uint16_t mask[16][16];
+    memset(mask, 0, sizeof(mask));
     for (f = 0; f < 6; f++) {
         const uint8_t *a = AXES[f];
         int sn = STRIDE[a[0]] * SIGN[f], su = STRIDE[a[1]], sv = STRIDE[a[2]];
         int slice;
         for (slice = 0; slice < 16; slice++) {
-            uint16_t mask[16][16], cand[16], rows[16];   /* rows: which entries of each mask row are set */
+            uint16_t cand[16], rows[16];               /* rows: which entries of each mask row are set */
             uint32_t all = 0;
             int u, v, any = 0, ns = slice + 1 + SIGN[f];
             for (v = 0; v < 16; v++) {
@@ -386,7 +405,6 @@ void mesh_section(World *w, Column *c, int sy)
                 all |= cand[v];
             }
             if (!all) continue;
-            memset(mask, 0, sizeof(mask));
             memset(rows, 0, sizeof(rows));
             for (v = 0; v < 16; v++) {
                 int p0 = 1 + 18 + 324 + slice * STRIDE[a[0]] + v * sv;
@@ -482,19 +500,38 @@ void view_set(Frustum *v, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)
     v->tx = tan_x; v->ty = tan_y;
 }
 
-int view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
+/* 0.9.1: the frustum test, with each product in 32 bits where it surely fits. On the DSi (Thumb code) every fx_mul is
+ * a 64-bit multiply, a library call, and the renderer runs this for each quad it may draw. With the eye-to-point
+ * numbers and the radius under 2^18 (64 blocks) and the view's six numbers at most 1.0, |flat| < 2^19 and every
+ * product but depth's is under 2^31; depth is checked before it is multiplied. Then p / FX_ONE in 32 bits is exactly
+ * what fx_mul gives, so the answer never changes. */
+#define VIEW_NEAR(a, lim) ((uint32_t)(a) + (uint32_t)(lim) <= 2u * (uint32_t)(lim))   /* -lim <= a <= lim */
+#define VIEW_MUL(a, b, ok) ((ok) ? (fx32)((int32_t)(a) * (int32_t)(b) / FX_ONE) : fx_mul(a, b))
+static inline int view_test(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R, int small)
 {
-    fx32 flat = fx_mul(rx, v->sy) + fx_mul(rz, v->cy);
-    fx32 depth = fx_mul(flat, v->cp) + fx_mul(ry, v->sp);
-    fx32 side = fx_mul(rz, v->sy) - fx_mul(rx, v->cy);
-    fx32 up = fx_mul(ry, v->cp) - fx_mul(flat, v->sp);
+    fx32 flat = VIEW_MUL(rx, v->sy, small) + VIEW_MUL(rz, v->cy, small);
+    fx32 depth = VIEW_MUL(flat, v->cp, small) + VIEW_MUL(ry, v->sp, small);
+    fx32 side = VIEW_MUL(rz, v->sy, small) - VIEW_MUL(rx, v->cy, small);
+    fx32 up = VIEW_MUL(ry, v->cp, small) - VIEW_MUL(flat, v->sp, small);
+    int deep = small && VIEW_NEAR(depth, 524287);
     if (depth < -R) return 0;
     if (side < 0) side = -side;
     if (up < 0) up = -up;
-    if (side > fx_mul(depth, v->tx) + R + fx_mul(R, v->tx)) return 0;
-    if (up > fx_mul(depth, v->ty) + R + fx_mul(R, v->ty)) return 0;
+    if (side > VIEW_MUL(depth, v->tx, deep) + R + VIEW_MUL(R, v->tx, small)) return 0;
+    if (up > VIEW_MUL(depth, v->ty, deep) + R + VIEW_MUL(R, v->ty, small)) return 0;
     return 1;
 }
+#undef VIEW_MUL
+
+int view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
+{
+    if (VIEW_NEAR(rx, 262143) && VIEW_NEAR(ry, 262143) && VIEW_NEAR(rz, 262143) && VIEW_NEAR(R, 262143)
+        && VIEW_NEAR(v->sy, FX_ONE) && VIEW_NEAR(v->cy, FX_ONE) && VIEW_NEAR(v->sp, FX_ONE) && VIEW_NEAR(v->cp, FX_ONE)
+        && VIEW_NEAR(v->tx, FX_ONE) && VIEW_NEAR(v->ty, FX_ONE))
+        return view_test(v, rx, ry, rz, R, 1);
+    return view_test(v, rx, ry, rz, R, 0);
+}
+#undef VIEW_NEAR
 
 int view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)
 {

@@ -816,13 +816,30 @@ static void stream_and_mesh(void)
         world_mesh_step(&A.w, A.p.is_ds ? 1 : 24);
         return;
     }
+    static int mesh_owed;
     t0 = A.p.usec();
     world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);     /* 0.7.5: your own digging and building shows first */
+    /* 0.9.1: on the DSi a loading part (a section of new ground, or a column's light) and a mesh are each several ms,
+     * and both in one frame were the drop when crossing into new ground. When the loading used up the frame's time,
+     * this frame meshes nothing and the next one meshes first, before any loading. */
+    if (A.p.is_ds && mesh_owed) {
+        mesh_owed = 0;
+        while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
+            secs++;
+            if (!world_mesh_step(&A.w, 1)) break;
+        }
+        while (cols < 64 && A.p.usec() - t0 < col_us) {
+            cols++;
+            if (!world_stream_part(&A.w)) break;
+        }
+        return;
+    }
     /* 0.8.1: new ground loads a section at a time, so crossing into it never stalls a frame on a whole column */
     while (cols < 64 && (!cols || A.p.usec() - t0 < col_us)) {
         cols++;
         if (!world_stream_part(&A.w)) break;
     }
+    if (A.p.is_ds && A.p.usec() - t0 >= col_us && world_missing(&A.w)) { mesh_owed = 1; return; }
     while (secs < (A.p.is_ds ? 4 : 64) && (!secs || A.p.usec() - t0 < all_us)) {
         secs++;
         if (!world_mesh_step(&A.w, 1)) break;

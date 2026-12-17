@@ -1567,14 +1567,16 @@ static int ground_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
  * Saplings use the turn; 0.7.3: so do cactus and sugar cane; 0.8.3: grass, thin snow and ice */
 static void grow_tick(World *w, Sim *s)
 {
-    int c, sy, k;
-    for (c = 0; c < 9; c++) for (sy = 0; sy < WORLD_H / 16; sy++) for (k = 0; k < 3; k++) {
+    int c, cx, cz, sy, k;
+    /* 0.9.1: the 3 x 3 chunks in the same order (c = cz * 3 + cx), with no % 3 or / 3: the DSi has no divide */
+    for (cz = 0; cz < 3; cz++) for (cx = 0; cx < 3; cx++) for (c = cz * 3 + cx, sy = 0; sy < WORLD_H / 16; sy++) for (k = 0; k < 3; k++) {
         uint32_t h = mix32(mix32(0x6A0E0000u ^ s->ticks, (uint32_t)(c * 64 + sy * 4 + k)), (uint32_t)s->area_cx ^ ((uint32_t)s->area_cz << 16));
-        int32_t x = near_x0(s) + (c % 3) * 16 + (int32_t)(h & 15), y = sy * 16 + (int32_t)((h >> 4) & 15), z = near_z0(s) + (c / 3) * 16 + (int32_t)((h >> 8) & 15);
+        int32_t x = near_x0(s) + cx * 16 + (int32_t)(h & 15), y = sy * 16 + (int32_t)((h >> 4) & 15), z = near_z0(s) + cz * 16 + (int32_t)((h >> 8) & 15);
         bid_t id = world_get(w, x, y, z);
-        if (IS_SAPLING(state_base(id))) sim_grow(w, s, x, y, z, h >> 12);
+        int base = state_base(id);                      /* 0.9.1: looked up once (432 cells a tick) */
+        if (IS_SAPLING(base)) sim_grow(w, s, x, y, z, h >> 12);
         else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
-        else if (state_base(id) == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) sim_grow(w, s, x, y, z, h >> 12);   /* 0.8.3 */
+        else if (base == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) sim_grow(w, s, x, y, z, h >> 12);   /* 0.8.3 */
         else if (BLOCKS[id].liquid == LIQ_LAVA) fire_lava_tick(w, s, x, y, z, h >> 12);   /* 0.9: lava lights what burns near it */
         else if (state_base(id) == B_PORTAL) sim_sound(s, SND_PORTAL, x, y, z, 0);   /* 0.9.1: a portal's hum now and then */
         else if (BLOCKS[id].liquid == LIQ_WATER && BLOCKS[id].level) sim_sound(s, SND_WATER, x, y, z, 1);   /* running water */
@@ -1585,9 +1587,10 @@ static void grow_tick(World *w, Sim *s)
             uint32_t q = (s->ticks * 0x9E3779B1u) ^ ((uint32_t)(c * 64 + sy * 4 + k) * 0x85EBCA77u)
                        ^ ((uint32_t)s->area_cx * 0xC2B2AE3Du) ^ ((uint32_t)s->area_cz * 0x27D4EB2Fu);
             q ^= q >> 15; q *= 0x2C1B3C6Du; q ^= q >> 12; q *= 0x297A2D39u; q ^= q >> 15;
-            x = near_x0(s) + (c % 3) * 16 + (int32_t)(q & 15); y = sy * 16 + (int32_t)((q >> 4) & 15); z = near_z0(s) + (c / 3) * 16 + (int32_t)((q >> 8) & 15);
+            x = near_x0(s) + cx * 16 + (int32_t)(q & 15); y = sy * 16 + (int32_t)((q >> 4) & 15); z = near_z0(s) + cz * 16 + (int32_t)((q >> 8) & 15);
             id = world_get(w, x, y, z);
-            if (state_base(id) == B_WHEAT || state_base(id) == B_FARMLAND) sim_grow(w, s, x, y, z, q >> 12);
+            base = state_base(id);
+            if (base == B_WHEAT || base == B_FARMLAND) sim_grow(w, s, x, y, z, q >> 12);
         }
     }
 }

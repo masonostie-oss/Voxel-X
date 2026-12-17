@@ -533,6 +533,8 @@ static void test_sound091(void)
     sound_music(SM_QUIET, 0, 0, 0);
     printf("sound 0.9.1: %d effects, %u KB, events ok\n", sound_fx_count(), (unsigned)(sound_fx_bytes() + 1023) / 1024);
     free(wm); free(dm); free(w); free(d);
+}
+
 /* 0.9.1: the soundtrack. Every song renders in full at 16384 Hz: its length in range, not silent, inside
  * the mixer's range, no clicks, silent at both ends, the same samples for the same seed whatever the chunk
  * size, and a different seed changes the details but not the length */

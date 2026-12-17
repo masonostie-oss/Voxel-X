@@ -12,6 +12,28 @@ static uint32_t hash3(uint64_t seed, int32_t x, int32_t y, int32_t z, uint32_t s
     return h;
 }
 
+/* 0.9.1: o % d == r with no divide, for odd d and r < d. The DSi's ARM9 has no divide instruction, so each % was a
+ * call into a slow software divide (most of the DSi's terrain time). o - r is a multiple of d exactly when
+ * (o - r) times d's inverse mod 2^32 is at most (2^32 - 1) / d. The inverse is Newton's steps on d (3 right bits,
+ * then 6, 12, 24, 48), written as a constant expression so it is worked out when the game is built. */
+#define NEWTON_(d, x) ((x) * (2u - (uint32_t)(d) * (x)))
+#define INV_ODD(d) NEWTON_(d, NEWTON_(d, NEWTON_(d, NEWTON_(d, (uint32_t)(d)))))
+static inline int mod_is_(uint32_t o, uint32_t r, uint32_t inv, uint32_t most) { return o >= r && (o - r) * inv <= most; }
+#define mod_is(o, d, r) mod_is_((o), (r), INV_ODD(d), 0xFFFFFFFFu / (uint32_t)(d))
+
+/* 0.9.1: the ore a 2 x 2 x 2 draw gives (the same for both rows of the pair: the depth limits are even), worked out
+ * once per pair instead of once per block */
+static bid_t ore_pick(uint32_t o, int wy, int v3)
+{
+    if (mod_is(o, 71, 0)) return B_COAL_ORE;
+    if (wy < 64 && mod_is(o, 113, 1)) return B_IRON_ORE;
+    if (wy < 32 && mod_is(o, 331, 2)) return B_GOLD_ORE;
+    if (wy < 16 && mod_is(o, 761, 3)) return B_DIAMOND_ORE;
+    if (v3 && wy < 32 && mod_is(o, 401, 4)) return B_LAPIS_ORE;
+    if (v3 && wy < 16 && mod_is(o, 127, 5)) return B_REDSTONE_ORE;
+    return B_STONE;
+}
+
 /* smoothstep on 0..256 */
 static int32_t smooth(int32_t t) { return (t * t * (768 - 2 * t)) / 65536; }
 static int32_t lerp256(int32_t a, int32_t b, int32_t t) { return a + ((b - a) * t) / 256; }
@@ -317,7 +339,7 @@ static void lat_col(const Lat *l, int x, int z, LatCol *o)
     }
 }
 
-static int32_t latc_at(const LatCol *o, int y)
+static inline int32_t latc_at(const LatCol *o, int y)   /* 0.9.1: inline: called for nearly every block of the ground */
 {
     int j = y >> o->sy, fy = ((y & ((1 << o->sy) - 1)) * 256) >> o->sy;
     return lerp256(lerp256(o->a[j], o->a[j + 1], fy), lerp256(o->b[j], o->b[j + 1], fy), o->fz);
@@ -393,7 +415,7 @@ static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz,
         case BIOME_OCEAN:     top = under = (noise2(seed, ox + x, oz + z, 4, 1071) < 30000) ? B_GRAVEL : B_SAND; deep = 3; break;
         default:              top = B_GRASS; under = B_DIRT; deep = 4; break;
         }
-        if (wet && biome != BIOME_OCEAN) top = under = (ph % 7 == 0) ? B_GRAVEL : B_SAND;
+        if (wet && biome != BIOME_OCEAN) top = under = mod_is(ph, 7, 0) ? B_GRAVEL : B_SAND;   /* 0.9.1: ph % 7 == 0, no divide */
         /* v3: clay patches under shallow water */
         int clay = v3 && h < SEA_LEVEL && h > SEA_LEVEL - 8 && noise2(seed, ox + x, oz + z, 3, 1081) < 13000;
         /* v3: sugar cane on shore blocks that touch the sea, 1 to 3 tall */
@@ -401,10 +423,11 @@ static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz,
                    && by_water(seed, hs, ox, oz, x, z) ? 1 + (int)((ph >> 9) % 3) : 0;
         LatCol lc, lwa, lwb, lb;
         int ore_y = -1000;
-        uint32_t ore = 0;
+        bid_t ore = B_STONE;
+        int lwb_ok = 0;                            /* 0.9.1: the second tunnel noise is rarely needed: blended on first use */
         if (oy <= h) {                             /* ground in this section: blend the lattices across x once */
             lat_col(&cheese, x, z, &lc); lat_col(&worm_a, x, z, &lwa);
-            lat_col(&worm_b, x, z, &lwb); lat_col(&blob, x, z, &lb);
+            lat_col(&blob, x, z, &lb);
         }
         for (y = 0; y < 16; y++) {
             int wy = oy + y;
@@ -416,23 +439,15 @@ static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz,
                 else if (wy == h) id = top;
                 else if (wy > h - deep) id = under;
                 else if (biome == BIOME_DESERT && wy > h - deep - 3) id = B_SANDSTONE;
-                else {
-                    uint32_t o;
-                    if ((wy >> 1) != ore_y) ore_y = wy >> 1, ore = hash3(seed, floor_shift(ox + x, 1), ore_y, floor_shift(oz + z, 1), 1404);
-                    o = ore;                       /* one draw per 2 x 2 x 2 blocks, kept for the pair of rows */
-                    id = B_STONE;
-                    if (latc_at(&lb, y) < 5000 && wy > 6) id = B_GRAVEL;
-                    else if (o % 71 == 0) id = B_COAL_ORE;
-                    else if (wy < 64 && o % 113 == 1) id = B_IRON_ORE;
-                    else if (wy < 32 && o % 331 == 2) id = B_GOLD_ORE;
-                    else if (wy < 16 && o % 761 == 3) id = B_DIAMOND_ORE;
-                    else if (v3 && wy < 32 && o % 401 == 4) id = B_LAPIS_ORE;
-                    else if (v3 && wy < 16 && o % 127 == 5) id = B_REDSTONE_ORE;
+                else {                             /* one draw per 2 x 2 x 2 blocks, kept for the pair of rows */
+                    if ((wy >> 1) != ore_y) ore_y = wy >> 1, ore = ore_pick(hash3(seed, floor_shift(ox + x, 1), ore_y, floor_shift(oz + z, 1), 1404), wy, v3);
+                    id = (latc_at(&lb, y) < 5000 && wy > 6) ? B_GRAVEL : ore;
                 }
                 /* caves: big rooms where one noise is high, tunnels where two noises cross their middle.
                  * They stay below the sea floor so water never hangs over air; the deepest fill with lava */
                 if (wy > 4 && (wet ? wy < h - 5 : 1) &&
                     (latc_at(&lc, y) > 48500 || ((a = latc_at(&lwa, y) - 32768) > -2400 && a < 2400
+                                   && (lwb_ok || (lat_col(&worm_b, x, z, &lwb), lwb_ok = 1))
                                    && (b = latc_at(&lwb, y) - 32768) > -2400 && b < 2400)))
                     id = wy <= 10 ? B_LAVA : B_AIR;
             } else if (wy <= SEA_LEVEL) {
@@ -465,13 +480,17 @@ static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz,
     }
 
     /* v3: mushrooms on cave floors (in the dark, as in Beta) */
-    if (v3) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) for (y = 1; y < 16; y++) {
-        int wy = oy + y;
-        uint32_t m;
-        if (out[CIDX(x, y, z)] != B_AIR || wy >= hs[z][x] - 4 || wy <= 10) continue;
-        if (!BLOCKS[out[CIDX(x, y - 1, z)]].opaque || !BLOCKS[out[CIDX(x, y - 1, z)]].solid) continue;
-        m = hash3(seed, ox + x, wy, oz + z, 1421);
-        if (m % 60 == 0) out[CIDX(x, y, z)] = (m >> 8) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;
+    if (v3) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        /* 0.9.1: only the rows that can hold one (above 10, at least 5 under the ground), in the same order */
+        int y0 = 11 - oy > 1 ? 11 - oy : 1, y1 = hs[z][x] - 5 - oy < 15 ? hs[z][x] - 5 - oy : 15;
+        for (y = y0; y <= y1; y++) {
+            int wy = oy + y;
+            uint32_t m;
+            if (out[CIDX(x, y, z)] != B_AIR) continue;
+            if (!BLOCKS[out[CIDX(x, y - 1, z)]].opaque || !BLOCKS[out[CIDX(x, y - 1, z)]].solid) continue;
+            m = hash3(seed, ox + x, wy, oz + z, 1421);
+            if (!(m & 3) && mod_is(m, 15, 0)) out[CIDX(x, y, z)] = (m >> 8) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;   /* 0.9.1: m % 60 == 0 */
+        }
     }
 
 trees:

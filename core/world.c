@@ -56,11 +56,21 @@ static int wrap(int32_t a, int m) { int r = (int)(a % m); return r < 0 ? r + m :
  * each % was a call into a software divide, two per column lookup. */
 static inline int wrap_near(int32_t a, int32_t base, int m)
 {
-    int64_t d = (int64_t)a - base;
-    if (d >= 0 && d < m) return (int)d;
-    if (d < 0 && d >= -m) return (int)(d + m);
-    if (d >= m && d < 2 * m) return (int)(d - m);
-    return wrap(a, m);
+    /* 0.9.1: in 32 bits, which the DSi's Thumb code does in a few steps (the 64-bit compares took dozens). With base
+     * under 2^30 either way, a - base is far from +-2^32, so the difference mod 2^32 says which case it is exactly */
+    if ((uint32_t)base + 0x40000000u < 0x80000000u) {
+        uint32_t d = (uint32_t)a - (uint32_t)base;
+        if (d < (uint32_t)m) return (int)d;
+        if (d + (uint32_t)m < (uint32_t)m) return (int)(d + (uint32_t)m);   /* -m <= a - base < 0 */
+        if (d - (uint32_t)m < (uint32_t)m) return (int)(d - (uint32_t)m);   /* m <= a - base < 2m */
+        return wrap(a, m);
+    } else {
+        int64_t d = (int64_t)a - base;
+        if (d >= 0 && d < m) return (int)d;
+        if (d < 0 && d >= -m) return (int)(d + m);
+        if (d >= m && d < 2 * m) return (int)(d - m);
+        return wrap(a, m);
+    }
 }
 
 static inline Column *slot_for(const World *w, int32_t cx, int32_t cz)

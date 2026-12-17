@@ -149,7 +149,8 @@ void registry_init(void);                         /* idempotent; world_init call
 /* 0.8.2: what the mesher and the light ask of each state, read once from BLOCKS at the end of registry_init */
 enum { BFL_AIR = 1, BFL_OPAQUE = 2, BFL_SHAPE = 4, BFL_LAYER = 8, BFL_FLAT = 16,
        BFL_CUBE = 32,                                /* opaque, a full cube and not leaves: walls in the cave walk */
-       BFL_LEAVES = 64 };
+       BFL_LEAVES = 64,
+       BFL_EMIT = 128 };                             /* 0.9.1: gives light (the light pass looks for lamps by this) */
 extern uint8_t BLOCK_FL[STATE_MAX];
 extern uint8_t LIGHT_COST[STATE_MAX];               /* light lost passing in: 15 (does not enter), 2 or 1 */
 int  state_from_name(const char *name);           /* "oak_log[axis=x]" -> id, -1 if unknown */
