@@ -2982,6 +2982,145 @@ static void test_bugs082(void)
     printf("0.8.2 bug hunt ok\n");
 }
 
+/* 0.8.2: speed work. The meshes, light and cave culling must come out exactly as before: these hashes were
+ * taken from 0.8.1's code on the same areas (every quad in mesh order, each section's joins, all light). */
+static uint32_t mesh_area_hash(World *w, int r)
+{
+    uint32_t h = 0;
+    int dx, dz, sy;
+    for (dz = -r; dz <= r; dz++) for (dx = -r; dx <= r; dx++) {
+        Column *c = world_column(w, w->ccx + dx, w->ccz + dz);
+        if (!c) return 0;
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            const SecSlot *s = &c->sec[sy];
+            const MeshChunk *m;
+            h = ow_crc32(h, s->conn, 6);
+            h = ow_crc32(h, &s->quads, sizeof(s->quads));
+            for (m = s->mesh; m; m = m->next) h = ow_crc32(h, m->q, (size_t)m->n * sizeof(Quad));
+            h = ow_crc32(h, c->sec[sy].s.light, SEC_CELLS);
+        }
+    }
+    return h;
+}
+
+static void speed_edits(World *w, int n, uint32_t seed)
+{
+    static const bid_t IDS[] = { B_AIR, B_AIR, B_AIR, B_STONE, B_LAMP, B_GLASS, B_LEAVES, B_WATER, B_TORCH, B_SNOW_LAYER,
+                                 B_FENCE, B_WIRE, B_PLANK_SLAB, B_TALL_GRASS, B_SPRUCE_PLANKS, B_GLOWSTONE, B_ICE, B_LAVA,
+                                 B_COBBLE_STAIRS, B_CACTUS, B_BIRCH_LEAVES, B_SNOW, B_TRAPDOOR, B_LADDER };
+    uint32_t r = seed;
+    int i;
+    for (i = 0; i < n; i++) {
+        int32_t x, y, z;
+        r = r * 1664525u + 1013904223u; x = w->ccx * 16 + (int)((r >> 8) % 40) - 20;
+        r = r * 1664525u + 1013904223u; z = w->ccz * 16 + (int)((r >> 8) % 40) - 20;
+        r = r * 1664525u + 1013904223u;
+        for (y = WORLD_H - 1; y > 0 && world_get(w, x, y, z) == B_AIR; y--) { }
+        y += (int)((r >> 8) % 12) - 8;
+        r = r * 1664525u + 1013904223u;
+        world_set(w, x, y, z, IDS[(r >> 8) % (sizeof(IDS) / sizeof(IDS[0]))]);
+    }
+}
+
+static uint32_t cull_hash(World *w, int32_t ex, int32_t ey, int32_t ez)
+{
+    uint32_t h = 0;
+    int i, sy;
+    world_cull(w, ex, ey, ez);
+    h = ow_crc32(h, &w->cull_off, 1);
+    for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        uint8_t v = (uint8_t)(w->cols[i].loaded && WORLD_SEEN(w, &w->cols[i].sec[sy]));
+        h = ow_crc32(h, &v, 1);
+    }
+    return h;
+}
+
+static void test_speed082(void)
+{
+    World *w = new_world(3, 6000);
+    uint32_t all = 0, cull = 0;
+    int gen, lean, k;
+    for (gen = 1; gen <= GEN_VERSION; gen += GEN_VERSION - 1) for (lean = 0; lean <= 1; lean++) for (k = 0; k < 2; k++) {
+        uint32_t h;
+        int32_t x, y, z;
+        world_reset(w, 777 + (uint64_t)k * 1000, NULL);
+        w->gen = (uint16_t)gen;
+        w->lean_mesh = (uint8_t)lean;
+        world_set_center(w, k * 40, -k * 25);
+        fill(w);
+        while (world_mesh_step(w, 1000)) { }
+        h = mesh_area_hash(w, 2);
+        all = ow_crc32(all, &h, 4);
+        speed_edits(w, 400, 31 + gen * 7 + lean * 3 + k);
+        while (world_mesh_step(w, 1000)) { }
+        h = mesh_area_hash(w, 2);
+        all = ow_crc32(all, &h, 4);
+        /* the cave walk from spots in the air, on the ground and down in the rock: twice from the same place,
+         * from cells beside it, then after a block change beside the eye, before and after it is meshed */
+        for (y = 4; y < WORLD_H; y += 9) {
+            x = w->ccx * 16 + (y * 5) % 16; z = w->ccz * 16 + (y * 3) % 16;
+            h = cull_hash(w, x, y, z); cull = ow_crc32(cull, &h, 4);
+            h = cull_hash(w, x, y, z); cull = ow_crc32(cull, &h, 4);
+            h = cull_hash(w, x, y, z + 1); cull = ow_crc32(cull, &h, 4);      /* likely the same open region */
+            h = cull_hash(w, x + 2, y + 1, z); cull = ow_crc32(cull, &h, 4);
+            h = cull_hash(w, x, y, z); cull = ow_crc32(cull, &h, 4);
+            world_set(w, x + 1, y, z, world_get(w, x + 1, y, z) == B_AIR ? B_STONE : B_AIR);
+            h = cull_hash(w, x, y, z); cull = ow_crc32(cull, &h, 4);
+            while (world_mesh_step(w, 1000)) { }
+            h = cull_hash(w, x, y, z); cull = ow_crc32(cull, &h, 4);
+        }
+    }
+    CHECK(w->lost_quads == 0 && w->lost_light == 0, "0.8.2 check areas fit the pools");
+    w->lean_mesh = 0;
+    printf("  0.8.2 mesh and light %08X, cave walk %08X\n", (unsigned)all, (unsigned)cull);
+    CHECK(all == 0x7FCBCB10u, "meshes and light are the same as 0.8.1 made them");
+    CHECK(cull == 0x6740A5BFu, "the cave walk sees the same sections as in 0.8.1");
+
+    {   /* the tables say what BLOCKS says, and state_base gives what its old search gave */
+        int id, bad = 0;
+        for (id = 0; id < STATE_MAX + 8; id++) {
+            int want = id < B_COUNT ? id : B_AIR, i;
+            if (id >= B_COUNT && id < STATE_COUNT)
+                for (i = 1; i < B_COUNT; i++) if (BLOCKS[i].id_name == BLOCKS[id].id_name) { want = i; break; }
+            if (id >= STATE_COUNT) want = B_AIR;
+            bad += state_base((bid_t)id) != want;
+            if (id < STATE_MAX) {
+                const BlockInfo *b = &BLOCKS[id];
+                int leaves = IS_LEAVES(id);
+                bad += !!(BLOCK_FL[id] & BFL_OPAQUE) != !!b->opaque || !!(BLOCK_FL[id] & BFL_SHAPE) != !!b->shape
+                     || !!(BLOCK_FL[id] & BFL_AIR) != (id == B_AIR) || !!(BLOCK_FL[id] & BFL_LEAVES) != leaves
+                     || !!(BLOCK_FL[id] & BFL_CUBE) != (b->opaque && !b->shape && !leaves);
+                bad += LIGHT_COST[id] != (b->opaque ? 15 : (b->liquid == LIQ_WATER || leaves || id == B_ICE) ? 2 : 1);
+            }
+        }
+        CHECK(!bad, "block tables and state_base match the block list");
+    }
+    {   /* column slots without division: the same slot as before, near the centre and far from it */
+        int32_t far[][2] = { {1000, -1000}, {-3, 4}, {(int32_t)1 << 27, -((int32_t)1 << 27)}, {-((int32_t)1 << 27) + 5, 77} };
+        int k2, bad = 0, found = 0;
+        for (k2 = 0; k2 < 4; k2++) {
+            int32_t dx, dz;
+            world_reset(w, 5, NULL);
+            world_set_center(w, far[k2][0], far[k2][1]);
+            fill(w);
+            for (dz = -9; dz <= 9; dz++) for (dx = -9; dx <= 9; dx++) {
+                int32_t cx = far[k2][0] + dx, cz = far[k2][1] + dz;
+                int ix = (int)(cx % w->dim), iz = (int)(cz % w->dim);
+                Column *c = world_column(w, cx, cz);
+                if (ix < 0) ix += w->dim;
+                if (iz < 0) iz += w->dim;
+                if (dx >= -3 && dx <= 3 && dz >= -3 && dz <= 3) { bad += c != &w->cols[iz * w->dim + ix]; found += c != NULL; }
+                else bad += c != NULL;
+            }
+            bad += world_column(w, far[k2][0] + 2 * w->dim, far[k2][1]) != NULL;
+            bad += world_column(w, -far[k2][0] - 1000, far[k2][1] + 3 * w->dim) != NULL;
+        }
+        CHECK(!bad && found == 4 * 49, "column lookups find the same slots far from the start");
+    }
+    free(w);
+    printf("0.8.2 speed ok\n");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -3534,6 +3673,7 @@ int main(void)
     test_signs08();
     test_fixes081();
     test_left081();
+    test_speed082();
     test_bugs081();
     test_bugs082();
     h1 = core_check(a);

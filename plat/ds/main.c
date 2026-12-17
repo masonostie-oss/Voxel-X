@@ -115,7 +115,8 @@ static int gather(const Scene *sc)
             v.x = FXI(c->cx * 16) - sc->ex;
             v.y = FXI(sy * 16) - sc->ey;
             v.z = FXI(c->cz * 16) - sc->ez;
-            if (!view_visible(v.x + FXI(8), v.y + FXI(8), v.z + FXI(8), sc->yaw, sc->pitch, sc->fov < 70 ? 963 : 3824, sc->fov < 70 ? 722 : 2868))   /* 0.7.5: zoomed is fov 20 */
+            /* 0.8.2: the frame's frustum, set just before (same yaw, pitch and zoom), not worked out again per section */
+            if (!view_in(&view, v.x + FXI(8), v.y + FXI(8), v.z + FXI(8), FXI(14)))   /* 0.7.5: zoomed is fov 20 */
                 continue;
             dx = fx_floor(v.x) + 8;
             dy = fx_floor(v.y) + 8;

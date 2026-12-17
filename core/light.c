@@ -19,12 +19,8 @@ static void set(uint8_t *l, int ch, int v)
 {
     *l = (uint8_t)(ch == CH_SKY ? (*l & 0x0F) | (v << 4) : (*l & 0xF0) | v);
 }
-/* extra attenuation; 15 means light does not enter */
-static int cost(bid_t b)
-{
-    if (BLOCKS[b].opaque) return 15;
-    return (BLOCKS[b].liquid == LIQ_WATER || IS_LEAVES(b) || b == B_ICE) ? 2 : 1;
-}
+/* extra attenuation; 15 means light does not enter (0.8.2: from a table, see block_tables) */
+#define cost(b) ((int)LIGHT_COST[b])
 
 static void q_clear(LightQueue *q) { q->head = q->tail = 0; }
 static void q_push(World *w, LightQueue *q, int32_t x, int y, int32_t z, int level)
@@ -43,15 +39,27 @@ static int q_pop(LightQueue *q, LightNode *out)
 
 static void touch(Column *c, int y) { c->sec[y >> 4].dirty = 1; }
 
+/* 0.8.2: the channel as a shift (sky in the high 4 bits), so the inner loops need no branch on it */
+#define GET_SH(l, sh) ((*(l) >> (sh)) & 15)
+#define SET_SH(l, sh, v) (*(l) = (uint8_t)((*(l) & ~(15 << (sh))) | ((v) << (sh))))
+
 static void spread(World *w, int ch)
 {
     LightNode n;
+    Column *home = NULL;
+    int32_t hcx = 0, hcz = 0;
+    int have = 0, sh = ch == CH_SKY ? 4 : 0;
     while (q_pop(w->q_add, &n)) {
-        Column *home;
-        uint8_t *l = cell(w, n.x, n.y, n.z, NULL, &home);
+        uint8_t *l;
         int level, d, lx = n.x & 15, lz = n.z & 15;
-        if (!l) continue;
-        level = get(l, ch);
+        int32_t cx = floor_shift(n.x, 4), cz = floor_shift(n.z, 4);
+        if (!have || cx != hcx || cz != hcz) {     /* 0.8.2: most nodes are in the column the last one was in */
+            home = world_column(w, cx, cz);
+            hcx = cx; hcz = cz; have = 1;
+        }
+        if (!home) continue;
+        l = &home->sec[n.y >> 4].s.light[CIDX(lx, n.y & 15, lz)];
+        level = GET_SH(l, sh);
         for (d = 0; d < 6; d++) {
             int32_t x = n.x + DIRS[d][0], z = n.z + DIRS[d][2];
             int y = n.y + DIRS[d][1], k, nv, ix = lx + DIRS[d][0], iz = lz + DIRS[d][2];
@@ -72,8 +80,8 @@ static void spread(World *w, int ch)
             if (k >= 15) continue;
             /* full sunlight falls straight down through air and glass without fading */
             nv = (ch == CH_SKY && d == 3 && level == 15 && (b == B_AIR || b == B_GLASS)) ? 15 : level - k;
-            if (nv > get(m, ch)) {
-                set(m, ch, nv);
+            if (nv > GET_SH(m, sh)) {
+                SET_SH(m, sh, nv);
                 touch(c, y);
                 q_push(w, w->q_add, x, y, z, nv);
             }
@@ -109,15 +117,21 @@ static void unspread(World *w, int ch)
 /* queue the lit side of a column border so light crosses into the other side */
 static void seed_border(World *w, int ch, const Column *from, const Column *to, int dx, int dz)
 {
-    int i, y;
-    for (y = 0; y < WORLD_H; y++) for (i = 0; i < 16; i++) {
-        int fx = dx ? (dx > 0 ? 15 : 0) : i, fz = dz ? (dz > 0 ? 15 : 0) : i;
-        int tx = dx ? (dx > 0 ? 0 : 15) : i, tz = dz ? (dz > 0 ? 0 : 15) : i;
-        int k = cost(to->sec[y >> 4].s.blocks[CIDX(tx, y & 15, tz)]), v;
-        if (k >= 15) continue;
-        v = get(&from->sec[y >> 4].s.light[CIDX(fx, y & 15, fz)], ch);
-        if (v - k > get(&to->sec[y >> 4].s.light[CIDX(tx, y & 15, tz)], ch))
-            q_push(w, w->q_add, from->cx * 16 + fx, y, from->cz * 16 + fz, v);
+    /* 0.8.2: the same cells in the same order, walked by index: the border runs along z (dx set) or x (dz set) */
+    int fx = dx > 0 ? 15 : 0, fz = dz > 0 ? 15 : 0, tx = dx < 0 ? 15 : 0, tz = dz < 0 ? 15 : 0;
+    int step = dx ? 16 : 1, sh = ch == CH_SKY ? 4 : 0, i, y;
+    for (y = 0; y < WORLD_H; y++) {
+        const uint8_t *fl = &from->sec[y >> 4].s.light[CIDX(fx, y & 15, fz)];
+        const uint8_t *tl = &to->sec[y >> 4].s.light[CIDX(tx, y & 15, tz)];
+        const bid_t *tb = &to->sec[y >> 4].s.blocks[CIDX(tx, y & 15, tz)];
+        for (i = 0; i < 16; i++) {
+            int v = GET_SH(&fl[i * step], sh), k;
+            if (v <= 1) continue;                 /* every block costs at least 1, so nothing could cross */
+            k = cost(tb[i * step]);
+            if (k >= 15) continue;
+            if (v - k > GET_SH(&tl[i * step], sh))
+                q_push(w, w->q_add, from->cx * 16 + (dx ? fx : i), y, from->cz * 16 + (dz ? fz : i), v);
+        }
     }
 }
 
@@ -152,6 +166,7 @@ void light_column(World *w, Column *c)
         } else {
             for (i = 0; i < WORLD_SECS_Y; i++) {
                 int k;
+                if (!c->sec[i].s.nonair) continue;    /* 0.8.2: open air holds no lamps */
                 for (k = 0; k < SEC_CELLS; k++) {
                     int e = BLOCKS[c->sec[i].s.blocks[k]].emit;
                     if (!e) continue;
