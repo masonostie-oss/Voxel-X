@@ -26,7 +26,7 @@ static const MobInfo MOBS[MOB_KINDS] = {
     { "Zombie",   20, 1229, 7373, 470, 1, 3, I_FEATHER,   2 },
     { "Skeleton", 20, 1229, 7373, 470, 1, 0, I_ARROW,     2 },
     { "Creeper",  20, 1229, 6963, 450, 1, 0, I_GUNPOWDER, 2 },
-    { "Spider",   16, 2867, 3686, 650, 1, 2, I_STRING,    2 },
+    { "Spider",   16, 1434, 2048, 650, 1, 2, I_STRING,    2 },   /* 0.7.3: about a bee's size (Beta's was 1.4 wide, 0.9 tall) */
     { "Squid",    10, 1638, 3891, 330, 0, 0, I_INK_SAC,   3 },   /* 0.6.1 */
     { "Wolf",      8, 1229, 3482, 520, 0, 2, 0,           0 },
     { "Slime",    16, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2 },   /* box and health for size 1; see mob_width */
@@ -59,7 +59,7 @@ static int mob_max_health(const Mob *m)
 static int targets_player(const Mob *m)
 {
     if (m->kind == MOB_WOLF) return (m->flags & (MF_ANGRY | MF_TAMED)) == MF_ANGRY;
-    if (m->kind == MOB_PIGMAN) return (m->flags & MF_ANGRY) != 0;
+    if (m->kind == MOB_PIGMAN || m->kind == MOB_SPIDER) return (m->flags & MF_ANGRY) != 0;   /* 0.7.3: spiders only once hit */
     return MOBS[m->kind].hostile;
 }
 
@@ -706,11 +706,10 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     if (m->wait) m->wait--;
     memset(&in, 0, sizeof(in));
     dist = len3(dx, dy, dz);
-    if (mount && !mount->health) mount = NULL, m->ride = 0;
+    if (mount && (!mount->health || mount->kind == MOB_SPIDER)) mount = NULL, m->ride = 0;   /* 0.7.3: a jockey from an older world gets off */
     if (foe && !foe->health) foe = NULL, m->foe = 0;
 
     target = targets_player(m) && !s->creative && s->health && dist < FXI(16);
-    if (m->kind == MOB_SPIDER && !(m->flags & MF_ANGRY) && !dark_spot(w, s, bx, fx_floor(m->b.y), bz)) target = 0;   /* spiders leave you be in daylight */
 
     if (m->kind == MOB_CREEPER) {
         if (target && dist < FXI(3)) {
@@ -907,7 +906,6 @@ static void spawn_try(World *w, Sim *s, int group)
 {
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top;
     int kind;
-    Mob *m;
     x = px - 24 + (int32_t)(sim_rand(s) % 48);
     z = pz - 24 + (int32_t)(sim_rand(s) % 48);
     if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
@@ -942,14 +940,7 @@ static void spawn_try(World *w, Sim *s, int group)
     }
     if (!dark_spot(w, s, x, y, z)) return;
     kind = MOB_ZOMBIE + (int)(sim_rand(s) % 4);
-    if (kind == MOB_SPIDER && (BLOCKS[world_get(w, x + 1, y, z)].solid || BLOCKS[world_get(w, x - 1, y, z)].solid ||
-                               BLOCKS[world_get(w, x, y, z + 1)].solid || BLOCKS[world_get(w, x, y, z - 1)].solid)) kind = MOB_ZOMBIE;   /* too tight for a spider */
-    m = mob_new(s, kind, x, y, z);
-    if (m && kind == MOB_SPIDER && sim_rand(s) % 100 == 0) {   /* now and then a spider comes with a skeleton on its back */
-        int sp = IDX(s, m);
-        Mob *r = mob_new(s, MOB_SKELETON, x, y + 1, z);
-        if (r) r->ride = (uint8_t)(sp + 1);
-    }
+    mob_new(s, kind, x, y, z);                          /* 0.7.3: no spider jockeys; a skeleton can't ride a bee-sized spider */
 }
 
 static void spawners_tick(World *w, Sim *s)
@@ -1112,8 +1103,8 @@ static const MobBox SKELETON[]= { BX(-3, 0, -1, 3, 12, 1, 24, 24, 24), BX(-4, 12
                                   BX(-4, 24, -4, 4, 32, 4, 26, 26, 26),BX(-6, 21, -1, 6, 23, 9, 22, 22, 22) };
 static const MobBox CREEPER[] = { BX(-4, 6, -2, 4, 18, 2, 8, 22, 6),   BX(-4, 18, -4, 4, 26, 4, 9, 24, 7),
                                   BX(-4, 0, 2, 4, 6, 6, 6, 18, 5),     BX(-4, 0, -6, 4, 6, -2, 6, 18, 5) };
-static const MobBox SPIDER[]  = { BX(-5, 3, -8, 5, 11, 2, 6, 5, 5),    BX(-4, 4, 2, 4, 11, 9, 8, 6, 6),
-                                  BX(-11, 4, -4, 11, 6, 4, 5, 4, 4) };
+static const MobBox SPIDER[]  = { BX(-3, 2, -4, 3, 6, 1, 6, 5, 5),     BX(-2, 2, 1, 2, 6, 5, 8, 6, 6),     /* 0.7.3: half size */
+                                  BX(-6, 2, -2, 6, 3, 2, 5, 4, 4) };
 static const MobBox SQUID[]   = { BX(-6, 6, -6, 6, 18, 6, 5, 9, 17),   BX(-5, 0, -5, 5, 6, 5, 4, 7, 14) };
 static const MobBox WOLF[]    = { BX(-3, 6, -6, 3, 12, 4, 25, 25, 24), BX(-3, 8, 4, 3, 14, 9, 25, 25, 24),
                                   BX(-1, 9, 9, 1, 12, 12, 22, 22, 21), BX(-3, 0, -5, 3, 6, 3, 23, 23, 22),

@@ -63,7 +63,7 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
   cows leather, chickens feathers; since 0.6.1 sheep give wool only to shears.
 - **Monsters** come out in the dark (at night, in caves, under roofs) away from light: zombies and spiders bite,
   skeletons shoot arrows, creepers hiss and explode, breaking blocks around them. Zombies and skeletons burn in sunlight.
-  Spiders only attack in the dark unless you hit them. Monsters leave you alone in creative mode.
+  Spiders (0.7.3) are about the size of a bee and leave you be until you hit them. Monsters leave you alone in creative mode.
 - **Fighting:** click a creature to hit it (left click on PC, R on the DSi). Swords hit hardest (wood 4 to diamond 7), other tools 2,
   a bare hand 1. Hit creatures flash red and are knocked back.
 - **Bow and arrows:** a bow (3 sticks, 3 string) shoots with the use button (right click, L) and needs arrows
@@ -84,7 +84,7 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - **Shears** (2 iron ingots) shear sheep for 1 to 3 wool and cut leaves and wool quickly; leaves cut with shears drop as leaves.
 - **Eggs:** chickens lay eggs; throw one with the use button and now and then a chick hatches. **Milk:** use a bucket on a cow
   (milk has no use until cake comes with farming). **Saddles** come from dungeon chests: put one on a pig, use the pig to ride it, sneak to get off.
-- **Spider jockeys:** about one spider in a hundred comes with a skeleton on its back.
+- **Spider jockeys:** about one spider in a hundred came with a skeleton on its back (taken out in 0.7.3, when spiders became bee sized).
 - **Death message:** the screen says what got you ("A Zombie got you", "You fell too far" and so on).
 - **Falling sand and gravel** now fall as a moving block you can see, and land where they stop.
 
@@ -127,6 +127,7 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - You can see your hand, holding the block or tool you picked, and it swings when you dig or place.
 - Chunk loading no longer stalls: loading and meshing new ground is spread over frames by time, and on PC the nearest parts are rebuilt first.
 - Sponge and cobweb, from Beta's block list. A cobweb slows anything that walks into it to a crawl, breaks a fall and gives string; a sword or shears cut it quickly. A sponge is a plain block, as in Beta. Both are in the creative list only.
+- Spiders are about the size of a bee (Mason's change from Beta) and stay calm until you hit them, day or night. Spider jockeys are gone, since a skeleton can't ride one.
 
 ## World folders
 Each world is a folder holding:
@@ -154,7 +155,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim E9FF0DB5`, new in 0.7.3). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim 96BA817F`, new in 0.7.3). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core

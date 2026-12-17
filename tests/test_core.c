@@ -1818,7 +1818,7 @@ static void test_polish073(void)
     SimIn in;
     Inventory inv;
     int i, k, grown = 0, cacti = 0, r;
-    fx32 v_stone, v_ice;
+    fx32 v_stone = 0, v_ice = 0;
 
     world_reset(w, 4242, NULL);
     w->gen = 4;
@@ -1961,6 +1961,31 @@ static void test_polish073(void)
             CHECK(k ? s.health == hp : s.health < hp, k ? "landing in a cobweb hurts nothing" : "the same fall onto stone hurts");
         }
         CHECK(BLOCKS[B_COBWEB].drop == I_STRING && !BLOCKS[B_COBWEB].solid && BLOCKS[B_SPONGE].solid, "a cobweb gives string; a sponge is a plain block");
+    }
+    {                                                   /* 0.7.3, Mason's change: spiders are bee sized and leave you be until hit */
+        int low = 20, calm = 1;
+        for (i = 0; i < 9 * 9; i++) world_set(w, -6 + i % 9, 101, -6 + i / 9, B_AIR);
+        sim_init(&s, 0);
+        s.time = DAY_TICKS / 2 + 1000;                 /* night */
+        s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+        memset(&in, 0, sizeof(in));
+        step_n(w, &s, &in, 3);
+        memset(s.mob, 0, sizeof(s.mob));
+        s.mob[0].kind = MOB_SPIDER; s.mob[0].health = 16; s.mob[0].wait = 400;
+        s.mob[0].b.x = s.pl.x; s.mob[0].b.y = s.pl.y; s.mob[0].b.z = s.pl.z + FXI(1) + 2048;
+        for (i = 0; i < 200; i++) { sim_step(w, &s, &in); if (s.health < 20) calm = 0; }
+        CHECK(calm && !(s.mob[0].flags & MF_ANGRY), "a spider at night leaves the player be");
+        CHECK(mob_width(&s.mob[0]) <= 1434 && mob_height(&s.mob[0]) <= 2048, "a spider is about a bee's size");
+        s.inv.s[0].item = I_STICK; s.inv.s[0].count = 1; s.inv.sel = 0;
+        in.yaw = 0; in.pitch = -9000;
+        for (i = 0; i < 300 && low == 20; i++) {
+            if (i < 40) { s.mob[0].b.x = s.pl.x; s.mob[0].b.z = s.pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0; }
+            in.press = i < 40 && !(s.mob[0].flags & MF_ANGRY) ? SIM_BREAK : 0;
+            sim_step(w, &s, &in);
+            s.pl.x = FXI(-2) + 2048; s.pl.z = FXI(-6) + 2048;
+            if (s.health < low) low = s.health;
+        }
+        CHECK(s.mob[0].health && low < 20, "once hit, it bites back");
     }
     printf("  polish 0.7.3: %d of 35 cacti grew, ice %d vs stone %d after letting go, %d recipes\n", grown, (int)v_ice, (int)v_stone, RECIPE_N);
     free(w);

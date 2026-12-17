@@ -65,7 +65,7 @@ make test
 Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
 power cuts: 467 kept the old state, 1 the new
-sim digest: E9FF0DB5
+sim digest: 96BA817F
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
 DSi view, busiest spot: biomes 2627 (0.5 terrain 2628), classic 2673; at 16 blocks view, biomes 1141
@@ -127,7 +127,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC gives **9D79E90B** (0.7.3: Beta-style walking changed it; it was F6CF6C72 from M4.1 through 0.7.2, matched by the DS emulator). The new value is not yet checked on DSi.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **E9FF0DB5** at every view radius (0.7.3, with sponge and cobweb; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **96BA817F** at every view radius (0.7.3, with sponge and cobweb; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -282,7 +282,7 @@ Biomes, caves, more ores, trees and plants, water/lava flow, structures. New gen
 0.6 status (written 2026-12-16, branch `mobs-0.6`):
 - Creatures in `core/mob.c`: pig, cow, sheep, chicken, zombie, skeleton, creeper, spider, each a box that moves with the player's own collision code. At most 24 creatures and 16 arrows. Only those in the 3 x 3 columns around the player move, so runs still never depend on view distance (a tick now works in the columns around where the player stood when it began, which fixed a case where moving into a new column mid-tick read a column that a small view had not loaded).
 - Spawning every second: animals on grass in daylight (up to 8), monsters on a floor in the dark with no light of 8 or more nearby (up to 8), 10 to 24 blocks away. Hostiles despawn past 48 blocks, animals past 96.
-- Behaviour: wandering, avoiding drops, jumping one block, swimming; monsters chase within 16 blocks (never in creative); zombies and spiders bite, skeletons shoot when they can see you, creepers explode after 1.5 seconds (radius about 3, chests spill, obsidian and bedrock hold); spiders climb walls and stay calm in daylight unless hit; zombies and skeletons burn in sunlight; lava hurts creatures.
+- Behaviour: wandering, avoiding drops, jumping one block, swimming; monsters chase within 16 blocks (never in creative); zombies and spiders bite, skeletons shoot when they can see you, creepers explode after 1.5 seconds (radius about 3, chests spill, obsidian and bedrock hold); spiders climb walls and stay calm in daylight unless hit (0.7.3: calm at all times until hit, and bee sized); zombies and skeletons burn in sunlight; lava hurts creatures.
 - Combat: a click hits the creature in reach (3.5 blocks, a block in the way stops it). Swords 3 + tier, other tools 2 (and wear 2), hand 1; half a second of immunity after a hit; knockback. Bow: needs an arrow in survival, wears, shoots every 0.75 s; player arrows do 6, skeleton arrows 3.
 - Items: porkchop and cooked porkchop (food), leather, feather, string, bone, gunpowder, flint (1 in 10 from gravel), bow, arrows (4 from flint, stick, feather), wool (4 string, or from sheep), mossy cobblestone, spawner.
 - Dungeons: generator version 4 (`GEN_VERSION` 4) = version 3 plus a room in about one column in eight, 10 or more blocks under the surface between y 12 and 41: mossy floor, cobble walls (only where there was ground, so caves cut in), a spawner of zombie (half), skeleton or spider, 1 or 2 chests. Chest loot is rolled from the seed the first time the chest is opened or broken (8 rolls: iron, gunpowder, string, bone, apple, bucket, coal, arrows, gold, rarely a diamond). Spawners make up to 2 creatures every 10 to 40 seconds while the player is within 16 blocks, up to 6 near it. Versions 1 to 3 are unchanged (gen 2 `FECF138B`, gen 3 counts the same).
@@ -352,8 +352,9 @@ Built on branch `polish-0.7.3`, from Mason's play notes.
 - First-person hand with the held item.
 - Chunk loading: `Platform.usec` lets the app spend a time budget per frame on loading columns and meshing sections (DSi 6 ms, PC 8 ms). On PC, display lists are rebuilt nearest first within a budget, a dusk or dawn light change no longer rebuilds every list in one frame, and quads are sorted by texture once per list. `Column.serial` tells a reused slot from the column that was there before.
 - Sponge and cobweb (ids appended): a cobweb scales movement by 1/4 across and 1/20 up and down and zeroes speed, as Beta does, resets the fall height, drops string and is cut 15x faster by a sword or shears. A sponge does nothing, as in Beta. Creative list only.
-- Check numbers: self-check `9D79E90B`, sim `E9FF0DB5`; gen 2 `FECF138B` and gen 3 counts unchanged. Data and replay versions unchanged.
-- Tests: cactus, ice, jump, wood sets, cobweb walking and falls, and the recipe book making planks on PC and DS layouts. Not play-tested on PC or DSi.
+- Spiders (Mason's change from Beta): box 0.7 wide and 0.5 tall, model halved; they target the player only once hit (like pigmen), day or night, and may spawn in tight spots. No more spider jockeys; a skeleton riding a spider in an older world gets off.
+- Check numbers: self-check `9D79E90B`, sim `96BA817F` (block list and spiders); gen 2 `FECF138B` and gen 3 counts unchanged. Data and replay versions unchanged.
+- Tests: cactus, ice, jump, wood sets, cobweb walking and falls, a calm spider that bites once hit, and the recipe book making planks on PC and DS layouts. Not play-tested on PC or DSi.
 - Left for a 0.7.4 performance pass: saving an evicted column without a stall, faster column generation on DSi, and an on-screen frame-time readout.
 
 ### M9 Weather, sound, extras
@@ -366,7 +367,7 @@ Taller worlds, modern blocks and mechanics. The v2 format already stores names a
 
 The Beta 1.7.3 list below is from memory and **must be checked against a reference at each milestone**.
 
-**Exists in 0.7.1:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; pigs, cows, sheep, chickens, squid, wolves (taming), zombies, skeletons, creepers, spiders, spider jockeys and slimes, path finding, shears, eggs, milk, saddles and riding, fighting, bow and arrows, dungeons with spawners and loot; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; torches, redstone wiring, levers, buttons, plates, repeaters, pistons; portals and the Nether, ghasts and zombie pigmen; saplings and tree growth, leaf decay, iron door, stone and sandstone slabs, jack o'lanterns, ore blocks, paper, sugar, mushroom stew, bricks from clay, snowballs, armor; creative mode; autosave; New World / My Worlds / Import Save / Settings.
+**Exists in 0.7.1:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; pigs, cows, sheep, chickens, squid, wolves (taming), zombies, skeletons, creepers, spiders (bee sized and calm until hit since 0.7.3), slimes, path finding, shears, eggs, milk, saddles and riding, fighting, bow and arrows, dungeons with spawners and loot; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; torches, redstone wiring, levers, buttons, plates, repeaters, pistons; portals and the Nether, ghasts and zombie pigmen; saplings and tree growth, leaf decay, iron door, stone and sandstone slabs, jack o'lanterns, ore blocks, paper, sugar, mushroom stew, bricks from clay, snowballs, armor; creative mode; autosave; New World / My Worlds / Import Save / Settings.
 
 **Also in 0.7.3:** birch and spruce wood sets, sponge, cobweb. The full Beta 1.7.3 block and item checklist is in the plan doc.
 
@@ -409,4 +410,4 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 1. Merge 0.7.3 when Mason says.
 2. Then 0.8 as the plan doc lists it (rebase `home-farming-0.8` first), after a sweep of 0.7.3 and earlier.
-3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim E9FF0DB5`), and try a circuit, the Nether, a sapling and armor on both machines.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim 96BA817F`), and try a circuit, the Nether, a sapling and armor on both machines.
