@@ -406,6 +406,7 @@ static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
 static int liquid_open(bid_t id)
 {
     int b = state_base(id);
+    if (b == B_FIRE) return 1;                          /* 0.9.3: as in Beta, water and lava run into fire and put it out */
     return open_cell(id) && b != B_LADDER && b != B_SIGN && b != B_WALL_SIGN && b != B_SUGAR_CANE && b != B_PAINTING;
 }
 
@@ -512,7 +513,7 @@ static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
 
 /* 0.7.1: leaves more than 4 leaf-steps from any log wither away. Gen trees keep every leaf within 4;
  * leaves the player put down are persistent and never come here */
-static int log_near(const World *w, int32_t x, int32_t y, int32_t z)
+static int log_near(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
 {
     static const int8_t D[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
     static uint8_t seen[729], dist[729];               /* static: kept off the DSi's small stack */
@@ -529,6 +530,8 @@ static int log_near(const World *w, int32_t x, int32_t y, int32_t z)
             n = nx * 81 + ny * 9 + nz;
             if (seen[n]) continue;
             seen[n] = 1;
+            if (!in_area(s, x + nx - 4, z + nz - 4, 0)) return 1;   /* 0.9.3: past the 3 x 3 columns (loaded or not, by the view):
+                                                                     * taken as a log, so the leaf stays and runs never differ */
             base = state_base(world_get(w, x + nx - 4, y + ny - 4, z + nz - 4));
             if (IS_LOG(base)) return 1;
             if (IS_LEAVES(base) && d + 1 < 4) { q[tail] = (uint16_t)n; dist[tail++] = (uint8_t)(d + 1); }
@@ -541,7 +544,7 @@ static void leaf_check(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 {
     int base = state_base(id);
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
-    if (log_near(w, x, y, z) || !set_block(w, s, x, y, z, B_AIR)) return;
+    if (log_near(w, s, x, y, z) || !set_block(w, s, x, y, z, B_AIR)) return;
     if (s->creative) return;
     if (rand_next(s) % 20 == 0)
         sim_drop_item(s, cx, cy, cz, (item_t)(base == B_BIRCH_LEAVES ? B_BIRCH_SAPLING : base == B_SPRUCE_LEAVES ? B_SPRUCE_SAPLING : B_OAK_SAPLING), 1);
@@ -591,6 +594,26 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         wash_away(w, s, x, y, z, id, B_AIR);           /* no ground: it pops off */
 }
 
+/* 0.9.3: a falling block or primed TNT with sideways speed (a blast's push, primed TNT's hop) moves across like Beta's
+ * entity: its 0.98 box stops at blocks, drag 0.98 a tick, and 0.7 more while it rests on the ground. One with no
+ * sideways speed, the usual case, is left as it was */
+void sim_fall_slide(World *w, Fall *f, int grounded)
+{
+    Player p;
+    int hit;
+    if (!f->vx && !f->vz) return;
+    memset(&p, 0, sizeof(p));
+    p.x = f->x; p.y = f->y; p.z = f->z;
+    hit = body_push(w, &p, 2007, 4014, f->vx, 0, f->vz);
+    f->x = p.x; f->z = p.z;
+    if (hit & 1) f->vx = 0;
+    if (hit & 2) f->vz = 0;
+    f->vx = fx_mul(f->vx, grounded ? 2810 : 4014);      /* 0.98, or 0.98 x 0.7 on the ground */
+    f->vz = fx_mul(f->vz, grounded ? 2810 : 4014);
+    if (f->vx > -8 && f->vx < 8) f->vx = 0;             /* under 0.002 a tick: it has stopped */
+    if (f->vz > -8 && f->vz < 8) f->vz = 0;
+}
+
 /* 0.6.1: falling sand and gravel. Like drops, they only move in the 3 x 3 columns. 0.9: and primed TNT */
 static uint32_t falls_tick(World *w, Sim *s)
 {
@@ -605,9 +628,16 @@ static uint32_t falls_tick(World *w, Sim *s)
         x = fx_floor(f->x); z = fx_floor(f->z);
         if (!in_area(s, x, z, 1)) continue;             /* it waits in the air until the player is near */
         if (f->id == B_TNT) { ev |= tnt_fall_tick(w, s, f); continue; }
+        if (f->vx || f->vz) { sim_fall_slide(w, f, 0); x = fx_floor(f->x); z = fx_floor(f->z); }   /* 0.9.3: blown sideways */
         f->vy = fx_mul(f->vy - 164, 4014);               /* gravity 0.04 a tick, drag 0.98 */
         if (f->vy < -FX_ONE) f->vy = -FX_ONE;            /* never more than a block a tick, so no floor is skipped */
         ny = f->y + f->vy;
+        if (f->vy > 0) {                                /* 0.9.3: thrown up by a blast: a block above stops it */
+            cy = fx_floor(ny + FX_ONE - 1);
+            if (cy >= WORLD_H || BLOCKS[world_get(w, x, cy, z)].solid) f->vy = 0;
+            else f->y = ny;
+            continue;
+        }
         cy = fx_floor(ny);
         at = world_get(w, x, cy, z);
         if (cy >= 0 && (open_cell(at) || BLOCKS[at].liquid)) { f->y = ny; continue; }
@@ -674,7 +704,7 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
         at = world_get(w, solid->x, solid->y, solid->z);
         if (BLOCKS[at].flags & BF_REPLACE) { x = solid->x; y = solid->y; z = solid->z; }
         at = world_get(w, x, y, z);
-        if (!open_cell(at) && !BLOCKS[at].liquid) return 0;
+        if (!open_cell(at) && !BLOCKS[at].liquid && state_base(at) != B_FIRE) return 0;   /* 0.9.3: poured over fire, as in Beta */
         if (it == I_WATER_BUCKET && IN_NETHER(x)) {         /* 0.7.2: water poured in the Nether dries up at once */
             s->hash = sim_mix(s->hash, 0xD7000000u ^ (uint32_t)y);
             hand_over(s, k, I_BUCKET);
@@ -1636,7 +1666,10 @@ static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind
     bid_t leaves = kind == B_BIRCH_SAPLING ? B_BIRCH_LEAVES : kind == B_SPRUCE_SAPLING ? B_SPRUCE_LEAVES : B_LEAVES;
     if (kind == B_SPRUCE_SAPLING) trunk += 2;
     if (kind == B_BIRCH_SAPLING) trunk += 1;
-    if (kind == B_OAK_SAPLING && (r >> 8) % 10 == 0) return grow_big_oak(w, s, x, y, z, r * 0x9E3779B1u);   /* 0.9: as in Beta */
+    /* 0.9.3: a tree only grows where all of it lands in the 3 x 3 columns (a big oak reaches 5 out, others 2), or what it
+     * could place would depend on the view distance; the sapling waits for the player to come nearer */
+    if (kind == B_OAK_SAPLING && (r >> 8) % 10 == 0) return in_area(s, x, z, 5) && grow_big_oak(w, s, x, y, z, r * 0x9E3779B1u);   /* 0.9: as in Beta */
+    if (!in_area(s, x, z, 2)) return 0;
     top = h + trunk;
     if (top + 2 >= WORLD_H) return 0;
     for (dy = 2; dy < trunk + 2; dy++) {                /* room for the trunk and the top */
@@ -1685,12 +1718,34 @@ int sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
     return grow_tree(w, s, x, y, z, base, r >> 1);
 }
 
+/* 0.9.3: off a boat, cart or pig under a low roof the player was left inside a block. Beta puts the rider on top of the
+ * vehicle and then pushes them out of any block; here, when the spot they are left in is not clear, they go to the first
+ * clear one of: the vehicle's own place, then the 8 cells round it, at its height, then one up. bx, by, bz: where the
+ * vehicle was when the tick began. Not after a death or a portal (the player is far from it then) */
+static void ride_unstick(const World *w, Sim *s, fx32 bx, fx32 by, fx32 bz)
+{
+    static const int8_t D[9][2] = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+    int up, i;
+    if (s->pl.x - bx > FXI(3) || bx - s->pl.x > FXI(3) || s->pl.z - bz > FXI(3) || bz - s->pl.z > FXI(3)
+        || player_box_free(w, s->pl.x, s->pl.y, s->pl.z)) return;
+    for (up = 0; up < 2; up++) for (i = 0; i < 9; i++) {
+        fx32 x = i ? FXI(fx_floor(bx) + D[i][0]) + 2048 : bx, y = by + FXI(up), z = i ? FXI(fx_floor(bz) + D[i][1]) + 2048 : bz;
+        if (!player_box_free(w, x, y, z)) continue;
+        s->pl.x = x; s->pl.y = y; s->pl.z = z;
+        s->pl.vx = s->pl.vy = s->pl.vz = 0;
+        s->fall_top = y;
+        s->hash = mix32(s->hash, 0x0FF00000u | (uint32_t)(up * 9 + i));
+        return;
+    }
+}
+
 uint32_t sim_step(World *w, Sim *s, const SimIn *in)
 {
     uint32_t ev = 0;
     TickInput t;
-    int pitch, i, open0, was_water;
-    fx32 x0, z0;
+    int pitch, i, open0, was_water, rode = s->riding;
+    fx32 x0, z0, rbx = 0, rby = 0, rbz = 0;
+    if (rode) { rbx = s->mob[rode - 1].b.x; rby = s->mob[rode - 1].b.y; rbz = s->mob[rode - 1].b.z; }   /* 0.9.3 */
     if (!(in->held & SIM_PAUSED) && !sim_ready(w, s)) return SIM_EV_STALL;
     if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); }
     if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
@@ -1783,6 +1838,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         s->pl.on_ground = 1; s->pl.in_water = 0;
         s->fall_top = s->pl.y;
     }
+    if (rode && !s->riding) ride_unstick(w, s, rbx, rby, rbz);   /* 0.9.3: got off (or the vehicle went) under a low roof */
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
@@ -2017,6 +2073,8 @@ void sim_pack(const Sim *s, uint8_t *o)
     ow_w32(o, s->rain_end); ow_w32(o + 4, s->thunder_end);   /* 0.9: the weather */
     o[8] = s->raining; o[9] = s->thundering; o[10] = s->bolt; o[11] = s->bolt_y;
     ow_w32(o + 12, (uint32_t)s->bolt_x); ow_w32(o + 16, (uint32_t)s->bolt_z);
+    o += 20;
+    for (i = 0; i < FALL_MAX; i++, o += 8) { ow_w32(o, (uint32_t)s->fall[i].vx); ow_w32(o + 4, (uint32_t)s->fall[i].vz); }   /* 0.9.3 */
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2083,4 +2141,7 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->rain_end = ow_r32(o); s->thunder_end = ow_r32(o + 4);   /* 0.9 */
     s->raining = o[8] ? 1 : 0; s->thundering = o[9] ? 1 : 0; s->bolt = o[10]; s->bolt_y = o[11];
     s->bolt_x = (int32_t)ow_r32(o + 12); s->bolt_z = (int32_t)ow_r32(o + 16);
+    o += 20;
+    for (i = 0; i < FALL_MAX; i++, o += 8)              /* 0.9.3: falling blocks' and primed TNT's sideways speed */
+        if (s->fall[i].id) { s->fall[i].vx = (fx32)ow_r32(o); s->fall[i].vz = (fx32)ow_r32(o + 4); }
 }

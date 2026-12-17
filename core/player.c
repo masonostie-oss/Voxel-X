@@ -118,6 +118,9 @@ int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, f
     return hit;
 }
 
+/* 0.9.3: would the player's box at x,y,z (feet) be clear of blocks? */
+int player_box_free(const World *w, fx32 x, fx32 y, fx32 z) { return !box_hits(w, x, y, z); }
+
 /* 0.7.3: does the body's box touch a cobweb? */
 static int in_web(World *w, const Player *p)
 {

@@ -1888,7 +1888,8 @@ static int inv_screen(const Input *in, Canvas *bot)
     int disp = A.sim.open == OPEN_DISPENSER;              /* 0.9 */
     int at_table = A.sim.open == OPEN_TABLE, crafting = !chest && !furnace && !disp;
     int has_search = !A.p.is_ds && crafting, px = ox + 140, pw = 114;
-    const char *title = chest ? "Chest" : furnace ? "Furnace" : disp ? "Dispenser" : creative ? (has_search ? "Creative" : "Inventory (creative)")
+    int cart = chest && A.sim.open_y == CART_ENT_Y && A.sim.open_z == CART_ENT_Z;   /* 0.9.3: a storage minecart's slots */
+    const char *title = cart ? "Minecart with Chest" : chest ? "Chest" : furnace ? "Furnace" : disp ? "Dispenser" : creative ? (has_search ? "Creative" : "Inventory (creative)")
                       : at_table ? "Crafting table" : "Inventory";
 
     /* keys: while the search field has focus, letters go there (E too); Esc leaves it, Backspace deletes */
