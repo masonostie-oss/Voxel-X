@@ -132,6 +132,37 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_SPONGE, 6, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 },
     { "Cobweb",        "cobweb",         NULL, 0, 0, 0, { T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB },
       I_STRING, 40, TOOL_SWORD, 0, SHAPE_CROSS, 0, 0, 0 },
+    /* 0.8: home and farming. Whole cubes are drawn as shapes, as in 0.7.1 */
+    { "Bed",         "bed",          "facing=south,part=foot", 1, 0, 0, { T_BED_SIDE, T_BED_SIDE, T_BED_FOOT, T_PLANKS, T_BED_SIDE, T_BED_SIDE },
+      B_BED, 2, TOOL_NONE, 0, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Farmland",    "farmland",     "moisture=0", 1, 1, 0, { T_DIRT, T_DIRT, T_FARMLAND_DRY, T_DIRT, T_DIRT, T_DIRT },
+      B_DIRT, 6, TOOL_SHOVEL, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Wheat",       "wheat",        "age=0", 0, 0, 0, { T_WHEAT, T_WHEAT, T_WHEAT, T_WHEAT, T_WHEAT, T_WHEAT },
+      I_SEEDS, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    { "Cake",        "cake",         "bites=0", 1, 0, 0, { T_CAKE_SIDE, T_CAKE_SIDE, T_CAKE_TOP, T_CAKE_SIDE, T_CAKE_SIDE, T_CAKE_SIDE },
+      B_AIR, 5, TOOL_NONE, 0, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Ladder",      "ladder",       "facing=south", 0, 0, 0, { T_LADDER, T_LADDER, T_LADDER, T_LADDER, T_LADDER, T_LADDER },
+      B_LADDER, 4, TOOL_AXE, 0, SHAPE_LADDER_S, 0, 0, BF_ATTACH },
+    { "Fence",       "fence",        NULL, 1, 0, 0, { T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS },
+      B_FENCE, 20, TOOL_AXE, 0, SHAPE_FENCE, 0, 0, 0 },
+    { "Sign",        "sign",         "rotation=south", 0, 0, 0, { T_SIGN, T_SIGN, T_SIGN, T_SIGN, T_SIGN, T_SIGN },
+      B_SIGN, 10, TOOL_AXE, 0, SHAPE_SIGN_X, 0, 0, BF_ATTACH },
+    { "Wall sign",   "wall_sign",    "facing=south", 0, 0, 0, { T_SIGN, T_SIGN, T_SIGN, T_SIGN, T_SIGN, T_SIGN },
+      B_SIGN, 10, TOOL_AXE, 0, SHAPE_WSIGN_S, 0, 0, BF_ATTACH },
+    { "Bookshelf",   "bookshelf",    NULL, 1, 1, 0, { T_BOOKSHELF, T_BOOKSHELF, T_PLANKS, T_PLANKS, T_BOOKSHELF, T_BOOKSHELF },
+      I_BOOK, 15, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Painting",    "painting",     "facing=south,art=0", 0, 0, 0, { T_PAINTING_BACK, T_PAINTING_BACK, T_PAINTING_BACK, T_PAINTING_BACK, T_PAINTING, T_PAINTING_BACK },
+      B_PAINTING, 0, TOOL_NONE, 0, SHAPE_PANEL_Z0, 0, 0, BF_ATTACH },
+    { "Trapdoor",    "trapdoor",     "facing=south,open=false", 1, 0, 0, { T_TRAPDOOR, T_TRAPDOOR, T_TRAPDOOR, T_TRAPDOOR, T_TRAPDOOR, T_TRAPDOOR },
+      B_TRAPDOOR, 30, TOOL_AXE, 0, SHAPE_PLATE, 0, 0, 0 },
+#define WOOL(disp, idn, c) { disp, idn, NULL, 1, 1, 0, { T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1 }, \
+                             B_ORANGE_WOOL + c - 1, 8, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 }
+    WOOL("Orange wool", "orange_wool", 1), WOOL("Magenta wool", "magenta_wool", 2), WOOL("Light blue wool", "light_blue_wool", 3),
+    WOOL("Yellow wool", "yellow_wool", 4), WOOL("Lime wool", "lime_wool", 5), WOOL("Pink wool", "pink_wool", 6),
+    WOOL("Gray wool", "gray_wool", 7), WOOL("Light gray wool", "light_gray_wool", 8), WOOL("Cyan wool", "cyan_wool", 9),
+    WOOL("Purple wool", "purple_wool", 10), WOOL("Blue wool", "blue_wool", 11), WOOL("Brown wool", "brown_wool", 12),
+    WOOL("Green wool", "green_wool", 13), WOOL("Red wool", "red_wool", 14), WOOL("Black wool", "black_wool", 15),
+#undef WOOL
 };
 typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
 int STATE_COUNT = B_COUNT;
@@ -184,6 +215,21 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 2, { { 0, 0, 3, 4, 4, 3 }, { 2, 0, 0, 2, 4, 4 } } },   /* facing north */
     { 2, { { 1, 0, 0, 1, 4, 4 }, { 0, 0, 2, 4, 4, 2 } } },   /* facing east: on a wall to the west */
     { 2, { { 3, 0, 0, 3, 4, 4 }, { 0, 0, 2, 4, 4, 2 } } },   /* facing west */
+    /* 0.8 */
+    { 1, { { 1, 0, 0, 4, 2, 4 } } },                         /* a cake with a quarter, a half, three quarters eaten */
+    { 1, { { 2, 0, 0, 4, 2, 4 } } },
+    { 1, { { 3, 0, 0, 4, 2, 4 } } },
+    { 1, { { 0, 0, 1, 4, 4, 1 } } },                         /* ladders: facing south, on a wall to the north */
+    { 1, { { 0, 0, 3, 4, 4, 3 } } },
+    { 1, { { 1, 0, 0, 1, 4, 4 } } },
+    { 1, { { 3, 0, 0, 3, 4, 4 } } },
+    { 2, { { 0, 2, 2, 4, 4, 2 }, { 2, 0, 2, 3, 2, 3 } } },   /* a sign on a post: the board along x, and the post */
+    { 2, { { 2, 2, 0, 2, 4, 4 }, { 2, 0, 2, 3, 2, 3 } } },   /* the board along z */
+    { 1, { { 0, 1, 1, 4, 3, 1 } } },                         /* signs on walls, like ladders */
+    { 1, { { 0, 1, 3, 4, 3, 3 } } },
+    { 1, { { 1, 1, 0, 1, 3, 4 } } },
+    { 1, { { 3, 1, 0, 3, 3, 4 } } },
+    { 1, { { 1, 0, 1, 3, 4, 3 } } },                         /* a fence post */
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -436,6 +482,63 @@ static void wood_states(void)
     add_state(B_SPRUCE_PLATE, "powered=true");
 }
 
+/* 0.8: home and farming, after every older state */
+static void home_states(void)
+{
+    static const uint8_t SHUT[4] = { SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3 };
+    static const uint8_t LADDER[4] = { SHAPE_LADDER_S, SHAPE_LADDER_N, SHAPE_LADDER_E, SHAPE_LADDER_W };
+    static const uint8_t WSIGN[4] = { SHAPE_WSIGN_S, SHAPE_WSIGN_N, SHAPE_WSIGN_E, SHAPE_WSIGN_W };
+    static const uint8_t FRONT[4] = { 4, 5, 0, 1 };
+    static char bed[8][32], age[8][8], bites[6][10], ladder[4][16], sign[4][20], wsign[4][16], art[16][24], trap[16][48];
+    BlockInfo *b;
+    int f, k, o, p, i;
+    for (f = 0, i = 0; f < 4; f++) for (k = 0; k < 2; k++, i++) {   /* the foot, and the head one step the way it faces */
+        if (!f && !k) continue;
+        snprintf(bed[i], sizeof(bed[i]), "facing=%s,part=%s", FACING[f], k ? "head" : "foot");
+        b = add_state(B_BED, bed[i]);
+        if (k) b->tex[2] = T_BED_HEAD;
+    }
+    add_state(B_FARMLAND, "moisture=7")->tex[2] = T_FARMLAND_WET;
+    for (k = 1; k < 8; k++) {
+        snprintf(age[k], sizeof(age[k]), "age=%d", k);
+        b = add_state(B_WHEAT, age[k]);
+        memset(b->tex, T_WHEAT + k, 6);
+        b->level = (uint8_t)k;
+        if (k == 7) b->drop = I_WHEAT;
+    }
+    for (k = 1; k < 6; k++) {
+        snprintf(bites[k], sizeof(bites[k]), "bites=%d", k);
+        b = add_state(B_CAKE, bites[k]);
+        b->shape = k <= 2 ? SHAPE_CAKE_1 : k <= 4 ? SHAPE_CAKE_2 : SHAPE_CAKE_3;
+        b->tex[1] = T_CAKE_INNER;                       /* the cut side shows the inside */
+        b->level = (uint8_t)k;
+    }
+    for (f = 0; f < 4; f++) {
+        if (f) {
+            snprintf(ladder[f], sizeof(ladder[f]), "facing=%s", FACING[f]);
+            add_state(B_LADDER, ladder[f])->shape = LADDER[f];
+            snprintf(sign[f], sizeof(sign[f]), "rotation=%s", FACING[f]);
+            add_state(B_SIGN, sign[f])->shape = f < 2 ? SHAPE_SIGN_X : SHAPE_SIGN_Z;
+            snprintf(wsign[f], sizeof(wsign[f]), "facing=%s", FACING[f]);
+            add_state(B_WALL_SIGN, wsign[f])->shape = WSIGN[f];
+        }
+        for (k = 0; k < 4; k++) {
+            if (!f && !k) continue;
+            snprintf(art[f * 4 + k], sizeof(art[0]), "facing=%s,art=%d", FACING[f], k);
+            b = add_state(B_PAINTING, art[f * 4 + k]);
+            memset(b->tex, T_PAINTING_BACK, 6);
+            b->tex[FRONT[f]] = (uint8_t)(T_PAINTING + k);
+            b->shape = SHUT[f];
+            b->level = (uint8_t)k;
+        }
+        for (o = 0, i = 0; o < 2; o++) for (p = 0; p < 2; p++, i++) {   /* shut: lying on the floor of its cell; open: up against one side */
+            if (!f && !o && !p) continue;
+            snprintf(trap[f * 4 + i], sizeof(trap[0]), "facing=%s,open=%s%s", FACING[f], o ? "true" : "false", p ? ",powered=true" : "");
+            add_state(B_TRAPDOOR, trap[f * 4 + i])->shape = o ? SHUT[f] : SHAPE_PLATE;
+        }
+    }
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -469,6 +572,7 @@ void registry_init(void)
     redstone_states();
     gap_states();
     wood_states();
+    home_states();
 }
 
 int state_base(bid_t id)
@@ -560,6 +664,42 @@ static uint16_t torch_px(int t, int x, int y)
         return t == T_RTORCH_ON ? speck(t, x, y, 250, 40, 30, 10) : speck(t, x, y, 100, 30, 26, 6);
     }
     return 0;
+}
+
+/* 0.8: the wool colours, 0 white .. 15 black (dyes, sheep and the map use them too) */
+const uint8_t WOOL_RGB[16][3] = {
+    { 226, 226, 222 }, { 232, 128, 52 }, { 188, 76, 196 }, { 108, 142, 212 }, { 204, 192, 44 }, { 70, 178, 58 },
+    { 214, 134, 156 }, { 68, 68, 70 }, { 160, 164, 164 }, { 46, 118, 142 }, { 126, 62, 182 }, { 46, 58, 148 },
+    { 84, 54, 32 }, { 58, 80, 28 }, { 164, 48, 42 }, { 28, 24, 24 } };
+
+/* 0.8: the four pictures a painting can show (made up here), inside a 1-texel frame */
+static uint16_t painting_px(int k, int x, int y)
+{
+    int dx, dy;
+    if (x == 0 || y == 0 || x == 15 || y == 15) return speck(T_PAINTING_BACK, x, y, 110, 74, 40, 6);
+    switch (k) {
+    case 0:                                                           /* a sun going down over the sea */
+        dx = x - 8; dy = y - 9;
+        if (y >= 10) return (x + y) % 5 ? rgb(40, 60 + y * 4, 140) : rgb(230, 150, 70);
+        if (dx * dx + dy * dy <= 12) return rgb(255, 210, 90);
+        return rgb(250 - y * 8, 110 + y * 6, 90 + y * 4);
+    case 1:                                                           /* green hills under a blue sky */
+        if (y > 9 + (x < 8 ? (x - 4) * (x - 4) / 8 : (x - 11) * (x - 11) / 6) - 2) return speck(T_GRASS_TOP, x, y, 80, 150, 60, 14);
+        if (y <= 4 && x >= 10 && x <= 13 && y >= 2) return rgb(240, 240, 240);   /* a cloud */
+        return rgb(120, 170, 230);
+    case 2: {                                                         /* coloured blocks */
+        static const uint8_t C[4][3] = { { 200, 60, 50 }, { 240, 200, 60 }, { 50, 90, 170 }, { 236, 232, 220 } };
+        const uint8_t *c = C[((x - 1) / 5 + (y - 1) / 4 * 2) & 3];
+        if ((x - 1) % 5 == 4 || (y - 1) % 4 == 3) return rgb(30, 30, 30);
+        return rgb(c[0], c[1], c[2]);
+    }
+    default:                                                          /* a tree under the stars */
+        if (y >= 13) return rgb(40, 70, 36);
+        if ((x == 7 || x == 8) && y >= 8) return rgb(90, 60, 34);
+        dx = x - 8; dy = y - 6;
+        if (dx * dx + dy * dy * 2 <= 18) return speck(T_LEAVES, x, y, 40, 100, 44, 12);
+        return th(T_PAINTING + 3, x, y) % 11 == 0 ? rgb(240, 240, 200) : rgb(20, 24, 60);
+    }
 }
 
 void tex_generate(int t, uint16_t out[256])
@@ -859,7 +999,77 @@ void tex_generate(int t, uint16_t out[256])
             else if (lit) c = rgb(k[0] + 30, k[1] + 30, k[2] + 30);
             else c = speck(t, x / 2, y / 2, k[0], k[1], k[2], 8);
         } break;
+        /* 0.8 */
+        case T_BED_FOOT:                                                  /* the cover, folded back at one end */
+            c = (y == 1) ? rgb(220, 220, 214) : speck(t, x / 2, y, 176, 34, 34, 10);
+            if (x == 0 || x == 15) c = rgb(120, 22, 22);
+            break;
+        case T_BED_HEAD:                                                  /* a pillow on the cover */
+            c = (x >= 2 && x <= 13 && y >= 2 && y <= 9) ? speck(t, x, y / 2, 236, 236, 230, 6) : speck(T_BED_FOOT, x / 2, y, 176, 34, 34, 10);
+            if (x == 0 || x == 15) c = rgb(120, 22, 22);
+            break;
+        case T_BED_SIDE:                                                  /* the cover hangs over a wooden frame (the lower half shows) */
+            c = y < 12 ? speck(t, x / 2, y, 166, 30, 30, 8) : speck(T_PLANKS, x / 4, y, 160, 120, 74, 8);
+            if (y >= 14 && x > 2 && x < 13) c = 0;
+            break;
+        case T_FARMLAND_DRY:
+        case T_FARMLAND_WET: {                                            /* furrows across tilled earth */
+            int wet = t == T_FARMLAND_WET, row = y % 4;
+            c = row == 0 ? speck(t, x, y, wet ? 62 : 104, wet ? 40 : 72, wet ? 26 : 46, 10)
+                         : speck(t, x, y, wet ? 92 : 140, wet ? 60 : 100, wet ? 38 : 66, 14);
+        } break;
+        case T_CAKE_TOP:                                                  /* icing with red berries */
+            c = speck(t, x, y, 240, 234, 226, 6);
+            if (x == 0 || y == 0 || x == 15 || y == 15) c = rgb(210, 200, 190);
+            if ((x == 4 && y == 4) || (x == 11 && y == 5) || (x == 6 && y == 11) || (x == 12 && y == 12)) c = rgb(200, 30, 40);
+            break;
+        case T_CAKE_SIDE:
+        case T_CAKE_INNER:                                                /* icing over sponge (the lower half shows) */
+            if (y < 10) c = speck(T_CAKE_TOP, x, y, 240, 234, 226, 6);
+            else if (t == T_CAKE_INNER) c = y == 12 ? rgb(236, 226, 200) : speck(t, x, y, 210, 160, 100, 12);
+            else c = speck(t, x / 2, y, 170, 104, 62, 10);
+            break;
+        case T_LADDER:                                                    /* two rails and four rungs */
+            c = (x == 2 || x == 3 || x == 12 || x == 13 || (y % 4 == 2 && x > 3 && x < 12)) ? speck(t, x, y / 2, 150, 112, 66, 10) : 0;
+            break;
+        case T_TRAPDOOR:                                                  /* a frame with four small openings */
+            c = ((x >= 3 && x <= 6) || (x >= 9 && x <= 12)) && ((y >= 3 && y <= 6) || (y >= 9 && y <= 12)) ? 0
+              : speck(T_PLANKS, x / 4, y, 150, 112, 66, 10);
+            break;
+        case T_SIGN:
+            c = speck(t, x / 4, y, 184, 146, 92, 8);
+            if (y % 4 == 3) c = rgb(150, 116, 70);
+            break;
+        case T_BOOKSHELF: {                                               /* two shelves of books */
+            static const uint8_t B[6][3] = { { 150, 40, 36 }, { 46, 70, 140 }, { 60, 110, 52 }, { 130, 96, 50 }, { 110, 46, 110 }, { 40, 40, 44 } };
+            if (y <= 1 || y >= 14 || y == 7 || y == 8) c = speck(T_PLANKS, x / 4, y, 160, 120, 74, 8);
+            else {
+                int col = (x + (y > 8) * 3) / 2;
+                const uint8_t *k = B[th(t, col, y > 8) % 6];
+                c = (x + (y > 8) * 3) % 2 == 0 && x ? rgb(k[0] / 2, k[1] / 2, k[2] / 2) : rgb(k[0], k[1], k[2]);
+                if (y == 4 || y == 11) c = rgb(200, 180, 120);           /* a band on each spine */
+            }
+        } break;
+        case T_PAINTING_BACK:
+            c = speck(t, x / 4, y, 150, 110, 68, 8);
+            break;
         default:
+            if (t >= T_WHEAT && t < T_WHEAT + 8) {                        /* stalks that grow taller and turn gold */
+                int k = t - T_WHEAT, tall = 3 + k * 12 / 7, stalk = (x % 3 == 1) || (x % 5 == 2 && k > 2);
+                int ripe = k == 7;
+                c = 0;
+                if (stalk && y >= 16 - tall) {
+                    c = ripe ? speck(t, x, y, 196, 168, 64, 14) : k >= 5 ? speck(t, x, y, 140, 160, 60, 14) : speck(t, x, y, 70, 150, 44, 14);
+                    if (ripe && y < 16 - tall + 4) c = speck(t, x, y, 150, 116, 40, 12);   /* the heads */
+                }
+                break;
+            }
+            if (t >= T_PAINTING && t < T_PAINTING + 4) { c = painting_px(t - T_PAINTING, x, y); break; }
+            if (t >= T_DYED_WOOL && t < T_DYED_WOOL + 15) {
+                const uint8_t *k = WOOL_RGB[t - T_DYED_WOOL + 1];
+                c = speck(T_WOOL, x / 2, y / 2, k[0], k[1], k[2], 10);
+                break;
+            }
             if (t >= T_WIRE_J_OFF && t < T_WIRE_J_ON + 16) {             /* 0.7.2: dust with a line to each joined side */
                 int m = (t - T_WIRE_J_OFF) & 15, lit = t >= T_WIRE_J_ON, cx = x == 7 || x == 8, cy = y == 7 || y == 8;
                 int line = (cx && cy) || (cx && ((y < 8 && (m & 1)) || (y > 7 && (m & 2))))

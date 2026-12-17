@@ -35,6 +35,11 @@ enum {
     B_BIRCH_PLANKS, B_SPRUCE_PLANKS, B_BIRCH_SLAB, B_SPRUCE_SLAB, B_BIRCH_STAIRS, B_SPRUCE_STAIRS,   /* 0.7.3: each wood has its own */
     B_BIRCH_DOOR, B_SPRUCE_DOOR, B_BIRCH_BUTTON, B_SPRUCE_BUTTON, B_BIRCH_PLATE, B_SPRUCE_PLATE,
     B_SPONGE, B_COBWEB,                                           /* 0.7.3: the last two of Beta's simple blocks */
+    B_BED, B_FARMLAND, B_WHEAT, B_CAKE, B_LADDER, B_FENCE, B_SIGN, B_WALL_SIGN,          /* 0.8: home and farming */
+    B_BOOKSHELF, B_PAINTING, B_TRAPDOOR,
+    B_ORANGE_WOOL, B_MAGENTA_WOOL, B_LIGHT_BLUE_WOOL, B_YELLOW_WOOL, B_LIME_WOOL,        /* dyed wool: colours 1..15 (white wool is 0) */
+    B_PINK_WOOL, B_GRAY_WOOL, B_LIGHT_GRAY_WOOL, B_CYAN_WOOL, B_PURPLE_WOOL,
+    B_BLUE_WOOL, B_BROWN_WOOL, B_GREEN_WOOL, B_RED_WOOL, B_BLACK_WOOL,
     B_COUNT
 };
 enum {
@@ -59,7 +64,13 @@ enum {
     T_BIRCH_PLANKS = T_WIRE_J_ON + 16, T_SPRUCE_PLANKS,             /* 0.7.3 */
     T_BIRCH_DOOR_LOW, T_BIRCH_DOOR_TOP, T_SPRUCE_DOOR_LOW, T_SPRUCE_DOOR_TOP,
     T_SPONGE, T_COBWEB,
-    T_COUNT
+    T_BED_FOOT, T_BED_HEAD, T_BED_SIDE, T_FARMLAND_DRY, T_FARMLAND_WET,   /* 0.8 */
+    T_WHEAT,                                        /* 8 of them: the growth stages */
+    T_CAKE_TOP = T_WHEAT + 8, T_CAKE_SIDE, T_CAKE_INNER, T_LADDER, T_TRAPDOOR, T_SIGN, T_BOOKSHELF,
+    T_PAINTING,                                     /* 4 pictures */
+    T_PAINTING_BACK = T_PAINTING + 4,
+    T_DYED_WOOL,                                    /* 15: colours 1..15 */
+    T_COUNT = T_DYED_WOOL + 15
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -101,6 +112,8 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
 #define IS_SLAB(b)   ((b) == B_PLANK_SLAB || (b) == B_COBBLE_SLAB || (b) == B_STONE_SLAB || (b) == B_SANDSTONE_SLAB \
                       || (b) == B_BIRCH_SLAB || (b) == B_SPRUCE_SLAB)
 #define IS_STAIRS(b) ((b) == B_PLANK_STAIRS || (b) == B_COBBLE_STAIRS || (b) == B_BIRCH_STAIRS || (b) == B_SPRUCE_STAIRS)
+#define IS_WOOL(b)   ((b) == B_WOOL || ((b) >= B_ORANGE_WOOL && (b) <= B_BLACK_WOOL))        /* 0.8 */
+#define WOOL_OF(c)   ((c) ? B_ORANGE_WOOL + (c) - 1 : B_WOOL)                                /* colour 0..15 */
 #define LIQ_FALLING 8
 int liquid_state(int liquid, int level);          /* the water or lava state with that level */
 /* shaped blocks (slabs, stairs, doors) are made of boxes in quarter-block units, 0..4 on each axis */
@@ -114,6 +127,11 @@ enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS
        SHAPE_HEAD_UP, SHAPE_HEAD_DOWN, SHAPE_HEAD_S, SHAPE_HEAD_N, SHAPE_HEAD_E, SHAPE_HEAD_W,
        SHAPE_PORTAL_X, SHAPE_PORTAL_Z,
        SHAPE_TORCH_S, SHAPE_TORCH_N, SHAPE_TORCH_E, SHAPE_TORCH_W,   /* 0.7.2: a torch leaning out from a wall to the north, south, west, east */
+       SHAPE_CAKE_1, SHAPE_CAKE_2, SHAPE_CAKE_3,                    /* 0.8: a cake with slices gone from the west side */
+       SHAPE_LADDER_S, SHAPE_LADDER_N, SHAPE_LADDER_E, SHAPE_LADDER_W,   /* flat on a wall, facing away from it (from here on, flat planes can be aimed at) */
+       SHAPE_SIGN_X, SHAPE_SIGN_Z,                                  /* a sign on a post, its board along x or along z */
+       SHAPE_WSIGN_S, SHAPE_WSIGN_N, SHAPE_WSIGN_E, SHAPE_WSIGN_W,  /* a sign on a wall */
+       SHAPE_FENCE,                                                 /* a post; the mesh adds rails to fences beside it */
        SHAPE_COUNT };
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
@@ -126,6 +144,7 @@ int  state_base(bid_t id);                        /* the block a state belongs t
 int  state_with(bid_t base, const char *props);   /* base block with these properties, or base if none match */
 /* 16x16 RGB555 texels, bit 15 = opaque */
 void tex_generate(int tex, uint16_t out[256]);
+extern const uint8_t WOOL_RGB[16][3];             /* 0.8: wool colours 0 white .. 15 black */
 
 /* ---- world ---- */
 typedef struct {
@@ -298,9 +317,14 @@ enum {
     I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS,
     I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS,
     I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS,
+    I_WOOD_HOE, I_STONE_HOE, I_IRON_HOE, I_GOLD_HOE, I_DIAMOND_HOE,                   /* 0.8: home and farming */
+    I_SEEDS, I_WHEAT, I_BREAD, I_BOOK, I_FISHING_ROD, I_RAW_FISH, I_COOKED_FISH, I_GOLDEN_APPLE,
+    I_COMPASS, I_CLOCK, I_MAP,
+    I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,   /* dyes */
+    I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL,
     I_END
 };
-enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR };   /* 0.7.1: armor (tier = its slot) */
+enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
 #define ARMOR_N 4                     /* helmet, chestplate, leggings, boots */
 #define SLOT_ARMOR 40                 /* screen slots 40..43: what the player wears */
 typedef struct {
@@ -318,6 +342,7 @@ typedef struct {
 const ItemInfo *item_info(item_t it);             /* NULL for ids that are not items */
 int  item_from_name(const char *name);            /* -1 if unknown */
 const char *item_id_name(item_t it);
+int  dye_color(item_t it);                        /* 0.8: the wool colour (0..15) a dye gives, -1 if not a dye */
 int  item_icon_tex(item_t it);                    /* block texture for block items, else -1 */
 void item_icon(item_t it, uint16_t out[256]);     /* 16x16 icon for plain items */
 
@@ -342,16 +367,21 @@ void craft_take(Inventory *inv, int recipe);
 extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, ends with 0 */
 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
-enum { ENT_NONE, ENT_CHEST, ENT_FURNACE };
+enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN };   /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
 #define ENT_MAX 64
 #define CHEST_N 27
 enum { FURN_IN, FURN_FUEL, FURN_OUT };
+/* a sign: 4 lines of 15 letters, three to a slot (count, then used's low and high bytes); burn is the cursor */
+#define SIGN_LINES 4
+#define SIGN_COLS  15
+#define SIGN_CHARS (SIGN_LINES * SIGN_COLS)
 typedef struct {
     int32_t x, z;
     uint8_t y, kind;
     uint16_t burn, burn_max, cook;    /* furnace: fuel left, fuel at start, smelt progress */
     Slot s[CHEST_N];
 } BlockEnt;
+int  sign_char(const BlockEnt *e, int i);         /* 0.8: a sign's letter at i (0..SIGN_CHARS-1), a space if none */
 #define COOK_TICKS 200
 #define DAY_TICKS  24000
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
@@ -361,7 +391,7 @@ int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
  * plus the start state replays the game exactly, on any platform and any view radius. */
 enum { SIM_BREAK = 1, SIM_PLACE = 2, SIM_FLY = 4, SIM_PAUSED = 8 };   /* PAUSED: menus only, the world does not move */
 /* screen actions, one per tick. Slots: 0..35 the inventory, SLOT_C + i the open chest or furnace */
-enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP };
+enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP, OP_TEXT };   /* 0.8: OP_TEXT types a into the open sign (8 rubs out, 10 next line) */
 #define SLOT_C 64
 typedef struct {
     int8_t   fwd, strafe;
@@ -382,8 +412,10 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_TOOL_BROKE = 32768, SIM_EV_PICKED = 65536, SIM_EV_DOOR = 131072, SIM_EV_BUCKET = 262144,
        SIM_EV_HIT = 524288, SIM_EV_SHOT = 1048576, SIM_EV_BOOM = 2097152,   /* 0.6: hit a creature, fired a bow, an explosion */
        SIM_EV_TAMED = 4194304, SIM_EV_RIDE = 8388608,                       /* 0.6.1: tamed a wolf, got on a pig */
-       SIM_EV_CLICK = 16777216, SIM_EV_PORTAL = 33554432, SIM_EV_LIT = 67108864 };   /* 0.7: a lever or button, went through a portal, lit a portal */
-enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE };
+       SIM_EV_CLICK = 16777216, SIM_EV_PORTAL = 33554432, SIM_EV_LIT = 67108864,
+       SIM_EV_SLEPT = 134217728, SIM_EV_NO_SLEEP = 268435456,              /* 0.8: slept the night through, could not sleep */
+       SIM_EV_OPEN_SIGN = 536870912, SIM_EV_CAUGHT = 1073741824 };           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
+enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN };
 #define HEALTH_MAX 20
 #define AIR_MAX    300
 #define FOOD_MAX   20
@@ -401,7 +433,7 @@ typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* 
 #define MOB_MAX   24
 #define ARROW_MAX 16
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };
-enum { MX_SADDLE = 1, MX_PATH = 2 };   /* Mob.extra: a saddled pig; wx, wz hold a way round something */
+enum { MX_SADDLE = 1, MX_PATH = 2 };   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour */
 typedef struct {
     Player   b;                       /* position, speed and facing */
     uint8_t  kind, health;            /* MOB_*; health 0 = a free entry */
@@ -414,7 +446,7 @@ typedef struct {
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
-enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back */
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing float */
 /* 0.6.1: sand or gravel on its way down */
 #define FALL_MAX 16
 typedef struct { fx32 x, y, z, vy; bid_t id; } Fall;   /* id 0 = free */
@@ -505,7 +537,7 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    10            /* the block/item set this build knows (10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    11            /* the block/item set this build knows (11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))
