@@ -55,7 +55,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.7 to 0.7.2 | Redstone, the Nether, Beta gaps (saplings, armor, ore blocks), small fixes | On main |
 | 0.7.3 | Polish pass: recipe book, 3D icons, wood sets, Beta movement, hand, chunk stall, sponge, cobweb, bee sized spiders | On main |
 | 0.7.4 | Speed and settings: no save pause when ground leaves the view, faster loading, frame time, fuller settings | On main |
-| 0.7.5 | Built-in mod picks: cave culling, nearby edits first, zoom, minimap, coordinates, wear readout, Check replay, settings fixes | Branch `speed-extras-0.7.5`, waiting for Mason |
+| 0.7.5 | Built-in mod picks: cave culling, nearby edits first, zoom, minimap, coordinates, wear readout, Check replay, settings fixes | On main |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -217,7 +217,7 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 3. **Replay limits**: a recording only verifies if started on a world with no earlier edits (it replays from the seed). Since 0.5.1 the in-game toggle warns ("Recording: edited world, may not replay").
 4. `core_check()` and `sim_selftest()` are two separate checks; the old one still has its own copy of the movement script rather than going through `sim_step`. Harmless.
 5. **Original DS**: not a target (Mason, 2026-12-16). DSi memory is about 7 MB of 16 MB; an original DS (4 MB) may refuse to start a world, and that is accepted.
-6. **DSi polygons**: the busiest spot at the 32-block view sends about 2,630 polygons, over the hardware's 2,048; Settings > View (16 blocks, about 1,140) is the fix when it stutters.
+6. **DSi polygons**: the busiest spot at the 32-block view sends about 2,630 polygons, over the hardware's 2,048; Settings > View (16 blocks, about 1,140) is the fix when it stutters. The 0.7.5 cave culling barely helps there (about 1% at the surface), so this stays open.
 
 ### Fixed since this list was first written
 - The 4,096-section save cap (save v2, 0.3); the 16-bit block memory re-measure (0.3: about 7 MB on DSi); `build/` in git.
@@ -226,7 +226,7 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 ### Never tested on hardware
 - 0.4 onward on a real DSi or Windows PC (0.3 was reported working).
 - Real SD-card power-cut durability.
-- A 10-minute replay run (gate G5).
+- A 10-minute replay run (gate G5). Since 0.7.5 it can be checked on the machine itself: record in a fresh world, then Title > Check replay.
 
 ---
 
