@@ -27,7 +27,10 @@ static void emit(World *w, SecSlot *s, Quad q)
         c->next = s->mesh;
         s->mesh = c;
     }
-    c->q[c->n++] = q;
+    {   /* 0.9.4: field by field: the struct copy was a memcpy call on the DSi (a Quad is 8 bytes on no alignment) */
+        Quad *d = &c->q[c->n++];
+        d->x = q.x; d->y = q.y; d->z = q.z; d->w = q.w; d->h = q.h; d->face = q.face; d->tex = q.tex; d->light = q.light;
+    }
     s->quads++;
 }
 
@@ -96,19 +99,63 @@ static int wire_mask(const bid_t *blk, int p)
     return m;
 }
 
+/* 0.9.4: n words set to 0 by hand. GCC turns a plain clearing loop back into a memset call, and on the DSi the
+ * library's memset went a byte at a time (about 40,000 instructions a section for the mesher's bit rows) */
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+#endif
+static void zero_words(uint32_t *p, int n)
+{
+    for (; n >= 4; n -= 4, p += 4) { p[0] = 0; p[1] = 0; p[2] = 0; p[3] = 0; }
+    for (; n > 0; n--) *p++ = 0;
+}
+
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+#endif
+static void zero_u16(uint16_t *p, int n)        /* 0.9.4: the same for 16-bit rows (each array keeps its own type) */
+{
+    for (; n >= 4; n -= 4, p += 4) { p[0] = 0; p[1] = 0; p[2] = 0; p[3] = 0; }
+    for (; n > 0; n--) *p++ = 0;
+}
+
+/* 0.8.2: the lowest set bit's place; bits is never 0 */
+static int low_bit(uint32_t bits)
+{
+#if defined(__thumb__) && !defined(__thumb2__)
+    /* 0.9.1: the DSi's Thumb code has no count-zeros instruction (__builtin_ctz was a library call): the lowest bit
+     * alone, times a de Bruijn number, gives a different top 5 bits for each place */
+    static const uint8_t PLACE[32] = { 0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
+                                       31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9 };
+    return PLACE[((bits & (0u - bits)) * 0x077CB531u) >> 27];
+#elif defined(__GNUC__)
+    return __builtin_ctz(bits);
+#else
+    int i = 0;
+    while (!(bits & 1)) { bits >>= 1; i++; }
+    return i;
+#endif
+}
+
 /* slabs, stairs, doors, plants and flowing liquids: each face of each box, in quarter blocks. A face on
  * the edge of the cell is hidden by an opaque neighbour (or the same liquid); faces inside are always drawn */
-static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit, const uint8_t *fl)
+static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit, const uint32_t shp[18][18])
 {
     static const int STRIDE[3] = { 1, 18 * 18, 18 };
-    uint8_t box[10][6], back[10];
+    uint8_t rail[8][6], back[10];
+    const uint8_t *box[10];
     int x, y, z, f, i, nbox;
-    for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-        int p = (y + 1) * 324 + (z + 1) * 18 + x + 1, cell[3];
+    /* 0.9.4: only the cells the face search marked as shaped (rows of bits, lowest x first: the same order as the
+     * full walk over 4,096 cells it replaces); boxes are pointed at, not copied (each copy was a library call) */
+    for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) {
+      uint32_t row = shp[y + 1][z + 1] >> 1 & 0xFFFFu;
+      for (; row; row &= row - 1) {
+        int p, cell[3];
         const BlockInfo *bi;
         const Shape *sh;
         uint8_t l;
-        if (!(fl[p] & BFL_SHAPE)) continue;          /* 0.8.2: the flags the face search already read */
+        x = low_bit(row);
+        p = (y + 1) * 324 + (z + 1) * 18 + x + 1;
         bi = &BLOCKS[blk[p]];
         sh = &SHAPES[bi->shape];
         l = lit[p];
@@ -116,7 +163,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
         cell[0] = x; cell[1] = y; cell[2] = z;
         nbox = sh->n;
-        for (i = 0; i < sh->n; i++) { memcpy(box[i], sh->box[i], 6); back[i] = 6; }
+        for (i = 0; i < sh->n; i++) { box[i] = sh->box[i]; back[i] = 6; }
         if (bi->shape == SHAPE_FENCE) {                 /* 0.8: two rails toward each fence or solid block beside it */
             static const int8_t SIDE[4] = { 1, -1, 18, -18 };
             static const uint8_t RAIL[4][6] = { { 3, 0, 1, 4, 0, 3 }, { 0, 0, 1, 1, 0, 3 }, { 1, 0, 3, 3, 0, 4 }, { 1, 0, 0, 3, 0, 1 } };
@@ -125,8 +172,11 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
             for (k = 0; k < 4; k++) {
                 if (!fence_joins(blk[p + SIDE[k]])) continue;
                 for (h = 0; h < 2; h++, nbox++) {
-                    memcpy(box[nbox], RAIL[k], 6);
-                    box[nbox][1] = (uint8_t)(1 + 2 * h); box[nbox][4] = (uint8_t)(2 + 2 * h);
+                    uint8_t *r = rail[nbox - sh->n];
+                    int m;
+                    for (m = 0; m < 6; m++) r[m] = RAIL[k][m];
+                    r[1] = (uint8_t)(1 + 2 * h); r[4] = (uint8_t)(2 + 2 * h);
+                    box[nbox] = r;
                     back[nbox] = BACK[k];
                 }
             }
@@ -171,6 +221,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 emit(w, s, q);
             }
         }
+      }
     }
 }
 
@@ -253,17 +304,71 @@ static int flood_faces(int start)          /* faces the open region holding star
     return faces;
 }
 
+/* 0.9.4: the open cells of a row (bit x), the row in the flood's reach, and grown along x to the whole runs of
+ * open, not yet reached cells it touches */
+static uint32_t grow_run(uint32_t b, uint32_t avail)
+{
+    uint32_t p;
+    b &= avail;
+    if (!b) return 0;
+    do { p = b; b |= ((b << 1) | (b >> 1)) & avail; } while (b != p);
+    return b;
+}
+
+/* 0.9.4: the graph found 16 cells at a time. Each row of x (y, z) is a 16-bit mask of open cells; a region grows
+ * along x by whole runs, and to the rows above, below, before and behind by the same x bits (the 6 neighbours a
+ * cell has). Regions are the same cells as the cell-by-cell flood found, so every face mask is the same; on the DSi
+ * a sea or a cave section flooded each of its thousands of open cells with six table checks, 0.5 million
+ * instructions, and now takes about 1 in 20 of that */
 void section_connect(SecSlot *s)
 {
-    int i, f;
+    static const uint8_t POP4[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+    static uint16_t open[256], stack_r[256 * 8], stack_b[256 * 8];
+    static uint16_t seen[256];
+    const bid_t *b = s->s.blocks;
+    int r, solid = 0, top;
     memset(s->conn, 0x3F, 6);
-    if (mark_solid(s) < 256) return;        /* too few to wall anything off */
+    for (r = 0; r < 256; r++) {
+        const bid_t *c = b + r * 16;
+        uint32_t bits = 0;
+        int x;
+        for (x = 0; x < 16; x++) if (!(BLOCK_FL[c[x]] & BFL_CUBE)) bits |= 1u << x;
+        open[r] = (uint16_t)bits;
+        solid += 16 - POP4[bits & 15] - POP4[bits >> 4 & 15] - POP4[bits >> 8 & 15] - POP4[bits >> 12];
+    }
+    if (solid < 256) return;                /* too few to wall anything off */
     memset(s->conn, 0, 6);
-    for (i = 0; i < SEC_CELLS; i++) {
-        int faces;
-        if (open_done[i]) continue;
-        faces = flood_faces(i);
-        for (f = 0; f < 6; f++) if (faces & (1 << f)) s->conn[f] |= (uint8_t)faces;
+    zero_u16(seen, 256);
+    for (r = 0; r < 256; r++) {
+        uint32_t start;
+        int faces = 0, f;
+        while ((start = open[r] & ~seen[r] & 0xFFFFu) != 0) {
+            uint32_t g = grow_run(start & (0u - start), open[r] & ~seen[r]);
+            seen[r] = (uint16_t)(seen[r] | g);
+            stack_r[0] = (uint16_t)r; stack_b[0] = (uint16_t)g; top = 1;
+            faces = 0;
+            while (top) {
+                int q = stack_r[--top], y = q >> 4, z = q & 15, k;
+                uint32_t bits = stack_b[top];
+                if (bits & 0x8000u) faces |= 1;
+                if (bits & 1u) faces |= 2;
+                if (y == 15) faces |= 4;
+                if (y == 0) faces |= 8;
+                if (z == 15) faces |= 16;
+                if (z == 0) faces |= 32;
+                for (k = 0; k < 4; k++) {
+                    int n = k == 0 ? (y < 15 ? q + 16 : -1) : k == 1 ? (y > 0 ? q - 16 : -1)
+                          : k == 2 ? (z < 15 ? q + 1 : -1) : (z > 0 ? q - 1 : -1);
+                    uint32_t add;
+                    if (n < 0) continue;
+                    add = grow_run(bits, open[n] & ~seen[n]);
+                    if (!add) continue;
+                    seen[n] = (uint16_t)(seen[n] | add);
+                    stack_r[top] = (uint16_t)n; stack_b[top] = (uint16_t)add; top++;
+                }
+            }
+            for (f = 0; f < 6; f++) if (faces & (1 << f)) s->conn[f] |= (uint8_t)faces;
+        }
     }
 }
 
@@ -294,30 +399,15 @@ int column_reach(const Column *c, int sy, int cell)
     return memo.faces;
 }
 
-/* 0.8.2: the lowest set bit's place; bits is never 0 */
-static int low_bit(uint32_t bits)
-{
-#if defined(__thumb__) && !defined(__thumb2__)
-    /* 0.9.1: the DSi's Thumb code has no count-zeros instruction (__builtin_ctz was a library call): the lowest bit
-     * alone, times a de Bruijn number, gives a different top 5 bits for each place */
-    static const uint8_t PLACE[32] = { 0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
-                                       31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9 };
-    return PLACE[((bits & (0u - bits)) * 0x077CB531u) >> 27];
-#elif defined(__GNUC__)
-    return __builtin_ctz(bits);
-#else
-    int i = 0;
-    while (!(bits & 1)) { bits >>= 1; i++; }
-    return i;
-#endif
-}
-
 void mesh_section(World *w, Column *c, int sy)
 {
     /* 18^3 copy of the section and its shell, so inner loops never search for columns */
     static bid_t blk[18 * 18 * 18];
     static uint8_t lit[18 * 18 * 18], fl[18 * 18 * 18];
     static uint32_t drw[18][18], hid[18][18], drw_t[18][18], hid_t[18][18];   /* 0.8.2: see below */
+    static uint32_t shp[18][18], liq[2][18][18], liq_t[2][18][18];               /* 0.9.4: see below */
+    static uint16_t mfl[STATE_MAX];
+    static int mfl_ready, liq_t_used;
     enum { FL_AIR = 1, FL_OPAQUE = 2, FL_SHAPE = 4, FL_LAYER = 8, FL_FLAT = 16 };
     static const int STRIDE[3] = { 1, 18 * 18, 18 };   /* x, y, z */
     SecSlot *s = &c->sec[sy];
@@ -367,28 +457,57 @@ void mesh_section(World *w, Column *c, int sy)
      * the search below looks at itself). drw/hid run along x for each y, z; drw_t/hid_t along z for each y, x. A
      * slice with no cell in drw beside no cell in hid has no face, so the search skips it, and inside a slice it
      * looks only at those cells: the same faces, found with far fewer steps. */
+    /* 0.9.4: the same pass also keeps rows of shaped cells (shp: the shaped pass visits only those) and of still
+     * water and still lava (liq[0], liq[1], and liq_t along z). A face between two cells of the same still liquid
+     * is never drawn (the search below drops it as inside a pool), so those cells leave the search at once: a
+     * section of sea made some 20,000 of these checks, nearly 0.6 million instructions on the DSi */
+    int any_liq = 0;
+    if (!mfl_ready) {
+        int id;
+        for (id = 0; id < STATE_MAX; id++)
+            mfl[id] = (uint16_t)(BLOCK_FL[id] | (BLOCKS[id].shape ? 0 : BLOCKS[id].liquid == LIQ_WATER ? 0x100
+                                                 : BLOCKS[id].liquid == LIQ_LAVA ? 0x200 : 0));
+        mfl_ready = 1;
+    }
     {
-        int off = BFL_LAYER | BFL_FLAT | (w->lean_mesh ? 0 : BFL_LEAVES);
-        memset(drw_t, 0, sizeof(drw_t));
-        memset(hid_t, 0, sizeof(hid_t));
+        int off = BFL_LAYER | BFL_FLAT | (w->lean_mesh ? 0 : BFL_LEAVES), i;
+        zero_words(&drw_t[0][0], 18 * 18);              /* 0.9.4: see zero_words */
+        zero_words(&hid_t[0][0], 18 * 18);
         for (y = 0; y < 18; y++) for (z = 0; z < 18; z++) {
             int r = y * 324 + z * 18;
-            uint32_t d = 0, h = 0;
+            uint32_t d = 0, h = 0, sh = 0, lw = 0, ll = 0;
             for (x = 0; x < 18; x++) {
-                int k = BLOCK_FL[blk[r + x]];
+                int k = mfl[blk[r + x]];
                 fl[r + x] = (uint8_t)k;
                 if (!(k & (FL_AIR | FL_SHAPE))) { d |= 1u << x; drw_t[y][x] |= 1u << z; }
                 if ((k & (BFL_OPAQUE | off)) == BFL_OPAQUE) { h |= 1u << x; hid_t[y][x] |= 1u << z; }
+                if (k & (FL_SHAPE | 0x300)) {
+                    if (k & FL_SHAPE) sh |= 1u << x;
+                    else if (k & 0x100) lw |= 1u << x;
+                    else ll |= 1u << x;
+                }
             }
             drw[y][z] = d;
             hid[y][z] = h;
+            shp[y][z] = sh;
+            liq[0][y][z] = lw;
+            liq[1][y][z] = ll;
+            any_liq |= (int)((lw | ll) != 0);
+        }
+        if (any_liq || liq_t_used) {                    /* the liquid rows along z, from the rows along x */
+            zero_words(&liq_t[0][0][0], 2 * 18 * 18);
+            for (i = 0; i < 2; i++) for (y = 0; y < 18; y++) for (z = 0; z < 18; z++) {
+                uint32_t bits = liq[i][y][z];
+                for (; bits; bits &= bits - 1) liq_t[i][y][low_bit(bits)] |= 1u << z;
+            }
+            liq_t_used = any_liq;
         }
     }
 
     /* 0.9.1: the mask is cleared once here, not once a slice: an entry is set only with its bit in rows, and the merge
      * below clears every entry it takes, so each slice leaves it all clear again */
     uint16_t mask[16][16];
-    memset(mask, 0, sizeof(mask));
+    zero_u16(&mask[0][0], 16 * 16);                     /* 0.9.4: see zero_words */
     for (f = 0; f < 6; f++) {
         const uint8_t *a = AXES[f];
         int sn = STRIDE[a[0]] * SIGN[f], su = STRIDE[a[1]], sv = STRIDE[a[2]];
@@ -401,11 +520,18 @@ void mesh_section(World *w, Column *c, int sy)
                 uint32_t c = f < 2 ? drw_t[v + 1][slice + 1] & ~hid_t[v + 1][ns]
                            : f < 4 ? drw[slice + 1][v + 1] & ~hid[ns][v + 1]
                            : drw[v + 1][slice + 1] & ~hid[v + 1][ns];
+                if (any_liq && c) {                    /* 0.9.4: still liquid beside the same still liquid */
+                    int i;
+                    for (i = 0; i < 2; i++)
+                        c &= ~(f < 2 ? liq_t[i][v + 1][slice + 1] & liq_t[i][v + 1][ns]
+                             : f < 4 ? liq[i][slice + 1][v + 1] & liq[i][ns][v + 1]
+                             : liq[i][v + 1][slice + 1] & liq[i][v + 1][ns]);
+                }
                 cand[v] = (uint16_t)(c >> 1);
                 all |= cand[v];
             }
             if (!all) continue;
-            memset(rows, 0, sizeof(rows));
+            zero_u16(rows, 16);
             for (v = 0; v < 16; v++) {
                 int p0 = 1 + 18 + 324 + slice * STRIDE[a[0]] + v * sv;
                 uint32_t bits = cand[v];
@@ -460,7 +586,7 @@ void mesh_section(World *w, Column *c, int sy)
                     qh++;
                 }
                 for (j = 0; j < qh; j++) {
-                    for (i = 0; i < qw; i++) mask[v + j][u + i] = 0;
+                    zero_u16(&mask[v + j][u], qw);
                     rows[v + j] &= (uint16_t)~(((1u << qw) - 1) << u);
                 }
                 pos[a[0]] = (uint8_t)slice; pos[a[1]] = (uint8_t)u; pos[a[2]] = (uint8_t)v;
@@ -475,7 +601,7 @@ void mesh_section(World *w, Column *c, int sy)
             }
         }
     }
-    shaped_pass(w, s, blk, lit, fl);
+    shaped_pass(w, s, blk, lit, shp);
 }
 
 int quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach)

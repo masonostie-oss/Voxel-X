@@ -142,8 +142,12 @@ static void glyph(Canvas *c, int x, int y, int ch, uint16_t col, int s)
 
 static int text_w(const char *t, int s) { return (int)strlen(t) * 6 * s; }
 
+/* 0.9.4: for the tests: text that ran off its screen (the DSi's screens are 256 x 192), counted, and the last one */
+static int clip_n;
+static char clip_last[64];
 static void text(Canvas *c, int x, int y, const char *t, uint16_t col, int s)
 {
+    if (x < 0 || y < 0 || x + text_w(t, s) > c->w || y + 10 * s > c->h) { clip_n++; snprintf(clip_last, sizeof(clip_last), "%s", t); }
     for (; *t; t++, x += 6 * s) {
         glyph(c, x + s, y + s, (unsigned char)*t, COL(3, 3, 3), s);
         glyph(c, x, y, (unsigned char)*t, col, s);
@@ -1765,6 +1769,20 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     }
 }
 
+/* 0.9.4: a toast wider than the screen (two of them were: taming a wolf, and no sleep with monsters near) goes on two
+ * lines, broken at a space, the second where the one line goes; shorter ones are drawn as before */
+static void toast_draw(Canvas *c, int y)
+{
+    char a[sizeof(A.toast)];
+    int cut;
+    if (text_w(A.toast, 1) <= c->w - 4) { centred(c, y, A.toast, COL(31, 31, 22), 1); return; }
+    for (cut = (c->w - 4) / 6; cut > 0 && A.toast[cut] != ' '; cut--) { }
+    if (!cut) cut = (c->w - 4) / 6;
+    snprintf(a, sizeof(a), "%.*s", cut, A.toast);
+    centred(c, y - 11, a, COL(31, 31, 22), 1);
+    centred(c, y, A.toast + cut + (A.toast[cut] == ' '), COL(31, 31, 22), 1);
+}
+
 static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 {
     int old_sel = A.sim.inv.sel, cx, cz, open_menu = 0, open_craft = 0, fresh = A.shown_state != ST_GAME;
@@ -1901,7 +1919,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.readonly && (A.dirty & 1)) text(top, 3, A.p.is_ds ? 180 : 14, "READ-ONLY: changes are not saved", COL(31, 12, 8), 1);
     if (A.toast_ms > 0) {
         A.toast_ms -= ms;
-        centred(top, A.p.is_ds ? 168 : A.sim.creative ? 152 : HOT_Y - 42, A.toast, COL(31, 31, 22), 1);
+        toast_draw(top, A.p.is_ds ? 168 : A.sim.creative ? 152 : HOT_Y - 42);
     }
     if (A.dirty & 1) draw_status(top);
     if (A.dirty & 2) draw_hotbar(bot);
@@ -3340,6 +3358,7 @@ Sim *app_sim(void) { return &A.sim; }
 const MapData *app_held_map(void) { return held_map(); }
 const char *app_message(void) { return A.state == ST_MESSAGE ? A.msg[0] : NULL; }
 const char *app_toast(void) { return A.toast_ms > 0 ? A.toast : NULL; }
+int app_text_clipped(const char **last) { if (last) *last = clip_last; return clip_n; }
 
 void app_set_fps(int fps, int quads) { A.fps = fps; A.quads = quads; A.worst = A.worst_run; A.worst_run = 0; }
 

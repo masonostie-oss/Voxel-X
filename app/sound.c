@@ -849,9 +849,13 @@ void sound_mix(int16_t *out, int frames)
         int n = frames < CHUNK ? frames : CHUNK, i, j;
         memset(sum, 0, sizeof(sum));
         if (inited) {
-            for (j = 0; j < NVOICE; j++) if (voices[j].on) mix_voice(&voices[j], sum, n);
-            if (rain_lvl && rain.on) { rain.vol = rain_lvl * 110 / 100; mix_voice(&rain, sum, n); }
-            for (i = 0; i < n; i++) sum[i] = (int32_t)(((int64_t)sum[i] * fxg) >> 16);
+            int any = 0;
+            for (j = 0; j < NVOICE; j++) if (voices[j].on) { mix_voice(&voices[j], sum, n); any = 1; }
+            if (rain_lvl && rain.on) { rain.vol = rain_lvl * 110 / 100; mix_voice(&rain, sum, n); any = 1; }
+            /* 0.9.4: the same (sum * fxg) >> 16 without a 64-bit multiply (a library call a sample on the DSi):
+             * fxg is 0..256, so with sum = hi * 65536 + lo (lo 0..65535) it is hi * fxg + (lo * fxg >> 16) exactly;
+             * and with no effect playing the sum is all 0 and stays 0 */
+            if (any) for (i = 0; i < n; i++) sum[i] = (sum[i] >> 16) * fxg + (int32_t)(((uint32_t)sum[i] & 0xFFFFu) * (uint32_t)fxg >> 16);
             /* music: a jukebox's disc holds the background song where it is until it ends or stops */
             if (disc_on) {
                 int got = song_render(&disc, mus, n);

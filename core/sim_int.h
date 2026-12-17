@@ -17,6 +17,8 @@ void     sim_drop_item(Sim *s, fx32 x, fx32 y, fx32 z, item_t it, int n);
 void     sim_drop_slot(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k);   /* 0.9: a whole stack, its wear and number kept */
 uint32_t sim_hurt(Sim *s, int dmg, int cause);       /* cause: HURT_*, for the death message */
 void     sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* an explosion takes this block */
+void     sim_blast_begin(const Sim *s, int32_t cx, int32_t cy, int32_t cz, int r);   /* 0.9.4: around sim_blast_block calls */
+void     sim_blast_end(void);
 void     sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z);      /* 0.9.3: its contents on the ground, its entry freed */
 void     sim_schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);         /* 0.7: queue one cell's update */
 void     sim_spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n);   /* 0.9: stacks out onto the ground */

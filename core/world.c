@@ -81,10 +81,22 @@ static inline Column *slot_for(const World *w, int32_t cx, int32_t cz)
     return &w->cols[wrap_near(cz, w->wrap_z, w->dim) * w->dim + wrap_near(cx, w->wrap_x, w->dim)];
 }
 
+/* 0.9.4: most lookups land in the column the last one did (a creature's cells, a blast, light spreading), so that
+ * column is tried first. A column always sits in the same slot (its place mod dim), so a loaded slot holding cx, cz
+ * is the one slot_for finds: the same answer, without the slot sums (about 30 Thumb instructions a lookup) */
+static inline Column *col_at(const World *w, int32_t cx, int32_t cz)
+{
+    Column *c = w->hint;
+    if (c && c->cx == cx && c->cz == cz && c->loaded) return c;
+    c = slot_for(w, cx, cz);
+    if (!(c->loaded && c->cx == cx && c->cz == cz)) return NULL;
+    ((World *)w)->hint = c;                             /* the World is never const memory; only its blocks are read */
+    return c;
+}
+
 Column *world_column(const World *w, int32_t cx, int32_t cz)
 {
-    Column *c = slot_for(w, cx, cz);
-    return (c->loaded && c->cx == cx && c->cz == cz) ? c : NULL;
+    return col_at(w, cx, cz);
 }
 
 void world_set_center(World *w, int32_t cx, int32_t cz)
@@ -280,7 +292,7 @@ bid_t world_get(const World *w, int32_t x, int32_t y, int32_t z)
     Column *c;
     if (y < 0) return B_BEDROCK;
     if (y >= WORLD_H) return B_AIR;
-    c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+    c = col_at(w, floor_shift(x, 4), floor_shift(z, 4));
     if (!c) return B_BEDROCK;           /* unloaded counts as solid */
     return c->sec[y >> 4].s.blocks[CIDX(x & 15, y & 15, z & 15)];
 }
@@ -290,21 +302,39 @@ uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z)
     Column *c;
     if (y >= WORLD_H) return 0xF0;
     if (y < 0) return 0;
-    c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+    c = col_at(w, floor_shift(x, 4), floor_shift(z, 4));
     if (!c) return 0xF0;
     return c->sec[y >> 4].s.light[CIDX(x & 15, y & 15, z & 15)];
 }
 
-static void dirty_around(World *w, int32_t x, int32_t y, int32_t z)
+/* 0.9.4: the sections of the 27 cells around: each column looked up once (not once per cell), and only the
+ * columns the 3 x 3 actually reaches; the same sections are marked */
+static void dirty_around(World *w, Column *home, int32_t x, int32_t y, int32_t z)
 {
-    int dx, dy, dz;
-    for (dz = -1; dz <= 1; dz++) for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
-        int32_t nx = x + dx, ny = y + dy, nz = z + dz;
-        Column *c;
-        if (ny < 0 || ny >= WORLD_H) continue;
-        c = world_column(w, floor_shift(nx, 4), floor_shift(nz, 4));
-        if (c) c->sec[ny >> 4].dirty = 1;
-    }
+    int dx, dz, lx = x & 15, lz = z & 15;
+    int y0 = (y > 0 ? y - 1 : 0) >> 4, y1 = (y + 1 < WORLD_H ? y + 1 : WORLD_H - 1) >> 4;
+    for (dz = lz == 0 ? -1 : 0; dz <= (lz == 15 ? 1 : 0); dz++)
+        for (dx = lx == 0 ? -1 : 0; dx <= (lx == 15 ? 1 : 0); dx++) {
+            Column *c = dx || dz ? world_column(w, floor_shift(x + dx, 4), floor_shift(z + dz, 4)) : home;
+            if (c) { c->sec[y0].dirty = 1; c->sec[y1].dirty = 1; }
+        }
+}
+
+/* 0.9.4: a change in the dark: no light in the cell or beside it, and the new block gives none. Relighting would
+ * take nothing away and spread nothing (every neighbour it looks from has level 0), so it is skipped: the same light.
+ * Deep cells of a blast or a mine are this case */
+static int light_unchanged(const World *w, const Column *c, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int lx = x & 15, lz = z & 15, i = CIDX(lx, y & 15, lz);
+    const uint8_t *l = c->sec[y >> 4].s.light;
+    if (l[i] || BLOCKS[id].emit || y == WORLD_H - 1) return 0;
+    if (y > 0 && c->sec[(y - 1) >> 4].s.light[CIDX(lx, (y - 1) & 15, lz)]) return 0;
+    if (y + 1 < WORLD_H && c->sec[(y + 1) >> 4].s.light[CIDX(lx, (y + 1) & 15, lz)]) return 0;
+    if (lx > 0 ? l[i - 1] : world_light(w, x - 1, y, z)) return 0;
+    if (lx < 15 ? l[i + 1] : world_light(w, x + 1, y, z)) return 0;
+    if (lz > 0 ? l[i - 16] : world_light(w, x, y, z - 1)) return 0;
+    if (lz < 15 ? l[i + 16] : world_light(w, x, y, z + 1)) return 0;
+    return 1;
 }
 
 int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
@@ -325,8 +355,8 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
     c->unsaved |= (uint8_t)(1u << (y >> 4));
     c->edits++;
     if (state_base(id) == B_FIRE && state_base(was) == B_FIRE) return 1;   /* 0.9: fire ageing looks and lights the same: no remesh, no relight */
-    dirty_around(w, x, y, z);
-    light_block_changed(w, x, y, z);
+    dirty_around(w, c, x, y, z);
+    if (!light_unchanged(w, c, x, y, z, id)) light_block_changed(w, x, y, z);
     return 1;
 }
 

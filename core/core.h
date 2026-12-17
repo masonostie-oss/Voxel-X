@@ -239,6 +239,7 @@ typedef struct World {
     uint32_t vis_frame;               /* 0.7.5: stamp of the last world_cull */
     uint8_t  cull_off;                /* 0.7.5: the last world_cull could not run, so every section counts as seen */
     LightJob *lj;                     /* 0.9.4: the light of the column being loaded in parts */
+    Column  *hint;                    /* 0.9.4: the column world_column found last (a guess, checked on every use) */
 } World;
 
 size_t world_mem_size(int radius, int chunks);

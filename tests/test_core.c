@@ -5298,6 +5298,129 @@ static void test_light094(void)
     free(a);
     free(b);
 }
+/* 0.9.4: the DSi speed pass changed how meshes, cave links, light after a block change, TNT blasts and the
+ * tick's hashing are worked out, never what comes out. Every value pinned here is what 0.9.3 (b1cc643) gave. */
+static int dsi094_left;                      /* TNT still standing after the blasts */
+static uint32_t dsi094_blast(World *w, Sim *s, int n, int32_t x0, int32_t z0, uint32_t *world_h)
+{
+    SimIn in;
+    int i, x, y, z, y0;
+    memset(&in, 0, sizeof(in));
+    world_reset(w, 4242, NULL);
+    w->gen = 5;
+    w->lean_mesh = 1;
+    world_set_center(w, x0 >> 4, z0 >> 4);
+    fill(w);
+    sim_init(s, 0);
+    for (y0 = WORLD_H - 1; y0 > 0 && !BLOCKS[world_get(w, x0, y0, z0)].solid; y0--) { }
+    y0 -= n;
+    s->pl.x = FXI(x0 + 12) + 2048; s->pl.z = FXI(z0) + 2048; s->pl.y = FXI(y0 + n + 3); s->fall_top = s->pl.y;
+    s->creative = 1;
+    s->time = 1000;
+    for (y = 0; y < n; y++) for (z = 0; z < n; z++) for (x = 0; x < n; x++) sim_set_block(w, s, x0 + x, y0 + y, z0 + z, B_TNT);
+    sim_set_block(w, s, x0, y0 + n - 1, z0, B_AIR);
+    tnt_prime(w, s, x0, y0 + n - 1, z0, 3);
+    for (i = 0; i < 90; i++) sim_step(w, s, &in);
+    for (y = 0; y < n; y++) for (z = 0; z < n; z++) for (x = 0; x < n; x++) dsi094_left += world_get(w, x0 + x, y0 + y, z0 + z) == B_TNT;
+    while (world_mesh_step(w, 1000)) { }
+    *world_h = mesh_area_hash(w, 2);
+    return sim_digest(s);
+}
+static void test_dsi094(void)
+{
+    static Sim s;
+    World *w = new_world(3, 4500);
+    uint32_t mesh = 0, conn = 0, blast = 0, h, hw;
+    int k, i, sy;
+
+    /* 1. meshes and light at the DSi's costliest spots (the sea at 600,-180, the spruce forest at 64,2600),
+     *    lean and full, before and after 400 block changes (water, lava, fences, lamps, torches among them) */
+    for (k = 0; k < 4; k++) {
+        static const int SPOT[2][2] = { {600, -180}, {64, 2600} };
+        world_reset(w, 4242, NULL);
+        w->gen = 5;
+        w->lean_mesh = (uint8_t)(k & 1);
+        world_set_center(w, SPOT[k >> 1][0] >> 4, SPOT[k >> 1][1] >> 4);
+        fill(w);
+        while (world_mesh_step(w, 1000)) { }
+        h = mesh_area_hash(w, 2); mesh = ow_crc32(mesh, &h, 4);
+        speed_edits(w, 400, 94 + k);
+        while (world_mesh_step(w, 1000)) { }
+        h = mesh_area_hash(w, 2); mesh = ow_crc32(mesh, &h, 4);
+    }
+    w->lean_mesh = 0;
+
+    /* 2. the cave links of sections filled at random from nearly empty to nearly full, so the flood meets
+     *    every case: under 256 solid cells, single open cells, long runs, sealed pockets and full sections */
+    {
+        uint32_t r = 2094;
+        Column *c;
+        world_reset(w, 9, NULL);
+        w->gen = 5;
+        world_set_center(w, 0, 0);
+        fill(w);
+        c = world_column(w, 0, 0);
+        for (k = 0; k < 48; k++) {
+            int x, y, z, pct = 40 + k * 60 / 48;
+            int32_t by = 16 + (k % 6) * 16;
+            for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+                r = r * 1664525u + 1013904223u;
+                world_set(w, x, by + y, z, (int)((r >> 8) % 100) < pct ? B_STONE : (r >> 30) == 0 ? B_GLASS : B_AIR);
+            }
+            if (k % 8 == 7) for (i = 0; i < 16; i++) world_set(w, i, by + 8, i, B_AIR);   /* a thin open diagonal */
+            sy = by >> 4;
+            mesh_section(w, c, sy);
+            conn = ow_crc32(conn, c->sec[sy].conn, 6);
+        }
+        h = cull_hash(w, 5, 40, 5); conn = ow_crc32(conn, &h, 4);
+    }
+
+    /* 3. TNT: one block, then a 3 x 3 x 3 chain, on land and in the sea; and the busy tick for 300 ticks */
+    {
+        static const int BL[3][3] = { {1, 600, -180}, {3, 600, -180}, {3, 64, 2600} };
+        for (k = 0; k < 3; k++) {
+            h = dsi094_blast(w, &s, BL[k][0], BL[k][1], BL[k][2], &hw);
+            blast = ow_crc32(blast, &h, 4); blast = ow_crc32(blast, &hw, 4);
+        }
+    }
+    {
+        World *b = new_world(2, 3000);
+        SimIn in;
+        memset(&in, 0, sizeof(in));
+        busy_scene(b, &s, 1);
+        for (i = 0; i < 300; i++) {
+            if (i % 4 == 0) for (k = 4; k <= 9; k++) music_play(b, &s, k, 101, 6);
+            sim_step(b, &s, &in);
+        }
+        h = sim_digest(&s); blast = ow_crc32(blast, &h, 4);
+        free(b);
+    }
+    printf("  dsi 0.9.4: meshes %08X, cave links %08X, blasts and busy tick %08X\n", (unsigned)mesh, (unsigned)conn, (unsigned)blast);
+    CHECK(mesh == 0x67A2995Au, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
+    CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
+    CHECK(blast == 0xFB1A34F4u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");
+    CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
+
+    /* 4. the remembered column: a slot reused by a column far away is never taken for the old one */
+    {
+        int bad = 0;
+        world_reset(w, 5, NULL);
+        world_set_center(w, 0, 0);
+        fill(w);
+        world_set(w, 3, WORLD_H - 2, 3, B_GLOWSTONE);
+        bad += world_get(w, 3, WORLD_H - 2, 3) != B_GLOWSTONE;
+        world_set_center(w, w->dim, 0);                  /* the same slots now hold columns one width east */
+        fill(w);
+        bad += world_get(w, 3, WORLD_H - 2, 3) != B_BEDROCK || world_column(w, 0, 0) != NULL;   /* unloaded reads as solid */
+        bad += world_get(w, w->dim * 16 + 3, WORLD_H - 2, 3) != B_AIR;
+        world_set_center(w, 0, 0);
+        fill(w);
+        bad += world_column(w, 0, 0) == NULL || world_get(w, 3, WORLD_H - 2, 3) != B_AIR;   /* made again from the seed */
+        CHECK(!bad, "0.9.4: block lookups never use a column that has left its slot");
+    }
+    free(w);
+    printf("0.9.4 dsi ok\n");
+}
 
 static void test_fixes081(void)
 {
@@ -5867,6 +5990,7 @@ int main(void)
     test_speed091();
     test_light094();
     test_parity093();
+    test_dsi094();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

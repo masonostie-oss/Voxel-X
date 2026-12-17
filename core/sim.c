@@ -3,11 +3,22 @@
 #include "sim_int.h"
 #include <string.h>
 
+/* 0.9.4: the CRC-32 of v's 4 bytes (low first) after crc, as ow_crc32 gives it, a word at a time (four tables, one
+ * per byte place): a blast mixes 4 of these for every block it takes, and on the DSi each was a call that walked a
+ * byte buffer a byte at a time */
 static uint32_t mix32(uint32_t crc, uint32_t v)
 {
-    uint8_t b[4];
-    b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); b[2] = (uint8_t)(v >> 16); b[3] = (uint8_t)(v >> 24);
-    return ow_crc32(crc, b, 4);
+    static uint32_t t[4][256];
+    if (!t[0][1]) {
+        uint32_t i, k, c;
+        for (i = 0; i < 256; i++) {
+            for (c = i, k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[0][i] = c;
+        }
+        for (i = 0; i < 256; i++) for (k = 1; k < 4; k++) t[k][i] = t[0][t[k - 1][i] & 0xFF] ^ (t[k - 1][i] >> 8);
+    }
+    v ^= ~crc;
+    return ~(t[3][v & 0xFF] ^ t[2][(v >> 8) & 0xFF] ^ t[1][(v >> 16) & 0xFF] ^ t[0][v >> 24]);
 }
 static uint32_t mix_edit(uint32_t h, int32_t x, int32_t y, int32_t z, uint32_t id)
 {
@@ -274,7 +285,7 @@ static int in_area(const Sim *s, int32_t x, int32_t z, int margin)     /* inside
     return x >= x0 + margin && x < x0 + 48 - margin && z >= z0 + margin && z < z0 + 48 - margin;
 }
 
-static int update_delay(bid_t id)
+static int update_delay_of(bid_t id)
 {
     const BlockInfo *b = &BLOCKS[id];
     int r = rs_delay(id);
@@ -288,6 +299,18 @@ static int update_delay(bid_t id)
     if (state_base(id) == B_FARMLAND || state_base(id) == B_CAKE) return 1;   /* 0.8: covered over, or nothing under it */
     if (IS_LEAVES(state_base(id)) && !(b->props && strstr(b->props, "persistent=true"))) return 10;   /* 0.7.1: is a log still near? */
     return 0;
+}
+
+/* 0.9.4: each state's answer, worked out once: every block change asks it for 7 cells, and on the DSi the redstone,
+ * fire and leaf checks (a text search for leaves) cost more than the rest of the change. 255: not yet known */
+static int update_delay(bid_t id)
+{
+    static uint8_t known[STATE_MAX];
+    static int ready;
+    if (id >= STATE_MAX) return update_delay_of(id);
+    if (!ready) { memset(known, 255, sizeof(known)); ready = 1; }
+    if (known[id] == 255) known[id] = (uint8_t)update_delay_of(id);
+    return known[id];
 }
 
 static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
@@ -886,6 +909,32 @@ static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t 
     return &s->ent[i];
 }
 
+/* 0.9.4: the block entities inside a blast's box, found once per blast: looking each block up among all ENT_MAX
+ * entries cost more than the rest of the blast on the DSi. A blast makes no new entry, and an entry it empties has
+ * kind 0, so searching only these (in the same order) finds what sim_ent would */
+static struct { int on, n; uint16_t i[ENT_MAX]; } blast_ents;
+void sim_blast_begin(const Sim *s, int32_t cx, int32_t cy, int32_t cz, int r)
+{
+    int i;
+    blast_ents.on = 1; blast_ents.n = 0;
+    for (i = 0; i < ENT_MAX; i++) {
+        const BlockEnt *e = &s->ent[i];
+        if (e->kind && e->x >= cx - r && e->x <= cx + r && e->y >= cy - r && e->y <= cy + r && e->z >= cz - r && e->z <= cz + r)
+            blast_ents.i[blast_ents.n++] = (uint16_t)i;
+    }
+}
+void sim_blast_end(void) { blast_ents.on = 0; }
+static BlockEnt *blast_ent(Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    int k;
+    if (!blast_ents.on) return sim_ent(s, x, y, z);
+    for (k = 0; k < blast_ents.n; k++) {
+        BlockEnt *e = &s->ent[blast_ents.i[k]];
+        if (e->kind && e->x == x && e->y == y && e->z == z) return e;
+    }
+    return NULL;
+}
+
 /* an explosion takes a block: what it held goes on the ground, and now and then the block itself */
 void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
@@ -898,7 +947,7 @@ void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (set_block(w, s, x, y, z, B_AIR)) tnt_prime(w, s, x, y, z, 10 + (int)(rand_next(s) % 20));
         return;
     }
-    e = sim_ent(s, x, y, z);
+    e = blast_ent(s, x, y, z);
     if (!set_block(w, s, x, y, z, B_AIR)) return;
     if (e) { if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10); memset(e, 0, sizeof(*e)); }
     else if (state_base(id) == B_CHEST && gen_dungeon_chest(w->seed, w->gen, x, y, z)) {   /* 0.8.2: never opened: its loot spills,
