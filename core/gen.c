@@ -462,8 +462,50 @@ static void dungeon_carve(uint64_t seed, const Dungeon *d, int32_t ox, int oy, i
     }
 }
 
+/* 0.7: the Nether, the part of every world from x = NETHER_X0 on. Netherrack caverns between a bedrock floor
+ * and a bedrock roof, a lava sea up to NETHER_LAVA, glowstone hanging from the roof, soul sand and gravel.
+ * New land in every terrain version: the overworld's output does not change */
+static int nether_solid(const Lat *a, const Lat *b, int x, int y, int z, int wy)
+{
+    int32_t v = (lat_at(a, x, y, z) * 2 + lat_at(b, x, y, z)) / 3;
+    int32_t bias = wy < 34 ? (34 - wy) * 1100 : wy > 96 ? (wy - 96) * 1100 : 0;
+    return v + bias > 37000;
+}
+
+static void nether_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    static Lat big, small;
+    int32_t ox = cx * 16, oz = cz * 16;
+    int oy = sy * 16, x, y, z;
+    bid_t lava = (bid_t)liquid_state(LIQ_LAVA, 0);
+    lat_fill(&small, seed, ox, oy, oz, 3, 2, 3, 2101);
+    lat_fill(&big, seed, ox, oy, oz, 4, 3, 4, 2103);
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int32_t sand = noise2(seed, ox + x, oz + z, 3, 2105), grav = noise2(seed, ox + x, oz + z, 3, 2107);
+        int32_t glow = noise2(seed, ox + x, oz + z, 3, 2109);
+        for (y = 0; y < 16; y++) {
+            int wy = oy + y;
+            uint32_t h = hash3(seed, ox + x, wy, oz + z, 2111);
+            bid_t id;
+            if (wy == 0 || wy == WORLD_H - 1 || (wy <= 4 && h % 4 < (uint32_t)(5 - wy))
+                || (wy >= WORLD_H - 5 && h % 4 < (uint32_t)(wy - (WORLD_H - 6)))) id = B_BEDROCK;
+            else if (nether_solid(&small, &big, x, y, z, wy)) {
+                id = B_NETHERRACK;
+                if (wy >= 28 && wy <= 36 && sand < 15000) id = B_SOUL_SAND;
+                else if (wy >= 60 && wy <= 66 && grav < 11000) id = B_GRAVEL;
+            } else if (wy <= NETHER_LAVA) id = lava;
+            else {                                     /* open air: glowstone hangs under the roof in patches */
+                id = B_AIR;
+                if (y < 15 && glow < 9000 && h % 3 == 0 && wy > 64 && nether_solid(&small, &big, x, y + 1, z, wy + 1)) id = B_GLOWSTONE;
+            }
+            out[CIDX(x, y, z)] = id;
+        }
+    }
+}
+
 void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
+    if (IN_NETHER(cx * 16)) { nether_section(seed, cx, sy, cz, out); return; }
     if (gen >= 2) gen2_section(seed, gen >= 3, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
     if (gen >= 4 && sy * SEC_N < 60) {                  /* dungeons sit between y 11 and 46 */

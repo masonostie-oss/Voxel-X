@@ -292,6 +292,7 @@ static void draw_world(const Scene *sc, int *quads)
     }
 
     if (sc->underground) { fog[0] = 0.02f; fog[1] = 0.02f; fog[2] = 0.03f; }
+    if (sc->nether) { fog[0] = 0.28f; fog[1] = 0.06f; fog[2] = 0.03f; }
     if (sc->in_water == 2) { fog[0] = 0.80f; fog[1] = 0.25f; fog[2] = 0.02f; }
     else if (sc->in_water) { fog[0] = 0.05f; fog[1] = 0.15f; fog[2] = 0.40f; }
     glClearColor(fog[0], fog[1], fog[2], 1);

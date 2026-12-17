@@ -53,6 +53,10 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     { "Saddle",         "saddle",          1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Slimeball",      "slime_ball",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Ink sac",        "ink_sac",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    /* 0.7 */
+    { "Redstone",       "redstone",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    T("Flint and steel","flint_and_steel",TOOL_NONE,   0, 1, 64),
+    { "Glowstone dust", "glowstone_dust", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -85,6 +89,10 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
     BLOCK_ITEMS[B_GOLD_ORE].smelt = I_GOLD_INGOT;
     BLOCK_ITEMS[B_DEAD_BUSH].burn = 100;
+    BLOCK_ITEMS[B_WOOD_PLATE].burn = 300;
+    BLOCK_ITEMS[B_REDSTONE_ORE].smelt = I_REDSTONE;
+    BLOCK_ITEMS[B_PISTON_HEAD].stack = 0;               /* never an item */
+    BLOCK_ITEMS[B_PORTAL].stack = 0;
 }
 
 const ItemInfo *item_info(item_t it)
@@ -111,6 +119,7 @@ int item_from_name(const char *name)
 
 int item_icon_tex(item_t it)
 {
+    if (it == B_REPEATER) return T_REPEATER;            /* its arrow, seen from above */
     return it > B_AIR && it < B_COUNT ? BLOCKS[it].tex[4] : -1;
 }
 
@@ -155,9 +164,10 @@ void inv_take(Inventory *inv, item_t it, int count)
 }
 
 /* ---- recipes: shapeless, with counts. table = needs a crafting table ---- */
-#define R1(o, n, t, a, na)                 { o, n, t, { a, 0, 0 }, { na, 0, 0 } }
-#define R2(o, n, t, a, na, b, nb)          { o, n, t, { a, b, 0 }, { na, nb, 0 } }
-#define R3(o, n, t, a, na, b, nb, c, nc)   { o, n, t, { a, b, c }, { na, nb, nc } }
+#define R1(o, n, t, a, na)                 { o, n, t, { a, 0, 0, 0 }, { na, 0, 0, 0 } }
+#define R2(o, n, t, a, na, b, nb)          { o, n, t, { a, b, 0, 0 }, { na, nb, 0, 0 } }
+#define R3(o, n, t, a, na, b, nb, c, nc)   { o, n, t, { a, b, c, 0 }, { na, nb, nc, 0 } }
+#define R4(o, n, t, a, na, b, nb, c, nc, d, nd) { o, n, t, { a, b, c, d }, { na, nb, nc, nd } }
 const Recipe RECIPES[] = {
     R1(B_PLANKS,       4, 0, B_LOG, 1),
     R1(I_STICK,        4, 0, B_PLANKS, 2),
@@ -204,6 +214,19 @@ const Recipe RECIPES[] = {
     R1(B_WOOL,         1, 0, I_STRING, 4),
     /* 0.6.1 */
     R1(I_SHEARS,       1, 0, I_IRON_INGOT, 2),
+    /* 0.7: torches, redstone, the Nether */
+    R2(B_TORCH,        4, 0, I_COAL, 1, I_STICK, 1),
+    R2(B_TORCH,        4, 0, I_CHARCOAL, 1, I_STICK, 1),
+    R2(B_REDSTONE_TORCH, 1, 0, I_REDSTONE, 1, I_STICK, 1),
+    R2(B_LEVER,        1, 0, B_COBBLE, 1, I_STICK, 1),
+    R1(B_BUTTON,       1, 0, B_STONE, 2),
+    R1(B_STONE_PLATE,  1, 0, B_STONE, 2),
+    R1(B_WOOD_PLATE,   1, 0, B_PLANKS, 2),
+    R3(B_REPEATER,     1, 1, B_STONE, 3, B_REDSTONE_TORCH, 2, I_REDSTONE, 1),
+    R4(B_PISTON,       1, 1, B_PLANKS, 3, B_COBBLE, 4, I_IRON_INGOT, 1, I_REDSTONE, 1),
+    R2(B_STICKY_PISTON, 1, 0, B_PISTON, 1, I_SLIMEBALL, 1),
+    R2(I_FLINT_STEEL,  1, 0, I_IRON_INGOT, 1, I_FLINT, 1),
+    R1(B_GLOWSTONE,    1, 0, I_GLOWSTONE_DUST, 4),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -211,7 +234,7 @@ int can_craft(const Inventory *inv, int r)
 {
     int i;
     if (r < 0 || r >= RECIPE_N) return 0;
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < RECIPE_IN; i++)
         if (RECIPES[r].n[i] && inv_count(inv, RECIPES[r].in[i]) < RECIPES[r].n[i]) return 0;
     return 1;
 }
@@ -225,6 +248,8 @@ const item_t CREATIVE_ITEMS[] = {
     B_BIRCH_LOG, B_BIRCH_LEAVES, B_SPRUCE_LOG, B_SPRUCE_LEAVES, B_SUGAR_CANE, B_PUMPKIN,
     B_BROWN_MUSHROOM, B_RED_MUSHROOM, B_CLAY, B_LAPIS_ORE, B_REDSTONE_ORE, B_SNOW_LAYER,
     B_WOOL, B_MOSSY_COBBLE, B_SPAWNER,
+    B_TORCH, B_REDSTONE_TORCH, B_LEVER, B_BUTTON, B_STONE_PLATE, B_WOOD_PLATE, B_REPEATER, B_PISTON, B_STICKY_PISTON,
+    B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, I_REDSTONE, I_FLINT_STEEL, I_GLOWSTONE_DUST,
     I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET, I_BOW, I_ARROW, I_COOKED_PORKCHOP,
     I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC, 0
 };
@@ -240,6 +265,7 @@ int sky_dark(uint32_t time)
 }
 
 /* ---- icons for plain items (original pixel art, drawn by code) ---- */
+static unsigned h16(int x, int y) { unsigned h = (unsigned)(x * 73 + y * 151) * 2654435761u; return h >> 24; }
 static uint16_t px(int r, int g, int b) { return (uint16_t)(0x8000 | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3)); }
 
 void item_icon(item_t it, uint16_t out[256])
@@ -332,6 +358,15 @@ void item_icon(item_t it, uint16_t out[256])
             if (y >= 4 && y <= 8 && x >= 3 && x <= 12) c = y == 4 ? px(170, 100, 54) : px(130, 70, 36);
             if (y >= 9 && y <= 13 && (x == 4 || x == 5 || x == 10 || x == 11)) c = px(110, 60, 30);
             if (y == 12 && (x == 4 || x == 11)) c = px(200, 200, 206);
+            break;
+        case I_REDSTONE:                                   /* a little heap of red dust */
+        case I_GLOWSTONE_DUST:
+            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 3 < 40 && y >= 6 && (h16(x, y) % 4))
+                c = it == I_REDSTONE ? ((x + y) % 3 ? px(190, 20, 16) : px(250, 70, 60)) : ((x + y) % 3 ? px(220, 180, 90) : px(255, 236, 160));
+            break;
+        case I_FLINT_STEEL:                                /* a steel ring and a flint */
+            if ((x - 6) * (x - 6) + (y - 7) * (y - 7) < 20 && (x - 6) * (x - 6) + (y - 7) * (y - 7) > 7) c = px(200, 200, 206);
+            if (x >= 9 && x <= 13 && y >= 8 && y <= 13 && x + y >= 19) c = px(60, 60, 66);
             break;
         case I_SLIMEBALL:
             if ((x - 8) * (x - 8) + (y - 8) * (y - 8) < 22) c = (x < 7 && y < 7) ? px(170, 240, 150) : px(100, 200, 80);

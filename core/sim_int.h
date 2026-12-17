@@ -10,6 +10,27 @@ int      sim_set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 void     sim_drop_item(Sim *s, fx32 x, fx32 y, fx32 z, item_t it, int n);
 uint32_t sim_hurt(Sim *s, int dmg, int cause);       /* cause: HURT_*, for the death message */
 void     sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* an explosion takes this block */
+void     sim_schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);         /* 0.7: queue one cell's update */
+void     sim_schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);  /* the cell and its 6 neighbours */
+
+/* core/redstone.c (0.7) */
+int      rs_dir(bid_t id);                             /* a part's facing (0 south 1 north 2 east 3 west 4 up 5 down), -1 none */
+int      rs_on(bid_t id);                              /* lit, powered or pushed out */
+int      rs_supported(const World *w, bid_t id, int32_t x, int32_t y, int32_t z);
+int      rs_delay(bid_t id);                           /* ticks before its update; 0 = none of its own */
+int      rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);   /* 1 if it was a redstone block */
+uint32_t rs_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z);              /* lever, button, repeater: SIM_EV_CLICK */
+bid_t    rs_place_state(const World *w, const Sim *s, item_t it, const RayHit *r); /* 0: not a redstone part, or no room */
+void     rs_door_set(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int open, int pow);
+int      rs_door_powered(bid_t id);
+int      rs_plate_pressed(const Sim *s, int32_t x, int32_t y, int32_t z, int wooden);
+void     rs_plates_tick(World *w, Sim *s);
+/* core/portal.c (0.7) */
+uint32_t portal_light(World *w, Sim *s, const RayHit *r);   /* flint and steel on a frame: SIM_EV_LIT */
+void     portal_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);
+uint32_t portal_tick(World *w, Sim *s);                       /* standing in one: SIM_EV_PORTAL when it takes the player */
+void     portal_arrive(World *w, Sim *s);                     /* the far side is loaded: find or build its portal */
+void     sim_wear(Sim *s, uint32_t *ev);                      /* the held tool wears by one use */
 
 /* core/mob.c */
 uint32_t mobs_tick(World *w, Sim *s);                  /* creatures, arrows, spawning */

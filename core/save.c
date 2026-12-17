@@ -78,7 +78,7 @@ static uint32_t pack_section(const bid_t in[SEC_CELLS], uint8_t *out)
     out[0] = 1;
     ow_w16(out + 1, (uint32_t)npal);
     for (i = 0; i < npal; i++) {
-        char name[48];
+        char name[64];
         int len = state_name(pal[i], name, sizeof(name));
         if (len <= 0) { name[0] = 'a'; name[1] = 'i'; name[2] = 'r'; name[3] = 0; len = 3; }
         out[n++] = (uint8_t)len;
@@ -114,7 +114,7 @@ static int unpack_section(const uint8_t *p, uint32_t len, bid_t out[SEC_CELLS])
     npal = (int)ow_r16(p + 1);
     if (npal > 4096) return 0;
     for (i = 0; i < npal; i++) {
-        char name[48];
+        char name[64];
         uint32_t nl;
         if (o >= len) return 0;
         nl = p[o++];
@@ -363,6 +363,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += 3;
         for (i = 0, nent = 0; i < FALL_MAX; i++) if (sim->fall[i].id) { fall_pack(&sim->fall[i], o + n); n += FALL_BYTES; nent++; }
         o[n - FALL_BYTES * nent - 1] = (uint8_t)nent;
+        o[n] = sim->portal; o[n + 1] = sim->port_cool; o[n + 2] = sim->port_build;   /* 0.7: a trip through a portal */
+        n += 3;
     }
     return n;
 }
@@ -409,7 +411,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
         o += 2;
         memset(got, 0, sizeof(got));
         for (i = 0; i < items; i++) {                   /* block counts from 0.3 become stacks */
-            char name[48];
+            char name[64];
             uint32_t nl;
             int id;
             if (o >= len) return 0;
@@ -441,7 +443,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
         o += 2;
         if (nn > NAMES_MAX) return 0;
         for (i = 0; i < nn; i++) {
-            char name[48];
+            char name[64];
             uint32_t nl;
             if (o >= len) return 0;
             nl = p[o++];
@@ -511,6 +513,10 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                         o += 3;
                         if (nf > FALL_MAX || o + FALL_BYTES * nf > len) return 0;
                         for (i = 0; i < nf; i++, o += FALL_BYTES) fall_unpack(&sim.fall[i], p + o);
+                        if (o + 3 <= len) {             /* 0.7 */
+                            sim.portal = p[o]; sim.port_cool = p[o + 1] ? 1 : 0; sim.port_build = p[o + 2] ? 1 : 0;
+                            o += 3;
+                        }
                     }
                 }
             }

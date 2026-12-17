@@ -1,5 +1,6 @@
 /* Host tests for the shared core. SPDX-License-Identifier: MIT */
 #include "../core/core.h"
+#include "../core/sim_int.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -379,12 +380,14 @@ static void test_save(World *a, World *b)
     sim.mob[6].foe = 10; sim.riding = 10; sim.last_hurt = HURT_LAVA;   /* references renumber when saved */
     sim.fall[3].x = FXI(1) + 2048; sim.fall[3].y = FXI(80); sim.fall[3].z = FXI(2) + 2048; sim.fall[3].vy = -500; sim.fall[3].id = B_GRAVEL;
     sim.bow_wait = 4; sim.spawner_wait = 321;
+    sim.portal = 37; sim.port_cool = 1; sim.port_build = 1;       /* 0.7: halfway through a portal */
     CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
     before = disk_state(b, TS_DIR, &q);
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
     CHECK(q.x == FXI(3) && q.y == FXI(-2) && q.yaw == 40000 && q.pitch == -1200, "player position");
     CHECK(world_get(b, 1, 70, 1) == log_x && world_get(b, -3, 70, -3) == log_x, "block state kept");
     CHECK(save_open(&s, TS_DIR) && inv_count(&s.sim.inv, B_LOG) == 200 && s.sim.inv.sel == 4, "inventory");
+    CHECK(s.sim.portal == 37 && s.sim.port_cool == 1 && s.sim.port_build == 1, "time in a portal kept");
     CHECK(s.sim.inv.s[30].item == I_IRON_PICK && s.sim.inv.s[30].used == 17, "tool wear kept");
     CHECK(s.sim.food == 7 && s.sim.tired == 345 && s.sim.drop[0].k.item == I_IRON_PICK && s.sim.drop[0].k.used == 9
           && s.sim.drop[0].x == FXI(5) + 100 && s.sim.drop[0].vy == -300 && s.sim.drop[0].age == 77 && s.sim.drop[0].wait == 5
@@ -1412,6 +1415,186 @@ static void test_mobs061(void)
     free(w);
 }
 
+/* ---- 0.7: redstone and the Nether ---- */
+static bid_t st(const char *n)
+{
+    int i = state_from_name(n);
+    if (i <= 0) printf("FAIL: no state %s\n", n), fails++;
+    return (bid_t)(i > 0 ? i : 0);
+}
+static int wire_at(World *w, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    return state_base(id) == B_WIRE ? BLOCKS[id].level : -1;
+}
+static int has_prop(World *w, int32_t x, int32_t y, int32_t z, const char *p)
+{
+    char n[80];
+    state_name(world_get(w, x, y, z), n, sizeof(n));
+    return strstr(n, p) != NULL;
+}
+static void put(World *w, Sim *s, int32_t x, int32_t y, int32_t z, const char *n) { sim_set_block(w, s, x, y, z, st(n)); }
+
+static void test_redstone07(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    RayHit r;
+    int i, x, y, z, rep_t = -1, travel_t = -1, home_t = -1, near = 0, rack = 0, lava = 0, roof = 0;
+    int ghasts = 0, pigmen = 0, wire_far;
+    int32_t nx, nz;
+    uint32_t ev;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+
+    /* a lever feeds a line of 14 wires: 15 at the start, one less each block, all off again after */
+    put(w, &s, -2, 101, 2, "lever[facing=up,powered=false]");
+    for (x = -1; x <= 12; x++) put(w, &s, x, 101, 2, "redstone_wire[power=0]");
+    step_n(w, &s, &in, 3);
+    CHECK(wire_at(w, -1, 101, 2) == 0, "wire starts off");
+    CHECK(rs_use(w, &s, -2, 101, 2) == SIM_EV_CLICK, "the lever clicks");
+    step_n(w, &s, &in, 4);
+    wire_far = wire_at(w, 12, 101, 2);
+    CHECK(wire_at(w, -1, 101, 2) == 15 && wire_at(w, 5, 101, 2) == 9 && wire_far == 2, "power drops by one a wire");
+    rs_use(w, &s, -2, 101, 2);
+    step_n(w, &s, &in, 4);
+    CHECK(wire_at(w, -1, 101, 2) == 0 && wire_at(w, 12, 101, 2) == 0, "the line goes off with the lever");
+
+    /* a torch on a block goes out while a lever on the block's side is on */
+    put(w, &s, 0, 101, 5, "stone");
+    put(w, &s, 0, 102, 5, "redstone_torch[facing=up,lit=true]");
+    put(w, &s, 1, 101, 5, "lever[facing=east,powered=false]");
+    step_n(w, &s, &in, 4);
+    CHECK(rs_on(world_get(w, 0, 102, 5)), "the torch stays lit with nothing on");
+    rs_use(w, &s, 1, 101, 5);
+    step_n(w, &s, &in, 5);
+    CHECK(state_base(world_get(w, 0, 102, 5)) == B_REDSTONE_TORCH && !rs_on(world_get(w, 0, 102, 5)), "a powered block puts the torch out");
+    rs_use(w, &s, 1, 101, 5);
+    step_n(w, &s, &in, 5);
+    CHECK(rs_on(world_get(w, 0, 102, 5)), "and it lights again");
+
+    /* a repeater set to 4 holds the signal back about 8 ticks */
+    put(w, &s, 0, 101, -3, "lever[facing=up,powered=false]");
+    put(w, &s, 1, 101, -3, "redstone_wire[power=0]");
+    put(w, &s, 2, 101, -3, "repeater[facing=east,delay=4,powered=false]");
+    put(w, &s, 3, 101, -3, "redstone_wire[power=0]");
+    step_n(w, &s, &in, 12);                              /* let the placing updates finish first */
+    rs_use(w, &s, 0, 101, -3);
+    for (i = 0; i < 30 && rep_t < 0; i++) { sim_step(w, &s, &in); if (wire_at(w, 3, 101, -3) > 0) rep_t = i + 1; }
+    CHECK(rep_t >= 8 && rep_t <= 12, "a repeater on 4 waits about 8 ticks");
+    CHECK(wire_at(w, 3, 101, -3) == 15, "a repeater sends out full power");
+
+    /* a sticky piston pushes a block and pulls it back */
+    put(w, &s, 6, 101, -6, "sticky_piston[facing=east,extended=false]");
+    put(w, &s, 7, 101, -6, "stone");
+    put(w, &s, 5, 101, -6, "lever[facing=up,powered=false]");
+    step_n(w, &s, &in, 3);
+    rs_use(w, &s, 5, 101, -6);
+    step_n(w, &s, &in, 4);
+    CHECK(state_base(world_get(w, 7, 101, -6)) == B_PISTON_HEAD && world_get(w, 8, 101, -6) == B_STONE, "the piston pushes the block");
+    rs_use(w, &s, 5, 101, -6);
+    step_n(w, &s, &in, 4);
+    CHECK(world_get(w, 7, 101, -6) == B_STONE && world_get(w, 8, 101, -6) == B_AIR && !rs_on(world_get(w, 6, 101, -6))
+          && state_base(world_get(w, 6, 101, -6)) == B_STICKY_PISTON, "the sticky piston pulls it back");
+
+    /* a stone plate is down while the player stands on it, and lets go a second after */
+    put(w, &s, 8, 101, 8, "stone_pressure_plate[powered=false]");
+    step_n(w, &s, &in, 3);
+    CHECK(rs_on(world_get(w, 8, 101, 8)), "standing on a plate presses it");
+    s.pl.x = FXI(10) + 2048;
+    step_n(w, &s, &in, 30);
+    CHECK(!rs_on(world_get(w, 8, 101, 8)), "the plate comes up again");
+
+    /* a lever beside a door opens it, and the door shuts when the lever goes off */
+    put(w, &s, 14, 101, 8, "oak_door[facing=south,half=lower,open=false]");
+    put(w, &s, 14, 102, 8, "oak_door[facing=south,half=upper,open=false]");
+    put(w, &s, 15, 101, 8, "lever[facing=up,powered=false]");
+    step_n(w, &s, &in, 3);
+    rs_use(w, &s, 15, 101, 8);
+    step_n(w, &s, &in, 4);
+    CHECK(has_prop(w, 14, 101, 8, "open=true") && has_prop(w, 14, 102, 8, "open=true"), "a powered door opens");
+    rs_use(w, &s, 15, 101, 8);
+    step_n(w, &s, &in, 4);
+    CHECK(has_prop(w, 14, 101, 8, "open=false") && has_prop(w, 14, 102, 8, "open=false"), "and shuts when the power goes");
+
+    /* an obsidian frame lights into a portal; standing in it 4 seconds takes the player to the Nether */
+    for (x = 15; x <= 18; x++) { put(w, &s, x, 101, -4, "obsidian"); put(w, &s, x, 105, -4, "obsidian"); }
+    for (y = 102; y <= 104; y++) { put(w, &s, 15, y, -4, "obsidian"); put(w, &s, 18, y, -4, "obsidian"); }
+    memset(&r, 0, sizeof(r));
+    r.x = 16; r.y = 101; r.z = -4; r.px = 16; r.py = 102; r.pz = -4;
+    CHECK(portal_light(w, &s, &r) & SIM_EV_LIT, "flint and steel lights the frame");
+    CHECK(state_base(world_get(w, 17, 104, -4)) == B_PORTAL, "the portal fills the frame");
+    s.pl.x = FXI(16) + 2048; s.pl.y = FXI(102); s.pl.z = FXI(-4) + 2048;
+    for (i = 0; i < 120 && travel_t < 0; i++) {
+        s.health = 20;
+        if (sim_step(w, &s, &in) & SIM_EV_PORTAL) travel_t = i + 1;
+    }
+    CHECK(travel_t >= 75 && travel_t <= 85, "the portal takes about 4 seconds");
+    CHECK(IN_NETHER(fx_floor(s.pl.x)) && fx_floor(s.pl.x) - NETHER_MID == 2, "one block in the Nether is eight outside");
+
+    /* the Nether loads around the player and a portal is found or built on arrival */
+    world_set_center(w, fx_floor(s.pl.x) >> 4, fx_floor(s.pl.z) >> 4);
+    fill(w);
+    for (i = 0; i < 20 && s.port_build; i++) { s.health = 20; sim_step(w, &s, &in); }
+    CHECK(!s.port_build, "the arrival is worked out once the Nether is loaded");
+    nx = fx_floor(s.pl.x); nz = fx_floor(s.pl.z);
+    for (z = nz - 3; z <= nz + 3; z++) for (x = nx - 3; x <= nx + 3; x++) for (y = 1; y < 127; y++) {
+        bid_t id = world_get(w, x, y, z);
+        near += state_base(id) == B_PORTAL;
+    }
+    CHECK(near >= 6, "there is a portal beside the player in the Nether");
+    for (z = nz - 8; z < nz + 8; z++) for (x = nx - 8; x < nx + 8; x++) {
+        roof += world_get(w, x, 127, z) == B_BEDROCK && world_get(w, x, 0, z) == B_BEDROCK;
+        for (y = 1; y < 127; y++) {
+            bid_t id = world_get(w, x, y, z);
+            rack += id == B_NETHERRACK;
+            lava += state_base(id) == B_LAVA;
+        }
+    }
+    CHECK(roof == 256, "bedrock floor and roof");
+    CHECK(rack > 256 * 30, "the Nether is mostly netherrack");
+
+    /* a run in the Nether brings ghasts or pigmen, and repeats exactly from its packed state */
+    s.creative = 1;
+    for (i = 0; i < 1500; i++) sim_step(w, &s, &in);
+    for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health) { ghasts += s.mob[i].kind == MOB_GHAST; pigmen += s.mob[i].kind == MOB_PIGMAN; }
+    CHECK(ghasts + pigmen > 0, "creatures of the Nether appear");
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(sim_digest(&t) == sim_digest(&s), "the Nether run packs and unpacks");
+    ev = step_n(w, &s, &in, 100);
+    step_n(w, &t, &in, 100);
+    CHECK(sim_digest(&t) == sim_digest(&s), "a Nether run repeats from its packed state");
+
+    /* back through the portal: the player lands eight times further out, beside a portal */
+    s.creative = 0;
+    for (z = nz - 3; z <= nz + 3 && home_t < 0; z++) for (x = nx - 3; x <= nx + 3 && home_t < 0; x++) for (y = 1; y < 126; y++)
+        if (state_base(world_get(w, x, y, z)) == B_PORTAL && state_base(world_get(w, x, y - 1, z)) != B_PORTAL) {
+            s.pl.x = FXI(x) + 2048; s.pl.y = FXI(y); s.pl.z = FXI(z) + 2048; s.pl.vy = 0; home_t = 0; break;
+        }
+    s.port_cool = 0;
+    for (i = 0, home_t = -1; i < 120 && home_t < 0; i++) { s.health = 20; if (sim_step(w, &s, &in) & SIM_EV_PORTAL) home_t = i + 1; }
+    CHECK(home_t > 0 && !IN_NETHER(fx_floor(s.pl.x)), "the Nether portal leads home");
+    world_set_center(w, fx_floor(s.pl.x) >> 4, fx_floor(s.pl.z) >> 4);
+    fill(w);
+    for (i = 0; i < 20 && s.port_build; i++) { s.health = 20; sim_step(w, &s, &in); }
+    CHECK(!s.port_build && fx_floor(s.pl.x) > 0 && fx_floor(s.pl.x) < 40, "home again near the first portal");
+    printf("  redstone 0.7: far wire %d, repeater %d ticks, portal %d ticks, Nether lava %d, %d ghasts %d pigmen, home x %d\n",
+           wire_far, rep_t, travel_t, lava, ghasts, pigmen, (int)fx_floor(s.pl.x));
+    (void)ev;
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -1429,6 +1612,7 @@ int main(void)
     test_world05();
     test_mobs06();
     test_mobs061();
+    test_redstone07();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

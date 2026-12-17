@@ -10,6 +10,9 @@
 /* 0.5: blocks with flags (falling, plants) */
 #define BLF(disp, idn, sol, opq, top, side, bot, dr, hd, tl, tr, fl) \
     { disp, idn, NULL, sol, opq, 0, { side, side, top, bot, side, side }, dr, hd, tl, tr, SHAPE_CUBE, 0, 0, fl }
+/* 0.7: redstone parts. They hold on to a block (BF_ATTACH), never collide, and a liquid washes them away */
+#define RS(disp, idn, pr, em, tex, dr, hd, shape) \
+    { disp, idn, pr, 0, 0, em, { tex, tex, tex, tex, tex, tex }, dr, hd, TOOL_NONE, 0, shape, 0, 0, BF_ATTACH }
 #define PLANT(disp, idn, tex, dr, fl) \
     { disp, idn, NULL, 0, 0, 0, { tex, tex, tex, tex, tex, tex }, dr, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT | (fl) }
 
@@ -64,13 +67,34 @@ BlockInfo BLOCKS[STATE_MAX] = {
     PLANT("Red mushroom",  "red_mushroom",   T_RED_MUSHROOM,   B_RED_MUSHROOM,   0),
     BLF("Clay",          "clay",           1, 1, T_CLAY,        T_CLAY,         T_CLAY,        B_CLAY,         6, TOOL_SHOVEL, 0, 0),
     BLF("Lapis ore",     "lapis_ore",      1, 1, T_LAPIS_ORE,   T_LAPIS_ORE,    T_LAPIS_ORE,   B_LAPIS_ORE,   30, TOOL_PICK,   2, 0),
-    BLF("Redstone ore",  "redstone_ore",   1, 1, T_REDSTONE_ORE,T_REDSTONE_ORE, T_REDSTONE_ORE,B_REDSTONE_ORE,30, TOOL_PICK,   3, 0),
+    BLF("Redstone ore",  "redstone_ore",   1, 1, T_REDSTONE_ORE,T_REDSTONE_ORE, T_REDSTONE_ORE,I_REDSTONE,    30, TOOL_PICK,   3, 0),
     { "Snow layer", "snow", NULL, 0, 0, 0, { T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW }, B_AIR, 1, TOOL_SHOVEL, 0, SHAPE_LAYER, 0, 0, BF_PLANT | BF_REPLACE },
     /* 0.6 */
     BLK("Wool",        "white_wool",     NULL,          1, 1,  0, T_WOOL,        T_WOOL,        T_WOOL,       B_WOOL,       8, TOOL_NONE,   0),
     BLK("Mossy cobble","mossy_cobblestone", NULL,       1, 1,  0, T_MOSSY_COBBLE,T_MOSSY_COBBLE,T_MOSSY_COBBLE,B_MOSSY_COBBLE,20, TOOL_PICK, 1),
     BLK("Spawner",     "spawner",        NULL,          1, 0,  0, T_SPAWNER,     T_SPAWNER,     T_SPAWNER,    B_AIR,       50, TOOL_PICK,   1),
+    /* 0.7: redstone. "facing" points away from the block a part hangs on (up: it stands on the floor) */
+    RS("Torch",          "torch",              "facing=up",                          14, T_TORCH,     B_TORCH,          0, SHAPE_CROSS),
+    RS("Redstone torch", "redstone_torch",     "facing=up,lit=true",                  7, T_RTORCH_ON, B_REDSTONE_TORCH, 0, SHAPE_CROSS),
+    RS("Redstone wire",  "redstone_wire",      "power=0",                             0, T_WIRE_OFF,  I_REDSTONE,       0, SHAPE_FLAT),
+    RS("Lever",          "lever",              "facing=up,powered=false",             0, T_LEVER,     B_LEVER,          5, SHAPE_KNOB_DOWN),
+    RS("Button",         "stone_button",       "facing=south,powered=false",          0, T_STONE,     B_BUTTON,         5, SHAPE_KNOB_S),
+    RS("Stone plate",    "stone_pressure_plate", "powered=false",                     0, T_STONE,     B_STONE_PLATE,    5, SHAPE_PLATE),
+    RS("Wooden plate",   "wooden_pressure_plate", "powered=false",                    0, T_PLANKS,    B_WOOD_PLATE,     5, SHAPE_PLATE),
+    RS("Repeater",       "repeater",           "facing=south,delay=1,powered=false",  0, T_STONE,     B_REPEATER,       0, SHAPE_PLATE),
+    { "Piston",        "piston",        "facing=up,extended=false", 1, 1, 0, { T_PISTON_SIDE, T_PISTON_SIDE, T_PISTON_FACE, T_PISTON_BACK, T_PISTON_SIDE, T_PISTON_SIDE },
+      B_PISTON, 5, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Sticky piston", "sticky_piston", "facing=up,extended=false", 1, 1, 0, { T_PISTON_SIDE, T_PISTON_SIDE, T_STICKY_FACE, T_PISTON_BACK, T_PISTON_SIDE, T_PISTON_SIDE },
+      B_STICKY_PISTON, 5, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Piston head",   "piston_head",   "facing=up,type=normal", 1, 0, 0, { T_PISTON_SIDE, T_PISTON_SIDE, T_PISTON_FACE, T_PISTON_SIDE, T_PISTON_SIDE, T_PISTON_SIDE },
+      B_AIR, 5, TOOL_NONE, 0, SHAPE_HEAD_UP, 0, 0, 0 },
+    /* 0.7: the Nether */
+    { "Portal",      "nether_portal", "axis=x", 0, 0, 11, { T_PORTAL, T_PORTAL, T_PORTAL, T_PORTAL, T_PORTAL, T_PORTAL }, B_AIR, 255, TOOL_NONE, 0, SHAPE_PORTAL_X, 0, 0, 0 },
+    BLF("Netherrack",  "netherrack",     1, 1, T_NETHERRACK,    T_NETHERRACK,     T_NETHERRACK,    B_NETHERRACK,   4, TOOL_PICK,   1, 0),
+    BLF("Soul sand",   "soul_sand",      1, 1, T_SOUL_SAND,     T_SOUL_SAND,      T_SOUL_SAND,     B_SOUL_SAND,    5, TOOL_SHOVEL, 0, 0),
+    { "Glowstone",   "glowstone",     NULL, 1, 1, 15, { T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE }, I_GLOWSTONE_DUST, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
 };
+typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
 int STATE_COUNT = B_COUNT;
 
 /* extra states: a copy of the default state with different properties and faces */
@@ -93,6 +117,29 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 1, { { 0, 0, 0, 4, 2, 4 } } },
     { 1, { { 0, 0, 0, 4, 3, 4 } } },
     { 1, { { 0, 0, 0, 4, 1, 4 } } },                         /* a thin layer of snow */
+    /* 0.7 */
+    { 1, { { 0, 0, 0, 4, 0, 4 } } },                         /* flat: wire, drawn in place of the top of the block under it */
+    { 1, { { 0, 0, 0, 4, 1, 4 } } },                         /* plates and repeaters */
+    { 1, { { 0, 0, 0, 4, 4, 4 } } },                         /* a whole cube that needs more textures than whole cubes may use */
+    { 1, { { 1, 0, 1, 3, 1, 3 } } },                         /* knobs: on the floor */
+    { 1, { { 1, 1, 0, 3, 3, 1 } } },                         /* on a wall to the north, facing south */
+    { 1, { { 1, 1, 3, 3, 3, 4 } } },
+    { 1, { { 0, 1, 1, 1, 3, 3 } } },
+    { 1, { { 3, 1, 1, 4, 3, 3 } } },
+    { 1, { { 0, 0, 0, 4, 3, 4 } } },                         /* a pushed-out piston base: facing up */
+    { 1, { { 0, 1, 0, 4, 4, 4 } } },                         /* down */
+    { 1, { { 0, 0, 0, 4, 4, 3 } } },                         /* south */
+    { 1, { { 0, 0, 1, 4, 4, 4 } } },                         /* north */
+    { 1, { { 0, 0, 0, 3, 4, 4 } } },                         /* east */
+    { 1, { { 1, 0, 0, 4, 4, 4 } } },                         /* west */
+    { 2, { { 0, 3, 0, 4, 4, 4 }, { 1, 0, 1, 3, 3, 3 } } },   /* piston heads: the plate and the rod, facing up */
+    { 2, { { 0, 0, 0, 4, 1, 4 }, { 1, 1, 1, 3, 4, 3 } } },
+    { 2, { { 0, 0, 3, 4, 4, 4 }, { 1, 1, 0, 3, 3, 3 } } },
+    { 2, { { 0, 0, 0, 4, 4, 1 }, { 1, 1, 1, 3, 3, 4 } } },
+    { 2, { { 3, 0, 0, 4, 4, 4 }, { 0, 1, 1, 3, 3, 3 } } },
+    { 2, { { 0, 0, 0, 1, 4, 4 }, { 1, 1, 1, 4, 3, 3 } } },
+    { 1, { { 0, 0, 1, 4, 4, 3 } } },                         /* portals: a sheet across x */
+    { 1, { { 1, 0, 0, 3, 4, 4 } } },                         /* across z */
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -112,7 +159,7 @@ static void shaped_states(void)
     static const uint8_t SHUT[4] = { SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3 };
     static const uint8_t OPEN[4] = { SHAPE_PANEL_X0, SHAPE_PANEL_X3, SHAPE_PANEL_Z3, SHAPE_PANEL_Z0 };
     static const uint8_t FRONT[4] = { 4, 5, 0, 1 };
-    static char door[16][48], stairs[4][16], lit[4][32];
+    static char door[16][64], stairs[4][16], lit[4][32];
     int f, h, o, k = 0;
     add_state(B_PLANK_SLAB, "type=top")->shape = SHAPE_SLAB_HIGH;
     add_state(B_COBBLE_SLAB, "type=top")->shape = SHAPE_SLAB_HIGH;
@@ -170,6 +217,96 @@ static void world_states(void)
     }
 }
 
+/* 0.7: redstone and portal states. Directions: 0 south (+z), 1 north, 2 east (+x), 3 west, 4 up, 5 down */
+static const char *const DIR6[6] = { "south", "north", "east", "west", "up", "down" };
+
+static void redstone_states(void)
+{
+    static const uint8_t KNOB[4] = { SHAPE_KNOB_S, SHAPE_KNOB_N, SHAPE_KNOB_E, SHAPE_KNOB_W };
+    static const uint8_t PBASE[6] = { SHAPE_PISTON_S, SHAPE_PISTON_N, SHAPE_PISTON_E, SHAPE_PISTON_W, SHAPE_PISTON_UP, SHAPE_PISTON_DOWN };
+    static const uint8_t PHEAD[6] = { SHAPE_HEAD_S, SHAPE_HEAD_N, SHAPE_HEAD_E, SHAPE_HEAD_W, SHAPE_HEAD_UP, SHAPE_HEAD_DOWN };
+    static const uint8_t FACE[6] = { 4, 5, 0, 1, 2, 3 };   /* the texture face each direction points out of */
+    static char torch[4][16], rtorch[9][32], wire[16][12], lever[9][40], button[7][40], rep[31][48], pist[2][11][40], head[11][40];
+    int f, k, i, p, n;
+    BlockInfo *b;
+    for (f = 0; f < 4; f++) {
+        snprintf(torch[f], sizeof(torch[f]), "facing=%s", DIR6[f]);
+        add_state(B_TORCH, torch[f]);
+    }
+    for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 5; f++) {   /* lit on the walls, then every way unlit */
+        int d = f < 4 ? f : 4;
+        if (!k && f == 4) continue;
+        snprintf(rtorch[i], sizeof(rtorch[i]), "facing=%s,lit=%s", DIR6[d], k ? "false" : "true");
+        b = add_state(B_REDSTONE_TORCH, rtorch[i++]);
+        if (k) { memset(b->tex, T_RTORCH_OFF, 6); b->emit = 0; }
+    }
+    for (p = 1; p <= 15; p++) {
+        snprintf(wire[p], sizeof(wire[p]), "power=%d", p);
+        b = add_state(B_WIRE, wire[p]);
+        memset(b->tex, T_WIRE_ON, 6);
+        b->level = (uint8_t)p;                     /* the renderer can dim the dust by its power */
+    }
+    for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 5; f++) {
+        int d = f < 4 ? f : 4;
+        if (!k && f == 4) continue;
+        snprintf(lever[i], sizeof(lever[i]), "facing=%s,powered=%s", DIR6[d], k ? "true" : "false");
+        b = add_state(B_LEVER, lever[i++]);
+        b->shape = d < 4 ? KNOB[d] : SHAPE_KNOB_DOWN;
+        if (k) memset(b->tex, T_LEVER_ON, 6);
+    }
+    for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 4; f++) {
+        if (!k && !f) continue;
+        snprintf(button[i], sizeof(button[i]), "facing=%s,powered=%s", DIR6[f], k ? "true" : "false");
+        add_state(B_BUTTON, button[i++])->shape = KNOB[f];
+    }
+    add_state(B_STONE_PLATE, "powered=true");
+    add_state(B_WOOD_PLATE, "powered=true");
+    BLOCKS[B_REPEATER].tex[2] = T_REPEATER;
+    for (k = 0, i = 0; k < 2; k++) for (n = 1; n <= 4; n++) for (f = 0; f < 4; f++) {
+        if (!k && n == 1 && !f) continue;
+        snprintf(rep[i], sizeof(rep[i]), "facing=%s,delay=%d,powered=%s", DIR6[f], n, k ? "true" : "false");
+        b = add_state(B_REPEATER, rep[i++]);
+        b->tex[2] = (uint8_t)(T_REPEATER + f + 4 * k);
+        b->level = (uint8_t)n;                     /* the delay, in redstone ticks */
+    }
+    for (p = 0; p < 2; p++) {
+        bid_t base = p ? B_STICKY_PISTON : B_PISTON;
+        for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 6; f++) {
+            if (!k && f == 4) continue;
+            snprintf(pist[p][i], sizeof(pist[p][i]), "facing=%s,extended=%s", DIR6[f], k ? "true" : "false");
+            b = add_state(base, pist[p][i++]);
+            memset(b->tex, T_PISTON_SIDE, 6);
+            b->tex[FACE[f]] = k ? T_PISTON_INNER : p ? T_STICKY_FACE : T_PISTON_FACE;
+            b->tex[FACE[f] ^ 1] = T_PISTON_BACK;
+            if (k) { b->shape = PBASE[f]; b->opaque = 0; }
+        }
+        BLOCKS[base].tex[3] = T_PISTON_BACK;
+    }
+    for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 6; f++) {
+        if (!k && f == 4) continue;
+        snprintf(head[i], sizeof(head[i]), "facing=%s,type=%s", DIR6[f], k ? "sticky" : "normal");
+        b = add_state(B_PISTON_HEAD, head[i++]);
+        memset(b->tex, T_PISTON_SIDE, 6);
+        b->tex[FACE[f]] = k ? T_STICKY_FACE : T_PISTON_FACE;
+        b->shape = PHEAD[f];
+    }
+    add_state(B_PORTAL, "axis=z")->shape = SHAPE_PORTAL_Z;
+    BLOCKS[B_REPEATER].level = 1;
+    /* doors held open or shut by power: the same doors with powered=true, last so no older state moves */
+    {
+        static const uint8_t SHUT[4] = { SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3 };
+        static const uint8_t OPEN[4] = { SHAPE_PANEL_X0, SHAPE_PANEL_X3, SHAPE_PANEL_Z3, SHAPE_PANEL_Z0 };
+        static char door[16][64];
+        int h, o;
+        for (f = 0, i = 0; f < 4; f++) for (h = 0; h < 2; h++) for (o = 0; o < 2; o++, i++) {
+            snprintf(door[i], sizeof(door[i]), "facing=%s,half=%s,open=%s,powered=true", DIR6[f], h ? "upper" : "lower", o ? "true" : "false");
+            b = add_state(B_DOOR, door[i]);
+            b->shape = o ? OPEN[f] : SHUT[f];
+            if (h) memset(b->tex, T_DOOR_TOP, 6);
+        }
+    }
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -200,6 +337,7 @@ void registry_init(void)
     }
     shaped_states();
     world_states();
+    redstone_states();
 }
 
 int state_base(bid_t id)
@@ -222,7 +360,7 @@ int state_with(bid_t base, const char *props)
 }
 
 /* stored names, built once so section loads can compare strings instead of formatting them */
-static char NAMES[STATE_MAX][48];
+static char NAMES[STATE_MAX][64];   /* 0.7: powered doors need more than 48 */
 static int names_built;
 
 static void build_names(void)
@@ -461,7 +599,68 @@ void tex_generate(int t, uint16_t out[256])
             else if ((x + y) % 7 == 0) c = rgb(70, 82, 104);
             else c = 0;
             break;
-        default:          c = rgb(255, 0, 255); break;
+        /* 0.7 */
+        case T_NETHERRACK: c = speck(t, x / 2, y / 2, (h % 5 == 0) ? 150 : 112, (h % 5 == 0) ? 60 : 40, (h % 5 == 0) ? 56 : 40, 14); break;
+        case T_SOUL_SAND:
+            c = speck(t, x, y, 86, 66, 52, 12);
+            if (((x - 4) * (x - 4) + (y - 5) * (y - 5)) < 3 || ((x - 11) * (x - 11) + (y - 5) * (y - 5)) < 3
+                || (y == 11 && x >= 5 && x <= 10)) c = rgb(52, 38, 30);   /* a face in the sand */
+            break;
+        case T_GLOWSTONE:
+            c = (x % 5 == 0 || y % 5 == 0) ? speck(t, x, y, 150, 110, 50, 10) : speck(t, x / 2, y / 2, 250, 214, 130, 26);
+            break;
+        case T_TORCH:
+        case T_RTORCH_ON:
+        case T_RTORCH_OFF:
+            if ((x == 7 || x == 8) && y >= 6) c = speck(t, x, y, 120, 88, 50, 8);       /* the stick */
+            else if (x >= 6 && x <= 9 && y >= 2 && y <= 5) {                           /* the flame or the dust */
+                if (t == T_TORCH) c = (y == 2 || x == 6 || x == 9) ? rgb(250, 160, 40) : rgb(255, 240, 150);
+                else c = t == T_RTORCH_ON ? speck(t, x, y, 250, 40, 30, 10) : speck(t, x, y, 100, 30, 26, 6);
+            } else c = 0;
+            break;
+        case T_WIRE_OFF:
+        case T_WIRE_ON: {                                                 /* dust ground into the floor, a line each way */
+            int line = (x == 7 || x == 8 || y == 7 || y == 8), lit = t == T_WIRE_ON;
+            c = line ? speck(t, x, y, lit ? 240 : 110, lit ? 30 : 10, lit ? 20 : 10, 12)
+                     : speck(t, x, y, lit ? 120 : 70, lit ? 30 : 28, lit ? 26 : 26, 8);
+        } break;
+        case T_LEVER:
+        case T_LEVER_ON:
+            c = (x >= 6 && x <= 9) ? speck(t, x, y, 130, 96, 56, 8) : speck(T_COBBLE, x / 2, y / 2, 118, 118, 120, 16);
+            if (t == T_LEVER_ON && x >= 6 && x <= 9 && y <= 3) c = rgb(220, 40, 30);
+            break;
+        case T_PISTON_SIDE:
+            c = (y < 4) ? speck(t, x / 3, y, 176, 138, 82, 10) : speck(T_COBBLE, x / 2, y / 2, 118, 118, 120, 16);
+            if (y == 4) c = rgb(70, 70, 72);
+            break;
+        case T_PISTON_BACK:
+            c = (x == 0 || y == 0 || x == 15 || y == 15) ? rgb(70, 70, 72) : speck(T_COBBLE, x / 2, y / 2, 118, 118, 120, 16);
+            if (x >= 6 && x <= 9 && y >= 6 && y <= 9) c = rgb(150, 150, 156);
+            break;
+        case T_PISTON_FACE:
+        case T_STICKY_FACE:
+            if (y % 4 == 3 || x == (y / 4) * 5 % 16) c = rgb(110, 84, 48);
+            else c = speck(T_PLANKS, x / 3, y, 176, 138, 82, 10);
+            if (t == T_STICKY_FACE && x >= 2 && x <= 13 && y >= 2 && y <= 13) c = speck(t, x, y, 110, 190, 90, 18);
+            break;
+        case T_PISTON_INNER:
+            c = (x >= 6 && x <= 9 && y >= 6 && y <= 9) ? rgb(130, 96, 56) : speck(T_COBBLE, x / 2, y / 2, 100, 100, 104, 16);
+            break;
+        case T_PORTAL:
+            c = speck(t, (x + y) / 3, (x - y + 16) / 3, 100, 30, 200, 40);
+            break;
+        default:
+            if (t >= T_REPEATER && t < T_REPEATER + 8) {               /* a stone slab with an arrow along its facing */
+                static const int8_t D[4][2] = { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } };
+                int f = (t - T_REPEATER) & 3, lit = t >= T_REPEATER + 4;
+                int a = x * D[f][0] + y * D[f][1], b = x * D[f][1] - y * D[f][0];   /* along and across the arrow */
+                int along = D[f][0] + D[f][1] > 0 ? a : a + 15, across = b < 0 ? b + 15 : b;
+                c = speck(T_STONE, x / 2, y, 150, 150, 154, 10);
+                if ((across == 7 || across == 8) && along >= 2 && along <= 13) c = lit ? rgb(240, 40, 30) : rgb(110, 20, 16);
+                if (along >= 10 && along <= 13 && across >= 3 + (along - 10) && across <= 12 - (along - 10))
+                    c = lit ? rgb(250, 70, 50) : rgb(130, 26, 20);   /* the arrowhead points out of the front */
+            } else c = rgb(255, 0, 255);
+            break;
         }
         out[y * 16 + x] = c;
     }

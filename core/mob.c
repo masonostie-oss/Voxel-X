@@ -30,6 +30,8 @@ static const MobInfo MOBS[MOB_KINDS] = {
     { "Squid",    10, 1638, 3891, 330, 0, 0, I_INK_SAC,   3 },   /* 0.6.1 */
     { "Wolf",      8, 1229, 3482, 520, 0, 2, 0,           0 },
     { "Slime",    16, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2 },   /* box and health for size 1; see mob_width */
+    { "Ghast",    10, 8192,16384, 260, 1, 0, I_GUNPOWDER, 2 },   /* 0.7: the Nether */
+    { "Zombie Pigman", 20, 1229, 7373, 470, 0, 5, I_COOKED_PORKCHOP, 1 },   /* leaves you be until one is hit */
 };
 
 enum { MF_WALK = 16, MF_PANIC = 32 };
@@ -37,6 +39,8 @@ enum { MF_WALK = 16, MF_PANIC = 32 };
 #define ANIMALS_MAX  8                /* how many animals, monsters and squid at once */
 #define MONSTERS_MAX 8
 #define SQUID_MAX    4
+#define GHASTS_MAX   2                /* 0.7 */
+#define FIREBALL_WAIT 60
 #define WOLF_HEALTH  20               /* a tame wolf's */
 #define IDX(s, m) ((int)((m) - (s)->mob))
 
@@ -55,6 +59,7 @@ static int mob_max_health(const Mob *m)
 static int targets_player(const Mob *m)
 {
     if (m->kind == MOB_WOLF) return (m->flags & (MF_ANGRY | MF_TAMED)) == MF_ANGRY;
+    if (m->kind == MOB_PIGMAN) return (m->flags & MF_ANGRY) != 0;
     return MOBS[m->kind].hostile;
 }
 
@@ -68,7 +73,8 @@ const char *sim_death_text(int cause)
 {
     static const char *KILLED[MOB_KINDS] = {
         "A Pig got you", "A Cow got you", "A Sheep got you", "A Chicken got you", "A Zombie got you",
-        "A Skeleton got you", "A Creeper got you", "A Spider got you", "A Squid got you", "A Wolf got you", "A Slime got you" };
+        "A Skeleton got you", "A Creeper got you", "A Spider got you", "A Squid got you", "A Wolf got you", "A Slime got you",
+        "A Ghast's fireball got you", "A Zombie Pigman got you" };
     switch (cause) {
     case HURT_FALL:   return "You fell too far";
     case HURT_DROWN:  return "You ran out of air";
@@ -223,6 +229,12 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
                 }
             }
         m->flags &= (uint8_t)~MF_SIT;
+    } else if (m->kind == MOB_PIGMAN) {                 /* 0.7: hit one and every pigman near turns on you */
+        if (by)
+            for (i = 0; i < MOB_MAX; i++) {
+                Mob *o = &s->mob[i];
+                if (o->health && o->kind == MOB_PIGMAN && len3(o->b.x - m->b.x, o->b.y - m->b.y, o->b.z - m->b.z) < FXI(16)) o->flags |= MF_ANGRY;
+            }
     } else if (MOBS[m->kind].hostile) m->flags |= MF_ANGRY;
     else {                                             /* animals run */
         m->flags = (uint8_t)((m->flags | MF_PANIC | MF_WALK));
@@ -251,6 +263,7 @@ static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
         m->health = (uint8_t)mob_max_health(m);
     }
     if (kind == MOB_CHICKEN) m->timer = (uint16_t)(6000 + sim_rand(s) % 6000);
+    if (kind == MOB_GHAST) m->b.flying = 1;
     m->b.x = FXI(x) + 2048; m->b.y = FXI(y); m->b.z = FXI(z) + 2048;
     m->b.yaw = (uint16_t)sim_rand(s);
     m->wait = (uint16_t)(20 + sim_rand(s) % 60);
@@ -259,21 +272,22 @@ static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
 }
 
 /* ---- explosions ---- */
-static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z)
+/* r: 3 for a creeper, 1 for a ghast's fireball (0.7), which hurts less and breaks less */
+static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause)
 {
     int32_t cx = fx_floor(x), cy = fx_floor(y), cz = fx_floor(z), i, j, k;
     uint32_t ev = SIM_EV_BOOM;
-    fx32 d;
-    int n;
-    for (j = -3; j <= 3; j++) for (k = -3; k <= 3; k++) for (i = -3; i <= 3; i++) {
+    fx32 d, reach = FXI(2 * r);
+    int n, in = r * r - r / 2, edge = r * r + r;        /* r 3: 8 and 12, as before */
+    for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
         int r2 = i * i + j * j + k * k;
         if (cy + j < 1 || cy + j >= WORLD_H) continue;
-        if (r2 <= 8 || (r2 <= 12 && sim_rand(s) % 2)) sim_blast_block(w, s, cx + i, cy + j, cz + k);
+        if (r2 <= in || (r2 <= edge && sim_rand(s) % 2)) sim_blast_block(w, s, cx + i, cy + j, cz + k);
     }
     d = len3(s->pl.x - x, s->pl.y + PL_H / 2 - y, s->pl.z - z);
-    if (d < FXI(6)) {
+    if (d < reach) {
         fx32 kx = s->pl.x - x, kz = s->pl.z - z, kl = len3(kx, 0, kz);
-        ev |= sim_hurt(s, fx_floor((FXI(6) - d) * 3), HURT_BOOM);
+        ev |= sim_hurt(s, fx_floor((reach - d) * 3), cause);
         if (kl > 0) { s->pl.vx += fx_div(kx, kl) / 2; s->pl.vz += fx_div(kz, kl) / 2; }
         s->pl.vy = 1800;
     }
@@ -281,7 +295,7 @@ static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z)
         Mob *m = &s->mob[n];
         if (!m->health) continue;
         d = len3(m->b.x - x, m->b.y - y, m->b.z - z);
-        if (d < FXI(6)) mob_damage(s, m, fx_floor((FXI(6) - d) * 3), 0, 0, 0);
+        if (d < reach) mob_damage(s, m, fx_floor((reach - d) * 3), 0, 0, 0);
     }
     s->hash = sim_mix(s->hash, 0xB0000000u ^ (uint32_t)cx ^ ((uint32_t)cz << 12) ^ ((uint32_t)cy << 24));
     return ev;
@@ -362,7 +376,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
         for (step = 0; step < 4 && !gone; step++) {
             a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
             if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1)) { gone = 1; break; }
-            if (a->from != ARROW_SKELETON) {
+            if (a->from != ARROW_SKELETON && a->from != ARROW_FIREBALL) {
                 for (n = 0; n < MOB_MAX; n++) {
                     Mob *m = &s->mob[n];
                     if (m->health && inside_mob(m, a->x, a->y, a->z) && !(a->from == ARROW_EGG && a->age < 3 && m->kind == MOB_CHICKEN)) {
@@ -375,11 +389,17 @@ static uint32_t arrows_tick(World *w, Sim *s)
                 }
             } else if (a->x > s->pl.x - PL_HW && a->x < s->pl.x + PL_HW && a->z > s->pl.z - PL_HW && a->z < s->pl.z + PL_HW &&
                        a->y > s->pl.y && a->y < s->pl.y + PL_H) {
+                if (a->from == ARROW_FIREBALL) { ev |= explode(w, s, a->x, a->y, a->z, 1, HURT_MOB + MOB_GHAST); gone = 1; break; }
                 ev |= sim_hurt(s, 3, HURT_SHOT);
                 s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
                 gone = 1;
             }
             if (!gone && a->y < FXI(WORLD_H) && solid_at(w, a->x, a->y, a->z)) {
+                if (a->from == ARROW_FIREBALL) {        /* 0.7: a fireball bursts where it lands */
+                    ev |= explode(w, s, a->x - a->vx / 4, a->y - a->vy / 4, a->z - a->vz / 4, 1, HURT_MOB + MOB_GHAST);
+                    gone = 1;
+                    break;
+                }
                 if (a->from == ARROW_PLAYER && !s->creative)   /* the player's arrows can be picked up again */
                     sim_drop_item(s, a->x - a->vx / 4, a->y - a->vy / 4, a->z - a->vz / 4, I_ARROW, 1);
                 if (a->from == ARROW_EGG) egg_hatch(w, s, a);
@@ -387,6 +407,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
             }
         }
         if (gone) { memset(a, 0, sizeof(*a)); continue; }
+        if (a->from == ARROW_FIREBALL) continue;        /* a fireball flies straight, through liquids too */
         a->vy -= a->from == ARROW_EGG ? 123 : 205;      /* gravity (an egg 0.03, an arrow 0.05), drag 0.99, more in water */
         a->vx = fx_mul(a->vx, 4055); a->vy = fx_mul(a->vy, 4055); a->vz = fx_mul(a->vz, 4055);
         if (BLOCKS[world_get(w, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z))].liquid) {
@@ -601,7 +622,7 @@ static void way_aim(const World *w, const Mob *m, fx32 *ax, fx32 *az)
 static uint16_t steer(World *w, Sim *s, Mob *m, fx32 x, fx32 y, fx32 z)
 {
     fx32 dx = x - m->b.x, dz = z - m->b.z;
-    if (m->kind == MOB_SPIDER || m->kind == MOB_SLIME || m->kind == MOB_SQUID || len3(dx, 0, dz) < FXI(2)) {
+    if (m->kind == MOB_SPIDER || m->kind == MOB_SLIME || m->kind == MOB_SQUID || m->kind == MOB_GHAST || len3(dx, 0, dz) < FXI(2)) {
         m->extra &= (uint8_t)~MX_PATH;                  /* spiders climb, slimes hop: straight at it */
         return yaw_toward(dx, dz);
     }
@@ -656,7 +677,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             if (++m->fuse >= FUSE_TICKS) {
                 fx32 x = m->b.x, y = m->b.y + FXI(1), z = m->b.z;
                 mob_free(s, m);
-                return explode(w, s, x, y, z);
+                return explode(w, s, x, y, z, 3, HURT_BOOM);
             }
         } else if (m->fuse) m->fuse--;
     }
@@ -700,6 +721,16 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
                 wolves_go_for(s, m);
             }
         }
+        if (m->kind == MOB_GHAST) {                     /* 0.7: a ghast keeps its distance and spits fire */
+            in.fwd = dist > FXI(10);
+            if (!m->cool && can_see(w, m->b.x, m->b.y + FXI(2), m->b.z, p->x, p->y + EYE_H, p->z)) {
+                fx32 ax = dx, ay = dy + EYE_H - FXI(2), az = dz, l = len3(ax, ay, az);
+                if (l > 0) arrow_new(s, m->b.x + fx_mul(fx_sin(m->b.yaw), FXI(2) + 1024), m->b.y + FXI(2), m->b.z + fx_mul(fx_cos(m->b.yaw), FXI(2) + 1024),
+                                     (fx32)((int64_t)ax * 3277 / l), (fx32)((int64_t)ay * 3277 / l), (fx32)((int64_t)az * 3277 / l), ARROW_FIREBALL);
+                m->cool = (uint8_t)(FIREBALL_WAIT + sim_rand(s) % 40);
+                ev |= SIM_EV_SHOT;
+            }
+        }
         if (m->kind == MOB_SKELETON && !m->cool && dist < FXI(15) &&
             can_see(w, m->b.x, m->b.y + 6600, m->b.z, p->x, p->y + EYE_H, p->z)) {
             fx32 ax = dx, az = dz, ay = dy + FXI(1) - 6000, hd = len3(dx, 0, dz), l;
@@ -741,6 +772,14 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         }
         in.fwd = !m->b.on_ground || in.jump;
         body_move(w, &m->b, &in, hw, h, speed);
+    } else if (m->kind == MOB_GHAST) {                  /* floats: drifts up or down now and then, toward the player's height */
+        int32_t gy = fx_floor(m->b.y);
+        m->b.flying = 1;
+        if (target) m->fuse = (uint8_t)(dy > FXI(2) ? 1 : dy < -FXI(4) ? 0 : 2);
+        else if (!m->wait) m->fuse = (uint8_t)(sim_rand(s) % 3);
+        in.jump = m->fuse == 1 && m->age % 4 == 0 && gy < WORLD_H - 12;
+        in.down = m->fuse == 0 && m->age % 4 == 0 && !solid_at(w, m->b.x, m->b.y - FXI(2), m->b.z);
+        body_move(w, &m->b, &in, hw, h, speed);
     } else if (m->kind == MOB_SQUID) {
         int water_above = BLOCKS[world_get(w, bx, fx_floor(m->b.y + h + 1024), bz)].liquid == LIQ_WATER;
         in.jump = m->b.in_water == LIQ_WATER && water_above && (m->fuse == 1 || (m->fuse == 2 && m->age % 3 == 0));
@@ -780,13 +819,13 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             if (!m->health) return ev;
         }
     }
-    if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0) { m->hurt = 0; mob_damage(s, m, 4, 0, 0, 0); }
+    if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0 && m->kind != MOB_GHAST && m->kind != MOB_PIGMAN) { m->hurt = 0; mob_damage(s, m, 4, 0, 0, 0); }
     return ev;
 }
 
 /* ---- spawning ---- */
 enum { GROUP_ANIMAL, GROUP_MONSTER, GROUP_WATER };
-static int group_of(int kind) { return kind == MOB_SQUID ? GROUP_WATER : MOBS[kind].hostile ? GROUP_MONSTER : GROUP_ANIMAL; }
+static int group_of(int kind) { return kind == MOB_SQUID ? GROUP_WATER : MOBS[kind].hostile || kind == MOB_PIGMAN ? GROUP_MONSTER : GROUP_ANIMAL; }
 
 static void count_mobs(const Sim *s, int n[3])
 {
@@ -809,6 +848,21 @@ static int slime_column(uint64_t seed, int32_t cx, int32_t cz)
     return h % 10 == 0;
 }
 
+/* 0.7: the Nether has ghasts in its open caverns and zombie pigmen on its floors, whatever the light */
+static void nether_spawn(World *w, Sim *s, int32_t x, int32_t z)
+{
+    int32_t y = 32 + (int32_t)(sim_rand(s) % 72), i, j, k, ghasts = 0;
+    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health && s->mob[i].kind == MOB_GHAST) ghasts++;
+    if (ghasts < GHASTS_MAX && sim_rand(s) % 4 == 0) {   /* a ghast needs room: 5 x 5 x 5 of air */
+        for (j = 0; j < 5; j++) for (k = -2; k <= 2; k++) for (i = -2; i <= 2; i++)
+            if (world_get(w, x + i, y + j, z + k) != B_AIR) return;
+        mob_new(s, MOB_GHAST, x, y, z);
+        return;
+    }
+    while (y > 2 && !BLOCKS[world_get(w, x, y - 1, z)].solid) { if (BLOCKS[world_get(w, x, y - 1, z)].liquid) return; y--; }
+    if (free_cell(w, x, y, z)) mob_new(s, MOB_PIGMAN, x, y, z);
+}
+
 static void spawn_try(World *w, Sim *s, int group)
 {
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top;
@@ -817,6 +871,7 @@ static void spawn_try(World *w, Sim *s, int group)
     x = px - 24 + (int32_t)(sim_rand(s) % 48);
     z = pz - 24 + (int32_t)(sim_rand(s) % 48);
     if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
+    if (IN_NETHER(x)) { if (group == GROUP_MONSTER) nether_spawn(w, s, x, z); return; }
     for (top = WORLD_H - 2; top > 0; top--) {           /* the ground under the open sky */
         bid_t b = world_get(w, x, top, z);
         if (BLOCKS[b].solid || BLOCKS[b].liquid) break;
@@ -922,7 +977,7 @@ uint32_t mob_digest(const Sim *s, uint32_t h)
         h = sim_mix(sim_mix(sim_mix(h, (uint32_t)a->vx), (uint32_t)a->vy), (uint32_t)a->vz);
         h = sim_mix(h, a->from | ((uint32_t)a->age << 8));
     }
-    h = sim_mix(h, s->riding | ((uint32_t)s->last_hurt << 8));
+    h = sim_mix(h, s->riding | ((uint32_t)s->last_hurt << 8) | ((uint32_t)s->portal << 16) | ((uint32_t)s->port_cool << 24) | ((uint32_t)s->port_build << 25));   /* 0.7 */
     for (i = 0; i < FALL_MAX; i++) {
         const Fall *f = &s->fall[i];
         if (!f->id) continue;
@@ -982,7 +1037,7 @@ void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24] <= ARROW_EGG ? o[24] : ARROW_PLAYER; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
+    a->from = o[24] <= ARROW_FIREBALL ? o[24] : ARROW_PLAYER; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
 }
 
 void fall_pack(const Fall *f, uint8_t *o)
@@ -1028,6 +1083,13 @@ static const MobBox WOLF_SIT[]= { BX(-3, 3, -5, 3, 11, 3, 25, 25, 24), BX(-3, 8,
                                   BX(-1, 9, 8, 1, 12, 11, 22, 22, 21), BX(-3, 0, -6, 3, 3, 3, 23, 23, 22),
                                   BX(-1, 0, -9, 1, 2, -5, 23, 23, 22),
                                   BX(-3, 7, 2, 3, 9, 4, 28, 4, 4) };
+static const MobBox GHAST[]   = { BX(-8, 2, -8, 8, 16, 8, 29, 29, 29),  BX(-5, 7, 8, -2, 10, 9, 6, 6, 6),
+                                  BX(2, 7, 8, 5, 10, 9, 6, 6, 6),      BX(-2, 3, 8, 2, 5, 9, 6, 6, 6),
+                                  BX(-6, -2, -5, -4, 2, -3, 27, 27, 26), BX(-1, -3, 0, 1, 2, 2, 27, 27, 26),
+                                  BX(4, -2, -5, 6, 2, -3, 27, 27, 26) };   /* 4 times: a 4-block cube with a face and legs */
+static const MobBox PIGMAN[]  = { BX(-4, 0, -2, 4, 12, 2, 17, 12, 8),  BX(-4, 12, -2, 4, 24, 2, 26, 17, 16),
+                                  BX(-4, 24, -4, 4, 32, 4, 29, 19, 19),BX(-8, 20, -2, 8, 24, 10, 26, 17, 16),
+                                  BX(-1, 26, 4, 1, 29, 5, 9, 20, 9),   BX(5, 21, 9, 7, 23, 18, 30, 26, 4) };   /* a golden sword */
 static const MobBox SLIME[]   = { BX(-5, 0, -5, 5, 10, 5, 10, 24, 8),  BX(-3, 5, 5, -1, 7, 6, 3, 8, 3),
                                   BX(1, 5, 5, 3, 7, 6, 3, 8, 3) };
 
@@ -1046,6 +1108,8 @@ int mob_model(const Mob *m, const MobBox **out, int *scale)
     case MOB_SQUID:    *out = SQUID;    return 2;
     case MOB_WOLF:     *out = (m->flags & MF_SIT) ? WOLF_SIT : WOLF; return (m->flags & MF_TAMED) ? 6 : 5;
     case MOB_SLIME:    *out = SLIME;    *scale = m->size ? m->size : 1; return 3;
+    case MOB_GHAST:    *out = GHAST;    *scale = 4; return 7;
+    case MOB_PIGMAN:   *out = PIGMAN;   return 6;
     }
     *out = NULL;
     return 0;

@@ -342,6 +342,7 @@ static int draw_world(const Scene *sc)
     sky_dim = sc->dark;
     if (sc->in_water == 2) glClearColor(24, 8, 1, 31);
     else if (sc->in_water) glClearColor(2, 5, 12, 31);
+    else if (sc->nether) glClearColor(9, 2, 1, 31);
     else if (sc->underground) glClearColor(1, 1, 1, 31);
     else glClearColor(17 - 16 * sc->dark / 11, 22 - 21 * sc->dark / 11, 29 - 26 * sc->dark / 11, 31);
 

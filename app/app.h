@@ -49,7 +49,8 @@ typedef struct {
     int32_t tx, ty, tz;
     int underground;                  /* eye sees no sky */
     int in_water;                     /* the eye is in a liquid: 1 water, 2 lava */
-    int dark;                         /* 0 day .. 11 night: how far sky light is dimmed */
+    int dark;                         /* 0 day .. 11 night: how far sky light is dimmed; -5 in the Nether, a floor of dim light */
+    int nether;                       /* 0.7: the eye is in the Nether: red haze, no sky */
     const Drop *drops;                /* DROP_MAX items on the ground; count 0 = empty */
     const Mob *mobs;                  /* MOB_MAX creatures; health 0 = empty (0.6) */
     const Arrow *arrows;              /* ARROW_MAX arrows in flight; age 0 = empty */

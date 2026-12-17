@@ -26,6 +26,9 @@ enum {
     B_BIRCH_LOG, B_BIRCH_LEAVES, B_SPRUCE_LOG, B_SPRUCE_LEAVES, B_SUGAR_CANE, B_PUMPKIN,   /* 0.5.1: the rest of Beta's world */
     B_BROWN_MUSHROOM, B_RED_MUSHROOM, B_CLAY, B_LAPIS_ORE, B_REDSTONE_ORE, B_SNOW_LAYER,
     B_WOOL, B_MOSSY_COBBLE, B_SPAWNER,                                                  /* 0.6: creatures and dungeons */
+    B_TORCH, B_REDSTONE_TORCH, B_WIRE, B_LEVER, B_BUTTON, B_STONE_PLATE, B_WOOD_PLATE,   /* 0.7: redstone */
+    B_REPEATER, B_PISTON, B_STICKY_PISTON, B_PISTON_HEAD,
+    B_PORTAL, B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE,                                    /* 0.7: the Nether */
     B_COUNT
 };
 enum {
@@ -37,7 +40,12 @@ enum {
     T_SNOW, T_GRASS_SNOW, T_CACTUS_SIDE, T_CACTUS_TOP, T_TALL_GRASS, T_DANDELION, T_ROSE, T_DEAD_BUSH,
     T_SUGAR_CANE, T_BROWN_MUSHROOM, T_RED_MUSHROOM,                  /* plants stay together: T_TALL_GRASS..T_PLANT_LAST */
     T_BIRCH_SIDE, T_BIRCH_LEAVES, T_SPRUCE_SIDE, T_SPRUCE_LEAVES, T_PUMPKIN_TOP, T_PUMPKIN_SIDE,
-    T_CLAY, T_LAPIS_ORE, T_REDSTONE_ORE, T_WOOL, T_MOSSY_COBBLE, T_SPAWNER, T_COUNT
+    T_CLAY, T_LAPIS_ORE, T_REDSTONE_ORE, T_WOOL, T_MOSSY_COBBLE, T_SPAWNER,
+    T_NETHERRACK, T_SOUL_SAND, T_GLOWSTONE,         /* 0.7. Whole cubes need a texture below 64 (the mesh key keeps 6 bits) */
+    T_TORCH, T_RTORCH_ON, T_RTORCH_OFF, T_WIRE_OFF, T_WIRE_ON, T_LEVER, T_LEVER_ON,   /* drawn only on shaped blocks, so any number */
+    T_REPEATER,                                     /* 8 of them: facing south, north, east, west; then the same lit */
+    T_PISTON_SIDE = T_REPEATER + 8, T_PISTON_BACK, T_PISTON_FACE, T_STICKY_FACE, T_PISTON_INNER,
+    T_PORTAL, T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -64,7 +72,8 @@ typedef struct {
 enum { LIQ_NONE, LIQ_WATER, LIQ_LAVA };
 enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
        BF_PLANT = 2,      /* breaks when its ground goes; liquids wash it away */
-       BF_REPLACE = 4 };  /* placing a block into it replaces it (tall grass) */
+       BF_REPLACE = 4,    /* placing a block into it replaces it (tall grass) */
+       BF_ATTACH = 8 };   /* 0.7: torches, wire, levers, buttons, plates, repeaters: they pop off when what holds them goes */
 #define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
 #define IS_LEAVES(b) ((b) == B_LEAVES || (b) == B_BIRCH_LEAVES || (b) == B_SPRUCE_LEAVES)
 #define IS_LOG(b)    ((b) == B_LOG || (b) == B_BIRCH_LOG || (b) == B_SPRUCE_LOG)   /* default states only */
@@ -74,7 +83,12 @@ int liquid_state(int liquid, int level);          /* the water or lava state wit
 enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS_S, SHAPE_STAIRS_E, SHAPE_STAIRS_W,
        SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3,
        SHAPE_CROSS, SHAPE_FLUID_1, SHAPE_FLUID_2, SHAPE_FLUID_3,   /* 0.5: plants, flowing liquids */
-       SHAPE_LAYER, SHAPE_COUNT };                                /* 0.5.1: thin snow */
+       SHAPE_LAYER,                                               /* 0.5.1: thin snow */
+       SHAPE_FLAT, SHAPE_PLATE, SHAPE_BLOCK,                      /* 0.7: wire (flat on its floor), plates and repeaters, a cube drawn as a shape */
+       SHAPE_KNOB_DOWN, SHAPE_KNOB_S, SHAPE_KNOB_N, SHAPE_KNOB_E, SHAPE_KNOB_W,   /* levers and buttons: on the floor, or on a wall facing away from it */
+       SHAPE_PISTON_UP, SHAPE_PISTON_DOWN, SHAPE_PISTON_S, SHAPE_PISTON_N, SHAPE_PISTON_E, SHAPE_PISTON_W,   /* a pushed-out base */
+       SHAPE_HEAD_UP, SHAPE_HEAD_DOWN, SHAPE_HEAD_S, SHAPE_HEAD_N, SHAPE_HEAD_E, SHAPE_HEAD_W,
+       SHAPE_PORTAL_X, SHAPE_PORTAL_Z, SHAPE_COUNT };
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
 extern BlockInfo BLOCKS[STATE_MAX];
@@ -99,7 +113,8 @@ typedef struct {
 /* light: high 4 bits sky light, low 4 bits block light; the renderer dims sky light at night */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
 /* the light a quad shows with the sky dimmed by dark (0 day .. 11 night) */
-#define QUAD_LIGHT(l, dark) ((((l) >> 4) - (dark)) > ((l) & 15) ? (((l) >> 4) - (dark)) : ((l) & 15))
+#define QUAD_LIGHT_(l, dark) ((((l) >> 4) - (dark)) > ((l) & 15) ? (((l) >> 4) - (dark)) : ((l) & 15))
+#define QUAD_LIGHT(l, dark) (QUAD_LIGHT_(l, dark) > 15 ? 15 : QUAD_LIGHT_(l, dark))   /* dark < 0 (the Nether) lifts it, up to 15 */
 #define QUAD_FINE 8                   /* flag in face */
 #define QUAD_FACE(q) ((q)->face & 7)
 #define QUADS_PER_CHUNK 32
@@ -168,7 +183,14 @@ enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, B
 int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 biome */
 /* version 4 (0.6): at most one dungeon per column, a room with a spawner and up to two chests */
 enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_CREEPER, MOB_SPIDER,
-       MOB_SQUID, MOB_WOLF, MOB_SLIME, MOB_KINDS };   /* 0.6.1: squid, wolves, slimes */
+       MOB_SQUID, MOB_WOLF, MOB_SLIME,                /* 0.6.1: squid, wolves, slimes */
+       MOB_GHAST, MOB_PIGMAN, MOB_KINDS };            /* 0.7: the Nether's creatures */
+/* 0.7: the Nether is part of the same world, far out along x, so it shares the save, the streaming and the rules.
+ * A block there stands for 8 in the overworld. The overworld ends before it (it is too far to walk anyway). */
+#define NETHER_X0  262144             /* blocks from this x on are the Nether */
+#define NETHER_MID 393216             /* the overworld's x = 0 comes out here */
+#define IN_NETHER(x) ((x) >= NETHER_X0)
+#define NETHER_LAVA 31                /* its lava sea */
 typedef struct { int32_t x, y, z; int hx, hz; int kind; int nchest; int32_t chest[2][3]; } Dungeon;   /* x, y, z: the spawner */
 int  gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d);   /* 0 = none in this column */
 int  gen_dungeon_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z); /* a dungeon put a chest here */
@@ -219,6 +241,7 @@ enum {
     I_PORKCHOP, I_COOKED_PORKCHOP, I_LEATHER, I_FEATHER, I_STRING, I_BONE,   /* 0.6 */
     I_ARROW, I_GUNPOWDER, I_BOW, I_FLINT,
     I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC,   /* 0.6.1 */
+    I_REDSTONE, I_FLINT_STEEL, I_GLOWSTONE_DUST,                        /* 0.7 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS };
@@ -250,7 +273,8 @@ int  slots_add(Slot *s, int n, item_t it, int count);
 int  inv_count(const Inventory *inv, item_t it);
 void inv_take(Inventory *inv, item_t it, int count);
 
-typedef struct { item_t out; uint8_t nout; uint8_t table; item_t in[3]; uint8_t n[3]; } Recipe;
+#define RECIPE_IN 4                   /* 0.7: four kinds of input (the piston) */
+typedef struct { item_t out; uint8_t nout; uint8_t table; item_t in[RECIPE_IN]; uint8_t n[RECIPE_IN]; } Recipe;
 extern const Recipe RECIPES[];
 extern const int RECIPE_N;
 int  can_craft(const Inventory *inv, int recipe);
@@ -296,7 +320,8 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_HURT = 2048, SIM_EV_DIED = 4096, SIM_EV_ATE = 8192, SIM_EV_FULL = 16384,
        SIM_EV_TOOL_BROKE = 32768, SIM_EV_PICKED = 65536, SIM_EV_DOOR = 131072, SIM_EV_BUCKET = 262144,
        SIM_EV_HIT = 524288, SIM_EV_SHOT = 1048576, SIM_EV_BOOM = 2097152,   /* 0.6: hit a creature, fired a bow, an explosion */
-       SIM_EV_TAMED = 4194304, SIM_EV_RIDE = 8388608 };                     /* 0.6.1: tamed a wolf, got on a pig */
+       SIM_EV_TAMED = 4194304, SIM_EV_RIDE = 8388608,                       /* 0.6.1: tamed a wolf, got on a pig */
+       SIM_EV_CLICK = 16777216, SIM_EV_PORTAL = 33554432, SIM_EV_LIT = 67108864 };   /* 0.7: a lever or button, went through a portal, lit a portal */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE };
 #define HEALTH_MAX 20
 #define AIR_MAX    300
@@ -328,7 +353,7 @@ typedef struct {
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
-enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG };
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL };   /* 0.7: a ghast's fireball */
 /* 0.6.1: sand or gravel on its way down */
 #define FALL_MAX 16
 typedef struct { fx32 x, y, z, vy; bid_t id; } Fall;   /* id 0 = free */
@@ -374,6 +399,9 @@ typedef struct {
     uint8_t   riding;                 /* 0.6.1: the pig the player sits on, index + 1 */
     uint8_t   last_hurt;              /* HURT_* */
     Fall      fall[FALL_MAX];
+    uint8_t   portal;                 /* 0.7: ticks stood in a portal */
+    uint8_t   port_cool;              /* ticks before a portal can take the player again */
+    uint8_t   port_build;             /* 1: just went through; find or build the portal on this side once the land is in */
 } Sim;
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
@@ -388,7 +416,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
                         + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
-                        + MOB_MAX * 14 + 2 + FALL_MAX * 18)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES */
+                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -406,7 +434,7 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    7             /* the block/item set this build knows (7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    8             /* the block/item set this build knows (8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

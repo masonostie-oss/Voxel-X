@@ -88,6 +88,15 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - **Death message:** the screen says what got you ("A Zombie got you", "You fell too far" and so on).
 - **Falling sand and gravel** now fall as a moving block you can see, and land where they stop.
 
+## Redstone and the Nether (0.7)
+- **Torches** light the dark. **Redstone torches**, **wire** (from redstone ore), **levers**, **buttons**, **pressure plates**,
+  **repeaters** (use one to set its delay) and **pistons** and **sticky pistons** work much as in Beta: wire loses power along
+  its length, a redstone torch goes out when its block is powered, pistons push up to 12 blocks, and powered doors open.
+- **The Nether:** build an obsidian frame 4 wide and 5 tall, light it with **flint and steel**, and stand in it for 4 seconds.
+  One block there is eight back home. Netherrack caves, a lava sea, soul sand, gravel and glowstone, with **ghasts** that
+  shoot fireballs and **zombie pigmen** that leave you alone until you hit one.
+- The recipe list now shows every recipe, and long recipes take two lines.
+
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;
@@ -113,7 +122,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim CA6AB27D`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim 926747CF`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core
@@ -126,6 +135,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Sound. Villages and other structures (after 1.0). Dyes, beds and torches (planned before 1.0). Creepers charged by lightning (with weather, 0.9).
+Sound. Villages and other structures (after 1.0). Dyes and beds (planned before 1.0). Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
 At most 64 chests and furnaces per world.
 View distance on the DSi is short: 32 blocks (Settings > View can set 16, which draws about half as much and runs smoother in busy biomes; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

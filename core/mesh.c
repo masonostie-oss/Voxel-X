@@ -59,7 +59,7 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
 }
 
 /* fewer light levels merge into bigger quads (lean mesh, for the DS) */
-typedef char tex_fits_mesh_key[T_COUNT <= 64 ? 1 : -1];   /* the mesh key keeps 6 bits of texture */
+typedef char tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* the mesh key keeps 6 bits of texture: whole cubes use only the first 64 (0.7) */
 
 static uint8_t lean_level(int l)
 {
@@ -167,6 +167,7 @@ void mesh_section(World *w, Column *c, int sy)
                         any = 1;
                         continue;
                     }
+                    if (f == 2 && BLOCKS[n].shape == SHAPE_FLAT) continue;   /* 0.7: wire lies here and is drawn in its place */
                     if (BLOCKS[n].opaque || n == b) {
                         /* leaves keep their inner faces so canopies look full */
                         if (w->lean_mesh || !(IS_LEAVES(b) && n == b && SIGN[f] > 0)) continue;

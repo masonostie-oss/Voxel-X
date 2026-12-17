@@ -15,7 +15,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.6.1"
+#define VERSION "0.7"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
@@ -187,6 +187,17 @@ static int button(Canvas *c, int x, int y, int w, int h, const char *label)
     fill(c, x, y, w, h, COL(2, 2, 2));
     fill(c, x + 1, y + 1, w - 2, h - 2, on ? COL(14, 20, 12) : COL(13, 13, 14));
     fill(c, x + 1, y + 1, w - 2, 1, on ? COL(22, 28, 20) : COL(19, 19, 20));
+    if (text_w(label, 1) > w - 4 && h >= 20 && strlen(label) < 128) {   /* 0.7: too wide, so two lines, split at a space */
+        char a[128];
+        size_t len = strlen(label), cut = 0, k;
+        for (k = 1; k < len; k++)
+            if (label[k] == ' ' && (int)k * 6 <= w - 4 && (!cut || label[k + 1] == '+' || label[cut + 1] != '+')) cut = k;
+        if (cut) {
+            memcpy(a, label, cut); a[cut] = 0;
+            text(c, x + (w - text_w(a, 1)) / 2, y + 1, a, on ? COL(31, 31, 20) : COL(29, 29, 29), 1);
+            text(c, x + (w - text_w(label + cut + 1, 1)) / 2, y + h / 2, label + cut + 1, on ? COL(31, 31, 20) : COL(29, 29, 29), 1);
+        }
+    } else
     text(c, x + (w - text_w(label, 1)) / 2, y + (h - 10) / 2, label,
          on ? COL(31, 31, 20) : COL(29, 29, 29), 1);
     if (A.released && inside(A.press_x, A.press_y, x, y, w, h)
@@ -532,6 +543,8 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_TOOL_BROKE) toast("Your tool broke");
     if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
     if (ev & SIM_EV_RIDE) toast("Riding - sneak to get off");
+    if (ev & SIM_EV_LIT) toast("The portal is lit");
+    if (ev & SIM_EV_PORTAL) toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "The Nether" : "Back home");
     if (ev & SIM_EV_DIED) {                         /* 0.6.1: what did it */
         char t[sizeof(A.toast)];
         snprintf(t, sizeof(t), "%s - items dropped", sim_death_text(A.sim.last_hurt));
@@ -772,8 +785,9 @@ static void slot_box(Canvas *c, int x, int y, int n)
 static void recipe_label(char *buf, size_t n, const Recipe *r)
 {
     int i, len;
-    len = snprintf(buf, n, r->nout > 1 ? "%d %s:" : "%.0d%s:", r->nout, item_name(r->out));
-    for (i = 0; i < 3 && r->n[i] && len < (int)n; i++)
+    if (r->nout > 1) len = snprintf(buf, n, "%d %s:", r->nout, item_name(r->out));
+    else len = snprintf(buf, n, "%s:", item_name(r->out));         /* one made: no count (was "1Name:") */
+    for (i = 0; i < RECIPE_IN && r->n[i] && len < (int)n; i++)
         len += snprintf(buf + len, n - (size_t)len, "%s %d %s", i ? " +" : "", r->n[i], item_name(r->in[i]));
 }
 
@@ -781,13 +795,13 @@ static void recipe_label(char *buf, size_t n, const Recipe *r)
 static int items_screen(const Input *in, Canvas *bot)
 {
     static const char *MODES[3] = { "Move: all", "Move: half", "Move: one" };
-    char buf[64];
+    char buf[96];
     int i, x0 = (bot->w - 9 * SL) / 2, bx = (bot->w - 244) / 2, back = (in->pressed & K_BACK) || (in->pressed & K_CRAFT);
     int at_table = A.sim.open == OPEN_TABLE;
 
     if (A.inv_page == 1) {                                /* recipes: by hand, or all of them at a table */
-        int list[32], n = 0, per = 6, pages;
-        for (i = 0; i < RECIPE_N; i++) if (at_table || !RECIPES[i].table) list[n++] = i;
+        int list[128], n = 0, per = 6, pages;              /* 0.7: room for every recipe (there are over 32 now) */
+        for (i = 0; i < RECIPE_N && n < 128; i++) if (at_table || !RECIPES[i].table) list[n++] = i;
         pages = (n + per - 1) / per;
         centred(bot, 4, at_table ? "Crafting table" : "Crafting by hand", COL(31, 31, 31), 1);
         if (!at_table) centred(bot, 16, "Tools, chests and furnaces need a table", COL(20, 22, 24), 1);
@@ -1129,7 +1143,8 @@ void app_scene(Scene *s)
     }
     s->underground = !(world_light(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) >> 4);
     s->in_water = BLOCKS[world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez))].liquid;   /* 1 water, 2 lava */
-    s->dark = sky_dark(A.sim.time);
+    s->nether = IN_NETHER(fx_floor(A.sim.pl.x));
+    s->dark = s->nether ? -5 : sky_dark(A.sim.time);    /* 0.7: no sky there, but never pitch black */
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;

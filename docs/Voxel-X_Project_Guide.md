@@ -65,7 +65,7 @@ make test
 Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
 power cuts: 467 kept the old state, 1 the new
-sim digest: CA6AB27D
+sim digest: 926747CF
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
 DSi view, busiest spot: biomes 2627 (0.5 terrain 2628), classic 2673; at 16 blocks view, biomes 1141
@@ -127,7 +127,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC and DS emulator both give **F6CF6C72**. It is unchanged through the whole M4.1 refactor.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **CA6AB27D** at every view radius (0.6.1; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **926747CF** at every view radius (0.7; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -305,7 +305,21 @@ Biomes, caves, more ores, trees and plants, water/lava flow, structures. New gen
 ### M7 Mobs
 Done as 0.6 and 0.6.1 above.
 
-### M8 Redstone and the Nether
+### M8 Redstone and the Nether (0.7)
+Built on branch `nether-redstone-0.7`.
+- Redstone parts: torch (light 14, not a power source) and redstone torch, redstone wire (dust from redstone ore, 4 to 5 per ore), lever, stone button, stone and wooden pressure plates, repeater (delay 1 to 4, use it to change), piston and sticky piston. Recipes as in Beta, with up to 4 inputs a recipe now.
+- Power: wire carries 15 from a source and loses 1 a block; a whole wire run is worked out at once (up to 256 wires). Levers, buttons and plates power the block they sit on strongly; a lit redstone torch goes out when its block is powered (an inverter). Repeaters wait 2 ticks per delay step and send out full power. Buttons and plates spring back after a second. Wooden plates also feel items and creatures; stone plates feel the player and creatures.
+- Pistons push up to 12 blocks, drop what is at the end of the line as an item, and push the player and creatures. Sticky pistons pull back plain cubes. Breaking a piston head breaks its piston.
+- Doors open while powered and shut when the power goes (a powered door keeps its state in the save as `powered=true`).
+- Every change runs through the block update queue in `core/sim.c`, so circuits are part of the deterministic run. Code in `core/redstone.c`.
+- Nether portal: a 4 x 5 obsidian frame (corners not needed) lit with flint and steel (1 iron ingot + 1 flint). Stand in it for 4 seconds (at once in creative). One block in the Nether is 8 in the overworld. On arrival the game uses a portal within 12 blocks or builds one with a small obsidian floor. Breaking the frame puts the portal out. Code in `core/portal.c`.
+- The Nether lives in the same world file, far out at x = 393216 (blocks with x from 262144 up are Nether). Netherrack caves between a bedrock floor and roof, a lava sea up to y 31, soul sand around y 28 to 36, gravel around y 60 to 66, glowstone hanging from the roof. It is made the same way in every terrain version; the overworld's numbers are unchanged.
+- Nether creatures: ghasts (fly, keep their distance, shoot fireballs that blow up a little) and zombie pigmen (leave you alone until you hit one, then every pigman within 16 blocks comes for you). Neither takes lava damage. Ghasts drop gunpowder, pigmen cooked porkchop.
+- Screens: recipe buttons too long for one line now take two; the recipe list holds every recipe (it had room for 32, there are 53). Recipes that make one item no longer show a stray "1" before the name (a 0.4 mistake). Toasts for lighting a portal and going through. The Nether has a dark red haze and a floor of dim light instead of the sky.
+- Saving: time in a portal goes at the end of the save commit, read only when present. Data version 8, replay version 8. Block names can now be up to 64 characters (powered doors needed it). Check numbers: self-check `F6CF6C72` and gen 2 `FECF138B` unchanged, sim `926747CF` (new).
+- Not done: fire (flint and steel only lights portals), torches burning out, wall torches are drawn as a plain cross, wire is drawn plainly (no lines between neighbours), ghast fireballs cannot be hit back, water poured in the Nether does not dry up.
+- Test: a lever lights a 14-wire line (15 down to 2), a torch inverter, a repeater on 4 (about 8 ticks), a sticky piston pushing and pulling, a pressure plate pressed and let go, a lever opening and shutting a door, lighting a portal, travel there and back (80 ticks each way, the far portal found or built), the Nether's floor, roof and lava, pigmen or ghasts appearing, a Nether run repeating from its packed state, time in a portal through a save. Not play-tested on PC or DSi.
+
 ### M9 Weather, sound, extras
 ### M10 Modern target
 Taller worlds, modern blocks and mechanics. The v2 format already stores names and a height, so a converter should rarely be needed.
@@ -355,6 +369,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Merge 0.6.1 when Mason says.
-2. 0.7 as the plan doc lists it.
-3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim CA6AB27D`), and look at the creatures on both machines.
+1. Merge 0.7 when Mason says.
+2. Before 0.8, sweep 0.7 and earlier for anything open, then 0.8 as the plan doc lists it.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim 926747CF`), and try a circuit and the Nether on both machines.

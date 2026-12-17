@@ -1,0 +1,134 @@
+/* 0.7: the Nether portal. Flint and steel lights an obsidian frame; standing in the portal takes the player
+ * to the Nether, which is the part of the same world from x = NETHER_X0 on, at an eighth of the distance.
+ * The far side finds a portal near where the player lands, or builds one. SPDX-License-Identifier: MIT */
+#include "sim_int.h"
+#include <string.h>
+
+#define PORTAL_WAIT 80                                  /* 4 seconds standing in it, as in Beta */
+
+static int is_portal(bid_t id) { return state_base(id) == B_PORTAL; }
+
+/* is the 2 x 3 inside with its lowest, most negative corner at x,y,z (along x when ax, else along z) an empty
+ * obsidian frame? Corners are not needed, as in Beta */
+static int frame_ok(const World *w, int32_t x, int32_t y, int32_t z, int ax)
+{
+    int i, j;
+    int32_t dx = ax ? 1 : 0, dz = ax ? 0 : 1;
+    if (y < 1 || y + 3 >= WORLD_H) return 0;
+    for (i = 0; i < 2; i++) {
+        if (world_get(w, x + dx * i, y - 1, z + dz * i) != B_OBSIDIAN) return 0;
+        if (world_get(w, x + dx * i, y + 3, z + dz * i) != B_OBSIDIAN) return 0;
+        for (j = 0; j < 3; j++) if (world_get(w, x + dx * i, y + j, z + dz * i) != B_AIR) return 0;
+    }
+    for (j = 0; j < 3; j++) {
+        if (world_get(w, x - dx, y + j, z - dz) != B_OBSIDIAN) return 0;
+        if (world_get(w, x + dx * 2, y + j, z + dz * 2) != B_OBSIDIAN) return 0;
+    }
+    return 1;
+}
+
+static void fill(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int ax)
+{
+    bid_t st = ax ? B_PORTAL : (bid_t)state_with(B_PORTAL, "axis=z");
+    int i, j;
+    for (i = 0; i < 2; i++) for (j = 0; j < 3; j++) sim_set_block(w, s, x + (ax ? i : 0), y + j, z + (ax ? 0 : i), st);
+}
+
+/* flint and steel used on a block: lights a frame that the cell in front of the clicked face is inside of */
+uint32_t portal_light(World *w, Sim *s, const RayHit *r)
+{
+    int ax, o, dy;
+    uint32_t ev = SIM_EV_LIT;
+    if (!sim_in_area(s, r->px, r->pz, 3)) return 0;
+    for (ax = 1; ax >= 0; ax--) for (o = 0; o >= -1; o--) for (dy = 0; dy >= -2; dy--) {
+        int32_t x = r->px + (ax ? o : 0), y = r->py + dy, z = r->pz + (ax ? 0 : o);
+        if (!frame_ok(w, x, y, z, ax)) continue;
+        fill(w, s, x, y, z, ax);
+        sim_wear(s, &ev);
+        return ev;
+    }
+    return 0;                                           /* no frame: nothing to light (there is no fire yet) */
+}
+
+/* a portal goes out when its frame is broken: each sheet needs portal or obsidian above, below and to both sides */
+void portal_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int ax = strstr(BLOCKS[id].props, "axis=x") != NULL, k;
+    const int32_t N[4][3] = { { 0, 1, 0 }, { 0, -1, 0 }, { ax, 0, !ax }, { -ax, 0, -!ax } };
+    for (k = 0; k < 4; k++) {
+        bid_t n = world_get(w, x + N[k][0], y + N[k][1], z + N[k][2]);
+        if (n != B_OBSIDIAN && !is_portal(n)) { sim_set_block(w, s, x, y, z, B_AIR); return; }
+    }
+}
+
+/* once a tick: count the time spent standing in a portal, and go through */
+uint32_t portal_tick(World *w, Sim *s)
+{
+    int32_t px = fx_floor(s->pl.x), py = fx_floor(s->pl.y), pz = fx_floor(s->pl.z);
+    int in = is_portal(world_get(w, px, py, pz)) || is_portal(world_get(w, px, py + 1, pz));
+    if (!in) { s->portal = 0; s->port_cool = 0; return 0; }
+    if (s->port_cool || s->port_build) return 0;        /* step out first */
+    if (++s->portal < (s->creative ? 1 : PORTAL_WAIT)) return 0;
+    s->portal = 0;
+    s->port_cool = 1;
+    s->port_build = 1;
+    s->riding = 0;
+    if (IN_NETHER(px)) {
+        s->pl.x = FXI(((px - NETHER_MID) * 8)) + 2048;
+        s->pl.z = FXI(pz * 8) + 2048;
+    } else {
+        s->pl.x = FXI(NETHER_MID + (px >> 3)) + 2048;
+        s->pl.z = FXI(pz >> 3) + 2048;
+    }
+    s->pl.vx = s->pl.vy = s->pl.vz = 0;
+    s->digging = 0;
+    s->hash = sim_mix(s->hash, 0x9047A100u ^ (uint32_t)px);
+    return SIM_EV_PORTAL;
+}
+
+/* the first tick the land on the far side is loaded: stand by a portal near there, or build one */
+void portal_arrive(World *w, Sim *s)
+{
+    int32_t x = fx_floor(s->pl.x), z = fx_floor(s->pl.z), y, bx, by = -1, bz, i, j, k;
+    int nether = IN_NETHER(x), best = 1 << 30;
+    s->port_build = 0;
+    for (k = -12; k <= 12; k++) for (i = -12; i <= 12; i++)   /* the nearest portal within 12 blocks */
+        for (y = 1; y < WORLD_H - 1; y++) {
+            int d;
+            if (!is_portal(world_get(w, x + i, y, z + k)) || is_portal(world_get(w, x + i, y - 1, z + k))) continue;
+            d = i * i + k * k + (y - fx_floor(s->pl.y)) * (y - fx_floor(s->pl.y));
+            if (d < best) { best = d; bx = x + i; by = y; bz = z + k; }
+        }
+    if (by < 0) {                                       /* none: build a frame along x, with room around it */
+        if (nether) {
+            y = fx_floor(s->pl.y);
+            if (y < 40) y = 40;
+            if (y > 100) y = 100;
+        } else {
+            for (y = WORLD_H - 6; y > 2; y--) {
+                bid_t g = world_get(w, x, y - 1, z);
+                if (BLOCKS[g].solid && !BLOCKS[g].liquid) break;
+                if (BLOCKS[g].liquid) break;
+            }
+            if (y > WORLD_H - 6) y = WORLD_H - 6;
+        }
+        for (k = -1; k <= 1; k++) for (i = -1; i <= 2; i++) for (j = -1; j <= 3; j++) {
+            bid_t b;
+            if (k == 0) b = (i == -1 || i == 2 || j == -1 || j == 3) ? B_OBSIDIAN : B_AIR;
+            else b = j == -1 ? B_OBSIDIAN : B_AIR;   /* a floor to stand on either side, and room above it */
+            sim_set_block(w, s, x + i, y + j, z + k, b);
+        }
+        fill(w, s, x, y, z, 1);
+        bx = x; by = y; bz = z;
+    }
+    {                                                   /* step out in front of it: the side across its sheet */
+        int ax = strstr(BLOCKS[world_get(w, bx, by, bz)].props, "axis=x") != NULL;
+        int32_t fx = bx + !ax, fz = bz + ax;
+        if (BLOCKS[world_get(w, fx, by, fz)].solid || BLOCKS[world_get(w, fx, by + 1, fz)].solid) { fx = bx - !ax; fz = bz - ax; }
+        s->pl.x = FXI(fx) + 2048;
+        s->pl.y = FXI(by);
+        s->pl.z = FXI(fz) + 2048;
+    }
+    s->pl.vx = s->pl.vy = s->pl.vz = 0;
+    s->fall_top = s->pl.y;
+}
