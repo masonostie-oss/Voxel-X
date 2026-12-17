@@ -177,8 +177,10 @@ const char *item_id_name(item_t it)
 int item_from_name(const char *name)
 {
     int i;
-    for (i = 1; i < B_COUNT; i++) if (!strcmp(BLOCKS[i].id_name, name)) return i;
+    /* 0.8.1: plain items first. The wheat crop block and the wheat item share the name "wheat", and only the
+     * item is ever carried, so a saved stack of wheat must come back as wheat, not as the crop */
     for (i = I_STICK; i < I_END; i++) if (!strcmp(PLAIN[i - I_STICK].id_name, name)) return i;
+    for (i = 1; i < B_COUNT; i++) if (!strcmp(BLOCKS[i].id_name, name)) return i;
     return -1;
 }
 

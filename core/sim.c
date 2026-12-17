@@ -184,11 +184,12 @@ static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait)
 static int pick_up(Sim *s, const Slot *k)
 {
     const ItemInfo *t = item_info(k->item);
-    int i;
+    int i, left = k->count;
     if (!t) return 0;
     if (t->stack > 1) return slots_add(s->inv.s, INV_N, k->item, k->count);
-    for (i = 0; i < INV_N; i++) if (!s->inv.s[i].count) { s->inv.s[i] = *k; s->inv.s[i].pad = 0; return 0; }
-    return k->count;
+    for (i = 0; i < INV_N && left; i++)                /* 0.8.1: one to a slot (3 signs crafted with full pockets) */
+        if (!s->inv.s[i].count) { s->inv.s[i] = *k; s->inv.s[i].count = 1; s->inv.s[i].pad = 0; left--; }
+    return left;
 }
 
 /* one item into the pockets; returns 1 if there was no room */
@@ -387,6 +388,14 @@ static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
     set_block(w, s, x, y, z, with);
 }
 
+/* 0.8.1: as in Beta, water and lava never run into a ladder, a sign or sugar cane (they hold it back), though
+ * they wash away torches, wire, flowers and the like */
+static int liquid_open(bid_t id)
+{
+    int b = state_base(id);
+    return open_cell(id) && b != B_LADDER && b != B_SIGN && b != B_WALL_SIGN && b != B_SUGAR_CANE;
+}
+
 /* Beta's rule: a spreading liquid looks up to 4 blocks along the ground for the nearest drop,
  * and runs only the shortest way(s) there. With no drop in reach it spreads every way. */
 #define FLOW_LOOK 4
@@ -394,13 +403,13 @@ static const int8_t FLOW_D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 
 static int flow_through(bid_t n, int liq)            /* can the liquid spread into this cell? */
 {
-    return open_cell(n) || (BLOCKS[n].liquid == liq && BLOCKS[n].level);
+    return liquid_open(n) || (BLOCKS[n].liquid == liq && BLOCKS[n].level);
 }
 
 static int flow_drop(const World *w, int liq, int32_t x, int32_t y, int32_t z)
 {
     bid_t below = world_get(w, x, y - 1, z);
-    return y > 0 && (open_cell(below) || BLOCKS[below].liquid == liq);
+    return y > 0 && (liquid_open(below) || BLOCKS[below].liquid == liq);
 }
 
 static int flow_cost(const World *w, int liq, int32_t x, int32_t y, int32_t z, int depth, int from)
@@ -451,7 +460,7 @@ static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
         }
     }
     below = world_get(w, x, y - 1, z);
-    if (y > 0 && (open_cell(below) || (BLOCKS[below].liquid == liq && BLOCKS[below].level && BLOCKS[below].level != LIQ_FALLING))) {
+    if (y > 0 && (liquid_open(below) || (BLOCKS[below].liquid == liq && BLOCKS[below].level && BLOCKS[below].level != LIQ_FALLING))) {
         if (below != B_AIR && !BLOCKS[below].liquid) wash_away(w, s, x, y - 1, z, below, (bid_t)liquid_state(liq, LIQ_FALLING));
         else set_block(w, s, x, y - 1, z, (bid_t)liquid_state(liq, LIQ_FALLING));
         return;                                         /* it falls rather than spreading */
@@ -475,7 +484,7 @@ static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
         bid_t n = world_get(w, nx, y, nz);
         const BlockInfo *nb = &BLOCKS[n];
         if (!wanted[i]) continue;
-        if (open_cell(n)) {
+        if (liquid_open(n)) {
             if (n != B_AIR) wash_away(w, s, nx, y, nz, n, (bid_t)liquid_state(liq, next));
             else set_block(w, s, nx, y, nz, (bid_t)liquid_state(liq, next));
         } else if (nb->liquid == liq && nb->level && nb->level != LIQ_FALLING && nb->level > next) {
@@ -1501,7 +1510,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     /* a table, chest or furnace that is gone or out of reach closes its screen */
     if (s->open) {
         int base = state_base(world_get(w, s->open_x, s->open_y, s->open_z));
-        int32_t dx = s->open_x - fx_floor(s->pl.x), dy = s->open_y - fx_floor(s->pl.y), dz = s->open_z - fx_floor(s->pl.z);
+        int64_t dx = s->open_x - fx_floor(s->pl.x), dy = s->open_y - fx_floor(s->pl.y), dz = s->open_z - fx_floor(s->pl.z);   /* 0.8.1: no overflow after a portal */
         int want_b = s->open == OPEN_TABLE ? B_TABLE : s->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
         if (s->open == OPEN_SIGN) want_b = base == B_WALL_SIGN ? B_WALL_SIGN : B_SIGN;   /* 0.8 */
         if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;

@@ -213,8 +213,10 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
     const Shape *sh = &SHAPES[b->shape];
     int n;
     static const uint8_t WALL_TORCH[4][6] = { { 1, 0, 0, 3, 3, 2 }, { 1, 0, 2, 3, 3, 4 }, { 0, 0, 1, 2, 3, 3 }, { 2, 0, 1, 4, 3, 3 } };
+    static const uint8_t FLAT_BOX[6] = { 0, 0, 0, 4, 1, 4 };   /* 0.8.1: wire lies flat; aim at it as a thin plate */
     if (b->shape == SHAPE_CROSS)
         return x >= 1024 && x < 3072 && y >= 0 && y < 3072 && z >= 1024 && z < 3072 ? PLANT_BOX : NULL;
+    if (b->shape == SHAPE_FLAT) return y < 1024 ? FLAT_BOX : NULL;
     if (b->shape >= SHAPE_TORCH_S && b->shape <= SHAPE_TORCH_W) {     /* 0.7.2: aim at the stick by the wall */
         const uint8_t *q = WALL_TORCH[b->shape - SHAPE_TORCH_S];
         return x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024 ? q : NULL;

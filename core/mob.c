@@ -799,7 +799,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 
     /* far away: monsters go at once, animals once they are well out of reach; tame ones and saddled pigs stay */
     if (!keep) {
-        int32_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z), lim = targets_player(m) ? 48 : 96;
+        int64_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z), lim = targets_player(m) ? 48 : 96;   /* 0.8.1: 64 bits, a Nether trip is far */
         if (hx * hx + hz * hz > lim * lim || m->b.y < FXI(-16)) { mob_free(s, m); return 0; }
     } else if (m->b.y < FXI(-16)) { mob_free(s, m); return 0; }
     if (!sim_in_area(s, bx, bz, 3)) return 0;           /* out of the 3 x 3: it waits where it is */
