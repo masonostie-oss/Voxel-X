@@ -341,6 +341,21 @@ uint32_t rs_trapdoor_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 }
 
 /* ---- the update for one redstone block; 0 if the block is not one of them ---- */
+/* 0.9.3: Beta's torch burnout. Forget turn-offs older than 100 ticks, then count this torch's (writing this one down) */
+static int burn_count(Sim *s, int32_t x, int32_t y, int32_t z, int add)
+{
+    int i, k = 0, n = 0;
+    for (i = 0; i < s->rs_burn_n; i++) if (s->ticks - s->rs_burn[i].t <= RS_BURN_TICKS) s->rs_burn[k++] = s->rs_burn[i];
+    s->rs_burn_n = (uint8_t)k;
+    if (add) {
+        if (s->rs_burn_n == RS_BURN_MAX) { memmove(s->rs_burn, s->rs_burn + 1, sizeof(s->rs_burn) - sizeof(s->rs_burn[0])); s->rs_burn_n--; }
+        s->rs_burn[s->rs_burn_n].x = x; s->rs_burn[s->rs_burn_n].y = (uint8_t)y; s->rs_burn[s->rs_burn_n].z = z;
+        s->rs_burn[s->rs_burn_n++].t = s->ticks;
+    }
+    for (i = 0; i < s->rs_burn_n; i++) n += s->rs_burn[i].x == x && s->rs_burn[i].y == y && s->rs_burn[i].z == z;
+    return n;
+}
+
 int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     int b = kind_of(id);
@@ -357,7 +372,10 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
         int lit;
         held_by(id, x, y, z, &ax, &ay, &az);
         lit = !block_power(w, ax, ay, az);
-        if (lit != ON[id]) changed(w, s, x, y, z, RTORCH[DIR[id]][lit]);
+        if (!lit && ON[id]) {                           /* 0.9.3: 8 turn-offs in 100 ticks burn it out (Beta) */
+            changed(w, s, x, y, z, RTORCH[DIR[id]][0]);
+            if (burn_count(s, x, y, z, 1) >= RS_BURN_N) sim_sound(s, SND_FIZZ, x, y, z, 0);
+        } else if (lit && !ON[id] && burn_count(s, x, y, z, 0) < RS_BURN_N) changed(w, s, x, y, z, RTORCH[DIR[id]][1]);
         return 1;
     }
     case B_BUTTON:

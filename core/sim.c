@@ -236,6 +236,7 @@ static uint32_t drops_tick(World *w, Sim *s)
             if (dx > -6144 && dx < 6144 && dz > -6144 && dz < 6144 && dy > -FX_ONE && dy < FXI(2)) {
                 int left = pick_up(s, &d->k);
                 if (left < d->k.count) {
+                    ach_item(s, d->k.item, 0);          /* 0.9.3 */
                     ev |= SIM_EV_PICKED;
                     s->hash = mix32(s->hash, 0xB0000000u | d->k.item);
                 }
@@ -810,6 +811,7 @@ static uint16_t dig_need(const BlockInfo *b, const ItemInfo *tool)
     if (tool && tool->tool == b->tool && b->tool != TOOL_NONE) speed = tool->speed;
     if (tool && tool->tool == TOOL_SHEARS && (IS_LEAVES(state_base((bid_t)(b - BLOCKS))) || IS_WOOL(b - BLOCKS))) speed = tool->speed;   /* 0.6.1; 0.8.2: placed leaves and dyed wool too */
     if (tool && (tool->tool == TOOL_SWORD || tool->tool == TOOL_SHEARS) && b == &BLOCKS[B_COBWEB]) speed = 15;      /* 0.7.3 */
+    else if (tool && tool->tool == TOOL_SWORD) { base = (base * 2 + 2) / 3; speed = 1; }   /* 0.9.3: a sword cuts anything 1.5 times as fast (Beta) */
     base = (base + speed - 1) / speed;
     return (uint16_t)(base ? base : 1);
 }
@@ -977,6 +979,10 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         Slot k;
         k.item = (item_t)state_base(id); k.count = 1; k.pad = 0; k.used = 0;
         drop_spawn(s, cx, cy, cz, &k, 10);
+    } else if (tool && tool->tool == TOOL_SHEARS && (id == B_TALL_GRASS || id == B_FERN || id == B_DEAD_BUSH)) {   /* 0.9.3: shears
+                                                         * keep tall grass, ferns and dead bushes, as in Beta (and no seeds) */
+        sim_drop_item(s, cx, cy, cz, (item_t)id, 1);
+        id = B_AIR;
     } else if (harvestable(b, tool) && b->drop) {
         Slot k;
         k.item = b->drop; k.count = 1; k.pad = 0; k.used = 0;
@@ -1050,7 +1056,7 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         if (r->py < r->y || (r->py == r->y && frac >= 2048)) return (bid_t)state_with(it, "type=top");
         return it;
     }
-    if (it == B_FURNACE || it == B_CHEST || it == B_JACK_O_LANTERN || it == B_DISPENSER) {   /* the front looks back at the player (0.9: dispensers) */
+    if (it == B_FURNACE || it == B_CHEST || it == B_JACK_O_LANTERN || it == B_DISPENSER || it == B_LOCKED_CHEST) {   /* the front looks back at the player (0.9: dispensers) */
         fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         const char *f = ac >= as ? (cs > 0 ? "facing=north" : "facing=south") : (sn > 0 ? "facing=west" : "facing=east");
@@ -1421,6 +1427,8 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     if (!a || !b || a == b || !a->count) return;
     if (s->open == OPEN_FURNACE && in->b == SLOT_C + FURN_OUT) return;   /* the output only empties */
     if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && b->count && b->item != a->item) return;   /* 0.8.2: nor swaps something in */
+    if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_IRON_INGOT || a->item == I_COOKED_FISH))
+        sim_achieve(s, a->item == I_IRON_INGOT ? ACH_IRON : ACH_FISH);   /* 0.9.3: taken out of the furnace, as in Beta */
     t = item_info(a->item);
     if (!t) return;
     if (!armor_fits(in->b, a) || (in->op == OP_MOVE && b->count && !armor_fits(in->a, b))) return;   /* 0.7.1 */
@@ -1462,6 +1470,7 @@ static uint32_t do_craft(Sim *s, int r)
         n = slots_add(s->inv.s, INV_N, ti->left, k->n[i]);
         if (n) sim_drop_item(s, s->pl.x, s->pl.y, s->pl.z, ti->left, n);
     }
+    ach_item(s, k->out, 1);                             /* 0.9.3 */
     return SIM_EV_CRAFTED;
 }
 
@@ -1505,6 +1514,15 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
         else if (s->ticks % 20 == 0) *ev |= hurt(s, 2, HURT_DROWN);
     } else {
         s->air = AIR_MAX;
+    }
+    if (s->ticks % 10 == 0) {                           /* 0.9.3: a head inside a whole solid block (sand fell on it, a piston
+                                                         * pushed one in) chokes, 1 every half second, as in Beta */
+        int k, in = 0;
+        for (k = 0; k < 4 && !in; k++) {
+            bid_t at = world_get(w, fx_floor(p->x + (k & 1 ? 1106 : -1106)), fx_floor(p->y + EYE_H), fx_floor(p->z + (k & 2 ? 1106 : -1106)));
+            in = BLOCKS[at].solid && BLOCKS[at].opaque && !BLOCKS[at].liquid && (BLOCKS[at].shape == SHAPE_CUBE || BLOCKS[at].shape == SHAPE_BLOCK);
+        }
+        if (in) *ev |= hurt(s, 1, HURT_SUFFOCATE);
     }
     /* lava burns; cactus pricks anything leaning on it */
     if (s->ticks % 10 == 0) {
@@ -1633,6 +1651,7 @@ static void grow_tick(World *w, Sim *s)
         else if (state_base(id) == B_PORTAL) sim_sound(s, SND_PORTAL, x, y, z, 0);   /* 0.9.1: a portal's hum now and then */
         else if (BLOCKS[id].liquid == LIQ_WATER && BLOCKS[id].level) sim_sound(s, SND_WATER, x, y, z, 1);   /* running water */
         else if (state_base(id) == B_FIRE) schedule(w, s, x, y, z);   /* 0.9.1: a fire left out of a full update list gets its turn back */
+        else if (base == B_LOCKED_CHEST) set_block(w, s, x, y, z, B_AIR);   /* 0.9.3: as in Beta, its first random tick takes it */
         {                                               /* 0.8: crops and farmland get turns of their own. The pick above is a
                                                          * CRC, so the same cell often comes up three times in a few ticks; a
                                                          * multiplying hash spreads these turns out, one roll each */
@@ -1775,6 +1794,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
     s->note_n = 0;                                      /* 0.9: only this tick's notes show */
     s->snd_n = 0;                                       /* 0.9.1: and only this tick's sounds play */
+    s->ach_n = 0;                                       /* 0.9.3: and only this tick's achievements */
     open0 = s->open;
 
     s->pl.yaw = in->yaw;
@@ -1861,6 +1881,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         s->fall_top = s->pl.y;
     }
     if (rode && !s->riding) ride_unstick(w, s, rbx, rby, rbz);   /* 0.9.3: got off (or the vehicle went) under a low roof */
+    ach_ride_tick(s);                                   /* 0.9.3 */
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
@@ -2097,6 +2118,12 @@ void sim_pack(const Sim *s, uint8_t *o)
     ow_w32(o + 12, (uint32_t)s->bolt_x); ow_w32(o + 16, (uint32_t)s->bolt_z);
     o += 20;
     for (i = 0; i < FALL_MAX; i++, o += 8) { ow_w32(o, (uint32_t)s->fall[i].vx); ow_w32(o + 4, (uint32_t)s->fall[i].vz); }   /* 0.9.3 */
+    o[0] = s->rs_burn_n;                                /* 0.9.3: torch burnout */
+    for (i = 0; i < RS_BURN_MAX; i++) {
+        const RsBurn *r = &s->rs_burn[i];
+        ow_w32(o + 1 + i * 13, (uint32_t)r->x); o[5 + i * 13] = r->y;
+        ow_w32(o + 6 + i * 13, (uint32_t)r->z); ow_w32(o + 10 + i * 13, r->t);
+    }
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2166,4 +2193,10 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += 20;
     for (i = 0; i < FALL_MAX; i++, o += 8)              /* 0.9.3: falling blocks' and primed TNT's sideways speed */
         if (s->fall[i].id) { s->fall[i].vx = (fx32)ow_r32(o); s->fall[i].vz = (fx32)ow_r32(o + 4); }
+    s->rs_burn_n = o[0] <= RS_BURN_MAX ? o[0] : 0;      /* 0.9.3 */
+    for (i = 0; i < RS_BURN_MAX; i++) {
+        RsBurn *r = &s->rs_burn[i];
+        r->x = (int32_t)ow_r32(o + 1 + i * 13); r->y = o[5 + i * 13];
+        r->z = (int32_t)ow_r32(o + 6 + i * 13); r->t = ow_r32(o + 10 + i * 13);
+    }
 }

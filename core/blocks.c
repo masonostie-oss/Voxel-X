@@ -182,6 +182,9 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_JUKEBOX, 20, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
     { "Dispenser",   "dispenser",    "facing=south", 1, 1, 0, { T_FURNACE_SIDE, T_FURNACE_SIDE, T_FURNACE_TOP, T_FURNACE_TOP, T_DISPENSER_FRONT, T_FURNACE_SIDE },
       B_DISPENSER, 35, TOOL_PICK, 1, SHAPE_BLOCK, 0, 0, 0 },
+    /* 0.9.3: Beta's locked chest: a chest that gives full light, breaks at a touch and is gone at its first random tick */
+    { "Locked chest", "locked_chest", "facing=south", 1, 1, 15, { T_CHEST_SIDE, T_CHEST_SIDE, T_CHEST_TOP, T_CHEST_TOP, T_CHEST_FRONT, T_CHEST_SIDE },
+      B_LOCKED_CHEST, 0, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
 };
 typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
 int STATE_COUNT = B_COUNT;
@@ -390,6 +393,7 @@ static void redstone_states(void)
         b = add_state(B_REPEATER, rep[i++]);
         b->tex[2] = (uint8_t)(T_REPEATER + f + 4 * k);
         b->level = (uint8_t)n;                     /* the delay, in redstone ticks */
+        if (k) b->emit = 9;                        /* 0.9.3: a powered repeater glows a little, as in Beta */
     }
     for (p = 0; p < 2; p++) {
         bid_t base = p ? B_STICKY_PISTON : B_PISTON;
@@ -670,6 +674,10 @@ void registry_init(void)
         { B_CHEST,   "facing=east",  { K, C, V, V, C, C } },
         { B_CHEST,   "facing=west",  { C, K, V, V, C, C } },
     };
+    /* 0.9.3: after every older state, so none of them moves */
+    static const struct { const char *props; uint8_t tex[6]; } LOCKED[] = {
+        { "facing=north", { C, C, V, V, C, K } }, { "facing=east", { K, C, V, V, C, C } }, { "facing=west", { C, K, V, V, C, C } },
+    };
     unsigned i;
     if (STATE_COUNT != B_COUNT) return;
     BLOCKS[B_FURNACE].tex[4] = T_FURNACE_FRONT;
@@ -689,6 +697,7 @@ void registry_init(void)
     fire_states();
     rail_states();                                   /* 0.9 */
     music_states();                                     /* 0.9 */
+    for (i = 0; i < sizeof(LOCKED) / sizeof(LOCKED[0]); i++) memcpy(add_state(B_LOCKED_CHEST, LOCKED[i].props)->tex, LOCKED[i].tex, 6);
     block_tables();
 }
 

@@ -21,6 +21,10 @@ void     sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z);      /
 void     sim_schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);         /* 0.7: queue one cell's update */
 void     sim_spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n);   /* 0.9: stacks out onto the ground */
 void     sim_schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);  /* the cell and its 6 neighbours */
+/* core/achieve.c (0.9.3) */
+void     sim_achieve(Sim *s, int a);                   /* report ACH_* this tick */
+void     ach_item(Sim *s, item_t it, int crafted);     /* crafted it, or picked it up */
+void     ach_ride_tick(Sim *s);
 
 /* core/redstone.c (0.7) */
 int      rs_dir(bid_t id);                             /* a part's facing (0 south 1 north 2 east 3 west 4 up 5 down), -1 none */
