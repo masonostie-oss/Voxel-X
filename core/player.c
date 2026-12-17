@@ -98,7 +98,7 @@ void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 heigh
 static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
 {
     fx32 s = fx_sin(p->yaw), c = fx_cos(p->yaw);
-    fx32 wx, wz;
+    fx32 wx, wz, keep = 0;
     int hit_x, hit_z;
 
     p->in_water = BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + 2048), fx_floor(p->z))].liquid;   /* 1 water, 2 lava */
@@ -108,12 +108,18 @@ static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
     /* forward = (sin, cos), right = (-cos, sin) */
     wx = fx_mul(speed, s * in->fwd - c * in->strafe);
     wz = fx_mul(speed, c * in->fwd + s * in->strafe);
-    if (p->on_ground && !p->flying && state_base(world_get(w, fx_floor(p->x), fx_floor(p->y - 256), fx_floor(p->z))) == B_ICE) {
-        p->vx = p->vx - p->vx / 10 + wx / 10;              /* 0.7.3: ice is slippery: speed comes and goes slowly */
-        p->vz = p->vz - p->vz / 10 + wz / 10;
-    } else {
+    if (p->flying || p->in_water) {
         p->vx = (p->vx + wx) / 2;
         p->vz = (p->vz + wz) / 2;
+    } else {
+        /* 0.7.3: Beta's walking. Each tick the wanted direction adds a little speed, then friction takes a share away
+         * after the move. On the ground friction is strong, so speed comes and goes quickly; on ice it is weak, and in
+         * the air weaker still with a small push, so a jump keeps the speed it started with. The top speed is the same */
+        int ice = p->on_ground && state_base(world_get(w, fx_floor(p->x), fx_floor(p->y - 256), fx_floor(p->z))) == B_ICE;
+        fx32 push = !p->on_ground ? 372 : ice ? 443 : 1860;   /* air 0.091, ice 0.108, ground 0.454 of the top speed */
+        keep = !p->on_ground ? 3727 : ice ? 3653 : 2236;      /* air 0.91, ice 0.98 x 0.91, ground 0.6 x 0.91 */
+        p->vx += fx_mul(wx, push);
+        p->vz += fx_mul(wz, push);
     }
     if (!in->fwd && !in->strafe) {
         if (p->vx > -16 && p->vx < 16) p->vx = 0;
@@ -132,6 +138,10 @@ static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
 
     hit_x = move_walk(w, p, 0, p->vx);
     hit_z = move_walk(w, p, 2, p->vz);
+    if (keep) {                                           /* 0.7.3: friction after the move; a wall stops it dead */
+        p->vx = hit_x ? 0 : fx_mul(p->vx, keep);
+        p->vz = hit_z ? 0 : fx_mul(p->vz, keep);
+    }
     p->on_ground = 0;
     if (move_axis(w, p, 1, p->vy)) {
         if (p->vy < 0) p->on_ground = 1;

@@ -1861,7 +1861,11 @@ static void test_polish073(void)
     /* ice is slippery: speed builds up and dies away slowly */
     for (k = 0; k < 2; k++) {
         fx32 v;
-        for (i = 0; i < 9 * 9; i++) world_set(w, -6 + i % 9, 100, -6 + i / 9, k ? B_ICE : B_STONE);
+        for (i = 0; i < 9 * 9; i++) {
+            int32_t y;
+            world_set(w, -6 + i % 9, 100, -6 + i / 9, k ? B_ICE : B_STONE);
+            for (y = 101; y < 105; y++) world_set(w, -6 + i % 9, y, -6 + i / 9, B_AIR);   /* the cacti out of the way */
+        }
         sim_init(&s, 0);
         s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
         memset(&in, 0, sizeof(in));
@@ -1874,6 +1878,24 @@ static void test_polish073(void)
         if (k) v_ice = v; else v_stone = v;
     }
     CHECK(v_ice > 4 * v_stone && v_ice > 0, "on ice the player slides on");
+    {                                                   /* a jump keeps its speed in the air, as in Beta, and lands as high as Beta's */
+        fx32 z0, top = 0;
+        for (i = 0; i < 9 * 9; i++) world_set(w, -6 + i % 9, 100, -6 + i / 9, B_STONE);
+        sim_init(&s, 0);
+        s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+        memset(&in, 0, sizeof(in));
+        step_n(w, &s, &in, 3);
+        in.fwd = 1;
+        step_n(w, &s, &in, 10);
+        in.jump = 1;
+        sim_step(w, &s, &in);
+        in.jump = 0; in.fwd = 0;
+        z0 = s.pl.z;
+        for (i = 0; i < 12; i++) { sim_step(w, &s, &in); if (s.pl.y - FXI(101) > top) top = s.pl.y - FXI(101); }
+        printf("  jump: %d forward, %d up\n", (int)(s.pl.z - z0), (int)top);
+        CHECK(s.pl.z - z0 > 3277, "a jump carries on forward with the keys let go");
+        CHECK(top > 4915 && top < 5325, "a jump goes about 1.25 blocks up");
+    }
 
     /* each log makes its own planks; tools take any planks; slabs, stairs, doors, buttons and plates keep their wood */
     memset(&inv, 0, sizeof(inv));
