@@ -2,9 +2,11 @@
  * Usage: test_app [ds]     SPDX-License-Identifier: MIT */
 #include "../app/app.h"
 #include "../app/font.h"
+#include "../app/audio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
@@ -377,6 +379,88 @@ static void test_app09(const Platform *p)
     CHECK(app_key_of(KA_JUMP) == 0x20 && app_key_of(KA_FLY) == 'F' && app_key_of(KA_FORWARD) == 'W');
     frame(NULL);
     printf("key bindings ok\n");
+}
+
+/* 0.9.1: the soundtrack. Every song renders in full at 16384 Hz: its length in range, not silent, inside
+ * the mixer's range, no clicks, silent at both ends, the same samples for the same seed whatever the chunk
+ * size, and a different seed changes the details but not the length */
+static void test_song091(void)
+{
+    static int16_t buf[1000];
+    int i, k, n, seen[SONG_COUNT];
+    long cost;
+    clock_t c0;
+    SongState s;
+    for (i = SONG_TITLE; i < SONG_COUNT; i++) {
+        uint32_t h = 2166136261U, h2 = 2166136261U, hp = 0, hq = 2166136261U, cnt = 0, len, lo, ring = 0;
+        int prev = 0, peak = 0, clicks = 0, maxjump = 0, early = 0, D[13], disc = i >= SONG_DISC_13;
+        long long sq = 0;
+        memset(D, 0, sizeof(D));
+        song_start(&s, i, 16384, 777);
+        len = s.len;
+        lo = (disc ? 115U : 85U) * 16384U;
+        CHECK(len >= lo && len <= 185U * 16384U);
+        while ((n = song_render(&s, buf, 1000)) > 0) {
+            for (k = 0; k < n; k++) {
+                int x = buf[k], dd = abs(x - prev), c, j, m = 0;
+                h = (h ^ (uint16_t)x) * 16777619U;
+                if (++cnt == 20U * 16384U) hp = h;
+                if (abs(x) > peak) peak = abs(x);
+                if (dd > maxjump) maxjump = dd;
+                if (cnt <= 64 && abs(x) > 300) early = 1;
+                sq += (long long)x * x;
+                D[ring] = dd;
+                ring = (ring + 1) % 13;
+                c = (int)((ring + 6) % 13);              /* the jump six samples back, against its neighbours */
+                if (cnt > 13 && D[c] >= 1500) {
+                    for (j = 0; j < 13; j++) if (j != c && D[j] > m) m = D[j];
+                    if (D[c] > 4 * m) clicks++;
+                }
+                prev = x;
+            }
+        }
+        CHECK(cnt == len && song_render(&s, buf, 10) == 0);
+        CHECK(!early && prev == 0);                       /* fades in from and out to silence */
+        CHECK(peak >= 3000 && peak <= 12000 && sq / cnt >= 600 * 600);
+        CHECK(!clicks && maxjump < 6000);
+        song_start(&s, i, 16384, 777);                    /* the same seed in odd chunks: the same samples */
+        for (k = 0; (n = song_render(&s, buf, 1 + (k * 37) % 997)) > 0; k++) {
+            int j;
+            for (j = 0; j < n; j++) h2 = (h2 ^ (uint16_t)buf[j]) * 16777619U;
+        }
+        CHECK(h2 == h);
+        song_start(&s, i, 16384, 778);                    /* another seed: the same length, other details */
+        CHECK(s.len == len);
+        for (cnt = 0; cnt < 20U * 16384U; cnt += (uint32_t)n) {
+            n = song_render(&s, buf, 1000);
+            for (k = 0; k < n && cnt + (uint32_t)k < 20U * 16384U; k++) hq = (hq ^ (uint16_t)buf[k]) * 16777619U;
+        }
+        CHECK(hq != hp);
+        printf("song %-10s %6.1f s  peak %5d  max step %4d  hash %08X\n", song_name(i), len / 16384.0, peak, maxjump,
+               (unsigned)h);
+    }
+    c0 = clock();                                         /* the render cost, for the DSi estimate */
+    for (i = 0; i < 4; i++) {
+        song_start(&s, SONG_DAY_2, 16384, (uint32_t)i);
+        while (song_render(&s, buf, 256) > 0) {}
+    }
+    cost = (long)(4.0 * s.len / ((double)(clock() - c0) * 1000.0 / CLOCKS_PER_SEC + 0.001));
+    printf("song render cost: %ld samples per ms here (16.4 per ms is real time at 16384 Hz)\n", cost);
+    memset(seen, 0, sizeof(seen));
+    for (k = 0; k < 2000; k++) {
+        int nether = k & 1, night = k >> 1 & 1, creative = k >> 2 & 1, p = song_pick((uint32_t)k * 2654435761U, nether, night, creative);
+        CHECK(p > SONG_TITLE && p < SONG_DISC_13);
+        if (nether) CHECK(p == SONG_NETHER_1 || p == SONG_NETHER_2);
+        else if (night) CHECK(p == SONG_NIGHT_1 || p == SONG_NIGHT_2 || (creative && p == SONG_CREATIVE_1));
+        else CHECK((p >= SONG_DAY_1 && p <= SONG_DAY_4) || (creative && p == SONG_CREATIVE_1));
+        seen[p]++;
+    }
+    for (i = SONG_DAY_1; i < SONG_DISC_13; i++) CHECK(seen[i] > 0);
+    CHECK(!strcmp(song_name(SONG_DAY_1), "Day 1") && !strcmp(song_name(SONG_DISC_CAT), "Disc: cat"));
+    CHECK(!strcmp(song_name(SONG_DISC_13), "Disc: 13") && !strcmp(song_name(SONG_NONE), ""));
+    song_start(&s, SONG_NONE, 16384, 1);
+    CHECK(song_render(&s, buf, 10) == 0);
+    printf("song 0.9.1 soundtrack ok\n");
 }
 
 int main(int argc, char **argv)
@@ -783,6 +867,7 @@ int main(int argc, char **argv)
     tap(128, 152);                                   /* OK */
     tap(35, 176);                                    /* Back to the title (0.9: Back is at the left) */
     test_app09(&p);
+    if (!is_ds) test_song091();                     /* 0.9.1: the songs do not depend on the layout */
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);
