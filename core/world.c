@@ -45,6 +45,7 @@ void world_reset(World *w, uint64_t seed, Save *save)
     w->ccx = w->ccz = 0;
     w->lost_quads = w->lost_light = 0;
     w->damaged = w->newer = 0;
+    w->part_on = 0;
 }
 
 static int wrap(int32_t a, int m) { int r = (int)(a % m); return r < 0 ? r + m : r; }
@@ -62,29 +63,39 @@ Column *world_column(const World *w, int32_t cx, int32_t cz)
 
 void world_set_center(World *w, int32_t cx, int32_t cz) { w->ccx = cx; w->ccz = cz; }
 
-static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
+/* 0.8.1: a column loads in parts (start, each section, then light), so the DSi can spread one column over
+ * several frames instead of stalling on it when you cross into new ground. The result is the same. */
+static void col_start(World *w, Column *c, int32_t cx, int32_t cz)
 {
-    static uint32_t serial;
-    int sy, i;
     if (c->loaded && c->unsaved && w->checkpoint) w->checkpoint(w->checkpoint_ctx, c);
     c->loaded = 0;
     c->cx = cx;
     c->cz = cz;
     c->unsaved = 0;
-    for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-        SecSlot *s = &c->sec[sy];
-        int n = 0;
-        mesh_free(w, s);
-        int r = w->save ? save_load_section(w->save, cx, sy, cz, s->s.blocks) : SAVE_ABSENT;
-        if (r == SAVE_DAMAGED) w->damaged++;
-        if (r == SAVE_NEWER) w->newer++;
-        if (r != SAVE_OK) gen_section(w->seed, w->gen, cx, sy, cz, s->s.blocks);
-        for (i = 0; i < SEC_CELLS; i++) n += s->s.blocks[i] != B_AIR;
-        s->s.nonair = (uint16_t)n;
-        memset(s->s.light, 0, SEC_CELLS);
-        memset(s->conn, 0x3F, 6);                 /* 0.7.5: open until its first mesh says otherwise */
-        s->dirty = 1;
-    }
+}
+
+static void col_section(World *w, Column *c, int sy)
+{
+    SecSlot *s = &c->sec[sy];
+    int n = 0, i;
+    int r;
+    mesh_free(w, s);
+    r = w->save ? save_load_section(w->save, c->cx, sy, c->cz, s->s.blocks) : SAVE_ABSENT;
+    if (r == SAVE_DAMAGED) w->damaged++;
+    if (r == SAVE_NEWER) w->newer++;
+    if (r != SAVE_OK) gen_section(w->seed, w->gen, c->cx, sy, c->cz, s->s.blocks);
+    for (i = 0; i < SEC_CELLS; i++) n += s->s.blocks[i] != B_AIR;
+    s->s.nonair = (uint16_t)n;
+    memset(s->s.light, 0, SEC_CELLS);
+    memset(s->conn, 0x3F, 6);                 /* 0.7.5: open until its first mesh says otherwise */
+    s->dirty = 1;
+}
+
+static void col_finish(World *w, Column *c)
+{
+    static uint32_t serial;
+    int32_t cx = c->cx, cz = c->cz;
+    int sy, i;
     c->serial = ++serial;
     c->loaded = 1;
     light_column(w, c);
@@ -94,6 +105,14 @@ static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
         Column *n = world_column(w, cx + d[i][0], cz + d[i][1]);
         if (n) for (sy = 0; sy < WORLD_SECS_Y; sy++) n->sec[sy].dirty = 1;
     }
+}
+
+static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
+{
+    int sy;
+    col_start(w, c, cx, cz);
+    for (sy = 0; sy < WORLD_SECS_Y; sy++) col_section(w, c, sy);
+    col_finish(w, c);
 }
 
 /* nearest missing column, or 0 when the area is complete */
@@ -121,11 +140,43 @@ int world_missing(const World *w)
     return n;
 }
 
+/* a part-loaded column that has left the view is dropped; its slot stays unloaded */
+static void drop_far_part(World *w)
+{
+    int32_t dx = w->part_cx - w->ccx, dz = w->part_cz - w->ccz;
+    if (w->part_on && (dx < -w->radius || dx > w->radius || dz < -w->radius || dz > w->radius)) w->part_on = 0;
+}
+
 int world_stream(World *w, int max_columns)
 {
     int32_t cx = 0, cz = 0;
+    drop_far_part(w);
+    if (w->part_on && max_columns > 0) {            /* finish the column already begun */
+        Column *c = slot_for(w, w->part_cx, w->part_cz);
+        while (w->part_sy < WORLD_SECS_Y) col_section(w, c, w->part_sy++);
+        col_finish(w, c);
+        w->part_on = 0;
+        max_columns--;
+    }
     while (max_columns-- > 0 && next_missing(w, &cx, &cz))
         load_column(w, slot_for(w, cx, cz), cx, cz);
+    return world_missing(w);
+}
+
+int world_stream_part(World *w)
+{
+    drop_far_part(w);
+    if (!w->part_on) {
+        int32_t cx = 0, cz = 0;
+        if (!next_missing(w, &cx, &cz)) return 0;
+        col_start(w, slot_for(w, cx, cz), cx, cz);
+        w->part_on = 1;
+        w->part_cx = cx;
+        w->part_cz = cz;
+        w->part_sy = 0;
+    }
+    if (w->part_sy < WORLD_SECS_Y) col_section(w, slot_for(w, w->part_cx, w->part_cz), w->part_sy++);
+    else { col_finish(w, slot_for(w, w->part_cx, w->part_cz)); w->part_on = 0; }
     return world_missing(w);
 }
 
@@ -175,6 +226,7 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
     s->s.nonair = (uint16_t)(s->s.nonair + (id != B_AIR) - (s->s.blocks[i] != B_AIR));
     s->s.blocks[i] = id;
     c->unsaved |= (uint8_t)(1u << (y >> 4));
+    c->edits++;
     dirty_around(w, x, y, z);
     light_block_changed(w, x, y, z);
     return 1;

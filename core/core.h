@@ -185,6 +185,7 @@ typedef struct {
     uint8_t loaded;
     uint8_t unsaved;                  /* bit per section: edited since last checkpoint */
     uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
+    uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
     SecSlot sec[WORLD_SECS_Y];
 } Column;
 
@@ -208,6 +209,8 @@ typedef struct World {
     void   (*checkpoint)(void *, const Column *);   /* called before an edited column is evicted (0.7.4: with that column) */
     void    *checkpoint_ctx;
     uint32_t lost_quads, lost_light;  /* pool overflow counters */
+    int32_t  part_cx, part_cz;         /* 0.8.1: the column being loaded in parts, if part_on */
+    uint8_t  part_on, part_sy;
     uint8_t  lean_mesh;               /* small screens: fewer light steps, plain leaves */
     uint32_t damaged, newer;          /* saved sections that were unreadable / from a newer build */
     uint32_t vis_frame;               /* 0.7.5: stamp of the last world_cull */
@@ -219,6 +222,7 @@ void   world_init(World *w, void *mem, int radius, int chunks); /* mem: world_me
 void   world_reset(World *w, uint64_t seed, Save *save);
 void   world_set_center(World *w, int32_t cx, int32_t cz);
 int    world_stream(World *w, int max_columns);  /* returns columns still missing */
+int    world_stream_part(World *w);              /* 0.8.1: one part of a column (a section, or its light); returns columns still missing */
 int    world_missing(const World *w);
 Column *world_column(const World *w, int32_t cx, int32_t cz);
 bid_t   world_get(const World *w, int32_t x, int32_t y, int32_t z);

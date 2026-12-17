@@ -2400,6 +2400,25 @@ static void test_fixes081(void)
         world_set(w, x, y, z, B_AIR);
     }
     free(w);
+    {   /* 0.8.1: loading a section at a time gives the same ground and light as whole columns, even when the
+         * centre moves away from a part-loaded column */
+        World *a = new_world(2, 600), *b = new_world(2, 600);
+        int guard = 0;
+        world_reset(a, 99, NULL); world_reset(b, 99, NULL);
+        fill(a);
+        while (world_stream_part(b) && guard < 100000) guard++;
+        CHECK(area_hash(a, 2, 0) == area_hash(b, 2, 0) && area_hash(a, 2, 1) == area_hash(b, 2, 1),
+              "part loading gives the same blocks and light");
+        world_set_center(b, 5, 0);
+        world_stream_part(b); world_stream_part(b);
+        world_set_center(b, 0, 0);
+        world_set_center(a, 5, 0); fill(a); world_set_center(a, 0, 0); fill(a);
+        world_set_center(b, 5, 0); world_stream(b, 1); world_set_center(b, 0, 0);
+        guard = 0;
+        while (world_stream_part(b) && guard < 100000) guard++;
+        CHECK(world_missing(b) == 0 && area_hash(a, 2, 0) == area_hash(b, 2, 0), "a part-loaded column left behind is dropped and reloaded");
+        free(a); free(b);
+    }
     printf("0.8.1 fixes ok\n");
 }
 

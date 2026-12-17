@@ -608,9 +608,10 @@ static void stream_and_mesh(void)
     }
     t0 = A.p.usec();
     world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);     /* 0.7.5: your own digging and building shows first */
-    while (cols < (A.p.is_ds ? 1 : 6) && (!cols || A.p.usec() - t0 < col_us)) {
+    /* 0.8.1: new ground loads a section at a time, so crossing into it never stalls a frame on a whole column */
+    while (cols < 64 && (!cols || A.p.usec() - t0 < col_us)) {
         cols++;
-        if (!world_stream(&A.w, 1)) break;
+        if (!world_stream_part(&A.w)) break;
     }
     while (secs < (A.p.is_ds ? 4 : 64) && (!secs || A.p.usec() - t0 < all_us)) {
         secs++;
@@ -890,10 +891,8 @@ static void map_init(void)
 
 static uint32_t col_sum(const Column *c)
 {
-    uint32_t s = c->serial * 2654435761u;
-    int i;
-    for (i = 0; i < WORLD_SECS_Y; i++) s += c->sec[i].rev * (uint32_t)(i + 1);
-    return s;
+    /* 0.8.1: block changes only; a column redrawn for its neighbour's sake (its rev moves) looks the same */
+    return c->serial * 2654435761u + c->edits;
 }
 
 static MapCol *map_slot(int32_t cx, int32_t cz)
@@ -906,14 +905,14 @@ static void map_build(MapCol *m, const Column *c)
 {
     int i;
     for (i = 0; i < 256; i++) {
-        int32_t x = c->cx * 16 + (i & 15), z = c->cz * 16 + (i >> 4);
         int sy, y = -1;
         bid_t id = B_AIR;
         for (sy = WORLD_SECS_Y - 1; sy >= 0 && y < 0; sy--) {
+            const bid_t *blk = c->sec[sy].s.blocks;
             int k;
             if (!c->sec[sy].s.nonair) continue;
-            for (k = 15; k >= 0; k--) {
-                id = world_get(&A.w, x, sy * 16 + k, z);
+            for (k = 15; k >= 0; k--) {             /* 0.8.1: read the section straight, not a world lookup a cell */
+                id = blk[CIDX(i & 15, k, i >> 4)];
                 if (id != B_AIR) { y = sy * 16 + k; break; }
             }
         }
