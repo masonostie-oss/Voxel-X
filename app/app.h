@@ -37,6 +37,7 @@ typedef struct {
     int max_radius, chunks;
     unsigned (*drives)(void);         /* Windows drive mask, else NULL */
     unsigned (*entropy)(void);
+    uint32_t (*usec)(void);           /* 0.7.3: a microsecond clock for the per-frame work budget, or NULL */
 } Platform;
 
 typedef struct {

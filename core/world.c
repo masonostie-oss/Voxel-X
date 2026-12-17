@@ -64,6 +64,7 @@ void world_set_center(World *w, int32_t cx, int32_t cz) { w->ccx = cx; w->ccz = 
 
 static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
 {
+    static uint32_t serial;
     int sy, i;
     if (c->loaded && c->unsaved && w->checkpoint) w->checkpoint(w->checkpoint_ctx);
     c->loaded = 0;
@@ -83,6 +84,7 @@ static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
         memset(s->s.light, 0, SEC_CELLS);
         s->dirty = 1;
     }
+    c->serial = ++serial;
     c->loaded = 1;
     light_column(w, c);
     /* neighbours can now mesh their shared border */

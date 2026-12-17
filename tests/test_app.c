@@ -53,6 +53,10 @@ static int count_blocks(const World *w, int32_t x, int32_t y, int32_t z, uint8_t
     return n;
 }
 
+/* a pretend clock: every reading is 0.7 ms after the last, so the per-frame budgets are exercised */
+static uint32_t fake_us;
+static uint32_t fake_usec(void) { return fake_us += 700; }
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -70,6 +74,7 @@ int main(int argc, char **argv)
     p.chunks = is_ds ? 4500 : 60000;
     p.world_mem = malloc(world_mem_size(p.max_radius, p.chunks));
     p.entropy = entropy;
+    p.usec = fake_usec;
     CHECK(system("rm -rf build/t_app && mkdir -p build") == 0);
     app_init(&p);
     frame(NULL);

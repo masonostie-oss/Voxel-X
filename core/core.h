@@ -160,6 +160,7 @@ typedef struct {
     int32_t cx, cz;
     uint8_t loaded;
     uint8_t unsaved;                  /* bit per section: edited since last checkpoint */
+    uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
     SecSlot sec[WORLD_SECS_Y];
 } Column;
 

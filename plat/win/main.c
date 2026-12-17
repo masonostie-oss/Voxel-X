@@ -24,6 +24,10 @@ static OwWin win;
 static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, lists;
 #define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * WORLD_SECS_Y)
 static uint32_t cache_rev[SLOTS];
+/* 0.7.3: what each display list holds now, so a stale list can still be drawn until it is rebuilt */
+static uint32_t cache_col[SLOTS];   /* Column.serial the list was built from */
+static signed char cache_dark[SLOTS];
+static uint8_t cache_ok[SLOTS];
 static uint16_t canvas_px[CANVAS_MAX * CANVAS_H];
 static uint32_t canvas_rgba[CANVAS_MAX * CANVAS_H];
 static Canvas canvas = { canvas_px, 256, CANVAS_H };
@@ -94,26 +98,49 @@ static void gl_setup(void)
     lists = glGenLists(SLOTS * 2);
 }
 
+/* microseconds, for the per-frame budgets */
+static uint32_t usec_now(void)
+{
+    static LARGE_INTEGER f;
+    LARGE_INTEGER t;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t);
+    return (uint32_t)(t.QuadPart * 1000000 / f.QuadPart);
+}
+
+/* 0.7.3: sort the quads by texture once (a counting sort), then build both lists in one walk each */
 static void compile(const SecSlot *s, GLuint list, int water, int dark)
 {
     static const float shade[6] = { 0.80f, 0.80f, 1.00f, 0.50f, 0.65f, 0.65f };
+    static const Quad **order;
+    static int order_cap;
+    int start[T_COUNT + 1], fill[T_COUNT];
     const MeshChunk *c;
-    int t, i, k;
+    int t, i, k, n = 0;
+    memset(start, 0, sizeof(start));
+    for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
+        t = c->q[i].tex;
+        if (t < T_COUNT && (t == T_WATER) == water) { start[t + 1]++; n++; }
+    }
+    if (n > order_cap) {
+        const Quad **o = (const Quad **)realloc((void *)order, sizeof(*order) * (size_t)n);
+        if (!o) n = 0;
+        else { order = o; order_cap = n; }
+    }
+    for (t = 0; t < T_COUNT; t++) { start[t + 1] += start[t]; fill[t] = start[t]; }
+    if (n) for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
+        t = c->q[i].tex;
+        if (t < T_COUNT && (t == T_WATER) == water) order[fill[t]++] = &c->q[i];
+    }
     glNewList(list, GL_COMPILE);
-    for (t = 0; t < T_COUNT; t++) {
-        int open = 0;
-        if ((t == T_WATER) != water) continue;
-        for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
-            const Quad *q = &c->q[i];
+    for (t = 0; n && t < T_COUNT; t++) {
+        if (start[t] == start[t + 1]) continue;
+        glBindTexture(GL_TEXTURE_2D, tex[t]);
+        glBegin(GL_QUADS);
+        for (i = start[t]; i < start[t + 1]; i++) {
+            const Quad *q = order[i];
             uint8_t pos[4][3], uv[4][2];
-            float l;
-            if (q->tex != t) continue;
-            if (!open) {
-                glBindTexture(GL_TEXTURE_2D, tex[t]);
-                glBegin(GL_QUADS);
-                open = 1;
-            }
-            l = (0.07f + 0.93f * powf((float)QUAD_LIGHT(q->light, dark) / 15.0f, 1.4f)) * shade[QUAD_FACE(q)];
+            float l = (0.07f + 0.93f * powf((float)QUAD_LIGHT(q->light, dark) / 15.0f, 1.4f)) * shade[QUAD_FACE(q)];
             glColor3f(l, l, l);
             quad_corners(q, pos, uv);
             for (k = 0; k < 4; k++) {
@@ -121,7 +148,7 @@ static void compile(const SecSlot *s, GLuint list, int water, int dark)
                 glVertex3f(pos[k][0] * 0.25f, pos[k][1] * 0.25f, pos[k][2] * 0.25f);
             }
         }
-        if (open) glEnd();
+        glEnd();
     }
     glEndList();
 }
@@ -345,17 +372,16 @@ static void draw_world(const Scene *sc, int *quads)
     float far_d = (float)((w->radius - 1) * 16);
     float night = sc->dark / 11.0f;
     GLfloat fog[4];
-    static int list_dark = -1;
+    static int stale[SLOTS];
+    static int32_t stale_d[SLOTS];
+    int nstale;
+    uint32_t t0;
 
     /* the sky goes from day blue to night blue; lit faces were baked for one darkness, so rebuild them */
     fog[0] = 0.55f + (0.02f - 0.55f) * night;
     fog[1] = 0.72f + (0.03f - 0.72f) * night;
     fog[2] = 0.95f + (0.08f - 0.95f) * night;
     fog[3] = 1.0f;
-    if (list_dark != sc->dark) {
-        memset(cache_rev, 0, sizeof(cache_rev));
-        list_dark = sc->dark;
-    }
 
     if (sc->underground) { fog[0] = 0.02f; fog[1] = 0.02f; fog[2] = 0.03f; }
     if (sc->nether) { fog[0] = 0.28f; fog[1] = 0.06f; fog[2] = 0.03f; }
@@ -383,25 +409,47 @@ static void draw_world(const Scene *sc, int *quads)
     glFogf(GL_FOG_END, sc->in_water == 2 ? 3.0f : sc->in_water ? 24.0f : far_d * 1.15f);
     glFogfv(GL_FOG_COLOR, fog);
 
+    /* 0.7.3: rebuilding every list in one frame (at dusk, or when many sections change) froze the game.
+     * Now stale sections are rebuilt nearest first within a time budget; the rest keep drawing their
+     * old list for a few frames. A list left by another column in the same slot is never drawn. */
     *quads = 0;
+    nstale = 0;
     for (i = 0; i < w->dim * w->dim; i++) {
         Column *c = &w->cols[i];
         if (!c->loaded) continue;
         for (sy = 0; sy < WORLD_SECS_Y; sy++) {
             SecSlot *s = &c->sec[sy];
-            int id = i * WORLD_SECS_Y + sy;
+            int id = i * WORLD_SECS_Y + sy, mine;
+            fx32 vx = FXI(c->cx * 16 + 8) - sc->ex, vy = FXI(sy * 16 + 8) - sc->ey, vz = FXI(c->cz * 16 + 8) - sc->ez;
             if (!s->quads) continue;
-            if (!view_visible(FXI(c->cx * 16 + 8) - sc->ex, FXI(sy * 16 + 8) - sc->ey,
-                              FXI(c->cz * 16 + 8) - sc->ez, sc->yaw, sc->pitch, tan_x, tan_y))
-                continue;
-            if (cache_rev[id] != s->rev) {
-                compile(s, lists + id * 2, 0, sc->dark);
-                compile(s, lists + id * 2 + 1, 1, sc->dark);
-                cache_rev[id] = s->rev;
+            if (!view_visible(vx, vy, vz, sc->yaw, sc->pitch, tan_x, tan_y)) continue;
+            mine = cache_ok[id] && cache_col[id] == c->serial;
+            if (!mine || cache_rev[id] != s->rev || cache_dark[id] != sc->dark) {
+                int32_t dx = fx_floor(vx), dy = fx_floor(vy), dz = fx_floor(vz), d = dx * dx + dy * dy + dz * dz, j;
+                for (j = nstale++; j > 0 && stale_d[j - 1] > d; j--) { stale[j] = stale[j - 1]; stale_d[j] = stale_d[j - 1]; }
+                stale[j] = id;
+                stale_d[j] = d;
+                if (!mine) continue;            /* nothing of this column to draw yet */
             }
             visible[n++] = id;
             *quads += s->quads;
         }
+    }
+    t0 = usec_now();
+    for (i = 0; i < nstale; i++) {
+        int id = stale[i], fresh;
+        Column *c = &w->cols[id / WORLD_SECS_Y];
+        SecSlot *s = &c->sec[id % WORLD_SECS_Y];
+        /* the sections around the eye are always rebuilt at once: they hold the player's own edits */
+        if (i && stale_d[i] > 24 * 24 && usec_now() - t0 > 5000) break;
+        fresh = !(cache_ok[id] && cache_col[id] == c->serial);
+        compile(s, lists + id * 2, 0, sc->dark);
+        compile(s, lists + id * 2 + 1, 1, sc->dark);
+        cache_rev[id] = s->rev;
+        cache_dark[id] = (signed char)sc->dark;
+        cache_col[id] = c->serial;
+        cache_ok[id] = 1;
+        if (fresh) { visible[n++] = id; *quads += s->quads; }
     }
     for (pass = 0; pass < 2; pass++) {
         if (pass) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE); }
@@ -491,6 +539,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     p.world_mem = malloc(world_mem_size(MAX_RADIUS, CHUNKS));
     p.drives = drives;
     p.entropy = ow_win_entropy;
+    p.usec = usec_now;
     if (!p.world_mem) {
         ow_win_alert(&win, "Not enough memory.");
         return 1;

@@ -463,6 +463,10 @@ static void read_input(Input *in)
 
 static void fatal(const char *msg) { ow_nds_fatal("Voxel X", msg); }
 
+/* 0.7.3: microseconds from the CPU timing timers ow_nds_boot starts (33.514 MHz); wraps about every
+ * two minutes, which only cuts one frame's budget short */
+static uint32_t ds_usec(void) { return (uint32_t)((uint64_t)cpuGetTiming() * 1000u / 33514u); }
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -491,6 +495,7 @@ int main(int argc, char **argv)
     p.max_radius = radius;
     p.chunks = chunks;
     p.entropy = ow_nds_entropy;
+    p.usec = ds_usec;
 
     lcdMainOnTop();
     videoSetMode(MODE_5_3D);

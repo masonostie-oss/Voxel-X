@@ -413,6 +413,28 @@ static int checkpoint(void)
 }
 static void checkpoint_cb(void *ctx) { (void)ctx; checkpoint(); }
 
+/* 0.7.3: load and mesh within a time budget, not a fixed count, so a slow machine loads less per
+ * frame and a fast one more. Without a clock, the old fixed counts. At least one of each always runs. */
+static void stream_and_mesh(void)
+{
+    uint32_t t0, col_us = 4000, all_us = A.p.is_ds ? 6000 : 8000;
+    int cols = 0, secs = 0;
+    if (!A.p.usec) {
+        world_stream(&A.w, A.p.is_ds ? 1 : 2);
+        world_mesh_step(&A.w, A.p.is_ds ? 1 : 24);
+        return;
+    }
+    t0 = A.p.usec();
+    while (cols < (A.p.is_ds ? 1 : 6) && (!cols || A.p.usec() - t0 < col_us)) {
+        cols++;
+        if (!world_stream(&A.w, 1)) break;
+    }
+    while (secs < (A.p.is_ds ? 4 : 64) && (!secs || A.p.usec() - t0 < all_us)) {
+        secs++;
+        if (!world_mesh_step(&A.w, 1)) break;
+    }
+}
+
 void app_suspend(void) { if (A.playing && A.state != ST_LOADING) checkpoint(); }
 
 static void init_world_mem(void)
@@ -721,8 +743,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     cx = floor_shift(fx_floor(A.sim.pl.x), 4);
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
     world_set_center(&A.w, cx, cz);
-    world_stream(&A.w, A.p.is_ds ? 1 : 2);
-    world_mesh_step(&A.w, A.p.is_ds ? 1 : 24);
+    stream_and_mesh();
 
     if (A.w.newer && !A.readonly) {
         A.readonly = 1;
