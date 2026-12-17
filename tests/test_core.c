@@ -4839,23 +4839,30 @@ static void test_left093(void)
     until_no_tnt(w, &s, &in, 100, NULL);
     memset(s.mob, 0, sizeof(s.mob));
 
-    /* 8. a thunderstorm by day is dark enough for monsters on open ground */
+    /* 8. a thunderstorm by day is dark enough for monsters on open ground: the same 600 ticks, clear and stormy */
     arena(w, 0);
     s.creative = 1; s.time = 1000;
+    memset(s.mob, 0, sizeof(s.mob));
+    t = s;
     weather_set(w, &s, 1, 1);
-    for (i = 0, n = 0; i < 1600 && !n; i++) {
-        sim_step(w, &s, &in);
-        for (k = 0; k < MOB_MAX; k++) {
-            int32_t mx, mz, y;
-            m = &s.mob[k];
-            if (!m->health || m->kind < MOB_ZOMBIE || m->kind > MOB_ZOMBIE + 3) continue;   /* zombie, skeleton, creeper, spider */
-            mx = fx_floor(m->b.x); mz = fx_floor(m->b.z);
-            for (y = fx_floor(m->b.y); y < WORLD_H && !BLOCKS[world_get(w, mx, y, mz)].solid; y++) { }
-            n += y == WORLD_H;
+    weather_set(w, &t, 0, 0);
+    {
+        int born[2] = { 0, 0 }, r;
+        for (r = 0; r < 2; r++) {
+            Sim *u = r ? &t : &s;
+            for (i = 0; i < 600; i++) {
+                uint8_t was[MOB_MAX];
+                for (k = 0; k < MOB_MAX; k++) was[k] = u->mob[k].health;
+                sim_step(w, u, &in);
+                for (k = 0; k < MOB_MAX; k++) {
+                    m = &u->mob[k];
+                    born[r] += !was[k] && m->health && m->kind >= MOB_ZOMBIE && m->kind <= MOB_ZOMBIE + 3;   /* zombie, skeleton, creeper, spider */
+                }
+            }
         }
+        printf("  0.9.3 monsters born in 600 ticks by day: %d in a thunderstorm, %d in clear weather\n", born[0], born[1]);
+        CHECK(born[0] >= born[1] + 4, "a daytime thunderstorm lets monsters spawn under the open sky");
     }
-    printf("  0.9.3 thunderstorm by day: a monster under the open sky after %d ticks\n", i);
-    CHECK(n > 0, "monsters spawn under the open sky in a daytime thunderstorm");
     free(w);
 }
 
