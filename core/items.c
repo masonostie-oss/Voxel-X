@@ -403,6 +403,14 @@ const Recipe RECIPES[] = {
     R2(I_CLOCK,         1, 1, I_GOLD_INGOT, 4, I_REDSTONE, 1),
     R2(I_MAP,           1, 1, I_PAPER, 8, I_COMPASS, 1),
     R2(B_BROWN_WOOL,    1, 0, I_COCOA_BEANS, 1, B_WOOL, 1),      /* 0.8.1: cocoa beans dye wool brown */
+    /* 0.9: rails, minecarts and boats, at Beta's counts */
+    R2(B_RAIL,          16, 1, I_IRON_INGOT, 6, I_STICK, 1),
+    R3(B_POWERED_RAIL,   6, 1, I_GOLD_INGOT, 6, I_STICK, 1, I_REDSTONE, 1),
+    R3(B_DETECTOR_RAIL,  6, 1, I_IRON_INGOT, 6, B_STONE_PLATE, 1, I_REDSTONE, 1),
+    R1(I_MINECART,       1, 1, I_IRON_INGOT, 5),
+    R2(I_STORAGE_MINECART, 1, 0, B_CHEST, 1, I_MINECART, 1),
+    R2(I_POWERED_MINECART, 1, 0, B_FURNACE, 1, I_MINECART, 1),
+    R1(I_BOAT,           1, 1, B_PLANKS, 5),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -671,6 +679,18 @@ void item_icon(item_t it, uint16_t out[256])
             break;
         case I_EGG:
             if ((x - 8) * (x - 8) * 4 + (y - 9) * (y - 9) * 3 < 110 - y * 2) c = (x < 7 && y < 8) ? px(255, 248, 230) : px(236, 220, 190);
+            break;
+        case I_BOAT:                                       /* 0.9: a wooden hull from the side */
+            if (y >= 6 && y <= 11 && x >= 1 + (y - 6) / 2 && x <= 14 - (y - 6) / 2) c = (y == 6 || x % 4 == 0) ? px(110, 80, 44) : px(150, 112, 66);
+            if (y == 7 && x >= 3 && x <= 12) c = px(80, 56, 30);
+            break;
+        case I_MINECART: case I_STORAGE_MINECART: case I_POWERED_MINECART:   /* 0.9: an iron tub on wheels, and what it carries */
+            if (y >= 7 && y <= 12 && x >= 1 && x <= 14) c = (y == 7 || x == 1 || x == 14) ? px(176, 176, 182) : px(120, 120, 126);
+            if (y == 13 && (x == 3 || x == 4 || x == 11 || x == 12)) c = px(46, 46, 50);
+            if (it == I_STORAGE_MINECART && y >= 2 && y <= 6 && x >= 3 && x <= 12)
+                c = y == 2 ? px(176, 124, 64) : (x == 7 || x == 8) && y == 4 ? px(60, 60, 60) : px(140, 96, 48);
+            if (it == I_POWERED_MINECART && y >= 2 && y <= 6 && x >= 3 && x <= 12)
+                c = x >= 6 && x <= 9 && y >= 4 ? px(36, 36, 38) : px(112, 112, 116);
             break;
         case I_SADDLE:                                     /* the seat, its flaps and a buckle */
             if (y >= 4 && y <= 8 && x >= 3 && x <= 12) c = y == 4 ? px(170, 100, 54) : px(130, 70, 36);

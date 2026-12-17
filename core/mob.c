@@ -32,6 +32,8 @@ static const MobInfo MOBS[MOB_KINDS] = {
     { "Slime",    16, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2 },   /* box and health for size 1; see mob_width */
     { "Ghast",    10, 8192,16384, 260, 1, 0, I_GUNPOWDER, 2 },   /* 0.7: the Nether */
     { "Zombie Pigman", 20, 1229, 7373, 470, 0, 5, I_COOKED_PORKCHOP, 1 },   /* leaves you be until one is hit */
+    { "Boat",      5, 3072, 2458,   0, 0, 0, I_BOAT,      1 },   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */
+    { "Minecart",  5, 2007, 2867,   0, 0, 0, I_MINECART,  1 },   /* 0.98 x 0.7 */
 };
 
 enum { MF_WALK = 16, MF_PANIC = 32 };
@@ -90,7 +92,7 @@ const char *sim_death_text(int cause)
     static const char *KILLED[MOB_KINDS] = {
         "A Pig got you", "A Cow got you", "A Sheep got you", "A Chicken got you", "A Zombie got you",
         "A Skeleton got you", "A Creeper got you", "A Spider got you", "A Squid got you", "A Wolf got you", "A Slime got you",
-        "A Ghast's fireball got you", "A Zombie Pigman got you" };
+        "A Ghast's fireball got you", "A Zombie Pigman got you", "A Boat got you", "A Minecart got you" };
     switch (cause) {
     case HURT_FALL:   return "You fell too far";
     case HURT_DROWN:  return "You ran out of air";
@@ -192,6 +194,7 @@ static int dark_spot(const World *w, const Sim *s, int32_t x, int32_t y, int32_t
 static void mob_free(Sim *s, Mob *m)
 {
     int i, id = IDX(s, m) + 1;
+    if (m->kind == MOB_MINECART) ride_forget(s, m);   /* 0.9 */
     memset(m, 0, sizeof(*m));
     for (i = 0; i < MOB_MAX; i++) {
         if (s->mob[i].ride == id) s->mob[i].ride = 0;
@@ -206,7 +209,14 @@ static void mob_die(Sim *s, Mob *m)
 {
     const MobInfo *t = &MOBS[m->kind];
     fx32 x = m->b.x, y = m->b.y + mob_height(m) / 2, z = m->b.z;
-    int n = (int)(sim_rand(s) % (t->most + 1u)), kind = m->kind, size = m->size;
+    int n, kind = m->kind, size = m->size;
+    if (IS_VEHICLE(kind)) {                             /* 0.9: a boat or minecart breaks into its item (ride.c) */
+        ride_broken(s, m);
+        s->hash = sim_mix(s->hash, 0xDE000000u | m->kind);
+        mob_free(s, m);
+        return;
+    }
+    n = (int)(sim_rand(s) % (t->most + 1u));
     if (m->kind == MOB_SHEEP) n = (m->flags & MF_SHEARED) ? 0 : 1;
     if (m->kind == MOB_SQUID) n = 1 + (int)(sim_rand(s) % 3);
     if (m->kind == MOB_SLIME && size > 1) n = 0;        /* only the smallest leave slimeballs */
@@ -232,6 +242,14 @@ static void mob_die(Sim *s, Mob *m)
 static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
 {
     int i;
+    if (IS_VEHICLE(m->kind) && m->health) {             /* 0.9: no flashing, no knock back; each hit counts (Beta) */
+        m->hurt = 10;
+        s->hash = sim_mix(s->hash, 0xDA000000u | (uint32_t)dmg);
+        if (dmg >= m->health || (by && s->creative)) mob_die(s, m);
+        else m->health = (uint8_t)(m->health - dmg);
+        (void)kx; (void)kz;
+        return 1;
+    }
     if (m->hurt || !m->health) return 0;
     m->hurt = 10;
     m->b.vx += kx; m->b.vz += kz;
@@ -262,6 +280,9 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
     else m->health = (uint8_t)(m->health - dmg);
     return 1;
 }
+
+Mob *mob_add(Sim *s, int kind, int32_t x, int32_t y, int32_t z) { return mob_new(s, kind, x, y, z); }
+void mob_remove(Sim *s, Mob *m) { mob_free(s, m); }
 
 static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
 {
@@ -477,7 +498,8 @@ static uint32_t arrows_tick(World *w, Sim *s)
             if (a->from != ARROW_SKELETON && a->from != ARROW_FIREBALL) {
                 for (n = 0; n < MOB_MAX; n++) {
                     Mob *m = &s->mob[n];
-                    if (m->health && inside_mob(m, a->x, a->y, a->z) && !(a->from == ARROW_EGG && a->age < 3 && m->kind == MOB_CHICKEN)) {
+                    if (m->health && inside_mob(m, a->x, a->y, a->z) && !(a->from == ARROW_EGG && a->age < 3 && m->kind == MOB_CHICKEN)
+                        && !(IS_VEHICLE(m->kind) && n + 1 == s->riding)) {   /* 0.9: not the boat or cart it was shot from */
                         if (a->from == ARROW_FIREBALL_BACK) {      /* 0.7.2: a fireball sent back hits hard, then bursts */
                             mob_damage(s, m, 20, a->vx / 5, a->vz / 5, 1);
                             ev |= explode(w, s, a->x, a->y, a->z, 1, HURT_MOB + MOB_GHAST);
@@ -529,7 +551,7 @@ static Mob *mob_looked_at(World *w, Sim *s)
     int i;
     e[0] = p->x; e[1] = p->y + EYE_H; e[2] = p->z;
     look_dir(p, &d[0], &d[1], &d[2]);
-    if (r.hit) {                                        /* a block in the way stops the reach */
+    if (r.hit && !IS_RAIL(state_base(world_get(w, r.x, r.y, r.z)))) {   /* a block in the way stops the reach (0.9: not a cart's rail) */
         lo[0] = FXI(r.x); lo[1] = FXI(r.y); lo[2] = FXI(r.z);
         hi[0] = lo[0] + FX_ONE; hi[1] = lo[1] + FX_ONE; hi[2] = lo[2] + FX_ONE;
         tb = ray_box(e, d, lo, hi);
@@ -538,7 +560,8 @@ static Mob *mob_looked_at(World *w, Sim *s)
     for (i = 0; i < MOB_MAX; i++) {
         Mob *m = &s->mob[i];
         fx32 tm, hw;
-        if (!m->health || !sim_in_area(s, fx_floor(m->b.x), fx_floor(m->b.z), 2) || IDX(s, m) + 1 == s->riding) continue;
+        if (!m->health || !sim_in_area(s, fx_floor(m->b.x), fx_floor(m->b.z), 2) || (IDX(s, m) + 1 == s->riding && !IS_VEHICLE(m->kind)))
+            continue;                                   /* 0.9: the boat or cart the player sits in can still be used or hit */
         hw = mob_width(m);
         lo[0] = m->b.x - hw; lo[1] = m->b.y; lo[2] = m->b.z - hw;
         hi[0] = m->b.x + hw; hi[1] = m->b.y + mob_height(m); hi[2] = m->b.z + hw;
@@ -547,12 +570,13 @@ static Mob *mob_looked_at(World *w, Sim *s)
     }
     return hit;
 }
+Mob *mob_aimed(World *w, Sim *s) { return mob_looked_at(w, s); }
 
 /* tame wolves that are not sitting go for this creature */
 static void wolves_go_for(Sim *s, const Mob *foe)
 {
     int i;
-    if (foe->kind == MOB_WOLF && (foe->flags & MF_TAMED)) return;
+    if ((foe->kind == MOB_WOLF && (foe->flags & MF_TAMED)) || IS_VEHICLE(foe->kind)) return;
     for (i = 0; i < MOB_MAX; i++) {
         Mob *o = &s->mob[i];
         if (o->health && o->kind == MOB_WOLF && (o->flags & MF_TAMED) && !(o->flags & MF_SIT) && o != foe) o->foe = (uint8_t)(IDX(s, foe) + 1);
@@ -807,7 +831,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     TickInput in;
     fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed, hw = mob_width(m), h = mob_height(m);
     int32_t bx = fx_floor(m->b.x), bz = fx_floor(m->b.z);
-    int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding, was_ground;
+    int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
     fx32 vy0;
     Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
@@ -822,6 +846,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     if (m->hurt) m->hurt--;
     if (m->cool) m->cool--;
     if (m->wait) m->wait--;
+    if (IS_VEHICLE(m->kind)) return ride_tick(w, s, m);   /* 0.9: boats and minecarts (ride.c) */
     memset(&in, 0, sizeof(in));
     dist = len3(dx, dy, dz);
     if (mount && (!mount->health || mount->kind == MOB_SPIDER)) mount = NULL, m->ride = 0;   /* 0.7.3: a jockey from an older world gets off */
@@ -997,7 +1022,7 @@ static void count_mobs(const Sim *s, int n[3])
 {
     int i;
     n[0] = n[1] = n[2] = 0;
-    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health) n[group_of(s->mob[i].kind)]++;
+    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health && !IS_VEHICLE(s->mob[i].kind)) n[group_of(s->mob[i].kind)]++;
 }
 
 static int free_cell(const World *w, int32_t x, int32_t y, int32_t z)
@@ -1265,6 +1290,20 @@ static const MobBox PIGMAN[]  = { BX(-4, 0, -2, 4, 12, 2, 17, 12, 8),  BX(-4, 12
 static const MobBox SLIME[]   = { BX(-5, 0, -5, 5, 10, 5, 10, 24, 8),  BX(-3, 5, 5, -1, 7, 6, 3, 8, 3),
                                   BX(1, 5, 5, 3, 7, 6, 3, 8, 3) };
 
+/* 0.9: a boat (24 long, 16 wide), and a minecart's tub with what it carries */
+static const MobBox BOAT[]    = { BX(-8, 0, -12, 8, 2, 12, 18, 13, 8), BX(-8, 2, -12, -6, 6, 12, 20, 15, 9),
+                                  BX(6, 2, -12, 8, 6, 12, 20, 15, 9),  BX(-6, 2, -12, 6, 6, -10, 20, 15, 9),
+                                  BX(-6, 2, 10, 6, 6, 12, 20, 15, 9) };
+static const MobBox CART[]    = { BX(-8, 1, -10, 8, 3, 10, 15, 15, 16), BX(-8, 3, -10, -7, 10, 10, 20, 20, 21),
+                                  BX(7, 3, -10, 8, 10, 10, 20, 20, 21),  BX(-7, 3, -10, 7, 10, -9, 20, 20, 21),
+                                  BX(-7, 3, 9, 7, 10, 10, 20, 20, 21),
+                                  BX(-7, 3, -7, 7, 16, 7, 21, 15, 8),    BX(-1, 11, 7, 1, 14, 8, 8, 8, 8) };   /* a chest and its lock */
+static const MobBox FURNACE_CART[] = { BX(-8, 1, -10, 8, 3, 10, 15, 15, 16), BX(-8, 3, -10, -7, 10, 10, 20, 20, 21),
+                                  BX(7, 3, -10, 8, 10, 10, 20, 20, 21),  BX(-7, 3, -10, 7, 10, -9, 20, 20, 21),
+                                  BX(-7, 3, 9, 7, 10, 10, 20, 20, 21),
+                                  BX(-7, 3, -7, 7, 16, 7, 14, 14, 14),   BX(-3, 5, 7, 3, 10, 8, 3, 3, 3),     /* a furnace, cold */
+                                  BX(-3, 5, 7, 3, 10, 8, 31, 20, 4) };   /* its mouth when it burns */
+
 /* 0.8: a dyed sheep's wool takes its colour (channels 0..31 from WOOL_RGB) */
 static const MobBox *sheep_model(int c)
 {
@@ -1297,6 +1336,17 @@ int mob_model(const Mob *m, const MobBox **out, int *scale)
     case MOB_SLIME:    *out = SLIME;    *scale = m->size ? m->size : 1; return 3;
     case MOB_GHAST:    *out = GHAST;    *scale = 4; return 7;
     case MOB_PIGMAN:   *out = PIGMAN;   return 6;
+    case MOB_BOAT:     *out = BOAT;     return 5;
+    case MOB_MINECART:
+        if (CART_KIND(m) == CART_POWERED) {
+            static MobBox lit[7];
+            if (!m->timer) { *out = FURNACE_CART; return 7; }
+            if (!lit[0].x1) { memcpy(lit, FURNACE_CART, sizeof(lit)); lit[6] = FURNACE_CART[7]; }
+            *out = lit;
+            return 7;
+        }
+        *out = CART;
+        return CART_KIND(m) == CART_STORAGE ? 7 : 5;
     }
     *out = NULL;
     return 0;

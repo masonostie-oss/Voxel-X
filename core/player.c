@@ -104,6 +104,20 @@ void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 heigh
     box_hw = HALF_W; box_h = HEIGHT;
 }
 
+/* 0.9: moves a vehicle's box by a step, x then z then y, stopping at blocks; no walking, no steps up. Returns the axes
+ * that were stopped: 1 x, 2 z, 4 y */
+int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz)
+{
+    int hit = 0;
+    box_hw = half_w; box_h = height;
+    if (dx && move_axis(w, p, 0, dx)) hit |= 1;
+    if (dz && move_axis(w, p, 2, dz)) hit |= 2;
+    if (dy && move_axis(w, p, 1, dy)) hit |= 4;
+    if (dy) p->on_ground = (hit & 4) && dy < 0;
+    box_hw = HALF_W; box_h = HEIGHT;
+    return hit;
+}
+
 /* 0.7.3: does the body's box touch a cobweb? */
 static int in_web(World *w, const Player *p)
 {
@@ -217,6 +231,10 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
     if (b->shape == SHAPE_CROSS)
         return x >= 1024 && x < 3072 && y >= 0 && y < 3072 && z >= 1024 && z < 3072 ? PLANT_BOX : NULL;
     if (b->shape == SHAPE_FLAT) return y < 1024 ? FLAT_BOX : NULL;
+    if (b->shape == SHAPE_RAIL_UP) {                  /* 0.9: an ascending rail: aim at it as a half block */
+        static const uint8_t UP_BOX[6] = { 0, 0, 0, 4, 2, 4 };
+        return y < 2048 ? UP_BOX : NULL;
+    }
     if (b->shape >= SHAPE_TORCH_S && b->shape <= SHAPE_TORCH_W) {     /* 0.7.2: aim at the stick by the wall */
         const uint8_t *q = WALL_TORCH[b->shape - SHAPE_TORCH_S];
         return x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024 ? q : NULL;

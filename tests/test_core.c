@@ -2588,7 +2588,7 @@ static void test_left081(void)
     {
         Inventory inv;
         r = recipe_for(B_BROWN_WOOL, 1);
-        CHECK(r == RECIPE_N - 1, "the brown wool recipe is the last one");
+        CHECK(r >= 0 && RECIPES[r].out == B_BROWN_WOOL, "the brown wool recipe is there");   /* 0.9: later recipes follow it */
         memset(&inv, 0, sizeof(inv));
         slots_add(inv.s, INV_N, I_COCOA_BEANS, 1); slots_add(inv.s, INV_N, B_BROWN_WOOL, 2);
         CHECK(!can_craft(&inv, r), "brown wool cannot be dyed brown");
@@ -3469,6 +3469,215 @@ static void test_audit083(void)
     printf("  audit 0.8.3: spawner at %d,%d,%d\n", (int)d.x, (int)d.y, (int)d.z);
 }
 
+/* 0.9: rails join as they are laid, powered and detector rails, minecarts on rails (curves, slopes, brakes, boosts,
+ * rail ends), riding, storage and powered carts, boats on water, and how a slope is drawn */
+static void test_ride09(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    RayHit r;
+    Mob *m;
+    int i, x, z, k, found, ci, curve_x = 0, slope_x = 0, boost_v = 0, off_end = 0, boat_y = 0, boat_dx = 0;
+    uint32_t ev;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+
+    /* the states, textures and recipes */
+    CHECK(BLOCKS[st("rail[shape=ascending_east]")].shape == SHAPE_RAIL_UP && BLOCKS[st("rail[shape=north_west]")].tex[2] == T_RAIL_CORNER
+          && BLOCKS[st("powered_rail[shape=east_west,powered=true]")].tex[2] == T_POWERED_RAIL_ON
+          && BLOCKS[st("detector_rail[shape=ascending_south,powered=true]")].level == 5, "rail states: 10 plain shapes, 6 powered and detector ones");
+    CHECK(recipe_of(B_RAIL) >= 0 && RECIPES[recipe_of(B_RAIL)].nout == 16 && recipe_of(B_POWERED_RAIL) >= 0 && recipe_of(B_DETECTOR_RAIL) >= 0
+          && recipe_of(I_MINECART) >= 0 && recipe_of(I_STORAGE_MINECART) >= 0 && recipe_of(I_POWERED_MINECART) >= 0
+          && recipe_of(I_BOAT) >= 0 && RECIPES[recipe_of(I_BOAT)].n[0] == 5, "rail, cart and boat recipes");
+
+    /* laid rails join: a corner, and a slope up onto a block */
+#define LAY(it, X, Y, Z) do { memset(&r, 0, sizeof(r)); r.hit = 1; r.x = (X); r.y = (Y) - 1; r.z = (Z); r.px = (X); r.py = (Y); r.pz = (Z); \
+        s.inv.s[0].item = (it); s.inv.s[0].count = 10; s.inv.sel = 0; in.press = SIM_PLACE; ev = 0; ride_place(w, &s, &in, &r, &ev); in.press = 0; } while (0)
+    LAY(B_RAIL, 0, 101, 0); LAY(B_RAIL, 1, 101, 0); LAY(B_RAIL, 0, 101, 1);
+    CHECK(has_prop(w, 0, 101, 0, "south_east") && has_prop(w, 1, 101, 0, "east_west") && has_prop(w, 0, 101, 1, "north_south"), "rails join into a corner");
+    world_set(w, 4, 101, 0, B_STONE);
+    LAY(B_RAIL, 4, 102, 0); LAY(B_RAIL, 3, 101, 0);
+    CHECK(has_prop(w, 3, 101, 0, "ascending_east") && has_prop(w, 4, 102, 0, "east_west"), "a rail climbs onto a block");
+    sim_set_block(w, &s, 4, 101, 0, B_AIR);
+    step_n(w, &s, &in, 4);
+    CHECK(world_get(w, 4, 102, 0) == B_AIR && world_get(w, 3, 101, 0) == B_AIR && drops_of(&s, B_RAIL) == 2, "rails with nothing to lie or lean on pop off");
+
+    /* a powered rail passes power along 8 more */
+    put(w, &s, -1, 101, 3, "lever[facing=up,powered=false]");
+    for (x = 0; x < 10; x++) put(w, &s, x, 101, 3, "powered_rail[shape=east_west,powered=false]");
+    rs_use(w, &s, -1, 101, 3);
+    step_n(w, &s, &in, 20);
+    for (x = 0, k = 0; x < 10; x++) k += rs_on(world_get(w, x, 101, 3)) << x;
+    CHECK(k == 0x1FF, "a lever powers 9 powered rails in a row, not the 10th");
+    rs_use(w, &s, -1, 101, 3);
+    step_n(w, &s, &in, 20);
+    for (x = 0, k = 0; x < 10; x++) k += rs_on(world_get(w, x, 101, 3));
+    CHECK(k == 0, "and they all go off with it");
+
+    /* a cart on a straight run: an unpowered powered rail stops it, a powered one sends it off the end */
+    for (x = 0; x < 15; x++) put(w, &s, x, 101, 6, x == 10 ? "powered_rail[shape=east_west,powered=false]" : "rail[shape=east_west]");
+    m = mob_add(&s, MOB_MINECART, 8, 101, 6);
+    ci = (int)(m - s.mob);
+    m->b.vx = 600;
+    step_n(w, &s, &in, 40);
+    CHECK(fx_floor(m->b.x) == 10 && m->b.vx == 0 && m->b.z == FXI(6) + 2048 && m->b.y == FXI(101), "an unpowered powered rail stops the cart");
+    put(w, &s, 10, 101, 7, "lever[facing=up,powered=false]");
+    rs_use(w, &s, 10, 101, 7);
+    step_n(w, &s, &in, 4);
+    m->b.vx = 100;
+    for (k = 0; k < 60; k++) {
+        sim_step(w, &s, &in);
+        if (m->b.vx > boost_v) boost_v = m->b.vx;
+        if (fx_floor(m->b.x) >= 15) off_end = 1;
+    }
+    CHECK(boost_v > 300 && off_end, "a powered rail speeds it up, and it rolls off the end of the rails");
+    mob_remove(&s, m);
+
+    /* a curve turns it, and a slope rolls it down */
+    for (z = 0; z < 7; z++) LAY(B_RAIL, 18, 101, z);
+    for (x = 19; x < 23; x++) LAY(B_RAIL, x, 101, 6);
+    CHECK(has_prop(w, 18, 101, 6, "north_east"), "the corner turns east");
+    m = mob_add(&s, MOB_MINECART, 18, 101, 1);
+    m->b.vz = 1200;
+    step_n(w, &s, &in, 60);
+    curve_x = m->b.x;
+    CHECK(fx_floor(m->b.z) == 6 && curve_x > FXI(19) && m->b.z == FXI(6) + 2048, "the cart follows the curve");
+    mob_remove(&s, m);
+    world_set(w, -1, 101, 9, B_STONE);
+    LAY(B_RAIL, -1, 102, 9); LAY(B_RAIL, -2, 101, 9); LAY(B_RAIL, -3, 101, 9); LAY(B_RAIL, -4, 101, 9);
+    m = mob_add(&s, MOB_MINECART, -2, 101, 9);
+    step_n(w, &s, &in, 40);
+    slope_x = m->b.x;
+    CHECK(has_prop(w, -2, 101, 9, "ascending_east") && slope_x < FXI(-2) && m->b.y == FXI(101), "a cart on a slope rolls down");
+    mob_remove(&s, m);
+
+    /* a detector rail gives power while a cart is on it */
+    put(w, &s, 16, 101, 8, "detector_rail[shape=east_west,powered=false]");
+    put(w, &s, 17, 101, 8, "rail[shape=east_west]");
+    put(w, &s, 16, 101, 9, "redstone_wire[power=0]");
+    m = mob_add(&s, MOB_MINECART, 16, 101, 8);
+    step_n(w, &s, &in, 4);
+    CHECK(rs_on(world_get(w, 16, 101, 8)) && BLOCKS[world_get(w, 16, 101, 9)].level > 0, "a cart on a detector rail powers it, and the wire beside it");
+    m->b.x = FXI(17) + 2048;
+    step_n(w, &s, &in, 25);
+    CHECK(!rs_on(world_get(w, 16, 101, 8)) && BLOCKS[world_get(w, 16, 101, 9)].level == 0, "and it lets go once the cart has gone");
+    mob_remove(&s, m);
+
+    /* riding: the use button gets in, sneaking gets out; the seat sits low in the cart */
+    m = mob_add(&s, MOB_MINECART, 5, 101, 6);
+    ci = (int)(m - s.mob);
+    s.pl.x = FXI(3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048;
+    for (found = 0, k = -15000; k <= 15000 && !found; k += 250) {
+        s.pl.yaw = 16384; s.pl.pitch = (int16_t)k;
+        if (mob_aimed(w, &s) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
+    }
+    click(w, &s, &in);
+    CHECK(found && s.riding == ci + 1 && s.pl.y == m->b.y + 410, "use gets into a minecart");
+    in.down = 1;
+    sim_step(w, &s, &in);
+    in.down = 0;
+    CHECK(!s.riding, "sneaking gets out");
+    mob_remove(&s, m);
+
+    /* a storage cart keeps 27 slots, saved with the world; broken it gives back the cart, the chest and its load */
+    s.pl.x = FXI(3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048;
+    s.inv.s[0].item = I_STORAGE_MINECART; s.inv.s[0].count = 1; s.inv.sel = 0;
+    CHECK(aim_at(w, &s, &in, 5, 101, 6), "aim at the rail");
+    click(w, &s, &in);
+    for (i = 0, m = NULL; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_MINECART) m = &s.mob[i];
+    CHECK(m && CART_KIND(m) == CART_STORAGE && !s.inv.s[0].count, "a storage cart goes on the rail");
+    if (m) {
+        for (found = 0, k = -15000; k <= 15000 && !found; k += 250) {
+            s.pl.yaw = 16384; s.pl.pitch = (int16_t)k;
+            if (mob_aimed(w, &s) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
+        }
+        ev = click(w, &s, &in);
+        CHECK((ev & SIM_EV_OPEN_CHEST) && s.open == OPEN_CHEST && sim_slot(&s, SLOT_C + 26) != NULL, "using it opens its 27 slots");
+        if (sim_slot(&s, SLOT_C + 3)) { sim_slot(&s, SLOT_C + 3)->item = I_DIAMOND; sim_slot(&s, SLOT_C + 3)->count = 3; }
+        sim_pack(&s, buf);
+        memset(&t, 0, sizeof(t));
+        sim_unpack(&t, buf);
+        CHECK(sim_digest(&t) == sim_digest(&s) && sim_slot(&t, SLOT_C + 3) && sim_slot(&t, SLOT_C + 3)->count == 3, "the cart and its load pack and unpack");
+        in.press = 0;
+        for (k = 0; k < 30 && m->health; k++) {
+            in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0; sim_step(w, &s, &in);
+        }
+        CHECK(!m->health && s.open == OPEN_NONE && drops_of(&s, I_MINECART) == 1 && drops_of(&s, B_CHEST) == 1 && drops_of(&s, I_DIAMOND) == 3 && k >= 5,
+              "five punches break it into the cart, the chest and what it held");
+    }
+
+    /* a powered cart burns coal and pushes away from the player */
+    s.inv.s[0].item = I_POWERED_MINECART; s.inv.s[0].count = 1;
+    click(w, &s, &in);
+    for (i = 0, m = NULL; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_MINECART) m = &s.mob[i];
+    CHECK(m && CART_KIND(m) == CART_POWERED, "a powered cart goes on the rail");
+    if (m) {
+        fx32 x0 = m->b.x;
+        s.inv.s[0].item = I_COAL; s.inv.s[0].count = 2;
+        click(w, &s, &in);
+        CHECK(m->timer > 0 && s.inv.s[0].count == 1, "coal goes in");
+        step_n(w, &s, &in, 40);
+        CHECK(m->b.x > x0 + FXI(1) && m->timer > 0, "and it drives itself along");
+        mob_remove(&s, m);
+    }
+
+    /* a boat sits on water, is paddled the way the rider looks, and breaks up on a bank */
+    for (z = 14; z < 23; z++) for (x = 16; x < 23; x++) { world_set(w, x, 99, z, B_STONE); world_set(w, x, 100, z, B_WATER); }
+    while (world_stream(w, 1)) { }
+    s.pl.x = FXI(19) + 2048; s.pl.y = FXI(102); s.pl.z = FXI(16) + 2048;
+    m = mob_add(&s, MOB_BOAT, 19, 101, 18);
+    ci = (int)(m - s.mob);
+    step_n(w, &s, &in, 80);
+    boat_y = m->b.y;
+    CHECK(boat_y > FXI(100) + 2048 && boat_y < FXI(101), "a boat sits on the water");
+    s.riding = (uint8_t)(ci + 1);
+    in.fwd = 1; in.yaw = 16384; in.pitch = 0;
+    step_n(w, &s, &in, 20);
+    in.fwd = 0;
+    boat_dx = m->b.x - (FXI(19) + 2048);
+    CHECK(boat_dx > 2048 && s.pl.y == m->b.y + 205, "paddling moves it the way the rider looks");
+    m->b.vx = 1500;
+    step_n(w, &s, &in, 20);
+    CHECK(!m->health && !s.riding && count_item(&s, B_PLANKS) == 3 && count_item(&s, I_STICK) == 2, "a fast knock on the bank breaks it into planks and sticks");
+    m = mob_add(&s, MOB_BOAT, 17, 101, 18);
+    step_n(w, &s, &in, 20);
+    s.pl.x = FXI(15) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(18) + 2048;
+    for (found = 0, k = -15000; k <= 15000 && !found; k += 250) {
+        s.pl.yaw = 16384; s.pl.pitch = (int16_t)k;
+        if (mob_aimed(w, &s) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
+    }
+    for (k = 0; k < 30 && m->health; k++) { in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0; sim_step(w, &s, &in); }
+    CHECK(found && !m->health && count_item(&s, I_BOAT) == 1, "punched, it gives the boat back");
+
+    /* a slope is drawn tilted, a block high */
+    while (world_mesh_near(w, 100)) { }
+    {
+        Column *c = world_column(w, floor_shift(-2, 4), floor_shift(9, 4));
+        MeshChunk *mc;
+        uint8_t pos[4][3], uv[4][2];
+        int lo = 255, hi = 0;
+        for (mc = c ? c->sec[101 >> 4].mesh : NULL; mc; mc = mc->next) for (i = 0; i < mc->n; i++) {
+            if (mc->q[i].tex != T_RAIL || !(mc->q[i].face & QUAD_SLOPE)) continue;
+            quad_corners(&mc->q[i], pos, uv);
+            for (k = 0; k < 4; k++) { if (pos[k][1] < lo) lo = pos[k][1]; if (pos[k][1] > hi) hi = pos[k][1]; }
+        }
+        CHECK(hi - lo == 4, "an ascending rail is drawn as a slope");
+    }
+#undef LAY
+    printf("  ride 0.9: curve to x %d, slope to x %d, boost %d, boat at y %d moved %d\n", curve_x, slope_x, boost_v, boat_y, boat_dx);
+    free(w);
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -4020,6 +4229,7 @@ int main(void)
     test_home08();
     test_signs08();
     test_fixes081();
+    test_ride09();
     test_left081();
     test_speed082();
     test_bugs081();
