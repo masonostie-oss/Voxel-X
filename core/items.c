@@ -145,6 +145,7 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_LADDER].burn = BLOCK_ITEMS[B_FENCE].burn = BLOCK_ITEMS[B_TRAPDOOR].burn = BLOCK_ITEMS[B_BOOKSHELF].burn = 300;
     BLOCK_ITEMS[B_COBBLE].smelt = B_STONE;
     BLOCK_ITEMS[B_SAND].smelt = B_GLASS;
+    BLOCK_ITEMS[B_CACTUS].smelt = I_CACTUS_GREEN;       /* 0.8, as in Beta */
     BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
     BLOCK_ITEMS[B_GOLD_ORE].smelt = I_GOLD_INGOT;
     BLOCK_ITEMS[B_DEAD_BUSH].burn = 100;
@@ -337,6 +338,46 @@ const Recipe RECIPES[] = {
     R1(B_SPRUCE_BUTTON, 1, 0, B_SPRUCE_PLANKS, 1),
     R1(B_BIRCH_PLATE,   1, 0, B_BIRCH_PLANKS, 2),
     R1(B_SPRUCE_PLATE,  1, 0, B_SPRUCE_PLANKS, 2),
+    /* 0.8: farming, food and dyes (shapeless, so a hoe is its 2 heads and 2 sticks) */
+    R2(I_WOOD_HOE,     1, 1, B_PLANKS, 2, I_STICK, 2),
+    R2(I_STONE_HOE,    1, 1, B_COBBLE, 2, I_STICK, 2),
+    R2(I_IRON_HOE,     1, 1, I_IRON_INGOT, 2, I_STICK, 2),
+    R2(I_GOLD_HOE,     1, 1, I_GOLD_INGOT, 2, I_STICK, 2),
+    R2(I_DIAMOND_HOE,  1, 1, I_DIAMOND, 2, I_STICK, 2),
+    R1(I_BREAD,        1, 1, I_WHEAT, 3),
+    R4(B_CAKE,         1, 1, I_MILK_BUCKET, 3, I_SUGAR, 2, I_EGG, 1, I_WHEAT, 3),   /* the 3 buckets come back empty */
+    R2(I_GOLDEN_APPLE, 1, 1, B_GOLD_BLOCK, 8, I_APPLE, 1),
+    R1(I_BONE_MEAL,    3, 0, I_BONE, 1),
+    R1(I_ROSE_RED,     2, 0, B_ROSE, 1),
+    R1(I_DANDELION_YELLOW, 2, 0, B_DANDELION, 1),
+    R2(I_ORANGE_DYE,   2, 0, I_ROSE_RED, 1, I_DANDELION_YELLOW, 1),
+    R2(I_PINK_DYE,     2, 0, I_ROSE_RED, 1, I_BONE_MEAL, 1),
+    R2(I_LIME_DYE,     2, 0, I_CACTUS_GREEN, 1, I_BONE_MEAL, 1),
+    R2(I_GRAY_DYE,     2, 0, I_INK_SAC, 1, I_BONE_MEAL, 1),
+    R2(I_LIGHT_GRAY_DYE, 2, 0, I_GRAY_DYE, 1, I_BONE_MEAL, 1),
+    R2(I_LIGHT_GRAY_DYE, 3, 0, I_INK_SAC, 1, I_BONE_MEAL, 2),
+    R2(I_LIGHT_BLUE_DYE, 2, 0, I_LAPIS, 1, I_BONE_MEAL, 1),
+    R2(I_CYAN_DYE,     2, 0, I_LAPIS, 1, I_CACTUS_GREEN, 1),
+    R2(I_PURPLE_DYE,   2, 0, I_LAPIS, 1, I_ROSE_RED, 1),
+    R2(I_MAGENTA_DYE,  2, 0, I_PURPLE_DYE, 1, I_PINK_DYE, 1),
+    R3(I_MAGENTA_DYE,  3, 0, I_LAPIS, 1, I_ROSE_RED, 1, I_PINK_DYE, 1),
+    R3(I_MAGENTA_DYE,  4, 0, I_LAPIS, 1, I_ROSE_RED, 2, I_BONE_MEAL, 1),
+    /* a dye and wool of any other colour make wool of the dye's colour (bone meal: white). No brown: no cocoa yet */
+    R2(B_ORANGE_WOOL,  1, 0, I_ORANGE_DYE, 1, B_WOOL, 1),
+    R2(B_MAGENTA_WOOL, 1, 0, I_MAGENTA_DYE, 1, B_WOOL, 1),
+    R2(B_LIGHT_BLUE_WOOL, 1, 0, I_LIGHT_BLUE_DYE, 1, B_WOOL, 1),
+    R2(B_YELLOW_WOOL,  1, 0, I_DANDELION_YELLOW, 1, B_WOOL, 1),
+    R2(B_LIME_WOOL,    1, 0, I_LIME_DYE, 1, B_WOOL, 1),
+    R2(B_PINK_WOOL,    1, 0, I_PINK_DYE, 1, B_WOOL, 1),
+    R2(B_GRAY_WOOL,    1, 0, I_GRAY_DYE, 1, B_WOOL, 1),
+    R2(B_LIGHT_GRAY_WOOL, 1, 0, I_LIGHT_GRAY_DYE, 1, B_WOOL, 1),
+    R2(B_CYAN_WOOL,    1, 0, I_CYAN_DYE, 1, B_WOOL, 1),
+    R2(B_PURPLE_WOOL,  1, 0, I_PURPLE_DYE, 1, B_WOOL, 1),
+    R2(B_BLUE_WOOL,    1, 0, I_LAPIS, 1, B_WOOL, 1),
+    R2(B_GREEN_WOOL,   1, 0, I_CACTUS_GREEN, 1, B_WOOL, 1),
+    R2(B_RED_WOOL,     1, 0, I_ROSE_RED, 1, B_WOOL, 1),
+    R2(B_BLACK_WOOL,   1, 0, I_INK_SAC, 1, B_WOOL, 1),
+    R2(B_WOOL,         1, 0, I_BONE_MEAL, 1, B_WOOL, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -348,9 +389,20 @@ static int any_wood(int r, int i)
         && !IS_BUTTON(o) && !IS_WOOD_PLATE(o);
 }
 
+/* 0.8: dyeing wool takes wool of any colour but the one it makes */
+static int any_wool(int r, int i)
+{
+    return RECIPES[r].in[i] == B_WOOL && IS_WOOL(RECIPES[r].out);
+}
+
 int craft_count(const Inventory *inv, int r, int i)
 {
     if (any_wood(r, i)) return inv_count(inv, B_PLANKS) + inv_count(inv, B_BIRCH_PLANKS) + inv_count(inv, B_SPRUCE_PLANKS);
+    if (any_wool(r, i)) {
+        int c, n = 0;
+        for (c = 0; c < 16; c++) if (WOOL_OF(c) != RECIPES[r].out) n += inv_count(inv, (item_t)WOOL_OF(c));
+        return n;
+    }
     return inv_count(inv, RECIPES[r].in[i]);
 }
 
@@ -366,6 +418,14 @@ void craft_take(Inventory *inv, int r)
             for (k = 0; k < 3 && n > 0; k++) {
                 int have = inv_count(inv, W[k]), take = have < n ? have : n;
                 inv_take(inv, W[k], take);
+                n -= take;
+            }
+        } else if (any_wool(r, i)) {                    /* white first, then the colours in order */
+            int c;
+            for (c = 0; c < 16 && n > 0; c++) {
+                item_t wool = (item_t)WOOL_OF(c);
+                int have = wool == RECIPES[r].out ? 0 : inv_count(inv, wool), take = have < n ? have : n;
+                inv_take(inv, wool, take);
                 n -= take;
             }
         } else inv_take(inv, RECIPES[r].in[i], n);
@@ -425,6 +485,47 @@ int sky_dark(uint32_t time)
 static unsigned h16(int x, int y) { unsigned h = (unsigned)(x * 73 + y * 151) * 2654435761u; return h >> 24; }
 static uint16_t px(int r, int g, int b) { return (uint16_t)(0x8000 | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3)); }
 
+/* 0.8: the wool colour a dye gives (0 white .. 15 black, as WOOL_RGB). Ink and lapis are Beta's black and blue */
+int dye_color(item_t it)
+{
+    switch (it) {
+    case I_BONE_MEAL: return 0;
+    case I_ORANGE_DYE: return 1;
+    case I_MAGENTA_DYE: return 2;
+    case I_LIGHT_BLUE_DYE: return 3;
+    case I_DANDELION_YELLOW: return 4;
+    case I_LIME_DYE: return 5;
+    case I_PINK_DYE: return 6;
+    case I_GRAY_DYE: return 7;
+    case I_LIGHT_GRAY_DYE: return 8;
+    case I_CYAN_DYE: return 9;
+    case I_PURPLE_DYE: return 10;
+    case I_LAPIS: return 11;
+    case I_CACTUS_GREEN: return 13;
+    case I_ROSE_RED: return 14;
+    case I_INK_SAC: return 15;
+    default: return -1;
+    }
+}
+
+/* 0.8: the dye icons, in their wool colour. Dyes from a plant are a squeezed blob, mixed dyes and bone meal a heap of powder */
+static void dye_icon(item_t it, uint16_t out[256])
+{
+    const uint8_t *k = WOOL_RGB[dye_color(it)];
+    int blob = it == I_ROSE_RED || it == I_DANDELION_YELLOW || it == I_CACTUS_GREEN, x, y;
+    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+        int on, hi, lo;
+        if (blob) on = (x - 8) * (x - 8) + (y - 9) * (y - 9) < 22 || (y >= 3 && y <= 5 && x >= 7 + (5 - y) && x <= 9 - (5 - y) + 1);
+        else on = (x - 8) * (x - 8) + (y - 10) * (y - 10) * 3 < 44 && y >= 5 && (h16(x, y) % 5);
+        if (!on) continue;
+        hi = blob ? (x < 7 && y < 9) : (h16(y, x) % 4 == 0);
+        lo = blob ? (x + y > 19) : ((x + y) % 5 == 0);
+        if (hi) out[y * 16 + x] = px(k[0] + (255 - k[0]) / 3, k[1] + (255 - k[1]) / 3, k[2] + (255 - k[2]) / 3);
+        else if (lo) out[y * 16 + x] = px(k[0] * 2 / 3, k[1] * 2 / 3, k[2] * 2 / 3);
+        else out[y * 16 + x] = px(k[0], k[1], k[2]);
+    }
+}
+
 void item_icon(item_t it, uint16_t out[256])
 {
     const ItemInfo *t = item_info(it);
@@ -435,7 +536,8 @@ void item_icon(item_t it, uint16_t out[256])
     if (t->tier == 2) head = px(130, 130, 134);
     if (t->tier == 3) head = px(220, 220, 226);
     if (t->tier == 4) head = px(110, 230, 226);
-    if (it >= I_GOLD_PICK && it <= I_GOLD_SWORD) head = px(246, 214, 60);
+    if ((it >= I_GOLD_PICK && it <= I_GOLD_SWORD) || it == I_GOLD_HOE) head = px(246, 214, 60);
+    if (dye_color(it) >= 0 && it != I_INK_SAC && it != I_LAPIS) { dye_icon(it, out); return; }   /* 0.8 */
     if (t->tool == TOOL_ARMOR) {                          /* 0.7.1: a helmet, chestplate, leggings or boots, in the material's colour */
         static const uint8_t COL[5][3] = { { 160, 92, 50 }, { 150, 150, 156 }, { 220, 220, 226 }, { 246, 214, 60 }, { 110, 230, 226 } };
         int kind = (it - I_LEATHER_HELMET) / 4;
@@ -573,6 +675,27 @@ void item_icon(item_t it, uint16_t out[256])
             int dx = x < 8 ? 7 - x : x - 8;
             if (y >= 3 && y <= 12 && dx <= 5 - (y < 6 ? 6 - y : y > 9 ? y - 9 : 0)) c = (h16(x, y) % 3) ? px(40, 70, 190) : px(110, 150, 240);
         } break;
+        /* 0.8: farming and food */
+        case I_SEEDS:                                      /* a scatter of small seeds */
+            if ((h16(x, y) % 5) == 0 && x >= 3 && x <= 12 && y >= 4 && y <= 13 && (x - 8) * (x - 8) + (y - 9) * (y - 9) < 26)
+                c = (x + y) % 2 ? px(70, 150, 50) : px(170, 190, 90);
+            break;
+        case I_WHEAT: {                                    /* a sheaf: stalks tied in the middle, heads at the top */
+            int sx = x - 8 + (y < 8 ? (y - 8) * (x - 8) / 8 : (8 - y) * (x - 8) / 10);
+            if (y >= 2 && y <= 14 && sx >= -3 && sx <= 3 && (x + (y < 6)) % 2 == 0) c = y < 6 ? px(170, 130, 40) : px(214, 186, 80);
+            if (y == 9 && x >= 6 && x <= 10) c = px(120, 90, 40);   /* the band */
+        } break;
+        case I_BREAD:                                      /* a long loaf with cuts across its crust */
+            if ((x - 8) * (x - 8) + (y - 9) * (y - 9) * 4 < 52) {
+                c = y < 9 ? px(196, 132, 60) : px(150, 92, 36);
+                if (y <= 8 && (x + y) % 4 == 0 && x > 3 && x < 13) c = px(236, 196, 120);
+            }
+            break;
+        case I_GOLDEN_APPLE:
+            if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(255, 246, 170) : (h16(x, y) % 5 ? px(236, 196, 50) : px(255, 230, 110));
+            if (x == 8 && y >= 1 && y <= 4) c = px(90, 60, 30);
+            if (y == 2 && (x == 9 || x == 10)) c = px(60, 150, 50);
+            break;
         case I_APPLE:
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);
             if (x == 8 && y >= 1 && y <= 4) c = px(90, 60, 30);
@@ -585,6 +708,7 @@ void item_icon(item_t it, uint16_t out[256])
             case TOOL_AXE:    if (x >= 9 && x <= 13 && y >= 2 && y <= 6 && x - y >= 5) c = head; break;
             case TOOL_SHOVEL: if (x >= 10 && x <= 13 && y >= 2 && y <= 5) c = head; break;
             case TOOL_SWORD:  if (d == 15 || d == 16) c = x <= 4 ? px(110, 80, 44) : head; if (x == 4 && y == 10) c = px(80, 60, 30); break;
+            case TOOL_HOE:    if ((y >= 2 && y <= 3 && x >= 8 && x <= 13) || (x == 13 && y == 4)) c = head; break;   /* 0.8: a blade across the top */
             }
             break;
         }

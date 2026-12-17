@@ -2124,6 +2124,283 @@ static void test_stash(World *a, World *b)
            stash_ok, stash_full, seen, seen);
 }
 
+
+/* ---- 0.8: farming, food and dyes ---- */
+static int drops_of(const Sim *s, item_t it)
+{
+    int i, n = 0;
+    for (i = 0; i < DROP_MAX; i++) if (s->drop[i].k.count && s->drop[i].k.item == it) n += s->drop[i].k.count;
+    return n;
+}
+
+static int farmland_is_wet(World *w, int32_t x, int32_t y, int32_t z)
+{
+    return world_get(w, x, y, z) == (bid_t)state_from_name("farmland[moisture=7]");
+}
+
+static void test_farm08(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    uint32_t ev;
+    int i, y, r, ok, tramples = 0, falls = 0, logs = 0, seeds, bites = 0;
+    const MobBox *bx;
+    int scale;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    for (y = 101; y < 118; y++) for (i = 12; i < 17; i++) for (r = 12; r < 17; r++) world_set(w, i, y, r, B_AIR);
+    world_set(w, 6, 103, 6, B_GLOWSTONE);               /* light for the crops, whatever the hour */
+    fill(w);
+    sim_init(&s, 0);
+    s.time = 1000;
+    memset(&in, 0, sizeof(in));
+#define STAND(a, b) do { s.pl.x = FXI(a) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(b) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; } while (0)
+#define CLICK(slot) do { memset(s.mob, 0, sizeof(s.mob)); in.sel = (uint8_t)(slot); in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
+    STAND(8, 8);
+    step_n(w, &s, &in, 2);
+    in.pitch = -PITCH_MAX;
+    s.inv.s[0].item = I_WOOD_HOE; s.inv.s[0].count = 1;
+    s.inv.s[1].item = I_SEEDS; s.inv.s[1].count = 10;
+    s.inv.s[2].item = I_BONE_MEAL; s.inv.s[2].count = 5;
+
+    /* a hoe tills grass or dirt with air over it, and wears */
+    world_set(w, 8, 100, 8, B_GRASS);
+    CLICK(0);
+    CHECK(state_base(world_get(w, 8, 100, 8)) == B_FARMLAND && s.inv.s[0].used == 1 && (ev & SIM_EV_PLACED), "a hoe tills grass into farmland");
+    CHECK(world_get(w, 8, 100, 8) == B_FARMLAND, "farmland far from water is dry");
+    STAND(9, 8); world_set(w, 9, 100, 8, B_STONE);
+    CLICK(0);
+    CHECK(world_get(w, 9, 100, 8) == B_STONE && s.inv.s[0].used == 1, "a hoe does nothing to stone");
+    world_set(w, 10, 100, 8, B_DIRT); world_set(w, 10, 101, 8, B_STONE);
+    STAND(8, 8);
+    CHECK(BLOCKS[B_FARMLAND].solid && SHAPES[BLOCKS[B_FARMLAND].shape].n == 1, "farmland is a whole block");
+
+    /* seeds go on farmland only, and make wheat */
+    CLICK(1);
+    CHECK(world_get(w, 8, 101, 8) == B_WHEAT && s.inv.s[1].count == 9, "seeds planted on farmland");
+    STAND(9, 8);
+    CLICK(1);
+    CHECK(world_get(w, 9, 101, 8) == B_AIR && s.inv.s[1].count == 9, "seeds do not go on stone");
+
+    /* wheat grows stage by stage to 7 on its random turns (wet farmland: every other turn) */
+    for (i = 0, ok = 1; i < 7; i++) {
+        int before = BLOCKS[world_get(w, 8, 101, 8)].level;
+        sim_grow(w, &s, 8, 101, 8, 1);                  /* odd turn: dry farmland needs 1 in 4 */
+        if (BLOCKS[world_get(w, 8, 101, 8)].level != before) ok = 0;
+        sim_grow(w, &s, 8, 101, 8, 0);
+        if (BLOCKS[world_get(w, 8, 101, 8)].level != before + 1) ok = 0;
+    }
+    CHECK(ok && world_get(w, 8, 101, 8) == (bid_t)state_from_name("wheat[age=7]"), "wheat grows through its 8 stages");
+    CHECK(!sim_grow(w, &s, 8, 101, 8, 0), "grown wheat stays grown");
+    {                                                   /* and on its own, from the random turns of the tick: a wet field */
+        int grew = 0, dried = 0;
+        bid_t wet = (bid_t)state_from_name("farmland[moisture=7]"), young = (bid_t)state_from_name("wheat[age=0]");
+        for (r = 0; r < 9; r++) for (i = 14; i < 23; i++) {
+            world_set(w, i, 100, r, r == 4 && i == 18 ? B_WATER : wet);
+            world_set(w, i, 101, r, r == 4 && i == 18 ? B_AIR : young);
+        }
+        fill(w);
+        STAND(4, 4);
+        for (i = 0; i < 1500; i++) { memset(s.mob, 0, sizeof(s.mob)); s.health = 20; s.food = 20; sim_step(w, &s, &in); }   /* no zombies from the caves */
+        for (r = 0; r < 9; r++) for (i = 14; i < 23; i++) {
+            if (state_base(world_get(w, i, 101, r)) == B_WHEAT && BLOCKS[world_get(w, i, 101, r)].level > 0) grew++;
+            if (state_base(world_get(w, i, 100, r)) == B_FARMLAND && world_get(w, i, 100, r) != wet) dried++;
+        }
+        printf("  farming 0.8: %d of 80 plants grew in 1500 ticks\n", grew);
+        CHECK(grew > 5 && grew < 80 && !dried, "a wet field grows by itself, deterministically");
+        STAND(8, 8);
+    }
+
+    /* grown wheat gives wheat and up to 3 seeds; young wheat gives a seed */
+    memset(s.drop, 0, sizeof(s.drop));
+    STAND(8, 8); in.held = SIM_BREAK; in.press = SIM_BREAK; in.sel = 3;
+    sim_step(w, &s, &in); in.held = in.press = 0;
+    seeds = drops_of(&s, I_SEEDS);
+    CHECK(world_get(w, 8, 101, 8) == B_AIR && drops_of(&s, I_WHEAT) == 1 && seeds >= 0 && seeds <= 3, "harvesting grown wheat");
+    CLICK(1);
+    memset(s.drop, 0, sizeof(s.drop));
+    in.held = SIM_BREAK; in.press = SIM_BREAK; in.sel = 3;
+    sim_step(w, &s, &in); in.held = in.press = 0;
+    CHECK(drops_of(&s, I_SEEDS) == 1 && !drops_of(&s, I_WHEAT), "young wheat gives its seed back");
+
+    /* wheat pops off when its farmland goes */
+    CLICK(1);
+    memset(s.drop, 0, sizeof(s.drop));
+    STAND(4, 4);
+    sim_set_block(w, &s, 8, 100, 8, B_DIRT);
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 8, 101, 8) == B_AIR && drops_of(&s, I_SEEDS) == 1, "wheat with no farmland under it pops off");
+
+    /* bone meal ripens wheat at once, and grows a sapling into a tree */
+    sim_set_block(w, &s, 8, 100, 8, B_FARMLAND);
+    STAND(8, 8);
+    CLICK(1);
+    CLICK(2);
+    CHECK(world_get(w, 8, 101, 8) == (bid_t)state_from_name("wheat[age=7]") && s.inv.s[2].count == 4, "bone meal ripens wheat");
+    CLICK(2);
+    CHECK(s.inv.s[2].count == 4, "bone meal is not spent on grown wheat");
+    world_set(w, 14, 100, 14, B_GRASS); world_set(w, 14, 101, 14, B_OAK_SAPLING);
+    STAND(14, 14);
+    CLICK(2);
+    for (y = 101; y < 112; y++) logs += world_get(w, 14, y, 14) == B_LOG;
+    CHECK(logs >= 3 && s.inv.s[2].count == 3, "bone meal grows a sapling into a tree");
+
+    /* farmland: wet near water, dries away from it, and goes back to dirt if dry with nothing planted */
+    world_set(w, 2, 100, 2, B_GRASS); world_set(w, 5, 100, 2, B_WATER);
+    STAND(2, 2);
+    CLICK(0);
+    CHECK(world_get(w, 2, 100, 2) == (bid_t)state_from_name("farmland[moisture=7]"), "farmland by water is wet");
+    world_set(w, 5, 100, 2, B_STONE);
+    CHECK(sim_grow(w, &s, 2, 100, 2, 0) && world_get(w, 2, 100, 2) == B_FARMLAND, "farmland dries with the water gone");
+    CHECK(sim_grow(w, &s, 2, 100, 2, 0) && world_get(w, 2, 100, 2) == B_DIRT, "dry bare farmland turns to dirt");
+    world_set(w, 2, 100, 2, B_FARMLAND); world_set(w, 2, 101, 2, B_WHEAT);
+    CHECK(!sim_grow(w, &s, 2, 100, 2, 0) && world_get(w, 2, 100, 2) == B_FARMLAND, "planted farmland stays, even dry");
+    world_set(w, 5, 101, 2, B_WATER);
+    CHECK(sim_grow(w, &s, 2, 100, 2, 0) && farmland_is_wet(w, 2, 100, 2), "water one block up wets it again");
+    world_set(w, 5, 101, 2, B_AIR);
+    sim_set_block(w, &s, 2, 101, 2, B_STONE);
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 2, 100, 2) == B_DIRT, "a solid block on farmland turns it to dirt");
+
+    /* standing on farmland is fine; jumping onto it tramples it now and then */
+    STAND(4, 12);
+    world_set(w, 4, 100, 12, B_FARMLAND);
+    step_n(w, &s, &in, 100);
+    CHECK(world_get(w, 4, 100, 12) == B_FARMLAND, "walking on farmland does not trample it");
+    for (i = 0; i < 40; i++) {
+        world_set(w, 4, 100, 12, B_FARMLAND);
+        STAND(4, 12); s.pl.y = FXI(103); s.fall_top = s.pl.y; s.health = 20;
+        for (r = 0; r < 30 && !s.pl.on_ground; r++) sim_step(w, &s, &in);
+        step_n(w, &s, &in, 2);
+        falls++;
+        tramples += world_get(w, 4, 100, 12) == B_DIRT;
+    }
+    CHECK(tramples > 0 && tramples < falls, "falling onto farmland tramples it about 1 time in 4");
+
+    /* cake: placed on the floor, six bites, a little food each; not when full; never picked back up */
+    world_set(w, 4, 100, 4, B_STONE);
+    STAND(4, 2); s.pl.x = FXI(4) + 3686;
+    in.yaw = 0; in.pitch = -7100;
+    s.inv.s[3].item = B_CAKE; s.inv.s[3].count = 1;
+    CLICK(3);
+    CHECK(world_get(w, 4, 101, 4) == B_CAKE && !s.inv.s[3].count, "a cake is placed");
+    s.food = 20;
+    CLICK(4);
+    CHECK(world_get(w, 4, 101, 4) == B_CAKE && s.food == 20, "a full player leaves the cake alone");
+    for (i = 0; i < 8 && world_get(w, 4, 101, 4) != B_AIR; i++) {
+        s.food = 10;
+        CLICK(4);
+        if ((ev & SIM_EV_ATE) && s.food == 13) bites++;
+    }
+    CHECK(bites == 6 && world_get(w, 4, 101, 4) == B_AIR, "a cake lasts six bites of 3 food");
+    CHECK(BLOCKS[B_CAKE].drop == B_AIR && BLOCKS[state_from_name("cake[bites=5]")].shape == SHAPE_CAKE_3, "a cake gives nothing back; slices go from the west");
+
+    /* bread is eaten like other food; a golden apple fills food and health */
+    s.inv.s[4].item = I_BREAD; s.inv.s[4].count = 2; s.food = 10;
+    in.sel = 4; in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
+    CHECK(s.food == 15 && s.inv.s[4].count == 1, "eating bread");
+    s.inv.s[4].item = I_GOLDEN_APPLE; s.inv.s[4].count = 1; s.food = 20; s.health = 4;
+    in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
+    CHECK(s.food == 20 && s.health == 20 && !s.inv.s[4].count, "a golden apple heals fully even when fed");
+
+    /* dyes: what they colour, where they come from, how they mix */
+    CHECK(dye_color(I_INK_SAC) == 15 && dye_color(I_LAPIS) == 11 && dye_color(I_BONE_MEAL) == 0 && dye_color(I_ROSE_RED) == 14
+          && dye_color(I_DANDELION_YELLOW) == 4 && dye_color(I_CACTUS_GREEN) == 13 && dye_color(I_BONE) == -1, "dye colours");
+    CHECK(item_info(B_CACTUS)->smelt == I_CACTUS_GREEN, "cactus smelts to cactus green");
+    for (i = I_ROSE_RED, ok = 1; i <= I_BONE_MEAL; i++) if (dye_color((item_t)i) < 0) ok = 0;
+    CHECK(ok, "every dye has a colour");
+    {
+        Inventory inv;
+        static const item_t OUT[][2] = { { I_ROSE_RED, 2 }, { I_DANDELION_YELLOW, 2 }, { I_BONE_MEAL, 3 }, { I_ORANGE_DYE, 2 }, { I_PINK_DYE, 2 },
+            { I_LIME_DYE, 2 }, { I_GRAY_DYE, 2 }, { I_LIGHT_GRAY_DYE, 3 }, { I_LIGHT_BLUE_DYE, 2 }, { I_CYAN_DYE, 2 }, { I_PURPLE_DYE, 2 }, { I_MAGENTA_DYE, 2 },
+            { I_WOOD_HOE, 1 }, { I_STONE_HOE, 1 }, { I_IRON_HOE, 1 }, { I_GOLD_HOE, 1 }, { I_DIAMOND_HOE, 1 }, { I_BREAD, 1 }, { B_CAKE, 1 }, { I_GOLDEN_APPLE, 1 } };
+        for (i = 0, ok = 1; i < (int)(sizeof(OUT) / sizeof(OUT[0])); i++) if (recipe_for(OUT[i][0], OUT[i][1]) < 0) { ok = 0; printf("  no recipe for %d\n", OUT[i][0]); }
+        CHECK(ok, "the 0.8 recipes are there");
+        r = recipe_for(I_ORANGE_DYE, 2);
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, I_ROSE_RED, 1); slots_add(inv.s, INV_N, I_DANDELION_YELLOW, 1);
+        CHECK(can_craft(&inv, r), "red and yellow make orange");
+        /* dyeing wool: any colour but the one made; white first */
+        r = recipe_for(B_ORANGE_WOOL, 1);
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, I_ORANGE_DYE, 2); slots_add(inv.s, INV_N, B_ORANGE_WOOL, 3);
+        CHECK(!can_craft(&inv, r), "orange wool cannot be dyed orange");
+        slots_add(inv.s, INV_N, B_RED_WOOL, 1);
+        CHECK(can_craft(&inv, r), "red wool can be dyed orange");
+        craft_take(&inv, r); slots_add(inv.s, INV_N, B_ORANGE_WOOL, 1);
+        CHECK(inv_count(&inv, B_ORANGE_WOOL) == 4 && !inv_count(&inv, B_RED_WOOL) && inv_count(&inv, I_ORANGE_DYE) == 1, "dyeing takes the other wool");
+        r = recipe_for(B_WOOL, 1);
+        while (r >= 0 && RECIPES[r].in[0] != I_BONE_MEAL) { do r++; while (r < RECIPE_N && RECIPES[r].out != B_WOOL); if (r >= RECIPE_N) r = -1; }
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, I_BONE_MEAL, 1); slots_add(inv.s, INV_N, B_WOOL, 5);
+        CHECK(r >= 0 && !can_craft(&inv, r), "white wool is not bleached white");
+        slots_add(inv.s, INV_N, B_BLACK_WOOL, 1);
+        CHECK(can_craft(&inv, r), "bone meal bleaches black wool white");
+        for (i = 1, ok = 1; i < 16; i++) if (i != 12 && recipe_for((item_t)WOOL_OF(i), 1) < 0) ok = 0;
+        CHECK(ok, "every colour of wool but brown can be dyed");
+    }
+
+    /* crafting a cake gives the milk buckets back; it needs a table */
+    world_set(w, 0, 101, 0, B_TABLE);
+    STAND(1, 1);
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    slots_add(s.inv.s, INV_N, I_MILK_BUCKET, 3); slots_add(s.inv.s, INV_N, I_SUGAR, 2);
+    slots_add(s.inv.s, INV_N, I_EGG, 1); slots_add(s.inv.s, INV_N, I_WHEAT, 3);
+    in.craft = (uint8_t)(recipe_for(B_CAKE, 1) + 1);
+    ev = sim_step(w, &s, &in);
+    CHECK(ev & SIM_EV_CRAFT_FAIL, "a cake needs a table");
+    s.open = OPEN_TABLE; s.open_x = 0; s.open_y = 101; s.open_z = 0;
+    ev = sim_step(w, &s, &in); in.craft = 0;
+    CHECK((ev & SIM_EV_CRAFTED) && inv_count(&s.inv, B_CAKE) == 1 && inv_count(&s.inv, I_BUCKET) == 3 && !inv_count(&s.inv, I_MILK_BUCKET)
+          && !inv_count(&s.inv, I_WHEAT), "a cake, and the buckets back");
+    s.open = OPEN_NONE;
+
+    /* a dye on a sheep colours it; shearing it gives that colour; it looks that colour; it packs */
+    arena(w, 0);
+    STAND(8, 4);
+    in.yaw = 0; in.pitch = -6000;
+    memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop));
+    s.inv.s[0].item = I_ROSE_RED; s.inv.s[0].count = 2;
+    s.inv.s[1].item = I_SHEARS; s.inv.s[1].count = 1;
+    put_mob(&s, 0, MOB_SHEEP, 8, FXI(8) + 2048, FXI(101), FXI(5) + 2048 + FXI(1)); s.mob[0].wait = 400;
+    in.sel = 0; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0;
+    CHECK((s.mob[0].extra >> 4) == 14 && s.inv.s[0].count == 1, "rose red dyes a sheep red");
+    in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    CHECK(s.inv.s[0].count == 1, "a red sheep takes no more red");
+    mob_model(&s.mob[0], &bx, &scale);
+    CHECK(bx[0].r == WOOL_RGB[14][0] >> 3 && bx[0].g == WOOL_RGB[14][1] >> 3, "a red sheep is drawn red");
+    sim_pack(&s, buf); sim_unpack(&t, buf);
+    CHECK((t.mob[0].extra >> 4) == 14 && sim_digest(&t) == sim_digest(&s), "a dyed sheep packs and unpacks");
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(4) + 2048;
+    in.sel = 1; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    CHECK((s.mob[0].flags & MF_SHEARED) && drops_of(&s, B_RED_WOOL) >= 1 && !drops_of(&s, B_WOOL), "shearing a red sheep gives red wool");
+    in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    CHECK(s.inv.s[0].count == 1, "a shorn sheep cannot be dyed");
+
+    /* icons: every new item draws something */
+    {
+        static uint16_t px16[256];
+        static const item_t NEW[] = { I_WOOD_HOE, I_GOLD_HOE, I_DIAMOND_HOE, I_SEEDS, I_WHEAT, I_BREAD, I_GOLDEN_APPLE, I_BONE_MEAL,
+                                      I_ROSE_RED, I_CACTUS_GREEN, I_ORANGE_DYE, I_MAGENTA_DYE };
+        int k, n;
+        for (k = 0, ok = 1; k < (int)(sizeof(NEW) / sizeof(NEW[0])); k++) {
+            item_icon(NEW[k], px16);
+            for (n = 0, i = 0; i < 256; i++) n += (px16[i] & 0x8000) != 0;
+            if (n < 8) { ok = 0; printf("  icon of %d is empty\n", NEW[k]); }
+        }
+        CHECK(ok, "the 0.8 items have icons");
+    }
+    printf("  farming 0.8: %d of %d falls trampled farmland, harvest gave %d seeds\n", tramples, falls, seeds);
+#undef STAND
+#undef CLICK
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -2146,6 +2423,7 @@ int main(void)
     test_gaps071();
     test_fixes072();
     test_polish073();
+    test_farm08();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

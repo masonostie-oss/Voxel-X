@@ -209,6 +209,7 @@ static int update_delay(bid_t id)
     if (b->liquid == LIQ_LAVA) return 30;
     if (b->flags & BF_FALLS) return 2;
     if (b->flags & BF_PLANT) return 1;
+    if (state_base(id) == B_FARMLAND || state_base(id) == B_CAKE) return 1;   /* 0.8: covered over, or nothing under it */
     if (IS_LEAVES(state_base(id)) && !(b->props && strstr(b->props, "persistent=true"))) return 10;   /* 0.7.1: is a log still near? */
     return 0;
 }
@@ -280,6 +281,7 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
         return b == B_SAND || b == B_CACTUS;
     }
     if (plant == B_DEAD_BUSH) return b == B_SAND;
+    if (plant == B_WHEAT) return b == B_FARMLAND;       /* 0.8 */
     if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM || plant == B_SNOW_LAYER)
         return BLOCKS[below].solid && BLOCKS[below].opaque;
     if (plant == B_SUGAR_CANE) {                        /* on cane, or on ground that touches water */
@@ -295,9 +297,12 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
 
 static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait);
 
+static void crop_drops(Sim *s, bid_t id, fx32 x, fx32 y, fx32 z);
 static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, bid_t with)
 {
-    if ((BLOCKS[id].flags & (BF_PLANT | BF_ATTACH)) && BLOCKS[id].drop && !s->creative) {
+    if (state_base(id) == B_WHEAT) {                    /* 0.8 */
+        if (!s->creative) crop_drops(s, id, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048);
+    } else if ((BLOCKS[id].flags & (BF_PLANT | BF_ATTACH)) && BLOCKS[id].drop && !s->creative) {
         Slot k;
         k.item = BLOCKS[id].drop; k.count = 1; k.pad = 0; k.used = 0;
         drop_spawn(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, &k, 10);
@@ -469,6 +474,14 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
     if (rs_update(w, s, x, y, z, id)) return;          /* 0.7 */
     if (IS_LEAVES(state_base(id)) && update_delay(id)) { leaf_check(w, s, x, y, z, id); return; }   /* 0.7.1 */
+    if (state_base(id) == B_FARMLAND) {                 /* 0.8: a solid block on farmland turns it back to dirt */
+        if (BLOCKS[world_get(w, x, y + 1, z)].solid) set_block(w, s, x, y, z, B_DIRT);
+        return;
+    }
+    if (state_base(id) == B_CAKE) {                     /* 0.8: a cake with nothing under it is lost */
+        if (!BLOCKS[world_get(w, x, y - 1, z)].solid) set_block(w, s, x, y, z, B_AIR);
+        return;
+    }
     if ((b->flags & BF_PLANT) && !plant_ground(w, (bid_t)state_base(id), x, y, z))
         wash_away(w, s, x, y, z, id, B_AIR);           /* no ground: it pops off */
 }
@@ -632,8 +645,10 @@ static uint32_t eat(Sim *s)
 {
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
-    if (!t || !t->food || s->food >= FOOD_MAX || s->creative) return 0;
+    int golden = k->count && k->item == I_GOLDEN_APPLE;  /* 0.8: fills the food and heals fully, so it is good even when full */
+    if (!t || !t->food || s->creative || (s->food >= FOOD_MAX && !(golden && s->health < HEALTH_MAX))) return 0;
     s->food = (uint8_t)(s->food + t->food > FOOD_MAX ? FOOD_MAX : s->food + t->food);
+    if (golden) s->health = HEALTH_MAX;
     if (!--k->count) memset(k, 0, sizeof(*k));
     if (t->left) { k->item = t->left; k->count = 1; k->used = 0; }   /* 0.7.1: stew leaves its bowl */
     return SIM_EV_ATE;
@@ -753,7 +768,8 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         memset(e, 0, sizeof(*e));
     }
     if (s->creative) return ev;
-    if (tool && tool->tool == TOOL_SHEARS && IS_LEAVES(state_base(id))) {   /* 0.6.1: shears keep the leaves */
+    if (state_base(id) == B_WHEAT) crop_drops(s, id, cx, cy, cz);   /* 0.8 */
+    else if (tool && tool->tool == TOOL_SHEARS && IS_LEAVES(state_base(id))) {   /* 0.6.1: shears keep the leaves */
         Slot k;
         k.item = (item_t)state_base(id); k.count = 1; k.pad = 0; k.used = 0;
         drop_spawn(s, cx, cy, cz, &k, 10);
@@ -768,6 +784,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (id == B_SMOOTH_STONE) k.count = 2;
         drop_spawn(s, cx, cy, cz, &k, 10);
     }
+    if (id == B_TALL_GRASS && rand_next(s) % 8 == 0) sim_drop_item(s, cx, cy, cz, I_SEEDS, 1);   /* 0.8: as in Beta */
     if (state_base(id) == B_LEAVES && rand_next(s) % 12 == 0) {
         Slot k;
         k.item = I_APPLE; k.count = 1; k.pad = 0; k.used = 0;
@@ -878,6 +895,110 @@ static uint32_t place_door(World *w, Sim *s, const RayHit *r, Slot *k)
     return SIM_EV_PLACED;
 }
 
+/* ---- 0.8: farming ---- */
+static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind, uint32_t r);
+
+/* what broken (or washed off) wheat leaves: a seed while it grows; grown, its wheat and up to 3 seeds */
+static void crop_drops(Sim *s, bid_t id, fx32 x, fx32 y, fx32 z)
+{
+    int seeds = 1, i;
+    if (BLOCKS[id].level >= 7) {
+        sim_drop_item(s, x, y, z, I_WHEAT, 1);
+        for (seeds = 0, i = 0; i < 3; i++) seeds += (int)(rand_next(s) & 1);
+    }
+    sim_drop_item(s, x, y, z, I_SEEDS, seeds);
+}
+
+/* farmland is wet with water up to 4 blocks away, on its own level or one up (as in Beta) */
+static int water_near(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    int32_t dx, dy, dz;
+    for (dy = 0; dy <= 1; dy++) for (dz = -4; dz <= 4; dz++) for (dx = -4; dx <= 4; dx++)
+        if (BLOCKS[world_get(w, x + dx, y + dy, z + dz)].liquid == LIQ_WATER) return 1;
+    return 0;
+}
+
+static int farmland_wet(bid_t id) { return BLOCKS[id].props && strstr(BLOCKS[id].props, "moisture=7") != NULL; }
+
+static bid_t farmland_state(int wet) { return (bid_t)state_with(B_FARMLAND, wet ? "moisture=7" : "moisture=0"); }
+
+static bid_t wheat_state(int age)
+{
+    char p[8];
+    snprintf(p, sizeof(p), "age=%d", age < 0 ? 0 : age > 7 ? 7 : age);
+    return (bid_t)state_with(B_WHEAT, p);
+}
+
+/* a random turn of farmland: water wets it; dry and with nothing planted, it goes back to dirt */
+static int farmland_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int wet = water_near(w, x, y, z);
+    if (wet) return !farmland_wet(id) && set_block(w, s, x, y, z, farmland_state(1));
+    if (farmland_wet(id)) return set_block(w, s, x, y, z, farmland_state(0));
+    if (state_base(world_get(w, x, y + 1, z)) != B_WHEAT) return set_block(w, s, x, y, z, B_DIRT);
+    return 0;
+}
+
+/* a random turn of wheat: with light it grows a stage, on 1 turn in 2 over wet farmland, 1 in 4 over dry */
+static int wheat_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r)
+{
+    uint8_t l = world_light(w, x, y, z);
+    int sky = (l >> 4) - sky_dark(s->time), lit = (l & 15) > sky ? (l & 15) : sky;
+    if (BLOCKS[id].level >= 7 || lit < 9) return 0;
+    if (r & (farmland_wet(world_get(w, x, y - 1, z)) ? 1u : 3u)) return 0;
+    return set_block(w, s, x, y, z, wheat_state(BLOCKS[id].level + 1));
+}
+
+/* jumping or falling onto farmland may trample it back to dirt (1 time in 4, as in Beta) */
+static void trample(World *w, Sim *s)
+{
+    int32_t x = fx_floor(s->pl.x), y = fx_floor(s->pl.y - 64), z = fx_floor(s->pl.z);
+    if (state_base(world_get(w, x, y, z)) != B_FARMLAND || rand_next(s) % 4) return;
+    set_block(w, s, x, y, z, B_DIRT);
+}
+
+/* a bite of cake: some food back, and a slice gone; the sixth bite finishes it. Not when full */
+static uint32_t eat_cake(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int bites = BLOCKS[id].level + 1;
+    char p[12];
+    if (s->food >= FOOD_MAX || s->creative) return 0;
+    s->food = (uint8_t)(s->food + 3 > FOOD_MAX ? FOOD_MAX : s->food + 3);
+    if (bites >= 6) set_block(w, s, x, y, z, B_AIR);
+    else {
+        snprintf(p, sizeof(p), "bites=%d", bites);
+        set_block(w, s, x, y, z, (bid_t)state_with(B_CAKE, p));
+    }
+    return SIM_EV_ATE;
+}
+
+/* a hoe tills grass or dirt, seeds go on farmland, bone meal ripens wheat or grows a sapling.
+ * Returns 1 if the click was used, with its events in *ev */
+static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint32_t *ev)
+{
+    bid_t there = world_get(w, r->x, r->y, r->z), above = world_get(w, r->x, r->y + 1, r->z);
+    int base = state_base(there);
+    const ItemInfo *t = item_info(it);
+    if (t && t->tool == TOOL_HOE) {
+        if ((base != B_GRASS && base != B_DIRT) || above != B_AIR || r->py < r->y) return 0;
+        if (!set_block(w, s, r->x, r->y, r->z, farmland_state(water_near(w, r->x, r->y, r->z)))) return 0;
+        *ev = SIM_EV_PLACED;
+        wear(s, ev);
+        return 1;
+    }
+    if (it == I_SEEDS) {
+        if (base != B_FARMLAND || r->py != r->y + 1 || above != B_AIR) return 0;
+        if (!set_block(w, s, r->x, r->y + 1, r->z, wheat_state(0))) return 0;
+    } else if (it == I_BONE_MEAL) {
+        if (base == B_WHEAT && BLOCKS[there].level < 7) set_block(w, s, r->x, r->y, r->z, wheat_state(7));
+        else if (IS_SAPLING(base)) grow_tree(w, s, r->x, r->y, r->z, base, rand_next(s));   /* used even with no room, as in Beta */
+        else return 0;
+    } else return 0;
+    if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+    *ev = SIM_EV_PLACED;
+    return 1;
+}
+
 static uint32_t do_place(World *w, Sim *s, const SimIn *in)
 {
     RayHit r = player_raycast(w, &s->pl);
@@ -894,6 +1015,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         base = state_base(there);
         if (!in->down && (base == B_LEVER || IS_BUTTON(base) || base == B_REPEATER)) return rs_use(w, s, r.x, r.y, r.z);   /* 0.7 */
         if (!in->down && IS_WOOD_DOOR(base)) return use_door(w, s, r.x, r.y, r.z);
+        if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
             if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && gen_dungeon_chest(w->seed, w->gen, r.x, r.y, r.z)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
@@ -906,6 +1028,10 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (it == I_BOW) return bow_shoot(s);
     if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s);
     if (it == I_FLINT_STEEL && r.hit) return portal_light(w, s, &r);   /* 0.7 */
+    if (it && r.hit) {                                  /* 0.8: hoes, seeds, bone meal */
+        uint32_t fev = 0;
+        if (farm_use(w, s, k, it, &r, &fev)) return fev;
+    }
     if (!r.hit) return eat(s);
     if (!it) return s->creative ? 0 : SIM_EV_NO_ITEM;
     if (it == I_REDSTONE) rs = 1;                       /* 0.7: redstone dust places wire */
@@ -932,6 +1058,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         return SIM_EV_PLACED;
     }
     if ((BLOCKS[it].flags & BF_PLANT) && !plant_ground(w, it, r.px, r.py, r.pz)) return 0;
+    if (it == B_CAKE && !BLOCKS[world_get(w, r.px, r.py - 1, r.pz)].solid) return 0;   /* 0.8: a cake stands on something */
     if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
     if (r.py < 0 || r.py >= WORLD_H) return 0;
     i = ENT_MAX;
@@ -1030,6 +1157,13 @@ static uint32_t do_craft(Sim *s, int r)
         left.item = k->out; left.count = (uint8_t)i; left.pad = 0; left.used = 0;
         drop_spawn(s, s->pl.x, s->pl.y, s->pl.z, &left, 40);
     }
+    for (i = 0; i < RECIPE_IN; i++) {                   /* 0.8: what an input leaves (the cake's milk buckets come back empty) */
+        const ItemInfo *ti = k->n[i] ? item_info(k->in[i]) : NULL;
+        int n;
+        if (!ti || !ti->left) continue;
+        n = slots_add(s->inv.s, INV_N, ti->left, k->n[i]);
+        if (n) sim_drop_item(s, s->pl.x, s->pl.y, s->pl.z, ti->left, n);
+    }
     return SIM_EV_CRAFTED;
 }
 
@@ -1064,6 +1198,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     else if (p->on_ground) {
         fx32 d = s->fall_top - p->y;
         if (d > FXI(3)) *ev |= hurt(s, fx_floor(d - FXI(3) + FX_ONE - 1), HURT_FALL);
+        if (d >= 2048) trample(w, s);                   /* 0.8: a jump or a fall, not a step up */
         s->fall_top = p->y;
     } else if (p->y > s->fall_top) s->fall_top = p->y;
 
@@ -1144,6 +1279,16 @@ static void grow_tick(World *w, Sim *s)
         bid_t id = world_get(w, x, y, z);
         if (IS_SAPLING(state_base(id))) sim_grow(w, s, x, y, z, h >> 12);
         else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
+        {                                               /* 0.8: crops and farmland get turns of their own. The pick above is a
+                                                         * CRC, so the same cell often comes up three times in a few ticks; a
+                                                         * multiplying hash spreads these turns out, one roll each */
+            uint32_t q = (s->ticks * 0x9E3779B1u) ^ ((uint32_t)(c * 64 + sy * 4 + k) * 0x85EBCA77u)
+                       ^ ((uint32_t)s->area_cx * 0xC2B2AE3Du) ^ ((uint32_t)s->area_cz * 0x27D4EB2Fu);
+            q ^= q >> 15; q *= 0x2C1B3C6Du; q ^= q >> 12; q *= 0x297A2D39u; q ^= q >> 15;
+            x = near_x0(s) + (c % 3) * 16 + (int32_t)(q & 15); y = sy * 16 + (int32_t)((q >> 4) & 15); z = near_z0(s) + (c / 3) * 16 + (int32_t)((q >> 8) & 15);
+            id = world_get(w, x, y, z);
+            if (state_base(id) == B_WHEAT || state_base(id) == B_FARMLAND) sim_grow(w, s, x, y, z, q >> 12);
+        }
     }
 }
 
@@ -1195,6 +1340,8 @@ int sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
     int base = state_base(id);
     uint8_t l = world_light(w, x, y, z);
     int sky = (l >> 4) - sky_dark(s->time), lit = (l & 15) > sky ? (l & 15) : sky;
+    if (base == B_WHEAT) return wheat_tick(w, s, x, y, z, id, r);          /* 0.8 */
+    if (base == B_FARMLAND) return farmland_tick(w, s, x, y, z, id);
     if (!IS_SAPLING(base) || lit < 9 || (r & 1)) return 0;
     if (!(BLOCKS[id].props && strstr(BLOCKS[id].props, "stage=1")))
         return set_block(w, s, x, y, z, (bid_t)state_with(base, "stage=1"));

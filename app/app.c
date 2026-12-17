@@ -1250,6 +1250,7 @@ static int cat_of(item_t it)
     case B_BEDROCK: case B_WATER: case B_LAVA: case B_COBWEB:
         return CAT_NATURE;
     case B_TORCH: case B_REDSTONE_TORCH: case B_LEVER: case B_REPEATER: case B_PISTON: case B_STICKY_PISTON:
+    case B_CAKE:                                        /* 0.8: food, with bread and the golden apple */
         return CAT_ITEMS;
     default: break;
     }

@@ -194,7 +194,7 @@ static void mob_die(Sim *s, Mob *m)
     if (m->kind == MOB_SHEEP) n = (m->flags & MF_SHEARED) ? 0 : 1;
     if (m->kind == MOB_SQUID) n = 1 + (int)(sim_rand(s) % 3);
     if (m->kind == MOB_SLIME && size > 1) n = 0;        /* only the smallest leave slimeballs */
-    if (t->drop) sim_drop_item(s, x, y, z, t->drop, n);
+    if (t->drop) sim_drop_item(s, x, y, z, m->kind == MOB_SHEEP ? (item_t)WOOL_OF(m->extra >> 4) : t->drop, n);   /* 0.8: its own colour */
     if (m->kind == MOB_SKELETON) sim_drop_item(s, x, y, z, I_BONE, (int)(sim_rand(s) % 3));
     if (m->extra & MX_SADDLE) sim_drop_item(s, x, y, z, I_SADDLE, 1);
     s->hash = sim_mix(s->hash, 0xDE000000u | m->kind);
@@ -530,8 +530,16 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
     if (!m) return 0;
     switch (m->kind) {
     case MOB_SHEEP:
+        if (dye_color(it) >= 0 && it != I_SHEARS) {     /* 0.8: a dye colours a sheep that has its wool, as in Beta */
+            int c = dye_color(it);
+            if ((m->flags & MF_SHEARED) || (m->extra >> 4) == c) return 0;
+            m->extra = (uint8_t)((m->extra & 15) | (c << 4));
+            if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+            *ev |= SIM_EV_PLACED;
+            break;
+        }
         if (it != I_SHEARS || (m->flags & MF_SHEARED)) return 0;
-        sim_drop_item(s, m->b.x, m->b.y + FXI(1), m->b.z, B_WOOL, 1 + (int)(sim_rand(s) % 3));
+        sim_drop_item(s, m->b.x, m->b.y + FXI(1), m->b.z, (item_t)WOOL_OF(m->extra >> 4), 1 + (int)(sim_rand(s) % 3));
         m->flags |= MF_SHEARED;
         if (!s->creative && ++k->used >= item_info(I_SHEARS)->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
         *ev |= SIM_EV_PICKED;
@@ -1124,13 +1132,28 @@ static const MobBox PIGMAN[]  = { BX(-4, 0, -2, 4, 12, 2, 17, 12, 8),  BX(-4, 12
 static const MobBox SLIME[]   = { BX(-5, 0, -5, 5, 10, 5, 10, 24, 8),  BX(-3, 5, 5, -1, 7, 6, 3, 8, 3),
                                   BX(1, 5, 5, 3, 7, 6, 3, 8, 3) };
 
+/* 0.8: a dyed sheep's wool takes its colour (channels 0..31 from WOOL_RGB) */
+static const MobBox *sheep_model(int c)
+{
+    static MobBox dyed[16][4];
+    static uint8_t made[16];
+    MobBox *b = dyed[c & 15];
+    if (!(c & 15)) return SHEEP;
+    if (!made[c & 15]) {
+        memcpy(b, SHEEP, sizeof(dyed[0]));
+        b[0].r = (uint8_t)(WOOL_RGB[c & 15][0] >> 3); b[0].g = (uint8_t)(WOOL_RGB[c & 15][1] >> 3); b[0].b = (uint8_t)(WOOL_RGB[c & 15][2] >> 3);
+        made[c & 15] = 1;
+    }
+    return b;
+}
+
 int mob_model(const Mob *m, const MobBox **out, int *scale)
 {
     *scale = 1;
     switch (m->kind) {
     case MOB_PIG:      *out = PIG;      return (m->extra & MX_SADDLE) ? 5 : 4;
     case MOB_COW:      *out = COW;      return 4;
-    case MOB_SHEEP:    *out = (m->flags & MF_SHEARED) ? SHORN : SHEEP; return 4;
+    case MOB_SHEEP:    *out = (m->flags & MF_SHEARED) ? SHORN : sheep_model(m->extra >> 4); return 4;
     case MOB_CHICKEN:  *out = CHICKEN;  return 4;
     case MOB_ZOMBIE:   *out = ZOMBIE;   return 4;
     case MOB_SKELETON: *out = SKELETON; return 4;
