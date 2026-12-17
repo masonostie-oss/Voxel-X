@@ -1369,7 +1369,7 @@ void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24] <= ARROW_BOBBER ? o[24] : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER && o[25] <= BOB_WATER ? o[25] : 0; a->age = (uint16_t)ow_r16(o + 26);
+    a->from = o[24] <= ARROW_BOBBER ? o[24] : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER ? (o[25] <= BOB_WATER ? o[25] : 0) : o[25] == ARROW_DISPENSED ? ARROW_DISPENSED : 0;   /* 0.9.3: a dispenser's shot stays one */ a->age = (uint16_t)ow_r16(o + 26);
 }
 
 void fall_pack(const Fall *f, uint8_t *o)

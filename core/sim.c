@@ -724,7 +724,8 @@ static uint32_t hurt(Sim *s, int dmg, int cause)
 {
     if (s->creative || dmg <= 0) return 0;
     sim_sound_at(s, SND_HURT, s->pl.x, s->pl.y, s->pl.z, 0);   /* 0.9.1 */
-    if (cause == HURT_CACTUS || cause == HURT_BOOM || cause == HURT_BLAST || cause == HURT_SHOT || cause >= HURT_MOB) {
+    if (cause == HURT_CACTUS || cause == HURT_BOOM || cause == HURT_BLAST || cause == HURT_SHOT || cause == HURT_ARROW   /* 0.9.3: a dispenser's arrow too */
+        || cause >= HURT_MOB) {
         dmg = armor_cut(s, dmg);
         if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
     }
@@ -878,6 +879,22 @@ void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
      * half left standing breaks on its next update and gives the door then */
     if (b->drop && rand_next(s) % 4 == 0 && !(b->props && (strstr(b->props, "half=upper") || strstr(b->props, "part=head"))))
         sim_drop_item(s, cx, cy, cz, b->drop, 1);
+}
+
+/* 0.9.3: a block about to be replaced outright (a portal's frame built on the far side): what its chest, furnace,
+ * dispenser or jukebox held goes on the ground, and its entry is freed, as when it breaks */
+void sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    BlockEnt *e = sim_ent(s, x, y, z);
+    fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
+    if (e) {
+        if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
+        memset(e, 0, sizeof(*e));
+    } else if (state_base(world_get(w, x, y, z)) == B_CHEST && gen_dungeon_chest(w->seed, w->gen, x, y, z)) {
+        Slot loot[CHEST_N];
+        dungeon_loot(w->seed, x, y, z, loot);
+        spill(s, cx, cy, cz, loot, CHEST_N, 10);
+    }
 }
 
 static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
@@ -1307,8 +1324,13 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (r.py < 0 || r.py >= WORLD_H) return 0;
     i = ENT_MAX;
     if (it == B_CHEST || it == B_FURNACE) {
-        for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-        if (i == ENT_MAX) return SIM_EV_FULL;
+        BlockEnt *old = sim_ent(s, r.px, r.py, r.pz);   /* 0.9.3: one left over at this spot is taken over, never
+                                                         * found again by the new chest (Beta: a new chest is empty) */
+        if (old) i = (int)(old - s->ent);
+        else {
+            for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
+            if (i == ENT_MAX) return SIM_EV_FULL;
+        }
     }
     st = facing_state(it, s, &r);
     if (!set_block(w, s, r.px, r.py, r.pz, st)) return 0;
