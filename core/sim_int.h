@@ -83,7 +83,7 @@ void     music_play(World *w, Sim *s, int32_t x, int32_t y, int32_t z);         
 void     music_power(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, int on);   /* redstone: plays or fires on a rising edge */
 
 /* core/mob.c */
-void     mob_arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from);   /* 0.9: for dispensers */
+Arrow   *mob_arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from);   /* 0.9: for dispensers */
 uint32_t mobs_tick(World *w, Sim *s);                  /* creatures, arrows, spawning */
 int      mob_attack(World *w, Sim *s, uint32_t *ev);   /* the player's click: 1 if it hit a creature */
 uint32_t bow_shoot(Sim *s);                            /* the held bow: SIM_EV_SHOT, or 0 */

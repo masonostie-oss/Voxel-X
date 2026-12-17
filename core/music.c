@@ -135,7 +135,8 @@ static void dispense(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
         /* 1.1 blocks a tick, a little up, spread a little */
         fx32 vx = FX[f] * 4480 + (fx32)(sim_rand(s) % 369) - 184, vy = 448 + (fx32)(sim_rand(s) % 369) - 184;
         fx32 vz = FZ[f] * 4480 + (fx32)(sim_rand(s) % 369) - 184;
-        mob_arrow_new(s, cx, cy, cz, vx, vy, vz, one.item == I_ARROW ? ARROW_PLAYER : one.item == I_EGG ? ARROW_EGG : ARROW_SNOWBALL);
+        Arrow *a = mob_arrow_new(s, cx, cy, cz, vx, vy, vz, one.item == I_ARROW ? ARROW_PLAYER : one.item == I_EGG ? ARROW_EGG : ARROW_SNOWBALL);
+        a->pad = ARROW_DISPENSED;                       /* 0.9.1: it hits the player too, and is nobody's (Beta) */
     } else sim_drop_slot(s, cx, cy - FX_ONE / 4, cz, &one);
 }
 

@@ -518,6 +518,8 @@ enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, 
  * left of the bite, when a reel-in catches it (the bobber dips while vz > 0) */
 enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
 #define BOBBER_BITING(a) ((a)->from == ARROW_BOBBER && (a)->pad == BOB_WATER && (a)->vz > 0)
+#define ARROW_DISPENSED 1               /* 0.9.1: pad of an arrow, snowball or egg a dispenser shot: it hits the player too,
+                                          * and no creature takes it for the player's */
 /* 0.6.1: sand or gravel on its way down. 0.9: one with id B_TNT is primed TNT, which never lands as a block:
  * it rests on the ground and goes off when its fuse (ticks) runs out. 0.9: was 16 */
 #define FALL_MAX 32
@@ -526,6 +528,7 @@ typedef struct { fx32 x, y, z, vy; bid_t id; uint8_t fuse; } Fall;   /* id 0 = f
 enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HURT_BOOM, HURT_SHOT,
        HURT_FIRE, HURT_BLAST,         /* 0.9: burned, and TNT or a bed in the Nether */
        HURT_LIGHTNING,                /* 0.9: struck by lightning */
+       HURT_ARROW,                    /* 0.9.1: an arrow a dispenser shot */
        HURT_MOB = 16 };               /* HURT_MOB + MOB_* */
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;
