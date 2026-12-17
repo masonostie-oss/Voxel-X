@@ -785,6 +785,19 @@ static uint16_t steer(World *w, Sim *s, Mob *m, fx32 x, fx32 y, fx32 z)
     return yaw_toward(dx, dz);
 }
 
+/* 0.8.1: a creature that lands on farmland may trample it, by the player's rule: a landing from half a block or
+ * more, 1 time in 4. A creature keeps no fall height, so its speed tells: falling from rest, it is past
+ * TRAMPLE_VY at the end of its third tick, which a drop of under about 0.46 blocks never reaches.
+ * A step up (a jump onto a block) lands slower than that */
+#define TRAMPLE_VY (-900)
+static void mob_landed(World *w, Sim *s, const Mob *m, int was_ground, fx32 vy0)
+{
+    int32_t x = fx_floor(m->b.x), y = fx_floor(m->b.y - 64), z = fx_floor(m->b.z);
+    if (was_ground || !m->b.on_ground || m->b.in_water || vy0 > TRAMPLE_VY) return;
+    if (state_base(world_get(w, x, y, z)) != B_FARMLAND || sim_rand(s) % 4) return;
+    sim_set_block(w, s, x, y, z, B_DIRT);
+}
+
 /* ---- one creature's tick ---- */
 static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 {
@@ -793,7 +806,8 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     TickInput in;
     fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed, hw = mob_width(m), h = mob_height(m);
     int32_t bx = fx_floor(m->b.x), bz = fx_floor(m->b.z);
-    int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding;
+    int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding, was_ground;
+    fx32 vy0;
     Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
 
@@ -913,7 +927,9 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             m->wait = (uint16_t)((target ? 10 : 20) + sim_rand(s) % 20);
         }
         in.fwd = !m->b.on_ground || in.jump;
+        was_ground = m->b.on_ground; vy0 = m->b.vy;
         body_move(w, &m->b, &in, hw, h, speed);
+        mob_landed(w, s, m, was_ground, vy0);
     } else if (m->kind == MOB_GHAST) {                  /* floats: drifts up or down now and then, toward the player's height */
         int32_t gy = fx_floor(m->b.y);
         m->b.flying = 1;
@@ -939,7 +955,14 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             }
         }
         if (m->b.in_water) in.jump = 1;                 /* stay at the top */
+        was_ground = m->b.on_ground; vy0 = m->b.vy;
         body_move(w, &m->b, &in, hw, h, speed);
+        mob_landed(w, s, m, was_ground, vy0);
+        if (m->kind == MOB_SHEEP && (m->flags & MF_SHEARED) && m->b.on_ground && !(m->extra & MX_PATH)
+            && sim_mix(0x6EA70000u ^ s->ticks, (uint32_t)IDX(s, m)) % 1000 == 0) {   /* 0.8.1: a shorn sheep grazes */
+            int32_t gx = fx_floor(m->b.x), gy = fx_floor(m->b.y) - 1, gz = fx_floor(m->b.z);
+            if (world_get(w, gx, gy, gz) == B_GRASS && sim_set_block(w, s, gx, gy, gz, B_DIRT)) m->flags &= (uint8_t)~MF_SHEARED;
+        }
     }
     if (m->kind == MOB_SLIME && target && !m->cool) {    /* a slime hurts by touching */
         fx32 hd = len3(dx, 0, dz);
@@ -1005,10 +1028,23 @@ static void nether_spawn(World *w, Sim *s, int32_t x, int32_t z)
     if (free_cell(w, x, y, z)) mob_new(s, MOB_PIGMAN, x, y, z);
 }
 
+/* 0.8.1: a new sheep's wool, at Beta's odds: black 5 in 100, gray 5, light gray 5, brown 3, pink 1 in 500 of
+ * the rest, else white. From a hash of the tick and the place, so the run's random numbers are not touched */
+int mob_sheep_colour(const Sim *s, int32_t x, int32_t z)
+{
+    uint32_t h = sim_mix(sim_mix(0x5EE90000u ^ s->ticks, (uint32_t)x), (uint32_t)z), r = h % 100;
+    if (r < 5) return 15;
+    if (r < 10) return 7;
+    if (r < 15) return 8;
+    if (r < 18) return 12;
+    return (h / 100) % 500 == 0 ? 6 : 0;
+}
+
 static void spawn_try(World *w, Sim *s, int group)
 {
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top;
     int kind;
+    Mob *m;
     x = px - 24 + (int32_t)(sim_rand(s) % 48);
     z = pz - 24 + (int32_t)(sim_rand(s) % 48);
     if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
@@ -1030,7 +1066,8 @@ static void spawn_try(World *w, Sim *s, int group)
         if (world_get(w, x, top, z) != B_GRASS || !free_cell(w, x, top + 1, z)) return;
         kind = (int)(sim_rand(s) % 4);
         if ((b == BIOME_FOREST || b == BIOME_SNOWY) && sim_rand(s) % 5 == 0) kind = MOB_WOLF;   /* wolves keep to the woods and the snow */
-        mob_new(s, kind, x, top + 1, z);
+        m = mob_new(s, kind, x, top + 1, z);
+        if (m && kind == MOB_SHEEP) m->extra = (uint8_t)(m->extra | mob_sheep_colour(s, x, z) << 4);   /* 0.8.1 */
         return;
     }
     y = 2 + (int32_t)(sim_rand(s) % (uint32_t)(top + 16));   /* from deep caves up to just over the ground */

@@ -38,6 +38,7 @@ void     portal_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 uint32_t portal_tick(World *w, Sim *s);                       /* standing in one: SIM_EV_PORTAL when it takes the player */
 void     portal_arrive(World *w, Sim *s);                     /* the far side is loaded: find or build its portal */
 void     sim_wear(Sim *s, uint32_t *ev);                      /* the held tool wears by one use */
+void     sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]);   /* what a dungeon chest holds */
 
 /* core/mob.c */
 uint32_t mobs_tick(World *w, Sim *s);                  /* creatures, arrows, spawning */
@@ -47,6 +48,7 @@ uint32_t egg_throw(Sim *s);                            /* 0.6.1: the held egg */
 uint32_t fish_use(World *w, Sim *s);                   /* 0.8: the held fishing rod: cast, or reel in (SIM_EV_CAUGHT with a fish) */
 int      mob_use(World *w, Sim *s, uint32_t *ev);      /* the use button on a creature: 1 if it was on one */
 uint32_t mob_digest(const Sim *s, uint32_t h);
+int      mob_sheep_colour(const Sim *s, int32_t x, int32_t z);   /* 0.8.1: a new sheep's wool colour, at Beta's odds */
 /* the fixed byte form of one creature and one arrow, for sim_pack and the save */
 #define MOB_BYTES   39
 #define ARROW_BYTES 28

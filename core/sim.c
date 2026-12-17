@@ -782,7 +782,19 @@ static void dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot ou
         out[slot].item = LOOT[i].it;
         out[slot].count = (uint8_t)(1 + (h >> 4) % LOOT[i].most);
     }
+    for (roll = 0; roll < 8; roll++) {                 /* 0.8.1: cocoa beans, Beta's 1 pick in 11, only into slots left empty,
+                                                        * so everything the chests held before stays where it was */
+        int slot;
+        h = h * 1103515245u + 12345u; h ^= h >> 15;
+        if ((h >> 8) % 11) continue;
+        slot = (int)((h >> 20) % CHEST_N);
+        if (out[slot].count) continue;
+        out[slot].item = I_COCOA_BEANS;
+        out[slot].count = 1;
+    }
 }
+
+void sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]) { dungeon_loot(seed, x, y, z, out); }
 
 /* the chest entity for a dungeon chest nobody has opened yet; NULL if there is none or no room */
 static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
@@ -1033,6 +1045,33 @@ static int wheat_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
     return set_block(w, s, x, y, z, wheat_state(BLOCKS[id].level + 1));
 }
 
+/* 0.8.1: bone meal on grass, as in Beta: 128 tries, each a short random walk from the block over it (a step
+ * more for every 16 tries) that keeps to grass with room above; an empty cell at the end gets tall grass,
+ * or 1 time in 10 a flower (dandelions twice as often as roses). The walk takes one of the run's random
+ * numbers as its seed, so it repeats exactly */
+static uint32_t walk_next(uint32_t *h) { *h = *h * 1103515245u + 12345u; return (*h >> 16) & 0x7FFF; }
+
+static void bone_meal_grass(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    uint32_t h = mix32(rand_next(s), (uint32_t)x ^ ((uint32_t)y << 24) ^ ((uint32_t)z << 12));
+    int i, j;
+    for (i = 0; i < 128; i++) {
+        int32_t px = x, py = y + 1, pz = z, up;
+        bid_t at;
+        for (j = 0; j < i / 16; j++) {
+            px += (int32_t)(walk_next(&h) % 3) - 1;
+            up = (int32_t)(walk_next(&h) % 3) - 1;
+            py += up * (int32_t)(walk_next(&h) % 3) / 2;
+            pz += (int32_t)(walk_next(&h) % 3) - 1;
+            at = world_get(w, px, py, pz);
+            if (py < 1 || py >= WORLD_H || world_get(w, px, py - 1, pz) != B_GRASS || (BLOCKS[at].solid && BLOCKS[at].opaque)) break;
+        }
+        if (j < i / 16 || world_get(w, px, py, pz) != B_AIR) continue;
+        if (walk_next(&h) % 10) set_block(w, s, px, py, pz, B_TALL_GRASS);
+        else set_block(w, s, px, py, pz, walk_next(&h) % 3 ? B_DANDELION : B_ROSE);
+    }
+}
+
 /* jumping or falling onto farmland may trample it back to dirt (1 time in 4, as in Beta) */
 static void trample(World *w, Sim *s)
 {
@@ -1076,6 +1115,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
     } else if (it == I_BONE_MEAL) {
         if (base == B_WHEAT && BLOCKS[there].level < 7) set_block(w, s, r->x, r->y, r->z, wheat_state(7));
         else if (IS_SAPLING(base)) grow_tree(w, s, r->x, r->y, r->z, base, rand_next(s));   /* used even with no room, as in Beta */
+        else if (base == B_GRASS) bone_meal_grass(w, s, r->x, r->y, r->z);   /* 0.8.1 */
         else return 0;
     } else return 0;
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));

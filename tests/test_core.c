@@ -2374,6 +2374,266 @@ static int drops_of(const Sim *s, item_t it)
     return n;
 }
 
+/* 0.8.1: what 0.8 left: bone meal on grass, natural sheep colours, wool growing back, creatures trampling
+ * farmland, cocoa beans (brown dye) */
+static int plants_on_grass(World *w, int *flowers, uint32_t *where)
+{
+    int32_t x, z;
+    int n = 0;
+    *flowers = 0; *where = 0;
+    for (z = -6; z < 11; z++) for (x = -6; x < 24; x++) {
+        bid_t id = world_get(w, x, 101, z);
+        if (id != B_TALL_GRASS && id != B_DANDELION && id != B_ROSE) continue;
+        if (world_get(w, x, 100, z) != B_GRASS) return -1;
+        n++;
+        *flowers += id != B_TALL_GRASS;
+        *where = *where * 31u + (uint32_t)((x + 8) * 64 + (z + 8)) * 4u + (uint32_t)(id == B_ROSE) * 2u + (uint32_t)(id == B_DANDELION);
+    }
+    return n;
+}
+
+static void test_left081(void)
+{
+    static Sim s;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    uint32_t ev, where1, where2;
+    int i, k, r, n1, n2, f1, f2, ok, tramples = 0, falls = 0, soft = 0, sheep = 0, grazed, cocoa = 0, odd = 0;
+    int32_t x, z;
+    int hist[16];
+    Slot loot[CHEST_N];
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    memset(&in, 0, sizeof(in));
+#define STAND(a, b) do { s.pl.x = FXI(a) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(b) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; } while (0)
+#define CLICK(slot) do { memset(s.mob, 0, sizeof(s.mob)); in.sel = (uint8_t)(slot); in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
+
+    /* 1. bone meal on grass grows tall grass and flowers on the grass around, the same way every time */
+    for (z = -6; z < 11; z++) for (x = -6; x < 24; x++) world_set(w, x, 100, z, B_GRASS);
+    fill(w);
+    STAND(8, 4);
+    step_n(w, &s, &in, 2);
+    in.pitch = -PITCH_MAX;
+    s.inv.s[0].item = I_BONE_MEAL; s.inv.s[0].count = 5;
+    sim_pack(&s, buf);
+    CLICK(0);
+    n1 = plants_on_grass(w, &f1, &where1);
+    CHECK((ev & SIM_EV_PLACED) && s.inv.s[0].count == 4, "bone meal on grass is used up");
+    CHECK(n1 >= 20 && n1 <= 128, "bone meal on grass grows plants around it, only on grass");
+    for (z = -6; z < 11; z++) for (x = -6; x < 24; x++) {
+        bid_t id = world_get(w, x, 101, z);
+        if (id == B_TALL_GRASS || id == B_DANDELION || id == B_ROSE) {
+            int32_t dx = x - 8, dz = z - 4;
+            if (dx < -7 || dx > 7 || dz < -7 || dz > 7) odd++;
+            world_set(w, x, 101, z, B_AIR);
+        }
+    }
+    CHECK(!odd, "the plants stay within the walk's reach");
+    sim_unpack(&s, buf);
+    CLICK(0);
+    n2 = plants_on_grass(w, &f2, &where2);
+    CHECK(n1 == n2 && f1 == f2 && where1 == where2, "bone meal on grass repeats exactly from the same state");
+    {                                                   /* flowers come up about 1 time in 10, over a few uses */
+        int plants = n1, flowers = f1;
+        for (k = 0; k < 6; k++) {
+            int f, n;
+            uint32_t wh;
+            for (z = -6; z < 11; z++) for (x = -6; x < 24; x++) world_set(w, x, 101, z, B_AIR);
+            s.inv.s[0].item = I_BONE_MEAL; s.inv.s[0].count = 5;
+            CLICK(0);
+            n = plants_on_grass(w, &f, &wh);
+            plants += n; flowers += f;
+        }
+        printf("  0.8.1 bone meal: %d plants on first use, %d flowers in %d plants over 7 uses\n", n1, flowers, plants);
+        CHECK(flowers > 0 && flowers * 4 < plants, "bone meal grows mostly tall grass, some flowers");
+    }
+    for (z = -6; z < 11; z++) for (x = -6; x < 24; x++) world_set(w, x, 101, z, B_AIR);
+    world_set(w, 8, 100, 4, B_STONE);
+    s.inv.s[0].count = 5;
+    CLICK(0);
+    n1 = plants_on_grass(w, &f1, &where1);
+    CHECK(s.inv.s[0].count == 5 && n1 == 0, "bone meal on stone does nothing");
+    world_set(w, 8, 100, 4, B_GRASS);
+
+    /* 2. sheep born in the world wear Beta's natural colours */
+    memset(hist, 0, sizeof(hist));
+    for (i = 0; i < 20000; i++) {
+        s.ticks = (uint32_t)i * 7u + 3u;
+        hist[mob_sheep_colour(&s, i % 97 - 40, i / 97 - 100)]++;
+    }
+    for (k = 0, ok = 1; k < 16; k++) if (hist[k] && k != 0 && k != 6 && k != 7 && k != 8 && k != 12 && k != 15) ok = 0;
+    printf("  0.8.1 sheep colours in 20000: white %d, black %d, gray %d, light gray %d, brown %d, pink %d\n",
+           hist[0], hist[15], hist[7], hist[8], hist[12], hist[6]);
+    CHECK(ok, "sheep come only in white, black, gray, light gray, brown and pink");
+    CHECK(hist[15] > 800 && hist[15] < 1200 && hist[7] > 800 && hist[7] < 1200 && hist[8] > 800 && hist[8] < 1200,
+          "black, gray and light gray sheep about 5 in 100 each");
+    CHECK(hist[12] > 450 && hist[12] < 750 && hist[6] >= 10 && hist[6] <= 60 && hist[0] > 15000, "brown 3 in 100, pink rare, the rest white");
+    s.ticks = 1000;
+    {                                                   /* and the ones that spawn on their own get them: a grass plain */
+        int col = 0, yy;
+        for (z = -16; z < 32; z++) for (x = -16; x < 32; x++) {
+            world_set(w, x, 100, z, B_GRASS);
+            for (yy = 101; yy < WORLD_H; yy++) if (world_get(w, x, yy, z) != B_AIR) world_set(w, x, yy, z, B_AIR);
+        }
+        fill(w);
+        STAND(8, 4);
+        for (i = 0; i < 6000 && sheep < 40; i++) {
+            s.time = 1000; s.health = 20; s.food = 20;
+            sim_step(w, &s, &in);
+            for (k = 0; k < MOB_MAX; k++) {
+                Mob *m = &s.mob[k];
+                if (!m->health) continue;
+                if (m->kind == MOB_SHEEP) {
+                    int c = m->extra >> 4;
+                    sheep++;
+                    if (c) col++;
+                    if (c != 0 && c != 6 && c != 7 && c != 8 && c != 12 && c != 15) odd++;
+                    if (m->flags & MF_SHEARED) odd++;
+                }
+                memset(m, 0, sizeof(*m));
+            }
+        }
+        printf("  0.8.1 sheep: %d spawned, %d not white\n", sheep, col);
+        CHECK(sheep > 0 && !odd, "sheep that spawn are woolly, in a natural colour");
+    }
+
+    /* 3. a shorn sheep eats the grass under it and its wool grows back; on stone it stays shorn */
+    arena(w, 0);
+    for (z = 0; z <= 6; z++) for (x = 0; x <= 6; x++) {
+        int edge = x == 0 || x == 6 || z == 0 || z == 6;
+        world_set(w, x, 100, z, edge ? B_STONE : B_GRASS);
+        world_set(w, x, 101, z, edge ? B_STONE : B_AIR);
+        world_set(w, x, 102, z, edge ? B_STONE : B_AIR);
+    }
+    fill(w);
+    STAND(10, 4);
+    memset(s.mob, 0, sizeof(s.mob));
+    put_mob(&s, 0, MOB_SHEEP, 8, FXI(3) + 2048, FXI(101), FXI(3) + 2048);
+    s.mob[0].flags = MF_SHEARED; s.mob[0].extra = 12 << 4;
+    for (i = 0; i < 8000 && (s.mob[0].flags & MF_SHEARED); i++) {
+        s.time = 1000; s.health = 20; s.food = 20;
+        memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0]));
+        sim_step(w, &s, &in);
+    }
+    for (grazed = 0, z = 1; z <= 5; z++) for (x = 1; x <= 5; x++) grazed += world_get(w, x, 100, z) == B_DIRT;
+    printf("  0.8.1 a shorn sheep grew its wool back after %d ticks\n", i);
+    CHECK(s.mob[0].health && !(s.mob[0].flags & MF_SHEARED) && grazed == 1 && (s.mob[0].extra >> 4) == 12,
+          "a shorn sheep eats one grass block to dirt and grows its own colour back");
+    for (i = 0; i < 3000; i++) {                        /* with its wool on, it leaves the grass alone */
+        s.time = 1000; s.health = 20; s.food = 20;
+        memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0]));
+        sim_step(w, &s, &in);
+    }
+    for (k = 0, z = 1; z <= 5; z++) for (x = 1; x <= 5; x++) k += world_get(w, x, 100, z) == B_DIRT;
+    CHECK(k == 1, "a sheep with its wool eats no grass");
+    for (z = 1; z <= 5; z++) for (x = 1; x <= 5; x++) world_set(w, x, 100, z, B_STONE);
+    s.mob[0].flags |= MF_SHEARED;
+    for (i = 0; i < 4000; i++) {
+        s.time = 1000; s.health = 20; s.food = 20;
+        memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0]));
+        sim_step(w, &s, &in);
+    }
+    CHECK(s.mob[0].health && (s.mob[0].flags & MF_SHEARED), "a shorn sheep on stone stays shorn");
+
+    /* 4. creatures landing on farmland trample it by the player's rule; standing or a small drop does not */
+    {
+        bid_t wet = (bid_t)state_from_name("farmland[moisture=7]");
+        world_set(w, 4, 100, 16, wet); world_set(w, 6, 100, 16, B_WATER);   /* wet, so it never dries on its own */
+        fill(w);
+        STAND(12, 16);
+        for (i = 0; i < 40; i++) {                      /* a pig dropped from two blocks up */
+            world_set(w, 4, 100, 16, wet);
+            memset(s.mob, 0, sizeof(s.mob));
+            put_mob(&s, 0, MOB_PIG, 10, FXI(4) + 2048, FXI(103), FXI(16) + 2048); s.mob[0].wait = 400;
+            for (r = 0; r < 40 && !s.mob[0].b.on_ground; r++) { s.time = 1000; s.health = 20; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
+            step_n(w, &s, &in, 2);
+            falls++;
+            tramples += world_get(w, 4, 100, 16) == B_DIRT;
+        }
+        CHECK(tramples > 0 && tramples < falls, "a creature falling onto farmland tramples it about 1 time in 4");
+        for (i = 0; i < 40; i++) {                      /* dropped from 0.4 of a block: too little */
+            world_set(w, 4, 100, 16, wet);
+            memset(s.mob, 0, sizeof(s.mob));
+            put_mob(&s, 0, MOB_PIG, 10, FXI(4) + 2048, FXI(101) + 1638, FXI(16) + 2048); s.mob[0].wait = 400;
+            for (r = 0; r < 40 && !s.mob[0].b.on_ground; r++) { s.time = 1000; s.health = 20; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
+            step_n(w, &s, &in, 2);
+            soft += world_get(w, 4, 100, 16) == B_DIRT;
+        }
+        CHECK(!soft, "a small drop onto farmland does not trample it");
+        world_set(w, 4, 100, 16, wet);
+        memset(s.mob, 0, sizeof(s.mob));
+        put_mob(&s, 0, MOB_COW, 10, FXI(4) + 2048, FXI(101), FXI(16) + 2048); s.mob[0].wait = 400;
+        for (i = 0; i < 200; i++) { s.time = 1000; s.health = 20; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
+        CHECK(world_get(w, 4, 100, 16) == wet, "a creature standing on farmland leaves it be");
+        printf("  0.8.1 creatures: %d of %d falls trampled farmland\n", tramples, falls);
+    }
+
+    /* 5. cocoa beans: Beta's brown dye, for wool and sheep, found in dungeon chests */
+    CHECK(dye_color(I_COCOA_BEANS) == 12 && item_from_name("cocoa_beans") == I_COCOA_BEANS
+          && !strcmp(item_info(I_COCOA_BEANS)->name, "Cocoa beans"), "cocoa beans are the brown dye");
+    for (i = 0, ok = 0; CREATIVE_ITEMS[i]; i++) if (CREATIVE_ITEMS[i] == I_COCOA_BEANS) ok = 1;
+    CHECK(ok, "cocoa beans are in the creative list");
+    {
+        static uint16_t px16[256];
+        item_icon(I_COCOA_BEANS, px16);
+        for (k = 0, i = 0; i < 256; i++) k += (px16[i] & 0x8000) != 0;
+        CHECK(k >= 20, "cocoa beans have an icon");
+    }
+    {
+        Inventory inv;
+        r = recipe_for(B_BROWN_WOOL, 1);
+        CHECK(r == RECIPE_N - 1, "the brown wool recipe is the last one");
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, I_COCOA_BEANS, 1); slots_add(inv.s, INV_N, B_BROWN_WOOL, 2);
+        CHECK(!can_craft(&inv, r), "brown wool cannot be dyed brown");
+        slots_add(inv.s, INV_N, B_WOOL, 1);
+        CHECK(can_craft(&inv, r), "cocoa beans dye white wool brown");
+        craft_take(&inv, r); slots_add(inv.s, INV_N, B_BROWN_WOOL, 1);
+        CHECK(inv_count(&inv, B_BROWN_WOOL) == 3 && !inv_count(&inv, B_WOOL) && !inv_count(&inv, I_COCOA_BEANS), "dyeing brown takes the beans and the wool");
+        for (i = 1, ok = 1; i < 16; i++) if (recipe_for((item_t)WOOL_OF(i), 1) < 0) ok = 0;
+        CHECK(ok, "every colour of wool can now be dyed");
+    }
+    arena(w, 0);
+    STAND(8, 4);
+    in.yaw = 0; in.pitch = -6000;
+    memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop));
+    s.inv.s[0].item = I_COCOA_BEANS; s.inv.s[0].count = 1;
+    s.inv.s[1].item = I_SHEARS; s.inv.s[1].count = 1;
+    put_mob(&s, 0, MOB_SHEEP, 8, FXI(8) + 2048, FXI(101), FXI(5) + 2048 + FXI(1)); s.mob[0].wait = 400;
+    in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    CHECK((s.mob[0].extra >> 4) == 12 && !s.inv.s[0].count, "cocoa beans dye a sheep brown");
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(4) + 2048;
+    in.sel = 1; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    CHECK(drops_of(&s, B_BROWN_WOOL) >= 1, "a brown sheep gives brown wool");
+    {                                                   /* in dungeon chests, only in slots left empty: the rest is as before */
+        uint32_t h = 0;
+        int chests = 0, with = 0;
+        for (i = 0; i < 400; i++) {
+            int here = 0;
+            sim_dungeon_loot(4242, i * 7 - 1300, 20 + i % 30, i * 13 - 2000, loot);
+            for (k = 0; k < CHEST_N; k++) {
+                if (!loot[k].count) continue;
+                if (loot[k].item == I_COCOA_BEANS) { here++; if (loot[k].count != 1) odd++; continue; }
+                h = h * 31u + (uint32_t)(k * 65536 + loot[k].item * 64 + loot[k].count);
+            }
+            chests++; cocoa += here; with += here > 0;
+        }
+        printf("  0.8.1 dungeon chests: %d cocoa beans in %d of %d chests, other loot %08X\n", cocoa, with, chests, (unsigned)h);
+        CHECK(h == 0xFDA87517u, "dungeon chests hold all they held before 0.8.1");
+        CHECK(!odd && with > chests / 4 && with < chests * 3 / 4, "about half of dungeon chests have a cocoa bean or two");
+    }
+#undef STAND
+#undef CLICK
+    free(w);
+    printf("0.8.1 left pieces ok\n");
+}
+
 /* 0.8.1: whole cubes drawn as shapes (spruce and birch planks, ore blocks) take light from the cells they face */
 static void test_fixes081(void)
 {
@@ -2926,6 +3186,7 @@ int main(void)
     test_home08();
     test_signs08();
     test_fixes081();
+    test_left081();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");
