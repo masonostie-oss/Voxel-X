@@ -380,6 +380,9 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += 13;
         ow_w16(o + n, sim->map_next);                   /* 0.8.3: maps handed out so far */
         n += 2;
+        ow_w32(o + n, sim->rain_end); ow_w32(o + n + 4, sim->thunder_end);   /* 0.9: the weather's spells */
+        o[n + 8] = sim->raining; o[n + 9] = sim->thundering;
+        n += 10;
     }
     return n;
 }
@@ -540,6 +543,11 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                     sim.bed_z = (int32_t)ow_r32(p + o + 9);
                                     o += 13;
                                     if (o + 2 <= len) { sim.map_next = (uint16_t)ow_r16(p + o); o += 2; }   /* 0.8.3 */
+                                    if (o + 10 <= len) {                /* 0.9: the weather */
+                                        sim.rain_end = ow_r32(p + o); sim.thunder_end = ow_r32(p + o + 4);
+                                        sim.raining = p[o + 8] ? 1 : 0; sim.thundering = p[o + 9] ? 1 : 0;
+                                        o += 10;
+                                    }
                                 }
                             }
                         }

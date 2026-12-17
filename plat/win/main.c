@@ -310,6 +310,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
             float r = bx[j].r / 31.0f, g = bx[j].g / 31.0f, b = bx[j].b / 31.0f;
             if (m->hurt) { r = 1.0f; g *= 0.5f; b *= 0.5f; }                 /* just hit: red */
             else if (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) r = g = b = 1.0f;   /* about to blow */
+            else if (m->kind == MOB_CREEPER && (m->extra & MX_CHARGED)) { r = r * 0.5f + 0.25f; g = g * 0.6f + 0.3f; b = 1.0f; }   /* 0.9: charged: a blue glow */
             else if (m->flags & MF_BURNING) { r = 1.0f; g = g * 0.6f + 0.3f; b *= 0.3f; }
             box16(&bx[j], r, g, b, light);
         }
@@ -349,6 +350,44 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         glPopMatrix();
     }
     glColor3f(1, 1, 1);
+}
+
+/* 0.9: rain streaks or snowflakes around the eye, and a lightning bolt (shapes from app.c) */
+static void draw_weather(const Scene *sc, float ex, float ey, float ez)
+{
+    static fx32 q[WEATHER_PC][4][3];
+    fx32 b[BOLT_SEGS][4][3];
+    int n, i, k;
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    n = sc->rain ? weather_quads(sc, WEATHER_PC, q) : 0;
+    if (n) {
+        if (sc->fall == 2) glColor4f(1.0f, 1.0f, 1.0f, 0.9f);
+        else glColor4f(0.62f, 0.68f, 0.85f, 0.5f);
+        glBegin(GL_QUADS);
+        for (i = 0; i < n; i++) for (k = 0; k < 4; k++) glVertex3f(q[i][k][0] / 4096.0f, q[i][k][1] / 4096.0f, q[i][k][2] / 4096.0f);
+        glEnd();
+    }
+    if ((n = bolt_quads(sc, b)) != 0) {
+        float bx = (sc->bolt_x + 0.5f) - ex, by = (float)sc->bolt_y - ey, bz = (sc->bolt_z + 0.5f) - ez;
+        glDisable(GL_FOG);                          /* it lights the sky: no fading into it */
+        glColor4f(0.9f, 0.92f, 1.0f, 0.95f);
+        glBegin(GL_QUADS);
+        for (i = 0; i < n; i++) for (k = 0; k < 4; k++)
+            glVertex3f(bx + b[i][k][0] / 4096.0f, by + b[i][k][1] / 4096.0f, bz + b[i][k][2] / 4096.0f);
+        glEnd();
+        glEnable(GL_FOG);
+    }
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
 }
 
 /* 0.8: the writing on signs within 16 blocks: black letters from the font texture, just in front of the board */
@@ -485,6 +524,12 @@ static void draw_world(const Scene *sc, int *quads)
     fog[1] = 0.72f + (0.03f - 0.72f) * night;
     fog[2] = 0.95f + (0.08f - 0.95f) * night;
     fog[3] = 1.0f;
+    if (sc->rain || sc->bolt) {                         /* 0.9: grey in the rain, darker in a storm, white in a flash */
+        int c[3], k;
+        for (k = 0; k < 3; k++) c[k] = (int)(fog[k] * 1000.0f);
+        weather_sky(sc, c, 1000);
+        for (k = 0; k < 3; k++) fog[k] = c[k] / 1000.0f;
+    }
 
     if (sc->underground) { fog[0] = 0.02f; fog[1] = 0.02f; fog[2] = 0.03f; }
     if (sc->nether) { fog[0] = 0.28f; fog[1] = 0.06f; fog[2] = 0.03f; }
@@ -569,6 +614,7 @@ static void draw_world(const Scene *sc, int *quads)
     draw_drops(sc, ex, ey, ez);
     draw_mobs(sc, ex, ey, ez);
     draw_signs(sc, ex, ey, ez);
+    if (sc->rain || sc->bolt) draw_weather(sc, ex, ey, ez);   /* 0.9 */
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);
 
@@ -586,6 +632,24 @@ static void draw_world(const Scene *sc, int *quads)
         glEnd();
     }
     if (sc->show_hand) draw_hand(sc);                    /* 0.7.3; 0.7.4 can turn it off */
+    if (weather_flash(sc) && !sc->underground) {         /* 0.9: a lightning strike lights everything for a moment */
+        glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+        glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+        glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_CULL_FACE); glDisable(GL_ALPHA_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glColor4f(0.8f, 0.85f, 1.0f, weather_flash(sc) * 0.004f);
+        glBegin(GL_QUADS);
+        glVertex2f(-1, -1); glVertex2f(1, -1); glVertex2f(1, 1); glVertex2f(-1, 1);
+        glEnd();
+        glDisable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE); glEnable(GL_ALPHA_TEST);
+        glPopMatrix();
+        glMatrixMode(GL_PROJECTION); glPopMatrix();
+        glMatrixMode(GL_MODELVIEW);
+        glColor4f(1, 1, 1, 1);
+    }
 }
 
 static void draw_overlay(void)

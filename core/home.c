@@ -72,11 +72,12 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     int32_t fx = x, fz = z;
     if (state_base(id) != B_BED) return 0;
     if (strstr(BLOCKS[id].props, "part=head") && !home_bed_other(w, id, x, y, z, &fx, &fz)) return 0;
-    if (IN_NETHER(x) || !bed_time(s->time)
+    if (IN_NETHER(x) || !sim_bed_time(s)   /* 0.9: or a thunderstorm */
         || mob_monster_near(s, FXI(fx) + 2048, FXI(y), FXI(fz) + 2048, 8)) return SIM_EV_NO_SLEEP;
     s->has_bed = 1;
     s->bed_x = fx; s->bed_y = y; s->bed_z = fz;
     s->time = (s->time / DAY_TICKS + 1) * DAY_TICKS;   /* the next sunrise */
+    weather_clear(w, s);                                /* 0.9: and the rain is over */
     s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xBED00000u), (uint32_t)fx), (uint32_t)fz);
     return SIM_EV_SLEPT;
 }

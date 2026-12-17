@@ -1065,7 +1065,7 @@ static int farmland_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_
 static int wheat_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r)
 {
     uint8_t l = world_light(w, x, y, z);
-    int sky = (l >> 4) - sky_dark(s->time), lit = (l & 15) > sky ? (l & 15) : sky;
+    int sky = (l >> 4) - sim_sky_dark(s), lit = (l & 15) > sky ? (l & 15) : sky;
     if (BLOCKS[id].level >= 7 || lit < 9) return 0;
     if (r & (farmland_wet(world_get(w, x, y - 1, z)) ? 1u : 3u)) return 0;
     return set_block(w, s, x, y, z, wheat_state(BLOCKS[id].level + 1));
@@ -1467,7 +1467,7 @@ static void grow_stack(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 static int lit_now(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
 {
     uint8_t l = world_light(w, x, y, z);
-    int sky = (l >> 4) - sky_dark(s->time);
+    int sky = (l >> 4) - sim_sky_dark(s);
     return (l & 15) > sky ? (l & 15) : sky;
 }
 
@@ -1570,7 +1570,7 @@ int sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
     bid_t id = world_get(w, x, y, z);
     int base = state_base(id);
     uint8_t l = world_light(w, x, y, z);
-    int sky = (l >> 4) - sky_dark(s->time), lit = (l & 15) > sky ? (l & 15) : sky;
+    int sky = (l >> 4) - sim_sky_dark(s), lit = (l & 15) > sky ? (l & 15) : sky;
     if (base == B_WHEAT) return wheat_tick(w, s, x, y, z, id, r);          /* 0.8 */
     if (base == B_FARMLAND) return farmland_tick(w, s, x, y, z, id);
     if (base == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) return ground_tick(w, s, x, y, z, id, r);   /* 0.8.3 */
@@ -1659,6 +1659,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     rs_plates_tick(w, s);                               /* 0.7 */
     ev |= portal_tick(w, s);
     grow_tick(w, s);                                    /* 0.7.1 */
+    ev |= weather_tick(w, s);                           /* 0.9 */
     updates_tick(w, s);
 
     s->ticks++;
@@ -1696,6 +1697,8 @@ uint32_t sim_digest(const Sim *s)
     h = mix32(mix_slots(h, s->armor, ARMOR_N), s->armor_carry);   /* 0.7.1 */
     if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
     if (s->map_next) h = mix32(h, s->map_next);      /* 0.8.3: likewise only once a map has a number */
+    if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
+        h = mix32(mix32(mix32(h, s->rain_end), s->thunder_end), s->raining | ((uint32_t)s->thundering << 8) | ((uint32_t)s->bolt << 16));
     for (i = 0; i < DROP_MAX; i++) {
         const Drop *d = &s->drop[i];
         if (!d->k.count) continue;
@@ -1861,6 +1864,9 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[1] = s->has_bed;                                  /* 0.8 */
     ow_w32(o + 2, (uint32_t)s->bed_x); ow_w32(o + 6, (uint32_t)s->bed_y); ow_w32(o + 10, (uint32_t)s->bed_z);
     ow_w16(o + 14, s->map_next);                        /* 0.8.3 */
+    ow_w32(o + 16, s->rain_end); ow_w32(o + 20, s->thunder_end);   /* 0.9: the weather */
+    o[24] = s->raining; o[25] = s->thundering; o[26] = s->bolt; o[27] = s->bolt_y;
+    ow_w32(o + 28, (uint32_t)s->bolt_x); ow_w32(o + 32, (uint32_t)s->bolt_z);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -1919,4 +1925,7 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->has_bed = o[1] ? 1 : 0;                          /* 0.8 */
     s->bed_x = (int32_t)ow_r32(o + 2); s->bed_y = (int32_t)ow_r32(o + 6); s->bed_z = (int32_t)ow_r32(o + 10);
     s->map_next = (uint16_t)ow_r16(o + 14);             /* 0.8.3 */
+    s->rain_end = ow_r32(o + 16); s->thunder_end = ow_r32(o + 20);   /* 0.9 */
+    s->raining = o[24] ? 1 : 0; s->thundering = o[25] ? 1 : 0; s->bolt = o[26]; s->bolt_y = o[27];
+    s->bolt_x = (int32_t)ow_r32(o + 28); s->bolt_z = (int32_t)ow_r32(o + 32);
 }

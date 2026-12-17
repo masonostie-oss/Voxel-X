@@ -67,6 +67,11 @@ typedef struct {
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */
     int show_hand;                    /* 0.7.4: draw the hand */
     const BlockEnt *ents;             /* 0.8: ENT_MAX block entities (kind 0 = empty); signs carry their text */
+    int rain, thunder;                /* 0.9: 0..100, how hard it rains and storms now (they fade in and out over 5 s) */
+    int fall;                         /* 0.9: what falls around the eye: 0 nothing (a desert), 1 rain, 2 snow */
+    int bolt;                         /* 0.9: ticks left of a lightning strike's flash, 0 = none; it struck at bolt_x, bolt_y, bolt_z */
+    int32_t bolt_x, bolt_y, bolt_z;
+    uint32_t ms;                      /* 0.9: a clock for the falling rain, in ms */
 } Scene;
 
 void app_init(const Platform *p);
@@ -102,4 +107,18 @@ int sign_glyphs(const BlockEnt *e, SignGlyph out[SIGN_CHARS]);
 /* the fishing line from the rod's tip (eye space: x right, y up, -z ahead; 1/4096 blocks) to the top of the bobber,
  * as a strip about 1.5 pixels wide at any distance, its 4 corners in eye space. 0 if there is nothing to draw */
 int rod_line(const Scene *s, const Arrow *a, const fx32 tip[3], fx32 q[4][3]);
+
+/* 0.9: weather looks, worked out here for both platforms (and the tests).
+ * Rain streaks or snowflakes around the eye: up to most small quads (fewer as the rain eases), corners relative to
+ * the eye in 1/4096 blocks along the world's axes, each within 9 blocks of it and only where the sky is open above */
+#define WEATHER_PC 160
+#define WEATHER_DS 24
+int weather_quads(const Scene *s, int most, fx32 q[][4][3]);
+/* a lightning bolt as BOLT_SEGS thin quads from where it struck up into the sky, facing the eye; corners relative to
+ * the strike's foot (bolt_x + 0.5, bolt_y, bolt_z + 0.5) in 1/4096 blocks, up to 48 blocks high. 0 = nothing to draw */
+#define BOLT_SEGS 6
+int bolt_quads(const Scene *s, fx32 q[BOLT_SEGS][4][3]);
+int weather_flash(const Scene *s);    /* how bright a strike lights the sky now, 0..100 */
+/* the sky colour c (0..max a channel) greyed by rain, darker in a storm, and whiter in a lightning flash */
+void weather_sky(const Scene *s, int c[3], int max);
 #endif

@@ -77,6 +77,7 @@ static struct {
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
+    int rain_lvl, thunder_lvl;          /* 0.9: 0..100, following the weather a step a tick, so it fades over 5 s as in Beta */
 } A;
 static ReplayRun rp_run;                /* 0.7.5: Check replay, a few ticks a frame */
 static MapStore maps;                   /* 0.8.3: held maps, about 66 KB: MAP_CACHE in memory, the rest on the card */
@@ -690,6 +691,8 @@ static void finish_loading(void)
     }
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     A.tick_acc = 0;
+    A.rain_lvl = A.sim.raining && !IN_NETHER(x) ? 100 : 0;   /* 0.9: a world saved in the rain opens in it */
+    A.thunder_lvl = A.rain_lvl && A.sim.thundering ? 100 : 0;
     set_state(ST_GAME);
 }
 
@@ -752,6 +755,11 @@ static int step_sim(const SimIn *in)
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     ev = sim_step(&A.w, &A.sim, in);
     if (ev & SIM_EV_STALL) return 0;
+    {                                                   /* 0.9: the rain fades in and out */
+        int wet = A.sim.raining && !IN_NETHER(fx_floor(A.sim.pl.x)), storm = wet && A.sim.thundering;
+        A.rain_lvl += wet ? (A.rain_lvl < 100) : -(A.rain_lvl > 0);
+        A.thunder_lvl += storm ? (A.thunder_lvl < 100) : -(A.thunder_lvl > 0);
+    }
     if (A.recording) rec_tick(&A.rec, in);
     if (ev & SIM_EV_NO_ITEM) toast(sim_held(&A.sim) == I_BOW ? "No arrows" : "Nothing to place");
     if (ev & SIM_EV_FLY_ON) toast("Flying");
@@ -769,7 +777,7 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_SLEPT) toast("Good morning! Your bed is your home now");   /* 0.8 */
     if (ev & SIM_EV_NO_SLEEP)
         toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "You can't sleep here"
-              : bed_time(A.sim.time) ? "You may not rest now, there are monsters nearby" : "You can only sleep at night");
+              : sim_bed_time(&A.sim) ? "You may not rest now, there are monsters nearby" : "You can only sleep at night");
     if (A.bed_wait && !(ev & SIM_EV_DIED)) {       /* 0.8.3: the first tick back, the bed was looked for */
         if (!A.sim.has_bed) toast("Your home bed was missing or blocked");
         A.bed_wait = 0;
@@ -1228,6 +1236,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     int old_sel = A.sim.inv.sel, cx, cz, open_menu = 0, open_craft = 0, fresh = A.shown_state != ST_GAME;
     char buf[64];
 
+    A.ms_total = (int)(((unsigned)A.ms_total + (unsigned)ms) & 0x3FFFFFFFu);   /* 0.9: the falling rain's clock */
     A.zoomed = A.p.is_ds ? A.zoom_on : (in->held & K_ZOOM) != 0;   /* 0.7.5: hold C on the PC; a button on the DSi */
     if (A.p.is_ds) {                                    /* bottom screen */
         /* stylus: tap a slot, or drag anywhere above the hotbar to look */
@@ -2408,6 +2417,19 @@ void app_scene(Scene *s)
     s->in_water = BLOCKS[world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez))].liquid;   /* 1 water, 2 lava */
     s->nether = IN_NETHER(fx_floor(A.sim.pl.x));
     s->dark = s->nether ? -5 : sky_dark(A.sim.time);    /* 0.7: no sky there, but never pitch black */
+    s->rain = s->nether ? 0 : A.rain_lvl;             /* 0.9: the weather, faded */
+    s->thunder = s->nether ? 0 : (A.thunder_lvl < s->rain ? A.thunder_lvl : s->rain);
+    if (s->rain) {                                      /* as sim_sky_dark, part way while it fades */
+        int lit = (11 - s->dark) * 256;
+        int b = A.w.gen >= 2 ? gen_biome(A.w.seed, fx_floor(s->ex), fx_floor(s->ez)) : BIOME_PLAINS;
+        lit = lit * (1600 - 5 * s->rain) / 1600;
+        lit = lit * (1600 - 5 * s->thunder) / 1600;
+        s->dark = 11 - (lit + 255) / 256;
+        s->fall = b == BIOME_DESERT ? 0 : b == BIOME_SNOWY ? 2 : 1;
+    }
+    s->bolt = s->nether ? 0 : A.sim.bolt;
+    s->bolt_x = A.sim.bolt_x; s->bolt_y = A.sim.bolt_y; s->bolt_z = A.sim.bolt_z;
+    s->ms = (uint32_t)A.ms_total;
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;
@@ -2569,4 +2591,73 @@ int rod_line(const Scene *s, const Arrow *a, const fx32 tip[3], fx32 q[4][3])
     q[0][2] = q[1][2] = tip[2];
     q[2][2] = q[3][2] = b[2];
     return 1;
+}
+
+/* ---------------------------------------------------------------- 0.9: weather looks for both platforms */
+static uint32_t wmix(uint32_t h) { h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return h; }
+
+/* each drop keeps its own place in the world, repeating every 18 blocks, so they stay put as the player walks */
+int weather_quads(const Scene *s, int most, fx32 q[][4][3])
+{
+    const fx32 SPAN = FXI(18), R = FXI(9);
+    fx32 rx = -fx_cos(s->yaw), rz = fx_sin(s->yaw);   /* the viewer's right, along the ground */
+    fx32 hw = s->fall == 2 ? 200 : 64, hh = s->fall == 2 ? 200 : 2048;   /* a flake 0.1 block, a streak 1/32 by 1 */
+    uint32_t speed = s->fall == 2 ? 8 : 49;          /* 1/4096 blocks a ms: snow 2 blocks a second, rain 12 */
+    int i, n = 0, count = most * s->rain / 100;
+    if (!s->w || !s->fall || s->nether || s->underground) return 0;
+    for (i = 0; i < count; i++) {
+        uint32_t h = wmix((uint32_t)i * 0x9E3779B1u + 0x5A17u), g = wmix(h ^ 0x68E31DA4u);
+        fx32 x = (fx32)(((int64_t)(h & 0xFFFF) * SPAN >> 16) - s->ex % SPAN), z = (fx32)(((int64_t)(g & 0xFFFF) * SPAN >> 16) - s->ez % SPAN);
+        fx32 y = R - (fx32)((s->ms * speed + (h >> 16) * 97u) % (uint32_t)SPAN);
+        int k;
+        x = ((x % SPAN) + SPAN) % SPAN - R;
+        z = ((z % SPAN) + SPAN) % SPAN - R;
+        if (s->fall == 2) {                              /* snow drifts a little from side to side */
+            x += fx_sin((uint16_t)(s->ms * 9 + (g >> 16))) / 4;
+            z += fx_cos((uint16_t)(s->ms * 7 + (g & 0xFFFF))) / 4;
+        }
+        if ((world_light(s->w, fx_floor(s->ex + x), fx_floor(s->ey + y), fx_floor(s->ez + z)) >> 4) < 15) continue;   /* a roof over it */
+        for (k = 0; k < 4; k++) {
+            fx32 side = (k == 0 || k == 3) ? -hw : hw, up = k < 2 ? -hh : hh;
+            q[n][k][0] = x + fx_mul(rx, side);
+            q[n][k][1] = y + up;
+            q[n][k][2] = z + fx_mul(rz, side);
+        }
+        n++;
+    }
+    return n;
+}
+
+int bolt_quads(const Scene *s, fx32 q[BOLT_SEGS][4][3])
+{
+    fx32 rx = -fx_cos(s->yaw), rz = fx_sin(s->yaw), hw = 300, x = 0, z = 0, y = 0;
+    uint32_t h = wmix((uint32_t)s->bolt_x * 0x9E3779B1u ^ (uint32_t)s->bolt_z * 0x85EBCA77u ^ (uint32_t)s->bolt_y);
+    int k;
+    if (s->bolt < 6 || s->nether) return 0;          /* the bolt shows for the first 0.35 s, the flash a little longer */
+    for (k = 0; k < BOLT_SEGS; k++) {
+        fx32 nx = k == BOLT_SEGS - 1 ? x : x + (fx32)((h >> (k * 5)) & 15) * 300 - 2250;
+        fx32 nz = k == BOLT_SEGS - 1 ? z : z + (fx32)((h >> (k * 5 + 2)) & 15) * 300 - 2250, ny = y + FXI(8);
+        q[k][0][0] = x - fx_mul(rx, hw); q[k][0][1] = y;  q[k][0][2] = z - fx_mul(rz, hw);
+        q[k][1][0] = x + fx_mul(rx, hw); q[k][1][1] = y;  q[k][1][2] = z + fx_mul(rz, hw);
+        q[k][2][0] = nx + fx_mul(rx, hw); q[k][2][1] = ny; q[k][2][2] = nz + fx_mul(rz, hw);
+        q[k][3][0] = nx - fx_mul(rx, hw); q[k][3][1] = ny; q[k][3][2] = nz - fx_mul(rz, hw);
+        x = nx; y = ny; z = nz;
+    }
+    return BOLT_SEGS;
+}
+
+int weather_flash(const Scene *s)
+{
+    static const uint8_t FLASH[13] = { 0, 5, 10, 20, 35, 20, 10, 30, 60, 40, 70, 90, 100 };   /* a flicker, brightest first */
+    return s->nether || s->bolt <= 0 ? 0 : FLASH[s->bolt > 12 ? 12 : s->bolt];
+}
+
+/* as Beta: rain greys the sky toward 60% of its brightness, a storm toward 20%; a strike lights it */
+void weather_sky(const Scene *s, int c[3], int max)
+{
+    int k, lum = (c[0] * 30 + c[1] * 59 + c[2] * 11) / 100, f;
+    if (s->rain) for (k = 0, f = 75 * s->rain / 100; k < 3; k++) c[k] = (c[k] * (100 - f) + lum * 6 / 10 * f) / 100;
+    lum = (c[0] * 30 + c[1] * 59 + c[2] * 11) / 100;
+    if (s->thunder) for (k = 0, f = 75 * s->thunder / 100; k < 3; k++) c[k] = (c[k] * (100 - f) + lum * 2 / 10 * f) / 100;
+    if ((f = weather_flash(s)) != 0) for (k = 0; k < 3; k++) c[k] += (max - c[k]) * f * 7 / 1000;   /* up to 70% of the way to white */
 }
