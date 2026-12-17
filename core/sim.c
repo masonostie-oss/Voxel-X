@@ -1558,6 +1558,11 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
     s->pl.pitch = (int16_t)pitch;
     s->inv.sel = (uint8_t)(in->sel % HOTBAR_N);
+    {                                                   /* 0.8.3: a blank map held in the overworld gets the next number */
+        Slot *k = &s->inv.s[s->inv.sel];
+        if (k->count && k->item == I_MAP && !k->used && !IN_NETHER(fx_floor(s->pl.x)) && s->map_next < 65534)
+            k->used = (uint16_t)++s->map_next;
+    }
 
     if ((in->press & SIM_FLY) && s->creative) {
         s->pl.flying = !s->pl.flying;
@@ -1651,6 +1656,7 @@ uint32_t sim_digest(const Sim *s)
     h = mix32(h, s->food | ((uint32_t)s->tired << 8));
     h = mix32(mix_slots(h, s->armor, ARMOR_N), s->armor_carry);   /* 0.7.1 */
     if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
+    if (s->map_next) h = mix32(h, s->map_next);      /* 0.8.3: likewise only once a map has a number */
     for (i = 0; i < DROP_MAX; i++) {
         const Drop *d = &s->drop[i];
         if (!d->k.count) continue;
@@ -1670,7 +1676,7 @@ uint32_t sim_scripted(World *w, const char *record_to)
 {
     Recorder rec;
     int recording = 0;
-    Sim s;
+    static Sim s;                                     /* 0.8.3: about 200 KB with 1024 block entities: never on the stack */
     SimIn in;
     uint32_t rng = 777;
     int t;
@@ -1815,6 +1821,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[0] = s->armor_carry;
     o[1] = s->has_bed;                                  /* 0.8 */
     ow_w32(o + 2, (uint32_t)s->bed_x); ow_w32(o + 6, (uint32_t)s->bed_y); ow_w32(o + 10, (uint32_t)s->bed_z);
+    ow_w16(o + 14, s->map_next);                        /* 0.8.3 */
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -1872,4 +1879,5 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->armor_carry = (uint8_t)(o[0] % 25);
     s->has_bed = o[1] ? 1 : 0;                          /* 0.8 */
     s->bed_x = (int32_t)ow_r32(o + 2); s->bed_y = (int32_t)ow_r32(o + 6); s->bed_z = (int32_t)ow_r32(o + 10);
+    s->map_next = (uint16_t)ow_r16(o + 14);             /* 0.8.3 */
 }

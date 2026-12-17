@@ -136,6 +136,11 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## Maps and more chests (0.8.3)
+- **Maps work as in Beta.** A crafted map is blank until you first hold it; then it draws the 128 x 128 blocks around where you are (on Beta's grid), filling in as you walk within about 64 blocks of the ground it shows, and it keeps what it has seen when you leave. Each map is its own (Map 0, Map 1 ...), shows you as a dot with a line the way you face, and is saved with the world. Maps from 0.8.2 worlds start again as blank maps.
+- **Up to 1,024 chests, furnaces and signs per world** (was 64).
+- Worlds saved by 0.8.3 open read-only in older versions. Replays recorded before 0.8.3 don't play.
+
 ## More fixes and a speed pass (0.8.2)
 - Torches go on fences. Paintings and trapdoors can be placed when aiming at tall grass or snow, and water no longer washes paintings away. Sugar cane breaks off as soon as its water goes.
 - Placing at the edge or corner of a block now goes where you aim. An explosion no longer gives two doors. Brown mushrooms glow faintly, as in Beta.
@@ -157,7 +162,7 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - **Ladders** to climb, **fences** too tall to jump, **trapdoors** that open by hand or by redstone, **paintings** (four original pictures), **bookshelves** and **books**.
 - **Signs:** placed on the ground or on a wall, then written on (4 lines of 15 letters). The PC types with the keyboard; the DSi has a touch keyboard. The writing shows on signs on PC; the DSi shows it only while editing.
 - **Fishing:** cast with a rod, wait for the bobber to dip, then reel in a fish. Raw fish cooks in a furnace.
-- **Compass, clock and map:** held, the compass points to the world spawn, the clock shows the time of day, and the map shows the large map of the area around you (a live map, not a record of where you have been as in Beta).
+- **Compass, clock and map:** held, the compass points to the world spawn, the clock shows the time of day, and the map shows the map of the area around you (0.8.3: Beta's explored map, see above).
 
 ## New screens and a lighter DSi view (0.7.6)
 - **Inventory and crafting** are one screen, in the style of current Bedrock: tabs for Build, Equip, Items and Nature, a grid of what you can make, and a details pane with **Craft** (tap makes one, hold makes as many as you can) and *Other way* for recipes with more than one. On PC a Search box finds a recipe by name. Your inventory, armor and a picture of your player sit below. Chests have *Take all* and *Put all*; furnaces show bars for fuel and progress.
@@ -214,5 +219,5 @@ See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems
 
 ## Not in yet
 Sound. Villages and other structures (after 1.0). Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
-At most 64 chests, furnaces and signs per world.
+At most 1,024 chests, furnaces and signs per world (0.8.3; it was 64).
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

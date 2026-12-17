@@ -383,7 +383,9 @@ extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, 
 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
 enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN };   /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
-#define ENT_MAX 64
+/* 0.8.3: was 64 (Beta has no cap). A new one takes the first free entry, so runs with fewer than 64 keep their digest.
+ * Each entry is 180 bytes, so 1024 cost about 180 KB per Sim (see the DSi memory note in the guide) */
+#define ENT_MAX 1024
 #define CHEST_N 27
 enum { FURN_IN, FURN_FUEL, FURN_OUT };
 /* a sign: 4 lines of 15 letters, three to a slot (count, then used's low and high bytes); burn is the cursor */
@@ -525,6 +527,7 @@ typedef struct {
     uint8_t   armor_carry;            /* damage armor took off, in 25ths, carried to the next hit */
     uint8_t   has_bed;                /* 0.8: slept in a bed, so the player comes back to life there while it stands */
     int32_t   bed_x, bed_y, bed_z;    /* that bed's foot */
+    uint16_t  map_next;               /* 0.8.3: maps handed out so far; a map stack's used is its number + 1 (map_0 is 1), 0 = blank */
 } Sim;
 int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland); 1 if it changed */
@@ -541,7 +544,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
                         + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
-                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed */
+                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -565,7 +568,7 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    12            /* the block/item set this build knows (12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    13            /* the block/item set this build knows (13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))
@@ -637,6 +640,46 @@ int  save_get_extra(Save *s, int type, int32_t cx, int sy, int32_t cz, void *out
  * (so worlds that use only ids < 256 keep the hash they had when blocks were one byte) */
 uint32_t ov_crc32_blocks(uint32_t crc, const bid_t b[SEC_CELLS]);
 /* test hook: ow_fail_after (ow-core) cuts every save write after that many bytes */
+
+/* ---- 0.8.3: held maps (core/map.c), Beta style ----
+ * A crafted map is blank (used 0). The first tick it is held in the overworld it gets the next number
+ * (Sim.map_next), and the first time its picture is asked for, its area is fixed: 128 x 128 blocks, one block a
+ * pixel, on Beta's grid of 128 (corners at -64, 64, 192 ...) around the holder. While it is held, the ground
+ * within MAP_REACH blocks fills in, a sixteenth of the pixel columns a call, and it keeps what it saw.
+ * A pixel is 0 (not seen yet) or colour * 4 + shade, from Beta's 14 map colours and its shades.
+ * Each map is a file map_N.dat in the world folder, written at a save; only MAP_CACHE are kept in memory. */
+#define MAP_W      128
+#define MAP_REACH  64
+#define MAP_CACHE  4
+#define MAP_COLOURS 14
+enum { MC_NONE, MC_GRASS, MC_SAND, MC_CLOTH, MC_TNT, MC_ICE, MC_IRON, MC_FOLIAGE, MC_SNOW, MC_CLAY, MC_DIRT,
+       MC_STONE, MC_WATER, MC_WOOD };
+typedef struct {
+    uint16_t id;                      /* the stack's used value (number + 1); 0 = a free entry */
+    uint8_t  dirty, pad;              /* dirty: changed since it was last written */
+    int32_t  x0, z0;                  /* the block at its north-west corner */
+    uint32_t stamp;                   /* least recently used goes first */
+    uint32_t rev;                     /* goes up whenever a pixel changes, so a screen knows to redraw */
+    uint8_t  px[MAP_W * MAP_W];       /* row by row from the north, west to east */
+} MapData;
+typedef struct {
+    char     dir[SAVE_PATH_MAX];      /* the world folder; "" keeps maps in memory only (tests) */
+    uint32_t stamp;
+    uint32_t failed;                  /* writes that did not go through */
+    uint8_t  readonly;                /* a world from a newer build: read map files, never write them */
+    MapData  m[MAP_CACHE];
+} MapStore;
+void     map_store_init(MapStore *ms, const char *dir);   /* dir may be NULL */
+/* the numbers already on disk from next on: a save cut short can leave map files newer than its Sim */
+uint16_t map_store_next(const MapStore *ms, uint16_t next);
+/* the map with this used value: from memory, else its file, else a new one around block (x, z). NULL for 0 */
+MapData *map_get(MapStore *ms, uint16_t id, int32_t x, int32_t z);
+/* fills in what the holder at (x, z) sees: the pixel columns with (column & 15) == (step & 15); returns pixels changed */
+int      map_explore(MapData *m, const World *w, int32_t x, int32_t z, uint32_t step);
+int      map_flush(MapStore *ms);             /* writes every changed map; 1 = all written */
+int      map_colour_of(bid_t id);             /* MC_* for a block state */
+void     map_rgb(int px, uint8_t rgb[3]);     /* a pixel's colour, 0..255 a channel (unseen: a paper colour) */
+int      map_number(uint16_t used);           /* map_N's N for a stack's used value, -1 for a blank map */
 
 /* ---- determinism self-check ---- */
 uint32_t core_check(World *w);

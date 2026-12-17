@@ -660,7 +660,7 @@ static void test_sim(World *a)
     int complete = 0, r;
     FILE *f;
     long size;
-    static uint8_t file[200000];
+    static uint8_t file[400000];             /* 0.8.3: the start state holds 1024 block entities, about 194 KB */
     Sim s;
     SimIn in;
 
@@ -3123,6 +3123,220 @@ static void test_speed082(void)
     printf("0.8.2 speed ok\n");
 }
 
+/* 0.8.3: numbered held maps that remember what they saw, and up to ENT_MAX (1024) chests, furnaces and signs */
+static int map_seen(const MapData *m)
+{
+    int i, n = 0;
+    for (i = 0; i < MAP_W * MAP_W; i++) n += m->px[i] != 0;
+    return n;
+}
+static int file_exists(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+static void test_map083(void)
+{
+    static Sim s, t;
+    static MapStore ms, ms2;
+    static uint8_t buf[SIM_PACK_BYTES], keep[MAP_W * MAP_W];
+    static Save sv;
+    static Snap none;
+    World *w = new_world(4, 12000);
+    SimIn in;
+    MapData *m;
+    WorldMeta meta;
+    const char *dir = "build/t_map083", *dir2 = "build/t_map083b", *sdir = "build/t_map083s";
+    char path[256], path2[256];
+    int i, k, seen, step, bad, n, ok;
+    uint32_t ev;
+
+    world_reset(w, 777, NULL);
+    w->gen = 4;
+    world_set_center(w, 0, 0);
+    fill(w);
+    sim_init(&s, 0);
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(8) + 2048;
+    s.pl.y = FXI(gen_surface(w->seed, w->gen, 8, 8) + 2); s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+
+    /* 1. a blank map gets the next number the first tick it is held in the overworld; each one its own */
+    s.inv.s[0].item = I_MAP; s.inv.s[0].count = 1;
+    s.inv.s[1].item = I_MAP; s.inv.s[1].count = 1;
+    s.inv.s[2] = s.inv.s[1];
+    in.sel = 2; in.held = SIM_PAUSED;
+    s.pl.x += FXI(NETHER_MID);                        /* in the Nether it stays blank, as the held map shows nothing there */
+    sim_step(w, &s, &in);
+    CHECK(!s.inv.s[2].used && !s.map_next, "a blank map held in the Nether stays blank");
+    s.pl.x -= FXI(NETHER_MID);
+    in.held = 0; in.sel = 0;
+    sim_step(w, &s, &in);
+    in.sel = 1;
+    sim_step(w, &s, &in);
+    sim_step(w, &s, &in);
+    CHECK(s.inv.s[0].used == 1 && s.inv.s[1].used == 2 && !s.inv.s[2].used && s.map_next == 2,
+          "held blank maps get numbers 1, 2 (map_0, map_1) in turn, once each");
+    CHECK(map_number(s.inv.s[0].used) == 0 && map_number(0) == -1, "map_N numbering");
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(t.map_next == 2 && t.inv.s[1].used == 2 && sim_digest(&t) == sim_digest(&s), "the map count and numbers pack and unpack");
+    s.inv.s[1].count = 0; s.inv.s[1].used = 0; s.inv.s[1].item = 0;
+
+    /* 2. the map's area: Beta's grid of 128 around where it was first wanted; ground within 64 blocks fills in */
+    mkdir(dir, 0777); snap_put(&none, dir);
+    mkdir(dir2, 0777); snap_put(&none, dir2);
+    map_store_init(&ms, dir);
+    CHECK(map_get(&ms, 0, 0, 0) == NULL, "a blank map has no picture");
+    m = map_get(&ms, 1, 8, 8);
+    CHECK(m && m->x0 == -64 && m->z0 == -64 && m->dirty && !map_seen(m), "a new map around 8, 8 covers -64 .. 63");
+    for (step = 0; step < 16; step++) map_explore(m, w, 8, 8, (uint32_t)step);
+    seen = map_seen(m);
+    for (i = 0, bad = 0; i < MAP_W * MAP_W; i++) {
+        int32_t dx = m->x0 + (i % MAP_W) - 8, dz = m->z0 + (i / MAP_W) - 8;
+        if (m->px[i] >= MAP_COLOURS * 4 || (m->px[i] && dx * dx + dz * dz >= MAP_REACH * MAP_REACH)) bad++;
+    }
+    CHECK(seen > 8000 && !bad, "the ground within 64 blocks fills in, nothing farther");
+    {   /* a pixel's colour is the top block's map colour */
+        int32_t y;
+        int c = MC_NONE;
+        for (y = WORLD_H - 1; y >= 0 && (c = map_colour_of(world_get(w, 8, y, 8))) == MC_NONE; y--) { }
+        CHECK(m->px[(8 - m->z0) * MAP_W + 8 - m->x0] >> 2 == c && c != MC_NONE, "a pixel shows its top block's colour");
+        world_set(w, 8, y + 1, 8, B_WOOL);              /* build on it: the map learns the next time it looks */
+        world_set(w, 8, y + 2, 8, B_GLASS);             /* glass, like Beta, shows what is under it */
+        n = 0;
+        for (step = 0; step < 16; step++) n += map_explore(m, w, 8, 8, (uint32_t)step);
+        CHECK(n >= 1 && m->px[(8 - m->z0) * MAP_W + 8 - m->x0] >> 2 == MC_CLOTH, "the map sees what was built");
+        world_set(w, 8, y + 1, 8, B_AIR); world_set(w, 8, y + 2, 8, B_AIR);
+        for (step = 0; step < 16; step++) map_explore(m, w, 8, 8, (uint32_t)step);
+    }
+    CHECK(map_colour_of(B_WATER) == MC_WATER && map_colour_of(B_GRASS) == MC_GRASS && map_colour_of(B_TORCH) == MC_NONE
+          && map_colour_of((bid_t)state_with(B_LOG, "axis=x")) == MC_WOOD && map_colour_of(B_DANDELION) == MC_FOLIAGE
+          && map_colour_of(B_LAVA) == MC_TNT && map_colour_of(B_STONE) == MC_STONE, "Beta's map colours");
+    {
+        uint8_t rgb[3];
+        map_rgb(MC_GRASS * 4 + 2, rgb);
+        CHECK(rgb[0] == 0x7F && rgb[1] == 0xB2 && rgb[2] == 0x38, "grass at full shade is Beta's 7FB238");
+    }
+
+    /* 3. walking away: the map keeps what it learned, and a place it never saw stays blank */
+    memcpy(keep, m->px, sizeof(keep));
+    world_set_center(w, 40, 40);
+    fill(w);
+    n = 0;
+    for (step = 0; step < 16; step++) n += map_explore(m, w, 640, 640, (uint32_t)step);
+    CHECK(!n && !memcmp(keep, m->px, sizeof(keep)), "far away, the map keeps what it saw");
+    n = 0;
+    for (step = 0; step < 16; step++) n += map_explore(m, w, 60, 60, (uint32_t)step);   /* near its corner, none of it loaded */
+    CHECK(!n && !memcmp(keep, m->px, sizeof(keep)), "ground not loaded leaves the map as it was");
+    m = map_get(&ms, 2, 640, 640);
+    CHECK(m && m->x0 == 576 && m->z0 == 576, "a map first used at 640, 640 covers 576 .. 703");
+    for (step = 0; step < 16; step++) map_explore(m, w, 640, 640, (uint32_t)step);
+    CHECK(map_seen(m) > 8000, "the second map fills in where it is");
+
+    /* 4. saved with the world and read back; the numbers on disk are never handed out again */
+    CHECK(map_flush(&ms) && !ms.m[0].dirty && !ms.m[1].dirty, "maps write");
+    snprintf(path, sizeof(path), "%s/map_0.dat", dir);
+    snprintf(path2, sizeof(path2), "%s/map_1.dat", dir);
+    CHECK(file_exists(path) && file_exists(path2) && file_size(dir, "map_0.dat") == 16 + MAP_W * MAP_W + 4,
+          "map_0.dat and map_1.dat, 16404 bytes each");
+    CHECK(save_is_world_file("map_0.dat") && save_is_world_file("map_12.tmp") && !save_is_world_file("map.txt"),
+          "map files belong to the world folder");
+    CHECK(map_store_next(&ms, 0) == 2 && map_store_next(&ms, 2) == 2 && map_store_next(&ms, 1) == 2,
+          "the next number skips maps already on disk");
+    map_store_init(&ms2, dir);
+    m = map_get(&ms2, 1, 9999, 9999);
+    CHECK(m && m->x0 == -64 && m->z0 == -64 && !memcmp(m->px, keep, sizeof(keep)) && !m->dirty, "a map comes back from its file");
+    {   /* a damaged map_N.dat falls back to map_N.tmp, then to a new blank map */
+        FILE *f;
+        uint8_t b;
+        snprintf(path2, sizeof(path2), "%s/map_0.tmp", dir);
+        ok = system("cp build/t_map083/map_0.dat build/t_map083/map_0.tmp") == 0;
+        f = fopen(path, "r+b");
+        if (f) { fseek(f, 5000, SEEK_SET); b = (uint8_t)fgetc(f); fseek(f, 5000, SEEK_SET); fputc(b ^ 0x40, f); fclose(f); }
+        map_store_init(&ms2, dir);
+        m = map_get(&ms2, 1, 9999, 9999);
+        CHECK(ok && m && m->x0 == -64 && !memcmp(m->px, keep, sizeof(keep)), "a damaged map file falls back to its .tmp");
+        remove(path2);
+        map_store_init(&ms2, dir);
+        m = map_get(&ms2, 1, 9999, 9999);
+        CHECK(m && m->x0 == 9920 && !map_seen(m), "with no good copy it starts again blank where it is wanted");
+    }
+
+    /* 5. only MAP_CACHE maps in memory: the least recently used is written and dropped, and comes back */
+    map_store_init(&ms2, dir2);
+    m = map_get(&ms2, 1, 8, 8);
+    for (step = 0; step < 16; step++) map_explore(m, w, 8, 8, (uint32_t)step);   /* no ground here now: stays blank */
+    world_set_center(w, 0, 0);
+    fill(w);
+    for (step = 0; step < 16; step++) map_explore(m, w, 8, 8, (uint32_t)step);
+    memcpy(keep, m->px, sizeof(keep));
+    for (i = 2; i <= MAP_CACHE + 1; i++) CHECK(map_get(&ms2, (uint16_t)i, i * 1000, 0) != NULL, "another map");
+    for (i = 0, n = 0; i < MAP_CACHE; i++) n += ms2.m[i].id == 1;
+    snprintf(path, sizeof(path), "%s/map_0.dat", dir2);
+    CHECK(!n && file_exists(path), "the oldest map left memory and was written");
+    m = map_get(&ms2, 1, 0, 0);
+    CHECK(m && !memcmp(m->px, keep, sizeof(keep)) && m->x0 == -64, "and comes back as it was");
+    CHECK(map_get(&ms2, 0xFFFF, 0, 0) != NULL, "the highest number is a map too");
+    map_store_init(&ms2, NULL);
+    m = map_get(&ms2, 3, 0, 0);
+    CHECK(m && map_flush(&ms2), "a store with no folder keeps maps in memory only");
+
+    /* 6. the map count rides in the save; more than 64 chests, furnaces and signs, placed and saved */
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    for (i = 0; i < 100; i++) {                     /* 100 chests out of reach, then one more placed by hand */
+        s.ent[i].kind = (uint8_t)(i % 3 == 2 ? ENT_FURNACE : ENT_CHEST);
+        s.ent[i].x = -5 + i % 25; s.ent[i].y = 104; s.ent[i].z = 20 + i / 25;
+        world_set(w, s.ent[i].x, 104, s.ent[i].z, i % 3 == 2 ? B_FURNACE : B_CHEST);
+    }
+    s.inv.s[0].item = B_CHEST; s.inv.s[0].count = 1; in.sel = 0;
+    ok = aim_at(w, &s, &in, 8, 100, 9);
+    in.press = in.held = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = in.held = 0;
+    for (i = 0, n = 0; i < ENT_MAX; i++) n += s.ent[i].kind != ENT_NONE;
+    CHECK(ok && (ev & SIM_EV_PLACED) && !(ev & SIM_EV_FULL) && n == 101 && sim_ent(&s, 8, 101, 9),
+          "a 101st chest goes down (the cap was 64)");
+    for (i = 0; i < ENT_MAX; i++) {                  /* the most there can be, every chest full */
+        BlockEnt *e = &s.ent[i];
+        if (i >= 101) { e->kind = ENT_CHEST; e->x = -6 + i % 30; e->y = (uint8_t)(110 + i / 900); e->z = -6 + (i / 30) % 30; }
+        if (e->kind != ENT_CHEST) continue;
+        for (k = 0; k < CHEST_N; k++) {
+            e->s[k].item = (item_t)(I_STICK + (i + k) % (I_END - I_STICK));
+            e->s[k].count = (uint8_t)(1 + (i + k) % 9);
+            if (!item_info(e->s[k].item)) e->s[k].item = I_STICK;
+        }
+    }
+    s.inv.s[4].item = I_MAP; s.inv.s[4].count = 1; s.inv.s[4].used = 6;
+    s.map_next = 7;
+    memset(&meta, 0, sizeof(meta));
+    meta.seed = 4242; strcpy(meta.name, "Maps");
+    mkdir(sdir, 0777); snap_put(&none, sdir);
+    ok = save_create(&sv, sdir, &meta) && save_checkpoint(&sv, w, &s) && save_open(&sv, sdir);
+    CHECK(ok && sv.sim.map_next == 7 && sv.sim.inv.s[4].used == 6 && sv.meta.data_version == 13,
+          "the map count and a map's number come back from the save (data version 13)");
+    for (i = 0, n = 0; i < ENT_MAX; i++) n += !memcmp(&sv.sim.ent[i], &s.ent[i], sizeof(BlockEnt));
+    CHECK(n == ENT_MAX, "1024 block entities, full chests too, come back from the save");
+    for (i = 0, n = 0; i < ENT_MAX; i++) n += s.ent[i].kind != ENT_NONE;
+    s.inv.s[0].item = B_CHEST; s.inv.s[0].count = 1;
+    ok = aim_at(w, &s, &in, 9, 100, 9);
+    in.press = in.held = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = in.held = 0;
+    CHECK(n == ENT_MAX && ok && (ev & SIM_EV_FULL) && world_get(w, 9, 101, 9) == B_AIR, "past 1024 a chest is still refused");
+    printf("  maps 0.8.3: %d of %d pixels seen within %d blocks; Sim %u bytes, %d maps in memory %u bytes\n",
+           seen, MAP_W * MAP_W, MAP_REACH, (unsigned)sizeof(Sim), MAP_CACHE, (unsigned)sizeof(MapStore));
+    free(w);
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -3678,6 +3892,7 @@ int main(void)
     test_speed082();
     test_bugs081();
     test_bugs082();
+    test_map083();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

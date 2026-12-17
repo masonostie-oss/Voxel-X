@@ -21,7 +21,7 @@
 
 #define REC_MAGIC 0x3252564Fu          /* "OVR2" */
 #define HDR_LEN   OW_REC_HDR
-#define PAY_MAX   42000
+#define PAY_MAX   240000               /* 0.8.3: was 42000; a commit with 1024 full chests is about 215 KB */
 #define MAX_POS   0xFFFFFFFFu
 #define META_LEN  64
 enum { R_SECTION = 1, R_COMMIT = 3, R_COMMIT2 = 4 };   /* COMMIT: format 2 (0.3), COMMIT2: format 3 (0.4) */  /* 16..254 are for records of other kinds */
@@ -179,6 +179,10 @@ int save_is_world_file(const char *n)
 {
     size_t l = strlen(n);
     if (!strcmp(n, "world.meta") || !strcmp(n, "world.tmp")) return 1;
+    if (!strncmp(n, "map_", 4) && l > 8) {               /* 0.8.3: map_N.dat, and map_N.tmp while one is written */
+        const char *e = n + l - 4;
+        return !strcmp(e, ".dat") || !strcmp(e, ".tmp");
+    }
     if (!strncmp(n, "level.", 6)) return !strcmp(n + 6, "oww") || !strcmp(n + 6, "tmp") || !strcmp(n + 6, "bak");
     if (!strncmp(n, "r.", 2) && l > 6) {
         const char *e = n + l - 4;
@@ -374,6 +378,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         o[n] = sim->has_bed;                            /* 0.8: the bed the player comes back to */
         ow_w32(o + n + 1, (uint32_t)sim->bed_x); ow_w32(o + n + 5, (uint32_t)sim->bed_y); ow_w32(o + n + 9, (uint32_t)sim->bed_z);
         n += 13;
+        ow_w16(o + n, sim->map_next);                   /* 0.8.3: maps handed out so far */
+        n += 2;
     }
     return n;
 }
@@ -533,6 +539,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                     sim.bed_x = (int32_t)ow_r32(p + o + 1); sim.bed_y = (int32_t)ow_r32(p + o + 5);
                                     sim.bed_z = (int32_t)ow_r32(p + o + 9);
                                     o += 13;
+                                    if (o + 2 <= len) { sim.map_next = (uint16_t)ow_r16(p + o); o += 2; }   /* 0.8.3 */
                                 }
                             }
                         }
@@ -901,11 +908,9 @@ int save_checkpoint(Save *s, World *w, const Sim *sim)
         for (i = 0; i < s->nxtra && !over; i++)
             over = !need_add(rx, rz, &n, floor_shift(s->xtra[i].cx, REGION_SHIFT), floor_shift(s->xtra[i].cz, REGION_SHIFT));
         if (over) {
-            static Sim old;
             int nx = s->nxtra;
-            old = s->sim;
             s->nxtra = 0;                                /* extra records wait for the full checkpoint */
-            i = checkpoint_once(s, NULL, &old);
+            i = checkpoint_once(s, NULL, &s->sim);       /* 0.8.3: no copy of the Sim (about 200 KB now) */
             s->nxtra = nx;
             if (!i) return 0;
         }
