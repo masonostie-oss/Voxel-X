@@ -102,7 +102,7 @@ static int setting(const char *key)
  * right. A row's middle toggles a switch; a slider has - at x 174-187, its bar from 190 to 235 and + at 238-251;
  * segmented values end at x 252 */
 static int row_y(int row) { return 24 + row * 21 + 9; }
-static void tab(int cat) { tap(29, 34 + cat * 24); }
+static void tab(int cat) { tap(29, 33 + cat * 20); }   /* 0.9.4: tabs 20 apart (was 24) */
 static void tap_row(int row) { tap(140, row_y(row)); }
 static void row_minus(int row) { tap(182, row_y(row)); }
 static void row_plus(int row) { tap(246, row_y(row)); }
@@ -324,9 +324,10 @@ static void test_app09(const Platform *p)
     tap(128, 161);                                   /* Back to the title */
     printf("world picker ok\n");
 
-    /* key bindings: Settings, Controls; the keys sit in two columns of six under look speed and invert */
+    /* key bindings: Settings, Controls; the keys sit in two columns of six under look speed and invert.
+     * 0.9.4: on their own Keys tab (the last, PC only), two columns of seven */
     tap(128, 110);                                   /* Settings */
-    tab(1);
+    tab(is_ds ? 1 : 6);
     memset(&in, 0, sizeof(in));
     if (is_ds) {                                     /* the DSi's buttons stay fixed: no keys there */
         tap(108, 155);
@@ -337,26 +338,26 @@ static void test_app09(const Platform *p)
         printf("keys fixed on the DSi ok\n");
         return;
     }
-    tap(108, 155);                                   /* Jump */
+    tap(108, 113);                                   /* Jump */
     in.key = 'J'; frame(&in);
     CHECK(setting("key_jump") == 'J' && (app_key_bits('J') & K_JUMP) && !(app_key_bits(0x20) & K_JUMP));
-    tap(206, 135);                                   /* Fly, onto J: they swap */
+    tap(206, 73);                                    /* Fly, onto J: they swap */
     in.key = 'J'; frame(&in);
     CHECK(setting("key_fly") == 'J' && setting("key_jump") == 'F' && (app_key_bits('F') & K_JUMP));
-    tap(206, 155);                                   /* Zoom, onto Enter: fixed, refused */
+    tap(206, 93);                                    /* Zoom, onto Enter: fixed, refused */
     in.key = 0x0D; frame(&in);
     CHECK(setting("key_zoom") == 'C');
-    tap(108, 175);                                   /* Sneak, then Esc keeps it and stays in Settings */
+    tap(108, 133);                                   /* Sneak, then Esc keeps it and stays in Settings */
     in.key = 0x1B; in.pressed = K_PAUSE | K_BACK; frame(&in);
     CHECK(setting("key_sneak") == 0x10);
     memset(&in, 0, sizeof(in));
-    tap(206, 95);                                    /* Place, onto a left click over Reset keys */
-    in.key = 1; in.ptr_down = 1; in.ptr_x = 206; in.ptr_y = 175; in.ptr_moved = 1;
+    tap(206, 33);                                    /* Place, onto a left click over Reset keys */
+    in.key = 1; in.ptr_down = 1; in.ptr_x = 206; in.ptr_y = 133; in.ptr_moved = 1;
     frame(&in);
     in.key = 0; in.ptr_down = 0; in.ptr_moved = 0;
     frame(&in);
     CHECK(setting("key_place") == 1 && setting("key_break") == 2 && setting("key_jump") == 'F');   /* Reset untouched */
-    dump("build/t_app/keys.raw", top_px);            /* the Controls tab with its keys, to look at */
+    dump("build/t_app/keys.raw", top_px);            /* the Keys tab, to look at */
     CHECK(app_bind_key(KA_ZOOM, '5') == 0 && app_bind_key(KA_ZOOM, 0x26) == 0 && app_bind_key(KA_COUNT, 'Q') == 0);
     CHECK(!strcmp(app_key_name(0x20), "Space") && !strcmp(app_key_name('Q'), "Q") && !strcmp(app_key_name(0x71), "F2"));
     settings_back();
@@ -364,9 +365,9 @@ static void test_app09(const Platform *p)
     CHECK(app_key_of(KA_PLACE) == 1 && app_key_of(KA_BREAK) == 2 && app_key_of(KA_FLY) == 'J');
     CHECK((app_key_bits(1) & K_PLACE) && (app_key_bits(2) & K_BREAK) && (app_key_bits(0x1B) & K_BACK));
     frame(NULL);
-    tap(128, 110);                                   /* Settings, Controls, Reset keys */
-    tab(1);
-    tap(206, 175);
+    tap(128, 110);                                   /* Settings, Keys, Reset keys */
+    tab(6);
+    tap(206, 133);
     CHECK(setting("key_jump") == 0x20 && setting("key_place") == 2 && setting("key_fly") == 'F');
     CHECK(app_bind_key(KA_JUMP, 'J') == 1);          /* a doubled key in the file: 0.9.2: only that pair goes back */
     settings_back();
@@ -693,9 +694,9 @@ static void test_controls092(const Platform *p)
         CHECK(setting("pad_look") == 3 && setting("pad_invert") == 0 && setting("rumble") == 1);
         dump("build/t_app/gamepad.raw", top_px);
         /* a controller press while a key is awaited binds nothing, and the wait ends */
-        tab(1);
+        tab(6);
         sel = app_key_of(KA_JUMP);
-        tap(108, 155);                               /* Jump */
+        tap(108, 113);                               /* Jump */
         pad_press(PAD_A);
         memset(&in, 0, sizeof(in));
         in.key = 'K'; in.pressed = app_key_bits('K');
@@ -818,6 +819,161 @@ static void test_controls092(const Platform *p)
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
     printf("touch drag, split and edge tap ok\n");
+}
+
+/* 0.9.4: quality of life. Settings: Auto-jump and Toggle sneak in Controls (auto-jump on by default on the DSi only),
+ * View bobbing in Video, and on the PC a Keys tab with Sprint (Ctrl). In a world: double-tapping forward sprints, so
+ * does Sprint held (DSi: SELECT with the d-pad's up, which then does not fly) and the controller's left stick click;
+ * the PC widens its view a little while sprinting; toggle sneak; pick block (middle button, controller d-pad down);
+ * auto-jump up a step; view bobbing moves the eye while walking */
+static void qol_frames(uint32_t held, int n)
+{
+    Input in;
+    memset(&in, 0, sizeof(in));
+    in.held = held;
+    while (n-- > 0) frame(&in);
+}
+static void qol_press(uint32_t k, uint32_t held)    /* pressed for a frame while held stays down */
+{
+    Input in;
+    memset(&in, 0, sizeof(in));
+    in.pressed = k; in.held = k | held;
+    frame(&in);
+}
+static void test_qol094_app(void)
+{
+    Input in;
+    Sim *s;
+    World *w;
+    int32_t bx, by, bz, x, z;
+    int i, bob = 0, aj = is_ds;
+    fx32 y0;
+
+    tap(128, 110);                                   /* Settings */
+    tab(1);                                          /* Controls: look, invert, auto-jump, toggle sneak */
+    tap_row(2); CHECK(setting("autojump") == !aj);
+    tap_row(2); CHECK(setting("autojump") == aj);
+    if (!is_ds) { tap_row(2); CHECK(setting("autojump") == 1); }   /* on, for the step below */
+    tap_row(3); CHECK(setting("togglesneak") == 1);
+    tab(0);                                          /* Video: the last row */
+    tap_row(is_ds ? 4 : 5); CHECK(setting("bobbing") == 1);
+    if (!is_ds) {                                    /* the Keys tab: Sprint, Ctrl by default */
+        tab(6);
+        tap(206, 113);                               /* Sprint */
+        memset(&in, 0, sizeof(in));
+        in.key = 'R'; frame(&in);
+        CHECK(setting("key_sprint") == 'R' && (app_key_bits('R') & K_SPRINT));
+        tap(206, 133);                               /* Reset keys */
+        CHECK(setting("key_sprint") == 0x11 && (app_key_bits(0x11) & K_SPRINT) && app_key_bits(0x04) == K_PICK);
+        dump("build/t_app/keys094.raw", top_px);
+    }
+    settings_back();
+
+    tap(128, 83);                                    /* Play */
+    tap(128, 74);                                    /* New World */
+    tap(128, 78);                                    /* Mode: Creative */
+    tap(128, 152);                                   /* Create */
+    load_world();
+    s = app_sim();
+    w = sc.w;
+    CHECK(s->creative);
+    /* a stone floor where the player stands, 20 blocks each way and clear above, with a step of cobble 4 blocks
+     * south, 3 deep */
+    bx = fx_floor(s->pl.x); bz = fx_floor(s->pl.z); by = fx_floor(s->pl.y);
+    for (z = -10; z <= 10; z++) for (x = -10; x <= 10; x++) {
+        world_set(w, bx + x, by - 1, bz + z, B_STONE);
+        for (i = 0; i < 6; i++) world_set(w, bx + x, by + i, bz + z, B_AIR);
+        if (z >= 4 && z < 7) world_set(w, bx + x, by, bz + z, B_COBBLE);
+    }
+    s->pl.x = FXI(bx) + 2048; s->pl.y = FXI(by); s->pl.z = FXI(bz) + 2048;
+    s->pl.yaw = 0; s->pl.pitch = 0;                  /* facing south (+z) */
+    for (i = 0; i < 8; i++) frame(NULL);
+    CHECK(s->pl.y == FXI(by) && !s->pl.flying);
+
+    /* double-tap forward: sprinting, until forward is let go */
+    qol_press(K_UP, 0); qol_frames(0, 2);
+    qol_press(K_UP, 0); qol_frames(K_UP, 6);
+    CHECK(s->sprinting);
+    if (!is_ds) CHECK(sc.fov > 70 && sc.fov <= 77);
+    qol_frames(0, 4);
+    CHECK(!s->sprinting);
+    s->pl.z = FXI(bz) + 2048;
+    /* a single press only walks; Sprint held (DSi: SELECT) sprints, and on the DSi SELECT used so does not fly */
+    for (i = 0; i < 20; i++) frame(NULL);
+    qol_frames(K_UP, 6);
+    CHECK(!s->sprinting);
+    qol_frames(K_UP | (is_ds ? K_FLY : K_SPRINT), 6);
+    CHECK(s->sprinting);
+    qol_frames(0, 4);
+    CHECK(!s->sprinting && !s->pl.flying);
+    if (is_ds) {                                     /* SELECT alone, let go: flying, then walking */
+        qol_press(K_FLY, 0); qol_frames(0, 4);
+        CHECK(s->pl.flying);
+        qol_press(K_FLY, 0); qol_frames(0, 4);
+        CHECK(!s->pl.flying);
+    }
+    s->pl.z = FXI(bz) + 2048;
+    for (i = 0; i < 20; i++) frame(NULL);
+    pad_frame(PAD_LS, 0, 30000, 0, 0, 0, 0);         /* the controller: the left stick pushed and clicked */
+    for (i = 0; i < 6; i++) pad_frame(0, 0, 30000, 0, 0, 0, 0);
+    CHECK(s->sprinting);
+    for (i = 0; i < 4; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK(!s->sprinting);
+    printf("sprint: double tap, key, %s, controller ok\n", is_ds ? "SELECT + up" : "Ctrl");
+
+    /* auto-jump: walking south from the middle goes up the step */
+    s->pl.x = FXI(bx) + 2048; s->pl.y = FXI(by); s->pl.z = FXI(bz) + 2048; s->pl.vx = s->pl.vz = 0;
+    for (i = 0; i < 4; i++) frame(NULL);
+    qol_frames(K_UP, 90);
+    CHECK(s->pl.y >= FXI(by + 1) && s->pl.z > FXI(bz + 4));
+    printf("auto-jump ok\n");
+
+    /* view bobbing: walking on flat ground, the eye dips below standing height */
+    s->pl.x = FXI(bx) + 2048; s->pl.y = FXI(by); s->pl.z = FXI(bz - 8) + 2048; s->pl.vx = s->pl.vz = 0;
+    for (i = 0; i < 12; i++) frame(NULL);
+    y0 = s->pl.y + EYE_H;
+    CHECK(sc.ey == y0);
+    for (i = 0; i < 40; i++) { qol_frames(K_UP, 1); if (s->pl.y == FXI(by) && sc.ey < y0 - 64) bob = 1; }
+    CHECK(bob);
+    qol_frames(0, 20);
+    CHECK(sc.ey == s->pl.y + EYE_H);
+    printf("view bobbing ok\n");
+
+    /* toggle sneak: a press sneaks (the eye dips), another stands */
+    qol_press(K_SNEAK, 0); qol_frames(0, 4);
+    CHECK(sc.ey == s->pl.y + EYE_H - 328);
+    qol_press(K_SNEAK, 0); qol_frames(0, 4);
+    CHECK(sc.ey == s->pl.y + EYE_H);
+    printf("toggle sneak ok\n");
+
+    /* pick block: looking down at the stone. Creative puts it in an empty hotbar slot and picks that */
+    for (i = 0; i < HOTBAR_N; i++) { s->inv.s[i].item = B_DIRT; s->inv.s[i].count = 1; }
+    s->inv.s[4].count = 0; s->inv.s[4].item = 0;
+    s->inv.sel = 1;
+    s->pl.pitch = -15000;
+    frame(NULL);
+    qol_press(K_PICK, 0); qol_frames(0, 4);
+    CHECK(s->inv.sel == 4 && s->inv.s[4].item == B_STONE && s->inv.s[4].count == 1);
+    s->inv.sel = 0;
+    pad_press(PAD_DOWN);                              /* the controller's d-pad down: it is in the hotbar now */
+    CHECK(s->inv.sel == 4);
+    s->creative = 0;                                  /* survival: only picks a slot that has it */
+    s->inv.s[4].item = B_DIRT; s->inv.sel = 2;
+    qol_press(K_PICK, 0); qol_frames(0, 4);
+    CHECK(s->inv.sel == 2 && s->inv.s[2].item == B_DIRT);
+    s->creative = 1;
+    printf("pick block ok\n");
+
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    tap(128, 110);                                   /* Settings: back to the defaults for any later test */
+    tab(1);
+    if (!is_ds) tap_row(2);
+    tap_row(3);
+    tab(0);
+    tap_row(is_ds ? 4 : 5);
+    settings_back();
+    CHECK(setting("autojump") == aj && setting("togglesneak") == 0 && setting("bobbing") == 0);
 }
 
 int main(int argc, char **argv)
@@ -1227,6 +1383,7 @@ int main(int argc, char **argv)
     test_sound091();
     if (!is_ds) test_song091();                     /* 0.9.1: the songs do not depend on the layout */
     test_controls092(&p);
+    test_qol094_app();
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);

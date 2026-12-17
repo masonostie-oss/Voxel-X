@@ -322,10 +322,10 @@ typedef struct {
     int16_t  pitch;                   /* positive looks up, clamped near +/-90 deg */
     uint8_t  on_ground, in_water, flying;
 } Player;
-typedef struct { int8_t fwd, strafe; uint8_t jump, down; } TickInput;
+typedef struct { int8_t fwd, strafe; uint8_t jump, down, sprint; } TickInput;   /* 0.9.4: sprint (the player only) */
 #define EYE_H 6636                    /* 1.62 blocks */
 #define PITCH_MAX 16000
-void player_tick(World *w, Player *p, const TickInput *in);
+int  player_tick(World *w, Player *p, const TickInput *in);   /* 0.9.4: 1 x, 2 z: a wall stopped the move (or, sneaking, an edge) */
 /* the same movement for a creature: its own box (half width, height) and walking speed */
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
 int  player_box_free(const World *w, fx32 x, fx32 y, fx32 z);   /* 0.9.3: the player's box there touches no block */
@@ -454,7 +454,9 @@ const char *disc_title(item_t it);                /* "Disc 13", or NULL if it is
 /* ---- simulation (core/sim.c): one 50 ms tick; the only code that changes game state ----
  * Everything a tick needs comes in through SimIn, so a recording of the SimIn stream
  * plus the start state replays the game exactly, on any platform and any view radius. */
-enum { SIM_BREAK = 1, SIM_PLACE = 2, SIM_FLY = 4, SIM_PAUSED = 8 };   /* PAUSED: menus only, the world does not move */
+enum { SIM_BREAK = 1, SIM_PLACE = 2, SIM_FLY = 4, SIM_PAUSED = 8,   /* PAUSED: menus only, the world does not move */
+       SIM_SPRINT = 16,                /* 0.9.4 (held): the player wants to sprint (the Sim says whether they can) */
+       SIM_AUTOJUMP = 32 };            /* 0.9.4 (held): auto-jump is on: walking into a one-block rise jumps */
 /* screen actions, one per tick. Slots: 0..35 the inventory, SLOT_C + i the open chest or furnace */
 enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP, OP_TEXT };   /* 0.8: OP_TEXT types a into the open sign (8 rubs out, 10 next line) */
 #define SLOT_C 64
@@ -636,6 +638,7 @@ typedef struct {
     uint8_t   ach_cart, ach_pig;       /* follow; none of it saved, packed or hashed */
     int32_t   ach_cart_x, ach_cart_z;
     fx32      ach_pig_top;
+    uint8_t   sprinting;              /* 0.9.4: the player sprinted this tick (worked out each tick from SimIn: not saved, packed or hashed) */
 } Sim;
 /* 0.9: weather (core/weather.c) */
 int      sim_sky_dark(const Sim *s);  /* sky_dark, dimmed further by rain (3 levels by day) and thunderstorms (5) */

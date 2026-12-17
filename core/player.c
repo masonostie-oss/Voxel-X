@@ -8,12 +8,16 @@
 #define JUMP_V   1720      /* 0.42 */
 #define WALK     883       /* 4.3 blocks/s */
 #define FLY      2048
+#define SPRINT   1148      /* 0.9.4: 1.3 times walking, as in later Minecraft */
+#define SNEAK    1229      /* 0.9.4: Beta's sneaking: 0.3 of the speed */
+#define EDGE_STEP 205      /* 0.05: Beta pulls a sneaking move back from an edge this much at a time */
 #define TERMINAL 16056
 #define LADDER_V 614       /* 0.15: the most a ladder lets a body move across, or slide down, a tick */
 #define LADDER_UP 819      /* 0.2: climbing */
 
 /* the box being moved: the player's, or a creature's while body_move runs */
 static fx32 box_hw = HALF_W, box_h = HEIGHT;
+static int mover_player;   /* 0.9.4: the player is the body being moved (sneaking's rules are only the player's) */
 
 /* 0.8: as in Beta, a fence stops bodies as a whole cell one and a half blocks tall, so nothing jumps it */
 static const Shape FENCE_BOX = { 1, { { 0, 0, 0, 4, 6, 4 }, { 0, 0, 0, 0, 0, 0 } } };
@@ -90,17 +94,36 @@ static int move_walk(const World *w, Player *p, int axis, fx32 d)
     return hit;
 }
 
-static void move_body(World *w, Player *p, const TickInput *in, fx32 speed);
+static int move_body(World *w, Player *p, const TickInput *in, fx32 speed);
 
-void player_tick(World *w, Player *p, const TickInput *in)
+int player_tick(World *w, Player *p, const TickInput *in)
 {
-    move_body(w, p, in, p->flying ? FLY : WALK);
+    int hit;
+    mover_player = 1;
+    hit = move_body(w, p, in, p->flying ? FLY : in->sprint ? SPRINT : WALK);
+    mover_player = 0;
+    return hit;
+}
+
+/* 0.9.4: Beta's sneaking at an edge: is there anything under the body moved by dx, dz (the box one block down)? */
+static int held_up(const World *w, const Player *p, fx32 dx, fx32 dz) { return box_hits(w, p->x + dx, p->y - FX_ONE, p->z + dz); }
+static fx32 edge_cut(fx32 d) { return d < EDGE_STEP && d >= -EDGE_STEP ? 0 : d > 0 ? d - EDGE_STEP : d + EDGE_STEP; }
+
+/* 0.9.4: as in Beta, a sneaking player on the ground never walks off an edge: the move along x, then z, then both,
+ * is cut back a twentieth of a block at a time until the ground still holds the body */
+static void edge_guard(const World *w, const Player *p, fx32 *mx, fx32 *mz)
+{
+    fx32 dx = *mx, dz = *mz;
+    while (dx && !held_up(w, p, dx, 0)) dx = edge_cut(dx);
+    while (dz && !held_up(w, p, 0, dz)) dz = edge_cut(dz);
+    while (dx && dz && !held_up(w, p, dx, dz)) { dx = edge_cut(dx); dz = edge_cut(dz); }
+    *mx = dx; *mz = dz;
 }
 
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed)
 {
     box_hw = half_w; box_h = height;
-    move_body(w, p, in, speed);
+    (void)move_body(w, p, in, speed);
     box_hw = HALF_W; box_h = HEIGHT;
 }
 
@@ -147,15 +170,16 @@ static int ladder_wall(const World *w, const Player *p, int *dx, int *dz)
 }
 int player_on_ladder(const World *w, const Player *p) { int dx, dz; return !p->flying && ladder_wall(w, p, &dx, &dz); }
 
-static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
+static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
 {
     fx32 s = fx_sin(p->yaw), c = fx_cos(p->yaw);
-    fx32 wx, wz, keep = 0;
+    fx32 wx, wz, keep = 0, mx, mz;
     int hit_x, hit_z, on_ladder = 0, ldx = 0, ldz = 0;
 
     p->in_water = BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + 2048), fx_floor(p->z))].liquid;   /* 1 water, 2 lava */
     if (p->in_water && !p->flying) speed = p->in_water == LIQ_LAVA ? speed / 4 : speed / 2;
     if (in->fwd && in->strafe) speed = fx_mul(speed, 2896);    /* 1/sqrt(2) */
+    if (mover_player && in->down && !p->flying) speed = fx_mul(speed, SNEAK);   /* 0.9.4 */
 
     /* forward = (sin, cos), right = (-cos, sin) */
     wx = fx_mul(speed, s * in->fwd - c * in->strafe);
@@ -203,10 +227,12 @@ static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
         p->on_ground = 0;
         if (move_axis(w, p, 1, p->vy / 20) && p->vy < 0) p->on_ground = 1;
         p->vx = p->vy = p->vz = 0;
-        return;
+        return (hit_x ? 1 : 0) | (hit_z ? 2 : 0);
     }
-    hit_x = move_walk(w, p, 0, p->vx);
-    hit_z = move_walk(w, p, 2, p->vz);
+    mx = p->vx; mz = p->vz;
+    if (mover_player && in->down && p->on_ground && !p->flying && !p->in_water) edge_guard(w, p, &mx, &mz);   /* 0.9.4 */
+    hit_x = move_walk(w, p, 0, mx) || mx != p->vx;
+    hit_z = move_walk(w, p, 2, mz) || mz != p->vz;
     if (keep) {                                           /* 0.7.3: friction after the move; a wall stops it dead */
         p->vx = hit_x ? 0 : fx_mul(p->vx, keep);
         p->vz = hit_z ? 0 : fx_mul(p->vz, keep);
@@ -221,6 +247,7 @@ static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
     /* climbing out of water onto a ledge */
     if (p->in_water && in->jump && (hit_x || hit_z)) p->vy = 1400;
     if (p->y < FXI(-32)) { p->y = FXI(WORLD_H); p->vy = 0; }
+    return (hit_x ? 1 : 0) | (hit_z ? 2 : 0);
 }
 
 /* the box of a shaped block that holds a point (fx, relative to the block's corner), or NULL */

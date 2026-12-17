@@ -103,6 +103,15 @@ static struct {
     char wfolder[64], wname[24];        /* 0.9: the world picked in My Worlds, and the name being typed for it */
     WorldInfo winfo;
     int keys[KA_COUNT];                 /* 0.9 (PC): the key bound to each action */
+    int autojump, toggle_sneak, bobbing;   /* 0.9.4: settings */
+    int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
+    int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
+    int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
+    int fov_kick;                       /* 0.9.4 (PC): 0..100, the field of view widening while sprinting */
+    item_t pick_item;                   /* 0.9.4 (creative): put this in the hotbar on the next tick */
+    fx32 bob_walk, bob_was;             /* 0.9.4: distance walked on the ground for view bobbing, now and a tick ago */
+    int bob_amp;                        /* 0..4096, how much it bobs (it fades in and out) */
+    int sneak_now;                      /* 0.9.4: the last tick sneaked on the ground or a ladder: the eye dips */
     int bind_wait, swallow;             /* 0.9: waiting for a key for action bind_wait - 1; a click bound it, so its release is no tap */
     char bind_note[48];
     int rain_lvl, thunder_lvl;          /* 0.9: 0..100, following the weather a step a tick, so it fades over 5 s as in Beta */
@@ -696,12 +705,12 @@ static void settings_path(char *o, size_t n) { path_join(o, n, A.p.data_dir, "se
 
 /* ---- 0.9 (PC): key bindings, kept in settings.txt as key_<action>=<key code> */
 static const char *const KA_NAME[KA_COUNT] = { "Forward", "Back", "Left", "Right", "Jump", "Sneak", "Break", "Place",
-                                               "Items", "Fly", "Zoom" };
+                                               "Items", "Fly", "Zoom", "Sprint" };   /* 0.9.4: Sprint */
 static const char *const KA_FILE[KA_COUNT] = { "forward", "back", "left", "right", "jump", "sneak", "break", "place",
-                                               "items", "fly", "zoom" };
+                                               "items", "fly", "zoom", "sprint" };
 static const uint32_t KA_BITS[KA_COUNT] = { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_JUMP, K_SNEAK, K_BREAK, K_PLACE,
-                                            K_CRAFT, K_FLY, K_ZOOM };
-static const int KA_DEFAULT[KA_COUNT] = { 'W', 'S', 'A', 'D', 0x20, 0x10, 0x01, 0x02, 'E', 'F', 'C' };
+                                            K_CRAFT, K_FLY, K_ZOOM, K_SPRINT };
+static const int KA_DEFAULT[KA_COUNT] = { 'W', 'S', 'A', 'D', 0x20, 0x10, 0x01, 0x02, 'E', 'F', 'C', 0x11 };
 enum { KC_BACKSPACE = 0x08, KC_TAB = 0x09, KC_ENTER = 0x0D, KC_ESC = 0x1B,
        KC_LEFT = 0x25, KC_UP = 0x26, KC_RIGHT = 0x27, KC_DOWN = 0x28 };
 
@@ -730,6 +739,7 @@ uint32_t app_key_bits(int k)
     default: break;
     }
     if (k > 0) for (a = 0; a < KA_COUNT; a++) if (A.keys[a] == k) b |= KA_BITS[a];
+    if (k == 0x04 && !b) b = K_PICK;   /* 0.9.4: the middle button picks a block, unless it is bound */
     return b;
 }
 
@@ -776,6 +786,7 @@ static void load_settings(void)
     A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
     A.vol_master = 100; A.vol_music = 70; A.vol_fx = 100;   /* 0.9.1 */
     A.pad_look = 3; A.pad_invert = 0; A.pad_rumble = 1;     /* 0.9.2 */
+    A.autojump = A.p.is_ds; A.toggle_sneak = 0; A.bobbing = 0;   /* 0.9.4: the DSi's thumb on the d-pad can't reach A */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
     settings_path(path, sizeof(path));
@@ -804,6 +815,9 @@ static void load_settings(void)
         if (sscanf(line, "pad_look=%d", &v) == 1 && v >= 1 && v <= 5) A.pad_look = v;   /* 0.9.2 */
         if (sscanf(line, "pad_invert=%d", &v) == 1) A.pad_invert = !!v;
         if (sscanf(line, "rumble=%d", &v) == 1) A.pad_rumble = !!v;
+        if (sscanf(line, "autojump=%d", &v) == 1) A.autojump = !!v;   /* 0.9.4 */
+        if (sscanf(line, "togglesneak=%d", &v) == 1) A.toggle_sneak = !!v;
+        if (sscanf(line, "bobbing=%d", &v) == 1) A.bobbing = !!v;
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -844,6 +858,7 @@ static void store_settings(void)
     fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\nmap=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen, A.map);
     fprintf(f, "master=%d\nmusic=%d\neffects=%d\n", A.vol_master, A.vol_music, A.vol_fx);   /* 0.9.1 */
     fprintf(f, "achievements=%x\n", (unsigned)A.ach);  /* 0.9.3 */
+    fprintf(f, "autojump=%d\ntogglesneak=%d\nbobbing=%d\n", A.autojump, A.toggle_sneak, A.bobbing);   /* 0.9.4 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
@@ -857,7 +872,8 @@ static void store_settings(void)
 enum { ON_PC = 1, ON_DSI = 2 };
 enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, S_VSYNC, S_RECORD, S_PARITY,
        S_MASTER, S_MUSIC, S_EFFECTS,                /* 0.9.1: volumes */
-       S_PAD_LOOK, S_PAD_INVERT, S_RUMBLE, S_COUNT }; /* 0.9.2: the controller */
+       S_PAD_LOOK, S_PAD_INVERT, S_RUMBLE,          /* 0.9.2: the controller */
+       S_AUTOJUMP, S_TOGGLE_SNEAK, S_BOBBING, S_COUNT };   /* 0.9.4 */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -877,6 +893,9 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC,              /* 0.9.2: stick look speed */
     ON_PC,              /* invert the stick's up and down */
     ON_PC,              /* vibration */
+    ON_PC | ON_DSI,     /* 0.9.4: auto-jump */
+    ON_PC | ON_DSI,     /* toggle sneak */
+    ON_PC | ON_DSI,     /* view bobbing */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -984,6 +1003,8 @@ static void start_game(void)
     A.w.checkpoint = checkpoint_cb;
     stop_recording();
     A.zoom_on = 0;
+    A.sneak_on = A.sprint_latch = A.sel_was = A.sel_combo = A.fov_kick = A.bob_amp = A.sneak_now = 0;   /* 0.9.4 */
+    A.up_ms = 10000; A.pick_item = 0;
     sim_init(&A.sim, A.save.meta.creative);
     A.latch = 0;
     A.bed_wait = 0;
@@ -1221,21 +1242,87 @@ static void stop_recording(void)
     toast(rec_finish(&A.rec, &A.sim) ? "Replay saved" : "Replay failed");
 }
 
+/* 0.9.4: is the player sneaking? Held, or with toggle sneak on, toggled (but held while flying or riding: B sinks,
+ * and sneaking gets off a pig) */
+static int sneaking(uint32_t held)
+{
+    if (A.toggle_sneak && !A.sim.pl.flying && !A.sim.riding) return A.sneak_on;
+    return (held & K_SNEAK) != 0;
+}
+
+/* 0.9.4: the item to pick for a block: the one that places it */
+static item_t pick_of(bid_t b)
+{
+    switch (state_base(b)) {
+    case B_WALL_SIGN: return B_SIGN;
+    case B_WIRE: return I_REDSTONE;
+    case B_WHEAT: return I_SEEDS;
+    case B_FARMLAND: return B_DIRT;
+    case B_PISTON_HEAD: case B_FIRE: case B_PORTAL: case B_LOCKED_CHEST: return 0;
+    default: return (item_t)state_base(b);
+    }
+}
+
+/* 0.9.4: sprinting, toggle sneak and pick block, once a frame. Sprinting is asked for by double-tapping forward
+ * (within 0.3 s), by the Sprint key or the left stick's click while going forward, or on the DSi by SELECT with the
+ * d-pad's up; it stays asked for until forward is let go or the Sim stops it (a wall, hunger, sneaking) */
+static void move_extras(const Input *in, int ms)
+{
+    int up = (in->held & K_UP) != 0;
+    if (in->pressed & K_UP) {
+        if (A.up_ms < 300) A.sprint_latch = 1;
+        A.up_ms = 0;
+    } else if (A.up_ms < 10000) A.up_ms += ms;
+    if (up && ((in->held & K_SPRINT) || (A.p.is_ds && (in->held & K_FLY)))) A.sprint_latch = 1;
+    if (!up) A.sprint_latch = 0;
+    A.fov_kick += A.sim.sprinting ? ms / 2 : -(ms / 2);
+    A.fov_kick = A.fov_kick < 0 ? 0 : A.fov_kick > 100 ? 100 : A.fov_kick;
+    if (!A.toggle_sneak || A.sim.riding) A.sneak_on = 0;
+    else if (in->pressed & K_SNEAK) A.sneak_on = !A.sneak_on;
+    if (in->pressed & K_PICK) {                         /* the hotbar's slot with it, or in creative, it put there */
+        RayHit r = player_raycast(&A.w, &A.sim.pl);
+        item_t it = r.hit ? pick_of(world_get(&A.w, r.x, r.y, r.z)) : 0;
+        int i, to = -1;
+        if (!it) return;
+        for (i = 0; i < HOTBAR_N; i++) if (A.sim.inv.s[i].count && A.sim.inv.s[i].item == it) { A.sim.inv.sel = (uint8_t)i; return; }
+        if (!A.sim.creative) return;
+        if (!A.sim.inv.s[A.sim.inv.sel].count) to = A.sim.inv.sel;
+        for (i = 0; i < HOTBAR_N && to < 0; i++) if (!A.sim.inv.s[i].count) to = i;
+        A.sim.inv.sel = (uint8_t)(to < 0 ? A.sim.inv.sel : to);
+        A.pick_item = it;
+    }
+}
+
 static int tick(uint32_t held)
 {
     SimIn t;
+    fx32 x0 = A.sim.pl.x, z0 = A.sim.pl.z, dx, dz, d;
     memset(&t, 0, sizeof(t));
     t.fwd = (int8_t)(!!(held & K_UP) - !!(held & K_DOWN));
     t.strafe = (int8_t)(!!(held & K_RIGHT) - !!(held & K_LEFT));
     t.jump = !!(held & K_JUMP);
-    t.down = !!(held & K_SNEAK);
-    t.held = (uint8_t)((held & K_BREAK ? SIM_BREAK : 0) | (held & K_PLACE ? SIM_PLACE : 0));
+    t.down = (uint8_t)sneaking(held);                   /* 0.9.4: or toggled */
+    t.held = (uint8_t)((held & K_BREAK ? SIM_BREAK : 0) | (held & K_PLACE ? SIM_PLACE : 0)
+                       | (A.sprint_latch ? SIM_SPRINT : 0) | (A.autojump ? SIM_AUTOJUMP : 0));   /* 0.9.4 */
     t.press = A.latch;
     t.sel = A.sim.inv.sel;
     t.yaw = A.sim.pl.yaw;
     t.pitch = A.sim.pl.pitch;
     if (A.drop_latch) { t.op = OP_DROP; t.a = A.sim.inv.sel; }   /* 0.9.2: a controller's X throws the held stack */
+    else if (A.pick_item) { t.op = OP_PICK; t.a = (uint8_t)(A.pick_item & 255); t.b = (uint8_t)(A.pick_item >> 8); }   /* 0.9.4 */
     if (!step_sim(&t)) return 0;
+    if (!A.drop_latch) A.pick_item = 0;
+    if ((t.held & SIM_SPRINT) && !A.sim.sprinting) A.sprint_latch = 0;   /* 0.9.4: stopped (or could not start) */
+    A.bob_was = A.bob_walk;                             /* 0.9.4: view bobbing follows the ground walked */
+    A.sneak_now = t.down && !A.sim.pl.flying && !A.sim.riding;
+    dx = A.sim.pl.x - x0; dz = A.sim.pl.z - z0;
+    dx = dx < 0 ? -dx : dx; dz = dz < 0 ? -dz : dz;
+    d = dx > dz ? dx + dz / 2 : dz + dx / 2;            /* about the distance */
+    if (A.sim.pl.on_ground && !A.sim.pl.flying && !A.sim.riding && d < FX_ONE) {
+        A.bob_walk += d;
+        A.bob_amp += d > 300 ? 1024 : -1024;
+    } else A.bob_amp -= 1024;
+    A.bob_amp = A.bob_amp < 0 ? 0 : A.bob_amp > 4096 ? 4096 : A.bob_amp;
     A.latch = 0;
     A.drop_latch = 0;
     held_map_tick();                                    /* 0.8.3 */
@@ -1291,7 +1378,8 @@ typedef struct { uint32_t pad, k; } PadMap;
 static const PadMap PAD_GAME[] = {
     { PAD_SU, K_UP }, { PAD_SD, K_DOWN }, { PAD_SL, K_LEFT }, { PAD_SR, K_RIGHT },
     { PAD_A, K_JUMP }, { PAD_B, K_SNEAK }, { PAD_RT, K_BREAK }, { PAD_LT, K_PLACE }, { PAD_Y, K_CRAFT },
-    { PAD_X, K_DROP }, { PAD_START, K_PAUSE }, { PAD_BACK, K_FLY }, { PAD_LS, K_ZOOM },
+    { PAD_X, K_DROP }, { PAD_START, K_PAUSE }, { PAD_BACK, K_FLY },
+    { PAD_LS, K_SPRINT }, { PAD_RS, K_ZOOM }, { PAD_DOWN, K_PICK },   /* 0.9.4: left click sprints (zoom went to the right) */
     { PAD_RB | PAD_RIGHT, K_NEXT }, { PAD_LB | PAD_LEFT, K_PREV } };
 static const PadMap PAD_MENU[] = {
     { PAD_UP | PAD_SU, K_MUP }, { PAD_DOWN | PAD_SD, K_MDOWN }, { PAD_LEFT | PAD_SL, K_MLEFT },
@@ -1794,7 +1882,12 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (in->slot >= 1 && in->slot <= HOTBAR_N) A.sim.inv.sel = (uint8_t)(in->slot - 1);
     if (old_sel != A.sim.inv.sel && !A.p.is_ds) toast(item_name(sim_held(&A.sim)));
     /* presses are kept until the next tick, so a quick click is never lost between two ticks */
-    if ((in->pressed & K_FLY) && A.save.meta.creative) A.latch |= SIM_FLY;
+    if (A.p.is_ds) {                                    /* 0.9.4: SELECT with the d-pad's up sprints; SELECT alone, let go, flies */
+        if (in->held & K_FLY) { if (in->held & K_UP) A.sel_combo = 1; }
+        else { if (A.sel_was && !A.sel_combo && A.save.meta.creative) A.latch |= SIM_FLY; A.sel_combo = 0; }
+        A.sel_was = (in->held & K_FLY) != 0;
+    } else if ((in->pressed & K_FLY) && A.save.meta.creative) A.latch |= SIM_FLY;
+    move_extras(in, ms);                                /* 0.9.4: sprint, toggle sneak, pick block */
     if (in->pressed & K_BREAK) A.latch |= SIM_BREAK;
     if (in->pressed & K_PLACE) A.latch |= SIM_PLACE;
     A.swing_ms = A.swing_ms > ms ? A.swing_ms - ms : 0;           /* 0.7.3: the hand swings on a hit or a place, and on and on while digging */
@@ -1840,6 +1933,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
                 centred(bot, 82, A.sim.creative ? "R break   L place   A jump" : "Hold R dig   L place/use", COL(16, 18, 20), 1);
                 centred(bot, 96, "X / Y change slot", COL(16, 18, 20), 1);
                 centred(bot, 110, A.save.meta.creative ? "SELECT fly   B sink" : "A jump   START pause", COL(16, 18, 20), 1);
+                centred(bot, 120, "Up twice or SELECT+Up: sprint", COL(16, 18, 20), 1);   /* 0.9.4 */
                 centred(bot, 130, item_name(sim_held(&A.sim)), COL(31, 31, 22), 1);
                 uses_text(buf, sizeof(buf));
                 if (buf[0]) centred(bot, 146, buf, COL(22, 26, 22), 1);
@@ -2425,8 +2519,9 @@ static void title_art(Canvas *top)
  * Two-state settings are switches, numbers are sliders, short lists of named values are segmented
  * buttons. Which settings a build shows is still SETTING_ON[] and setting_shown(); a tab with nothing
  * shown is left out. Laid out on 256x192 and centred on a wider PC canvas. */
-enum { CAT_VIDEO, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_PAD, CAT_COUNT };   /* 0.9.1: Audio; 0.9.2: Gamepad */
-static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Controls", "Map", "World", "Audio", "Gamepad" };
+enum { CAT_VIDEO, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_PAD, CAT_KEYS, CAT_COUNT };   /* 0.9.1: Audio; 0.9.2: Gamepad;
+                                                                                    * 0.9.4: Keys (PC), out of Controls */
+static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Controls", "Map", "World", "Audio", "Gamepad", "Keys" };
 static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_CONTROLS, CAT_CONTROLS,                         /* look speed, invert */
     CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO,   /* view, field of view, brightness, hand, FPS */
@@ -2435,6 +2530,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_WORLD, CAT_WORLD,                               /* record a replay, parity check */
     CAT_AUDIO, CAT_AUDIO, CAT_AUDIO,                    /* 0.9.1: master, music, effects */
     CAT_PAD, CAT_PAD, CAT_PAD,                          /* 0.9.2: stick look, invert, vibration */
+    CAT_CONTROLS, CAT_CONTROLS, CAT_VIDEO,              /* 0.9.4: auto-jump, toggle sneak; view bobbing */
 };
 static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
 
@@ -2511,6 +2607,9 @@ static int setting_value(int k)
     case S_PAD_LOOK: return A.pad_look;             /* 0.9.2 */
     case S_PAD_INVERT: return A.pad_invert;
     case S_RUMBLE: return A.pad_rumble;
+    case S_AUTOJUMP: return A.autojump;             /* 0.9.4 */
+    case S_TOGGLE_SNEAK: return A.toggle_sneak;
+    case S_BOBBING: return A.bobbing;
     default:       return 0;
     }
 }
@@ -2530,6 +2629,9 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_RECORD: name = "Record replay"; break;
     case S_PAD_INVERT: name = "Invert stick Y"; break;   /* 0.9.2 */
     case S_RUMBLE: name = "Vibration"; break;
+    case S_AUTOJUMP: name = "Auto-jump"; break;     /* 0.9.4 */
+    case S_TOGGLE_SNEAK: name = "Toggle sneak"; break;
+    case S_BOBBING: name = "View bobbing"; break;
     default: break;
     }
     if (name) {                                         /* a switch: the whole row is the target */
@@ -2577,14 +2679,15 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     }
 }
 
-/* 0.9 (PC): the Controls tab's keys, two columns of six under its settings: each action and its key, and Reset.
+/* 0.9 (PC): the keys, two columns: each action and its key, and Reset. 0.9.4: on a Keys tab of their own, seven rows
+ * to a column (Sprint made 13), which leaves Controls room for its settings.
  * Pick one, then press a key or mouse button for it; Esc keeps the old one. A key another action has swaps */
 static void keys_panel(Canvas *c, int ox, int row)
 {
     char buf[32];
     int a;
     for (a = 0; a <= KA_COUNT; a++) {
-        int x = ox + SET_PX + (a / 6) * 98, y = SET_ROW_Y(row) + (a % 6) * 20;
+        int x = ox + SET_PX + (a / 7) * 98, y = SET_ROW_Y(row) + (a % 7) * 20;
         if (a == KA_COUNT) {
             if (button(c, x, y, 96, 18, "Reset keys")) {
                 app_keys_default();
@@ -2623,8 +2726,8 @@ static void pad_panel(Canvas *c, int ox, int row)
 {
     static const char *const LINES[8] = {
         "L stick  move     R stick  look", "RT  break, hit    LT  use, place", "A  jump   B  sneak   X  throw",
-        "Y  items          Start  pause", "RB LB  hotbar     View  fly", "L click  zoom     D-pad up  map",
-        "D-pad left right  hotbar", "Menus: d-pad, A ok, B back" };
+        "Y  items          Start  pause", "RB LB  hotbar     View  fly", "L click sprint  R click zoom",
+        "D-pad: map, pick, < > hotbar", "Menus: d-pad, A ok, B back" };   /* 0.9.4 */
     int i, x = ox + SET_PX + 3, y = SET_ROW_Y(row) + 2;
     text(c, x, y, A.pad_on ? "Controller connected" : "No controller (plug one in)", A.pad_on ? COL(12, 30, 12) : COL(26, 26, 18), 1);
     for (i = 0; i < 8; i++) text(c, x, y + 14 + i * 11, LINES[i], COL(24, 24, 26), 1);
@@ -2636,9 +2739,10 @@ static void settings_screen(Canvas *bot, int back)
     int ox = (bot->w - 256) / 2, has[CAT_COUNT] = { 0 }, k, cat, j = 0, row = 0;
     int pressed = -1, nv = 0;
     for (k = 0; k < S_COUNT; k++) if (setting_shown(k)) has[SETTING_CAT[k]] = 1;
+    has[CAT_KEYS] = !A.p.is_ds;                         /* 0.9.4: the DSi's buttons are fixed */
     if (A.set_tab < 0 || A.set_tab >= CAT_COUNT || !has[A.set_tab])
         for (A.set_tab = 0; A.set_tab < CAT_COUNT - 1 && !has[A.set_tab]; A.set_tab++) {}
-    if (A.set_tab != CAT_CONTROLS || A.p.is_ds) { A.bind_wait = 0; A.bind_note[0] = 0; }
+    if (A.set_tab != CAT_KEYS || A.p.is_ds) { A.bind_wait = 0; A.bind_note[0] = 0; }
     if (A.bind_wait && A.pad_press && !A.in->key) {   /* 0.9.2: a controller's button binds nothing */
         A.bind_wait = 0;
         A.min.pressed &= ~A.pad_press;
@@ -2649,7 +2753,7 @@ static void settings_screen(Canvas *bot, int back)
     centred(bot, 7, A.bind_note[0] ? A.bind_note : "Settings", A.bind_note[0] ? COL(31, 31, 18) : COL(31, 31, 31), 1);
     for (cat = 0; cat < CAT_COUNT; cat++) {
         if (!has[cat]) continue;
-        if (button_lit(bot, ox + SET_TAB_X, 24 + j * 24, SET_TAB_W, 20, CAT_NAME[cat], cat == A.set_tab)) A.set_tab = cat;
+        if (button_lit(bot, ox + SET_TAB_X, 24 + j * 20, SET_TAB_W, 18, CAT_NAME[cat], cat == A.set_tab)) A.set_tab = cat;   /* 0.9.4: 20 apart (was 24): seven fit */
         j++;
     }
     for (k = 0; k < S_COUNT; k++) {
@@ -2663,7 +2767,7 @@ static void settings_screen(Canvas *bot, int back)
                  k == S_PARITY ? "Runs the PC and DSi match check" : "Keeps replay.orp in this world",
                  COL(20, 20, 21), 1);
     }
-    if (A.set_tab == CAT_CONTROLS && !A.p.is_ds) keys_panel(bot, ox, row);   /* 0.9 */
+    if (A.set_tab == CAT_KEYS && !A.p.is_ds) keys_panel(bot, ox, row);   /* 0.9; 0.9.4: its own tab */
     if (A.set_tab == CAT_PAD) pad_panel(bot, ox, row);    /* 0.9.2 */
     {                                                   /* 0.9.2: a swipe up or down the panel: the next or last tab */
         int sw = swipe(ox + SET_PX, 20, SET_PW, 146, 0), t = A.set_tab;
@@ -2690,6 +2794,9 @@ static void settings_screen(Canvas *bot, int back)
     case S_PAD_LOOK: A.pad_look = nv; break;        /* 0.9.2 */
     case S_PAD_INVERT: A.pad_invert = nv; break;
     case S_RUMBLE: A.pad_rumble = nv; break;
+    case S_AUTOJUMP: A.autojump = nv; break;        /* 0.9.4 */
+    case S_TOGGLE_SNEAK: A.toggle_sneak = nv; A.sneak_on = 0; break;
+    case S_BOBBING: A.bobbing = nv; break;
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -3311,6 +3418,16 @@ void app_scene(Scene *s)
     s->held = sim_held(&A.sim);
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
     s->fov = A.p.is_ds ? (A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
+    if (!A.p.is_ds && !A.zoomed) s->fov += s->fov * A.fov_kick / 1000;   /* 0.9.4: up to a tenth wider while sprinting */
+    if (A.sneak_now) s->ey -= 328;   /* 0.9.4: the eye dips 0.08 while sneaking, as in Beta */
+    if (A.bobbing && A.bob_amp) {                       /* 0.9.4: view bobbing, Beta's: a step's dip and a sway side to side */
+        fx32 walk = A.bob_was + fx_mul(A.bob_walk - A.bob_was, t), amp = A.bob_amp;
+        uint16_t ph = (uint16_t)(fx_mul(walk, 2458) * 8);   /* 0.6 of the way walked; half a turn a block */
+        fx32 sw = fx_mul(fx_mul(fx_sin(ph), 205), amp), dip = fx_mul(fx_mul(fx_cos(ph), 410), amp);
+        s->ex -= fx_mul(sw, fx_cos(s->yaw));             /* along the right hand: (-cos, sin) */
+        s->ez += fx_mul(sw, fx_sin(s->yaw));
+        s->ey -= dip < 0 ? -dip : dip;
+    }
     s->bright = A.bright;
     s->show_hand = A.hand;
     world_cull(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez));   /* 0.7.5: skip what solid ground hides */
