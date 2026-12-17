@@ -7,7 +7,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.9.1 (sound, music, a bug pass and a speed pass) on the `sound-0.9.1` branch. 0.9 is on main.
+- **Current version**: 0.9.1 (sound, music, a bug pass and a speed pass) is on main; 0.9.2 (controller and touch) is on branch `controls-0.9.2`.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -62,7 +62,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.8.2 | Second bug hunt (torches on fences, paintings over grass and in water, sugar cane pops off, one door per explosion, brown mushroom light, aiming at edges, items lost on save past 64 kinds, furnace output swap and more) and a speed pass (walking frames about half the cost on the host) | On main |
 | 0.8.3 | Finish 0.3 to 0.8.2: DSi sign text in the world and fishing line, Beta explored maps, up to 1,024 chests, furnaces and signs, open items sorted (section 8, 0.8.3), held armor and bows no longer wear or hit hard, spawners stop by a torch, bed respawn beside the bed, grass spread, snow and ice melt by torches | On main |
 | 0.9 | World picker, PC key rebinding, cookies, ferns, big oaks, fire, TNT, weather and lightning, boats, minecarts and rails, jukebox, note block, dispenser, chain armor | On main |
-| 0.9.1 | Sound effects and an original soundtrack, all made in code; Master/Music/Effects volume; 5 bug fixes; DSi speed pass (terrain 2.6x and frustum test 2.7x cheaper) | On branch `sound-0.9.1` |
+| 0.9.1 | Sound effects and an original soundtrack, all made in code; Master/Music/Effects volume; 5 bug fixes; DSi speed pass (terrain 2.6x and frustum test 2.7x cheaper) | On main |
+| 0.9.2 | Controller (XInput, loaded at run time), menu focus for controller, arrow keys and DSi d-pad, Gamepad settings and rumble, touch drags and swipes, bigger tap areas, Alt and middle mouse bindable, key-clash fix | Branch `controls-0.9.2` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -436,6 +437,15 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
 
+### Controller and touch (0.9.2)
+Built on branch `controls-0.9.2` from Mason's ask to "do the controller and touch things as 0.9.2".
+- Controller: XInput loaded at run time (xinput1_4, then 1_3, then 9_1_0), so the exe imports nothing new and starts without one. First connected pad, empty slots polled once a second (hot-plug), ignored while the window is in the background. It becomes the same K_ bits as keys, so SimIn and replays are unchanged, and it never sets Input.key, so it can't be stored as a binding. Right stick: about 21% dead zone and a curve between straight and squared, 130 to 400 degrees a second. Rumble on hurt and blasts within 16 blocks.
+- Menus: one focus model (nearest target in the pressed direction, wrapping) shared by the controller, PC arrow keys and the DSi d-pad, with held-direction repeat; every inventory, crafting, chest, dispenser and furnace slot takes focus (yellow ring). New PC-only Gamepad tab: `pad_look`, `pad_invert`, `rumble` in settings.txt, plus the button layout.
+- Touch: slot-to-slot drags (by Move mode), swipes for the recipe grid, lists and settings tabs, 5 px tap slop, the X close button 19 x 16, slider - and + 16 px wide, DSi drag-to-look from y 28. PC touchscreens arrive as clicks; hover only moves focus.
+- Keys: load_settings keeps unclashed bindings when two clash; Alt and F10 arrive as normal keys (Alt+F4 still closes, Alt no longer opens the window menu); the middle mouse button is bindable. This changes ow-core/plat/ow_win.c in the pinned copy; it needs carrying to the Studio-X main copy.
+- Not checked on hardware: a real controller (feel, hot-plug, rumble), Alt and the middle button on Windows, drags and swipes on a real DSi.
+- Tests: test_controls092 (test_app.c). Checks unchanged: sim digest 955D3B09, self-check 9D79E90B.
+
 ### Sound, music, bugs and speed (0.9.1)
 Built on branch `sound-0.9.1` from Mason's ask for "the sound track for everything as a 0.9.1 as well as another little pass for bugs" and how performance looks, in four parts side by side after one commit set out the audio interface (app/audio.h).
 - All sound and music is original and made in code: nothing is sampled, and nothing copies Minecraft's sounds or its soundtrack. The discs are our own pieces that keep Beta's item names ("Disc 13", "Disc cat").
@@ -524,7 +534,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 **Also in 0.7.3:** birch and spruce wood sets, sponge, cobweb. The full Beta 1.7.3 block and item checklist is in the plan doc.
 
-**Missing (planned for 1.0):** controller/touch polish (fire, TNT, minecarts, boats and weather came in 0.9; sound and music in 0.9.1). Multiplayer is not in scope.
+**Missing (planned for 1.0):** nothing beyond the 0.9.3 and 0.9.4 work (fire, TNT, minecarts, boats and weather came in 0.9; sound and music in 0.9.1; controller and touch in 0.9.2). Multiplayer is not in scope.
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.

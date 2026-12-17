@@ -1,4 +1,4 @@
-# Voxel X 0.9.1
+# Voxel X 0.9.2
 
 This game was called OstieCraft up to 0.2.
 
@@ -136,6 +136,12 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## Controller and touch (0.9.2)
+- **Controller (PC):** an Xbox-style controller works as soon as it is plugged in. Left stick moves, right stick looks, right trigger digs and attacks, left trigger places and uses, bumpers change the hotbar slot, A jumps, B sneaks, X throws the held stack, Y opens your items, Start pauses, View flies in creative, clicking the left stick zooms. In menus the stick or d-pad moves a yellow highlight between buttons and slots, A picks and B goes back. Keyboard and mouse still work alongside it.
+- **Settings > Gamepad (PC):** stick look speed, invert stick Y, and vibration (a short shake when hurt or near a blast).
+- **Touch:** drag a stack from slot to slot in the inventory, chests, dispensers and furnaces ("half" mode splits it), swipe the recipe grid to change page, swipe lists and settings to scroll, bigger tap areas for the close button and the setting sliders, and a tap that slips a little past a slot's edge still counts. On the DSi the d-pad moves the menu highlight too.
+- **Keys (PC):** Alt and the middle mouse button can be bound, Alt no longer freezes the game, and one doubled key in settings.txt no longer resets all the others.
+
 ## Sound and music (0.9.1)
 - **Sound:** steps and digging that sound like what you walk on and dig, every creature, explosions, fire, water, rain and thunder, doors, chests, redstone parts, bows, minecarts, boats, note blocks (the block below picks the instrument) and jukeboxes. Sounds fade with distance.
 - **Music:** an original soundtrack made in code, with a title theme and songs for day, night, the Nether and creative, plus the two discs. Songs come now and then with quiet gaps between them. To hear every song without playing, run `make sounds` (WAV files in build/sounds/).
@@ -245,6 +251,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Controller and touch polish (1.0). Villages and other structures (after 1.0). Torches never burn out, as in Beta.
+Villages and other structures (after 1.0). Torches never burn out, as in Beta.
 At most 1,024 chests, furnaces and signs per world (0.8.3; it was 64).
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.
