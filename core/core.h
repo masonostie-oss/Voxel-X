@@ -70,7 +70,8 @@ enum {
     T_PAINTING,                                     /* 4 pictures */
     T_PAINTING_BACK = T_PAINTING + 4,
     T_DYED_WOOL,                                    /* 15: colours 1..15 */
-    T_COUNT = T_DYED_WOOL + 15
+    T_BED_TOP = T_DYED_WOOL + 15,                   /* 8: a bed's top, foot then head, each facing south, north, east, west */
+    T_COUNT = T_BED_TOP + 8
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -290,6 +291,7 @@ void player_tick(World *w, Player *p, const TickInput *in);
 /* the same movement for a creature: its own box (half width, height) and walking speed */
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
 int player_in_web(World *w, const Player *p);   /* 0.7.3: touching a cobweb */
+int player_on_ladder(const World *w, const Player *p);   /* 0.8: feet in a ladder's cell */
 typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */
 RayHit player_raycast(const World *w, const Player *p);
 RayHit player_raycast_liquid(const World *w, const Player *p);   /* also stops at water and lava */
@@ -385,6 +387,8 @@ int  sign_char(const BlockEnt *e, int i);         /* 0.8: a sign's letter at i (
 #define COOK_TICKS 200
 #define DAY_TICKS  24000
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
+int  bed_time(uint32_t time);                     /* 0.8: late enough in the evening to sleep */
+int  fence_joins(bid_t id);                       /* 0.8: a fence beside this block runs a rail to it */
 
 /* ---- simulation (core/sim.c): one 50 ms tick; the only code that changes game state ----
  * Everything a tick needs comes in through SimIn, so a recording of the SimIn stream
@@ -497,6 +501,8 @@ typedef struct {
     uint8_t   port_build;             /* 1: just went through; find or build the portal on this side once the land is in */
     Slot      armor[ARMOR_N];         /* 0.7.1: helmet, chestplate, leggings, boots */
     uint8_t   armor_carry;            /* damage armor took off, in 25ths, carried to the next hit */
+    uint8_t   has_bed;                /* 0.8: slept in a bed, so the player comes back to life there while it stands */
+    int32_t   bed_x, bed_y, bed_z;    /* that bed's foot */
 } Sim;
 int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland); 1 if it changed */
@@ -513,7 +519,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
                         + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
-                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor */
+                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

@@ -383,6 +383,7 @@ static void test_save(World *a, World *b)
     sim.portal = 37; sim.port_cool = 1; sim.port_build = 1;       /* 0.7: halfway through a portal */
     sim.armor[1].item = I_IRON_CHEST; sim.armor[1].count = 1; sim.armor[1].used = 5;   /* 0.7.1: what the player wears */
     sim.armor[3].item = I_DIAMOND_BOOTS; sim.armor[3].count = 1; sim.armor_carry = 13;
+    sim.has_bed = 1; sim.bed_x = -7; sim.bed_y = 66; sim.bed_z = 9;   /* 0.8: slept in a bed */
     CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
     before = disk_state(b, TS_DIR, &q);
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
@@ -392,6 +393,7 @@ static void test_save(World *a, World *b)
     CHECK(s.sim.portal == 37 && s.sim.port_cool == 1 && s.sim.port_build == 1, "time in a portal kept");
     CHECK(s.sim.armor[1].item == I_IRON_CHEST && s.sim.armor[1].used == 5 && s.sim.armor[3].item == I_DIAMOND_BOOTS
           && !s.sim.armor[0].count && s.sim.armor_carry == 13, "armor kept");
+    CHECK(s.sim.has_bed == 1 && s.sim.bed_x == -7 && s.sim.bed_y == 66 && s.sim.bed_z == 9, "the bed the player comes back to is kept");
     CHECK(s.sim.inv.s[30].item == I_IRON_PICK && s.sim.inv.s[30].used == 17, "tool wear kept");
     CHECK(s.sim.food == 7 && s.sim.tired == 345 && s.sim.drop[0].k.item == I_IRON_PICK && s.sim.drop[0].k.used == 9
           && s.sim.drop[0].x == FXI(5) + 100 && s.sim.drop[0].vy == -300 && s.sim.drop[0].age == 77 && s.sim.drop[0].wait == 5
@@ -2064,6 +2066,278 @@ static void test_polish073(void)
 }
 
 /* ---- 0.7.4: a column that leaves the view with edits is kept in memory, not saved on the spot ---- */
+/* ---- 0.8: beds, ladders, fences, trapdoors, paintings and bookshelves ---- */
+static int aim_at(World *w, Sim *s, SimIn *in, int32_t x, int32_t y, int32_t z)   /* turns the player until the ray hits x,y,z */
+{
+    int yaw, pitch;
+    for (pitch = -15000; pitch <= 15000; pitch += 250)
+        for (yaw = 0; yaw < 65536; yaw += 256) {
+            RayHit r;
+            s->pl.yaw = (uint16_t)yaw; s->pl.pitch = (int16_t)pitch;
+            r = player_raycast(w, &s->pl);
+            if (r.hit && r.x == x && r.y == y && r.z == z) { in->yaw = (uint16_t)yaw; in->pitch = (int16_t)pitch; return 1; }
+        }
+    return 0;
+}
+static int count_item(const Sim *s, item_t it)                  /* on the ground and in the pockets */
+{
+    int i, n = inv_count(&s->inv, it);
+    for (i = 0; i < DROP_MAX; i++) if (s->drop[i].k.count && s->drop[i].k.item == it) n += s->drop[i].k.count;
+    return n;
+}
+static int dig_out(World *w, Sim *s, SimIn *in, int32_t x, int32_t y, int32_t z)    /* holds the button until the block goes */
+{
+    int k;
+    if (!aim_at(w, s, in, x, y, z)) return 0;
+    in->held = SIM_BREAK;
+    for (k = 0; k < 400 && world_get(w, x, y, z) != B_AIR; k++) sim_step(w, s, in);
+    in->held = 0;
+    step_n(w, s, in, 2);
+    return world_get(w, x, y, z) == B_AIR;
+}
+
+static void test_home08(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    RayHit r;
+    uint32_t ev;
+    int i, k, ok, n0, n1, n2, art0;
+    int32_t fx, fy, fz;
+    fx32 y0, top;
+    uint16_t px[256];
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.spawn_x = 0; s.spawn_y = 101; s.spawn_z = 0;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+
+    /* textures and icons: drawn, none left to the magenta fallback */
+    {
+        static const int T[] = { T_LADDER, T_TRAPDOOR, T_BOOKSHELF, T_PAINTING, T_PAINTING + 1, T_PAINTING + 2, T_PAINTING + 3,
+                                  T_PAINTING_BACK, T_BED_SIDE, T_BED_FOOT, T_BED_HEAD };
+        int clear = 0, magenta = 0, solid = 0;
+        for (k = 0; k < (int)(sizeof(T) / sizeof(T[0])) + 8; k++) {
+            tex_generate(k < (int)(sizeof(T) / sizeof(T[0])) ? T[k] : T_BED_TOP + k - (int)(sizeof(T) / sizeof(T[0])), px);
+            for (i = 0; i < 256; i++) magenta += px[i] == (uint16_t)(0x8000 | (31 << 10) | 31);
+        }
+        tex_generate(T_LADDER, px);
+        for (i = 0; i < 256; i++) clear += !(px[i] & 0x8000);
+        item_icon(I_BOOK, px);
+        for (i = 0; i < 256; i++) solid += (px[i] & 0x8000) != 0;
+        CHECK(!magenta && clear > 64 && solid > 64, "home textures and the book's icon are drawn; a ladder is see-through");
+    }
+
+    /* a bed: the foot where aimed, the head one block the way the player looks */
+    s.inv.s[0].item = B_BED; s.inv.s[0].count = 1;
+    in.sel = 0; in.yaw = 0; in.pitch = -6000;
+    s.pl.yaw = 0; s.pl.pitch = -6000;
+    r = player_raycast(w, &s.pl);
+    in.press = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = 0;
+    fx = r.px; fy = r.py; fz = r.pz;
+    CHECK(r.hit && (ev & SIM_EV_PLACED) && !s.inv.s[0].count, "a bed is placed");
+    CHECK(has_prop(w, fx, fy, fz, "facing=south,part=foot") && has_prop(w, fx, fy, fz + 1, "facing=south,part=head"),
+          "the head goes one block the way the player looks");
+    CHECK(BLOCKS[world_get(w, fx, fy, fz)].tex[2] != BLOCKS[world_get(w, fx, fy, fz + 1)].tex[2], "the head shows its pillow");
+    s.inv.s[0].item = B_BED; s.inv.s[0].count = 1;
+    {                                                   /* no room for a head against the wall: nothing happens */
+        RayHit q = r;
+        q.px = 8; q.py = 101; q.pz = 10; q.x = 8; q.y = 100; q.z = 10;
+        s.pl.yaw = 0;
+        CHECK(home_place(w, &s, B_BED, &q, &ev) && !ev && world_get(w, 8, 101, 10) == B_AIR, "a bed needs room for both halves");
+    }
+
+    /* sleeping: only at night, with no monster near; then morning, and the bed is home */
+    ok = aim_at(w, &s, &in, fx, fy, fz);
+    in.press = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = 0;
+    CHECK(ok && (ev & SIM_EV_NO_SLEEP) && !(ev & SIM_EV_SLEPT) && !s.has_bed, "no sleeping by day");
+    s.time = 15000;
+    put_mob(&s, 0, MOB_ZOMBIE, 20, FXI(fx) + 2048, FXI(101), FXI(fz + 5) + 2048);
+    CHECK(home_sleep(w, &s, fx, fy, fz) == SIM_EV_NO_SLEEP && !s.has_bed && s.time == 15000, "no sleeping with a monster near");
+    s.mob[0].b.z = FXI(fz + 12);
+    in.press = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = 0;
+    CHECK((ev & SIM_EV_SLEPT) && s.has_bed && s.bed_x == fx && s.bed_y == fy && s.bed_z == fz
+          && s.time % DAY_TICKS < 5 && s.time >= DAY_TICKS, "slept until morning, and the bed is home");
+    memset(&s.mob[0], 0, sizeof(s.mob[0]));
+    s.time = DAY_TICKS + 14000;
+    CHECK(home_sleep(w, &s, fx, fy, fz + 1) == SIM_EV_SLEPT && s.bed_z == fz && s.time == 2 * DAY_TICKS, "the head half works too");
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(t.has_bed && t.bed_x == fx && t.bed_y == fy && t.bed_z == fz && sim_digest(&t) == sim_digest(&s), "the bed is in the packed state");
+
+    /* dying brings the player back on the bed */
+    s.pl.x = FXI(0) + 2048; s.pl.z = FXI(0) + 2048;
+    s.health = 0;
+    ev = sim_step(w, &s, &in);
+    CHECK((ev & SIM_EV_DIED) && fx_floor(s.pl.x) == fx && fx_floor(s.pl.z) == fz && s.pl.y >= FXI(fy), "back to life on the bed");
+
+    /* breaking either half takes both and gives one bed back; then home is the world's spawn again */
+    s.pl.x = FXI(fx) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(fz - 2) + 2048;
+    memset(s.drop, 0, sizeof(s.drop));
+    memset(&s.inv, 0, sizeof(s.inv));
+    step_n(w, &s, &in, 3);
+    CHECK(dig_out(w, &s, &in, fx, fy, fz + 1) && world_get(w, fx, fy, fz) == B_AIR, "breaking the head takes the foot too");
+    CHECK(count_item(&s, B_BED) == 1 && !s.has_bed, "one bed comes back, and it is no longer home");
+    s.health = 0;
+    step_n(w, &s, &in, 1);
+    CHECK(fx_floor(s.pl.x) == 0 && fx_floor(s.pl.z) == 0, "with the bed gone, back at the world's spawn");
+    put(w, &s, 2, 101, 2, "bed[facing=east,part=foot]");
+    put(w, &s, 3, 101, 2, "bed[facing=east,part=head]");
+    step_n(w, &s, &in, 3);
+    CHECK(state_base(world_get(w, 2, 101, 2)) == B_BED, "a whole bed stays");
+    sim_set_block(w, &s, 3, 101, 2, B_AIR);
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 2, 101, 2) == B_AIR, "half a bed alone goes");
+
+    /* ladders: on the side of a wall, facing away from it; climbing, holding on, sliding down with no harm */
+    for (k = 101; k <= 103; k++) {
+        r.x = 8; r.y = k; r.z = 11; r.px = 8; r.py = k; r.pz = 10;
+        CHECK(home_place(w, &s, B_LADDER, &r, &ev) && (ev & SIM_EV_PLACED), "a ladder goes on a wall");
+    }
+    CHECK(has_prop(w, 8, 102, 10, "facing=north") && BLOCKS[world_get(w, 8, 102, 10)].shape == SHAPE_LADDER_N, "it faces away from its wall");
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(10) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    y0 = s.pl.y;
+    in.fwd = 1; in.yaw = 0;                             /* into the wall */
+    step_n(w, &s, &in, 10);
+    CHECK(s.pl.y - y0 > FXI(1) * 8 / 10 && s.pl.y - y0 < FXI(1) * 3 / 2, "a ladder climbs at Beta's speed (about 0.12 a tick)");
+    in.fwd = 0; in.down = 1;
+    y0 = s.pl.y;
+    step_n(w, &s, &in, 20);
+    CHECK(s.pl.y >= y0 - 64 && s.pl.y <= y0 + FXI(1) / 4, "sneaking holds on");
+    in.down = 0;
+    step_n(w, &s, &in, 3);
+    CHECK(s.pl.vy >= -614 && s.pl.vy < 0, "the slide down a ladder is slow");
+    for (k = 106; k <= 122; k++) { int a, b; for (a = 2; a <= 6; a++) for (b = 2; b <= 7; b++) world_set(w, a, k, b, B_AIR); }
+    for (k = 101; k <= 118; k++) {                      /* a tall ladder on a pillar: down from the top without a scratch */
+        world_set(w, 4, k, 4, B_STONE);
+        r.x = 4; r.y = k; r.z = 4; r.px = 4; r.py = k; r.pz = 5;
+        home_place(w, &s, B_LADDER, &r, &ev);
+    }
+    s.pl.x = FXI(4) + 2048; s.pl.y = FXI(118); s.pl.z = FXI(5) + 2048; s.pl.vy = 0;
+    s.fall_top = s.pl.y; s.health = 20; s.food = 20;
+    memset(&in, 0, sizeof(in));
+    for (k = 0; k < 200 && !(s.pl.on_ground && s.pl.y < FXI(102)); k++) sim_step(w, &s, &in);
+    CHECK(s.pl.on_ground && s.pl.y < FXI(102) && s.health == 20, "no fall damage coming down a ladder");
+    sim_set_block(w, &s, 8, 102, 11, B_AIR);
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 8, 102, 10) == B_AIR && state_base(world_get(w, 8, 101, 10)) == B_LADDER, "a ladder pops off when its wall goes");
+
+    /* fences: a post, rails toward fences and walls, and too tall to jump */
+    n0 = fine_quads(w, 16, 101, 4);
+    world_set(w, 16, 101, 4, B_FENCE);
+    n1 = fine_quads(w, 16, 101, 4);
+    world_set(w, 17, 101, 4, B_FENCE);
+    n2 = fine_quads(w, 16, 101, 4);
+    CHECK(n1 - n0 == 5 && n2 - n1 == 5 + 16, "a fence post alone, then rails between two fences");
+    CHECK(fence_joins(B_FENCE) && fence_joins(B_STONE) && !fence_joins(B_GLASS) && !fence_joins(B_AIR), "what a fence joins");
+    for (k = -6; k < 24; k++) world_set(w, k, 101, 7, B_FENCE);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(12) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(5) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    in.fwd = 1; in.jump = 1; in.yaw = 0;
+    top = 0;
+    for (k = 0; k < 60; k++) { sim_step(w, &s, &in); if (s.pl.y > top) top = s.pl.y; }
+    CHECK(s.pl.z < FXI(7) && top < FXI(102) + 2048, "a fence cannot be jumped");
+    CHECK(s.pl.on_ground && s.pl.y < FXI(101) + 256, "and the player stays down on this side");
+    world_set(w, 12, 101, 7, B_STONE);
+    world_set(w, 12, 102, 7, B_AIR);
+    for (k = 0; k < 60; k++) { sim_step(w, &s, &in); if (s.pl.y > top) top = s.pl.y; }
+    CHECK(top >= FXI(102), "a block in its place can be jumped onto");
+    for (k = -6; k < 24; k++) world_set(w, k, 101, 7, B_AIR);
+    world_set(w, 12, 102, 7, B_AIR);
+
+    /* trapdoors: on a wall, opened by hand and by power, and gone with their wall */
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    r.x = 5; r.y = 101; r.z = 11; r.px = 5; r.py = 101; r.pz = 10;
+    CHECK(home_place(w, &s, B_TRAPDOOR, &r, &ev) && (ev & SIM_EV_PLACED) && has_prop(w, 5, 101, 10, "facing=north,open=false")
+          && BLOCKS[world_get(w, 5, 101, 10)].shape == SHAPE_PLATE, "a trapdoor hangs on a wall, shut low in its cell");
+    r.x = 5; r.y = 100; r.z = 9; r.px = 5; r.py = 101; r.pz = 9;
+    CHECK(home_place(w, &s, B_TRAPDOOR, &r, &ev) && !ev, "not on a floor (Beta's trapdoors hinge on a wall)");
+    CHECK(rs_trapdoor_use(w, &s, 5, 101, 10) == SIM_EV_DOOR && has_prop(w, 5, 101, 10, "open=true")
+          && BLOCKS[world_get(w, 5, 101, 10)].shape == SHAPE_PANEL_Z3, "opened by hand: up against its wall");
+    ok = !BLOCKS[world_get(w, 5, 101, 10)].solid || BLOCKS[world_get(w, 5, 101, 10)].shape != SHAPE_PLATE;
+    rs_trapdoor_use(w, &s, 5, 101, 10);
+    CHECK(ok && has_prop(w, 5, 101, 10, "open=false"), "and shut again");
+    put(w, &s, 4, 101, 10, "lever[facing=up,powered=false]");
+    step_n(w, &s, &in, 2);
+    rs_use(w, &s, 4, 101, 10);
+    step_n(w, &s, &in, 4);
+    CHECK(has_prop(w, 5, 101, 10, "open=true") && has_prop(w, 5, 101, 10, "powered=true"), "power opens it");
+    rs_use(w, &s, 4, 101, 10);
+    step_n(w, &s, &in, 4);
+    CHECK(has_prop(w, 5, 101, 10, "open=false") && !has_prop(w, 5, 101, 10, "powered"), "and it shuts when the power goes");
+    memset(s.drop, 0, sizeof(s.drop));
+    sim_set_block(w, &s, 5, 101, 11, B_AIR);
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 5, 101, 10) == B_AIR && count_item(&s, B_TRAPDOOR) == 1, "a trapdoor drops when its wall goes");
+
+    /* paintings: a picture chosen by the place, on a wall, gone with it */
+    r.x = 10; r.y = 102; r.z = 11; r.px = 10; r.py = 102; r.pz = 10;
+    CHECK(home_place(w, &s, B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED) && state_base(world_get(w, 10, 102, 10)) == B_PAINTING
+          && has_prop(w, 10, 102, 10, "facing=north"), "a painting hangs on a wall");
+    art0 = BLOCKS[world_get(w, 10, 102, 10)].level;
+    sim_set_block(w, &s, 10, 102, 10, B_AIR);
+    home_place(w, &s, B_PAINTING, &r, &ev);
+    CHECK(BLOCKS[world_get(w, 10, 102, 10)].level == art0, "the same place shows the same picture");
+    for (k = 0, n0 = 0; k < 16; k++) {                  /* along the wall, more than one picture */
+        r.x = k - 4; r.px = k - 4;
+        if (k - 4 >= 3 && k - 4 < 14) { home_place(w, &s, B_PAINTING, &r, &ev); n0 |= 1 << BLOCKS[world_get(w, k - 4, 102, 10)].level; }
+    }
+    CHECK(n0 != 1 && n0 != 2 && n0 != 4 && n0 != 8, "the pictures vary along a wall");
+    memset(s.drop, 0, sizeof(s.drop));
+    sim_set_block(w, &s, 10, 102, 11, B_AIR);
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 10, 102, 10) == B_AIR && count_item(&s, B_PAINTING) == 1, "a painting drops when its wall goes");
+
+    /* bookshelves give three books; the recipes */
+    world_set(w, 8, 101, 7, B_BOOKSHELF);
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(5) + 2048;
+    memset(s.drop, 0, sizeof(s.drop));
+    memset(&s.inv, 0, sizeof(s.inv));
+    step_n(w, &s, &in, 2);
+    CHECK(dig_out(w, &s, &in, 8, 101, 7) && count_item(&s, I_BOOK) == 3 && !count_item(&s, B_BOOKSHELF), "a bookshelf gives three books");
+    CHECK(RECIPES[96].out == B_SPRUCE_PLATE && RECIPE_N >= 104, "the older recipes keep their numbers");
+    k = recipe_of(B_LADDER);  CHECK(k > 96 && RECIPES[k].nout == 2 && RECIPES[k].in[0] == I_STICK && RECIPES[k].n[0] == 7, "ladder recipe");
+    k = recipe_of(B_FENCE);   CHECK(k > 96 && RECIPES[k].nout == 2 && RECIPES[k].n[0] == 6, "fence recipe");
+    k = recipe_of(B_TRAPDOOR); CHECK(k > 96 && RECIPES[k].nout == 2 && RECIPES[k].in[0] == B_PLANKS && RECIPES[k].n[0] == 6, "trapdoor recipe");
+    k = recipe_of(I_BOOK);    CHECK(k > 96 && RECIPES[k].in[0] == I_PAPER && RECIPES[k].n[0] == 3 && !RECIPES[k].table, "book recipe");
+    k = recipe_of(B_BOOKSHELF); CHECK(k > 96 && RECIPES[k].n[0] == 6 && RECIPES[k].in[1] == I_BOOK && RECIPES[k].n[1] == 3, "bookshelf recipe");
+    k = recipe_of(B_BED);     CHECK(k > 96 && RECIPES[k].in[0] == B_WOOL && RECIPES[k].n[0] == 3 && RECIPES[k].n[1] == 3, "bed recipe");
+    k = recipe_of(B_PAINTING); CHECK(k > 96 && RECIPES[k].n[0] == 8 && RECIPES[k].in[1] == B_WOOL, "painting recipe");
+    {
+        Inventory inv;
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, B_BIRCH_PLANKS, 6);
+        slots_add(inv.s, INV_N, I_BOOK, 3);
+        CHECK(can_craft(&inv, recipe_of(B_BOOKSHELF)), "a bookshelf of any planks");
+    }
+    printf("  home 0.8: bed at %d %d %d, picture %d, %d recipes\n", (int)fx, (int)fy, (int)fz, art0, RECIPE_N);
+}
+
 static int stash_ok, stash_full;
 static Save *stash_save;
 static void stash_cb(void *ctx, const Column *c)
@@ -2424,6 +2698,7 @@ int main(void)
     test_fixes072();
     test_polish073();
     test_farm08();
+    test_home08();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

@@ -179,6 +179,22 @@ int main(int argc, char **argv)
     CHECK(count_blocks(w, x, y, z, B_LAMP) == 1);
     tx = sc.tx; ty = sc.ty; tz = sc.tz;
 
+    {                                                /* 0.8: a bed in place of the lamp: no sleep by day, then sleep at night */
+        Sim *s = app_sim();
+        uint32_t t0 = s->time;
+        world_set(w, tx, ty, tz, state_from_name("bed[facing=south,part=foot]"));
+        s->time = (t0 / 24000) * 24000 + 1000;
+        press(K_PLACE);
+        CHECK(app_toast() && !strcmp(app_toast(), "You can only sleep at night"));
+        s->time = (t0 / 24000) * 24000 + 15000;
+        press(K_PLACE);
+        CHECK(app_toast() && !strncmp(app_toast(), "Good morning", 12));
+        CHECK(s->has_bed && s->bed_x == tx && s->bed_y == ty && s->bed_z == tz);
+        printf("bed ok: %s\n", app_toast());
+        s->has_bed = 0;
+        world_set(w, tx, ty, tz, B_LAMP);
+    }
+
     /* walking moves the player (try each way: terrain may block some) */
     {
         static const uint32_t way[4] = { K_DOWN, K_LEFT, K_RIGHT, K_UP };

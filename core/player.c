@@ -1,5 +1,6 @@
 /* 20 TPS player physics and block raycast, fixed point only. SPDX-License-Identifier: MIT */
 #include "core.h"
+#include <string.h>
 
 #define HALF_W   1229      /* 0.3 */
 #define HEIGHT   7373      /* 1.8 */
@@ -8,9 +9,14 @@
 #define WALK     883       /* 4.3 blocks/s */
 #define FLY      2048
 #define TERMINAL 16056
+#define LADDER_V 614       /* 0.15: the most a ladder lets a body move across, or slide down, a tick */
+#define LADDER_UP 819      /* 0.2: climbing */
 
 /* the box being moved: the player's, or a creature's while body_move runs */
 static fx32 box_hw = HALF_W, box_h = HEIGHT;
+
+/* 0.8: as in Beta, a fence stops bodies as a whole cell one and a half blocks tall, so nothing jumps it */
+static const Shape FENCE_BOX = { 1, { { 0, 0, 0, 4, 6, 4 }, { 0, 0, 0, 0, 0, 0 } } };
 
 static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
 {
@@ -19,13 +25,16 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
     int32_t y0 = fx_floor(y), y1 = fx_floor(y + ht - 1);
     int32_t z0 = fx_floor(z - hw), z1 = fx_floor(z + hw - 1);
     int32_t i, j, k;
-    for (j = y0; j <= y1; j++) for (k = z0; k <= z1; k++) for (i = x0; i <= x1; i++) {
-        const BlockInfo *b = &BLOCKS[world_get(w, i, j, k)];
+    for (j = y0 - 1; j <= y1; j++) for (k = z0; k <= z1; k++) for (i = x0; i <= x1; i++) {
+        bid_t id = world_get(w, i, j, k);
+        const BlockInfo *b = &BLOCKS[id];
         const Shape *sh;
         int n;
         if (!b->solid) continue;
-        if (!b->shape) return 1;
-        sh = &SHAPES[b->shape];                       /* slabs, stairs, doors: only their boxes */
+        if (b->shape == SHAPE_FENCE) sh = &FENCE_BOX;
+        else if (j < y0) continue;                    /* the cell below counts only for a fence's top half */
+        else if (!b->shape) return 1;
+        else sh = &SHAPES[b->shape];                  /* slabs, stairs, doors: only their boxes */
         for (n = 0; n < sh->n; n++) {
             const uint8_t *q = sh->box[n];
             if (x - hw < FXI(i) + q[3] * 1024 && x + hw > FXI(i) + q[0] * 1024 &&
@@ -107,11 +116,25 @@ static int in_web(World *w, const Player *p)
 }
 int player_in_web(World *w, const Player *p) { return in_web(w, p); }
 
+/* 0.8: ladders. A body whose feet are in a ladder's cell climbs it; the wall it hangs on, as a step x, z */
+static int ladder_wall(const World *w, const Player *p, int *dx, int *dz)
+{
+    const BlockInfo *b = &BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y), fx_floor(p->z))];
+    switch (b->shape) {                               /* a ladder faces away from its wall */
+    case SHAPE_LADDER_S: *dx = 0; *dz = -1; return 1;
+    case SHAPE_LADDER_N: *dx = 0; *dz = 1; return 1;
+    case SHAPE_LADDER_E: *dx = -1; *dz = 0; return 1;
+    case SHAPE_LADDER_W: *dx = 1; *dz = 0; return 1;
+    }
+    return 0;
+}
+int player_on_ladder(const World *w, const Player *p) { int dx, dz; return !p->flying && ladder_wall(w, p, &dx, &dz); }
+
 static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
 {
     fx32 s = fx_sin(p->yaw), c = fx_cos(p->yaw);
     fx32 wx, wz, keep = 0;
-    int hit_x, hit_z;
+    int hit_x, hit_z, on_ladder = 0, ldx = 0, ldz = 0;
 
     p->in_water = BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + 2048), fx_floor(p->z))].liquid;   /* 1 water, 2 lava */
     if (p->in_water && !p->flying) speed = p->in_water == LIQ_LAVA ? speed / 4 : speed / 2;
@@ -148,6 +171,15 @@ static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
         if (p->vy < -TERMINAL) p->vy = -TERMINAL;
     }
 
+    if (!p->flying && !p->in_water && ladder_wall(w, p, &ldx, &ldz)) {
+        on_ladder = 1;                                  /* 0.8: Beta's ladder: slow across, a slow slide down, held by sneaking */
+        if (p->vx > LADDER_V) p->vx = LADDER_V;
+        if (p->vx < -LADDER_V) p->vx = -LADDER_V;
+        if (p->vz > LADDER_V) p->vz = LADDER_V;
+        if (p->vz < -LADDER_V) p->vz = -LADDER_V;
+        if (p->vy < -LADDER_V) p->vy = -LADDER_V;
+        if (in->down && p->vy < 0) p->vy = 0;
+    }
     if (!p->flying && in_web(w, p)) {                   /* 0.7.3: a web holds the body: a quarter across, a twentieth up and down */
         hit_x = move_walk(w, p, 0, p->vx / 4);
         hit_z = move_walk(w, p, 2, p->vz / 4);
@@ -167,6 +199,8 @@ static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
         if (p->vy < 0) p->on_ground = 1;
         p->vy = 0;
     }
+    /* 0.8: pushing into the wall, or walking toward it, climbs: the same 0.2 a tick Beta gives */
+    if (on_ladder && (hit_x || hit_z || (in->fwd > 0 && s * ldx + c * ldz > 1229))) p->vy = LADDER_UP;
     /* climbing out of water onto a ledge */
     if (p->in_water && in->jump && (hit_x || hit_z)) p->vy = 1400;
     if (p->y < FXI(-32)) { p->y = FXI(WORLD_H); p->vy = 0; }
@@ -184,6 +218,19 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
     if (b->shape >= SHAPE_TORCH_S && b->shape <= SHAPE_TORCH_W) {     /* 0.7.2: aim at the stick by the wall */
         const uint8_t *q = WALL_TORCH[b->shape - SHAPE_TORCH_S];
         return x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024 ? q : NULL;
+    }
+    if (b->shape >= SHAPE_LADDER_S) {                 /* 0.8: a flat plane is aimed at as a quarter-block slab behind it */
+        static uint8_t aim[2][6];
+        for (n = 0; n < sh->n && n < 2; n++) {
+            uint8_t *q = aim[n];
+            int a;
+            memcpy(q, sh->box[n], 6);
+            for (a = 0; a < 3; a++)
+                if (q[a] == q[a + 3]) { if (q[a] <= 2) q[a] = (uint8_t)(q[a] - (q[a] > 0)); else q[a + 3]++; }
+            if (x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024)
+                return q;
+        }
+        return NULL;
     }
     for (n = 0; n < sh->n; n++) {
         const uint8_t *q = sh->box[n];

@@ -369,6 +369,9 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += 3;
         n = pack_slots(o, n, sim->armor, ARMOR_N, &t, 1);   /* 0.7.1: what the player wears */
         o[n++] = sim->armor_carry;
+        o[n] = sim->has_bed;                            /* 0.8: the bed the player comes back to */
+        ow_w32(o + n + 1, (uint32_t)sim->bed_x); ow_w32(o + n + 5, (uint32_t)sim->bed_y); ow_w32(o + n + 9, (uint32_t)sim->bed_z);
+        n += 13;
     }
     return n;
 }
@@ -523,6 +526,12 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                             if (o + 1 <= len) {         /* 0.7.1: armor */
                                 if (!parse_slots(p, len, &o, sim.armor, ARMOR_N, names, (int)nn) || o + 1 > len) return 0;
                                 sim.armor_carry = (uint8_t)(p[o++] % 25);
+                                if (o + 13 <= len) {    /* 0.8: the bed */
+                                    sim.has_bed = p[o] ? 1 : 0;
+                                    sim.bed_x = (int32_t)ow_r32(p + o + 1); sim.bed_y = (int32_t)ow_r32(p + o + 5);
+                                    sim.bed_z = (int32_t)ow_r32(p + o + 9);
+                                    o += 13;
+                                }
                             }
                         }
                     }

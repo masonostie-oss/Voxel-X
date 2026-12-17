@@ -24,6 +24,13 @@ bid_t    rs_place_state(const World *w, const Sim *s, item_t it, const RayHit *r
 void     rs_door_set(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int open, int pow);
 int      rs_door_powered(bid_t id);
 int      rs_plate_pressed(const Sim *s, int32_t x, int32_t y, int32_t z, int wooden);
+uint32_t rs_trapdoor_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z);     /* 0.8: SIM_EV_DOOR */
+/* core/home.c (0.8): beds, ladders, paintings and trapdoors */
+int      home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev);  /* 1 if it was one of them (placed or not) */
+uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z);          /* SIM_EV_SLEPT or SIM_EV_NO_SLEEP */
+int      home_bed_other(const World *w, bid_t id, int32_t x, int32_t y, int32_t z, int32_t *ox, int32_t *oz);   /* the bed's other half */
+void     home_bed_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);   /* half a bed alone goes */
+int      mob_monster_near(const Sim *s, fx32 x, fx32 y, fx32 z, int r);        /* core/mob.c: one that would attack, within r blocks */
 void     rs_plates_tick(World *w, Sim *s);
 /* core/portal.c (0.7) */
 uint32_t portal_light(World *w, Sim *s, const RayHit *r);   /* flint and steel on a frame: SIM_EV_LIT */

@@ -205,6 +205,7 @@ static int update_delay(bid_t id)
     const BlockInfo *b = &BLOCKS[id];
     int r = rs_delay(id);
     if (r) return r;                                    /* 0.7: redstone parts, pistons, doors, portals */
+    if (state_base(id) == B_BED) return 1;              /* 0.8: is its other half still there? */
     if (b->liquid == LIQ_WATER) return 5;
     if (b->liquid == LIQ_LAVA) return 30;
     if (b->flags & BF_FALLS) return 2;
@@ -244,6 +245,7 @@ static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
 {
     if (!world_set(w, x, y, z, id)) return 0;
     s->hash = mix_edit(s->hash, x, y, z, id);
+    if (s->has_bed && x == s->bed_x && y == s->bed_y && z == s->bed_z && state_base(id) != B_BED) s->has_bed = 0;   /* 0.8: the bed is gone */
     schedule_around(w, s, x, y, z);
     return 1;
 }
@@ -472,6 +474,7 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         else set_block(w, s, x, ly, z, id);
         return;
     }
+    if (state_base(id) == B_BED) { home_bed_update(w, s, x, y, z, id); return; }   /* 0.8 */
     if (rs_update(w, s, x, y, z, id)) return;          /* 0.7 */
     if (IS_LEAVES(state_base(id)) && update_delay(id)) { leaf_check(w, s, x, y, z, id); return; }   /* 0.7.1 */
     if (state_base(id) == B_FARMLAND) {                 /* 0.8: a solid block on farmland turns it back to dirt */
@@ -630,6 +633,7 @@ static void respawn(Sim *s)
 {
     Player *p = &s->pl;
     p->x = FXI(s->spawn_x) + 2048; p->y = FXI(s->spawn_y ? s->spawn_y : WORLD_H); p->z = FXI(s->spawn_z) + 2048;
+    if (s->has_bed) { p->x = FXI(s->bed_x) + 2048; p->y = FXI(s->bed_y) + 2048; p->z = FXI(s->bed_z) + 2048; }   /* 0.8: on the bed */
     p->vx = p->vy = p->vz = 0;
     p->flying = 0;
     s->health = HEALTH_MAX;
@@ -754,6 +758,10 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
         if (state_base(world_get(w, x, oy, z)) == state_base(id)) set_block(w, s, x, oy, z, B_AIR);
     }
+    if (state_base(id) == B_BED) {                      /* 0.8: so is a bed: one bed comes back, from the half that was broken */
+        int32_t ox, oz;
+        if (home_bed_other(w, id, x, y, z, &ox, &oz) && state_base(world_get(w, ox, y, oz)) == B_BED) set_block(w, s, ox, y, oz, B_AIR);
+    }
     if (state_base(id) == B_PISTON_HEAD) {              /* 0.7: a piston's head takes its base with it */
         int d = rs_dir(id);
         int32_t bx = x - (d == 2) + (d == 3), by = y - (d == 4) + (d == 5), bz = z - (d == 0) + (d == 1);
@@ -782,6 +790,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (id == B_LAPIS_ORE) k.count = (uint8_t)(4 + rand_next(s) % 5);   /* 0.7.1 */
         if (id == B_CLAY || id == B_SNOW) k.count = 4;
         if (id == B_SMOOTH_STONE) k.count = 2;
+        if (id == B_BOOKSHELF) k.count = 3;             /* 0.8: three books, as in Beta */
         drop_spawn(s, cx, cy, cz, &k, 10);
     }
     if (id == B_TALL_GRASS && rand_next(s) % 8 == 0) sim_drop_item(s, cx, cy, cz, I_SEEDS, 1);   /* 0.8: as in Beta */
@@ -1016,6 +1025,8 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!in->down && (base == B_LEVER || IS_BUTTON(base) || base == B_REPEATER)) return rs_use(w, s, r.x, r.y, r.z);   /* 0.7 */
         if (!in->down && IS_WOOD_DOOR(base)) return use_door(w, s, r.x, r.y, r.z);
         if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
+        if (!in->down && base == B_TRAPDOOR) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
+        if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
             if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && gen_dungeon_chest(w->seed, w->gen, r.x, r.y, r.z)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
@@ -1048,6 +1059,13 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (r.py < 0 || r.py >= WORLD_H) return 0;
     if (BLOCKS[there].flags & BF_REPLACE) { r.px = r.x; r.py = r.y; r.pz = r.z; }   /* over tall grass: it goes */
     if (IS_DOOR(it)) return place_door(w, s, &r, k);
+    {
+        uint32_t hev;                                   /* 0.8: beds, ladders, paintings, trapdoors */
+        if (home_place(w, s, it, &r, &hev)) {
+            if ((hev & SIM_EV_PLACED) && !s->creative && !--k->count) memset(k, 0, sizeof(*k));
+            return hev;
+        }
+    }
     there = world_get(w, r.px, r.py, r.pz);
     if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
     if (rs) {
@@ -1194,7 +1212,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
 {
     Player *p = &s->pl;
     if (s->creative) return;
-    if (p->flying || p->in_water || player_in_web(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall */
+    if (p->flying || p->in_water || player_in_web(w, p) || player_on_ladder(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
     else if (p->on_ground) {
         fx32 d = s->fall_top - p->y;
         if (d > FXI(3)) *ev |= hurt(s, fx_floor(d - FXI(3) + FX_ONE - 1), HURT_FALL);
@@ -1454,6 +1472,7 @@ uint32_t sim_digest(const Sim *s)
     }
     h = mix32(h, s->food | ((uint32_t)s->tired << 8));
     h = mix32(mix_slots(h, s->armor, ARMOR_N), s->armor_carry);   /* 0.7.1 */
+    if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
     for (i = 0; i < DROP_MAX; i++) {
         const Drop *d = &s->drop[i];
         if (!d->k.count) continue;
@@ -1616,6 +1635,8 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[0] = s->portal; o[1] = s->port_cool; o[2] = s->port_build;   /* 0.7 */
     o = put_slots(o + 3, s->armor, ARMOR_N);           /* 0.7.1 */
     o[0] = s->armor_carry;
+    o[1] = s->has_bed;                                  /* 0.8 */
+    ow_w32(o + 2, (uint32_t)s->bed_x); ow_w32(o + 6, (uint32_t)s->bed_y); ow_w32(o + 10, (uint32_t)s->bed_z);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -1671,4 +1692,6 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->portal = o[0]; s->port_cool = o[1] ? 1 : 0; s->port_build = o[2] ? 1 : 0;   /* 0.7 */
     o = get_slots(o + 3, s->armor, ARMOR_N);           /* 0.7.1 */
     s->armor_carry = (uint8_t)(o[0] % 25);
+    s->has_bed = o[1] ? 1 : 0;                          /* 0.8 */
+    s->bed_x = (int32_t)ow_r32(o + 2); s->bed_y = (int32_t)ow_r32(o + 6); s->bed_z = (int32_t)ow_r32(o + 10);
 }

@@ -378,6 +378,14 @@ const Recipe RECIPES[] = {
     R2(B_RED_WOOL,     1, 0, I_ROSE_RED, 1, B_WOOL, 1),
     R2(B_BLACK_WOOL,   1, 0, I_INK_SAC, 1, B_WOOL, 1),
     R2(B_WOOL,         1, 0, I_BONE_MEAL, 1, B_WOOL, 1),
+    /* 0.8: home */
+    R2(B_BED,           1, 1, B_WOOL, 3, B_PLANKS, 3),
+    R1(B_LADDER,        2, 1, I_STICK, 7),
+    R1(B_FENCE,         2, 1, I_STICK, 6),
+    R1(B_TRAPDOOR,      2, 1, B_PLANKS, 6),
+    R2(B_PAINTING,      1, 1, I_STICK, 8, B_WOOL, 1),
+    R1(I_BOOK,          1, 0, I_PAPER, 3),
+    R2(B_BOOKSHELF,     1, 1, B_PLANKS, 6, I_BOOK, 3),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -480,6 +488,9 @@ int sky_dark(uint32_t time)
     if (t < 22200) return 11;                            /* night */
     return 11 - (t - 22200) * 11 / 1800;                 /* dawn */
 }
+
+/* 0.8: as in Beta, a bed can be slept in once the sky has dimmed a little, until just before sunrise */
+int bed_time(uint32_t time) { return sky_dark(time) >= 4; }
 
 /* ---- icons for plain items (original pixel art, drawn by code) ---- */
 static unsigned h16(int x, int y) { unsigned h = (unsigned)(x * 73 + y * 151) * 2654435761u; return h >> 24; }
@@ -695,6 +706,14 @@ void item_icon(item_t it, uint16_t out[256])
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(255, 246, 170) : (h16(x, y) % 5 ? px(236, 196, 50) : px(255, 230, 110));
             if (x == 8 && y >= 1 && y <= 4) c = px(90, 60, 30);
             if (y == 2 && (x == 9 || x == 10)) c = px(60, 150, 50);
+            break;
+        case I_BOOK:                                       /* 0.8: a red cover over the pages' edge */
+            if (x >= 3 && x <= 12 && y >= 2 && y <= 13) {
+                c = (x + y) % 9 ? px(150, 40, 36) : px(120, 30, 28);
+                if (y >= 11 && x >= 4) c = (x % 2) ? px(238, 234, 220) : px(210, 206, 190);
+                if (x == 3 || y == 2) c = px(110, 26, 24);
+                if (y == 6 && x >= 6 && x <= 10) c = px(230, 200, 80);   /* a gold band on the cover */
+            }
             break;
         case I_APPLE:
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);
