@@ -480,7 +480,8 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
             e->burn = (uint16_t)ow_r16(p + o + 10); e->burn_max = (uint16_t)ow_r16(p + o + 12); e->cook = (uint16_t)ow_r16(p + o + 14);
             o += 16;
             if (!parse_slots(p, len, &o, e->s, CHEST_N, names, (int)nn)) return 0;
-            if (e->kind != ENT_CHEST && e->kind != ENT_FURNACE && e->kind != ENT_SIGN) memset(e, 0, sizeof(*e));
+            if (e->kind != ENT_CHEST && e->kind != ENT_FURNACE && e->kind != ENT_SIGN && e->kind != ENT_NOTE
+                && e->kind != ENT_JUKEBOX && e->kind != ENT_DISPENSER) memset(e, 0, sizeof(*e));   /* 0.9 */
         }
         if (o + 5 <= len) {                             /* 0.4.1: hunger and items on the ground */
             uint32_t nd, k = 0;

@@ -403,6 +403,9 @@ const Recipe RECIPES[] = {
     R2(I_CLOCK,         1, 1, I_GOLD_INGOT, 4, I_REDSTONE, 1),
     R2(I_MAP,           1, 1, I_PAPER, 8, I_COMPASS, 1),
     R2(B_BROWN_WOOL,    1, 0, I_COCOA_BEANS, 1, B_WOOL, 1),      /* 0.8.1: cocoa beans dye wool brown */
+    R2(B_NOTE_BLOCK,    1, 1, B_PLANKS, 8, I_REDSTONE, 1),      /* 0.9: music */
+    R2(B_JUKEBOX,       1, 1, B_PLANKS, 8, I_DIAMOND, 1),
+    R3(B_DISPENSER,     1, 1, B_COBBLE, 7, I_BOW, 1, I_REDSTONE, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -778,6 +781,13 @@ void item_icon(item_t it, uint16_t out[256])
                 if (x == 2 || x == 13 || y == 2 || y == 13) c = px(190, 170, 120);
             }
             break;
+        case I_DISC_13: case I_DISC_CAT: {                 /* 0.9: a black disc with grooves and a coloured label */
+            int r2 = (x * 2 - 15) * (x * 2 - 15) + (y * 2 - 15) * (y * 2 - 15);
+            if (r2 < 200) c = (r2 / 24) % 2 ? px(30, 30, 34) : px(54, 54, 60);
+            if (r2 < 200 && x + y < 11 && x + y > 7) c = px(110, 110, 120);   /* a shine across the grooves */
+            if (r2 < 40) c = it == I_DISC_13 ? px(236, 220, 90) : px(110, 200, 70);
+            if (r2 < 4) c = px(20, 20, 22);                /* the hole */
+        } break;
         default:
             if (handle) c = px(110, 80, 44);
             switch (t->tool) {

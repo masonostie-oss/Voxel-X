@@ -238,7 +238,8 @@ static int unmovable(bid_t id)
 {
     int b = kind_of(id);
     return BLOCKS[id].hard == 255 || b == B_OBSIDIAN || b == B_CHEST || b == B_FURNACE || b == B_SPAWNER || IS_DOOR(b) || b == B_BED
-        || b == B_PISTON_HEAD || b == B_PORTAL || ((b == B_PISTON || b == B_STICKY_PISTON) && ON[id]);
+        || b == B_PISTON_HEAD || b == B_PORTAL || ((b == B_PISTON || b == B_STICKY_PISTON) && ON[id])
+        || b == B_NOTE_BLOCK || b == B_JUKEBOX || b == B_DISPENSER;   /* 0.9: as in Beta, blocks with a block entity stay put */
 }
 static int breaks_when_pushed(bid_t id)               /* air, liquids, plants and redstone parts: the line ends there */
 {
@@ -366,6 +367,7 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
     }
     case B_PISTON: case B_STICKY_PISTON: piston_update(w, s, x, y, z, id); return 1;
     case B_PORTAL: portal_update(w, s, x, y, z, id); return 1;
+    case B_NOTE_BLOCK: case B_DISPENSER: music_power(w, s, x, y, z, id, powered(w, x, y, z, -1)); return 1;   /* 0.9: core/music.c */
     case B_PISTON_HEAD: {
         int d = DIR[id];
         bid_t base = world_get(w, x - DX[d], y - DY[d], z - DZ[d]);
@@ -409,6 +411,8 @@ int rs_delay(bid_t id)
     case B_REPEATER: return 2 * BLOCKS[id].level;
     case B_BUTTON: case B_STONE_PLATE: case B_WOOD_PLATE: return ON[id] ? 20 : 1;
     case B_DOOR: case B_IRON_DOOR: case B_PISTON: case B_STICKY_PISTON: case B_PISTON_HEAD: case B_PORTAL: case B_TRAPDOOR: return 1;
+    case B_NOTE_BLOCK: return 1;                        /* 0.9 */
+    case B_DISPENSER: return 4;                         /* 0.9: Beta's dispenser waits 4 ticks */
     }
     return BLOCKS[id].flags & BF_ATTACH ? 1 : 0;
 }

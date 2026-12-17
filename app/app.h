@@ -45,6 +45,10 @@ typedef struct {
     void (*set_vsync)(int on);
 } Platform;
 
+/* 0.9: a note floating up from a note block or a playing jukebox, in its pitch's colour (0..31 a channel) */
+#define NOTE_SHOW 8
+typedef struct { fx32 x, y, z; uint8_t r, g, b, pad; } NoteFx;
+
 typedef struct {
     int draw3d;
     World *w;
@@ -67,6 +71,8 @@ typedef struct {
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */
     int show_hand;                    /* 0.7.4: draw the hand */
     const BlockEnt *ents;             /* 0.8: ENT_MAX block entities (kind 0 = empty); signs carry their text */
+    const NoteFx *notes;              /* 0.9: floating notes over note blocks and jukebox (drawn full bright, facing the eye) */
+    int nnotes;
 } Scene;
 
 void app_init(const Platform *p);

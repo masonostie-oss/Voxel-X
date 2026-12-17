@@ -77,6 +77,10 @@ static struct {
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
+    /* 0.9: notes floating up from note blocks and jukeboxes: where, which pitch, and the tick each began (0 = none) */
+    NotePlay note_from[NOTE_SHOW];
+    uint32_t note_tick[NOTE_SHOW];
+    int note_next;
 } A;
 static ReplayRun rp_run;                /* 0.7.5: Check replay, a few ticks a frame */
 static MapStore maps;                   /* 0.8.3: held maps, about 66 KB: MAP_CACHE in memory, the rest on the card */
@@ -743,6 +747,60 @@ static void open_world(const char *folder)
 }
 
 
+/* ---- 0.9: there is no sound yet, so a note played shows as a note floating up, in its pitch's colour (as in Beta) */
+#define NOTE_TICKS 20
+static void note_add(int32_t x, int y, int32_t z, int pitch)
+{
+    int i = A.note_next;
+    A.note_next = (i + 1) % NOTE_SHOW;
+    A.note_from[i].x = x; A.note_from[i].y = (uint8_t)y; A.note_from[i].z = z; A.note_from[i].pitch = (uint8_t)pitch;
+    A.note_tick[i] = A.sim.ticks;
+}
+
+static void notes_after_tick(void)
+{
+    int i, n = 0;
+    for (i = 0; i < A.sim.note_n; i++) note_add(A.sim.note_fx[i].x, A.sim.note_fx[i].y, A.sim.note_fx[i].z, A.sim.note_fx[i].pitch);
+    if (A.sim.ticks % 20) return;
+    for (i = 0; i < ENT_MAX && n < 2; i++) {          /* a playing jukebox sends up a note a second; the nearest two show */
+        const BlockEnt *e = &A.sim.ent[i];
+        int32_t dx, dz;
+        if (e->kind != ENT_JUKEBOX || !e->s[0].count) continue;
+        dx = e->x - fx_floor(A.sim.pl.x); dz = e->z - fx_floor(A.sim.pl.z);
+        if (dx < -16 || dx > 16 || dz < -16 || dz > 16) continue;
+        note_add(e->x, e->y, e->z, (int)((A.sim.ticks / 20 * 7 + (uint32_t)(e->x + e->z)) % NOTE_PITCHES));
+        n++;
+    }
+}
+
+static int note_channel(int pitch, int third)      /* Beta: sin(2 pi (pitch / 24 + third / 3)) * 0.65 + 0.35, as 0..31 */
+{
+    fx32 v = fx_mul(fx_sin((uint16_t)(pitch * 65536 / 24 + third * 21845)), 2662) + 1434;
+    if (v < 0) v = 0;
+    if (v > FX_ONE) v = FX_ONE;
+    return v * 31 / FX_ONE;
+}
+
+static int notes_shown(NoteFx out[NOTE_SHOW])
+{
+    int i, n = 0;
+    for (i = 0; i < NOTE_SHOW; i++) {
+        uint32_t t0 = A.note_tick[i];
+        int ms, p;
+        if (!t0) continue;
+        if (A.sim.ticks < t0 || A.sim.ticks - t0 >= NOTE_TICKS) { A.note_tick[i] = 0; continue; }
+        ms = (int)(A.sim.ticks - t0) * 50 + A.tick_acc;
+        p = A.note_from[i].pitch;
+        out[n].x = FXI(A.note_from[i].x) + FX_ONE / 2;
+        out[n].y = FXI(A.note_from[i].y) + FX_ONE + FX_ONE / 5 + ms * (FX_ONE / 2) / 1000;   /* half a block a second */
+        out[n].z = FXI(A.note_from[i].z) + FX_ONE / 2;
+        out[n].r = (uint8_t)note_channel(p, 0); out[n].g = (uint8_t)note_channel(p, 1); out[n].b = (uint8_t)note_channel(p, 2);
+        out[n].pad = 0;
+        n++;
+    }
+    return n;
+}
+
 #define SWING_MS 300                    /* 0.7.3: one swing of the hand, as long as Beta's */
 
 /* runs one simulation tick and records it; 0 = the terrain is not loaded yet, nothing happened */
@@ -760,6 +818,12 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_CRAFT_FAIL) toast(A.sim.creative ? "Creative: take items instead" : "Not enough materials");
     if (ev & SIM_EV_FULL) toast("Too many chests, furnaces and signs");
     if (ev & SIM_EV_CAUGHT) toast("Caught a fish");   /* 0.8 */
+    if (ev & SIM_EV_CLICK) {                        /* 0.9: a note block tuned, a disc in or out */
+        RayHit r = player_raycast(&A.w, &A.sim.pl);
+        char t[sizeof(A.toast)];
+        if (r.hit && music_status(&A.w, &A.sim, r.x, r.y, r.z, t, sizeof(t))) toast(t);
+    }
+    notes_after_tick();
     if (ev & SIM_EV_ATE) toast("Ate");
     if (ev & SIM_EV_TOOL_BROKE) toast("Your tool broke");
     if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
@@ -1588,9 +1652,10 @@ static int inv_screen(const Input *in, Canvas *bot)
     char buf[96];
     int ox = (bot->w - 256) / 2, i, r, n = 0, pages, per = GRID_COLS * GRID_ROWS, close = 0;
     int creative = A.sim.creative, chest = A.sim.open == OPEN_CHEST, furnace = A.sim.open == OPEN_FURNACE;
-    int at_table = A.sim.open == OPEN_TABLE, crafting = !chest && !furnace;
+    int disp = A.sim.open == OPEN_DISPENSER;              /* 0.9 */
+    int at_table = A.sim.open == OPEN_TABLE, crafting = !chest && !furnace && !disp;
     int has_search = !A.p.is_ds && crafting, px = ox + 140, pw = 114;
-    const char *title = chest ? "Chest" : furnace ? "Furnace" : creative ? (has_search ? "Creative" : "Inventory (creative)")
+    const char *title = chest ? "Chest" : furnace ? "Furnace" : disp ? "Dispenser" : creative ? (has_search ? "Creative" : "Inventory (creative)")
                       : at_table ? "Crafting table" : "Inventory";
 
     /* keys: while the search field has focus, letters go there (E too); Esc leaves it, Backspace deletes */
@@ -1629,6 +1694,15 @@ static int inv_screen(const Input *in, Canvas *bot)
         }
         if (button(bot, ox + 47, 74, 70, 16, "Take all")) move_all(box, CHEST_N, inv, INV_N);
         if (button(bot, ox + 121, 74, 70, 16, "Put all")) move_all(inv, INV_N - HOTBAR_N, box, CHEST_N);   /* the hotbar stays */
+    } else if (disp) {                                    /* 0.9: a dispenser's 3 x 3, as the chest's screen does it */
+        int inv[INV_N], box[DISPENSER_N];
+        for (i = 0; i < INV_N; i++) inv[i] = i < INV_N - HOTBAR_N ? HOTBAR_N + i : i - (INV_N - HOTBAR_N);
+        for (i = 0; i < DISPENSER_N; i++) {
+            box[i] = SLOT_C + i;
+            slot_box(bot, ox + 101 + (i % 3) * SL, 18 + (i / 3) * SL, SLOT_C + i);
+        }
+        if (button(bot, ox + 30, 74, 66, 16, "Take all")) move_all(box, DISPENSER_N, inv, INV_N);
+        if (button(bot, ox + 160, 74, 66, 16, "Put all")) move_all(inv, INV_N - HOTBAR_N, box, DISPENSER_N);
     } else if (furnace) {                                 /* what to cook over the fuel, an arrow, what comes out */
         BlockEnt *e = sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z);
         text(bot, ox + 58, 26, "Item", GREY, 1);
@@ -2413,6 +2487,11 @@ void app_scene(Scene *s)
     s->arrows = A.sim.arrow;
     s->falls = A.sim.fall;
     s->ents = A.sim.ent;
+    {
+        static NoteFx notes[NOTE_SHOW];             /* 0.9 */
+        s->nnotes = notes_shown(notes);
+        s->notes = notes;
+    }
     s->held = sim_held(&A.sim);
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
     s->fov = A.p.is_ds ? (A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */

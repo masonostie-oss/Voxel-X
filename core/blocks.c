@@ -587,6 +587,24 @@ static void block_tables(void)
     tables_ready = 1;
 }
 
+/* 0.9: a note block remembers being powered (it plays on the rising edge); a dispenser faces 4 ways, likewise */
+static void music_states(void)
+{
+    static const char *const F[4] = { "south", "north", "east", "west" };
+    static const uint8_t FRONT[4] = { 4, 5, 0, 1 };
+    static char disp[8][32];
+    int f, t, k = 0;
+    add_state(B_NOTE_BLOCK, "powered=true");
+    for (t = 0; t < 2; t++) for (f = 0; f < 4; f++, k++) {
+        BlockInfo *b;
+        if (!t && !f) continue;                         /* the default state */
+        snprintf(disp[k], sizeof(disp[k]), "facing=%s%s", F[f], t ? ",triggered=true" : "");
+        b = add_state(B_DISPENSER, disp[k]);
+        b->tex[0] = b->tex[1] = b->tex[4] = b->tex[5] = T_FURNACE_SIDE;
+        b->tex[FRONT[f]] = T_DISPENSER_FRONT;
+    }
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -621,6 +639,7 @@ void registry_init(void)
     gap_states();
     wood_states();
     home_states();
+    music_states();                                     /* 0.9 */
     block_tables();
 }
 
@@ -1096,6 +1115,22 @@ void tex_generate(int t, uint16_t out[256])
             if (y < 10) c = speck(T_CAKE_TOP, x, y, 240, 234, 226, 6);
             else if (t == T_CAKE_INNER) c = y == 12 ? rgb(236, 226, 200) : speck(t, x, y, 210, 160, 100, 12);
             else c = speck(t, x / 2, y, 170, 104, 62, 10);
+            break;
+        case T_NOTE_BLOCK:                                                /* 0.9: dark wood with a speaker grille */
+            c = speck(T_PLANKS, x / 3, y, 120, 80, 52, 10);
+            if (y % 5 == 4) c = rgb(84, 56, 36);
+            if (x >= 4 && x <= 11 && y >= 4 && y <= 11) c = ((x + y) & 1) ? rgb(40, 28, 20) : rgb(96, 66, 42);
+            break;
+        case T_JUKEBOX_SIDE:                                              /* 0.9: a plank frame round a dark panel */
+        case T_JUKEBOX_TOP:
+            if (x <= 1 || x >= 14 || y <= 1 || y >= 14) c = speck(T_PLANKS, x / 3, y, 150, 104, 70, 8);
+            else c = speck(t, x / 2, y / 2, 96, 62, 44, 8);
+            if (t == T_JUKEBOX_TOP && y >= 7 && y <= 8 && x >= 3 && x <= 12) c = rgb(24, 18, 16);   /* the slot for the disc */
+            if (t == T_JUKEBOX_SIDE && (x == 2 || x == 13 || y == 2 || y == 13) && x >= 2 && x <= 13 && y >= 2 && y <= 13) c = rgb(70, 46, 30);
+            break;
+        case T_DISPENSER_FRONT:                                           /* 0.9: stone with a dark mouth */
+            c = speck(T_COBBLE, x / 2, y / 2, 118, 118, 120, 16);
+            if (x >= 5 && x <= 10 && y >= 4 && y <= 9) c = (x == 5 || x == 10 || y == 4 || y == 9) ? rgb(60, 60, 62) : rgb(20, 18, 18);
             break;
         case T_LADDER:                                                    /* two rails and four rungs */
             c = (x == 2 || x == 3 || x == 12 || x == 13 || (y % 4 == 2 && x > 3 && x < 12)) ? speck(t, x, y / 2, 150, 112, 66, 10) : 0;

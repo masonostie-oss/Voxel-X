@@ -8,6 +8,7 @@ uint32_t sim_mix(uint32_t h, uint32_t v);
 int      sim_in_area(const Sim *s, int32_t x, int32_t z, int margin);   /* inside the 3 x 3 columns, less margin */
 int      sim_set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);
 void     sim_drop_item(Sim *s, fx32 x, fx32 y, fx32 z, item_t it, int n);
+void     sim_drop_slot(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k);   /* 0.9: a whole stack, its wear and number kept */
 uint32_t sim_hurt(Sim *s, int dmg, int cause);       /* cause: HURT_*, for the death message */
 void     sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* an explosion takes this block */
 void     sim_schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);         /* 0.7: queue one cell's update */
@@ -41,7 +42,13 @@ void     portal_arrive(World *w, Sim *s);                     /* the far side is
 void     sim_wear(Sim *s, uint32_t *ev);                      /* the held tool wears by one use */
 void     sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]);   /* what a dungeon chest holds */
 
+/* core/music.c (0.9): note blocks, jukeboxes, dispensers */
+int      music_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t *ev);   /* the use button on one: 1 if it was one */
+void     music_play(World *w, Sim *s, int32_t x, int32_t y, int32_t z);              /* a note block plays (hit or powered) */
+void     music_power(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, int on);   /* redstone: plays or fires on a rising edge */
+
 /* core/mob.c */
+void     mob_arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from);   /* 0.9: for dispensers */
 uint32_t mobs_tick(World *w, Sim *s);                  /* creatures, arrows, spawning */
 int      mob_attack(World *w, Sim *s, uint32_t *ev);   /* the player's click: 1 if it hit a creature */
 uint32_t bow_shoot(Sim *s);                            /* the held bow: SIM_EV_SHOT, or 0 */

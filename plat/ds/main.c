@@ -416,6 +416,31 @@ static void draw_drops(const Scene *sc, int *budget)
     }
 }
 
+/* 0.9: floating notes over note blocks and jukeboxes: a head and a stem, two flat quads turned to face the eye, full bright */
+static void draw_notes(const Scene *sc, int *budget)
+{
+    static const signed char Q[2][4] = { { -3, 0, 1, 3 }, { 0, 3, 1, 9 } };   /* x0 y0 x1 y1 in 1/16 blocks */
+    int i, q;
+    if (!sc->notes || !sc->nnotes) return;
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(6) | POLY_FOG);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    for (i = 0; i < sc->nnotes && *budget >= 2; i++) {
+        const NoteFx *n = &sc->notes[i];
+        if (!near_eye(sc, n->x, n->z) || !world_point_seen(sc->w, fx_floor(n->x), fx_floor(n->y), fx_floor(n->z))) continue;
+        glPushMatrix();
+        glTranslatef32((n->x - sc->ex) / 4, (n->y - sc->ey) / 4, (n->z - sc->ez) / 4);
+        glRotateYi(sc->yaw / 2);
+        glBegin(GL_QUADS);
+        GFX_COLOR = RGB15(n->r, n->g, n->b);
+        for (q = 0; q < 2; q++) {
+            glVertex3v16(Q[q][0] * 64, Q[q][1] * 64, 0); glVertex3v16(Q[q][2] * 64, Q[q][1] * 64, 0);
+            glVertex3v16(Q[q][2] * 64, Q[q][3] * 64, 0); glVertex3v16(Q[q][0] * 64, Q[q][3] * 64, 0);
+        }
+        glPopMatrix(1);
+        *budget -= 2;
+    }
+}
+
 /* 0.8.3: the writing on the nearest few signs, black letters from the font texture just in front of the board, as
  * on PC; a quad a letter, whole signs only, nearest first, within SIGN_QUADS and leaving room for the hand */
 static void draw_sign_text(const Scene *sc, int *budget)
@@ -554,6 +579,7 @@ static int draw_world(const Scene *sc)
     budget += KEEP_FOR_THINGS;
     draw_drops(sc, &budget);
     draw_mobs(sc, &budget);
+    draw_notes(sc, &budget);                    /* 0.9 */
     draw_sign_text(sc, &budget);                /* 0.8.3 */
     draw_pass(PASS_WATER, n, &budget);
     if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */

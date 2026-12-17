@@ -387,12 +387,14 @@ void craft_take(Inventory *inv, int recipe);
 extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, ends with 0 */
 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
-enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN };   /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
+enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN,      /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
+       ENT_NOTE, ENT_JUKEBOX, ENT_DISPENSER };           /* 0.9: a note block's pitch in burn; a jukebox's disc in slot 0; 9 slots */
 /* 0.8.3: was 64 (Beta has no cap). A new one takes the first free entry, so runs with fewer than 64 keep their digest.
  * Each entry is 180 bytes, so 1024 cost about 180 KB per Sim (see the DSi memory note in the guide) */
 #define ENT_MAX 1024
 #define CHEST_N 27
 enum { FURN_IN, FURN_FUEL, FURN_OUT };
+#define DISPENSER_N 9                                    /* 0.9 */
 /* a sign: 4 lines of 15 letters, three to a slot (count, then used's low and high bytes); burn is the cursor */
 #define SIGN_LINES 4
 #define SIGN_COLS  15
@@ -413,6 +415,13 @@ int  sign_facing(bid_t id, int *wall);
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
 int  bed_time(uint32_t time);                     /* 0.8: late enough in the evening to sleep */
 int  fence_joins(bid_t id);                       /* 0.8: a fence beside this block runs a rail to it */
+/* 0.9: note blocks and jukeboxes (core/music.c). There is no sound yet, so what they play shows instead */
+#define NOTE_PITCHES 25
+enum { INSTR_HARP, INSTR_BASS_DRUM, INSTR_SNARE, INSTR_CLICKS, INSTR_BASS };
+int  note_instrument(const World *w, int32_t x, int32_t y, int32_t z);   /* from the block under the note block */
+const char *note_instrument_name(int instr);
+const char *note_name(int pitch);                 /* "F#" for 0 .. "F#" again for 24 */
+const char *disc_title(item_t it);                /* "C418 - 13", or NULL if it is not a disc */
 
 /* ---- simulation (core/sim.c): one 50 ms tick; the only code that changes game state ----
  * Everything a tick needs comes in through SimIn, so a recording of the SimIn stream
@@ -443,7 +452,7 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_CLICK = 16777216, SIM_EV_PORTAL = 33554432, SIM_EV_LIT = 67108864,
        SIM_EV_SLEPT = 134217728, SIM_EV_NO_SLEEP = 268435456,              /* 0.8: slept the night through, could not sleep */
        SIM_EV_OPEN_SIGN = 536870912, SIM_EV_CAUGHT = 1073741824 };           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
-enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN };
+enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER };   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 20
 #define AIR_MAX    300
 #define FOOD_MAX   20
@@ -493,6 +502,9 @@ fx32     mob_height(const Mob *m);
 const char *sim_death_text(int cause);                                /* "Slain by a Zombie" and so on */
 const char *mob_name(int kind);
 uint16_t yaw_toward(fx32 dx, fx32 dz);                            /* the yaw that faces along (dx, dz) */
+/* 0.9: a note played this tick, for the screen to show (a jukebox's notes are drawn from its block entity) */
+#define NOTE_FX_MAX 8
+typedef struct { int32_t x, z; uint8_t y, pitch; } NotePlay;
 typedef struct {
     Player    pl;
     Inventory inv;
@@ -533,7 +545,12 @@ typedef struct {
     uint8_t   has_bed;                /* 0.8: slept in a bed, so the player comes back to life there while it stands */
     int32_t   bed_x, bed_y, bed_z;    /* that bed's foot */
     uint16_t  map_next;               /* 0.8.3: maps handed out so far; a map stack's used is its number + 1 (map_0 is 1), 0 = blank */
+    uint8_t   note_n;                 /* 0.9: notes played this tick (cleared each tick; only for the screen: not saved or hashed) */
+    NotePlay  note_fx[NOTE_FX_MAX];
 } Sim;
+int      note_pitch(Sim *s, int32_t x, int32_t y, int32_t z);    /* 0.9: a note block's pitch 0..24 (0 if never tuned) */
+int      music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, char *out, int n);   /* 0.9: a line about the note
+                                                               * block or jukebox at x,y,z; 0 if it is neither */
 int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */
 void     sim_init(Sim *s, int creative);

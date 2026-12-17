@@ -328,6 +328,8 @@ static void arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz,
     a->from = (uint8_t)from; a->pad = 0; a->age = 1;
 }
 
+void mob_arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from) { arrow_new(s, x, y, z, vx, vy, vz, from); }   /* 0.9 */
+
 static void look_dir(const Player *p, fx32 *dx, fx32 *dy, fx32 *dz)
 {
     fx32 cp = fx_cos((uint16_t)p->pitch);
@@ -461,6 +463,25 @@ static void bobber_tick(World *w, Sim *s, Arrow *a)
     a->vx = fx_mul(a->vx, 3768); a->vy = fx_mul(a->vy, 3768); a->vz = fx_mul(a->vz, 3768);
 }
 
+/* 0.9: as in Beta, a skeleton's arrow hits creatures too (not other skeletons while it is just away, so never the one
+ * that shot it), and a creeper it kills leaves a music disc */
+static int skeleton_arrow_hit(Sim *s, const Arrow *a)
+{
+    int n;
+    for (n = 0; n < MOB_MAX; n++) {
+        Mob *m = &s->mob[n];
+        fx32 x, y, z;
+        int creeper;
+        if (!m->health || !inside_mob(m, a->x, a->y, a->z) || (m->kind == MOB_SKELETON && a->age < 4)) continue;
+        x = m->b.x; y = m->b.y + mob_height(m) / 2; z = m->b.z;
+        creeper = m->kind == MOB_CREEPER;
+        mob_damage(s, m, 4, a->vx / 5, a->vz / 5, 0);
+        if (creeper && !m->health) sim_drop_item(s, x, y, z, sim_rand(s) % 2 ? I_DISC_CAT : I_DISC_13, 1);
+        return 1;
+    }
+    return 0;
+}
+
 static uint32_t arrows_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
@@ -474,6 +495,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
         for (step = 0; step < 4 && !gone; step++) {
             a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
             if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1)) { gone = 1; break; }
+            if (a->from == ARROW_SKELETON && skeleton_arrow_hit(s, a)) { gone = 1; break; }   /* 0.9 */
             if (a->from != ARROW_SKELETON && a->from != ARROW_FIREBALL) {
                 for (n = 0; n < MOB_MAX; n++) {
                     Mob *m = &s->mob[n];

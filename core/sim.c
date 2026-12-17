@@ -130,9 +130,9 @@ Slot *sim_slot(Sim *s, int n)
     BlockEnt *e;
     if (n >= 0 && n < INV_N) return &s->inv.s[n];
     if (n >= SLOT_ARMOR && n < SLOT_ARMOR + ARMOR_N) return &s->armor[n - SLOT_ARMOR];   /* 0.7.1 */
-    if (n < SLOT_C || (s->open != OPEN_CHEST && s->open != OPEN_FURNACE)) return NULL;
+    if (n < SLOT_C || (s->open != OPEN_CHEST && s->open != OPEN_FURNACE && s->open != OPEN_DISPENSER)) return NULL;
     e = sim_ent(s, s->open_x, s->open_y, s->open_z);
-    if (!e || n - SLOT_C >= (e->kind == ENT_CHEST ? CHEST_N : 3)) return NULL;
+    if (!e || n - SLOT_C >= (e->kind == ENT_CHEST ? CHEST_N : e->kind == ENT_DISPENSER ? DISPENSER_N : 3)) return NULL;   /* 0.9: dispensers */
     return &e->s[n - SLOT_C];
 }
 
@@ -348,6 +348,7 @@ void sim_drop_item(Sim *s, fx32 x, fx32 y, fx32 z, item_t it, int n)
     k.item = it; k.count = (uint8_t)n; k.pad = 0; k.used = 0;
     drop_spawn(s, x, y, z, &k, 10);
 }
+void sim_drop_slot(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k) { drop_spawn(s, x, y, z, k, 10); }   /* 0.9 */
 
 /* a cell a liquid can run into, or a falling block can drop through */
 static int open_cell(bid_t id)
@@ -809,6 +810,15 @@ static void dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot ou
         out[slot].item = I_COCOA_BEANS;
         out[slot].count = 1;
     }
+    for (roll = 0; roll < 8; roll++) {                 /* 0.9: a music disc, Beta's 1 pick in 110, likewise only into empty slots */
+        int slot;
+        h = h * 1103515245u + 12345u; h ^= h >> 15;
+        if ((h >> 8) % 110) continue;
+        slot = (int)((h >> 20) % CHEST_N);
+        if (out[slot].count) continue;
+        out[slot].item = (h >> 4) & 1 ? I_DISC_CAT : I_DISC_13;
+        out[slot].count = 1;
+    }
 }
 
 void sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]) { dungeon_loot(seed, x, y, z, out); }
@@ -936,6 +946,7 @@ static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
         s->dig_x = r.x; s->dig_y = r.y; s->dig_z = r.z;
         s->dig = 0;
         s->dig_need = dig_need(b, item_info(sim_held(s)));
+        if (state_base(world_get(w, r.x, r.y, r.z)) == B_NOTE_BLOCK) music_play(w, s, r.x, r.y, r.z);   /* 0.9: a hit plays it */
     }
     if (++s->dig < s->dig_need) return 0;
     s->digging = 0;
@@ -962,7 +973,7 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         if (r->py < r->y || (r->py == r->y && frac >= 2048)) return (bid_t)state_with(it, "type=top");
         return it;
     }
-    if (it == B_FURNACE || it == B_CHEST || it == B_JACK_O_LANTERN) {   /* the front looks back at the player */
+    if (it == B_FURNACE || it == B_CHEST || it == B_JACK_O_LANTERN || it == B_DISPENSER) {   /* the front looks back at the player (0.9: dispensers) */
         fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         const char *f = ac >= as ? (cs > 0 ? "facing=north" : "facing=south") : (sn > 0 ? "facing=west" : "facing=east");
@@ -1201,6 +1212,10 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
         if (!in->down && base == B_TRAPDOOR) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
         if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
+        if (!in->down && (base == B_NOTE_BLOCK || base == B_JUKEBOX || base == B_DISPENSER)) {   /* 0.9 */
+            uint32_t mev = 0;
+            if (music_use(w, s, r.x, r.y, r.z, &mev)) return mev;
+        }
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
             if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && gen_dungeon_chest(w->seed, w->gen, r.x, r.y, r.z)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
@@ -1590,6 +1605,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
     if (s->has_bed && sim_ready(w, s) && s->pl.x == FXI(s->bed_x) + 2048 && s->pl.y == FXI(s->bed_y) + 2048
         && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
+    s->note_n = 0;                                      /* 0.9: only this tick's notes show */
 
     s->pl.yaw = in->yaw;
     pitch = in->pitch;
@@ -1614,6 +1630,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         int64_t dx = s->open_x - fx_floor(s->pl.x), dy = s->open_y - fx_floor(s->pl.y), dz = s->open_z - fx_floor(s->pl.z);   /* 0.8.1: no overflow after a portal */
         int want_b = s->open == OPEN_TABLE ? B_TABLE : s->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
         if (s->open == OPEN_SIGN) want_b = base == B_WALL_SIGN ? B_WALL_SIGN : B_SIGN;   /* 0.8 */
+        if (s->open == OPEN_DISPENSER) want_b = B_DISPENSER;   /* 0.9 */
         if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;
     }
     if (in->op) do_op(w, s, in);
