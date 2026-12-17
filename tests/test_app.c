@@ -30,6 +30,34 @@ static void tap(int x, int y)
     in.ptr_down = 0; in.ptr_moved = 0;
     frame(&in);
 }
+/* 0.7.6: keep the pointer down on one spot for some frames, then let go */
+static void hold(int x, int y, int frames)
+{
+    Input in;
+    memset(&in, 0, sizeof(in));
+    in.ptr_down = 1; in.ptr_x = x; in.ptr_y = y; in.ptr_moved = 1;
+    while (frames-- > 0) { frame(&in); in.ptr_moved = 0; }
+    in.ptr_down = 0;
+    frame(&in);
+}
+/* 0.7.6: type text, a character a frame (PC) */
+static void type(const char *t)
+{
+    Input in;
+    for (; *t; t++) {
+        memset(&in, 0, sizeof(in));
+        in.ch = *t;
+        if (*t == 'e') in.pressed = 1 << 12;        /* K_CRAFT: the E key also sends its letter */
+        frame(&in);
+    }
+}
+static void dump(const char *path, const uint16_t *px)
+{
+    FILE *f = fopen(path, "wb");
+    CHECK(f);
+    fwrite(px, 2, 256 * 192, f);
+    fclose(f);
+}
 static void press(uint32_t k)
 {
     Input in;
@@ -113,10 +141,10 @@ int main(int argc, char **argv)
     in.slot = 1;
     frame(&in);
     press(K_CRAFT);
-    tap(97, 180);                                    /* All items */
-    tap(74, 47);                                     /* lamp: second row, second column */
-    tap(35, 180);                                    /* Items */
-    tap(35, 180);                                    /* Back */
+    tap(22, 26);                                     /* 0.7.6: Build tab */
+    tap(55, 45);                                     /* lamp: the sixth Build item, second row, first column */
+    CHECK(app_sim()->inv.s[0].item == B_LAMP);
+    tap(246, 8);                                     /* X: close */
     CHECK(app_wants_mouse());
     if (is_ds) {                                     /* drag the stylus to look down */
         memset(&in, 0, sizeof(in));
@@ -307,20 +335,32 @@ int main(int argc, char **argv)
         Sim *s = app_sim();
         CHECK(slots_add(s->inv.s, INV_N, B_LOG, 2) == 0);
         press(K_CRAFT);
-        tap(97, 180);                                /* Craft */
-        tap(72, 20);                                 /* Build tab */
-        tap(55, 40);                                 /* first picture: oak planks */
-        {                                            /* a picture of the book, to look at */
-            FILE *f = fopen("build/t_app/book.raw", "wb");
-            CHECK(f);
-            fwrite(is_ds ? bot_px : top_px, 2, 256 * 192, f);
-            fclose(f);
-        }
-        tap(97, 146);                                /* Make all */
+        tap(22, 26);                                 /* 0.7.6: Build tab */
+        tap(55, 27);                                 /* first picture: oak planks */
+        dump("build/t_app/book.raw", is_ds ? bot_px : top_px);   /* a picture of the screen, to look at */
+        if (is_ds) dump("build/t_app/sheet.raw", top_px);         /* and the DSi's top screen beside it */
+        hold(168, 71, 40);                           /* hold Craft: make all */
         CHECK(inv_count(&s->inv, B_LOG) == 0);
         CHECK(inv_count(&s->inv, B_PLANKS) == 8);
-        tap(35, 180);                                /* Items */
-        tap(35, 180);                                /* Back */
+        CHECK(slots_add(s->inv.s, INV_N, B_LOG, 1) == 0);
+        tap(168, 71);                                /* one tap: one craft */
+        CHECK(inv_count(&s->inv, B_LOG) == 0);
+        CHECK(inv_count(&s->inv, B_PLANKS) == 12);
+        if (!is_ds) {                                /* search: finds planks in any tab */
+            CHECK(slots_add(s->inv.s, INV_N, B_LOG, 1) == 0);
+            tap(22, 45);                             /* Equip tab: no planks there */
+            tap(145, 8);                             /* the search field */
+            type("planks");
+            press(K_PAUSE | K_BACK);                 /* Esc: leaves the field, the screen stays */
+            CHECK(!app_wants_mouse());
+            tap(55, 27);                             /* first found: oak planks */
+            tap(168, 71);
+            CHECK(inv_count(&s->inv, B_PLANKS) == 16);
+            dump("build/t_app/search.raw", top_px);
+            printf("search ok\n");
+        }
+        tap(246, 8);                                 /* X: close */
+        CHECK(app_wants_mouse());
         printf("recipe book ok\n");
     }
 
