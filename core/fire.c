@@ -33,7 +33,8 @@ static void fire_init(void)
         ENC[i] = (uint8_t)e; FLAM[i] = (uint8_t)f;
         /* lava lights fire beside anything made of a material that burns: the above, and Beta's other wooden blocks */
         LAVA_LIGHTS[i] = (uint8_t)(f || b == B_TABLE || b == B_CHEST || IS_WOOD_DOOR(b) || b == B_SIGN || b == B_WALL_SIGN
-                                   || b == B_TRAPDOOR || IS_WOOD_PLATE(b) || b == B_NOTE_BLOCK || b == B_JUKEBOX);
+                                   || b == B_TRAPDOOR || IS_WOOD_PLATE(b) || b == B_NOTE_BLOCK || b == B_JUKEBOX
+                                   || b == B_BED || b == B_DEAD_BUSH);   /* 0.9.3: Beta's beds are cloth, dead bushes vines: both burn */
         if (b == B_FIRE) FIRE_AGE[BLOCKS[i].level & 15] = (bid_t)i;
     }
     ready = 1;
@@ -53,6 +54,16 @@ void fire_tick_begin(void) { budget = FIRE_STEP; }
 static int rain_at(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
 {
     return sim_rain_at(w, s, x, y, z) == 1;            /* 0.9: rain, not snow, puts fire out (Beta) */
+}
+
+/* 0.9.3: Beta's fire goes out in rain falling on it or on any of the 4 cells beside it (a fire in a doorway under a roof
+ * still gets wet). The own column is looked at first; a side is looked at from its own cell up, since a wall there keeps
+ * the rain off. Each look stops at the first roof, so a covered fire costs a few short looks, an open one only its own */
+static int rained_on(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    if (!s->raining) return 0;
+    return rain_at(w, s, x, y, z) || rain_at(w, s, x - 1, y - 1, z) || rain_at(w, s, x + 1, y - 1, z)
+        || rain_at(w, s, x, y - 1, z - 1) || rain_at(w, s, x, y - 1, z + 1);
 }
 
 static int solid_cube(bid_t id)                         /* Beta's "normal cube": fire stands on it */
@@ -130,7 +141,7 @@ static int fire_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
     if (budget <= 0) { sim_schedule(w, s, x, y, z); return 1; }   /* enough fire this tick: its turn comes again */
     budget--;
     if (!can_stay(w, x, y, z)) { sim_set_block(w, s, x, y, z, B_AIR); return 1; }
-    if (!forever && rain_at(w, s, x, y, z)) { sim_set_block(w, s, x, y, z, B_AIR); return 1; }
+    if (!forever && rained_on(w, s, x, y, z)) { sim_set_block(w, s, x, y, z, B_AIR); return 1; }
     if (age < 15) {
         int n = age + (int)(sim_rand(s) % 3) / 2;
         if (n != age) sim_set_block(w, s, x, y, z, FIRE_AGE[n]);
@@ -220,6 +231,11 @@ int tnt_prime(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int fuse)
     sim_sound(s, SND_FUSE, x, y, z, 0);                 /* 0.9.1 */
     f->x = FXI(x) + 2048; f->y = FXI(y); f->z = FXI(z) + 2048;
     f->vy = 819;                                        /* it hops up 0.2 a tick, as in Beta */
+    {   /* 0.9.3: and 0.02 a tick across. Beta picks an angle of 0 to 6.28 but reads it as degrees, so the hop is nearly
+         * always toward -z (north), a little toward -x; kept as Beta has it. From a hash, not the run's random numbers */
+        uint16_t a = (uint16_t)(sim_mix(sim_mix(s->hash, s->ticks), (uint32_t)x ^ ((uint32_t)z << 12) ^ ((uint32_t)y << 24)) % 1144u);
+        f->vx = -fx_mul(fx_sin(a), 82); f->vz = -fx_mul(fx_cos(a), 82);
+    }
     f->id = B_TNT;
     f->fuse = (uint8_t)(fuse < 1 ? 1 : fuse > 255 ? 255 : fuse);
     s->hash = sim_mix(s->hash, 0x7E000000u ^ (uint32_t)y ^ ((uint32_t)x << 8) ^ ((uint32_t)z << 20));
@@ -242,6 +258,10 @@ uint32_t tnt_fall_tick(World *w, Sim *s, Fall *f)
         cy = fx_floor(ny);
         if (cy >= 0 && !BLOCKS[world_get(w, x, cy, z)].solid) f->y = ny;
         else { f->y = FXI(cy + 1); f->vy = 0; }         /* resting on top of cy */
+    }
+    if (f->vx || f->vz) {                               /* 0.9.3: its hop, or a blast's push, carries it across */
+        int32_t gy = fx_floor(f->y) - 1;
+        sim_fall_slide(w, f, f->vy == 0 && gy >= 0 && f->y == FXI(gy + 1) && BLOCKS[world_get(w, x, gy, z)].solid);
     }
     if (f->fuse > 1) { f->fuse--; return 0; }
     {

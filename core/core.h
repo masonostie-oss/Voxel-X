@@ -327,6 +327,7 @@ typedef struct { int8_t fwd, strafe; uint8_t jump, down; } TickInput;
 void player_tick(World *w, Player *p, const TickInput *in);
 /* the same movement for a creature: its own box (half width, height) and walking speed */
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
+int  player_box_free(const World *w, fx32 x, fx32 y, fx32 z);   /* 0.9.3: the player's box there touches no block */
 int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
 int player_in_web(World *w, const Player *p);   /* 0.7.3: touching a cobweb */
 int player_on_ladder(const World *w, const Player *p);   /* 0.8: feet in a ladder's cell */
@@ -493,7 +494,11 @@ typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Dr
 typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* wait 0 = free */
 /* 0.6: creatures. A creature moves like the player, with its own box; only those in the 3 x 3 columns
  * around the player move, like drops, so a run is the same at any view distance */
-#define MOB_MAX   24
+/* 0.9.3: 32 entries: up to 24 creatures, as before, and up to 8 boats and minecarts, which never despawn, so vehicles
+ * left about the world no longer use up the creatures' room and stop spawning */
+#define MOB_MAX   32
+#define CREATURE_MAX 24
+#define VEHICLE_MAX  8
 #define ARROW_MAX 16
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };
 enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4 };   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
@@ -524,7 +529,8 @@ enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
 /* 0.6.1: sand or gravel on its way down. 0.9: one with id B_TNT is primed TNT, which never lands as a block:
  * it rests on the ground and goes off when its fuse (ticks) runs out. 0.9: was 16 */
 #define FALL_MAX 32
-typedef struct { fx32 x, y, z, vy; bid_t id; uint8_t fuse; } Fall;   /* id 0 = free */
+typedef struct { fx32 x, y, z, vy; bid_t id; uint8_t fuse; fx32 vx, vz; } Fall;   /* id 0 = free. 0.9.3: vx, vz from a blast
+                                                                                     * or primed TNT's hop, mostly 0 */
 /* what last hurt the player, for the death message */
 enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HURT_BOOM, HURT_SHOT,
        HURT_FIRE, HURT_BLAST,         /* 0.9: burned, and TNT or a bed in the Nether */
@@ -633,7 +639,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
                         + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
                         + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2 \
-                        + 2 + MOB_MAX * 2 + FALL_MAX + 20)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather */
+                        + 2 + MOB_MAX * 2 + FALL_MAX + 20 + FALL_MAX * 8)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

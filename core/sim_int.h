@@ -77,6 +77,7 @@ void     fire_lava_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint3
 uint32_t fire_light(World *w, Sim *s, const RayHit *r);   /* flint and steel used on a block */
 int      tnt_prime(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int fuse);   /* the TNT at x,y,z (already taken away) is lit */
 uint32_t tnt_fall_tick(World *w, Sim *s, Fall *f);     /* primed TNT falls, rests and goes off */
+void     sim_fall_slide(World *w, Fall *f, int grounded);   /* 0.9.3: a pushed falling block or TNT moves across (core/sim.c) */
 uint32_t mob_explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause, int flaming);   /* core/mob.c */
 
 /* core/weather.c (0.9) */

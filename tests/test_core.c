@@ -4785,6 +4785,161 @@ static void test_bugs093(void)
     free(w);
     printf("0.9.3 bug hunt ok\n");
 }
+/* 0.9.3 leftovers: liquids and rain put fire out, TNT hops and blasts push, thunderstorm spawning, lava by a bed,
+ * trees at the edge of the 3 x 3 columns, getting off under a low roof, vehicles' own share of the creature slots */
+static void encase(World *w, int32_t x, int32_t y, int32_t z)   /* stone on the 4 sides of a cell */
+{
+    world_set(w, x - 1, y, z, B_STONE); world_set(w, x + 1, y, z, B_STONE);
+    world_set(w, x, y, z - 1, B_STONE); world_set(w, x, y, z + 1, B_STONE);
+}
+static void test_left093(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, k, n, fuse = 0;
+    Mob *m;
+
+    world_reset(w, biome_seed(BIOME_PLAINS), NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    calm_n(w, &s, &in, 2);
+
+    /* 1. water and lava run into fire and put it out; a water bucket poured over fire does too */
+    world_set(w, 2, 100, 5, B_NETHERRACK); encase(w, 1, 101, 5); world_set(w, 3, 101, 5, B_STONE);
+    world_set(w, 2, 101, 4, B_STONE); world_set(w, 2, 101, 6, B_STONE);
+    CHECK(fire_place(w, &s, 2, 101, 5, 0), "fire on netherrack by the water");
+    world_set(w, 1, 101, 5, B_AIR);
+    sim_set_block(w, &s, 1, 101, 5, B_WATER);
+    calm_n(w, &s, &in, 20);
+    CHECK(!fire_at(w, 2, 101, 5) && BLOCKS[world_get(w, 2, 101, 5)].liquid == LIQ_WATER, "water runs into fire and puts it out");
+    world_set(w, 15, 100, 20, B_NETHERRACK); encase(w, 14, 101, 20); world_set(w, 16, 101, 20, B_STONE);
+    world_set(w, 15, 101, 19, B_STONE); world_set(w, 15, 101, 21, B_STONE);
+    CHECK(fire_place(w, &s, 15, 101, 20, 0), "fire on netherrack by the lava");
+    world_set(w, 14, 101, 20, B_AIR);
+    sim_set_block(w, &s, 14, 101, 20, B_LAVA);
+    calm_n(w, &s, &in, 70);
+    CHECK(!fire_at(w, 15, 101, 20) && BLOCKS[world_get(w, 15, 101, 20)].liquid == LIQ_LAVA, "lava runs into fire too");
+    world_set(w, 18, 100, 14, B_NETHERRACK);
+    CHECK(fire_place(w, &s, 18, 101, 14, 0), "fire to pour water on");
+    s.pl.x = FXI(18) + 2048; s.pl.z = FXI(12) + 2048;
+    memset(&s.inv.s[0], 0, sizeof(Slot));
+    s.inv.s[0].item = I_WATER_BUCKET; s.inv.s[0].count = 1; in.sel = 0;
+    CHECK(aim_at(w, &s, &in, 18, 100, 14) || aim_at(w, &s, &in, 18, 101, 14), "aim at the fire");
+    click(w, &s, &in);
+    CHECK(!fire_at(w, 18, 101, 14) && BLOCKS[world_get(w, 18, 101, 14)].liquid == LIQ_WATER && s.inv.s[0].item == I_BUCKET,
+          "a water bucket poured over fire puts it out");
+    sim_set_block(w, &s, 18, 101, 14, B_AIR);
+    memset(&s.inv.s[0], 0, sizeof(Slot));
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048;
+    calm_n(w, &s, &in, 10);
+
+    /* 2. rain puts out a fire under a roof when rain falls beside it; a fire walled in on every side stays */
+    weather_set(w, &s, 1, 0);
+    CHECK(sim_rain_at(w, &s, 5, 100, 8) == 1 && sim_rain_at(w, &s, 10, 100, 8) == 1, "rain falls in the arena");
+    world_set(w, 5, 102, 8, B_STONE);
+    world_set(w, 10, 102, 8, B_STONE); encase(w, 10, 101, 8);
+    CHECK(fire_place(w, &s, 5, 101, 8, 0) && fire_place(w, &s, 10, 101, 8, 0), "two fires under roofs");
+    calm_n(w, &s, &in, 45);
+    CHECK(!fire_at(w, 5, 101, 8), "rain beside a roofed fire puts it out");
+    CHECK(fire_at(w, 10, 101, 8), "a fire walled in and roofed stays lit in the rain");
+    weather_set(w, &s, 0, 0);
+    sim_set_block(w, &s, 10, 101, 8, B_AIR); world_set(w, 5, 102, 8, B_AIR);
+
+    /* 3. lava lights fire beside a bed (cloth burns in Beta); not beside stone */
+    world_set(w, 2, 100, 20, B_LAVA); world_set(w, 4, 101, 20, B_BED);
+    world_set(w, 2, 100, 22, B_LAVA); world_set(w, 4, 101, 22, B_STONE);
+    fire_lava_tick(w, &s, 2, 100, 20, 16);              /* one step: x + 1, y + 1 */
+    fire_lava_tick(w, &s, 2, 100, 22, 16);
+    CHECK(fire_at(w, 3, 101, 20) && !fire_at(w, 3, 101, 22), "lava lights fire beside a bed, not beside stone");
+    world_set(w, 3, 101, 20, B_AIR); world_set(w, 4, 101, 20, B_AIR); world_set(w, 4, 101, 22, B_AIR);
+    world_set(w, 2, 100, 20, B_STONE); world_set(w, 2, 100, 22, B_STONE);
+
+    /* 4. trees never reach past the 3 x 3 columns (x from -16 to 31 here): a sapling too near the edge waits */
+    world_set(w, 31, 100, 5, B_GRASS); world_set(w, 28, 100, 9, B_GRASS); world_set(w, 27, 100, 13, B_GRASS);
+    for (k = 0; k < 6; k++) world_set(w, 31, 101 + k, 5, B_AIR), world_set(w, 28, 101 + k, 9, B_AIR), world_set(w, 27, 101 + k, 13, B_AIR);
+    put(w, &s, 31, 101, 5, "birch_sapling[stage=1]");
+    put(w, &s, 28, 101, 9, "birch_sapling[stage=1]");
+    put(w, &s, 27, 101, 13, "oak_sapling[stage=1]");
+    put(w, &s, 8, 101, 16, "oak_sapling[stage=1]");
+    for (i = 0, n = 0; i < 64; i++) n += sim_grow(w, &s, 31, 101, 5, (uint32_t)i * 2654435761u);
+    CHECK(!n && state_base(world_get(w, 31, 101, 5)) == B_BIRCH_SAPLING, "a sapling 1 block from the edge does not grow");
+    for (i = 0; i < 64 && state_base(world_get(w, 28, 101, 9)) == B_BIRCH_SAPLING; i++) sim_grow(w, &s, 28, 101, 9, (uint32_t)i * 2654435761u);
+    CHECK(world_get(w, 28, 101, 9) == B_BIRCH_LOG, "a sapling 4 blocks from the edge grows");
+    CHECK(!sim_grow(w, &s, 27, 101, 13, 0) && state_base(world_get(w, 27, 101, 13)) == B_OAK_SAPLING, "no big oak 5 blocks from the edge");
+    CHECK(sim_grow(w, &s, 8, 101, 16, 0) && world_get(w, 8, 101, 16) == B_LOG && world_get(w, 8, 104, 16) == B_LOG,
+          "a big oak grows well inside");
+
+    /* 5. getting off a pig under a low roof leaves the player clear of blocks */
+    memset(s.mob, 0, sizeof(s.mob));
+    put_mob(&s, 0, MOB_PIG, 10, FXI(4) + 2048, FXI(101), FXI(7) + 2048);
+    s.mob[0].extra = MX_SADDLE;
+    for (i = 2; i <= 6; i++) for (k = 5; k <= 9; k++) world_set(w, i, 103, k, B_STONE);
+    s.riding = 1;
+    calm_step(w, &s, &in);
+    CHECK(s.riding == 1 && !player_box_free(w, s.pl.x, s.pl.y, s.pl.z), "riding under the roof: the seat is in the roof");
+    in.down = 1;
+    calm_step(w, &s, &in);
+    in.down = 0;
+    CHECK(!s.riding && player_box_free(w, s.pl.x, s.pl.y, s.pl.z), "getting off: the player is clear of the roof");
+    for (i = 2; i <= 6; i++) for (k = 5; k <= 9; k++) world_set(w, i, 103, k, B_AIR);
+    memset(s.mob, 0, sizeof(s.mob));
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+
+    /* 6. vehicles have 8 slots of their own: 8 boats and still 24 creatures */
+    for (i = 0, n = 0; i < 10; i++) n += mob_add(&s, MOB_BOAT, 1 + i, 101, 20) != NULL;
+    for (i = 0, k = 0; i < 30; i++) k += mob_add(&s, MOB_PIG, i - 5, 101, 21) != NULL;
+    CHECK(n == VEHICLE_MAX && k == CREATURE_MAX, "8 vehicles and 24 creatures fit, no more of either");
+    memset(s.mob, 0, sizeof(s.mob));
+
+    /* 7. primed TNT hops a little north; a blast pushes other primed TNT and creatures away */
+    CHECK(tnt_prime(w, &s, 10, 101, 18, 5) && tnt_prime(w, &s, 12, 101, 18, 60), "two TNT primed");
+    for (i = 0, n = 0; i < FALL_MAX; i++)
+        if (s.fall[i].id == B_TNT) n += s.fall[i].vz <= -80 && s.fall[i].vz >= -82 && s.fall[i].vx <= 0 && s.fall[i].vx >= -10;
+    CHECK(n == 2, "lit TNT hops 0.02 across, nearly due north as in Beta");
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(sim_digest(&t) == sim_digest(&s) && t.fall[0].vz == s.fall[0].vz, "the hop is packed");
+    put_mob(&s, 0, MOB_PIG, 10, FXI(16) + 2048, FXI(101), FXI(18) + 2048);
+    for (i = 0; i < 10 && !(calm_step(w, &s, &in) & SIM_EV_BOOM); i++) { }
+    for (i = 0, k = -1; i < FALL_MAX; i++) if (s.fall[i].id == B_TNT) k = i;
+    CHECK(k >= 0 && s.fall[k].vx > 1000 && primed(&s, &fuse) == 1, "the blast throws the other TNT away from it");
+    CHECK(s.mob[0].health && s.mob[0].b.vx > 400, "and pushes the pig away");
+    until_no_tnt(w, &s, &in, 100, NULL);
+    memset(s.mob, 0, sizeof(s.mob));
+
+    /* 8. a thunderstorm by day is dark enough for monsters on open ground: the same 600 ticks, clear and stormy */
+    arena(w, 0);
+    s.creative = 1; s.time = 1000;
+    memset(s.mob, 0, sizeof(s.mob));
+    t = s;
+    weather_set(w, &s, 1, 1);
+    weather_set(w, &t, 0, 0);
+    {
+        int born[2] = { 0, 0 }, r;
+        for (r = 0; r < 2; r++) {
+            Sim *u = r ? &t : &s;
+            for (i = 0; i < 600; i++) {
+                uint8_t was[MOB_MAX];
+                for (k = 0; k < MOB_MAX; k++) was[k] = u->mob[k].health;
+                sim_step(w, u, &in);
+                for (k = 0; k < MOB_MAX; k++) {
+                    m = &u->mob[k];
+                    born[r] += !was[k] && m->health && m->kind >= MOB_ZOMBIE && m->kind <= MOB_ZOMBIE + 3;   /* zombie, skeleton, creeper, spider */
+                }
+            }
+        }
+        printf("  0.9.3 monsters born in 600 ticks by day: %d in a thunderstorm, %d in clear weather\n", born[0], born[1]);
+        CHECK(born[0] >= born[1] + 4, "a daytime thunderstorm lets monsters spawn under the open sky");
+    }
+    free(w);
+}
 
 static void test_fixes081(void)
 {
@@ -5337,6 +5492,7 @@ int main(void)
     test_home08();
     test_signs08();
     test_bugs093();
+    test_left093();
     test_fixes081();
     test_left081();
     test_speed082();

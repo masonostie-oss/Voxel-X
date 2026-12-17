@@ -187,7 +187,8 @@ static int can_see(const World *w, fx32 ax, fx32 ay, fx32 az, fx32 bx, fx32 by, 
 static int dark_spot(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
 {
     int32_t i, j, k;
-    if (!(sky_dark(s->time) >= 8 || !open_sky(w, x, y + 2, z))) return 0;
+    /* 0.9.3: as in Beta, in a thunderstorm monsters see the sky as dark as 10 (5 light left), whatever the time */
+    if (!((s->raining && s->thundering ? 10 : sky_dark(s->time)) >= 8 || !open_sky(w, x, y + 2, z))) return 0;
     for (j = y - 2; j <= y + 2; j++) for (k = z - 3; k <= z + 3; k++) for (i = x - 3; i <= x + 3; i++)
         if (BLOCKS[world_get(w, i, j, k)].emit >= 8) return 0;
     return 1;
@@ -300,8 +301,10 @@ void mob_remove(Sim *s, Mob *m) { mob_free(s, m); }
 
 static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
 {
-    int i;
+    int i, n = 0;
     Mob *m;
+    for (i = 0; i < MOB_MAX; i++) n += s->mob[i].health && (!IS_VEHICLE(s->mob[i].kind) == !IS_VEHICLE(kind));
+    if (n >= (IS_VEHICLE(kind) ? VEHICLE_MAX : CREATURE_MAX)) return NULL;   /* 0.9.3: each has its own share */
     for (i = 0; i < MOB_MAX && s->mob[i].health; i++) { }
     if (i == MOB_MAX) return NULL;
     m = &s->mob[i];
@@ -326,6 +329,16 @@ static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
 /* ---- explosions ---- */
 /* r: 3 for a creeper, 1 for a ghast's fireball (0.7), which hurts less and breaks less; 0.9: 4 for TNT, 5 for a bed in
  * the Nether, which also sets fire (flaming) to a third of the cells it emptied that have a solid block under them */
+/* 0.9.3: Beta's blast push: away from the centre, 1 a tick at the centre down to 0 at twice the power. Beta weighs it by
+ * how much of the body the centre can see; here a single look at the body's middle, all or nothing */
+static void blast_push(const World *w, fx32 x, fx32 y, fx32 z, fx32 reach, fx32 px, fx32 py, fx32 pz, fx32 mid, fx32 *v)
+{
+    fx32 dx = px - x, dy = py - y, dz = pz - z, d = len3(dx, dy, dz), imp;
+    if (d >= reach || d <= 0 || !can_see(w, x, y, z, px, py + mid, pz)) return;
+    imp = FX_ONE - fx_div(d, reach);
+    v[0] += fx_mul(fx_div(dx, d), imp); v[1] += fx_mul(fx_div(dy, d), imp); v[2] += fx_mul(fx_div(dz, d), imp);
+}
+
 static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause, int flaming)
 {
     int32_t cx = fx_floor(x), cy = fx_floor(y), cz = fx_floor(z), i, j, k;
@@ -333,6 +346,24 @@ static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int 
     fx32 d, reach = FXI(2 * r);
     sim_sound_at(s, SND_EXPLODE, x, y, z, r <= 1 ? 1 : 0);   /* 0.9.1: a fireball's burst is smaller */
     int n, in = r * r - r / 2, edge = r * r + r;        /* r 3: 8 and 12, as before */
+    for (n = 0; n < MOB_MAX; n++) {                     /* 0.9.3: as in Beta, what is near is pushed before any block goes */
+        Mob *m = &s->mob[n];
+        fx32 v[3];
+        if (!m->health) continue;
+        v[0] = m->b.vx; v[1] = m->b.vy; v[2] = m->b.vz;
+        blast_push(w, x, y, z, reach, m->b.x, m->b.y, m->b.z, mob_height(m) / 2, v);
+        m->b.vx = v[0]; m->b.vy = v[1]; m->b.vz = v[2];
+    }
+    for (n = 0; n < FALL_MAX; n++) {                    /* falling sand and gravel, and other primed TNT */
+        Fall *f = &s->fall[n];
+        fx32 v[3];
+        if (!f->id) continue;
+        v[0] = f->vx; v[1] = f->vy; v[2] = f->vz;
+        blast_push(w, x, y, z, reach, f->x, f->y + 2048, f->z, 0, v);
+        f->vx = v[0] > FX_ONE ? FX_ONE : v[0] < -FX_ONE ? -FX_ONE : v[0];
+        f->vy = v[1] > FX_ONE ? FX_ONE : v[1];
+        f->vz = v[2] > FX_ONE ? FX_ONE : v[2] < -FX_ONE ? -FX_ONE : v[2];
+    }
     for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
         int r2 = i * i + j * j + k * k;
         if (cy + j < 1 || cy + j >= WORLD_H) continue;
@@ -1277,7 +1308,7 @@ uint32_t mobs_tick(World *w, Sim *s)
     ev |= arrows_tick(w, s);
     if (s->ticks % 20 == 7) {
         count_mobs(s, n);
-        if (n[GROUP_ANIMAL] < ANIMALS_MAX && sky_dark(s->time) < 6) spawn_try(w, s, GROUP_ANIMAL);
+        if (n[GROUP_ANIMAL] < ANIMALS_MAX && sim_sky_dark(s) < 6) spawn_try(w, s, GROUP_ANIMAL);   /* 0.9.3: rain dims it too */
         if (n[GROUP_MONSTER] < MONSTERS_MAX) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
         if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER);
     }
@@ -1314,6 +1345,7 @@ uint32_t mob_digest(const Sim *s, uint32_t h)
         if (!f->id) continue;
         h = sim_mix(sim_mix(sim_mix(sim_mix(sim_mix(h, (uint32_t)f->x), (uint32_t)f->y), (uint32_t)f->z), (uint32_t)f->vy), f->id);
         if (f->fuse) h = sim_mix(h, f->fuse);           /* 0.9: primed TNT */
+        if (f->vx | f->vz) h = sim_mix(sim_mix(h, (uint32_t)f->vx), (uint32_t)f->vz);   /* 0.9.3: only while it moves across */
     }
     return h;
 }

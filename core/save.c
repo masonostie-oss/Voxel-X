@@ -409,6 +409,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         ow_w32(o + n, sim->rain_end); ow_w32(o + n + 4, sim->thunder_end);   /* 0.9: the weather's spells */
         o[n + 8] = sim->raining; o[n + 9] = sim->thundering;
         n += 10;
+        for (i = 0; i < FALL_MAX; i++)                  /* 0.9.3: the kept falling blocks' sideways speed, in the order above */
+            if (sim->fall[i].id) { ow_w32(o + n, (uint32_t)sim->fall[i].vx); ow_w32(o + n + 4, (uint32_t)sim->fall[i].vz); n += 8; }
     }
     return n;
 }
@@ -579,6 +581,10 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                             sim.rain_end = ow_r32(p + o); sim.thunder_end = ow_r32(p + o + 4);
                                             sim.raining = p[o + 8] ? 1 : 0; sim.thundering = p[o + 9] ? 1 : 0;
                                             o += 10;
+                                            if (o + 8 * nf <= len)      /* 0.9.3: sideways speed */
+                                                for (i = 0; i < nf; i++, o += 8) {
+                                                    sim.fall[i].vx = (fx32)ow_r32(p + o); sim.fall[i].vz = (fx32)ow_r32(p + o + 4);
+                                                }
                                         }
                                     }
                                 }
