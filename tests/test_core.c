@@ -3078,7 +3078,9 @@ static void test_speed082(void)
     printf("  0.8.2 mesh and light %08X, cave walk %08X\n", (unsigned)all, (unsigned)cull);
     /* 7FCBCB10 was 0.8.1's value. Brown mushrooms now give light 1 (0.8.2 bug hunt), which gives 96E08983;
      * with their light set back to 0 the faster code still gives 7FCBCB10. */
-    CHECK(all == 0x96E08983u, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light");
+    /* 0.9.4: 52461166 (was 96E08983): thin snow no longer hangs where a cave opened the ground under it; with
+     * 0.9.3's terrain code the same meshes and light still give 96E08983, so only those snow cells moved */
+    CHECK(all == 0x52461166u, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
     CHECK(cull == 0x6740A5BFu, "the cave walk sees the same sections as in 0.8.1");
 
     {   /* the tables say what BLOCKS says, and state_base gives what its old search gave */
@@ -3498,7 +3500,8 @@ static void test_gen09(void)
         gen_section(4242, 4, x * 3, sy, z * 3 - 1, s4);
         h = ov_crc32_blocks(h, s4);
     }
-    CHECK(h == 0x489616D1u, "terrain 4 is the same as in 0.8.3");   /* 0.9.3: was 0807C9A7; the locked chest moved every
+    CHECK(h == 0x890733C8u, "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.4: was 489616D1; only the thin
+                                                                      * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
 
     /* terrain 5: the same rock, caves, ores and dungeons as 4 under the ground; ferns, dead bushes and big oaks on it */
@@ -4599,7 +4602,8 @@ static void test_speed091(void)
         if (gen >= 4) { gen_ns[gen - 4] += d; if (d > gen_max[gen - 4]) gen_max[gen - 4] = d; }
         gh[gen - 1] = ov_crc32_blocks(gh[gen - 1], out);
     }
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xA75ADFB8u && gh[3] == 0x67D9B806u && gh[4] == 0x81E004BFu,   /* 0.9.3: 3 and 5 were
+    /* 0.9.4: 3 and 5 were A75ADFB8 and 81E004BF; thin snow over cave openings went, every other cell is the same */
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x22C09510u && gh[3] == 0x67D9B806u && gh[4] == 0x6B1E382Au,   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5274,7 +5278,8 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-        CHECK(nh == 0x2BF08D08u, "0.9.4 the Nether's terrain is unchanged");
+        CHECK(nh == 0x555AAD0Fu, "0.9.4 the Nether's terrain is unchanged");   /* was 2BF08D08 before the floating-snow fix: the
+                                                                                 * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
 
     /* light_column (stepped, in one go) after edits agrees with the old pass too */
@@ -5396,9 +5401,11 @@ static void test_dsi094(void)
         free(b);
     }
     printf("  dsi 0.9.4: meshes %08X, cave links %08X, blasts and busy tick %08X\n", (unsigned)mesh, (unsigned)conn, (unsigned)blast);
-    CHECK(mesh == 0x67A2995Au, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
+    /* 0.9.3 gave 67A2995A and FB1A34F4; the 0.9.4 quality-of-life part (no floating snow, snow on leaves, sneaking) alone
+     * gives FF52968E and 1FDA7426, and the speed changes on top of it give the same, so they still change nothing */
+    CHECK(mesh == 0xFF52968Eu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0xFB1A34F4u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");
+    CHECK(blast == 0x1FDA7426u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
 
     /* 4. the remembered column: a slot reused by a column far away is never taken for the old one */
@@ -5420,6 +5427,141 @@ static void test_dsi094(void)
     }
     free(w);
     printf("0.9.4 dsi ok\n");
+}
+
+/* 0.9.4: quality of life. Thin snow never hangs over air: generation leaves none where a cave opened the ground (every
+ * terrain version that has snow), and in play snow with nothing to lie on goes on the next update or random tick,
+ * leaving nothing behind, while snowfall only lands where it can lie. Sprinting: 1.3 times as fast, not when sneaking,
+ * hungry or running into a wall, and it tires the player more. Beta's sneaking: slow, and never off an edge.
+ * Auto-jump: up a one-block rise, never into a wall two high, nor while sneaking */
+static fx32 qol_walk(World *w, Sim *s, SimIn *in, fx32 x, fx32 z, uint16_t yaw, int ticks, fx32 *top)
+{
+    int k;
+    s->pl.x = x; s->pl.y = FXI(101); s->pl.z = z; s->pl.vx = s->pl.vy = s->pl.vz = 0; s->pl.on_ground = 1;
+    in->yaw = yaw; in->fwd = 1;
+    step_n(w, s, in, 1);                                /* settles on the floor */
+    s->pl.x = x; s->pl.z = z;
+    if (top) *top = s->pl.y;
+    for (k = 0; k < ticks; k++) {
+        sim_step(w, s, in);
+        if (top && s->pl.y > *top) *top = s->pl.y;
+    }
+    in->fwd = 0;
+    return yaw ? s->pl.x - x : s->pl.z - z;
+}
+
+static void test_qol094(void)
+{
+    static bid_t col[WORLD_SECS_Y * SEC_CELLS];
+    static Sim s;
+    static const uint64_t SEEDS[3] = { 1234, 4242, 987654321ull };
+    World *w = new_world(2, 6000);
+    SimIn in;
+    long snow[6] = { 0 }, floating = 0;
+    int g, si, cx, cz, sy, x, y, z, i, drops = 0;
+    fx32 walk, run, d, top;
+    uint16_t tired;
+
+    /* generation: no floating snow in versions 3 to 5 (0.9.3 left about one snow cell in 13 over a cave opening) */
+    for (g = 3; g <= 5; g++) for (si = 0; si < 3; si++) for (cz = -5; cz < 5; cz++) for (cx = -5; cx < 5; cx++) {
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) gen_section(SEEDS[si], g, cx * 9, sy, cz * 9, col + sy * SEC_CELLS);
+        for (y = 1; y < WORLD_H; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+            if (col[(y >> 4) * SEC_CELLS + CIDX(x, y & 15, z)] != B_SNOW_LAYER) continue;
+            snow[g]++;
+            if (!sim_snow_holds(col[((y - 1) >> 4) * SEC_CELLS + CIDX(x, (y - 1) & 15, z)])) floating++;
+        }
+    }
+    printf("  0.9.4 thin snow: gen 3 %ld, gen 4 %ld, gen 5 %ld cells, %ld floating\n", snow[3], snow[4], snow[5], floating);
+    CHECK(snow[3] > 1000 && snow[4] == snow[3] && snow[5] > 1000 && floating == 0, "generated thin snow always lies on something");
+    CHECK(sim_snow_holds(B_STONE) && sim_snow_holds(B_LEAVES) && sim_snow_holds(B_SPRUCE_LEAVES) && sim_snow_holds(B_GRASS)
+          && !sim_snow_holds(B_AIR) && !sim_snow_holds(B_GLASS) && !sim_snow_holds(B_ICE) && !sim_snow_holds(B_STONE_SLAB)
+          && !sim_snow_holds(B_SNOW_LAYER) && !sim_snow_holds(B_WATER) && !sim_snow_holds(B_TALL_GRASS)
+          && !sim_snow_holds(B_FENCE), "snow lies on full blocks and leaves only, as in Beta");
+
+    /* in play: the block under snow goes, and so does the snow, with nothing dropped; a saved world's floating snow
+     * goes on its random tick; snow on stone and on leaves stays */
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    world_set(w, 5, 101, 5, B_DIRT); world_set(w, 5, 102, 5, B_SNOW_LAYER);
+    world_set(w, 7, 101, 7, B_LEAVES); world_set(w, 7, 102, 7, B_SNOW_LAYER);   /* leaves away from logs would decay: */
+    world_set(w, 7, 101, 7, (bid_t)state_from_name("oak_leaves[persistent=true]"));   /* placed ones stay */
+    world_set(w, 9, 102, 9, B_SNOW_LAYER);              /* left over air by an old version */
+    sim_set_block(w, &s, 5, 101, 5, B_AIR);
+    step_n(w, &s, &in, 3);
+    for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.count && s.drop[i].k.item == I_SNOWBALL) drops++;
+    CHECK(world_get(w, 5, 102, 5) == B_AIR && !drops, "snow goes with what held it up, leaving nothing");
+    CHECK(sim_grow(w, &s, 9, 102, 9, 0) && world_get(w, 9, 102, 9) == B_AIR, "floating snow goes on its random tick");
+    CHECK(!sim_grow(w, &s, 7, 102, 7, 0) && world_get(w, 7, 102, 7) == B_SNOW_LAYER, "snow on leaves stays");
+    sim_set_block(w, &s, 7, 103, 7, B_STONE); sim_set_block(w, &s, 7, 103, 7, B_AIR);   /* an update next to it */
+    step_n(w, &s, &in, 3);
+    CHECK(world_get(w, 7, 102, 7) == B_SNOW_LAYER, "an update keeps snow on leaves (0.9.3 popped it)");
+    world_set(w, 7, 102, 7, B_AIR); world_set(w, 7, 101, 7, B_AIR);
+    world_set(w, 9, 101, 9, B_STONE); world_set(w, 9, 102, 9, B_SNOW_LAYER);
+    CHECK(!sim_grow(w, &s, 9, 102, 9, 0) && world_get(w, 9, 102, 9) == B_SNOW_LAYER, "snow on stone stays");
+    world_set(w, 9, 102, 9, B_AIR); world_set(w, 9, 101, 9, B_AIR);
+
+    /* sprinting: along open floor (x = 0.5 runs south past the wall), 30 ticks each */
+    s.food = 20; s.tired = 0;
+    walk = qol_walk(w, &s, &in, 2048, FXI(-5), 0, 30, NULL);
+    tired = s.tired;
+    s.tired = 0;
+    in.held = SIM_SPRINT;
+    run = qol_walk(w, &s, &in, 2048, FXI(-5), 0, 30, NULL);
+    CHECK(s.sprinting && run > walk + walk / 5 && run < walk + walk / 2, "sprinting is about 1.3 times walking");
+    CHECK(s.tired > tired * 3, "sprinting tires the player more");
+    printf("  0.9.4 30 ticks: walk %d, sprint %d (1/4096 blocks); tiredness %d and %d\n", (int)walk, (int)run, (int)tired, (int)s.tired);
+    s.food = 6;
+    d = qol_walk(w, &s, &in, 2048, FXI(-5), 0, 30, NULL);
+    CHECK(!s.sprinting && d == walk, "no sprinting with 3 drumsticks or fewer");
+    s.food = 20; in.down = 1;
+    d = qol_walk(w, &s, &in, 2048, FXI(-5), 0, 30, NULL);
+    CHECK(!s.sprinting && d < walk / 2, "no sprinting while sneaking, and sneaking is slow");
+    in.down = 0;
+    qol_walk(w, &s, &in, FXI(8) + 2048, FXI(8), 0, 20, NULL);   /* into the wall at z 11 */
+    CHECK(!s.sprinting && s.pl.z < FXI(11), "a wall stops sprinting");
+    in.held = 0;
+
+    /* sneaking at the edge of a pit (from x 19 on): it stops there, where walking falls in */
+    for (z = 2; z < 9; z++) for (x = 19; x < 24; x++) for (y = 97; y <= 100; y++) world_set(w, x, y, z, B_AIR);
+    in.down = 1;
+    qol_walk(w, &s, &in, FXI(16) + 2048, FXI(5), 16384, 60, NULL);
+    CHECK(s.pl.y == FXI(101) && s.pl.x > FXI(18) + 2048 && s.pl.x < FXI(19) + 1229, "sneaking never walks off an edge");
+    in.down = 0;
+    qol_walk(w, &s, &in, FXI(16) + 2048, FXI(5), 16384, 30, NULL);
+    CHECK(s.pl.y < FXI(100), "walking does");
+    s.health = 20;
+
+    /* auto-jump: up a step one block high; not with it off, not into two blocks, nor sneaking; never off an edge */
+    for (z = 3; z < 9; z++) for (x = -6; x < 3; x++) world_set(w, x, 101, z, B_COBBLE);
+    in.held = SIM_AUTOJUMP;
+    qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
+    CHECK(s.pl.y >= FXI(102) && s.pl.y < FXI(102) + 256 && s.pl.z > FXI(4), "auto-jump goes up a one-block step");
+    in.held = 0;
+    qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
+    CHECK(top == FXI(101) && s.pl.z < FXI(3), "without it the step stops the player");
+    in.held = SIM_AUTOJUMP; in.down = 1;
+    qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
+    CHECK(top == FXI(101), "no auto-jump while sneaking");
+    in.down = 0;
+    for (x = -6; x < 3; x++) world_set(w, x, 102, 3, B_COBBLE);
+    qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
+    CHECK(top == FXI(101) && s.pl.z < FXI(3), "no auto-jump into a wall two blocks high");
+    for (z = 3; z < 9; z++) { world_set(w, 0, 101, z, B_STONE_SLAB); world_set(w, 0, 102, z, B_AIR); }
+    qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
+    CHECK(top < FXI(101) + 2048 + 512 && s.pl.z > FXI(4), "a slab is stepped onto, not jumped");
+    qol_walk(w, &s, &in, FXI(16) + 2048, FXI(5), 16384, 30, &top);
+    CHECK(top == FXI(101) && s.pl.y < FXI(100), "auto-jump never jumps off an edge");
+    in.held = 0;
+    for (z = 3; z < 9; z++) for (x = -6; x < 3; x++) { world_set(w, x, 101, z, B_AIR); world_set(w, x, 102, z, B_AIR); }
+    free(w);
+    printf("0.9.4 quality of life ok\n");
 }
 
 static void test_fixes081(void)
@@ -5974,6 +6116,7 @@ int main(void)
     test_signs08();
     test_bugs093();
     test_left093();
+    test_qol094();
     test_fixes081();
     test_left081();
     test_speed082();

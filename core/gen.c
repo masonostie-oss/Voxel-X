@@ -336,6 +336,27 @@ static inline int32_t latc_at(const LatCol *o, int y)   /* 0.9.1: inline: called
     return lerp256(lerp256(o->a[j], o->a[j + 1], fy), lerp256(o->b[j], o->b[j + 1], fy), o->fz);
 }
 
+/* 0.9.4: one cell of a section's lattice (lat_fill then lat_at, or lat_col then latc_at), from the world position
+ * alone: the same corners and the same sums, so the same number comes out without filling the section's lattice */
+static int32_t lat_point(uint64_t seed, int32_t x, int y, int32_t z, int sx, int sy, int sz, uint32_t salt)
+{
+    int32_t gx = floor_shift(x, sx), gy = y >> sy, gz = floor_shift(z, sz), c[8];
+    int fx = ((x & ((1 << sx) - 1)) * 256) >> sx, fy = ((y & ((1 << sy) - 1)) * 256) >> sy, fz = ((z & ((1 << sz) - 1)) * 256) >> sz, i;
+    for (i = 0; i < 8; i++) c[i] = (int32_t)(hash3(seed, gx + (i & 1), gy + ((i >> 1) & 1), gz + (i >> 2), salt) & 0xFFFF);
+    return lerp256(lerp256(lerp256(c[0], c[1], fx), lerp256(c[2], c[3], fx), fy),
+                   lerp256(lerp256(c[4], c[5], fx), lerp256(c[6], c[7], fx), fy), fz);
+}
+
+/* 0.9.4: does a cave open the dry-land ground block at (x, wy, z)? The same test gen2_section makes, for a cell of
+ * the section below (thin snow on the bottom row of a section sits on it) */
+static int cave_cut(uint64_t seed, int32_t x, int wy, int32_t z)
+{
+    int32_t a, b;
+    return wy > 4 && (lat_point(seed, x, wy, z, 3, 2, 3, 1101) > 48500
+                      || ((a = lat_point(seed, x, wy, z, 4, 3, 4, 1103) - 32768) > -2400 && a < 2400
+                          && (b = lat_point(seed, x, wy, z, 4, 3, 4, 1105) - 32768) > -2400 && b < 2400));
+}
+
 /* versions 2 and 3. Version 3 only adds (v3 checks): version 2's output must never change */
 /* 0.7.4: what every section of a column shares (heights, biomes and the trees that can reach it) is worked
  * out once per column, not once per section. The output is the same; only the time changes. */
@@ -461,7 +482,9 @@ static int gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, 
                 } else if (v5 && top == snowy && ph % 6 == 1) {
                     id = (ph >> 12) % 3 ? B_FERN : B_TALL_GRASS;   /* 0.9 (v5): ferns, with some grass, in the snowy taiga */
                 } else if (v3 && top == snowy) {
-                    id = B_SNOW_LAYER;                         /* v3: thin snow over snowy ground */
+                    /* v3: thin snow over snowy ground. 0.9.4: not where a cave opened that ground (it hung over air,
+                     * about one snow cell in 13); the ground is the row below, or the section below's top row */
+                    if (y ? out[CIDX(x, y - 1, z)] != B_AIR : !cave_cut(seed, ox + x, h, oz + z)) id = B_SNOW_LAYER;
                 } else if (v3 && top == B_GRASS && ph % 6 == 3
                            && hash3(seed, floor_shift(ox + x, 3), 4, floor_shift(oz + z, 3), 1411) % 60 == 0) {
                     id = B_PUMPKIN;                            /* v3: a few pumpkin patches */

@@ -14,7 +14,7 @@ uint32_t core_check(World *w)
 {
     uint32_t h = 0, rng = 12345;
     Player p = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-    TickInput in = { 0, 0, 0, 0 };
+    TickInput in = { 0, 0, 0, 0, 0 };
     int t, dx, dz, sy;
 
     world_reset(w, 0x0571E5EEDull, NULL);

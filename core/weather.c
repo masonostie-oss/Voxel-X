@@ -92,7 +92,7 @@ static void snow_tick(World *w, Sim *s)
         top = world_get(w, x, y, z);
         up = world_get(w, x, y + 1, z);
         if (BLOCKS[top].liquid == LIQ_WATER && BLOCKS[top].level == 0) { sim_set_block(w, s, x, y, z, B_ICE); continue; }
-        if (up != B_AIR || top == B_ICE || !(BLOCKS[top].opaque || IS_LEAVES(state_base(top))) || BLOCKS[top].shape) continue;
+        if (up != B_AIR || !sim_snow_holds(top)) continue;   /* 0.9.4: the same rule that keeps it there */
         if (sim_set_block(w, s, x, y + 1, z, B_SNOW_LAYER) && top == B_GRASS)
             sim_set_block(w, s, x, y, z, (bid_t)state_with(B_GRASS, "snowy=true"));
     }

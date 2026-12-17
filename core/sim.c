@@ -385,6 +385,14 @@ static int open_cell(bid_t id)
     return id == B_AIR || (!b->solid && (b->flags & (BF_PLANT | BF_ATTACH)));   /* 0.7: redstone parts wash away too */
 }
 
+/* 0.9.4: can thin snow lie on this block? As in Beta: a solid full cube, or leaves; never ice, glass, slabs or
+ * stairs. Snow that falls, is placed or is generated only goes where this holds, and goes when it stops holding */
+int sim_snow_holds(bid_t below)
+{
+    const BlockInfo *b = &BLOCKS[below];
+    return b->solid && !b->shape && !b->liquid && below != B_ICE && (b->opaque || IS_LEAVES(state_base(below)));
+}
+
 /* can this plant stand at x,y,z? */
 static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32_t z)
 {
@@ -397,7 +405,8 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
     }
     if (plant == B_DEAD_BUSH) return b == B_SAND;
     if (plant == B_WHEAT) return b == B_FARMLAND;       /* 0.8 */
-    if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM || plant == B_SNOW_LAYER)
+    if (plant == B_SNOW_LAYER) return sim_snow_holds(below);   /* 0.9.4: as in Beta, leaves hold it too */
+    if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM)
         return BLOCKS[below].solid && BLOCKS[below].opaque;
     if (plant == B_SUGAR_CANE) {                        /* on cane, or on ground that touches water */
         static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
@@ -417,7 +426,8 @@ static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
 {
     if (state_base(id) == B_WHEAT) {                    /* 0.8 */
         if (!s->creative) crop_drops(s, id, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048);
-    } else if ((BLOCKS[id].flags & (BF_PLANT | BF_ATTACH)) && BLOCKS[id].drop && !s->creative) {
+    } else if ((BLOCKS[id].flags & (BF_PLANT | BF_ATTACH)) && BLOCKS[id].drop && !s->creative
+               && id != B_SNOW_LAYER) {                  /* 0.9.4: as in Beta, thin snow that pops off or washes away leaves nothing */
         Slot k;
         k.item = BLOCKS[id].drop; k.count = 1; k.pad = 0; k.used = 0;
         drop_spawn(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, &k, 10);
@@ -1663,6 +1673,8 @@ static int ground_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 {
     bid_t up;
     if (id == B_SNOW_LAYER || id == B_ICE) {
+        if (id == B_SNOW_LAYER && y > 0 && !sim_snow_holds(world_get(w, x, y - 1, z)))
+            return set_block(w, s, x, y, z, B_AIR);     /* 0.9.4: snow left over nothing (saved worlds) goes, as in Beta */
         if ((world_light(w, x, y, z) & 15) <= (id == B_ICE ? 8 : 11)) return 0;
         set_block(w, s, x, y, z, id == B_ICE && !IN_NETHER(x) ? B_WATER : B_AIR);
         if (id == B_SNOW_LAYER && y > 0 && state_base(world_get(w, x, y - 1, z)) == B_GRASS) set_block(w, s, x, y - 1, z, B_GRASS);
@@ -1829,6 +1841,24 @@ static void ride_unstick(const World *w, Sim *s, fx32 bx, fx32 by, fx32 bz)
     }
 }
 
+/* 0.9.4: auto-jump. On the ground, walking (not sneaking, flying, swimming or on a ladder) into a rise of one block jumps
+ * by itself: the body a quarter block ahead along the way it is walking meets a block, half a block up it still does
+ * (so not a slab or stair, which walking steps onto), one block up it fits, and there is room overhead to jump. So it
+ * never jumps off an edge, into a wall two blocks high or at a fence */
+static int auto_jump(const World *w, const Sim *s, const TickInput *t)
+{
+    const Player *p = &s->pl;
+    fx32 sn = fx_sin(p->yaw), cs = fx_cos(p->yaw), dx, dz, ax, az;
+    if (!p->on_ground || p->flying || p->in_water || t->down || (!t->fwd && !t->strafe) || player_on_ladder(w, p)) return 0;
+    dx = sn * t->fwd - cs * t->strafe;
+    dz = cs * t->fwd + sn * t->strafe;
+    if (t->fwd && t->strafe) { dx = fx_mul(dx, 2896); dz = fx_mul(dz, 2896); }
+    ax = p->x + fx_mul(dx, 1024);
+    az = p->z + fx_mul(dz, 1024);
+    return !player_box_free(w, ax, p->y, az) && !player_box_free(w, ax, p->y + 2048, az)
+        && player_box_free(w, ax, p->y + FX_ONE, az) && player_box_free(w, p->x, p->y + FX_ONE, p->z);
+}
+
 uint32_t sim_step(World *w, Sim *s, const SimIn *in)
 {
     uint32_t ev = 0;
@@ -1877,12 +1907,19 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (in->op) do_op(w, s, in);
     if (in->craft) ev |= do_craft(s, in->craft - 1);
 
+    s->sprinting = 0;
     if (in->held & SIM_PAUSED) { s->ticks++; return ev; }
 
     t.fwd = in->fwd; t.strafe = in->strafe; t.jump = in->jump; t.down = in->down;
+    /* 0.9.4: sprinting (later Minecraft's): asked for, going forward, not sneaking, flying, riding or swimming, and with
+     * more than 3 drumsticks of food (any in creative). A wall it runs into stops it (below) */
+    s->sprinting = (uint8_t)((in->held & SIM_SPRINT) && in->fwd > 0 && !in->down && !s->pl.flying && !s->riding
+                             && !s->pl.in_water && (s->creative || s->food > 6));
+    t.sprint = s->sprinting;
+    if ((in->held & SIM_AUTOJUMP) && !t.jump && !s->riding && auto_jump(w, s, &t)) t.jump = 1;   /* 0.9.4 */
     if (!s->creative && !s->pl.flying) {                 /* moving and jumping make the player hungry */
-        if (in->fwd || in->strafe) s->tired = (uint16_t)(s->tired + 2);
-        if (in->jump && s->pl.on_ground && !s->pl.in_water) s->tired = (uint16_t)(s->tired + 50);
+        if (in->fwd || in->strafe) s->tired = (uint16_t)(s->tired + (s->sprinting ? 7 : 2));   /* 0.9.4: sprinting, about 4 times */
+        if (t.jump && s->pl.on_ground && !s->pl.in_water) s->tired = (uint16_t)(s->tired + (s->sprinting ? 200 : 50));
     }
     if (s->riding && (in->down || !s->mob[s->riding - 1].health)) {   /* 0.6.1: sneak to get off the pig */
         s->riding = 0;
@@ -1890,7 +1927,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     }
     x0 = s->pl.x; z0 = s->pl.z; was_water = s->pl.in_water;
     if (!s->riding) {
-        player_tick(w, &s->pl, &t);
+        if (player_tick(w, &s->pl, &t)) s->sprinting = 0;   /* 0.9.4: ran into a wall */
         sim_sound_feet(w, s, x0, z0, was_water);        /* 0.9.1 */
     }
     if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */

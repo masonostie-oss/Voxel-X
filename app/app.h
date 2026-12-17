@@ -18,7 +18,9 @@ enum {
     K_MUP = 1 << 15, K_MDOWN = 1 << 16,
     K_ZOOM = 1 << 17,                 /* 0.7.5: held to zoom (PC: C) */
     K_MLEFT = 1 << 18, K_MRIGHT = 1 << 19,   /* 0.9.2: menu focus left and right (arrows, the d-pad) */
-    K_DROP = 1 << 20                  /* 0.9.2: throw the held stack (a controller's X) */
+    K_DROP = 1 << 20,                 /* 0.9.2: throw the held stack (a controller's X) */
+    K_PICK = 1 << 21,                 /* 0.9.4: pick the aimed block (PC: the middle button while it is bound to nothing) */
+    K_SPRINT = 1 << 22                /* 0.9.4: sprint (PC: Ctrl; a controller's left stick click) */
 };
 
 /* 0.9.2: a game controller as the platform reads it (PC: XInput). The button bits are XInput's own; sticks are
@@ -50,6 +52,7 @@ typedef struct {
 /* 0.9 (PC): rebindable keys. Key codes are Windows virtual-key numbers (1 left mouse, 2 right mouse, 'A'..'Z',
  * 0x20 space, ...); a later port with a keyboard maps its keys to these. The DSi's buttons stay fixed. */
 enum { KA_FORWARD, KA_BACK, KA_LEFT, KA_RIGHT, KA_JUMP, KA_SNEAK, KA_BREAK, KA_PLACE, KA_ITEMS, KA_FLY, KA_ZOOM,
+       KA_SPRINT,                     /* 0.9.4 */
        KA_COUNT };
 uint32_t app_key_bits(int key);       /* the K_ bits a key gives, with the bindings in use */
 int  app_key_of(int action);          /* the key bound to an action */
