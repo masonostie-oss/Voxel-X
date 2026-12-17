@@ -37,6 +37,7 @@ uint32_t mobs_tick(World *w, Sim *s);                  /* creatures, arrows, spa
 int      mob_attack(World *w, Sim *s, uint32_t *ev);   /* the player's click: 1 if it hit a creature */
 uint32_t bow_shoot(Sim *s);                            /* the held bow: SIM_EV_SHOT, or 0 */
 uint32_t egg_throw(Sim *s);                            /* 0.6.1: the held egg */
+uint32_t fish_use(World *w, Sim *s);                   /* 0.8: the held fishing rod: cast, or reel in (SIM_EV_CAUGHT with a fish) */
 int      mob_use(World *w, Sim *s, uint32_t *ev);      /* the use button on a creature: 1 if it was on one */
 uint32_t mob_digest(const Sim *s, uint32_t h);
 /* the fixed byte form of one creature and one arrow, for sim_pack and the save */

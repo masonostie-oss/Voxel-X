@@ -337,6 +337,11 @@ const Recipe RECIPES[] = {
     R1(B_SPRUCE_BUTTON, 1, 0, B_SPRUCE_PLANKS, 1),
     R1(B_BIRCH_PLATE,   1, 0, B_BIRCH_PLANKS, 2),
     R1(B_SPRUCE_PLATE,  1, 0, B_SPRUCE_PLANKS, 2),
+    R2(B_SIGN,          3, 1, B_PLANKS, 6, I_STICK, 1),          /* 0.8: signs, fishing, compass, clock, map */
+    R2(I_FISHING_ROD,   1, 1, I_STICK, 3, I_STRING, 2),
+    R2(I_COMPASS,       1, 1, I_IRON_INGOT, 4, I_REDSTONE, 1),
+    R2(I_CLOCK,         1, 1, I_GOLD_INGOT, 4, I_REDSTONE, 1),
+    R2(I_MAP,           1, 1, I_PAPER, 8, I_COMPASS, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -577,6 +582,36 @@ void item_icon(item_t it, uint16_t out[256])
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);
             if (x == 8 && y >= 1 && y <= 4) c = px(90, 60, 30);
             if (y == 2 && (x == 9 || x == 10)) c = px(60, 150, 50);
+            break;
+        /* 0.8: fishing, compass, clock and map */
+        case I_FISHING_ROD:                                /* the rod corner to corner, its line hanging from the tip */
+            if ((d == 15 || d == 16) && x >= 2 && x <= 12) c = (x & 1) ? px(110, 80, 44) : px(150, 112, 66);
+            if (x == 13 && y >= 3 && y <= 11) c = px(210, 210, 210);
+            if (x == 13 && y == 12) c = px(150, 150, 156);   /* the hook */
+            if (x == 12 && y == 13) c = px(150, 150, 156);
+            break;
+        case I_RAW_FISH: case I_COOKED_FISH: {             /* a fish lying across, tail to the left */
+            int body = (x - 9) * (x - 9) + (y - 8) * (y - 8) * 3 < 26 && x >= 5;
+            int tail = x >= 1 && x <= 4 && (y - 8 <= 4 - x && 8 - y <= 4 - x);
+            if (body || tail) c = it == I_RAW_FISH ? ((y < 8 && body) ? px(120, 160, 190) : px(80, 120, 150)) : ((y < 8 && body) ? px(200, 140, 80) : px(150, 96, 50));
+            if (body && y >= 9 && it == I_RAW_FISH) c = px(220, 220, 210);   /* a pale belly */
+            if (x == 11 && y == 7) c = px(20, 20, 24);     /* the eye */
+        } break;
+        case I_COMPASS: case I_CLOCK: {                    /* a round case with a face; the needle or the hand */
+            int r2 = (x - 8) * (x - 8) + (y - 8) * (y - 8);
+            if (r2 < 42) c = it == I_COMPASS ? px(150, 150, 156) : px(220, 180, 40);
+            if (r2 < 26) c = it == I_COMPASS ? px(220, 220, 212) : px(250, 240, 200);
+            if (it == I_COMPASS && x == 8 && y >= 4 && y <= 7) c = px(210, 30, 30);
+            if (it == I_COMPASS && x == 8 && y >= 8 && y <= 11) c = px(80, 80, 90);
+            if (it == I_CLOCK && r2 < 26 && y >= 9) c = px(30, 40, 90);    /* the night half */
+            if (it == I_CLOCK && x == 8 && y >= 4 && y <= 8) c = px(60, 60, 64);
+        } break;
+        case I_MAP:                                        /* a sheet with a bit of land and water on it */
+            if (x >= 2 && x <= 13 && y >= 2 && y <= 13) {
+                c = px(236, 226, 190);
+                if (x >= 4 && x <= 11 && y >= 4 && y <= 11) c = (h16(x / 2, y / 2) % 3) ? px(110, 160, 70) : px(70, 110, 200);
+                if (x == 2 || x == 13 || y == 2 || y == 13) c = px(190, 170, 120);
+            }
             break;
         default:
             if (handle) c = px(110, 80, 44);

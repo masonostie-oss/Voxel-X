@@ -391,6 +391,69 @@ int main(int argc, char **argv)
     }
     printf("zoom and map ok\n");
 
+    /* 0.8: a sign opens its editor; letters typed (PC) or tapped (DSi) end up on it; Done shuts it */
+    {
+        Sim *s = app_sim();
+        const BlockEnt *e = NULL;
+        char line[SIGN_COLS + 1];
+        int k, j;
+        uint16_t c0;
+        s->inv.s[s->inv.sel].item = B_SIGN; s->inv.s[s->inv.sel].count = 1; s->inv.s[s->inv.sel].used = 0;
+        s->pl.pitch = -15000;                        /* looking down at the ground */
+        frame(NULL);
+        press(K_PLACE);
+        CHECK(s->open == OPEN_SIGN && !app_wants_mouse());
+        for (k = 0; k < ENT_MAX; k++)
+            if (s->ent[k].kind == ENT_SIGN && s->ent[k].x == s->open_x && s->ent[k].y == s->open_y && s->ent[k].z == s->open_z) e = &s->ent[k];
+        CHECK(e != NULL);
+        if (is_ds) {
+            tap(8 + 5 * 24 + 11, 36 + 2 * 26 + 12);   /* h */
+            tap(8 + 7 * 24 + 11, 36 + 1 * 26 + 12);   /* i */
+            tap(222, 152);                           /* Line */
+            tap(30, 152);                            /* ABC */
+            tap(8 + 1 * 24 + 11, 36 + 0 * 26 + 12);   /* 2 */
+            tap(8 + 3 * 24 + 11, 36 + 1 * 26 + 12);   /* R */
+            tap(8 + 9 * 24 + 11, 36 + 3 * 26 + 12);   /* ? */
+            tap(172, 152);                           /* Del */
+        } else {
+            type("hi");
+            press(K_OK);                             /* Enter: next line */
+            type("2Re");                             /* the E key does not open the inventory here */
+            press(K_BACK);                           /* Backspace */
+        }
+        CHECK(sign_line(e, 0, line) == 2 && !strcmp(line, "hi"));
+        CHECK(sign_line(e, 1, line) == 2 && !strcmp(line, "2R"));
+        dump("build/t_app/sign.raw", top_px);        /* the sign being written, to look at */
+        if (is_ds) dump("build/t_app/sign_keys.raw", bot_px);
+        for (j = 0, c0 = top_px[60 * 256 + 128], k = 0; k < 256; k++) if (top_px[60 * 256 + k] != c0) j++;
+        CHECK(j > 0);                                /* something drawn across the board */
+        if (is_ds) tap(222, 17);                     /* Done */
+        else press(K_PAUSE | K_BACK);                /* Esc */
+        CHECK(s->open == OPEN_NONE && app_wants_mouse());
+        CHECK(sign_line(e, 1, NULL) == 2);
+        printf("sign editor ok\n");
+
+        /* 0.8: a map in the hand shows the large map, even with the map setting off (the DSi test turned it off) */
+        s->inv.s[s->inv.sel].item = I_MAP; s->inv.s[s->inv.sel].count = 1;
+        s->pl.pitch = 0;
+        for (k = 0; k < 30; k++) frame(NULL);
+        if (is_ds) {
+            int seen = 0;
+            for (k = 0; k < 120; k++) if (bot_px[(34 + 60) * 256 + 6 + k * 2] != bot_px[(34 + 60) * 256 + 6]) seen = 1;
+            CHECK(bot_px[(34 - 1) * 256 + 100] == 0x8000 + (22 << 10) + (20 << 5) + 20 && seen);   /* the map's frame, and land in it */
+        } else {
+            int px0 = (256 - 132) / 2;
+            CHECK(top_px[(26 - 5) * 256 + px0 + 20] == (0x8000 | (19 << 10) | (25 << 5) | 27));   /* the paper's edge */
+        }
+        dump("build/t_app/map_held.raw", is_ds ? bot_px : top_px);
+        s->inv.s[s->inv.sel].item = I_COMPASS;
+        for (k = 0; k < 4; k++) frame(NULL);
+        dump("build/t_app/compass.raw", is_ds ? bot_px : top_px);
+        s->inv.s[s->inv.sel].count = 0; s->inv.s[s->inv.sel].item = 0;
+        frame(NULL);
+        printf("held map and compass ok\n");
+    }
+
     /* 0.7.5: record a replay in a new world, then Check replay from the title */
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */

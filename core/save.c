@@ -239,6 +239,8 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
  *  item names: u16 n, n x (u8 len, name)           (slots below refer to these by index)
  *  inventory: u8 n, n x slot
  *  block entities: u16 n, n x (i32 x, u8 y, i32 z, u8 kind, u16 burn, u16 burn max, u16 cook, u8 n, n x slot)
+ *                  (0.8: kind 3 is a sign; its letters ride in its slots as item "sign", see SIGN_* in core.h; older
+ *                   builds drop it, its block stays)
  *  then, from 0.4.1 (older builds stop reading before it; worlds without it get full food and no drops):
  *  u8 food, u16 tiredness, u16 n, n x (i32 x y z, i32 fall speed, u16 name, u8 count, u16 wear, u16 age, u8 wait)
  *  then, from 0.5: u16 n, n x (i32 x, u8 y, i32 z, u16 wait)   blocks waiting to update (liquids, sand, plants)
@@ -469,7 +471,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
             e->burn = (uint16_t)ow_r16(p + o + 10); e->burn_max = (uint16_t)ow_r16(p + o + 12); e->cook = (uint16_t)ow_r16(p + o + 14);
             o += 16;
             if (!parse_slots(p, len, &o, e->s, CHEST_N, names, (int)nn)) return 0;
-            if (e->kind != ENT_CHEST && e->kind != ENT_FURNACE) memset(e, 0, sizeof(*e));
+            if (e->kind != ENT_CHEST && e->kind != ENT_FURNACE && e->kind != ENT_SIGN) memset(e, 0, sizeof(*e));
         }
         if (o + 5 <= len) {                             /* 0.4.1: hunger and items on the ground */
             uint32_t nd, k = 0;

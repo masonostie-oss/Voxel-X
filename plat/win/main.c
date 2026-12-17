@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../app/app.h"
+#include "../../app/font.h"
 
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
@@ -21,7 +22,7 @@ static OwWin win;
 #define win_w win.w
 #define win_h win.h
 
-static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, lists;
+static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, font_tex, lists;
 #define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * WORLD_SECS_Y)
 static uint32_t cache_rev[SLOTS];
 /* 0.7.3: what each display list holds now, so a stale list can still be drawn until it is rebuilt */
@@ -96,6 +97,21 @@ static void gl_setup(void)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, CANVAS_MAX, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    {   /* 0.8: the 6x10 font as a texture for writing on signs: 16 glyphs a row in 8x16 cells */
+        static uint8_t f[128 * 128 * 4];
+        int g, r, b;
+        memset(f, 0, sizeof(f));
+        for (g = 0; g < 95; g++) for (r = 0; r < 10; r++) for (b = 0; b < 6; b++)
+            if (FONT6X10[g][r] & (0x20 >> b)) {
+                uint8_t *q = f + (((g / 16) * 16 + r) * 128 + (g % 16) * 8 + b) * 4;
+                q[0] = q[1] = q[2] = q[3] = 255;
+            }
+        glGenTextures(1, &font_tex);
+        glBindTexture(GL_TEXTURE_2D, font_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE, f);
+    }
     lists = glGenLists(SLOTS * 2);
 }
 
@@ -303,6 +319,26 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
     for (i = 0; sc->arrows && i < ARROW_MAX; i++) {
         const Arrow *a = &sc->arrows[i];
         if (!a->age || !world_point_seen(sc->w, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z))) continue;
+        if (a->from == ARROW_BOBBER) {                  /* 0.8: a red and white bobber, ducking under on a bite, and its line */
+            static const MobBox TOP = { -1, 0, -1, 1, 2, 1, 30, 4, 4, 0 }, BOT = { -1, -2, -1, 1, 0, 1, 31, 31, 31, 0 };
+            float bx = a->x / 4096.0f - ex, by = a->y / 4096.0f - ey - (BOBBER_BITING(a) ? 0.12f : 0.0f), bz = a->z / 4096.0f - ez;
+            float yw = sc->yaw * 6.2831853f / 65536.0f, pt = sc->pitch * 6.2831853f / 65536.0f;
+            float fx = sinf(yw) * cosf(pt), fy = sinf(pt), fz = cosf(yw) * cosf(pt), rx = -cosf(yw), rz = sinf(yw);
+            glPushMatrix();
+            glTranslatef(bx, by, bz);
+            glBegin(GL_QUADS);
+            box16(&TOP, 0.95f, 0.15f, 0.12f, 1.0f);
+            box16(&BOT, 0.95f, 0.95f, 0.95f, 1.0f);
+            glEnd();
+            glPopMatrix();
+            glColor3f(0.1f, 0.1f, 0.1f);
+            glLineWidth(1.0f);
+            glBegin(GL_LINES);
+            glVertex3f(fx * 0.7f + rx * 0.3f, fy * 0.7f - 0.2f, fz * 0.7f + rz * 0.3f);   /* the rod's tip, by the hand */
+            glVertex3f(bx, by + 0.12f, bz);
+            glEnd();
+            continue;
+        }
         glPushMatrix();
         glTranslatef(a->x / 4096.0f - ex, a->y / 4096.0f - ey, a->z / 4096.0f - ez);
         glRotatef(yaw_toward(a->vx, a->vz) * 360.0f / 65536.0f, 0, 1, 0);
@@ -312,6 +348,50 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         glEnd();
         glPopMatrix();
     }
+    glColor3f(1, 1, 1);
+}
+
+/* 0.8: the writing on signs within 16 blocks: black letters from the font texture, just in front of the board */
+static void draw_signs(const Scene *sc, float ex, float ey, float ez)
+{
+    static const float F[4][3] = { { 0, 0, 1 }, { 0, 0, -1 }, { 1, 0, 0 }, { -1, 0, 0 } };   /* south, north, east, west */
+    int i, ln, k;
+    if (!sc->ents) return;
+    glEnable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    glBindTexture(GL_TEXTURE_2D, font_tex);
+    glColor3f(0.05f, 0.04f, 0.03f);
+    glBegin(GL_QUADS);
+    for (i = 0; i < ENT_MAX; i++) {
+        const BlockEnt *e = &sc->ents[i];
+        float cx, cy, cz, dx, dz, rx, rz;
+        int wall, f;
+        if (e->kind != ENT_SIGN) continue;
+        dx = e->x + 0.5f - ex; dz = e->z + 0.5f - ez;
+        if (dx * dx + dz * dz > 16 * 16 || !world_point_seen(sc->w, e->x, e->y, e->z)) continue;
+        f = sign_facing(world_get(sc->w, e->x, e->y, e->z), &wall);
+        if (f < 0) continue;
+        cx = e->x + 0.5f - ex; cy = e->y + (wall ? 0.5f : 0.75f) - ey; cz = e->z + 0.5f - ez;
+        if (wall) { cx -= F[f][0] * 0.25f; cz -= F[f][2] * 0.25f; }
+        cx += F[f][0] * 0.02f; cz += F[f][2] * 0.02f;
+        rx = F[f][2]; rz = -F[f][0];                       /* to the right, for someone reading it */
+        for (ln = 0; ln < SIGN_LINES; ln++) {
+            char t[SIGN_COLS + 1];
+            int n = sign_line(e, ln, t);
+            float y1 = cy + 0.2f - ln * 0.1f, y0 = y1 - 0.1f, x = -n * 0.06f / 2;
+            for (k = 0; k < n; k++, x += 0.06f) {
+                int g = (unsigned char)t[k] - 32;
+                float u0 = (g % 16) * 8 / 128.0f, v0 = (g / 16) * 16 / 128.0f, u1 = u0 + 6 / 128.0f, v1 = v0 + 10 / 128.0f;
+                if (g <= 0 || g >= 95) continue;
+                glTexCoord2f(u0, v1); glVertex3f(cx + rx * x, y0, cz + rz * x);
+                glTexCoord2f(u1, v1); glVertex3f(cx + rx * (x + 0.06f), y0, cz + rz * (x + 0.06f));
+                glTexCoord2f(u1, v0); glVertex3f(cx + rx * (x + 0.06f), y1, cz + rz * (x + 0.06f));
+                glTexCoord2f(u0, v0); glVertex3f(cx + rx * x, y1, cz + rz * x);
+            }
+        }
+    }
+    glEnd();
+    glEnable(GL_CULL_FACE);
     glColor3f(1, 1, 1);
 }
 
@@ -488,6 +568,7 @@ static void draw_world(const Scene *sc, int *quads)
     glDisable(GL_BLEND);
     draw_drops(sc, ex, ey, ez);
     draw_mobs(sc, ex, ey, ez);
+    draw_signs(sc, ex, ey, ez);
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);
 

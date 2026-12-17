@@ -190,6 +190,19 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
         if (x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024)
             return q;
     }
+    if (b->shape >= SHAPE_LADDER_S)                     /* 0.8: a flat plane has no inside; give it some thickness to aim at */
+        for (n = 0; n < sh->n; n++) {
+            const uint8_t *q = sh->box[n];
+            fx32 lo[3], hi[3], v[3];
+            int a, in = 1;
+            v[0] = x; v[1] = y; v[2] = z;
+            for (a = 0; a < 3; a++) {
+                lo[a] = q[a] * 1024; hi[a] = q[a + 3] * 1024;
+                if (lo[a] == hi[a]) { lo[a] -= 384; hi[a] += 384; }
+                if (v[a] < lo[a] || v[a] >= hi[a]) in = 0;
+            }
+            if (in) return q;
+        }
     return NULL;
 }
 
