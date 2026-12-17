@@ -1,4 +1,4 @@
-# Voxel X 0.8.3
+# Voxel X 0.9
 
 This game was called OstieCraft up to 0.2.
 
@@ -136,6 +136,18 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## Fire, TNT, weather, boats and minecarts (0.9)
+- **Worlds:** My Worlds has a "..." button on each world for Play, Rename, Info and Delete (with a confirm). New worlds use terrain 5: ferns in snowy land, and about 1 oak in 10 grows big with branches (saplings too). Older worlds keep their terrain.
+- **Keys (PC):** Settings > Controls lets you rebind each action; Reset keys puts them back. The DSi's buttons stay fixed.
+- **Fire:** flint and steel lights any face, fire spreads over wood, wool and leaves and burns them away, netherrack burns forever, lava sets things alight, and creatures and you catch fire. Rain puts it out.
+- **TNT:** 5 gunpowder and 4 sand. Light it with flint and steel, fire, redstone or another blast; it goes off 4 seconds later. A bed used in the Nether blows up.
+- **Weather:** rain, snow in snowy land (it piles up and freezes still water), and thunderstorms with lightning that starts fires, charges creepers (bigger blasts) and turns pigs into zombie pigmen. You can sleep through a thunderstorm.
+- **Boats, minecarts and rails:** boats on water; plain, storage and powered minecarts; rails with slopes and curves, powered rails and detector rails.
+- **Music blocks:** note blocks (tune and play them, floating notes show the pitch), jukeboxes with the 13 and cat discs (from creepers shot by skeletons, and dungeon chests), and dispensers that fire arrows, snowballs and eggs or drop items. There is no sound yet, so a toast shows what would play.
+- **Cookies:** 2 wheat and cocoa beans make 8.
+- Chain armor's recipe uses fire, as in Beta, so it still can't be made in survival.
+- Worlds saved by 0.9 open read-only in 0.8.3. Replays from before 0.9 don't play.
+
 ## Maps and more chests (0.8.3)
 - **Maps work as in Beta.** A crafted map is blank until you first hold it; then it draws the 128 x 128 blocks around where you are (on Beta's grid), filling in as you walk within about 64 blocks of the ground it shows, and it keeps what it has seen when you leave. Each map is its own (Map 0, Map 1 ...), shows you as a dot with a line the way you face, and is saved with the world. Maps from 0.8.2 worlds start again as blank maps.
 - **Up to 1,024 chests, furnaces and signs per world** (was 64).
@@ -225,6 +237,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Sound. Villages and other structures (after 1.0). Fire (torches never burn out, as in Beta). Creepers charged by lightning (with weather, 0.9).
+Sound and music (note blocks and jukeboxes work, but silently). Villages and other structures (after 1.0). Torches never burn out, as in Beta.
 At most 1,024 chests, furnaces and signs per world (0.8.3; it was 64).
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

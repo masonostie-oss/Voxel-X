@@ -435,6 +435,17 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
 
+### Fire, TNT, weather, boats, minecarts and more (0.9)
+Built on branch `world-0.9` from Mason's "Start 0.9", in six parts side by side after one commit set aside every new id (STATE_MAX went from 512 to 1024).
+- World picker (Play, Rename, Info, Delete) on PC and DSi; PC key rebinding in Settings > Controls (settings.txt `key_<action>=`).
+- Terrain 5 (GEN_VERSION 5): ferns in the snowy biome, big oaks (1 oak in 10, also from saplings). Terrains 1 to 4 are unchanged. Cookie recipe.
+- Fire (core/fire.c): Beta's spread and burn tables, ages 0-15, burns forever on netherrack, lava ignites, burning player and creatures, flint and steel on any face, fire in an obsidian frame lights the portal. Rain puts out fire and burning. TNT (primed TNT rides the falling-block slots, FALL_MAX 32). Nether beds explode (power 5).
+- Weather (core/weather.c): rain and thunder spells from a hash of seed and time (not the Sim's rng), snow builds up in snowy land and freezes still water, lightning (fire, 5 damage, charged creepers, pigs to pigmen), darker sky, sleep in thunderstorms.
+- Rails and vehicles (core/ride.c): rails with Beta's joining logic, slopes and curves, powered and detector rails; boats, minecarts, storage and powered carts (MOB_BOAT, MOB_MINECART; a storage cart's slots are an ENT_CART record).
+- Music (core/music.c): note blocks (ENT_NOTE), jukeboxes and discs (ENT_JUKEBOX), dispensers (ENT_DISPENSER, 9 slots). No sound yet: floating notes and a toast stand in.
+- DATA_VERSION 14, REPLAY_VERSION 14. Sim digest 955D3B09 (the new blocks moved variant state ids, as in 0.8); self-check 9D79E90B and the gen 2 and gen 3 numbers are unchanged. New: `gen 5: ferns 784, dead bushes 27, tall grass 1941, big oaks 6, small oaks 78, oak logs 392`.
+- For Mason: chain armor still can't be crafted in survival (Beta's recipe uses fire); a punched boat drops the boat item (Beta drops planks and sticks only on a crash); rain spells last 0.5 to 1 day as in Beta's code. Nothing of 0.9 has been seen on a DSi or in melonDS yet.
+
 ### Explored maps and more block entities (0.8.3)
 Built on branch `083-map`: two leftovers.
 - Held map (core/map.c, app.c): Beta's explored map. A crafted map is blank (`Slot.used` 0). The first tick it is held in the overworld, `sim_step` gives it the next number (`Sim.map_next`, used = number + 1, so the first is map_0); a map stacks to 1, and moves, drops and chests keep the number. The first time its picture is wanted it gets its area: 128 x 128 blocks, one block a pixel, on Beta's grid of 128 (corners at -64, 64, 192 ...) around the holder. While held, each tick looks at a sixteenth of its pixel columns (all of them in 16 ticks, under a second) within 64 blocks, on loaded ground only, and stores Beta's map colour and shade (14 colours x 4 shades, one byte a pixel, 0 = not seen; lit from the north, water lighter when shallow; glass, torches and the like show what is under them). Walking away keeps what it saw. The sheet is 128 x 128 in the middle of the PC screen and on the DSi lower screen, with its number in the corner and the player as a dot with a red line the way they face (a white dot on the edge when off the map). The Nether shows the bottom-screen map as before and a blank map stays blank there. The Settings > Map minimap is unchanged.
@@ -498,7 +509,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 **Also in 0.7.3:** birch and spruce wood sets, sponge, cobweb. The full Beta 1.7.3 block and item checklist is in the plan doc.
 
-**Missing (planned for 0.9 to 1.0):** fire, TNT, minecarts and rails, boats, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
+**Missing (planned for 1.0):** sound and music, controller/touch polish (fire, TNT, minecarts, boats and weather came in 0.9). Multiplayer is not in scope.
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
@@ -536,6 +547,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. 0.8.2 is on main (merged 2026-12-17). 0.8.3 (all its parts joined) is on branch `fixes-0.8.3`; merge when Mason says. The Beta design calls in the 0.8.3 section are his to decide. Check the DSi sign text and fishing line in melonDS or on a DSi.
-2. Then ask Mason before 0.9, and build it as the plan doc lists it.
-3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim BC917A5F`), and try a circuit, the Nether, a sapling and armor on both machines.
+1. 0.8.3 is on main (merged 2026-12-17). 0.9 (all six parts joined) is on branch `world-0.9`; merge when Mason says. The Beta design calls in the 0.8.3 and 0.9 sections are his to decide. Check 0.9's rain, fire, rails and notes in melonDS or on a DSi.
+2. Then sweep 0.3 to 0.9 for anything open, and ask Mason before the next version.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim 955D3B09`), and try a circuit, the Nether, a sapling and armor on both machines.
