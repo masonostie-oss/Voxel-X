@@ -99,6 +99,7 @@ static int wire_links(const World *w, int32_t x, int32_t y, int32_t z)
         bid_t c = world_get(w, cx, y, cz);
         int b = kind_of(c);
         if (b == B_WIRE || b == B_REDSTONE_TORCH || b == B_LEVER || b == B_BUTTON || b == B_STONE_PLATE || b == B_WOOD_PLATE
+            || b == B_DETECTOR_RAIL                                       /* 0.9 */
             || (b == B_REPEATER && (DIR[c] >> 1) == (k >> 1))
             || (!BLOCKS[c].opaque && is_wire(w, cx, y - 1, cz))
             || (open_up && is_wire(w, cx, y + 1, cz))) m |= 1 << k;
@@ -131,7 +132,7 @@ static int block_power(const World *w, int32_t x, int32_t y, int32_t z)
             held_by(n, nx, ny, nz, &ax, &ay, &az);
             if (ax == x && ay == y && az == z) return 2;
         } break;
-        case B_STONE_PLATE: case B_WOOD_PLATE: if (k == 4) return 2; break;
+        case B_STONE_PLATE: case B_WOOD_PLATE: case B_DETECTOR_RAIL: if (k == 4) return 2; break;   /* 0.9: a detector rail as a plate */
         case B_REPEATER: if (DIR[n] == (k ^ 1)) return 2; break;           /* it points in here */
         case B_WIRE:
             if (BLOCKS[n].level && (k == 4 || (k < 4 && wire_points(w, nx, ny, nz, k ^ 1)))) weak = 1;
@@ -157,7 +158,7 @@ static int gives(const World *w, int32_t nx, int32_t ny, int32_t nz, int32_t px,
         held_by(n, nx, ny, nz, &ax, &ay, &az);
         return !(ax == px && ay == py && az == pz);
     }
-    if (b == B_LEVER || b == B_BUTTON || b == B_STONE_PLATE || b == B_WOOD_PLATE) return ON[n];
+    if (b == B_LEVER || b == B_BUTTON || b == B_STONE_PLATE || b == B_WOOD_PLATE || b == B_DETECTOR_RAIL) return ON[n];
     if (b == B_REPEATER) return ON[n] && nx + DX[DIR[n]] == px && ny == py && nz + DZ[DIR[n]] == pz;
     if (solid_cube(n) && b != B_PISTON && b != B_STICKY_PISTON) return block_power(w, nx, ny, nz) != 0;
     return 0;
@@ -180,6 +181,10 @@ static void changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
     for (k = 0; k < 6; k++)
         if (solid_cube(world_get(w, x + DX[k], y + DY[k], z + DZ[k]))) sim_schedule_around(w, s, x + DX[k], y + DY[k], z + DZ[k]);
 }
+
+/* 0.9: for the rails in ride.c */
+int  rs_powered(const World *w, int32_t x, int32_t y, int32_t z) { rs_init(); return y >= 0 && y < WORLD_H && powered(w, x, y, z, -1); }
+void rs_changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id) { rs_init(); changed(w, s, x, y, z, id); }
 
 /* ---- wire: a whole connected run is worked out at once ---- */
 #define NET_MAX 256
@@ -365,6 +370,7 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
         return 1;
     }
     case B_PISTON: case B_STICKY_PISTON: piston_update(w, s, x, y, z, id); return 1;
+    case B_RAIL: case B_POWERED_RAIL: case B_DETECTOR_RAIL: rail_update(w, s, x, y, z, id); return 1;   /* 0.9 */
     case B_PORTAL: portal_update(w, s, x, y, z, id); return 1;
     case B_PISTON_HEAD: {
         int d = DIR[id];
@@ -407,7 +413,7 @@ int rs_delay(bid_t id)
     switch (b) {
     case B_REDSTONE_TORCH: return 2;
     case B_REPEATER: return 2 * BLOCKS[id].level;
-    case B_BUTTON: case B_STONE_PLATE: case B_WOOD_PLATE: return ON[id] ? 20 : 1;
+    case B_BUTTON: case B_STONE_PLATE: case B_WOOD_PLATE: case B_DETECTOR_RAIL: return ON[id] ? 20 : 1;
     case B_DOOR: case B_IRON_DOOR: case B_PISTON: case B_STICKY_PISTON: case B_PISTON_HEAD: case B_PORTAL: case B_TRAPDOOR: return 1;
     }
     return BLOCKS[id].flags & BF_ATTACH ? 1 : 0;
@@ -494,7 +500,8 @@ int rs_plate_pressed(const Sim *s, int32_t x, int32_t y, int32_t z, int wooden)
     if (fx_floor(s->pl.x) == x && fx_floor(s->pl.y + 256) == y && fx_floor(s->pl.z) == z) return 1;
     for (i = 0; i < MOB_MAX; i++) {
         const Mob *m = &s->mob[i];
-        if (m->health && fx_floor(m->b.x) == x && fx_floor(m->b.y + 256) == y && fx_floor(m->b.z) == z) return 1;
+        if (m->health && fx_floor(m->b.x) == x && fx_floor(m->b.y + 256) == y && fx_floor(m->b.z) == z
+            && (wooden || !IS_VEHICLE(m->kind))) return 1;   /* 0.9: as in Beta, a boat or cart presses only a wooden plate */
     }
     if (wooden)
         for (i = 0; i < DROP_MAX; i++) {
@@ -519,7 +526,7 @@ void rs_plates_tick(World *w, Sim *s)
         if (!sim_in_area(s, fx_floor(px), fx_floor(pz), 1)) continue;
         id = world_get(w, fx_floor(px), fx_floor(py + 256), fx_floor(pz));
         b = kind_of(id);
-        if ((b == B_STONE_PLATE && i < MOB_MAX) || b == B_WOOD_PLATE)
+        if ((b == B_STONE_PLATE && i < MOB_MAX && (i < 0 || !IS_VEHICLE(s->mob[i].kind))) || b == B_WOOD_PLATE)
             if (!ON[id]) changed(w, s, fx_floor(px), fx_floor(py + 256), fx_floor(pz), PLATE[plate_i(state_base(id))][1]);
     }
 }

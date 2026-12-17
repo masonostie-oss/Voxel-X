@@ -55,6 +55,12 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
         uv[i][0] = (uint8_t)(u0 + u);
         /* side faces: texture row 0 goes at the top of the block */
         uv[i][1] = (uint8_t)((f == 2 || f == 3) ? v0 + v : fine ? 4 - v0 - v : h - v);
+        if (fine && f == 2 && (q->face & ~15)) {     /* 0.9: a rail: its texture turned, and maybe tilted up a block */
+            int r = (q->face >> QUAD_ROT_SHIFT) & 3, t;
+            while (r--) { t = uv[i][0]; uv[i][0] = uv[i][1]; uv[i][1] = (uint8_t)(4 - t); }
+            if ((q->face & QUAD_SLOPE) && ((((q->face >> QUAD_ROT_SHIFT) & 1) ? u == w : v == h) == !!(q->face & QUAD_UP)))
+                pos[i][1] = (uint8_t)(pos[i][1] + 4);
+        }
     }
 }
 
@@ -71,7 +77,8 @@ static uint8_t lean_level(int l)
 static int wire_joins(int id)
 {
     int b = state_base((bid_t)id);
-    return b == B_WIRE || b == B_REDSTONE_TORCH || b == B_LEVER || IS_BUTTON(b) || IS_PLATE(b) || b == B_REPEATER;
+    return b == B_WIRE || b == B_REDSTONE_TORCH || b == B_LEVER || IS_BUTTON(b) || IS_PLATE(b) || b == B_REPEATER
+        || b == B_DETECTOR_RAIL;                     /* 0.9 */
 }
 
 static int wire_mask(const bid_t *blk, int p)
@@ -147,6 +154,11 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 q.tex = bi->tex[f];
                 if (bi->shape == SHAPE_FLAT && (q.tex == T_WIRE_OFF || q.tex == T_WIRE_ON))
                     q.tex = (uint8_t)((q.tex == T_WIRE_ON ? T_WIRE_J_ON : T_WIRE_J_OFF) + wire_mask(blk, p));
+                if (f == 2 && q.tex >= T_RAIL && q.tex <= T_DETECTOR_RAIL_ON) {   /* 0.9: turn (and tilt) a rail to its shape */
+                    static const uint8_t RAIL_FACE[10] = { 0, 16, 16 | QUAD_SLOPE | QUAD_UP, 16 | QUAD_SLOPE, QUAD_SLOPE,
+                                                           QUAD_SLOPE | QUAD_UP, 0, 16, 32, 48 };
+                    q.face = (uint8_t)(q.face | RAIL_FACE[bi->level % 10]);
+                }
                 q.light = l;
                 if (bi->opaque) {
                     /* 0.8.1: a whole cube drawn as a shape (spruce planks, ore blocks) holds no light of its own;

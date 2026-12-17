@@ -118,6 +118,7 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
 #define IS_SLAB(b)   ((b) == B_PLANK_SLAB || (b) == B_COBBLE_SLAB || (b) == B_STONE_SLAB || (b) == B_SANDSTONE_SLAB \
                       || (b) == B_BIRCH_SLAB || (b) == B_SPRUCE_SLAB)
 #define IS_STAIRS(b) ((b) == B_PLANK_STAIRS || (b) == B_COBBLE_STAIRS || (b) == B_BIRCH_STAIRS || (b) == B_SPRUCE_STAIRS)
+#define IS_RAIL(b)   ((b) == B_RAIL || (b) == B_POWERED_RAIL || (b) == B_DETECTOR_RAIL)           /* 0.9: default states only */
 #define IS_WOOL(b)   ((b) == B_WOOL || ((b) >= B_ORANGE_WOOL && (b) <= B_BLACK_WOOL))        /* 0.8 */
 #define WOOL_OF(c)   ((c) ? B_ORANGE_WOOL + (c) - 1 : B_WOOL)                                /* colour 0..15 */
 #define LIQ_FALLING 8
@@ -138,6 +139,7 @@ enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS
        SHAPE_SIGN_X, SHAPE_SIGN_Z,                                  /* a sign on a post, its board along x or along z */
        SHAPE_WSIGN_S, SHAPE_WSIGN_N, SHAPE_WSIGN_E, SHAPE_WSIGN_W,  /* a sign on a wall */
        SHAPE_FENCE,                                                 /* a post; the mesh adds rails to fences beside it */
+       SHAPE_RAIL_UP,                                               /* 0.9: an ascending rail, drawn as a slope over the ground */
        SHAPE_COUNT };
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
@@ -173,6 +175,11 @@ typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
 #define QUAD_LIGHT_(l, dark) ((((l) >> 4) - (dark)) > ((l) & 15) ? (((l) >> 4) - (dark)) : ((l) & 15))
 #define QUAD_LIGHT(l, dark) (QUAD_LIGHT_(l, dark) > 15 ? 15 : QUAD_LIGHT_(l, dark))   /* dark < 0 (the Nether) lifts it, up to 15 */
 #define QUAD_FINE 8                   /* flag in face */
+/* 0.9: rails. A fine top face may turn its texture (QUAD_ROT_SHIFT: 0..3 quarter turns) and slope up one block along the
+ * texture's run (z unturned, x turned once): QUAD_SLOPE, rising toward +x or +z with QUAD_UP, toward -x or -z without */
+#define QUAD_ROT_SHIFT 4
+#define QUAD_SLOPE 64
+#define QUAD_UP    128
 #define QUAD_FACE(q) ((q)->face & 7)
 #define QUADS_PER_CHUNK 32
 typedef struct MeshChunk {
@@ -257,7 +264,10 @@ int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 b
 /* version 4 (0.6): at most one dungeon per column, a room with a spawner and up to two chests */
 enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_CREEPER, MOB_SPIDER,
        MOB_SQUID, MOB_WOLF, MOB_SLIME,                /* 0.6.1: squid, wolves, slimes */
-       MOB_GHAST, MOB_PIGMAN, MOB_KINDS };            /* 0.7: the Nether's creatures */
+       MOB_GHAST, MOB_PIGMAN,                         /* 0.7: the Nether's creatures */
+       MOB_BOAT, MOB_MINECART,                        /* 0.9: vehicles, kept with the creatures; they never spawn */
+       MOB_KINDS };
+#define IS_VEHICLE(k) ((k) == MOB_BOAT || (k) == MOB_MINECART)
 /* 0.7: the Nether is part of the same world, far out along x, so it shares the save, the streaming and the rules.
  * A block there stands for 8 in the overworld. The overworld ends before it (it is too far to walk anyway). */
 #define NETHER_X0  262144             /* blocks from this x on are the Nether */
@@ -316,6 +326,7 @@ typedef struct { int8_t fwd, strafe; uint8_t jump, down; } TickInput;
 void player_tick(World *w, Player *p, const TickInput *in);
 /* the same movement for a creature: its own box (half width, height) and walking speed */
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
+int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
 int player_in_web(World *w, const Player *p);   /* 0.7.3: touching a cobweb */
 int player_on_ladder(const World *w, const Player *p);   /* 0.8: feet in a ladder's cell */
 typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */
@@ -397,7 +408,10 @@ void craft_take(Inventory *inv, int recipe);
 extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, ends with 0 */
 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
-enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN };   /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
+enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN, ENT_CART };   /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
+/* 0.9: a storage minecart's 27 slots live in an ENT_CART record, keyed off the map: x is the cart's id, y CART_ENT_Y, z CART_ENT_Z */
+#define CART_ENT_Y 255
+#define CART_ENT_Z (-2147483647 - 1)
 /* 0.8.3: was 64 (Beta has no cap). A new one takes the first free entry, so runs with fewer than 64 keep their digest.
  * Each entry is 180 bytes, so 1024 cost about 180 KB per Sim (see the DSi memory note in the guide) */
 #define ENT_MAX 1024
@@ -472,6 +486,10 @@ typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* 
 #define ARROW_MAX 16
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };
 enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4 };   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
+/* 0.9: a minecart's kind sits in bits 4..5 of extra. A powered cart keeps its fuel (ticks) in timer and the way it pushes in
+ * wx, wz; a storage cart keeps the id of its slots' record (an ENT_CART block entity) in wx */
+enum { CART_PLAIN, CART_STORAGE, CART_POWERED };
+#define CART_KIND(m) (((m)->extra >> 4) & 3)
 typedef struct {
     Player   b;                       /* position, speed and facing */
     uint8_t  kind, health;            /* MOB_*; health 0 = a free entry */

@@ -249,6 +249,7 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 1, { { 1, 1, 0, 1, 3, 4 } } },
     { 1, { { 3, 1, 0, 3, 3, 4 } } },
     { 1, { { 1, 0, 1, 3, 4, 3 } } },                         /* a fence post */
+    { 1, { { 0, 0, 0, 4, 0, 4 } } },                         /* 0.9: an ascending rail: the floor plane, which the mesh tilts */
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -570,6 +571,41 @@ static void fire_states(void)
     }
 }
 
+/* 0.9: rails. level holds Beta's shape number 0..9: north_south, east_west, ascending east, west, north, south, then the
+ * curves south_east, south_west, north_west, north_east. Powered and detector rails only run straight or up, and have
+ * powered=false/true. An ascending rail is drawn as a slope (SHAPE_RAIL_UP), a flat one in place of the floor's top */
+static const char *const RAIL_SHAPE[10] = { "north_south", "east_west", "ascending_east", "ascending_west", "ascending_north",
+                                            "ascending_south", "south_east", "south_west", "north_west", "north_east" };
+static void rail_look(BlockInfo *b, int sh, int on)
+{
+    uint8_t t = b->tex[0];
+    if (t == T_POWERED_RAIL_ON || t == T_DETECTOR_RAIL_ON) t--;
+    if (t == T_RAIL_CORNER) t = T_RAIL;
+    if (sh >= 6) t = T_RAIL_CORNER;
+    else if (on) t++;
+    memset(b->tex, t, 6);
+    b->level = (uint8_t)sh;
+    b->shape = sh >= 2 && sh <= 5 ? SHAPE_RAIL_UP : SHAPE_FLAT;
+}
+
+static void rail_states(void)
+{
+    static char plain[10][24], pr[2][12][40];
+    int sh, on, k;
+    for (sh = 1; sh < 10; sh++) {
+        snprintf(plain[sh], sizeof(plain[0]), "shape=%s", RAIL_SHAPE[sh]);
+        rail_look(add_state(B_RAIL, plain[sh]), sh, 0);
+    }
+    for (k = 0; k < 2; k++)
+        for (sh = 0; sh < 6; sh++) for (on = 0; on < 2; on++) {
+            BlockInfo *b;
+            if (!sh && !on) continue;
+            snprintf(pr[k][sh * 2 + on], sizeof(pr[0][0]), "shape=%s,powered=%s", RAIL_SHAPE[sh], on ? "true" : "false");
+            b = add_state(k ? B_DETECTOR_RAIL : B_POWERED_RAIL, pr[k][sh * 2 + on]);
+            rail_look(b, sh, on);
+        }
+}
+
 uint8_t BLOCK_FL[STATE_MAX];
 uint8_t LIGHT_COST[STATE_MAX];
 static uint16_t base_of[STATE_MAX];          /* 0.8.2: state_base's answers, worked out once */
@@ -633,6 +669,7 @@ void registry_init(void)
     wood_states();
     home_states();
     fire_states();
+    rail_states();                                   /* 0.9 */
     block_tables();
 }
 
@@ -784,6 +821,31 @@ static uint16_t painting_px(int k, int x, int y)
         if (dx * dx + dy * dy * 2 <= 18) return speck(T_LEAVES, x, y, 40, 100, 44, 12);
         return th(T_PAINTING + 3, x, y) % 11 == 0 ? rgb(240, 240, 200) : rgb(20, 24, 60);
     }
+}
+
+/* 0.9: rails over a bed of gravel. x runs along +x and y along +z of an unturned top face: straight rails run along y,
+ * a curve joins the south (y 15) and east (x 15) edges round the corner there; the mesh turns them to fit */
+static uint16_t rail_px(int t, int x, int y)
+{
+    int gold = t == T_POWERED_RAIL || t == T_POWERED_RAIL_ON, on = t == T_POWERED_RAIL_ON || t == T_DETECTOR_RAIL_ON;
+    uint16_t c = speck(T_GRAVEL, x, y, 104, 98, 92, 16);
+    int rail, tie;
+    if (t == T_RAIL_CORNER) {
+        int dx = 31 - 2 * x, dy = 31 - 2 * y, d = dx * dx + dy * dy, a = dy * 64 / (dx + dy);
+        rail = (d >= 36 && d < 64) || (d >= 576 && d < 676);
+        tie = d >= 16 && d < 900 && (a % 16 == 7 || a % 16 == 8);
+    } else {
+        rail = x == 3 || x == 12;
+        tie = x >= 1 && x <= 14 && (y % 4 == 1 || y % 4 == 2);
+    }
+    if (tie) c = speck(T_PLANKS, x, y, 112, 82, 52, 8);
+    if (t == T_DETECTOR_RAIL || t == T_DETECTOR_RAIL_ON) {          /* a stone plate between the rails, red when it gives power */
+        if (x >= 5 && x <= 10 && y >= 4 && y <= 11) c = speck(T_STONE, x, y, 140, 140, 144, 8);
+        if (x >= 7 && x <= 8 && y >= 6 && y <= 9) c = on ? rgb(240, 40, 30) : rgb(110, 20, 16);
+    }
+    if (gold && (x == 7 || x == 8)) c = on ? rgb(240, 50, 34) : rgb(100, 24, 18);   /* the line that shows power */
+    if (rail) c = gold ? speck(t, x, y, 226, 194, 60, 10) : speck(t, x, y, 170, 170, 176, 10);
+    return c;
 }
 
 void tex_generate(int t, uint16_t out[256])
@@ -1186,6 +1248,7 @@ void tex_generate(int t, uint16_t out[256])
                 c = speck(T_WOOL, x / 2, y / 2, k[0], k[1], k[2], 10);
                 break;
             }
+            if (t >= T_RAIL && t <= T_DETECTOR_RAIL_ON) { c = rail_px(t, x, y); break; }   /* 0.9 */
             if (t >= T_WIRE_J_OFF && t < T_WIRE_J_ON + 16) {             /* 0.7.2: dust with a line to each joined side */
                 int m = (t - T_WIRE_J_OFF) & 15, lit = t >= T_WIRE_J_ON, cx = x == 7 || x == 8, cy = y == 7 || y == 8;
                 int line = (cx && cy) || (cx && ((y < 8 && (m & 1)) || (y > 7 && (m & 2))))

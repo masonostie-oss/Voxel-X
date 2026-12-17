@@ -11,6 +11,7 @@ void     sim_drop_item(Sim *s, fx32 x, fx32 y, fx32 z, item_t it, int n);
 uint32_t sim_hurt(Sim *s, int dmg, int cause);       /* cause: HURT_*, for the death message */
 void     sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* an explosion takes this block */
 void     sim_schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);         /* 0.7: queue one cell's update */
+void     sim_spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n);   /* 0.9: stacks out onto the ground */
 void     sim_schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);  /* the cell and its 6 neighbours */
 
 /* core/redstone.c (0.7) */
@@ -33,6 +34,21 @@ void     home_bed_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_
 void     home_wake(World *w, Sim *s);                  /* 0.8.3: just back to life on the bed: step off beside it, or the world's spawn */
 int      mob_monster_near(const Sim *s, fx32 x, fx32 y, fx32 z, int r);        /* core/mob.c: one that would attack, within r blocks */
 void     rs_plates_tick(World *w, Sim *s);
+int      rs_powered(const World *w, int32_t x, int32_t y, int32_t z);               /* 0.9: power reaches the cell from a side */
+void     rs_changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);  /* 0.9: set a part, and tell what it powers */
+/* core/ride.c (0.9): rails, boats and minecarts */
+void     rail_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);
+int      ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev);   /* 1 if the held item was a rail or vehicle */
+int      ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev);   /* 1 if the use button was on a boat or minecart */
+void     ride_steer(Sim *s, const SimIn *in);          /* the player in a boat paddles the way they look */
+uint32_t ride_tick(World *w, Sim *s, Mob *m);          /* one boat's or minecart's tick */
+void     ride_broken(Sim *s, Mob *m);                  /* what a vehicle leaves when broken */
+void     ride_forget(Sim *s, const Mob *m);            /* a storage cart's slots go with it */
+int      ride_cart_near(const Sim *s, int32_t id);     /* the storage cart whose slots are open is still in reach */
+fx32     ride_seat(const Mob *m);                      /* how high the rider sits above its feet */
+Mob     *mob_add(Sim *s, int kind, int32_t x, int32_t y, int32_t z);   /* core/mob.c: a new creature or vehicle, NULL if full */
+Mob     *mob_aimed(World *w, Sim *s);                  /* core/mob.c: the creature or vehicle the player looks at */
+void     mob_remove(Sim *s, Mob *m);                   /* core/mob.c: gone, and nothing points at it */
 /* core/portal.c (0.7) */
 uint32_t portal_light(World *w, Sim *s, const RayHit *r);   /* flint and steel on a frame: SIM_EV_LIT */
 void     portal_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);

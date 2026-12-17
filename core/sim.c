@@ -132,7 +132,7 @@ Slot *sim_slot(Sim *s, int n)
     if (n >= SLOT_ARMOR && n < SLOT_ARMOR + ARMOR_N) return &s->armor[n - SLOT_ARMOR];   /* 0.7.1 */
     if (n < SLOT_C || (s->open != OPEN_CHEST && s->open != OPEN_FURNACE)) return NULL;
     e = sim_ent(s, s->open_x, s->open_y, s->open_z);
-    if (!e || n - SLOT_C >= (e->kind == ENT_CHEST ? CHEST_N : 3)) return NULL;
+    if (!e || n - SLOT_C >= (e->kind == ENT_CHEST || e->kind == ENT_CART ? CHEST_N : 3)) return NULL;   /* 0.9: a storage cart's 27 */
     return &e->s[n - SLOT_C];
 }
 
@@ -256,6 +256,8 @@ static void spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n, int wait)
         memset(&k[i], 0, sizeof(k[i]));
     }
 }
+
+void sim_spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n) { spill(s, x, y, z, k, n, 10); }   /* 0.9 */
 
 /* ---- block updates (0.5): flowing water and lava, falling sand and gravel, plants losing their ground ----
  * An edit queues its cell and the 6 around it. A queued cell is only looked at and updated while it is
@@ -1208,6 +1210,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     int base = B_AIR, i, rs = 0;
     {
         uint32_t mev = 0;                               /* 0.6.1: a creature in front comes first */
+        if (ride_use(w, s, in, &mev)) return mev;       /* 0.9: a boat or minecart */
         if (mob_use(w, s, &mev)) return mev;
     }
     if (r.hit) {
@@ -1225,6 +1228,10 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
             s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
             return base == B_TABLE ? SIM_EV_OPEN_TABLE : base == B_CHEST ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE;
         }
+    }
+    {
+        uint32_t rev = 0;                               /* 0.9: rails, boats and minecarts */
+        if (ride_place(w, s, in, &r, &rev)) return rev;
     }
     if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
     if (it == I_BOW) return bow_shoot(s);
@@ -1675,7 +1682,9 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         ev |= s->pl.flying ? SIM_EV_FLY_ON : SIM_EV_FLY_OFF;
     }
     /* a table, chest or furnace that is gone or out of reach closes its screen */
-    if (s->open) {
+    if (s->open == OPEN_CHEST && s->open_y == CART_ENT_Y && s->open_z == CART_ENT_Z) {   /* 0.9: a storage cart's slots */
+        if (!ride_cart_near(s, s->open_x)) s->open = OPEN_NONE;
+    } else if (s->open) {
         int base = state_base(world_get(w, s->open_x, s->open_y, s->open_z));
         int64_t dx = s->open_x - fx_floor(s->pl.x), dy = s->open_y - fx_floor(s->pl.y), dz = s->open_z - fx_floor(s->pl.z);   /* 0.8.1: no overflow after a portal */
         int want_b = s->open == OPEN_TABLE ? B_TABLE : s->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
@@ -1710,10 +1719,11 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     }
     if (want(SIM_PLACE, in, &s->place_wait)) ev |= do_place(w, s, in);
     if (s->bow_wait) s->bow_wait--;
+    if (s->riding) ride_steer(s, in);                   /* 0.9: paddling a boat */
     ev |= mobs_tick(w, s);
     if (s->riding) {                                    /* on a pig: the player goes where it goes */
         const Mob *m = &s->mob[s->riding - 1];
-        s->pl.x = m->b.x; s->pl.y = m->b.y + 2458; s->pl.z = m->b.z;
+        s->pl.x = m->b.x; s->pl.y = m->b.y + ride_seat(m); s->pl.z = m->b.z;   /* 0.9: or sits in a boat or minecart */
         s->pl.vx = s->pl.vy = s->pl.vz = 0;
         s->pl.on_ground = 1; s->pl.in_water = 0;
         s->fall_top = s->pl.y;
