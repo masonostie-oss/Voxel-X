@@ -158,7 +158,7 @@ static void fog_setup(int r)
     int z0 = fog_z(r * 0.75f), z1 = fog_z((float)r), span = z1 - z0, shift = 10, i;
     while (shift > 0 && 32 * (0x400 >> shift) < span) shift--;      /* each table entry covers 0x400 >> shift */
     glFogShift(shift);
-    glFogDepth((uint16)z0);
+    *(vu16 *)0x0400035C = (uint16)z0;                            /* GFX_FOG_OFFSET: where the fog starts */
     for (i = 0; i < 32; i++) {
         int d = i * (0x400 >> shift) * 127 / (span > 0 ? span : 1);
         glFogDensity(i, d > 127 ? 127 : d);
