@@ -2374,6 +2374,35 @@ static int drops_of(const Sim *s, item_t it)
     return n;
 }
 
+/* 0.8.1: whole cubes drawn as shapes (spruce and birch planks, ore blocks) take light from the cells they face */
+static void test_fixes081(void)
+{
+    static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
+    World *w = new_world(2, 600);
+    int k;
+    world_reset(w, 7, NULL);
+    fill(w);
+    for (k = 0; k < (int)(sizeof(IDS) / sizeof(IDS[0])); k++) {
+        int32_t x = 3 + 2 * k, z = 4, y = gen_height(w->seed, x, z) + 4;
+        Column *c;
+        MeshChunk *m;
+        int i, lit = 0, n = 0;
+        world_set(w, x, y, z, IDS[k]);
+        while (world_mesh_near(w, 100)) { }
+        c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+        for (m = c->sec[y >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+            const Quad *q = &m->q[i];
+            if (!(q->face & QUAD_FINE) || q->tex != BLOCKS[IDS[k]].tex[0]) continue;
+            n++;
+            lit += (q->light >> 4) > 0;
+        }
+        CHECK(n == 6 && lit == 6, "a whole cube drawn as a shape is lit on every side, not black");
+        world_set(w, x, y, z, B_AIR);
+    }
+    free(w);
+    printf("0.8.1 fixes ok\n");
+}
+
 static void test_signs08(void)
 {
     static Sim s;
@@ -2877,6 +2906,7 @@ int main(void)
     test_farm08();
     test_home08();
     test_signs08();
+    test_fixes081();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

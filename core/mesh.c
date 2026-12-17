@@ -147,6 +147,14 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 if (bi->shape == SHAPE_FLAT && (q.tex == T_WIRE_OFF || q.tex == T_WIRE_ON))
                     q.tex = (uint8_t)((q.tex == T_WIRE_ON ? T_WIRE_J_ON : T_WIRE_J_OFF) + wire_mask(blk, p));
                 q.light = l;
+                if (bi->opaque) {
+                    /* 0.8.1: a whole cube drawn as a shape (spruce planks, ore blocks) holds no light of its own;
+                     * each face takes the light of the cell it faces, as plain cubes do, or it draws black */
+                    uint8_t fl = lit[p + STRIDE[a[0]] * SIGN[f]];
+                    if (bi->emit) fl |= 15;
+                    if (w->lean_mesh) fl = (uint8_t)(lean_level(fl >> 4) << 4 | lean_level(fl & 15));
+                    q.light = fl;
+                }
                 emit(w, s, q);
             }
         }
