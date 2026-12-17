@@ -66,8 +66,15 @@ static int setting(const char *key)
     fclose(f);
     return v;
 }
-/* tap a settings row (0..3 on a page) n times */
-static void tap_row(int row, int n) { while (n-- > 0) tap(128, 64 + row * 22); }
+/* 0.7.6 settings: category tabs on the left (all four show here: Video, Controls, Map, World), rows on the
+ * right. A row's middle toggles a switch; a slider has - at x 174-187, its bar from 190 to 235 and + at 238-251;
+ * segmented values end at x 252 */
+static int row_y(int row) { return 24 + row * 21 + 9; }
+static void tab(int cat) { tap(29, 34 + cat * 24); }
+static void tap_row(int row) { tap(140, row_y(row)); }
+static void row_minus(int row) { tap(182, row_y(row)); }
+static void row_plus(int row) { tap(246, row_y(row)); }
+static void settings_back(void) { tap(29, 178); }
 
 /* a pretend clock: every reading is 0.7 ms after the last, so the per-frame budgets are exercised */
 static uint32_t fake_us;
@@ -191,29 +198,59 @@ int main(int argc, char **argv)
     printf("import ok\n");
 
     /* 0.7.5: every setting, from the title. Each change is stored at once, and later shows in the scene.
-     * DSi page 1: look, invert, view, brightness; page 2: hand, FPS, map, parity check.
-     * PC page 1: look, invert, view, field of view; page 2: brightness, hand, FPS, map; page 3: parity check */
+     * 0.7.6: by category. Video: view (DSi: 24 or 32 blocks; PC: chunks slider), field of view (PC),
+     * brightness, hand, FPS. Controls: look speed, invert. Map: map. World: parity check (from the title) */
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
     tap(128, 110);                                   /* Settings */
-    tap_row(0, 1); CHECK(setting("look") == 4);
-    tap_row(0, 4); CHECK(setting("look") == 3);      /* 1..5 and round */
-    tap_row(1, 1); CHECK(setting("invert") == 1);
-    tap_row(1, 1); CHECK(setting("invert") == 0);
-    if (is_ds) { tap_row(2, 1); CHECK(setting("dsview") == 24); }   /* 32 -> 24, kept for the world below */
-    else { tap_row(2, 1); CHECK(setting("view") == 7); tap_row(2, 6); CHECK(setting("view") == 6); }
-    if (!is_ds) { tap_row(3, 1); CHECK(setting("fov") == 80); tap_row(3, 6); CHECK(setting("fov") == 70); }
-    else { tap_row(3, 1); CHECK(setting("bright") == 2); tap_row(3, 2); CHECK(setting("bright") == 1); }
-    tap(128, 152);                                   /* More settings */
-    if (!is_ds) { tap_row(0, 1); CHECK(setting("bright") == 2); tap_row(0, 2); CHECK(setting("bright") == 1); }
-    tap_row(is_ds ? 0 : 1, 1); CHECK(setting("hand") == 0);
-    tap_row(is_ds ? 0 : 1, 1); CHECK(setting("hand") == 1);
-    tap_row(is_ds ? 1 : 2, 1); CHECK(setting("fps") == 0);
-    tap_row(is_ds ? 1 : 2, 1); CHECK(setting("fps") == 1);
-    tap_row(is_ds ? 2 : 3, 1); CHECK(setting("map") == 1);
-    tap_row(is_ds ? 2 : 3, 2); CHECK(setting("map") == 0);
-    if (!is_ds) tap(128, 152);                       /* More settings: page 3 */
-    tap_row(is_ds ? 3 : 0, 1);                       /* Parity check */
+    tab(1);                                          /* Controls */
+    row_plus(0); CHECK(setting("look") == 4);
+    tap(191, row_y(0)); CHECK(setting("look") == 1); /* the slider's left end */
+    tap(235, row_y(0)); CHECK(setting("look") == 5); /* and its right end */
+    {                                                /* drag along it to the middle */
+        memset(&in, 0, sizeof(in));
+        in.ptr_down = 1; in.ptr_x = 191; in.ptr_y = row_y(0); in.ptr_moved = 1;
+        frame(&in);
+        CHECK(setting("look") == 1);
+        in.ptr_x = 211;
+        frame(&in);
+        in.ptr_down = 0; in.ptr_moved = 0;
+        frame(&in);
+        CHECK(setting("look") == 3);
+    }
+    row_plus(0); row_plus(0); CHECK(setting("look") == 5);   /* stops at 5 */
+    row_minus(0); row_minus(0); CHECK(setting("look") == 3);
+    tap_row(1); CHECK(setting("invert") == 1);
+    tap_row(1); CHECK(setting("invert") == 0);
+    tab(0);                                          /* Video */
+    if (is_ds) { tap(160, row_y(0)); CHECK(setting("dsview") == 24); }   /* 32 -> 24, kept for the world below */
+    else { row_plus(0); CHECK(setting("view") == 7); row_minus(0); CHECK(setting("view") == 6); }
+    if (!is_ds) {
+        row_plus(1); CHECK(setting("fov") == 80);
+        tap(235, row_y(1)); CHECK(setting("fov") == 110);
+        row_plus(1); CHECK(setting("fov") == 110);   /* stops at 110 */
+        tap(191, row_y(1)); CHECK(setting("fov") == 50);
+        row_plus(1); row_plus(1); CHECK(setting("fov") == 70);
+    }
+    tap(231, row_y(is_ds ? 1 : 2)); CHECK(setting("bright") == 2);   /* Bright */
+    tap(146, row_y(is_ds ? 1 : 2)); CHECK(setting("bright") == 0);   /* Moody */
+    tap(187, row_y(is_ds ? 1 : 2)); CHECK(setting("bright") == 1);   /* Normal */
+    tap_row(is_ds ? 2 : 3); CHECK(setting("hand") == 0);
+    tap_row(is_ds ? 2 : 3); CHECK(setting("hand") == 1);
+    tap_row(is_ds ? 3 : 4); CHECK(setting("fps") == 0);
+    tap_row(is_ds ? 3 : 4); CHECK(setting("fps") == 1);
+    {                                                /* the Video tab, to look at */
+        FILE *f = fopen("build/t_app/settings.raw", "wb");
+        CHECK(f);
+        fwrite(is_ds ? bot_px : top_px, 2, 256 * 192, f);
+        fclose(f);
+    }
+    tab(2);                                          /* Map */
+    tap(208, row_y(0)); CHECK(setting("map") == 1);  /* Large */
+    tap(240, row_y(0)); CHECK(setting("map") == 2);  /* Off */
+    tap(170, row_y(0)); CHECK(setting("map") == 0);  /* Small */
+    tab(3);                                          /* World */
+    tap(232, row_y(0));                              /* Parity check: Run */
     CHECK(app_message() && !strcmp(app_message(), "Simulation check finished."));
     frame(NULL);
     {
@@ -225,7 +262,7 @@ int main(int argc, char **argv)
     printf("every setting stored at once ok\n");
     /* survival: holding break digs the block under the player after a while */
     tap(128, 152);                                   /* OK */
-    tap(128, 176);                                   /* Back to the title */
+    settings_back();                                 /* Back to the title */
     tap(128, 83);                                    /* Play */
     tap(128, 74);                                    /* New World (survival) */
     tap(128, 152);                                   /* Create */
@@ -323,10 +360,9 @@ int main(int argc, char **argv)
     load_world();
     press(K_PAUSE);
     tap(128, 130);                                   /* Settings */
-    tap(128, 152);                                   /* More settings */
-    if (!is_ds) tap(128, 152);
-    tap_row(is_ds ? 3 : 0, 1);                       /* Record replay */
-    tap(128, 176);                                   /* Back */
+    tab(3);                                          /* World */
+    tap_row(0);                                      /* Record replay */
+    settings_back();
     tap(128, 74);                                    /* Resume */
     CHECK(app_wants_mouse());
     memset(&in, 0, sizeof(in));

@@ -65,7 +65,7 @@ static struct {
     int look, invert, show_fps, view;
     int ds_view;                        /* DSi view distance in blocks: 24 or 32 (0.7.6: drawn round, was 16 or 32) */
     int fov, bright, hand, vsync, fullscreen;   /* 0.7.4 */
-    int set_page;
+    int set_tab;                        /* 0.7.6: the settings category shown */
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
     int map;                            /* 0.7.5: the minimap: 0 small, 1 large, 2 off */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
@@ -268,14 +268,33 @@ static int inside(int px, int py, int x, int y, int w, int h)
     return px >= x && px < x + w && py >= y && py < y + h;
 }
 
-static int button(Canvas *c, int x, int y, int w, int h, const char *label)
+/* 0.7.6: one tappable or focusable area. d-pad focus and taps work as for every button: it counts
+ * when the press and the release are both inside it, or OK is pressed while it has focus */
+static int hit_area(int x, int y, int w, int h, int *focused)
 {
-    int id = A.nbtn++, on;
+    int id = A.nbtn++;
     if (A.in->ptr_moved && inside(A.in->ptr_x, A.in->ptr_y, x, y, w, h)) A.focus = id;
-    on = A.focus == id;
-    fill(c, x, y, w, h, COL(2, 2, 2));
-    fill(c, x + 1, y + 1, w - 2, h - 2, on ? COL(14, 20, 12) : COL(13, 13, 14));
-    fill(c, x + 1, y + 1, w - 2, 1, on ? COL(22, 28, 20) : COL(19, 19, 20));
+    *focused = A.focus == id;
+    if (A.released && inside(A.press_x, A.press_y, x, y, w, h)
+        && inside(A.last_x, A.last_y, x, y, w, h)) {
+        A.released = 0;
+        return 1;
+    }
+    if (*focused && (A.in->pressed & K_OK)) return 1;
+    return 0;
+}
+
+/* 0.7.6: flat buttons, as on Bedrock: a solid face with a darker bottom edge and a thin dark outline.
+ * Focus lightens the face and turns the outline white; lit (a chosen tab or value) is green */
+static void button_face(Canvas *c, int x, int y, int w, int h, const char *label, int on, int lit)
+{
+    uint16_t face = lit ? (on ? COL(12, 24, 10) : COL(9, 20, 8)) : (on ? COL(18, 18, 19) : COL(13, 13, 14));
+    uint16_t edge = lit ? (on ? COL(6, 14, 5) : COL(4, 11, 4)) : (on ? COL(10, 10, 11) : COL(7, 7, 8));
+    uint16_t ink = on ? COL(31, 31, 22) : COL(30, 30, 30);
+    int fh = h - 3;                                    /* the face, above the bottom edge */
+    fill(c, x, y, w, h, on ? COL(31, 31, 31) : COL(1, 1, 1));
+    fill(c, x + 1, y + 1, w - 2, h - 2, edge);
+    fill(c, x + 1, y + 1, w - 2, fh - 1, face);
     if (text_w(label, 1) > w - 4 && h >= 20 && strlen(label) < 128) {   /* 0.7: too wide, so two lines, split at a space */
         char a[128];
         size_t len = strlen(label), cut = 0, k;
@@ -283,19 +302,23 @@ static int button(Canvas *c, int x, int y, int w, int h, const char *label)
             if (label[k] == ' ' && (int)k * 6 <= w - 4 && (!cut || label[k + 1] == '+' || label[cut + 1] != '+')) cut = k;
         if (cut) {
             memcpy(a, label, cut); a[cut] = 0;
-            text(c, x + (w - text_w(a, 1)) / 2, y + 1, a, on ? COL(31, 31, 20) : COL(29, 29, 29), 1);
-            text(c, x + (w - text_w(label + cut + 1, 1)) / 2, y + h / 2, label + cut + 1, on ? COL(31, 31, 20) : COL(29, 29, 29), 1);
+            text(c, x + (w - text_w(a, 1)) / 2, y + 1, a, ink, 1);
+            text(c, x + (w - text_w(label + cut + 1, 1)) / 2, y + h / 2, label + cut + 1, ink, 1);
         }
     } else
-    text(c, x + (w - text_w(label, 1)) / 2, y + (h - 10) / 2, label,
-         on ? COL(31, 31, 20) : COL(29, 29, 29), 1);
-    if (A.released && inside(A.press_x, A.press_y, x, y, w, h)
-        && inside(A.last_x, A.last_y, x, y, w, h)) {
-        A.released = 0;
-        return 1;
-    }
-    if (on && (A.in->pressed & K_OK)) return 1;
-    return 0;
+    text(c, x + (w - text_w(label, 1)) / 2, y + (fh - 10 + 1) / 2, label, ink, 1);
+}
+
+static int button_lit(Canvas *c, int x, int y, int w, int h, const char *label, int lit)
+{
+    int on, hit = hit_area(x, y, w, h, &on);
+    button_face(c, x, y, w, h, label, on, lit);
+    return hit;
+}
+
+static int button(Canvas *c, int x, int y, int w, int h, const char *label)
+{
+    return button_lit(c, x, y, w, h, label, 0);
 }
 
 static void message(int back, const char *a, const char *b, const char *c)
@@ -527,31 +550,6 @@ static int setting_shown(int k)
     if (k == S_RECORD) return A.settings_back == ST_PAUSE;
     if (k == S_PARITY) return A.settings_back == ST_TITLE;
     return 1;
-}
-
-static void setting_label(int k, char *buf, size_t n)
-{
-    switch (k) {
-    case S_LOOK:   snprintf(buf, n, "Look speed: %d", A.look); break;
-    case S_INVERT: snprintf(buf, n, "%s", A.invert ? "Invert Y: On" : "Invert Y: Off"); break;
-    case S_VIEW:
-        if (A.p.is_ds && A.p.max_radius < 3) snprintf(buf, n, "%s", "View: 24 blocks (fixed)");
-        else if (A.p.is_ds) snprintf(buf, n, "View: %d blocks", A.ds_view);
-        else snprintf(buf, n, "View: %d chunks", A.view);
-        break;
-    case S_FOV:    snprintf(buf, n, "Field of view: %d", A.fov); break;
-    case S_BRIGHT: snprintf(buf, n, "Brightness: %s", BRIGHT_NAME[A.bright]); break;
-    case S_HAND:   snprintf(buf, n, "%s", A.hand ? "Show hand: On" : "Show hand: Off"); break;
-    case S_FPS:    snprintf(buf, n, "%s", A.show_fps ? "FPS and frame time: On" : "FPS and frame time: Off"); break;
-    case S_MAP:    snprintf(buf, n, "Map: %s", MAP_NAME[A.map]); break;
-    case S_FULL:
-        if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();
-        snprintf(buf, n, "%s", A.fullscreen ? "Full screen: On" : "Full screen: Off");
-        break;
-    case S_VSYNC:  snprintf(buf, n, "%s", A.vsync ? "VSync: On" : "VSync: Off"); break;
-    case S_RECORD: snprintf(buf, n, "%s", A.recording ? "Recording: On" : "Record replay: Off"); break;
-    default:       snprintf(buf, n, "%s", "Parity check"); break;
-    }
 }
 
 /* ---------------------------------------------------------------- game */
@@ -1416,6 +1414,218 @@ static void title_art(Canvas *top)
     centred(top, y + 34, "Ostie Works  v" VERSION, COL(22, 22, 22), 1);
 }
 
+/* ---- 0.7.6 settings: category tabs down the left, the chosen category's settings on the right.
+ * Two-state settings are switches, numbers are sliders, short lists of named values are segmented
+ * buttons. Which settings a build shows is still SETTING_ON[] and setting_shown(); a tab with nothing
+ * shown is left out. Laid out on 256x192 and centred on a wider PC canvas. */
+enum { CAT_VIDEO, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_COUNT };
+static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Controls", "Map", "World" };
+static const uint8_t SETTING_CAT[S_COUNT] = {
+    CAT_CONTROLS, CAT_CONTROLS,                         /* look speed, invert */
+    CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO,   /* view, field of view, brightness, hand, FPS */
+    CAT_MAP,                                            /* map */
+    CAT_VIDEO, CAT_VIDEO,                               /* full screen, vsync */
+    CAT_WORLD, CAT_WORLD,                               /* record a replay, parity check */
+};
+static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
+
+#define SET_TAB_X 2                                     /* from the layout's left edge */
+#define SET_TAB_W 54
+#define SET_PX 60                                       /* the settings panel */
+#define SET_PW 194
+#define SET_ROW_Y(r) (24 + (r) * 21)
+#define SET_ROW_H 18
+
+static void draw_switch(Canvas *c, int x, int y, int on, int focused)
+{
+    fill(c, x, y, 26, 14, focused ? COL(31, 31, 31) : COL(1, 1, 1));
+    fill(c, x + 1, y + 1, 24, 12, on ? COL(9, 20, 8) : COL(6, 6, 7));
+    fill(c, x + 1, y + 11, 24, 2, on ? COL(4, 11, 4) : COL(3, 3, 4));
+    fill(c, x + (on ? 14 : 2), y + 2, 10, 10, on ? COL(30, 30, 30) : COL(19, 19, 20));
+}
+
+/* a bar with a knob from lo to hi in steps of st: tap or drag along it; - and + at its ends for the
+ * d-pad and keys. 78 px wide. Gives the value it now shows */
+static int slider(Canvas *c, int x, int y, int v, int lo, int hi, int st)
+{
+    int n = (hi - lo) / st, bx = x + 16, bw = 46, kw = 6, pos;
+    if (button(c, x, y + 2, 14, 14, "-") && v > lo) v -= st;
+    if (A.in->ptr_down && inside(A.press_x, A.press_y, bx - 1, y, bw + 2, SET_ROW_H)) {
+        int i = ((A.last_x - bx - kw / 2) * n + (bw - kw) / 2) / (bw - kw);
+        if (A.last_x - bx - kw / 2 < 0) i = 0;
+        if (i > n) i = n;
+        v = lo + i * st;
+    }
+    if (button(c, bx + bw + 2, y + 2, 14, 14, "+") && v < hi) v += st;
+    pos = (v - lo) / st * (bw - kw) / n;
+    fill(c, bx, y + 7, bw, 4, COL(2, 2, 2));
+    fill(c, bx, y + 7, pos + kw / 2, 4, COL(9, 20, 8));
+    fill(c, bx + pos, y + 2, kw, 14, COL(1, 1, 1));
+    fill(c, bx + pos + 1, y + 3, kw - 2, 12, COL(27, 27, 28));
+    return v;
+}
+
+/* one small button per value, ending at x_end, the current one lit. Gives the chosen value */
+static int segments(Canvas *c, int x_end, int y, const char *const *names, int n, int cur)
+{
+    int i, x = x_end + 2;
+    for (i = 0; i < n; i++) x -= text_w(names[i], 1) + 8;
+    for (i = 0; i < n; i++) {
+        int w = text_w(names[i], 1) + 6;
+        if (button_lit(c, x, y + 1, w, 16, names[i], i == cur)) cur = i;
+        x += w + 2;
+    }
+    return cur;
+}
+
+static int setting_value(int k)
+{
+    switch (k) {
+    case S_LOOK:   return A.look;
+    case S_INVERT: return A.invert;
+    case S_VIEW:   return A.p.is_ds ? A.ds_view : A.view;
+    case S_FOV:    return A.fov;
+    case S_BRIGHT: return A.bright;
+    case S_HAND:   return A.hand;
+    case S_FPS:    return A.show_fps;
+    case S_MAP:    return A.map;
+    case S_FULL:
+        if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();   /* F11 changes it too */
+        return A.fullscreen;
+    case S_VSYNC:  return A.vsync;
+    case S_RECORD: return A.recording;
+    default:       return 0;
+    }
+}
+
+/* draws one setting's row; gives its new value (the same when untouched), or 1 for the parity check */
+static int setting_row(Canvas *c, int ox, int k, int y)
+{
+    char buf[48];
+    int px = ox + SET_PX, r = px + SET_PW - 2, v = setting_value(k), on;
+    const char *name = NULL;
+    switch (k) {
+    case S_INVERT: name = "Invert Y"; break;
+    case S_HAND:   name = "Show hand"; break;
+    case S_FPS:    name = "FPS and frame time"; break;
+    case S_FULL:   name = "Full screen"; break;
+    case S_VSYNC:  name = "VSync"; break;
+    case S_RECORD: name = "Record replay"; break;
+    default: break;
+    }
+    if (name) {                                         /* a switch: the whole row is the target */
+        int hit = hit_area(px, y, SET_PW, SET_ROW_H, &on);
+        fill(c, px, y, SET_PW, SET_ROW_H, on ? COL(9, 9, 10) : COL(4, 4, 5));
+        text(c, px + 3, y + 4, name, COL(30, 30, 30), 1);
+        draw_switch(c, r - 26, y + 2, v, on);
+        return hit ? !v : v;
+    }
+    fill(c, px, y, SET_PW, SET_ROW_H, COL(4, 4, 5));
+    switch (k) {
+    case S_LOOK:
+        snprintf(buf, sizeof(buf), "Look speed: %d", v);
+        text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
+        return slider(c, r - 78, y, v, 1, 5, 1);
+    case S_FOV:
+        snprintf(buf, sizeof(buf), "Field of view: %d", v);
+        text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
+        return slider(c, r - 78, y, v, 50, 110, 10);
+    case S_VIEW:
+        if (!A.p.is_ds) {
+            snprintf(buf, sizeof(buf), "View: %d chunks", v);
+            text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
+            return slider(c, r - 78, y, v, 4, 10, 1);
+        }
+        if (A.p.max_radius < 3) {                       /* not enough memory for 32 */
+            text(c, px + 3, y + 4, "View: 24 blocks (fixed)", COL(22, 22, 22), 1);
+            return v;
+        }
+        text(c, px + 3, y + 4, "View", COL(30, 30, 30), 1);
+        return segments(c, r, y, DSVIEW_NAME, 2, v == 32) ? 32 : 24;
+    case S_BRIGHT:
+        text(c, px + 3, y + 4, "Brightness", COL(30, 30, 30), 1);
+        return segments(c, r, y, BRIGHT_NAME, 3, v);
+    case S_MAP:
+        text(c, px + 3, y + 4, "Map", COL(30, 30, 30), 1);
+        return segments(c, r, y, MAP_NAME, 3, v);
+    default:                                            /* parity check: an action */
+        text(c, px + 3, y + 4, "Parity check", COL(30, 30, 30), 1);
+        return button(c, r - 40, y + 1, 40, 16, "Run");
+    }
+}
+
+static void settings_screen(Canvas *bot, int back)
+{
+    char buf[64];
+    int ox = (bot->w - 256) / 2, has[CAT_COUNT] = { 0 }, k, cat, j = 0, row = 0;
+    int pressed = -1, nv = 0;
+    for (k = 0; k < S_COUNT; k++) if (setting_shown(k)) has[SETTING_CAT[k]] = 1;
+    if (A.set_tab < 0 || A.set_tab >= CAT_COUNT || !has[A.set_tab])
+        for (A.set_tab = 0; A.set_tab < CAT_COUNT - 1 && !has[A.set_tab]; A.set_tab++) {}
+    centred(bot, 7, "Settings", COL(31, 31, 31), 1);
+    for (cat = 0; cat < CAT_COUNT; cat++) {
+        if (!has[cat]) continue;
+        if (button_lit(bot, ox + SET_TAB_X, 24 + j * 24, SET_TAB_W, 20, CAT_NAME[cat], cat == A.set_tab)) A.set_tab = cat;
+        j++;
+    }
+    for (k = 0; k < S_COUNT; k++) {
+        int v;
+        if (!setting_shown(k) || SETTING_CAT[k] != A.set_tab) continue;
+        v = setting_row(bot, ox, k, SET_ROW_Y(row));
+        if (k == S_PARITY ? v : v != setting_value(k)) { pressed = k; nv = v; }
+        row++;
+        if (k == S_PARITY || k == S_RECORD)             /* a line on what it does */
+            text(bot, ox + SET_PX + 3, SET_ROW_Y(row) + 4,
+                 k == S_PARITY ? "Runs the PC and DSi match check" : "Keeps replay.orp in this world",
+                 COL(20, 20, 21), 1);
+    }
+    switch (pressed) {
+    case S_LOOK:   A.look = nv; break;
+    case S_INVERT: A.invert = nv; break;
+    case S_VIEW:
+        if (!A.p.is_ds) A.view = nv;
+        else if (A.p.max_radius >= 3) A.ds_view = nv;   /* 24 draws about half as much: smoother in busy biomes */
+        /* 0.7.5: the PC said nothing here before; on both, a new view distance needs the world loaded again */
+        if (A.settings_back == ST_PAUSE && (!A.p.is_ds || A.p.max_radius >= 3)) toast("View changes when you next open a world");
+        break;
+    case S_FOV:    A.fov = nv; break;
+    case S_BRIGHT: A.bright = nv; break;
+    case S_HAND:   A.hand = nv; break;
+    case S_FPS:    A.show_fps = nv; break;
+    case S_MAP:    A.map = nv; break;
+    case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
+    case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
+    case S_RECORD: {
+        if (A.recording) stop_recording();
+        else {
+            char rp[SAVE_PATH_MAX + 16];
+            snprintf(rp, sizeof(rp), "%s/replay.orp", A.save.dir);
+            A.recording = rec_start(&A.rec, rp, A.save.meta.seed, A.w.gen, &A.sim);
+            /* a replay starts from the seed's own terrain, so earlier edits make it play back differently */
+            toast(!A.recording ? "Could not start recording"
+                  : world_has_edits() ? "Recording: edited world, may not replay"
+                  : "Recording (replay.orp)");
+        }
+        break;
+    }
+    case S_PARITY: {
+        uint32_t h, h2;
+        init_world_mem();
+        h = core_check(&A.w);
+        h2 = sim_selftest(&A.w);
+        world_reset(&A.w, 0, NULL);
+        snprintf(buf, sizeof(buf), "Result: %08X  sim %08X", (unsigned)h, (unsigned)h2);
+        message(ST_SETTINGS, "Simulation check finished.", buf, "PC and DSi should match.");
+        break;
+    }
+    default: break;
+    }
+    /* 0.7.5: kept at once, not only on Back, so closing the window or turning the DSi off keeps the change */
+    if (pressed >= 0 && pressed != S_RECORD && pressed != S_PARITY) store_settings();
+    if (A.state != ST_SETTINGS) return;
+    if (button(bot, ox + SET_TAB_X, 168, SET_TAB_W, 20, "Back") || back) { store_settings(); set_state(A.settings_back); }
+}
+
 #define BW 180
 #define BX ((bot->w - BW) / 2)
 
@@ -1592,68 +1802,9 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         break;
     }
 
-    case ST_SETTINGS: {
-        int list[S_COUNT], n = 0, per, pages, k, slot, pressed = -1;
-        for (k = 0; k < S_COUNT; k++) if (setting_shown(k)) list[n++] = k;
-        per = n > 5 ? 4 : 5;                          /* five rows fit above Back; with more, the fifth turns the page */
-        pages = (n + per - 1) / per;
-        if (A.set_page >= pages) A.set_page = 0;
-        snprintf(buf, sizeof(buf), pages > 1 ? "Settings (%d of %d)" : "Settings", A.set_page + 1, pages);
-        centred(bot, 40, buf, COL(31, 31, 31), 1);
-        for (slot = 0; slot < per && A.set_page * per + slot < n; slot++) {
-            k = list[A.set_page * per + slot];
-            setting_label(k, buf, sizeof(buf));
-            if (button(bot, BX, 54 + slot * 22, BW, 20, buf)) pressed = k;
-        }
-        if (pages > 1 && button(bot, BX, 142, BW, 20, A.set_page + 1 < pages ? "More settings" : "First page"))
-            A.set_page = (A.set_page + 1) % pages;
-        switch (pressed) {
-        case S_LOOK:   A.look = A.look % 5 + 1; break;
-        case S_INVERT: A.invert = !A.invert; break;
-        case S_VIEW:
-            if (!A.p.is_ds) A.view = A.view >= 10 ? 4 : A.view + 1;
-            else if (A.p.max_radius >= 3) A.ds_view = A.ds_view == 32 ? 24 : 32;   /* 24 draws about half as much: smoother in busy biomes */
-            /* 0.7.5: the PC said nothing here before; on both, a new view distance needs the world loaded again */
-            if (A.settings_back == ST_PAUSE && (!A.p.is_ds || A.p.max_radius >= 3)) toast("View changes when you next open a world");
-            break;
-        case S_FOV:    A.fov = A.fov >= 110 ? 50 : A.fov + 10; break;
-        case S_BRIGHT: A.bright = (A.bright + 1) % 3; break;
-        case S_HAND:   A.hand = !A.hand; break;
-        case S_FPS:    A.show_fps = !A.show_fps; break;
-        case S_MAP:    A.map = (A.map + 1) % 3; break;
-        case S_FULL:   A.fullscreen = !A.fullscreen; A.p.set_fullscreen(A.fullscreen); break;
-        case S_VSYNC:  A.vsync = !A.vsync; A.p.set_vsync(A.vsync); break;
-        case S_RECORD: {
-            if (A.recording) stop_recording();
-            else {
-                char rp[SAVE_PATH_MAX + 16];
-                snprintf(rp, sizeof(rp), "%s/replay.orp", A.save.dir);
-                A.recording = rec_start(&A.rec, rp, A.save.meta.seed, A.w.gen, &A.sim);
-                /* a replay starts from the seed's own terrain, so earlier edits make it play back differently */
-                toast(!A.recording ? "Could not start recording"
-                      : world_has_edits() ? "Recording: edited world, may not replay"
-                      : "Recording (replay.orp)");
-            }
-            break;
-        }
-        case S_PARITY: {
-            uint32_t h, h2;
-            init_world_mem();
-            h = core_check(&A.w);
-            h2 = sim_selftest(&A.w);
-            world_reset(&A.w, 0, NULL);
-            snprintf(buf, sizeof(buf), "Result: %08X  sim %08X", (unsigned)h, (unsigned)h2);
-            message(ST_SETTINGS, "Simulation check finished.", buf, "PC and DSi should match.");
-            break;
-        }
-        default: break;
-        }
-        /* 0.7.5: kept at once, not only on Back, so closing the window or turning the DSi off keeps the change */
-        if (pressed >= 0 && pressed != S_RECORD && pressed != S_PARITY) store_settings();
-        if (A.state != ST_SETTINGS) break;
-        if (button(bot, BX, 166, BW, 20, "Back") || back) { store_settings(); A.set_page = 0; set_state(A.settings_back); }
+    case ST_SETTINGS:
+        settings_screen(bot, back);
         break;
-    }
 
     case ST_MESSAGE:
         for (i = 0; i < 3; i++) centred(bot, 70 + i * 16, A.msg[i], COL(31, 31, 31), 1);
