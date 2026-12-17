@@ -2746,6 +2746,139 @@ static void test_bugs081(void)
     printf("0.8.1 bug hunt ok\n");
 }
 
+static void test_bugs082(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, k, most, some;
+    uint32_t ev;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.yaw = 32768; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    in.yaw = 32768;
+    step_n(w, &s, &in, 2);
+
+    /* 1. a torch or a redstone torch stands on a fence post, and comes off with it */
+    for (i = 0; i < 2; i++) {
+        item_t hold = i ? B_REDSTONE_TORCH : B_TORCH;
+        world_set(w, 8, 101, 4, B_FENCE);
+        memset(s.inv.s, 0, sizeof(s.inv.s));
+        memset(s.drop, 0, sizeof(s.drop));
+        s.inv.s[0].item = hold; s.inv.s[0].count = 1; in.sel = 0;
+        for (k = -16000; k <= 6000; k += 50) {          /* aimed at the post's top */
+            RayHit r;
+            s.pl.pitch = (int16_t)k;
+            r = player_raycast(w, &s.pl);
+            if (r.hit && r.x == 8 && r.y == 101 && r.z == 4 && r.py == 102) break;
+        }
+        in.pitch = (int16_t)k;
+        in.press = in.held = SIM_PLACE;
+        ev = sim_step(w, &s, &in);
+        in.press = in.held = 0;
+        step_n(w, &s, &in, 3);
+        CHECK(k <= 6000 && (ev & SIM_EV_PLACED) && state_base(world_get(w, 8, 102, 4)) == hold, "a torch goes on top of a fence");
+        sim_set_block(w, &s, 8, 101, 4, B_AIR);
+        step_n(w, &s, &in, 4);
+        CHECK(world_get(w, 8, 102, 4) == B_AIR && count_item(&s, hold) == 1, "and drops when the fence goes");
+    }
+
+    /* 2. a painting or a trapdoor aimed at tall grass or thin snow goes in its place, on the wall behind it */
+    world_set(w, 8, 101, 3, B_STONE);
+    for (i = 0; i < 4; i++) {
+        bid_t cover = i & 1 ? B_SNOW_LAYER : B_TALL_GRASS;
+        item_t hold = i < 2 ? B_PAINTING : B_TRAPDOOR;
+        world_set(w, 8, 101, 4, cover);
+        memset(s.inv.s, 0, sizeof(s.inv.s));
+        s.inv.s[0].item = hold; s.inv.s[0].count = 1; in.sel = 0;
+        in.pitch = (int16_t)aim_pitch(w, &s.pl, 8, 101, 4);
+        in.press = in.held = SIM_PLACE;
+        ev = sim_step(w, &s, &in);
+        in.press = in.held = 0;
+        step_n(w, &s, &in, 3);
+        CHECK((ev & SIM_EV_PLACED) && state_base(world_get(w, 8, 101, 4)) == hold && strstr(BLOCKS[world_get(w, 8, 101, 4)].props, "facing=south"),
+              "a painting or trapdoor goes in place of tall grass or snow");
+        world_set(w, 8, 101, 4, B_AIR);
+    }
+    world_set(w, 8, 101, 3, B_AIR);
+
+    /* 3. water running past a painting leaves it hanging */
+    world_set(w, 10, 101, 10, (bid_t)state_from_name("painting[facing=north,art=1]"));
+    sim_set_block(w, &s, 9, 101, 10, B_WATER);
+    sim_set_block(w, &s, 11, 102, 10, (bid_t)state_from_name("lava"));
+    step_n(w, &s, &in, 200);
+    CHECK(state_base(world_get(w, 10, 101, 10)) == B_PAINTING, "flowing water and lava leave a painting alone");
+    for (k = 0; k < 2; k++) {
+        sim_set_block(w, &s, 9 + 2 * k, 101 + k, 10, B_AIR);
+    }
+    step_n(w, &s, &in, 300);
+    for (k = 0; k < 4; k++) for (i = 101; i < 104; i++) {   /* let the rest drain */
+        if (BLOCKS[world_get(w, 7 + k, i, 10)].liquid) world_set(w, 7 + k, i, 10, B_AIR);
+        if (BLOCKS[world_get(w, 7 + k, i, 9)].liquid) world_set(w, 7 + k, i, 9, B_AIR);
+    }
+    world_set(w, 10, 101, 10, B_AIR);
+    for (k = 0; k < 24; k++) for (i = 101; i < 104; i++) { int z; for (z = 0; z < 11; z++) if (BLOCKS[world_get(w, k - 2, i, z)].liquid) world_set(w, k - 2, i, z, B_AIR); }
+    step_n(w, &s, &in, 2);
+
+    /* 4. sugar cane that loses its water, or its ground, pops off at once */
+    memset(s.drop, 0, sizeof(s.drop)); memset(s.inv.s, 0, sizeof(s.inv.s));
+    world_set(w, 16, 100, 6, B_DIRT);
+    world_set(w, 17, 100, 6, B_WATER);
+    world_set(w, 16, 101, 6, B_SUGAR_CANE);
+    world_set(w, 16, 102, 6, B_SUGAR_CANE);
+    sim_set_block(w, &s, 17, 100, 6, B_STONE);
+    step_n(w, &s, &in, 4);
+    CHECK(world_get(w, 16, 101, 6) == B_AIR && world_get(w, 16, 102, 6) == B_AIR && count_item(&s, B_SUGAR_CANE) == 2,
+          "sugar cane whose water is gone breaks straight away");
+    memset(s.drop, 0, sizeof(s.drop));
+    world_set(w, 17, 100, 6, B_WATER);
+    world_set(w, 16, 101, 6, B_SUGAR_CANE);
+    world_set(w, 16, 102, 6, B_SUGAR_CANE);
+    sim_set_block(w, &s, 16, 100, 6, B_AIR);
+    step_n(w, &s, &in, 4);
+    CHECK(world_get(w, 16, 101, 6) == B_AIR && world_get(w, 16, 102, 6) == B_AIR && count_item(&s, B_SUGAR_CANE) == 2,
+          "sugar cane whose ground is gone breaks straight away");
+    world_set(w, 16, 100, 6, B_STONE); world_set(w, 17, 100, 6, B_STONE);
+    for (k = 0; k < 4; k++) for (i = 0; i < 4; i++) if (BLOCKS[world_get(w, 15 + k, 101, 4 + i)].liquid) world_set(w, 15 + k, 101, 4 + i, B_AIR);
+    step_n(w, &s, &in, 2);
+
+    /* 5. a door (or a bed) caught in an explosion gives at most one item back */
+    for (i = 0, most = 0, some = 0; i < 64; i++) {
+        int n;
+        memset(s.drop, 0, sizeof(s.drop)); memset(s.inv.s, 0, sizeof(s.inv.s));
+        world_set(w, 12, 101, 4, (bid_t)state_from_name("oak_door[facing=south,half=lower,open=false]"));
+        world_set(w, 12, 102, 4, (bid_t)state_from_name("oak_door[facing=south,half=upper,open=false]"));
+        world_set(w, 14, 101, 4, (bid_t)state_from_name("bed[facing=south,part=foot]"));
+        world_set(w, 14, 101, 5, (bid_t)state_from_name("bed[facing=south,part=head]"));
+        if (i % 4 != 3) sim_blast_block(w, &s, 12, 102, 4);
+        if (i % 4 != 2) sim_blast_block(w, &s, 12, 101, 4);
+        if (i % 4 != 1) sim_blast_block(w, &s, 14, 101, 5);
+        if (i % 4 != 0) sim_blast_block(w, &s, 14, 101, 4);
+        step_n(w, &s, &in, 4);
+        n = count_item(&s, B_DOOR);
+        if (n > most) most = n;
+        if (count_item(&s, B_BED) > most) most = count_item(&s, B_BED);
+        some += n;
+        if (i % 4 == 2) CHECK(n == 1, "a door whose top was blown off breaks into one door");
+        if (i % 4 == 0) CHECK(count_item(&s, B_BED) == 1, "a bed whose head was blown off gives one bed");
+        CHECK(world_get(w, 12, 101, 4) == B_AIR && world_get(w, 12, 102, 4) == B_AIR && world_get(w, 14, 101, 4) == B_AIR
+              && world_get(w, 14, 101, 5) == B_AIR, "nothing of the door or bed is left");
+    }
+    CHECK(most == 1 && some > 16, "an explosion never gives two doors or two beds for one");
+
+    /* 6. brown mushrooms glow a little, as in Beta */
+    CHECK(BLOCKS[B_BROWN_MUSHROOM].emit == 1 && BLOCKS[B_RED_MUSHROOM].emit == 0, "brown mushrooms give light 1");
+
+    free(w);
+    printf("0.8.2 bug hunt ok\n");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -3299,6 +3432,7 @@ int main(void)
     test_fixes081();
     test_left081();
     test_bugs081();
+    test_bugs082();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

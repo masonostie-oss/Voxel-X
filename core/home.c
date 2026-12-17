@@ -60,6 +60,8 @@ void home_bed_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
     if (state_base(o) == B_BED && rs_dir(o) == rs_dir(id)
         && !strstr(BLOCKS[o].props, "part=head") != !strstr(BLOCKS[id].props, "part=head")) return;
     sim_set_block(w, s, x, y, z, B_AIR);
+    if (!strstr(BLOCKS[id].props, "part=head") && !s->creative)   /* 0.8.2: a foot left alone (its head blown up) gives the bed, as in Beta */
+        sim_drop_item(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, B_BED, 1);
 }
 
 /* the use button on a bed: at night with no monster near, sleep until morning; the bed becomes where the
@@ -106,7 +108,8 @@ int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
     case B_LADDER: case B_PAINTING: case B_TRAPDOOR:
         if (!room(w, x, y, z)) return 1;
         if (face >= 0 && face < 4) d = face;            /* on the side that was aimed at, facing out of it */
-        else if (it == B_LADDER) {                      /* aimed at a floor or a ceiling: the wall ahead, else any wall */
+        else if (it == B_LADDER || face < 0) {          /* aimed at a floor or a ceiling: the wall ahead, else any wall.
+                                                         * 0.8.2: in place of tall grass or snow, so do paintings and trapdoors */
             int look = look4(s);
             if (wall(w, x + DX[look], y, z + DZ[look])) d = look ^ 1;
             for (k = 0; k < 4 && d < 0; k++) if (wall(w, x - DX[k], y, z - DZ[k])) d = k;

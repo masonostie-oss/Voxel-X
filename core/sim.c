@@ -314,11 +314,19 @@ static void schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_
 /* every change the rules make goes through here: the world, the run's hash, and the neighbours' turn */
 static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
-    int was_sign = sign_facing(world_get(w, x, y, z), NULL) >= 0;
+    bid_t was = world_get(w, x, y, z);
+    int was_sign = sign_facing(was, NULL) >= 0;
     if (!world_set(w, x, y, z, id)) return 0;
     s->hash = mix_edit(s->hash, x, y, z, id);
     if (s->has_bed && x == s->bed_x && y == s->bed_y && z == s->bed_z && state_base(id) != B_BED) s->has_bed = 0;   /* 0.8: the bed is gone */
     schedule_around(w, s, x, y, z);
+    if (BLOCKS[was].liquid == LIQ_WATER && BLOCKS[id].liquid != LIQ_WATER && y + 1 < WORLD_H) {
+        int k;                                          /* 0.8.2: sugar cane on the ground this water touched looks again */
+        for (k = 0; k < 4; k++) {
+            int32_t cx = x + (k == 0) - (k == 1), cz = z + (k == 2) - (k == 3);
+            if (world_get(w, cx, y + 1, cz) == B_SUGAR_CANE) schedule(w, s, cx, y + 1, cz);
+        }
+    }
     if (was_sign && sign_facing(id, NULL) < 0) {        /* 0.8: a sign that goes, however it goes, takes its text along */
         BlockEnt *e = sim_ent(s, x, y, z);
         if (e && e->kind == ENT_SIGN) memset(e, 0, sizeof(*e));
@@ -389,11 +397,11 @@ static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
 }
 
 /* 0.8.1: as in Beta, water and lava never run into a ladder, a sign or sugar cane (they hold it back), though
- * they wash away torches, wire, flowers and the like */
+ * they wash away torches, wire, flowers and the like. 0.8.2: nor a painting (in Beta it hangs on in the water) */
 static int liquid_open(bid_t id)
 {
     int b = state_base(id);
-    return open_cell(id) && b != B_LADDER && b != B_SIGN && b != B_WALL_SIGN && b != B_SUGAR_CANE;
+    return open_cell(id) && b != B_LADDER && b != B_SIGN && b != B_WALL_SIGN && b != B_SUGAR_CANE && b != B_PAINTING;
 }
 
 /* Beta's rule: a spreading liquid looks up to 4 blocks along the ground for the nearest drop,
@@ -831,7 +839,10 @@ void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (!e) e = loot_ent(w, s, x, y, z);
     if (!set_block(w, s, x, y, z, B_AIR)) return;
     if (e) { if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10); memset(e, 0, sizeof(*e)); }
-    if (b->drop && rand_next(s) % 4 == 0) sim_drop_item(s, cx, cy, cz, b->drop, 1);
+    /* 0.8.2: a door or a bed is two blocks but one item: only its lower half (a bed's foot) can give it. A lower
+     * half left standing breaks on its next update and gives the door then */
+    if (b->drop && rand_next(s) % 4 == 0 && !(b->props && (strstr(b->props, "half=upper") || strstr(b->props, "part=head"))))
+        sim_drop_item(s, cx, cy, cz, b->drop, 1);
 }
 
 static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)

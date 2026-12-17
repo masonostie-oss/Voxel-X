@@ -82,6 +82,8 @@ int rs_supported(const World *w, bid_t id, int32_t x, int32_t y, int32_t z)
     int32_t ax, ay, az;
     rs_init();
     held_by(id, x, y, z, &ax, &ay, &az);
+    if (ay == y - 1 && (kind_of(id) == B_TORCH || kind_of(id) == B_REDSTONE_TORCH)
+        && state_base(world_get(w, ax, ay, az)) == B_FENCE) return 1;   /* 0.8.2: a torch stands on a fence post, as in Beta */
     return ay >= 0 && solid_cube(world_get(w, ax, ay, az));
 }
 

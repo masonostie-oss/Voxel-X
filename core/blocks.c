@@ -63,7 +63,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLK("Spruce leaves", "spruce_leaves",  NULL,        1, 0,  0, T_SPRUCE_LEAVES,T_SPRUCE_LEAVES, T_SPRUCE_LEAVES,B_AIR,         2, TOOL_NONE, 0),
     PLANT("Sugar cane",    "sugar_cane",     T_SUGAR_CANE,     B_SUGAR_CANE,     0),
     BLF("Pumpkin",       "pumpkin",        1, 1, T_PUMPKIN_TOP, T_PUMPKIN_SIDE, T_PUMPKIN_TOP, B_PUMPKIN,     10, TOOL_AXE,    0, 0),
-    PLANT("Brown mushroom","brown_mushroom", T_BROWN_MUSHROOM, B_BROWN_MUSHROOM, 0),
+    { "Brown mushroom", "brown_mushroom", NULL, 0, 0, 1, { T_BROWN_MUSHROOM, T_BROWN_MUSHROOM, T_BROWN_MUSHROOM, T_BROWN_MUSHROOM, T_BROWN_MUSHROOM, T_BROWN_MUSHROOM }, B_BROWN_MUSHROOM, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },   /* 0.8.2: light 1, as in Beta */
     PLANT("Red mushroom",  "red_mushroom",   T_RED_MUSHROOM,   B_RED_MUSHROOM,   0),
     BLF("Clay",          "clay",           1, 1, T_CLAY,        T_CLAY,         T_CLAY,        I_CLAY_BALL,    6, TOOL_SHOVEL, 0, 0),
     BLF("Lapis ore",     "lapis_ore",      1, 1, T_LAPIS_ORE,   T_LAPIS_ORE,    T_LAPIS_ORE,   I_LAPIS,       30, TOOL_PICK,   2, 0),
