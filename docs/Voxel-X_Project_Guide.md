@@ -51,7 +51,10 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.5 | World: biomes, caves, ores, flowing water and lava, falling sand, plants, buckets | On main |
 | 0.5.1 | Finish 0.3 to 0.5: missing Beta blocks, flow toward drops, replay warning, lost counters, docs | On main |
 | 0.6 | Creatures, combat, bow, dungeons (terrain version 4) | On main |
-| 0.6.1 | Finish 0.6: path finding, squid, wolves, slimes, shears, eggs, milk, saddles, death message, moving sand | Branch `finish-0.6.1`, waiting for Mason |
+| 0.6.1 | Finish 0.6: path finding, squid, wolves, slimes, shears, eggs, milk, saddles, death message, moving sand | On main |
+| 0.7 to 0.7.2 | Redstone, the Nether, Beta gaps (saplings, armor, ore blocks), small fixes | On main |
+| 0.7.3 | Polish pass: recipe book, 3D icons, wood sets, Beta movement, hand, chunk stall, sponge, cobweb, bee sized spiders | On main |
+| 0.7.4 | Speed and settings: no save pause when ground leaves the view, faster loading, frame time, fuller settings | Branch `speed-0.7.4`, waiting for Mason |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -355,7 +358,18 @@ Built on branch `polish-0.7.3`, from Mason's play notes.
 - Spiders (Mason's change from Beta): box 0.7 wide and 0.5 tall, model halved; they target the player only once hit (like pigmen), day or night, and may spawn in tight spots. No more spider jockeys; a skeleton riding a spider in an older world gets off.
 - Check numbers: self-check `9D79E90B`, sim `96BA817F` (block list and spiders); gen 2 `FECF138B` and gen 3 counts unchanged. Data and replay versions unchanged.
 - Tests: cactus, ice, jump, wood sets, cobweb walking and falls, a calm spider that bites once hit, and the recipe book making planks on PC and DS layouts. Not play-tested on PC or DSi.
-- Left for a 0.7.4 performance pass: saving an evicted column without a stall, faster column generation on DSi, and an on-screen frame-time readout.
+- Left for a 0.7.4 performance pass: saving an evicted column without a stall, faster column generation on DSi, and an on-screen frame-time readout (done in 0.7.4).
+
+### Speed and settings (0.7.4)
+Built on branch `speed-0.7.4`.
+- Save stash (`save_stash_column` in save.c): a column with unsaved edits that leaves the view is packed into memory (up to 512 sections and 192 KB, covering at most 2 regions) instead of running a full save. `save_load_section` reads the stash first; the next checkpoint writes the stash records ahead of the loaded columns, so newer edits win, then empties it. When the stash and the loaded edits together would need more regions than one checkpoint can hold (`REGION_CACHE` 4), the stash is written in a checkpoint of its own first. The world's `checkpoint` callback now receives the column. The 60 second autosave is still a full save.
+- Terrain (gen.c): heights, biomes and the tree list are worked out once per column (`col_info`), not once per section; sections above the highest ground plus 3 skip the cell loop; lattice noise is blended across x once per x,z column (`lat_col`, same sums in the same order); the ore draw is shared by each pair of rows. About 2.2x faster on PC, same output.
+- Light: neighbours in the same column skip the column lookup. Mesh: the 3x3 columns around a section are looked up once, block flags are read once per cell, and a section sealed by whole opaque blocks skips the face search.
+- PC measurement: a column went from about 1.6 ms (load, light, mesh) to about 1.0 ms. The DSi was measured at about 40 ms per column before; expect roughly half that for the terrain part, not yet measured on hardware.
+- Frame time: the FPS line adds the average frame time and the worst frame of the last count.
+- Settings: one list (`SETTING_ON` in app.c) with a bit per build. PC: look speed, invert, view, field of view, brightness, hand, FPS and frame time, full screen, vsync. DSi: look speed, invert, view, brightness, hand, FPS and frame time. Pages when more than five. New Scene fields `fov`, `bright`, `show_hand`; new Platform hooks for full screen and vsync. Brightness is a light curve per setting on both builds.
+- Check numbers unchanged: self-check `9D79E90B`, sim `96BA817F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
+- Tests: a walk across 80 columns that stashes edits, falls back to a full save past two regions, and finds every edit again in memory and after reopening. The app test pages through the new settings screen. Not play-tested on PC or DSi.
 
 ### M9 Weather, sound, extras
 ### M10 Modern target
@@ -389,6 +403,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 | Target | 1.0 = Beta 1.7.3 features and behaviour on PC and DSi; DSi only, not the original DS |
 | New terrain | Added as a new generator version; old versions stay unchanged and selectable |
 | DSi view | In-game setting: 32 blocks (default) or 16 |
+| Settings | One shared list: the PC gets the full set, the DSi a trimmed set, later ports a sensible subset (Mason, 0.7.4) |
 | Work flow | Each version on a branch, merged when Mason says; long play tests are his to do or skip |
 | Seed/terrain | "Beta-like, not identical": own integer generator; seeds do not match real Beta |
 | Save format | Plan for the full modern block set from the start (names + properties); add a converter only if a future version needs one; breaking old 0.1/0.2 worlds is OK |
@@ -408,6 +423,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Merge 0.7.3 when Mason says.
-2. Then 0.8 as the plan doc lists it (rebase `home-farming-0.8` first), after a sweep of 0.7.3 and earlier.
+1. Merge 0.7.4 when Mason says.
+2. Then 0.8 as the plan doc lists it (rebase `home-farming-0.8` first), after a sweep of 0.7.4 and earlier.
 3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim 96BA817F`), and try a circuit, the Nether, a sapling and armor on both machines.

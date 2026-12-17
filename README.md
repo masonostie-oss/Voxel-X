@@ -1,4 +1,4 @@
-# Voxel X 0.6
+# Voxel X 0.7.4
 
 This game was called OstieCraft up to 0.2.
 
@@ -128,6 +128,12 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - Chunk loading no longer stalls: loading and meshing new ground is spread over frames by time, and on PC the nearest parts are rebuilt first.
 - Sponge and cobweb, from Beta's block list. A cobweb slows anything that walks into it to a crawl, breaks a fall and gives string; a sword or shears cut it quickly. A sponge is a plain block, as in Beta. Both are in the creative list only.
 - Spiders are about the size of a bee (Mason's change from Beta) and stay calm until you hit them, day or night. Spider jockeys are gone, since a skeleton can't ride one.
+
+## Speed and settings (0.7.4)
+- Walking away from ground you changed no longer pauses the game to save. The changes wait in memory and go to disk with the next save (every minute, when you pause, or when you leave).
+- New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
+- With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
+- A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
 ## World folders
 Each world is a folder holding:
