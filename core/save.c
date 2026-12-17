@@ -246,7 +246,7 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
  *  then, from 0.5: u16 n, n x (i32 x, u8 y, i32 z, u16 wait)   blocks waiting to update (liquids, sand, plants)
  *  slot: u8 index, u16 name, u8 count, u16 wear
  * COMMIT (format 2, read only): the same up to pitch, then u8 selected, u16 n, n x (u8 len, name, u16 count) */
-#define NAMES_MAX 64
+#define NAMES_MAX 512                   /* 0.8.2: was 64, and a 65th kind of thing (chests full of different things) was left out of the save */
 typedef struct { int n; item_t it[NAMES_MAX]; } NameTab;
 
 static int name_ix(NameTab *t, item_t it)

@@ -760,7 +760,7 @@ static uint16_t dig_need(const BlockInfo *b, const ItemInfo *tool)
 {
     uint32_t base = (uint32_t)b->hard * (harvestable(b, tool) ? 3u : 10u), speed = 1;
     if (tool && tool->tool == b->tool && b->tool != TOOL_NONE) speed = tool->speed;
-    if (tool && tool->tool == TOOL_SHEARS && (IS_LEAVES(b - BLOCKS) || b == &BLOCKS[B_WOOL])) speed = tool->speed;   /* 0.6.1 */
+    if (tool && tool->tool == TOOL_SHEARS && (IS_LEAVES(state_base((bid_t)(b - BLOCKS))) || IS_WOOL(b - BLOCKS))) speed = tool->speed;   /* 0.6.1; 0.8.2: placed leaves and dyed wool too */
     if (tool && (tool->tool == TOOL_SWORD || tool->tool == TOOL_SHEARS) && b == &BLOCKS[B_COBWEB]) speed = 15;      /* 0.7.3 */
     base = (base + speed - 1) / speed;
     return (uint16_t)(base ? base : 1);
@@ -836,9 +836,14 @@ void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (id == B_AIR || b->hard == 255 || b->liquid || id == B_OBSIDIAN) return;
     e = sim_ent(s, x, y, z);
-    if (!e) e = loot_ent(w, s, x, y, z);
     if (!set_block(w, s, x, y, z, B_AIR)) return;
     if (e) { if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10); memset(e, 0, sizeof(*e)); }
+    else if (state_base(id) == B_CHEST && gen_dungeon_chest(w->seed, w->gen, x, y, z)) {   /* 0.8.2: never opened: its loot spills,
+                                                                                            * even with every block entity in use */
+        Slot loot[CHEST_N];
+        dungeon_loot(w->seed, x, y, z, loot);
+        spill(s, cx, cy, cz, loot, CHEST_N, 10);
+    }
     /* 0.8.2: a door or a bed is two blocks but one item: only its lower half (a bed's foot) can give it. A lower
      * half left standing breaks on its next update and gives the door then */
     if (b->drop && rand_next(s) % 4 == 0 && !(b->props && (strstr(b->props, "half=upper") || strstr(b->props, "part=head"))))
@@ -1297,7 +1302,7 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     case OP_PICK: {
         item_t it = (item_t)(in->a | (in->b << 8));
         Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-        if (!s->creative || !item_info(it)) return;
+        if (!s->creative || !item_info(it) || !item_info(it)->stack) return;   /* 0.8.2: no picking things that are never items, like a piston head */
         k->item = it; k->count = 1; k->used = 0;
         return;
     }
@@ -1312,6 +1317,7 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     }
     if (!a || !b || a == b || !a->count) return;
     if (s->open == OPEN_FURNACE && in->b == SLOT_C + FURN_OUT) return;   /* the output only empties */
+    if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && b->count && b->item != a->item) return;   /* 0.8.2: nor swaps something in */
     t = item_info(a->item);
     if (!t) return;
     if (!armor_fits(in->b, a) || (in->op == OP_MOVE && b->count && !armor_fits(in->a, b))) return;   /* 0.7.1 */

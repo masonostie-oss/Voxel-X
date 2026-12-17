@@ -2872,6 +2872,109 @@ static void test_bugs082(void)
     }
     CHECK(most == 1 && some > 16, "an explosion never gives two doors or two beds for one");
 
+    /* the furnace's output can be taken, but nothing can be swapped into it */
+    memset(s.ent, 0, sizeof(s.ent)); memset(s.inv.s, 0, sizeof(s.inv.s));
+    world_set(w, 8, 101, 4, B_FURNACE);
+    s.ent[0].kind = ENT_FURNACE; s.ent[0].x = 8; s.ent[0].y = 101; s.ent[0].z = 4;
+    s.ent[0].s[FURN_OUT].item = B_GLASS; s.ent[0].s[FURN_OUT].count = 3;
+    s.inv.s[5].item = B_DIRT; s.inv.s[5].count = 9;
+    s.open = OPEN_FURNACE; s.open_x = 8; s.open_y = 101; s.open_z = 4;
+    in.held = SIM_PAUSED; in.op = OP_MOVE; in.a = SLOT_C + FURN_OUT; in.b = 5;
+    sim_step(w, &s, &in);
+    CHECK(s.ent[0].s[FURN_OUT].item == B_GLASS && s.ent[0].s[FURN_OUT].count == 3 && s.inv.s[5].item == B_DIRT,
+          "the furnace output does not swap with a different stack");
+    in.b = 6;
+    sim_step(w, &s, &in);
+    in.op = 0; in.held = 0;
+    CHECK(!s.ent[0].s[FURN_OUT].count && s.inv.s[6].item == B_GLASS && s.inv.s[6].count == 3, "but it can be taken");
+    s.open = OPEN_NONE;
+    world_set(w, 8, 101, 4, B_AIR);
+
+    /* shears cut placed (kept) leaves and dyed wool as fast as wild leaves and white wool */
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1; in.sel = 0;
+    world_set(w, 8, 101, 4, B_LEAVES);
+    s.digging = 0;
+    in.pitch = (int16_t)aim_pitch(w, &s.pl, 8, 101, 4);
+    for (i = 0; i < 2; i++) {
+        bid_t blk = i ? (bid_t)B_RED_WOOL : (bid_t)state_with(B_LEAVES, "persistent=true");
+        int t1, t2;
+        world_set(w, 8, 101, 4, i ? B_WOOL : B_LEAVES);
+        in.held = SIM_BREAK; in.press = SIM_BREAK;
+        for (t1 = 1; t1 < 200 && world_get(w, 8, 101, 4) != B_AIR; t1++) { sim_step(w, &s, &in); in.press = 0; }
+        in.held = 0; sim_step(w, &s, &in);
+        world_set(w, 8, 101, 4, blk);
+        in.held = SIM_BREAK; in.press = SIM_BREAK;
+        for (t2 = 1; t2 < 200 && world_get(w, 8, 101, 4) != B_AIR; t2++) { sim_step(w, &s, &in); in.press = 0; }
+        in.held = 0; sim_step(w, &s, &in);
+        CHECK(t1 == t2 && t1 < 200, "shears are as quick on placed leaves and dyed wool");
+    }
+
+    /* a save keeps every kind of thing, more than 64 kinds across the pockets and chests */
+    {
+        static Save sv;
+        static Snap none;
+        WorldMeta m;
+        const char *dir = "build/t_names082";
+        int kinds = 0, back = 0, e;
+        memset(s.ent, 0, sizeof(s.ent)); memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop));
+        for (i = 0; i < 4; i++) {
+            s.ent[i].kind = ENT_CHEST; s.ent[i].x = 2 + i; s.ent[i].y = 101; s.ent[i].z = 2;
+            world_set(w, 2 + i, 101, 2, B_CHEST);
+        }
+        for (k = I_STICK; k < I_END && kinds < 4 * CHEST_N; k++) {
+            if (!item_info((item_t)k)) continue;
+            s.ent[kinds / CHEST_N].s[kinds % CHEST_N].item = (item_t)k;
+            s.ent[kinds / CHEST_N].s[kinds % CHEST_N].count = 1;
+            kinds++;
+        }
+        memset(&m, 0, sizeof(m));
+        m.seed = 4242; strcpy(m.name, "Names");
+        mkdir(dir, 0777);
+        snap_put(&none, dir);
+        CHECK(save_create(&sv, dir, &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, dir), "a world with many kinds of things saves and opens");
+        for (e = 0; e < 4; e++) for (i = 0; i < CHEST_N; i++)
+            back += sv.sim.ent[e].s[i].count && sv.sim.ent[e].s[i].item == s.ent[e].s[i].item;
+        CHECK(kinds > 64 && back == kinds, "every kind of thing comes back from the save");
+        for (i = 0; i < 4; i++) world_set(w, 2 + i, 101, 2, B_AIR);
+        memset(s.ent, 0, sizeof(s.ent));
+    }
+
+    /* aimed right at an edge, the block goes against the face that was aimed at, never off to one side (the ray
+     * used to step across two cell walls at once there) */
+    {
+        Player p = s.pl;
+        int yaw, odd = 0, hits = 0;
+        world_set(w, 8, 101, 3, B_STONE); world_set(w, 9, 102, 3, B_STONE); world_set(w, 7, 101, 4, B_STONE);
+        for (yaw = 0; yaw < 65536; yaw += 1500) for (k = -16000; k <= 16000; k += 37) {
+            RayHit r;
+            p.yaw = (uint16_t)yaw; p.pitch = (int16_t)k;
+            r = player_raycast(w, &p);
+            if (!r.hit) continue;
+            hits++;
+            odd += (r.px != r.x) + (r.py != r.y) + (r.pz != r.z) != 1;
+        }
+        CHECK(hits > 1000 && !odd, "a block always goes against a face of the block aimed at");
+        world_set(w, 8, 101, 3, B_AIR); world_set(w, 9, 102, 3, B_AIR); world_set(w, 7, 101, 4, B_AIR);
+    }
+
+    /* creative pick only gives things that are real items: a piston head (which never stacks) is refused */
+    {
+        SimIn in;
+        Slot keep = s.inv.s[s.inv.sel % HOTBAR_N];
+        int cr = s.creative;
+        s.creative = 1;
+        memset(&in, 0, sizeof(in));
+        in.held = SIM_PAUSED; in.op = OP_PICK; in.a = B_PISTON_HEAD & 255; in.b = B_PISTON_HEAD >> 8;
+        sim_step(w, &s, &in);
+        CHECK(s.inv.s[s.inv.sel % HOTBAR_N].item != B_PISTON_HEAD, "creative pick refuses a piston head");
+        in.a = B_STONE & 255; in.b = B_STONE >> 8;
+        sim_step(w, &s, &in);
+        CHECK(s.inv.s[s.inv.sel % HOTBAR_N].item == B_STONE, "creative pick still gives stone");
+        s.inv.s[s.inv.sel % HOTBAR_N] = keep;
+        s.creative = cr;
+    }
+
     /* 6. brown mushrooms glow a little, as in Beta */
     CHECK(BLOCKS[B_BROWN_MUSHROOM].emit == 1 && BLOCKS[B_RED_MUSHROOM].emit == 0, "brown mushrooms give light 1");
 

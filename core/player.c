@@ -283,6 +283,41 @@ static RayHit ray(const World *w, const Player *p, int liquids)
             else lz--;
         } else {
             lx = cx; ly = cy; lz = cz;
+            if ((bx != cx) + (by != cy) + (bz != cz) > 1) {
+                /* 0.8.2: near an edge or a corner one step crossed two or three cell walls. Go through the cells
+                 * between in the order the ray crossed the walls: a whole block there is hit, and the cell
+                 * before the new one is the one it is placed against (no block lands off to one side) */
+                const fx32 E[3] = { ex, ey, ez }, D[3] = { dx, dy, dz };
+                const int32_t C[3] = { cx, cy, cz }, N[3] = { bx, by, bz };
+                int32_t at[3];
+                int ax[3], na = 0, a, k;
+                int64_t num[3];
+                for (a = 0; a < 3; a++) {
+                    if (N[a] == C[a]) continue;
+                    num[a] = (int64_t)FXI(N[a] > C[a] ? N[a] : C[a]) - E[a];
+                    if (num[a] < 0) num[a] = -num[a];
+                    for (k = na; k > 0; k--) {               /* sorted by the time the ray reaches each wall */
+                        int b2 = ax[k - 1];
+                        int64_t db = D[b2] < 0 ? -(int64_t)D[b2] : D[b2], da = D[a] < 0 ? -(int64_t)D[a] : D[a];
+                        if (num[b2] * da <= num[a] * db) break;
+                        ax[k] = b2;
+                    }
+                    ax[k] = a;
+                    na++;
+                }
+                at[0] = cx; at[1] = cy; at[2] = cz;
+                for (k = 0; k < na - 1; k++) {
+                    int32_t px2 = at[0], py2 = at[1], pz2 = at[2];
+                    at[ax[k]] = N[ax[k]];
+                    if (at[1] < 0 || at[1] >= WORLD_H) { lx = at[0]; ly = at[1]; lz = at[2]; continue; }
+                    id = world_get(w, at[0], at[1], at[2]);
+                    if (id != B_AIR && !BLOCKS[id].shape && (!BLOCKS[id].liquid || liquids)) {
+                        r.hit = 1; r.x = at[0]; r.y = at[1]; r.z = at[2]; r.px = px2; r.py = py2; r.pz = pz2; r.hy = hy;
+                        return r;
+                    }
+                    lx = at[0]; ly = at[1]; lz = at[2];
+                }
+            }
             cx = bx; cy = by; cz = bz;
             id = world_get(w, bx, by, bz);
             b = BLOCKS[id].shape && !BLOCKS[id].liquid ? &BLOCKS[id] : NULL;
