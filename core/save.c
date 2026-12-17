@@ -406,6 +406,9 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += 2;                                         /* the kept primed TNT's fuses, in the orders written above */
         for (i = 0; i < MOB_MAX; i++) if (sim->mob[i].health) { ow_w16(o + n, sim->mob_burn[i]); n += 2; }
         for (i = 0; i < FALL_MAX; i++) if (sim->fall[i].id) o[n++] = sim->fall[i].fuse;
+        ow_w32(o + n, sim->rain_end); ow_w32(o + n + 4, sim->thunder_end);   /* 0.9: the weather's spells */
+        o[n + 8] = sim->raining; o[n + 9] = sim->thundering;
+        n += 10;
     }
     return n;
 }
@@ -571,6 +574,11 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                         o += 2;
                                         for (i = 0; i < nm; i++, o += 2) sim.mob_burn[i] = sim.mob[i].health ? (uint16_t)ow_r16(p + o) : 0;
                                         for (i = 0; i < nf; i++, o++) sim.fall[i].fuse = sim.fall[i].id == B_TNT ? p[o] : 0;
+                                        if (o + 10 <= len) {            /* 0.9: the weather */
+                                            sim.rain_end = ow_r32(p + o); sim.thunder_end = ow_r32(p + o + 4);
+                                            sim.raining = p[o + 8] ? 1 : 0; sim.thundering = p[o + 9] ? 1 : 0;
+                                            o += 10;
+                                        }
                                     }
                                 }
                             }

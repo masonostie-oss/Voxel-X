@@ -52,9 +52,7 @@ void fire_tick_begin(void) { budget = FIRE_STEP; }
 /* 0.9: weather is built beside fire; until then it never rains on fire. Every rain check fire makes is this one */
 static int rain_at(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
 {
-    (void)w; (void)s; (void)x; (void)y; (void)z;
-    /* 0.9: rain check joins here */
-    return 0;
+    return sim_rain_at(w, s, x, y, z) == 1;            /* 0.9: rain, not snow, puts fire out (Beta) */
 }
 
 static int solid_cube(bid_t id)                         /* Beta's "normal cube": fire stands on it */

@@ -55,7 +55,11 @@ int      tnt_prime(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int fuse);
 uint32_t tnt_fall_tick(World *w, Sim *s, Fall *f);     /* primed TNT falls, rests and goes off */
 uint32_t mob_explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause, int flaming);   /* core/mob.c */
 
+/* core/weather.c (0.9) */
+uint32_t weather_tick(World *w, Sim *s);               /* the spells, snow, lightning: SIM_EV_HURT if a strike hurt the player */
+void     weather_clear(const World *w, Sim *s);        /* a night's sleep ends rain and thunder */
 /* core/mob.c */
+uint32_t mob_lightning(Sim *s, fx32 x, fx32 y, fx32 z);   /* 0.9: a strike at (x, y, z) hurts what is near; charges creepers, pigs become pigmen */
 uint32_t mobs_tick(World *w, Sim *s);                  /* creatures, arrows, spawning */
 int      mob_attack(World *w, Sim *s, uint32_t *ev);   /* the player's click: 1 if it hit a creature */
 uint32_t bow_shoot(Sim *s);                            /* the held bow: SIM_EV_SHOT, or 0 */

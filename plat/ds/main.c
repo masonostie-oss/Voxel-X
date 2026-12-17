@@ -274,6 +274,7 @@ static void box16(const MobBox *b, int tint, int l)
     if (tint == 1) { r = 31; g /= 2; bl /= 2; }
     else if (tint == 2) r = g = bl = 31;
     else if (tint == 3) { r = 31; g = g * 3 / 5 + 9; bl = bl * 3 / 10; }
+    else if (tint == 4) { r = r / 2 + 8; g = g * 3 / 5 + 9; bl = 31; }   /* 0.9: a charged creeper's blue glow */
     for (f = 0; f < 6; f++) {
         int v = shade[face_shade[f]][l] & 31;
         GFX_COLOR = RGB15(r * v / 31, g * v / 31, bl * v / 31);
@@ -324,7 +325,8 @@ static void draw_mobs(const Scene *sc, int *budget)
         if (!world_point_seen(sc->w, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z))) continue;   /* 0.7.5: behind walls */
         n = mob_model(m, &bx, &scale);
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sky_dim);
-        tint = m->hurt ? 1 : (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) ? 2 : (m->flags & MF_BURNING) ? 3 : 0;
+        tint = m->hurt ? 1 : (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) ? 2 : (m->flags & MF_BURNING) ? 3
+             : (m->kind == MOB_CREEPER && (m->extra & MX_CHARGED)) ? 4 : 0;   /* 0.9 */
         glPushMatrix();
         glTranslatef32((m->b.x - sc->ex) / 4, (m->b.y - sc->ey) / 4, (m->b.z - sc->ez) / 4);
         glRotateYi(m->b.yaw / 2);
@@ -345,6 +347,35 @@ static void draw_mobs(const Scene *sc, int *budget)
         glPopMatrix(1);
         *budget -= 6;
         if (a->from == ARROW_BOBBER && *budget >= 1) *budget -= draw_rod_line(sc, a);
+    }
+}
+
+/* 0.9: rain streaks or snowflakes (a couple of dozen thin quads) and a lightning bolt (6), shapes from app.c */
+static void draw_weather(const Scene *sc, int *budget)
+{
+    static fx32 q[WEATHER_DS][4][3];
+    fx32 b[BOLT_SEGS][4][3];
+    int n, i, k;
+    glBindTexture(GL_TEXTURE_2D, 0);
+    if (sc->rain && *budget > 0 && (n = weather_quads(sc, WEATHER_DS < *budget ? WEATHER_DS : *budget, q)) != 0) {
+        glPolyFmt(POLY_ALPHA(sc->fall == 2 ? 28 : 14) | POLY_CULL_NONE | POLY_ID(6) | POLY_FOG);
+        glPushMatrix();
+        glBegin(GL_QUADS);
+        GFX_COLOR = sc->fall == 2 ? RGB15(31, 31, 31) : RGB15(20, 22, 27);
+        for (i = 0; i < n; i++) for (k = 0; k < 4; k++) glVertex3v16(q[i][k][0] / 4, q[i][k][1] / 4, q[i][k][2] / 4);   /* 1 block = 1024 */
+        glPopMatrix(1);
+        *budget -= n;
+    }
+    if (*budget >= BOLT_SEGS && (n = bolt_quads(sc, b)) != 0) {
+        glPolyFmt(POLY_ALPHA(29) | POLY_CULL_NONE | POLY_ID(7));   /* no fog: it lights the sky */
+        glPushMatrix();
+        glTranslatef32((FXI(sc->bolt_x) + 2048 - sc->ex) / 4, (FXI(sc->bolt_y) - sc->ey) / 4, (FXI(sc->bolt_z) + 2048 - sc->ez) / 4);
+        glScalef32(inttof32(8), inttof32(8), inttof32(8));   /* 48 blocks high: 1 block = 128 here, in v16 range */
+        glBegin(GL_QUADS);
+        GFX_COLOR = RGB15(28, 29, 31);
+        for (i = 0; i < n; i++) for (k = 0; k < 4; k++) glVertex3v16(b[i][k][0] / 32, b[i][k][1] / 32, b[i][k][2] / 32);
+        glPopMatrix(1);
+        *budget -= n;
     }
 }
 
@@ -530,7 +561,11 @@ static int draw_world(const Scene *sc)
     else if (sc->in_water) { sky[0] = 2; sky[1] = 5; sky[2] = 12; }
     else if (sc->nether) { sky[0] = 9; sky[1] = 2; sky[2] = 1; }
     else if (sc->underground) { sky[0] = 1; sky[1] = 1; sky[2] = 1; }
-    else { sky[0] = 17 - 16 * sc->dark / 11; sky[1] = 22 - 21 * sc->dark / 11; sky[2] = 29 - 26 * sc->dark / 11; }
+    else {
+        sky[0] = 17 - 16 * sc->dark / 11; sky[1] = 22 - 21 * sc->dark / 11; sky[2] = 29 - 26 * sc->dark / 11;
+        if (sc->rain || sc->bolt) weather_sky(sc, sky, 31);   /* 0.9: grey in the rain, white in a lightning flash */
+        if (sc->dark > 0) sky_dim = sc->dark * (100 - weather_flash(sc)) / 100;   /* the flash lights the land too (free here) */
+    }
     glClearColor(sky[0], sky[1], sky[2], 31);
     reach = DS_REACH(sc->w);
     if (reach != fog_reach) fog_setup(reach);
@@ -557,6 +592,7 @@ static int draw_world(const Scene *sc)
     draw_drops(sc, &budget);
     draw_mobs(sc, &budget);
     draw_sign_text(sc, &budget);                /* 0.8.3 */
+    if (sc->rain || sc->bolt) draw_weather(sc, &budget);   /* 0.9 */
     draw_pass(PASS_WATER, n, &budget);
     if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */
     return MAX_SUBMIT - budget;

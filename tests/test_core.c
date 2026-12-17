@@ -3824,6 +3824,216 @@ static void test_fire09(void)
     printf("fire and TNT ok\n");
 }
 
+/* 0.9: weather. Spells timed by the seed, sky dimming, rain and snow per block, snow and ice building up, lightning
+ * (fire, hurting, charged creepers, pigmen), sleeping through a thunderstorm, no sun burning in the rain, packing */
+static uint64_t biome_seed(int want)                            /* a seed whose block (8, 8) lies in that biome */
+{
+    uint64_t seed;
+    for (seed = 1; seed < 5000; seed++) if (gen_biome(seed, 8, 8) == want && gen_biome(seed, 0, 0) == want) return seed;
+    return 0;
+}
+
+static void test_weather09(void)
+{
+    static Sim s, t, u;
+    static uint8_t buf[SIM_PACK_BYTES];
+    static Save sv;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    uint64_t rain_seed = biome_seed(BIOME_PLAINS), snow_seed = biome_seed(BIOME_SNOWY);
+    uint32_t first = 0, first_end = 0, ended = 0, ev, rng;
+    int i, k, n, snow, ice, burnt[2];
+    WorldMeta m;
+
+    CHECK(rain_seed && snow_seed, "seeds with plains and snow at the arena");
+    world_reset(w, rain_seed, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    s.area_cx = 0; s.area_cz = 0;
+    memset(&in, 0, sizeof(in));
+
+    /* 1. the spells: the first clear spell ends 12,000 to 180,000 ticks in, as the seed says; rain lasts 12,000 to
+     * 24,000; nothing is kept (or hashed) before then, and the run's random numbers are never used */
+    t = s;
+    rng = t.rng;
+    for (k = 0, t.time = 0; t.time < 400000 && !ended; t.time++) {
+        weather_tick(w, &t);
+        k |= (!t.rain_end && t.raining) || (!t.thunder_end && t.thundering);
+        if (t.raining && !first) { first = t.time; first_end = t.rain_end; }
+        if (first && !t.raining && !ended) ended = t.time;
+        if (t.bolt) { t.bolt = 0; memset(t.mob, 0, sizeof(t.mob)); }
+    }
+    CHECK(!k, "no state while the first spell lasts");
+    CHECK(first >= 12000 && first < 180000, "the first rain starts half a day to 7.5 days in");
+    CHECK(ended - first >= 12000 && ended - first <= 24000, "rain lasts half a day to a day");
+    CHECK(t.rng == rng, "weather never uses the run's random numbers");
+    u = s;
+    for (u.time = 0; u.time <= first; u.time++) weather_tick(w, &u);
+    CHECK(u.raining && u.rain_end == first_end && first_end == ended, "the same seed rains at the same time, for as long");
+    u = s;
+    u.time = first - 1;                                          /* a world loaded just before then sees the same rain */
+    weather_tick(w, &u); u.time++; weather_tick(w, &u);
+    CHECK(u.raining, "the first rain comes at its time, whenever the world was loaded");
+    u = s;
+    u.time = first + 5;                                          /* loaded after it: that stretch stays clear */
+    weather_tick(w, &u);
+    CHECK(!u.raining && !u.rain_end, "a world loaded past its first rain waits for the next stretch");
+
+    /* 2. the sky: 3 levels darker in rain by day, 5 in a thunderstorm; a bed works in a thunderstorm */
+    u = s;
+    u.time = 1000;
+    CHECK(sim_sky_dark(&u) == 0 && !sim_bed_time(&u), "clear day");
+    u.raining = 1;
+    CHECK(sim_sky_dark(&u) == 3 && !sim_bed_time(&u), "rain dims the day by 3");
+    u.thundering = 1;
+    CHECK(sim_sky_dark(&u) == 5 && sim_bed_time(&u), "a thunderstorm dims it by 5, and the bed works");
+    u.raining = 0;
+    CHECK(sim_sky_dark(&u) == 0, "thunder without rain changes nothing");
+    u.raining = 1; u.time = 15000;
+    CHECK(sim_sky_dark(&u) == 11, "night stays night");
+
+    /* 3. where rain falls: open sky only, never in the Nether, snow in snowy lands */
+    u = s;
+    weather_set(w, &u, 1, 0);
+    CHECK(sim_rain_at(w, &u, 8, 101, 8) == 1, "rain on the open arena");
+    world_set(w, 8, 104, 8, B_GLASS);
+    CHECK(sim_rain_at(w, &u, 8, 101, 8) == 0 && sim_rain_at(w, &u, 8, 104, 8) == 1, "a roof keeps it off");
+    world_set(w, 8, 104, 8, B_AIR);
+    CHECK(sim_rain_at(w, &u, NETHER_X0 + 5, 101, 8) == 0, "no rain in the Nether");
+    u.raining = 0;
+    CHECK(sim_rain_at(w, &u, 8, 101, 8) == 0, "no rain when it is clear");
+
+    /* 4. lightning: a thunderstorm strikes now and then, lights the struck block's top and hurts what is near */
+    u = s;
+    weather_set(w, &u, 1, 1);
+    for (i = 0, n = 0; i < 30000 && !n; i++) {
+        if (!u.raining || !u.thundering) weather_set(w, &u, 1, 1);
+        weather_tick(w, &u);
+        u.time++;
+        if (u.bolt) n = i + 1;
+    }
+    CHECK(n && n < 30000, "a thunderstorm strikes");
+    CHECK(u.bolt && sim_in_area(&u, u.bolt_x, u.bolt_z, 0) && sim_rain_at(w, &u, u.bolt_x, u.bolt_y - 1, u.bolt_z) == 1,
+          "the strike is near the player, where it rains");
+    CHECK(world_get(w, u.bolt_x, u.bolt_y, u.bolt_z) == B_FIRE || BLOCKS[world_get(w, u.bolt_x, u.bolt_y - 1, u.bolt_z)].liquid,
+          "the struck block's top catches fire");
+    k = u.bolt;
+    weather_tick(w, &u);
+    CHECK(u.bolt == k - 1, "the flash fades");
+    u = s;
+    u.health = 20;
+    put_mob(&u, 0, MOB_CREEPER, 20, FXI(9), FXI(101), FXI(9));
+    put_mob(&u, 1, MOB_PIG, 10, FXI(7), FXI(101), FXI(9));
+    u.mob[1].extra = MX_SADDLE;
+    put_mob(&u, 2, MOB_ZOMBIE, 20, FXI(10), FXI(101), FXI(10));
+    put_mob(&u, 3, MOB_COW, 10, FXI(20), FXI(101), FXI(20));
+    u.pl.x = FXI(8); u.pl.z = FXI(10);
+    ev = mob_lightning(&u, FXI(8) + 2048, FXI(101), FXI(8) + 2048);
+    CHECK((ev & SIM_EV_HURT) && u.health == 15 && u.last_hurt == HURT_LIGHTNING, "the player takes 5");
+    CHECK(strcmp(sim_death_text(HURT_LIGHTNING), "You died") != 0, "lightning has its death message");
+    CHECK((u.mob[0].extra & MX_CHARGED) && u.mob[0].health == 15, "a creeper is charged");
+    CHECK(u.mob[1].kind == MOB_PIGMAN && u.mob[1].health == 20 && !(u.mob[1].extra & MX_SADDLE), "a pig becomes a zombie pigman");
+    CHECK(u.mob[2].health == 15 && (u.mob[2].flags & MF_BURNING), "a zombie is hurt and burns");
+    CHECK(u.mob[3].health == 10, "nothing far away is hurt");
+
+    /* 5. a charged creeper blows twice as hard */
+    for (k = 0; k < 2; k++) {
+        int gone = 0, x, z;
+        arena(w, 0);
+        u = s;
+        u.health = 20;
+        put_mob(&u, 0, MOB_CREEPER, 20, FXI(8) + 2048, FXI(101), FXI(4) + 2048);
+        u.mob[0].fuse = 29;
+        if (k) u.mob[0].extra = MX_CHARGED;
+        step_n(w, &u, &in, 1);
+        for (z = -6; z < 24; z++) for (x = -6; x < 24; x++) gone += world_get(w, x, 100, z) != B_STONE;
+        burnt[k] = gone;
+    }
+    CHECK(burnt[0] > 0 && burnt[1] > burnt[0] * 3, "a charged creeper's blast is far bigger");
+    arena(w, 0);
+
+    /* 6. no burning in the sun while it rains; a zombie in a dry clear day still burns */
+    for (k = 0; k < 2; k++) {
+        u = s;
+        u.time = 1000;
+        if (k) weather_set(w, &u, 1, 0);
+        put_mob(&u, 0, MOB_ZOMBIE, 20, FXI(8) + 2048, FXI(101), FXI(18) + 2048);
+        u.mob[0].age = 19;
+        step_n(w, &u, &in, 2);
+        burnt[k] = (u.mob[0].flags & MF_BURNING) != 0;
+    }
+    CHECK(burnt[0] && !burnt[1], "the sun burns a zombie, but not in the rain");
+
+    /* 7. a bed by day in a thunderstorm: sleep, and the storm is over */
+    u = s;
+    u.time = 3000;
+    weather_set(w, &u, 1, 1);
+    world_set(w, 8, 101, 6, (bid_t)state_with(B_BED, "facing=south,part=foot"));
+    world_set(w, 8, 101, 7, (bid_t)state_with(B_BED, "facing=south,part=head"));
+    ev = home_sleep(w, &u, 8, 101, 6);
+    CHECK(ev == SIM_EV_SLEPT && u.time == DAY_TICKS && !u.raining && !u.thundering && (int32_t)(u.rain_end - u.time) >= 12000,
+          "sleeping through a thunderstorm ends it");
+    u = s;
+    u.time = 3000;
+    weather_set(w, &u, 1, 0);
+    CHECK(home_sleep(w, &u, 8, 101, 6) == SIM_EV_NO_SLEEP, "plain rain by day is no time to sleep");
+    world_set(w, 8, 101, 6, B_AIR); world_set(w, 8, 101, 7, B_AIR);
+
+    /* 8. packing and saving keep the weather */
+    u = s;
+    weather_set(w, &u, 1, 1);
+    u.bolt = 7; u.bolt_x = -3; u.bolt_y = 77; u.bolt_z = 12;
+    sim_pack(&u, buf);
+    sim_unpack(&t, buf);
+    CHECK(t.raining && t.thundering && t.rain_end == u.rain_end && t.thunder_end == u.thunder_end && t.bolt == 7
+          && t.bolt_x == -3 && t.bolt_y == 77 && t.bolt_z == 12 && sim_digest(&t) == sim_digest(&u), "the weather is in the packed state");
+    t.raining = 0;
+    CHECK(sim_digest(&t) != sim_digest(&u), "the weather is in the digest once it has changed");
+    memset(&m, 0, sizeof(m));
+    m.seed = rain_seed;
+    strcpy(m.name, "Rain");
+    mkdir("build/t_weather", 0777);
+    {
+        DIR *d = opendir("build/t_weather");
+        struct dirent *e;
+        char p[300];
+        while (d && (e = readdir(d)) != NULL)
+            if (e->d_name[0] != '.') { snprintf(p, sizeof(p), "build/t_weather/%s", e->d_name); remove(p); }
+        if (d) closedir(d);
+    }
+    CHECK(save_create(&sv, "build/t_weather", &m) && save_checkpoint(&sv, NULL, &u), "a rainy world saves");
+    CHECK(save_open(&sv, "build/t_weather") && sv.sim.raining && sv.sim.thundering && sv.sim.rain_end == u.rain_end
+          && sv.sim.thunder_end == u.thunder_end, "the weather comes back with the world");
+
+    /* 9. snow: in snowy lands it builds thin snow on the ground and freezes still water, a little at a time */
+    world_reset(w, snow_seed, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    world_set(w, 0, 100, 0, B_WATER);
+    u = s;
+    u.time = 1000;
+    weather_set(w, &u, 1, 0);
+    CHECK(sim_rain_at(w, &u, 0, 101, 0) == 2, "snow falls in snowy lands");
+    for (k = 0; k < 2; k++) {
+        for (i = 0; i < (k ? 6000 : 200); i++) {
+            if (!u.raining) weather_set(w, &u, 1, 0);
+            weather_tick(w, &u);
+            u.time++;
+        }
+        for (snow = ice = 0, n = -6; n < 24; n++) for (i = -6; i < 24; i++) {
+            snow += world_get(w, i, 101, n) == B_SNOW_LAYER;
+            ice += world_get(w, i, 100, n) == B_ICE;
+        }
+        burnt[k] = snow;
+    }
+    CHECK(burnt[0] > 0 && burnt[0] < 60 && burnt[1] > burnt[0] * 4, "thin snow builds up on the arena, a little at a time");
+    CHECK(ice == 1 || world_get(w, 0, 101, 0) != B_SNOW_LAYER, "still water freezes rather than taking snow");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -4383,6 +4593,7 @@ int main(void)
     test_audit083();
     test_gen09();
     test_fire09();
+    test_weather09();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

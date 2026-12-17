@@ -1082,7 +1082,7 @@ static int farmland_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_
 static int wheat_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r)
 {
     uint8_t l = world_light(w, x, y, z);
-    int sky = (l >> 4) - sky_dark(s->time), lit = (l & 15) > sky ? (l & 15) : sky;
+    int sky = (l >> 4) - sim_sky_dark(s), lit = (l & 15) > sky ? (l & 15) : sky;
     if (BLOCKS[id].level >= 7 || lit < 9) return 0;
     if (r & (farmland_wet(world_get(w, x, y - 1, z)) ? 1u : 3u)) return 0;
     return set_block(w, s, x, y, z, wheat_state(BLOCKS[id].level + 1));
@@ -1444,7 +1444,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
             for (z = fx_floor(p->z - 1485); z <= fx_floor(p->z + 1484) && !fire; z++)
                 for (x = fx_floor(p->x - 1485); x <= fx_floor(p->x + 1484) && !fire; x++)
                     fire = state_base(world_get(w, x, y, z)) == B_FIRE && player_overlaps_block(p, x, y, z);
-        if (p->in_water == LIQ_WATER) s->burn = 0;
+        if (p->in_water == LIQ_WATER || (s->burn && s->raining && sim_rain_at(w, s, fx_floor(p->x), fx_floor(p->y + 7372), fx_floor(p->z)) == 1)) s->burn = 0;   /* 0.9: rain too */
         else if (p->in_water == LIQ_LAVA) s->burn = 600;
         if (fire) {
             if (s->burn < 300) s->burn = 300;
@@ -1499,7 +1499,7 @@ static void grow_stack(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 static int lit_now(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
 {
     uint8_t l = world_light(w, x, y, z);
-    int sky = (l >> 4) - sky_dark(s->time);
+    int sky = (l >> 4) - sim_sky_dark(s);
     return (l & 15) > sky ? (l & 15) : sky;
 }
 
@@ -1636,7 +1636,7 @@ int sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
     bid_t id = world_get(w, x, y, z);
     int base = state_base(id);
     uint8_t l = world_light(w, x, y, z);
-    int sky = (l >> 4) - sky_dark(s->time), lit = (l & 15) > sky ? (l & 15) : sky;
+    int sky = (l >> 4) - sim_sky_dark(s), lit = (l & 15) > sky ? (l & 15) : sky;
     if (base == B_WHEAT) return wheat_tick(w, s, x, y, z, id, r);          /* 0.8 */
     if (base == B_FARMLAND) return farmland_tick(w, s, x, y, z, id);
     if (base == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) return ground_tick(w, s, x, y, z, id, r);   /* 0.8.3 */
@@ -1725,6 +1725,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     rs_plates_tick(w, s);                               /* 0.7 */
     ev |= portal_tick(w, s);
     grow_tick(w, s);                                    /* 0.7.1 */
+    ev |= weather_tick(w, s);                           /* 0.9 */
     updates_tick(w, s);
 
     s->ticks++;
@@ -1763,6 +1764,8 @@ uint32_t sim_digest(const Sim *s)
     if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
     if (s->map_next) h = mix32(h, s->map_next);      /* 0.8.3: likewise only once a map has a number */
     if (s->burn) h = mix32(h, 0xF0000000u | s->burn);   /* 0.9: likewise only while the player burns */
+    if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
+        h = mix32(mix32(mix32(h, s->rain_end), s->thunder_end), s->raining | ((uint32_t)s->thundering << 8) | ((uint32_t)s->bolt << 16));
     for (i = 0; i < DROP_MAX; i++) {
         const Drop *d = &s->drop[i];
         if (!d->k.count) continue;
@@ -1932,6 +1935,10 @@ void sim_pack(const Sim *s, uint8_t *o)
     ow_w16(o, s->burn);                                 /* 0.9: burning, and primed TNT's fuses */
     for (i = 0; i < MOB_MAX; i++) ow_w16(o + 2 + i * 2, s->mob_burn[i]);
     for (i = 0; i < FALL_MAX; i++) o[2 + MOB_MAX * 2 + i] = s->fall[i].fuse;
+    o += 2 + MOB_MAX * 2 + FALL_MAX;
+    ow_w32(o, s->rain_end); ow_w32(o + 4, s->thunder_end);   /* 0.9: the weather */
+    o[8] = s->raining; o[9] = s->thundering; o[10] = s->bolt; o[11] = s->bolt_y;
+    ow_w32(o + 12, (uint32_t)s->bolt_x); ow_w32(o + 16, (uint32_t)s->bolt_z);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -1994,4 +2001,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->burn = (uint16_t)ow_r16(o);                      /* 0.9 */
     for (i = 0; i < MOB_MAX; i++) s->mob_burn[i] = s->mob[i].health ? (uint16_t)ow_r16(o + 2 + i * 2) : 0;
     for (i = 0; i < FALL_MAX; i++) s->fall[i].fuse = s->fall[i].id == B_TNT ? (o[2 + MOB_MAX * 2 + i] ? o[2 + MOB_MAX * 2 + i] : 1) : 0;
+    o += 2 + MOB_MAX * 2 + FALL_MAX;
+    s->rain_end = ow_r32(o); s->thunder_end = ow_r32(o + 4);   /* 0.9 */
+    s->raining = o[8] ? 1 : 0; s->thundering = o[9] ? 1 : 0; s->bolt = o[10]; s->bolt_y = o[11];
+    s->bolt_x = (int32_t)ow_r32(o + 12); s->bolt_z = (int32_t)ow_r32(o + 16);
 }

@@ -101,6 +101,7 @@ const char *sim_death_text(int cause)
     case HURT_SHOT:   return "A Skeleton's arrow got you";
     case HURT_FIRE:   return "You burned to death";    /* 0.9 */
     case HURT_BLAST:  return "You blew up";
+    case HURT_LIGHTNING: return "Lightning struck you";   /* 0.9 */
     }
     if (cause >= HURT_MOB && cause < HURT_MOB + MOB_KINDS) return KILLED[cause - HURT_MOB];
     return "You died";
@@ -331,6 +332,41 @@ static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int 
 }
 static uint32_t explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause) { return explode_at(w, s, x, y, z, r, cause, 0); }
 uint32_t mob_explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause, int flaming) { return explode_at(w, s, x, y, z, r, cause, flaming); }
+
+/* ---- 0.9: lightning ----
+ * As in Beta, a strike hurts whatever stands within 3 blocks of it (and up to 9 above): 5 points, and it catches
+ * fire. A creeper becomes a charged creeper; a pig becomes a zombie pigman (its saddle is lost, as in Beta) */
+static int near_bolt(fx32 dx, fx32 dy, fx32 dz)
+{
+    return dx > -FXI(3) && dx < FXI(3) && dz > -FXI(3) && dz < FXI(3) && dy > -FXI(3) && dy < FXI(9);
+}
+
+uint32_t mob_lightning(Sim *s, fx32 x, fx32 y, fx32 z)
+{
+    uint32_t ev = 0;
+    int i;
+    for (i = 0; i < MOB_MAX; i++) {
+        Mob *m = &s->mob[i];
+        if (!m->health || !near_bolt(m->b.x - x, m->b.y - y, m->b.z - z)) continue;
+        if (m->kind == MOB_PIG) {
+            if (s->riding == i + 1) { s->riding = 0; s->fall_top = s->pl.y; }
+            m->kind = MOB_PIGMAN;
+            m->health = MOBS[MOB_PIGMAN].health;
+            m->flags = 0; m->extra = 0; m->hurt = 0; m->fuse = 0; m->cool = 0; m->wait = 20;
+            s->hash = sim_mix(s->hash, 0x9160000u | (uint32_t)i);
+            continue;
+        }
+        if (m->kind == MOB_CREEPER) m->extra |= MX_CHARGED;
+        m->flags |= MF_BURNING;
+        if (m->kind != MOB_GHAST && s->mob_burn[i] < 160) s->mob_burn[i] = 160;   /* 0.9: alight for 8 s, as in Beta */
+        mob_damage(s, m, 5, 0, 0, 0);
+    }
+    if (s->health && near_bolt(s->pl.x - x, s->pl.y - y, s->pl.z - z)) {
+        ev |= sim_hurt(s, 5, HURT_LIGHTNING);
+        if (s->burn < 160) s->burn = 160;               /* 0.9: alight for 8 s */
+    }
+    return ev;
+}
 
 /* ---- arrows and thrown eggs ---- */
 static void arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from)
@@ -823,7 +859,10 @@ static void mob_fire(World *w, Sim *s, Mob *m)
     fx32 hw = mob_width(m) - 4, h = mob_height(m) - 4;
     int32_t x, y, z;
     int fire = 0;
-    if (m->b.in_water == LIQ_WATER || m->kind == MOB_GHAST || m->kind == MOB_PIGMAN) { *burn = 0; return; }
+    if (m->b.in_water == LIQ_WATER || m->kind == MOB_GHAST || m->kind == MOB_PIGMAN
+        || (*burn && s->raining && sim_rain_at(w, s, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z)) == 1)) {   /* 0.9: rain too */
+        *burn = 0; return;
+    }
     for (y = fx_floor(m->b.y + 4); y <= fx_floor(m->b.y + h) && !fire; y++)
         for (z = fx_floor(m->b.z - hw); z <= fx_floor(m->b.z + hw) && !fire; z++)
             for (x = fx_floor(m->b.x - hw); x <= fx_floor(m->b.x + hw) && !fire; x++)
@@ -869,8 +908,9 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         if (target && dist < FXI(3)) {
             if (++m->fuse >= FUSE_TICKS) {
                 fx32 x = m->b.x, y = m->b.y + FXI(1), z = m->b.z;
+                int r = (m->extra & MX_CHARGED) ? 6 : 3;  /* 0.9: a charged creeper blows twice as hard */
                 mob_free(s, m);
-                return explode(w, s, x, y, z, 3, HURT_BOOM);
+                return explode(w, s, x, y, z, r, HURT_BOOM);
             }
         } else if (m->fuse) m->fuse--;
     }
@@ -1014,7 +1054,8 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     if (m->age % 20 == 0) {
         m->flags &= (uint8_t)~MF_BURNING;
         if ((m->kind == MOB_ZOMBIE || m->kind == MOB_SKELETON) && sky_dark(s->time) == 0 && !m->b.in_water &&
-            open_sky(w, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z))) {
+            open_sky(w, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z))
+            && sim_bed_time(s) == 0 && sim_rain_at(w, s, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z)) != 1) {   /* 0.9: rain puts it out; a thunderstorm is too dark */
             m->flags |= MF_BURNING;
             m->hurt = 0;
             mob_damage(s, m, 2, 0, 0, 0);
