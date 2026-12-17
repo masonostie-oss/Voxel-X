@@ -449,17 +449,28 @@ int main(int argc, char **argv)
         CHECK(sign_line(e, 1, NULL) == 2);
         printf("sign editor ok\n");
 
-        /* 0.8: a map in the hand shows the large map, even with the map setting off (the DSi test turned it off) */
-        s->inv.s[s->inv.sel].item = I_MAP; s->inv.s[s->inv.sel].count = 1;
+        /* 0.8.3: a map in the hand is Beta's explored map: a blank one gets its number on the first tick, then
+         * fills in around the holder; the sheet sits in the middle (DSi: the lower screen), even with the map
+         * setting off (the DSi test turned it off) */
+        s->inv.s[s->inv.sel].item = I_MAP; s->inv.s[s->inv.sel].count = 1; s->inv.s[s->inv.sel].used = 0;
         s->pl.pitch = 0;
-        for (k = 0; k < 30; k++) frame(NULL);
-        if (is_ds) {
-            int seen = 0;
-            for (k = 0; k < 120; k++) if (bot_px[(34 + 60) * 256 + 6 + k * 2] != bot_px[(34 + 60) * 256 + 6]) seen = 1;
-            CHECK(bot_px[(34 - 1) * 256 + 100] == 0x8000 + (22 << 10) + (20 << 5) + 20 && seen);   /* the map's frame, and land in it */
-        } else {
-            int px0 = (256 - 132) / 2;
-            CHECK(top_px[(26 - 5) * 256 + px0 + 20] == (0x8000 | (19 << 10) | (25 << 5) | 27));   /* the paper's edge */
+        for (k = 0; k < 70; k++) frame(NULL);       /* 16 ms frames: about 22 ticks, every pixel column looked at */
+        CHECK(s->map_next >= 1 && s->inv.s[s->inv.sel].used == s->map_next);
+        {
+            const MapData *hm = app_held_map();
+            const uint16_t *cv = is_ds ? bot_px : top_px;
+            int seen = 0, mx0 = (256 - MAP_W) / 2, my0 = is_ds ? 40 : 14, differ = 0;
+            int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z);
+            CHECK(hm && hm->id == s->inv.s[s->inv.sel].used);
+            CHECK(px >= hm->x0 && px < hm->x0 + MAP_W && pz >= hm->z0 && pz < hm->z0 + MAP_W);   /* around the holder */
+            CHECK((hm->x0 + 64) % 128 == 0 && (hm->z0 + 64) % 128 == 0);                          /* on Beta's grid */
+            for (k = 0; k < MAP_W * MAP_W; k++) seen += hm->px[k] != 0;
+            CHECK(seen > 2000);
+            CHECK(cv[(my0 - 5) * 256 + mx0 + 40] == (0x8000 | (11 << 10) | (16 << 5) | 19));   /* the sheet's edge */
+            for (k = 0; k < MAP_W; k++) differ += cv[(my0 + 100) * 256 + mx0 + k] != cv[(my0 + 100) * 256 + mx0];
+            CHECK(differ > 0);                                                                  /* land on it */
+            printf("held map: map_%d, corner %d %d, %d of %d pixels seen\n", (int)hm->id - 1, (int)hm->x0, (int)hm->z0,
+                   seen, MAP_W * MAP_W);
         }
         dump("build/t_app/map_held.raw", is_ds ? bot_px : top_px);
         s->inv.s[s->inv.sel].item = I_COMPASS;
@@ -473,6 +484,7 @@ int main(int argc, char **argv)
     /* 0.7.5: record a replay in a new world, then Check replay from the title */
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
+    CHECK(system("ls build/t_app/saves/*/map_0.dat > /dev/null") == 0);   /* 0.8.3: the held map was saved with its world */
     tap(128, 83);                                    /* Play */
     tap(128, 74);                                    /* New World */
     tap(128, 152);                                   /* Create */

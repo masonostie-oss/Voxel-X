@@ -78,6 +78,8 @@ static struct {
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
 } A;
 static ReplayRun rp_run;                /* 0.7.5: Check replay, a few ticks a frame */
+static MapStore maps;                   /* 0.8.3: held maps, about 66 KB: MAP_CACHE in memory, the rest on the card */
+static void held_map_tick(void);
 
 static uint16_t tex_px[T_COUNT][256];
 static uint16_t item_px[I_END - I_STICK][256];
@@ -581,7 +583,10 @@ static int checkpoint(void)
 {
     if (!A.playing || A.readonly) return 1;
     A.since_save = 0;
-    if (save_checkpoint(&A.save, &A.w, &A.sim)) return 1;
+    if (save_checkpoint(&A.save, &A.w, &A.sim)) {
+        if (!map_flush(&maps)) toast("A map was not saved");   /* 0.8.3: after the save, so a map never runs ahead of it */
+        return 1;
+    }
     if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
     else toast("SAVE FAILED: card full or locked?");
     return 0;
@@ -656,6 +661,9 @@ static void start_game(void)
     else spawn(A.save.meta.seed, A.w.gen, &A.sim.pl);
     A.sim.creative = A.save.meta.creative;
     A.sim.open = OPEN_NONE;
+    map_store_init(&maps, A.save.dir);                 /* 0.8.3: this world's maps */
+    maps.readonly = (uint8_t)A.save.readonly;
+    A.sim.map_next = map_store_next(&maps, A.sim.map_next);   /* never hand out a number a map file already has */
     A.sim.pl.flying = 0;
     A.readonly = A.save.readonly;    /* a newer build's world: play it, never write it */
     if (A.readonly) toast("Made by a newer version: NOT saving");
@@ -790,6 +798,7 @@ static int tick(uint32_t held)
     t.pitch = A.sim.pl.pitch;
     if (!step_sim(&t)) return 0;
     A.latch = 0;
+    held_map_tick();                                    /* 0.8.3 */
     return 1;
 }
 
@@ -1062,6 +1071,71 @@ static int map_mode(void) { return holding_map() ? 1 : A.map; }
 static int ds_map_w(void) { return map_mode() == 1 ? 244 : 112; }
 static int ds_map_h(void) { return map_mode() == 1 ? 130 : 112; }
 
+/* ---------------------------------------------------------------- 0.8.3 the held map, Beta style
+ * Each map has its number on its stack and its own 128 x 128 block area (see core/map.c). While held it fills in
+ * within 64 blocks, a sixteenth of its pixel columns a tick, and keeps what it saw; it is saved with the world. */
+static uint32_t map_step;
+static uint16_t map_pal[MAP_COLOURS * 4];
+
+static uint16_t held_map_id(void)
+{
+    const Slot *k = &A.sim.inv.s[A.sim.inv.sel];
+    return k->count && k->item == I_MAP ? k->used : 0;
+}
+
+static MapData *held_map(void)
+{
+    uint16_t id = held_map_id();
+    return id && holding_map() ? map_get(&maps, id, fx_floor(A.sim.pl.x), fx_floor(A.sim.pl.z)) : NULL;
+}
+
+static void held_map_tick(void)
+{
+    MapData *m = held_map();
+    if (m) map_explore(m, &A.w, fx_floor(A.sim.pl.x), fx_floor(A.sim.pl.z), map_step++);
+}
+
+static void draw_held_map(Canvas *c, int x0, int y0)
+{
+    const MapData *m = held_map();
+    char buf[24];
+    int i, j;
+    if (!map_pal[1])
+        for (i = 0; i < MAP_COLOURS * 4; i++) {
+            uint8_t rgb[3];
+            map_rgb(i, rgb);
+            map_pal[i] = COL(rgb[0] >> 3, rgb[1] >> 3, rgb[2] >> 3);
+        }
+    fill(c, x0 - 5, y0 - 5, MAP_W + 10, MAP_W + 10, COL(19, 16, 11));   /* the sheet's edge */
+    fill(c, x0 - 4, y0 - 4, MAP_W + 8, MAP_W + 8, map_pal[0]);
+    for (j = 0; j < MAP_W; j++) {
+        uint16_t *px = c->px + (y0 + j) * c->w + x0;
+        if (y0 + j < 0 || y0 + j >= c->h || x0 < 0 || x0 + MAP_W > c->w) continue;
+        if (!m) { for (i = 0; i < MAP_W; i++) px[i] = map_pal[0]; continue; }
+        for (i = 0; i < MAP_W; i++) px[i] = map_pal[m->px[j * MAP_W + i]];
+    }
+    if (m) {   /* you: an arrow the way you face; at the edge, a dot, when you are off the map */
+        int32_t mx = fx_floor(A.sim.pl.x) - m->x0, mz = fx_floor(A.sim.pl.z) - m->z0;
+        int off = mx < 0 || mx >= MAP_W || mz < 0 || mz >= MAP_W, t;
+        if (mx < 0) mx = 0;
+        if (mx >= MAP_W) mx = MAP_W - 1;
+        if (mz < 0) mz = 0;
+        if (mz >= MAP_W) mz = MAP_W - 1;
+        if (off) fill(c, x0 + mx - 1, y0 + mz - 1, 3, 3, COL(31, 31, 31));
+        else {
+            fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
+            fill(c, x0 + mx - 2, y0 + mz - 2, 5, 5, COL(0, 0, 0));
+            fill(c, x0 + mx - 1, y0 + mz - 1, 3, 3, COL(31, 31, 31));
+            for (t = 3; t <= 6; t++) {
+                int px = x0 + mx + (int)((sx * t) >> 12), py = y0 + mz + (int)((sz * t) >> 12);
+                if (px >= x0 && px < x0 + MAP_W && py >= y0 && py < y0 + MAP_W) fill(c, px, py, 1, 1, COL(31, 6, 4));
+            }
+        }
+        snprintf(buf, sizeof(buf), "Map %d", map_number(m->id));
+    } else snprintf(buf, sizeof(buf), "Blank map");
+    text(c, x0 + 2, y0 + 2, buf, COL(9, 7, 4), 1);    /* its number, in the corner */
+}
+
 /* 0.8: where the compass needle or the clock hand points on its dial, as an angle (65536 a turn, 0 up,
  * clockwise). The compass points at the world spawn, up being the way you face; the clock's hand is up
  * at noon. Both spin in the Nether, as in Beta */
@@ -1127,6 +1201,10 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     /* 0.7.5: map, coordinates, facing and wear; the map redraws when you move a block or a column changes */
     b = mix(mix(mix(mix(b, (uint32_t)map_mode()), (uint32_t)A.zoom_on), map_gen), ((A.sim.pl.yaw + 1024) >> 11));
     if (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK) b = mix(b, (uint32_t)dial_angle(sim_held(&A.sim)) >> 10);   /* 0.8 */
+    if (holding_map()) {                                /* 0.8.3: the held map redraws when it learns something */
+        const MapData *hm = held_map();
+        b = mix(mix(b, held_map_id()), hm ? hm->rev : 0);
+    }
     b = mix(mix(mix(b, (uint32_t)fx_floor(A.sim.pl.x)), (uint32_t)fx_floor(A.sim.pl.y)), (uint32_t)fx_floor(A.sim.pl.z));
     for (i = 0; i < ARMOR_N; i++) b = mix(mix(b, A.sim.armor[i].item), A.sim.armor[i].used);
     A.dirty = (fresh || !A.p.is_ds || t != A.top_sig ? 1 : 0) | (fresh || !A.p.is_ds || b != A.bot_sig ? 2 : 0);
@@ -1191,10 +1269,11 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
     world_set_center(&A.w, cx, cz);
     stream_and_mesh();
-    if (map_mode() != 2) map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6);   /* 0.7.5; 0.8: a map in the hand too */
+    if (map_mode() != 2 && !holding_map()) map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6);   /* 0.7.5; 0.8.3: a held map keeps its own picture */
 
     if (A.w.newer && !A.readonly) {
         A.readonly = 1;
+        maps.readonly = 1;                              /* 0.8.3 */
         toast("Made by a newer version: NOT saving");
     } else if (A.w.damaged != A.seen_damaged) {
         A.seen_damaged = A.w.damaged;
@@ -1224,7 +1303,8 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
                 uses_text(buf, sizeof(buf));
                 if (buf[0]) centred(bot, 146, buf, COL(22, 26, 22), 1);
             } else {
-                draw_map(bot, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h(), map_mode() == 1 ? 2 : 1);
+                if (holding_map()) draw_held_map(bot, (bot->w - MAP_W) / 2, 40);   /* 0.8.3 */
+                else draw_map(bot, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h(), map_mode() == 1 ? 2 : 1);
                 if (map_mode() == 0) {                       /* beside the small map: what you hold and what you wear */
                     snprintf(buf, sizeof(buf), "%.21s", item_name(sim_held(&A.sim)));
                     text(bot, 124, 36, buf, COL(31, 31, 22), 1);
@@ -1243,12 +1323,8 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         int cy = A.show_fps ? 14 : 4, mw = A.map == 1 ? 96 : 64, mx = top->w - mw - 4, my = cy + 10;   /* 0.7.6: up top, the hearts moved */
         coords_text(buf, sizeof(buf));
         text(top, top->w - 4 - text_w(buf, 1), cy, buf, COL(31, 31, 31), 1);
-        if (holding_map()) {                            /* 0.8: a map in the hand: a big sheet of paper in the middle */
-            int pw = 132, ph = 110, px0 = (top->w - pw) / 2, py0 = 26;
-            fill(top, px0 - 5, py0 - 5, pw + 10, ph + 10, COL(27, 25, 19));
-            fill(top, px0 - 4, py0 - 4, pw + 8, ph + 8, COL(30, 28, 22));
-            draw_map(top, px0, py0, pw, ph, 1);
-        } else if (A.map != 2) draw_map(top, mx, my, mw, mw, 1);
+        if (holding_map()) draw_held_map(top, (top->w - MAP_W) / 2, 14);   /* 0.8.3: the sheet in the middle */
+        else if (A.map != 2) draw_map(top, mx, my, mw, mw, 1);
         if (!A.sim.creative) draw_wear(top, (A.map != 2 ? mx : top->w - 4) - 86, my);
         uses_text(buf, sizeof(buf));
         if (buf[0]) centred(top, A.sim.creative ? HOT_Y - 9 : HOT_Y - 29, buf, COL(26, 30, 26), 1);   /* 0.7.6: above the hearts */
@@ -2341,6 +2417,7 @@ void app_scene(Scene *s)
 int app_wants_mouse(void) { return A.state == ST_GAME; }
 int app_dirty(void) { return A.dirty; }
 Sim *app_sim(void) { return &A.sim; }
+const MapData *app_held_map(void) { return held_map(); }
 const char *app_message(void) { return A.state == ST_MESSAGE ? A.msg[0] : NULL; }
 const char *app_toast(void) { return A.toast_ms > 0 ? A.toast : NULL; }
 
