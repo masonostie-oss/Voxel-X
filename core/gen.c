@@ -181,7 +181,53 @@ int gen_surface(uint64_t seed, int gen, int32_t x, int32_t z)
     return gen >= 2 ? gen2_height(seed, x, z, NULL) : gen_height(seed, x, z);
 }
 
-enum { TREE_OAK, TREE_BIRCH, TREE_SPRUCE };
+enum { TREE_OAK, TREE_BIRCH, TREE_SPRUCE, TREE_BIG };
+
+/* 0.9: big oaks. A trunk of 6 to 9, then 3 or 4 branches out to leaf clusters 2 or 3 blocks off (as in Beta, smaller) */
+void big_oak_shape(uint32_t r, BigOak *o)
+{
+    static const int8_t D[8][2] = { { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 } };
+    int i, d0 = (int)((r >> 3) & 7);
+    o->trunk = (int8_t)(6 + (r & 3));
+    o->n = (int8_t)(4 + ((r >> 2) & 1));
+    o->c[0][0] = 0; o->c[0][1] = o->trunk; o->c[0][2] = 0;
+    for (i = 1; i < o->n; i++) {
+        int d = (d0 + (i - 1) * 3) & 7, len = (d & 1 ? 1 : 2) + (int)((r >> (5 + i)) & 1);
+        o->c[i][0] = (int8_t)(D[d][0] * len);
+        o->c[i][1] = (int8_t)(o->trunk - 1 - (int)((r >> (10 + 2 * i)) % 3));
+        o->c[i][2] = (int8_t)(D[d][1] * len);
+    }
+}
+
+int big_oak_branch(const BigOak *o, int i, int s, int *x, int *y, int *z)
+{
+    int ax = o->c[i][0] < 0 ? -o->c[i][0] : o->c[i][0], az = o->c[i][2] < 0 ? -o->c[i][2] : o->c[i][2];
+    int steps = ax > az ? ax : az;
+    if (i < 1 || i >= o->n || s < 1 || s > steps) return 0;
+    *x = o->c[i][0] * s / steps;
+    *z = o->c[i][2] * s / steps;
+    *y = o->c[i][1] - 2 + (2 * s + steps / 2) / steps;
+    return 1;
+}
+
+/* a cluster: 3 x 3 under the centre, two rounded 5 x 5 layers, a small cross on top */
+int big_oak_leaf(int dx, int dy, int dz)
+{
+    int ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
+    if (dy == -1) return ax <= 1 && az <= 1;
+    if (dy == 0 || dy == 1) return ax <= 2 && az <= 2 && !(ax == 2 && az == 2);
+    if (dy == 2) return ax + az <= 1;
+    return 0;
+}
+
+/* can a big-oak log go here in the generator? only into air, leaves and plants, never into the ground */
+static void put_branch(bid_t out[SEC_CELLS], int x, int y, int z)
+{
+    bid_t *c;
+    if (x < 0 || x > 15 || y < 0 || y > 15 || z < 0 || z > 15) return;
+    c = &out[CIDX(x, y, z)];
+    if (*c == B_AIR || IS_LEAVES(state_base(*c)) || (BLOCKS[*c].flags & BF_PLANT)) *c = B_LOG;
+}
 
 /* version 3 adds birch (some of the forest) and spruce (snowy lands and mountains); version 2 grows oak only */
 static void tree2_info(uint64_t seed, int v3, int32_t x, int32_t z, int *h, int *trunk, int *kind)
@@ -204,6 +250,18 @@ static void tree2_info(uint64_t seed, int v3, int32_t x, int32_t z, int *h, int 
     } else if (biome == BIOME_FOREST && (c >> 20) % 5 == 0) {
         *kind = TREE_BIRCH;
         *trunk += 1;
+    }
+}
+
+/* 0.9: version 5 grows 1 oak in 10 as a big oak, as Beta does */
+static void tree5_info(uint64_t seed, int v, int32_t x, int32_t z, int *h, int *trunk, int *kind)
+{
+    tree2_info(seed, v >= 3, x, z, h, trunk, kind);
+    if (v >= 5 && *trunk && *kind == TREE_OAK && hash3(seed, x, 6, z, 1507) % 10 == 0) {
+        BigOak o;
+        big_oak_shape(hash3(seed, x, 5, z, 1505), &o);
+        *kind = TREE_BIG;
+        *trunk = o.trunk;
     }
 }
 
@@ -270,19 +328,19 @@ static int32_t latc_at(const LatCol *o, int y)
  * out once per column, not once per section. The output is the same; only the time changes. */
 typedef struct { int16_t tx, tz, h, trunk; int8_t kind; } TreeAt;
 typedef struct {
-    int ok, v3, maxh, ntree;
+    int ok, v, maxh, ntree;                          /* v: 2, 3 (also 4) or 5 */
     uint64_t seed;
     int32_t cx, cz;
     int hs[16][16], bs[16][16];
     TreeAt tree[64];
 } ColInfo;
 
-static const ColInfo *col_info(uint64_t seed, int v3, int32_t cx, int32_t cz)
+static const ColInfo *col_info(uint64_t seed, int v, int32_t cx, int32_t cz)
 {
     static ColInfo ci;
     int32_t ox = cx * 16, oz = cz * 16;
-    int x, z, tx, tz;
-    if (ci.ok && ci.seed == seed && ci.v3 == v3 && ci.cx == cx && ci.cz == cz) return &ci;
+    int x, z, tx, tz, far = v >= 5 ? BIG_OAK_REACH : 2;   /* 0.9: big oaks reach further, so look further */
+    if (ci.ok && ci.seed == seed && ci.v == v && ci.cx == cx && ci.cz == cz) return &ci;
     ci.ok = 0;
     ci.maxh = 0;
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
@@ -292,25 +350,26 @@ static const ColInfo *col_info(uint64_t seed, int v3, int32_t cx, int32_t cz)
         if (ci.hs[z][x] > ci.maxh) ci.maxh = ci.hs[z][x];
     }
     ci.ntree = 0;
-    for (tz = -2; tz < 18; tz++) for (tx = -2; tx < 18; tx++) {
+    for (tz = -far; tz < 16 + far; tz++) for (tx = -far; tx < 16 + far; tx++) {
         int h = 0, trunk, kind;
-        tree2_info(seed, v3, ox + tx, oz + tz, &h, &trunk, &kind);
-        if (!trunk || ci.ntree >= 64) continue;          /* one tree per 6 x 6 cell: at most 25 here */
+        tree5_info(seed, v, ox + tx, oz + tz, &h, &trunk, &kind);
+        if (!trunk || ci.ntree >= 64) continue;          /* one tree per 6 x 6 cell: at most 25 here (36 in 5) */
+        if (kind != TREE_BIG && (tx < -2 || tx >= 18 || tz < -2 || tz >= 18)) continue;   /* small ones reach 2 */
         ci.tree[ci.ntree].tx = (int16_t)tx; ci.tree[ci.ntree].tz = (int16_t)tz;
         ci.tree[ci.ntree].h = (int16_t)h; ci.tree[ci.ntree].trunk = (int16_t)trunk;
         ci.tree[ci.ntree].kind = (int8_t)kind;
         ci.ntree++;
     }
-    ci.seed = seed; ci.v3 = v3; ci.cx = cx; ci.cz = cz; ci.ok = 1;
+    ci.seed = seed; ci.v = v; ci.cx = cx; ci.cz = cz; ci.ok = 1;
     return &ci;
 }
 
-static void gen2_section(uint64_t seed, int v3, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int32_t ox = cx * 16, oz = cz * 16;
-    int oy = sy * 16, x, y, z, tx, tz, i, t;
+    int oy = sy * 16, x, y, z, tx, tz, i, t, v3 = gen >= 3, v5 = gen >= 5;
     static Lat cheese, worm_a, worm_b, blob;
-    const ColInfo *ci = col_info(seed, v3, cx, cz);
+    const ColInfo *ci = col_info(seed, v5 ? 5 : v3 ? 3 : 2, cx, cz);
     const int (*hs)[16] = ci->hs, (*bs)[16] = ci->bs;
     bid_t snowy = (bid_t)state_with(B_GRASS, "snowy=true");
 
@@ -385,6 +444,8 @@ static void gen2_section(uint64_t seed, int v3, int32_t cx, int sy, int32_t cz, 
                 if (biome == BIOME_DESERT) {
                     if (ph % 150 == 0) id = B_CACTUS;
                     else if (ph % 90 == 1) id = B_DEAD_BUSH;
+                } else if (v5 && top == snowy && ph % 6 == 1) {
+                    id = (ph >> 12) % 3 ? B_FERN : B_TALL_GRASS;   /* 0.9 (v5): ferns, with some grass, in the snowy taiga */
                 } else if (v3 && top == snowy) {
                     id = B_SNOW_LAYER;                         /* v3: thin snow over snowy ground */
                 } else if (v3 && top == B_GRASS && ph % 6 == 3
@@ -420,6 +481,23 @@ trees:
         tx = ci->tree[t].tx; tz = ci->tree[t].tz;
         top = h + trunk;
         if (top + 2 < oy || h > oy + 15) continue;
+        if (kind == TREE_BIG) {                          /* 0.9 (v5): leaves only fill air, logs go into air, leaves, plants */
+            BigOak o;
+            int c, a, b, s, bx, by, bz;
+            big_oak_shape(hash3(seed, ox + tx, 5, oz + tz, 1505), &o);
+            for (c = 0; c < o.n; c++) for (dy = -1; dy <= 2; dy++) for (b = -2; b <= 2; b++) for (a = -2; a <= 2; a++) {
+                int lx = tx + o.c[c][0] + a, ly = h + o.c[c][1] + dy - oy, lz = tz + o.c[c][2] + b;
+                if (!big_oak_leaf(a, dy, b)) continue;
+                if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16 && ly >= 0 && ly < 16
+                    && (BLOCKS[out[CIDX(lx, ly, lz)]].flags & BF_PLANT)) out[CIDX(lx, ly, lz)] = B_AIR;
+                put(out, lx, ly, lz, B_LEAVES, 1);
+            }
+            for (c = 1; c < o.n; c++) for (s = 1; big_oak_branch(&o, c, s, &bx, &by, &bz); s++)
+                put_branch(out, tx + bx, h + by - oy, tz + bz);
+            for (dy = 1; dy <= trunk; dy++) put(out, tx, h + dy - oy, tz, B_LOG, 0);
+            put(out, tx, h - oy, tz, B_DIRT, 0);
+            continue;
+        }
         log = kind == TREE_BIRCH ? B_BIRCH_LOG : kind == TREE_SPRUCE ? B_SPRUCE_LOG : B_LOG;
         leaves = kind == TREE_BIRCH ? B_BIRCH_LEAVES : kind == TREE_SPRUCE ? B_SPRUCE_LEAVES : B_LEAVES;
         if (kind == TREE_SPRUCE) {                       /* a cone: rings of 1 and 2 down the trunk, a tip on top */
@@ -574,7 +652,7 @@ static void nether_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t 
 void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     if (IN_NETHER(cx * 16)) { nether_section(seed, cx, sy, cz, out); return; }
-    if (gen >= 2) gen2_section(seed, gen >= 3, cx, sy, cz, out);
+    if (gen >= 2) gen2_section(seed, gen, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
     if (gen >= 4 && sy * SEC_N < 60) {                  /* dungeons sit between y 11 and 46 */
         int i, j;

@@ -917,6 +917,17 @@ void tex_generate(int t, uint16_t out[256])
             int blade = (int)(th(t, x, 0) % 9);                           /* how tall this column's blade is */
             c = (x % 2 == 0 && 15 - y < 5 + blade) ? speck(t, x, y, 80, 150, 56, 20) : 0;
         } break;
+        case T_FERN: {                                                /* 0.9: three fronds from the root, leaflets on every other row */
+            int k = 15 - y, sl = 7 - k / 2, sr = 8 + k / 2, d = 99, e;
+            if (y >= 2) { e = x < 7 ? 7 - x : x > 8 ? x - 8 : 0; d = e; }      /* the middle frond */
+            if (y >= 4 && y <= 13) {                                      /* the side fronds, leaning out */
+                e = x > sl ? x - sl : sl - x; if (e < d) d = e;
+                e = x > sr ? x - sr : sr - x; if (e < d) d = e;
+            }
+            if (d == 0) c = speck(t, x, y, 44, 112, 40, 12);
+            else if (d <= (y < 5 ? 1 : 2) && y % 2 == 0) c = speck(t, x, y, d == 2 ? 92 : 64, d == 2 ? 162 : 140, 52, 16);
+            else c = 0;
+        } break;
         case T_DANDELION:
         case T_ROSE:
             if (x == 7 && y >= 7) c = rgb(50, 120, 40);                   /* the stem */

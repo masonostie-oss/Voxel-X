@@ -962,7 +962,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
                 if (front && ds_cull) {                /* what plat/ds skips: unlit faces under open sky, far plants */
                     int32_t dx = fx_floor(vx) + 8, dy = fx_floor(vy) + 8, dz = fx_floor(vz) + 8;
                     if (q->light == 0 && sky_open) front = 0;
-                    if (q->tex >= T_TALL_GRASS && q->tex <= T_PLANT_LAST && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
+                    if (IS_NEAR_PLANT_TEX(q->tex) && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
                     if (front && !quad_within(q, vx, vy, vz, DS_REACH(w))) front = 0;   /* 0.7.6: the round view */
                 }
                 if (front) front = quad_in_view(&view, q, vx, vy, vz);   /* only what is inside the view (plat/ds tests it too) */
@@ -2588,7 +2588,7 @@ static void test_left081(void)
     {
         Inventory inv;
         r = recipe_for(B_BROWN_WOOL, 1);
-        CHECK(r == RECIPE_N - 1, "the brown wool recipe is the last one");
+        CHECK(r == 147, "the brown wool recipe keeps its number (the last of 0.8.1; 0.9 adds after it)");
         memset(&inv, 0, sizeof(inv));
         slots_add(inv.s, INV_N, I_COCOA_BEANS, 1); slots_add(inv.s, INV_N, B_BROWN_WOOL, 2);
         CHECK(!can_craft(&inv, r), "brown wool cannot be dyed brown");
@@ -3040,7 +3040,7 @@ static void test_speed082(void)
     World *w = new_world(3, 6000);
     uint32_t all = 0, cull = 0;
     int gen, lean, k;
-    for (gen = 1; gen <= GEN_VERSION; gen += GEN_VERSION - 1) for (lean = 0; lean <= 1; lean++) for (k = 0; k < 2; k++) {
+    for (gen = 1; gen <= 4; gen += 3) for (lean = 0; lean <= 1; lean++) for (k = 0; k < 2; k++) {
         uint32_t h;
         int32_t x, y, z;
         world_reset(w, 777 + (uint64_t)k * 1000, NULL);
@@ -3467,6 +3467,143 @@ static void test_audit083(void)
         world_set(w, d.x, d.y + 1, d.z, B_AIR);
     }
     printf("  audit 0.8.3: spawner at %d,%d,%d\n", (int)d.x, (int)d.y, (int)d.z);
+}
+
+/* ---- 0.9: terrain 5 (ferns, big oaks), big oaks from saplings, the cookie ---- */
+static int oak_run(const bid_t *col, int x, int z)     /* the longest run of oak logs up a column (x, z in 0..15) */
+{
+    int y, run = 0, best = 0;
+    for (y = 0; y < WORLD_H; y++) {
+        run = col[(y >> 4) * SEC_CELLS + CIDX(x, y & 15, z)] == B_LOG ? run + 1 : 0;
+        if (run > best) best = run;
+    }
+    return best;
+}
+
+static void test_gen09(void)
+{
+    static bid_t col[WORLD_SECS_Y * SEC_CELLS], s4[SEC_CELLS];
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    long count[B_COUNT];
+    uint32_t h = 0;
+    int x, z, sy, i, big = 0, small = 0, same = 1, bad = 0, r, logs, leaves, y;
+
+    /* terrains 2 to 4 come out as 0.8.3 made them (this hash is 0.8.3's) */
+    for (z = -5; z <= 5; z++) for (x = -5; x <= 5; x++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        gen_section(4242, 4, x * 3, sy, z * 3 - 1, s4);
+        h = ov_crc32_blocks(h, s4);
+    }
+    CHECK(h == 0x0807C9A7u, "terrain 4 is the same as in 0.8.3");
+
+    /* terrain 5: the same rock, caves, ores and dungeons as 4 under the ground; ferns, dead bushes and big oaks on it */
+    memset(count, 0, sizeof(count));
+    for (z = -6; z <= 6; z++) for (x = -6; x <= 6; x++) {
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            gen_section(1234, 5, x * 9, sy, z * 9, col + sy * SEC_CELLS);
+            for (i = 0; i < SEC_CELLS; i++) count[state_base(col[sy * SEC_CELLS + i])]++;
+            if (sy < 3) {
+                gen_section(1234, 4, x * 9, sy, z * 9, s4);
+                if (memcmp(s4, col + sy * SEC_CELLS, sizeof(s4))) same = 0;
+            }
+        }
+        for (i = 0; i < 256; i++) {
+            int run = oak_run(col, i & 15, i >> 4);
+            big += run >= 6;                            /* small oaks have 3 to 5 logs, big ones 6 to 9 */
+            small += run >= 3 && run <= 5;
+        }
+    }
+    CHECK(same, "terrain 5 keeps terrain 4's ground below y 48");
+    CHECK(count[B_FERN] > 0 && count[B_DEAD_BUSH] > 0 && count[B_TALL_GRASS] > 0, "terrain 5 has ferns, dead bushes and grass");
+    CHECK(big > 0 && small > big * 4, "about 1 oak in 10 is big");
+    for (z = -3; z <= 3; z++) for (x = -3; x <= 3; x++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        gen_section(1234, 4, x * 9, sy, z * 9, s4);
+        for (i = 0; i < SEC_CELLS; i++) if (s4[i] == B_FERN) bad++;
+    }
+    CHECK(!bad, "no ferns before terrain 5");
+    printf("  gen 5: ferns %ld, dead bushes %ld, tall grass %ld, big oaks %d, small oaks %d, oak logs %ld\n",
+           count[B_FERN], count[B_DEAD_BUSH], count[B_TALL_GRASS], big, small, count[B_LOG]);
+
+    /* every big oak shape stays within its reach (so no seams between columns), and every leaf is within 4 of a log */
+    for (bad = 0, r = 0; r < 4096; r++) {
+        BigOak o;
+        int c, dy, a, b, k, bx, by, bz;
+        big_oak_shape((uint32_t)r * 2654435761u, &o);
+        if (o.trunk < 6 || o.trunk > 9 || o.n < 4 || o.n > 5) bad++;
+        for (c = 0; c < o.n; c++) for (dy = -1; dy <= 2; dy++) for (b = -2; b <= 2; b++) for (a = -2; a <= 2; a++) {
+            int ax = o.c[c][0] + a, az = o.c[c][2] + b;
+            if (!big_oak_leaf(a, dy, b)) continue;
+            if (ax > BIG_OAK_REACH || -ax > BIG_OAK_REACH || az > BIG_OAK_REACH || -az > BIG_OAK_REACH) bad++;
+            if ((a < 0 ? -a : a) + (b < 0 ? -b : b) + (dy < 0 ? -dy : dy) > 4) bad++;
+        }
+        for (c = 1; c < o.n; c++) {
+            for (k = 1; big_oak_branch(&o, c, k, &bx, &by, &bz); k++) { }
+            if (k < 2 || bx != o.c[c][0] || by != o.c[c][1] || bz != o.c[c][2] || by >= o.trunk) bad++;   /* ends in its cluster */
+        }
+    }
+    CHECK(!bad, "big oak shapes reach no further than the generator looks");
+
+    /* an oak sapling: 1 turn in 10 grows a big oak (turn 0 here), the rest the small one; the leaves stay */
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    for (z = 8; z < 33; z++) for (x = -8; x < 17; x++) {
+        world_set(w, x, 100, z, B_GRASS);
+        for (y = 101; y < 116; y++) world_set(w, x, y, z, B_AIR);
+    }
+    world_set(w, 4, 101, 26, B_GLOWSTONE); world_set(w, 4, 101, 14, B_GLOWSTONE);
+    fill(w);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(4) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    put(w, &s, 4, 101, 20, "oak_sapling[stage=1]");
+    CHECK(sim_grow(w, &s, 4, 101, 20, 0), "a sapling grows");
+    for (logs = 0, y = 101; y < 116; y++) logs += world_get(w, 4, y, 20) == B_LOG;
+    for (leaves = 0, y = 101; y < 116; y++) for (z = 14; z <= 26; z++) for (x = -2; x <= 10; x++) {
+        leaves += world_get(w, x, y, z) == B_LEAVES;
+        if (world_get(w, x, y, z) == B_LOG && (x != 4 || z != 20)) bad++;   /* branches */
+    }
+    CHECK(logs >= 6 && bad > 0 && leaves > 60, "turn 0 grows a big oak, with branches");
+    step_n(w, &s, &in, 200);
+    for (i = 0, y = 101; y < 116; y++) for (z = 14; z <= 26; z++) for (x = -2; x <= 10; x++) i += world_get(w, x, y, z) == B_LEAVES;
+    CHECK(i == leaves, "a big oak's leaves never wither");
+    put(w, &s, 4, 101, 9, "oak_sapling[stage=1]");
+    CHECK(sim_grow(w, &s, 4, 101, 9, 1024), "another sapling grows");
+    for (i = 0, y = 101; y < 116; y++) i += world_get(w, 4, y, 9) == B_LOG;
+    CHECK(i >= 3 && i <= 5, "other turns grow the small oak");
+    printf("  big oak from a sapling: %d logs up, %d off the trunk, %d leaves; small oak %d logs\n", logs, bad, leaves, i);
+
+    /* the fern: drawn near the eye on the DSi like the other plants, broken by hand like tall grass */
+    CHECK(IS_NEAR_PLANT_TEX(T_FERN) && IS_NEAR_PLANT_TEX(T_TALL_GRASS) && !IS_NEAR_PLANT_TEX(T_FIRE), "ferns are near-only plants");
+    CHECK((BLOCKS[B_FERN].flags & (BF_PLANT | BF_REPLACE)) == (BF_PLANT | BF_REPLACE) && BLOCKS[B_FERN].drop == B_AIR
+          && BLOCKS[B_FERN].hard == BLOCKS[B_TALL_GRASS].hard, "a fern is like tall grass");
+
+    /* the cookie: 2 wheat and cocoa beans on a table make 8; each fills 1, as Beta's heals half a heart */
+    {
+        Inventory inv;
+        static uint16_t px16[256];
+        r = recipe_for(I_COOKIE, 8);
+        CHECK(r == RECIPE_N - 1 || r > 147, "the cookie recipe comes after 0.8.3's");
+        memset(&inv, 0, sizeof(inv));
+        slots_add(inv.s, INV_N, I_WHEAT, 2); slots_add(inv.s, INV_N, I_COCOA_BEANS, 1);
+        CHECK(r >= 0 && RECIPES[r].table && can_craft(&inv, r), "wheat and cocoa beans make cookies");
+        craft_take(&inv, r);
+        CHECK(!inv_count(&inv, I_WHEAT) && !inv_count(&inv, I_COCOA_BEANS), "making them takes the wheat and the beans");
+        CHECK(item_info(I_COOKIE)->stack == 8 && item_info(I_COOKIE)->food == 1, "cookies stack to 8 and fill 1");
+        item_icon(I_COOKIE, px16);
+        for (i = 0, x = 0; x < 256; x++) i += (px16[x] & 0x8000) != 0;
+        CHECK(i >= 60, "the cookie has an icon");
+        s.food = 10;
+        memset(&s.inv.s[0], 0, sizeof(Slot));
+        s.inv.s[0].item = I_COOKIE; s.inv.s[0].count = 2;
+        in.sel = 0; in.op = OP_EAT;
+        sim_step(w, &s, &in);
+        in.op = 0;
+        CHECK(s.food == 11 && s.inv.s[0].count == 1, "a cookie fills one");
+    }
 }
 
 static void test_fixes081(void)
@@ -4026,6 +4163,7 @@ int main(void)
     test_bugs082();
     test_map083();
     test_audit083();
+    test_gen09();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

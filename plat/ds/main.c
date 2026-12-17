@@ -203,7 +203,7 @@ static void draw_pass(int pass, int n, int *budget)
             if ((q->tex == T_WATER) != (pass == PASS_WATER)) continue;
             if (pass != PASS_WATER && (q->light == 0) != (pass == PASS_DARK)) continue;
             if (!faces_eye(q, v)) continue;
-            if (q->tex >= T_TALL_GRASS && q->tex <= T_PLANT_LAST && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only */
+            if (IS_NEAR_PLANT_TEX(q->tex) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */
             if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
             if (!quad_in_view(&view, q, v->x, v->y, v->z)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
             if (q->tex != last) {

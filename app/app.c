@@ -1430,7 +1430,7 @@ static int cat_of(item_t it)
     case B_LEAVES: case B_BIRCH_LEAVES: case B_SPRUCE_LEAVES: case B_SAND: case B_GRAVEL:
     case B_ICE: case B_SNOW: case B_SNOW_LAYER: case B_CACTUS: case B_TALL_GRASS: case B_DANDELION:
     case B_ROSE: case B_DEAD_BUSH: case B_SUGAR_CANE: case B_PUMPKIN: case B_JACK_O_LANTERN:
-    case B_BROWN_MUSHROOM: case B_RED_MUSHROOM: case B_CLAY:
+    case B_BROWN_MUSHROOM: case B_RED_MUSHROOM: case B_CLAY: case B_FERN:   /* 0.9: the fern */
     case B_COAL_ORE: case B_IRON_ORE: case B_GOLD_ORE: case B_DIAMOND_ORE: case B_LAPIS_ORE: case B_REDSTONE_ORE:
     case B_OBSIDIAN: case B_NETHERRACK: case B_SOUL_SAND: case B_GLOWSTONE:
     case B_OAK_SAPLING: case B_BIRCH_SAPLING: case B_SPRUCE_SAPLING:

@@ -12,7 +12,7 @@
 #define WORLD_SECS_Y 8
 #define WORLD_H      128
 #define SEA_LEVEL    63
-#define GEN_VERSION  4                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable */
+#define GEN_VERSION  5                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5 */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
 
 /* ---- blocks: IDs are permanent, never renumber ---- */
@@ -105,6 +105,7 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
        BF_REPLACE = 4,    /* placing a block into it replaces it (tall grass) */
        BF_ATTACH = 8 };   /* 0.7: torches, wire, levers, buttons, plates, repeaters: they pop off when what holds them goes */
 #define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
+#define IS_NEAR_PLANT_TEX(t) (((t) >= T_TALL_GRASS && (t) <= T_PLANT_LAST) || (t) == T_FERN)   /* 0.9: the fern too */
 #define IS_LEAVES(b) ((b) == B_LEAVES || (b) == B_BIRCH_LEAVES || (b) == B_SPRUCE_LEAVES)
 #define IS_LOG(b)    ((b) == B_LOG || (b) == B_BIRCH_LOG || (b) == B_SPRUCE_LOG)   /* default states only */
 #define IS_WOOD_DOOR(b) ((b) == B_DOOR || (b) == B_BIRCH_DOOR || (b) == B_SPRUCE_DOOR)  /* 0.7.3: one of each wood */
@@ -266,6 +267,15 @@ enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_C
 typedef struct { int32_t x, y, z; int hx, hz; int kind; int nchest; int32_t chest[2][3]; } Dungeon;   /* x, y, z: the spawner */
 int  gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d);   /* 0 = none in this column */
 int  gen_dungeon_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z); /* a dungeon put a chest here */
+/* 0.9: a big oak, as terrain 5 grows them and 1 oak sapling in 10 does. r picks the shape. Logs stand at 1..trunk above
+ * the ground; each leaf cluster has a centre (x, y, z from the ground under the trunk) with a log in it; the first is the
+ * trunk's top, the rest end branches that rise 2 blocks from the trunk. Every leaf is within 4 of a log (no withering),
+ * and nothing reaches past 5 sideways */
+typedef struct { int8_t trunk, n; int8_t c[5][3]; } BigOak;
+#define BIG_OAK_REACH 5
+void big_oak_shape(uint32_t r, BigOak *o);
+int  big_oak_branch(const BigOak *o, int i, int s, int *x, int *y, int *z);   /* step s (from 1) of branch i: 0 past its end */
+int  big_oak_leaf(int dx, int dy, int dz);                                   /* is this cell, from a cluster centre, leaves? */
 
 /* ---- light ---- */
 void light_column(World *w, Column *c);
