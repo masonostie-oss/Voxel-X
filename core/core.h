@@ -324,6 +324,7 @@ enum {
     I_COMPASS, I_CLOCK, I_MAP,
     I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,   /* dyes */
     I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL,
+    I_COCOA_BEANS,                                                      /* 0.8.1: Beta's brown dye, found in dungeon chests */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */

@@ -111,6 +111,7 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     { "Magenta dye",    "magenta_dye",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Orange dye",     "orange_dye",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Bone meal",      "bone_meal",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Cocoa beans",    "cocoa_beans",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },   /* 0.8.1 */
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -362,7 +363,7 @@ const Recipe RECIPES[] = {
     R2(I_MAGENTA_DYE,  2, 0, I_PURPLE_DYE, 1, I_PINK_DYE, 1),
     R3(I_MAGENTA_DYE,  3, 0, I_LAPIS, 1, I_ROSE_RED, 1, I_PINK_DYE, 1),
     R3(I_MAGENTA_DYE,  4, 0, I_LAPIS, 1, I_ROSE_RED, 2, I_BONE_MEAL, 1),
-    /* a dye and wool of any other colour make wool of the dye's colour (bone meal: white). No brown: no cocoa yet */
+    /* a dye and wool of any other colour make wool of the dye's colour (bone meal: white). Brown (cocoa) is at the end, 0.8.1 */
     R2(B_ORANGE_WOOL,  1, 0, I_ORANGE_DYE, 1, B_WOOL, 1),
     R2(B_MAGENTA_WOOL, 1, 0, I_MAGENTA_DYE, 1, B_WOOL, 1),
     R2(B_LIGHT_BLUE_WOOL, 1, 0, I_LIGHT_BLUE_DYE, 1, B_WOOL, 1),
@@ -391,6 +392,7 @@ const Recipe RECIPES[] = {
     R2(I_COMPASS,       1, 1, I_IRON_INGOT, 4, I_REDSTONE, 1),
     R2(I_CLOCK,         1, 1, I_GOLD_INGOT, 4, I_REDSTONE, 1),
     R2(I_MAP,           1, 1, I_PAPER, 8, I_COMPASS, 1),
+    R2(B_BROWN_WOOL,    1, 0, I_COCOA_BEANS, 1, B_WOOL, 1),      /* 0.8.1: cocoa beans dye wool brown */
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -481,7 +483,8 @@ const item_t CREATIVE_ITEMS[] = {
     I_WOOD_HOE, I_STONE_HOE, I_IRON_HOE, I_GOLD_HOE, I_DIAMOND_HOE, I_SEEDS, I_WHEAT, I_BREAD, I_BOOK, I_FISHING_ROD,
     I_RAW_FISH, I_COOKED_FISH, I_GOLDEN_APPLE, I_COMPASS, I_CLOCK, I_MAP,
     I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,
-    I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL, 0
+    I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL,
+    I_COCOA_BEANS, 0                                    /* 0.8.1 */
 };
 
 /* ---- day and night ---- */
@@ -517,6 +520,7 @@ int dye_color(item_t it)
     case I_CYAN_DYE: return 9;
     case I_PURPLE_DYE: return 10;
     case I_LAPIS: return 11;
+    case I_COCOA_BEANS: return 12;                      /* 0.8.1: brown */
     case I_CACTUS_GREEN: return 13;
     case I_ROSE_RED: return 14;
     case I_INK_SAC: return 15;
@@ -531,6 +535,13 @@ static void dye_icon(item_t it, uint16_t out[256])
     int blob = it == I_ROSE_RED || it == I_DANDELION_YELLOW || it == I_CACTUS_GREEN, x, y;
     for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
         int on, hi, lo;
+        if (it == I_COCOA_BEANS) {                      /* 0.8.1: a bean lying corner to corner, with a groove along it */
+            int a = x + y - 15, b = x - y;
+            if (a * a + 3 * b * b >= 72) continue;
+            out[y * 16 + x] = b == 0 && a > -6 && a < 6 ? px(k[0] * 2 / 3, k[1] * 2 / 3, k[2] * 2 / 3)
+                            : b < 0 ? px(k[0] + (255 - k[0]) / 4, k[1] + (255 - k[1]) / 4, k[2] + (255 - k[2]) / 4) : px(k[0], k[1], k[2]);
+            continue;
+        }
         if (blob) on = (x - 8) * (x - 8) + (y - 9) * (y - 9) < 22 || (y >= 3 && y <= 5 && x >= 7 + (5 - y) && x <= 9 - (5 - y) + 1);
         else on = (x - 8) * (x - 8) + (y - 10) * (y - 10) * 3 < 44 && y >= 5 && (h16(x, y) % 5);
         if (!on) continue;
