@@ -55,6 +55,8 @@ typedef struct {
     const Mob *mobs;                  /* MOB_MAX creatures; health 0 = empty (0.6) */
     const Arrow *arrows;              /* ARROW_MAX arrows in flight; age 0 = empty */
     const Fall *falls;                /* FALL_MAX falling sand and gravel; id 0 = empty (0.6.1) */
+    item_t held;                      /* 0.7.3: what the hand holds, 0 = the bare hand */
+    int swing;                        /* 0.7.3: how far through a swing the hand is, 0..4095; 0 = at rest */
 } Scene;
 
 void app_init(const Platform *p);

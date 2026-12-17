@@ -1,6 +1,6 @@
 #!/bin/sh
 # Refreshes Voxel-X's pinned copy of ow-core from a Studio-X checkout:  tools/sync-ow-core.sh ../Studio-X
-# Then run `make test`: the check numbers (F6CF6C72, sim AE408C9D) must not change.
+# Then run `make test`: the check numbers (9D79E90B, sim AF17EFD8) must not change.
 set -eu
 src="${1:?usage: tools/sync-ow-core.sh /path/to/checkout}/ow-core"
 [ -f "$src/ow.h" ] || { echo "no ow-core in $src" >&2; exit 1; }

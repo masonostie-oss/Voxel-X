@@ -144,7 +144,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim AE408C9D`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim AF17EFD8`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core

@@ -20,8 +20,8 @@ jobs:
       - name: check numbers
         shell: bash
         run: |
-          grep -q "self-check hash: F6CF6C72" tests.log
-          grep -q "sim digest: AE408C9D" tests.log
+          grep -q "self-check hash: 9D79E90B" tests.log
+          grep -q "sim digest: AF17EFD8" tests.log
           grep "power cuts" tests.log
       - uses: actions/upload-artifact@v4
         if: always()

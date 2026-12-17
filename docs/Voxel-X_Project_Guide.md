@@ -65,12 +65,12 @@ make test
 Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
 power cuts: 467 kept the old state, 1 the new
-sim digest: AE408C9D
+sim digest: AF17EFD8
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
 DSi view, busiest spot: biomes 2627 (0.5 terrain 2628), classic 2673; at 16 blocks view, biomes 1141
 creatures 0.6: 513 dungeon rooms in 64x64 columns, night 0 animals 8 monsters, pig gave 1 porkchop
-self-check hash: F6CF6C72
+self-check hash: 9D79E90B
 all core tests passed
 ALL APP TESTS PASSED (pc)
 ALL APP TESTS PASSED (ds layout)
@@ -126,8 +126,8 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 **Saving (v1, what ships).** `world.meta` (48 bytes, "OVW1") plus one append-only `save.oww` log of CRC-protected records (SECTION, PLAYER, COMMIT, RLE one byte per cell). Everything after the last COMMIT is ignored, so a power cut loses at most the checkpoint being written. Compaction goes through `save.tmp`/`save.bak`. Newer-build worlds open read-only; damaged sections are reported (toast) instead of silently regenerated.
 
 **Determinism checks.**
-- `core_check()`: 600 scripted ticks with digging/building, hashed. PC and DS emulator both give **F6CF6C72**. It is unchanged through the whole M4.1 refactor.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **AE408C9D** at every view radius (0.7.1; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `core_check()`: 600 scripted ticks with digging/building, hashed. PC gives **9D79E90B** (0.7.3: Beta-style walking changed it; it was F6CF6C72 from M4.1 through 0.7.2, matched by the DS emulator). The new value is not yet checked on DSi.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **AF17EFD8** at every view radius (0.7.3; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -393,4 +393,4 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 1. Merge 0.7.2 when Mason says.
 2. Then 0.8 as the plan doc lists it, after a sweep of 0.7.2 and earlier.
-3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim AE408C9D`), and try a circuit, the Nether, a sapling and armor on both machines.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim AF17EFD8`), and try a circuit, the Nether, a sapling and armor on both machines.

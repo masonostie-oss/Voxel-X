@@ -53,6 +53,7 @@ static struct {
 
     /* game */
     int playing, tick_acc, since_save, load_total;
+    int swing_ms;                     /* 0.7.3: time left in the hand's swing */
     fx32 px, py, pz;                  /* position one tick ago */
     int dragging, drag_x, drag_y;
     char toast[48];
@@ -525,6 +526,8 @@ static void open_world(const char *folder)
 }
 
 
+#define SWING_MS 300                    /* 0.7.3: one swing of the hand, as long as Beta's */
+
 /* runs one simulation tick and records it; 0 = the terrain is not loaded yet, nothing happened */
 static int step_sim(const SimIn *in)
 {
@@ -706,6 +709,8 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if ((in->pressed & K_FLY) && A.save.meta.creative) A.latch |= SIM_FLY;
     if (in->pressed & K_BREAK) A.latch |= SIM_BREAK;
     if (in->pressed & K_PLACE) A.latch |= SIM_PLACE;
+    A.swing_ms = A.swing_ms > ms ? A.swing_ms - ms : 0;           /* 0.7.3: the hand swings on a hit or a place, and on and on while digging */
+    if ((in->pressed & (K_BREAK | K_PLACE)) || ((in->held & K_BREAK) && !A.swing_ms)) A.swing_ms = SWING_MS;
 
     A.tick_acc += ms > 250 ? 250 : ms;
     while (A.tick_acc >= 50) {
@@ -1174,6 +1179,8 @@ void app_scene(Scene *s)
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;
     s->falls = A.sim.fall;
+    s->held = sim_held(&A.sim);
+    s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
 }
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }

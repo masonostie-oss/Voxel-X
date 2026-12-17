@@ -268,6 +268,72 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
     glColor3f(1, 1, 1);
 }
 
+/* 0.7.3: the player's own hand at the bottom right, holding a block as a small cube, an item as its picture, or bare.
+ * It swings forward when the player hits or places. Drawn last, over everything, so a wall never cuts into it */
+static void draw_hand(const Scene *sc)
+{
+    static const signed char cube[6][4][3] = {
+        { {0,0,0},{0,1,0},{1,1,0},{1,0,0} }, { {0,0,1},{1,0,1},{1,1,1},{0,1,1} },
+        { {0,1,0},{0,1,1},{1,1,1},{1,1,0} }, { {0,0,0},{1,0,0},{1,0,1},{0,0,1} },
+        { {0,0,0},{0,0,1},{0,1,1},{0,1,0} }, { {1,0,0},{1,1,0},{1,1,1},{1,0,1} } };
+    static const float uvs[4][2] = { {0,1},{0,0},{1,0},{1,1} };
+    static const MobBox ARM = { -2, -2, -12, 2, 2, 0, 27, 20, 15, 0 };   /* 4 x 4 x 12 sixteenths, skin coloured */
+    float s1 = fx_sin((uint16_t)(sc->swing * 8)) / 4096.0f, s2 = fx_sin((uint16_t)(sc->swing * 16)) / 4096.0f;
+    int l = QUAD_LIGHT(world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)), sc->dark);
+    float b = 0.07f + 0.93f * powf((float)l / 15.0f, 1.4f);
+    int t = sc->held ? item_icon_tex(sc->held) : -1, f, v;
+    if (s1 < 0) s1 = 0;
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_FOG);
+    glDisable(GL_CULL_FACE);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    glTranslatef(0.56f - 0.25f * s1, -0.52f + 0.12f * s2, -0.72f - 0.2f * s1);
+    glRotatef(-40.0f * s1, 1, 0, 0);
+    if (t >= 0) {                                        /* a block */
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, tex[t]);
+        glRotatef(45.0f, 0, 1, 0);
+        glScalef(0.4f, 0.4f, 0.4f);
+        glTranslatef(-0.5f, -0.5f, -0.5f);
+        glBegin(GL_QUADS);
+        for (f = 0; f < 6; f++) {
+            float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
+            glColor3f(b * sh, b * sh, b * sh);
+            for (v = 0; v < 4; v++) {
+                glTexCoord2f(uvs[v][0], uvs[v][1]);
+                glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);
+            }
+        }
+        glEnd();
+    } else if (sc->held >= I_STICK && sc->held < I_END) {   /* an item: its picture, held up at a slant */
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, icon_tex[sc->held - I_STICK]);
+        glRotatef(-20.0f, 0, 1, 0);
+        glColor3f(b, b, b);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0, 1); glVertex3f(-0.25f, -0.2f, 0);
+        glTexCoord2f(1, 1); glVertex3f(0.25f, -0.2f, 0);
+        glTexCoord2f(1, 0); glVertex3f(0.25f, 0.3f, 0);
+        glTexCoord2f(0, 0); glVertex3f(-0.25f, 0.3f, 0);
+        glEnd();
+    } else {                                             /* the bare arm, reaching in from the corner */
+        glDisable(GL_TEXTURE_2D);
+        glTranslatef(0.1f, -0.15f, 0.45f);
+        glRotatef(20.0f, 1, 0, 0);
+        glRotatef(-15.0f, 0, 1, 0);
+        glScalef(1.6f, 1.6f, 1.6f);
+        glBegin(GL_QUADS);
+        box16(&ARM, ARM.r / 31.0f, ARM.g / 31.0f, ARM.b / 31.0f, b);
+        glEnd();
+    }
+    glPopMatrix();
+    glColor3f(1, 1, 1);
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_TEXTURE_2D);
+}
+
 static void draw_world(const Scene *sc, int *quads)
 {
     static int visible[SLOTS];
@@ -367,6 +433,7 @@ static void draw_world(const Scene *sc, int *quads)
         }
         glEnd();
     }
+    draw_hand(sc);                                       /* 0.7.3 */
 }
 
 static void draw_overlay(void)
