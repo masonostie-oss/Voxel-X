@@ -3123,6 +3123,138 @@ static void test_speed082(void)
     printf("0.8.2 speed ok\n");
 }
 
+/* ---- 0.8.3: the look over everything from 0.3 to 0.8.2 ---- */
+static int spawner_mobs(const Sim *s)
+{
+    int i, n = 0;
+    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health && (s->mob[i].flags & MF_SPAWNER)) n++;
+    return n;
+}
+
+static void test_audit083(void)
+{
+    static Sim s, t;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    Dungeon d;
+    int i, k, found;
+    uint32_t ev;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.yaw = 32768; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    in.yaw = 32768;
+    step_n(w, &s, &in, 2);
+
+    /* 1. digging with a helmet or a bow in hand wears neither; a shovel still wears */
+    for (i = 0; i < 3; i++) {
+        item_t hold = i == 0 ? I_IRON_HELMET : i == 1 ? I_BOW : I_WOOD_SHOVEL;
+        memset(s.inv.s, 0, sizeof(s.inv.s));
+        s.inv.s[0].item = hold; s.inv.s[0].count = 1; in.sel = 0;
+        world_set(w, 8, 101, 4, B_DIRT);
+        CHECK(dig_out(w, &s, &in, 8, 101, 4), "the dirt is dug");
+        CHECK(s.inv.s[0].item == hold && s.inv.s[0].used == (i == 2), "digging wears tools only, not held armor or a bow");
+    }
+
+    /* 2. hitting a pig with a helmet: a bare-hand hit, and the helmet does not wear */
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    s.inv.s[0].item = I_IRON_HELMET; s.inv.s[0].count = 1; in.sel = 0;
+    for (found = 0, k = -16000; k <= 16000 && !found; k += 250) {
+        t = s;
+        put_mob(&t, 0, MOB_PIG, 10, FXI(8) + 2048, FXI(101), FXI(4) + 2048);
+        in.pitch = (int16_t)k; in.press = SIM_BREAK;
+        sim_step(w, &t, &in);
+        in.press = 0;
+        if (t.mob[0].health != 10) found = 1;
+    }
+    CHECK(found && t.mob[0].health == 9 && t.inv.s[0].used == 0, "a helmet hits like a bare hand and does not wear");
+
+    /* 3. a bow that wears out says so */
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    s.inv.s[0].item = I_BOW; s.inv.s[0].count = 1; s.inv.s[0].used = (uint16_t)(item_info(I_BOW)->uses - 1);
+    s.inv.s[1].item = I_ARROW; s.inv.s[1].count = 4; in.sel = 0;
+    s.bow_wait = 0;
+    in.pitch = 12000; in.press = in.held = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = in.held = 0; in.pitch = 0;
+    CHECK((ev & SIM_EV_SHOT) && (ev & SIM_EV_TOOL_BROKE) && !s.inv.s[0].count, "the last shot breaks the bow, with the tool-broke event");
+    step_n(w, &s, &in, 60);
+    memset(s.arrow, 0, sizeof(s.arrow));
+    memset(s.drop, 0, sizeof(s.drop));
+
+    /* 4. back to life at a bed under a low roof: beside it, free to walk, not stuck in the roof */
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    put(w, &s, 12, 101, 8, "bed[facing=south,part=foot]");
+    put(w, &s, 12, 101, 9, "bed[facing=south,part=head]");
+    world_set(w, 12, 103, 8, B_STONE); world_set(w, 12, 103, 9, B_STONE);
+    s.has_bed = 1; s.bed_x = 12; s.bed_y = 101; s.bed_z = 8;
+    s.health = 0;
+    ev = sim_step(w, &s, &in);
+    step_n(w, &s, &in, 2);
+    CHECK((ev & SIM_EV_DIED) && s.has_bed && s.pl.y == FXI(101) && fx_floor(s.pl.x) >= 11 && fx_floor(s.pl.x) <= 13
+          && fx_floor(s.pl.z) >= 7 && fx_floor(s.pl.z) <= 10 && !(fx_floor(s.pl.x) == 12 && (fx_floor(s.pl.z) == 8 || fx_floor(s.pl.z) == 9)),
+          "back to life standing beside the bed");
+    {
+        fx32 x0 = s.pl.x, z0 = s.pl.z;
+        SimIn q = in;
+        q.fwd = 1;
+        for (k = 0; k < 4; k++) { q.yaw = (uint16_t)(k * 16384); step_n(w, &s, &q, 10); }
+        CHECK(s.pl.x != x0 || s.pl.z != z0, "and can walk away");
+    }
+    /* walled in on every side: the bed is forgotten and it is the world's spawn */
+    for (k = 7; k <= 10; k++) for (i = 11; i <= 13; i++) if (!(i == 12 && (k == 8 || k == 9))) world_set(w, i, 101, k, B_STONE);
+    s.health = 0;
+    step_n(w, &s, &in, 3);
+    CHECK(!s.has_bed && fx_floor(s.pl.x) == s.spawn_x && fx_floor(s.pl.z) == s.spawn_z, "a walled-in bed sends the player to the world's spawn");
+    for (k = 7; k <= 10; k++) for (i = 11; i <= 13; i++) { world_set(w, i, 101, k, B_AIR); world_set(w, i, 103, k, B_AIR); }
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.fall_top = s.pl.y;
+    step_n(w, &s, &in, 2);
+
+    /* 5. grass: dies under stone, spreads to lit dirt by it; thin snow and ice melt by a torch (the arena is a cave) */
+    world_set(w, 4, 100, 4, B_GRASS); world_set(w, 4, 101, 4, B_STONE);
+    for (k = 0; k < 8 && world_get(w, 4, 100, 4) == B_GRASS; k++) sim_grow(w, &s, 4, 100, 4, (uint32_t)k);
+    CHECK(world_get(w, 4, 100, 4) == B_DIRT, "grass under stone dies to dirt");
+    world_set(w, 4, 101, 4, B_AIR); world_set(w, 5, 100, 4, B_GRASS);
+    for (k = 0; k < 4096; k++) sim_grow(w, &s, 5, 100, 4, (uint32_t)k * 2654435761u);
+    CHECK(world_get(w, 4, 100, 4) == B_DIRT && world_get(w, 5, 100, 4) == B_GRASS, "no spreading in the dark, and grass under air lives");
+    world_set(w, 5, 101, 5, B_TORCH);
+    for (k = 0; k < 4096 && world_get(w, 4, 100, 4) == B_DIRT; k++) sim_grow(w, &s, 5, 100, 4, (uint32_t)k * 2654435761u);
+    CHECK(world_get(w, 4, 100, 4) == B_GRASS, "lit grass spreads to the dirt next to it");
+    world_set(w, 5, 101, 5, B_AIR); world_set(w, 4, 100, 4, B_STONE); world_set(w, 5, 100, 4, B_STONE);
+    world_set(w, 2, 101, 2, B_SNOW_LAYER); world_set(w, 2, 101, 6, B_ICE);
+    CHECK(!sim_grow(w, &s, 2, 101, 2, 0) && !sim_grow(w, &s, 2, 101, 6, 0), "snow and ice stay in the dark");
+    world_set(w, 3, 101, 2, B_TORCH); world_set(w, 3, 101, 6, B_TORCH);
+    CHECK(sim_grow(w, &s, 2, 101, 2, 0) && world_get(w, 2, 101, 2) == B_AIR, "a torch melts thin snow");
+    CHECK(sim_grow(w, &s, 2, 101, 6, 0) && world_get(w, 2, 101, 6) == B_WATER, "and turns ice to water");
+    for (k = 0; k < 2; k++) { world_set(w, 3, 101, 2 + 4 * k, B_AIR); world_set(w, 2, 101, 2 + 4 * k, B_AIR); }
+
+    /* 6. a spawner makes monsters in the dark, and none with a torch beside it */
+    for (found = 0, k = -2; k <= 2 && !found; k++) for (i = -2; i <= 2 && !found; i++)
+        if (gen_dungeon(4242, 4, i, k, &d) && world_get(w, d.x, d.y, d.z) == B_SPAWNER) found = 1;
+    CHECK(found, "a spawner near the start");
+    if (found) {
+        int lit;
+        world_set_center(w, floor_shift(d.x, 4), floor_shift(d.z, 4));
+        fill(w);
+        for (lit = 0; lit < 2; lit++) {
+            sim_init(&t, 1);                            /* creative, so nothing attacks */
+            t.time = 1000;
+            t.pl.x = FXI(d.x) + 2048; t.pl.z = FXI(d.z + 2) + 2048; t.pl.y = FXI(d.y); t.fall_top = t.pl.y;
+            if (lit) world_set(w, d.x, d.y + 1, d.z, B_TORCH);
+            memset(&in, 0, sizeof(in));
+            for (k = 0; k < 2000 && !spawner_mobs(&t); k++) sim_step(w, &t, &in);
+            CHECK(lit ? !spawner_mobs(&t) : spawner_mobs(&t) > 0, lit ? "a torch on the spawner stops it" : "a spawner in the dark makes monsters");
+        }
+        world_set(w, d.x, d.y + 1, d.z, B_AIR);
+    }
+    printf("  audit 0.8.3: spawner at %d,%d,%d\n", (int)d.x, (int)d.y, (int)d.z);
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -3678,6 +3810,7 @@ int main(void)
     test_speed082();
     test_bugs081();
     test_bugs082();
+    test_audit083();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

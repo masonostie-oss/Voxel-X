@@ -136,6 +136,12 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## Looking everything over (0.8.3)
+- Grass spreads onto dirt that gets light and turns back to dirt under a block, as in Beta. A torch melts thin snow, and ice near one turns to water.
+- After dying you wake beside your bed instead of on top of it, so a low roof can no longer trap you; a bed that is gone or walled in sends you back to the world's spawn.
+- Holding armor, a bow, a hoe, a fishing rod or flint and steel no longer wears it when you dig, and hitting with one is a bare-hand hit. A bow that breaks says so.
+- A torch beside a monster spawner stops it, as in Beta.
+
 ## More fixes and a speed pass (0.8.2)
 - Torches go on fences. Paintings and trapdoors can be placed when aiming at tall grass or snow, and water no longer washes paintings away. Sugar cane breaks off as soon as its water goes.
 - Placing at the edge or corner of a block now goes where you aim. An explosion no longer gives two doors. Brown mushrooms glow faintly, as in Beta.
@@ -153,7 +159,7 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - **Bone meal** (from bones) ripens wheat at once or grows a sapling into a tree.
 - **Cake** (milk, sugar, an egg and wheat; the buckets come back): place it and take up to 6 bites. **Golden apple** (8 gold blocks around an apple) fills food and health.
 - **Dyes** from roses, dandelions, cactus (smelted), ink sacs, lapis and bone meal, mixed as in Beta. A dye colours wool in the crafting grid, or a sheep, whose wool then comes off in that colour. Brown waits for cocoa beans.
-- **Beds** (3 wool, 3 planks): sleep at night with no monsters near to skip to morning; the bed becomes where you come back after dying.
+- **Beds** (3 wool, 3 planks): sleep at night with no monsters near to skip to morning; the bed becomes where you come back after dying: you wake beside it, and if it is gone or walled in you are back at the world's spawn.
 - **Ladders** to climb, **fences** too tall to jump, **trapdoors** that open by hand or by redstone, **paintings** (four original pictures), **bookshelves** and **books**.
 - **Signs:** placed on the ground or on a wall, then written on (4 lines of 15 letters). The PC types with the keyboard; the DSi has a touch keyboard. The writing shows on signs on PC; the DSi shows it only while editing.
 - **Fishing:** cast with a rod, wait for the bobber to dip, then reel in a fish. Raw fish cooks in a furnace.
@@ -213,6 +219,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Sound. Villages and other structures (after 1.0). Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
+Sound. Villages and other structures (after 1.0). Fire (torches never burn out, as in Beta). Creepers charged by lightning (with weather, 0.9).
 At most 64 chests, furnaces and signs per world.
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

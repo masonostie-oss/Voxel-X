@@ -339,17 +339,18 @@ uint32_t bow_shoot(Sim *s)
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const Player *p = &s->pl;
     fx32 dx, dy, dz;
+    uint32_t ev = 0;
     if (s->bow_wait || !k->count || k->item != I_BOW) return 0;
     if (!s->creative) {
         if (!inv_count(&s->inv, I_ARROW)) return SIM_EV_NO_ITEM;
         inv_take(&s->inv, I_ARROW, 1);
-        if (++k->used >= item_info(I_BOW)->uses) memset(k, 0, sizeof(*k));
+        if (++k->used >= item_info(I_BOW)->uses) { memset(k, 0, sizeof(*k)); ev = SIM_EV_TOOL_BROKE; }   /* 0.8.3: say so */
     }
     look_dir(p, &dx, &dy, &dz);
     arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 5 / 2, dy * 5 / 2, dz * 5 / 2, ARROW_PLAYER);   /* 2.5 blocks a tick */
     s->bow_wait = 15;
     s->tired = (uint16_t)(s->tired + 10);
-    return SIM_EV_SHOT;
+    return SIM_EV_SHOT | ev;
 }
 
 /* 0.6.1: an egg flies like an arrow and sometimes hatches a chicken where it lands. 0.7.1: a snowball flies the same way */
@@ -597,16 +598,16 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     Mob *hit;
-    int dmg = 1;
+    int dmg = 1, weapon = t && (t->tool == TOOL_SWORD || t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL);
     if (fireball_back(w, s, ev)) return 1;
     hit = mob_looked_at(w, s);
     if (!hit) return 0;
     if (t && t->tool == TOOL_SWORD) dmg = 3 + t->tier;  /* wood and gold 4, stone 5, iron 6, diamond 7 */
-    else if (t && t->tool && t->tool != TOOL_BOW && t->tool != TOOL_SHEARS) dmg = 2;
+    else if (weapon) dmg = 2;                           /* 0.8.3: held armor, a hoe, a rod or flint and steel hit as a hand does */
     wolves_go_for(s, hit);
     if (mob_damage(s, hit, dmg, fx_sin(p->yaw) * 2 / 5, fx_cos(p->yaw) * 2 / 5, 1)) {
         *ev |= SIM_EV_HIT;
-        if (t && t->uses && !s->creative) {             /* a sword wears 1 a hit, other tools 2 */
+        if (weapon && t->uses && !s->creative) {        /* a sword wears 1 a hit, other tools 2; 0.8.3: nothing else wears */
             k->used = (uint16_t)(k->used + (t->tool == TOOL_SWORD ? 1 : 2));
             if (k->used >= t->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
         }
@@ -1103,7 +1104,7 @@ static void spawners_tick(World *w, Sim *s)
         for (tries = 0, n = 0; tries < 6 && n < 2 && near + n < 6; tries++) {
             int32_t x = d.x - 3 + (int32_t)(sim_rand(s) % 7), z = d.z - 3 + (int32_t)(sim_rand(s) % 7), y = d.y - 1 + (int32_t)(sim_rand(s) % 3);
             Mob *m;
-            if (!free_cell(w, x, y, z)) continue;
+            if (!free_cell(w, x, y, z) || !dark_spot(w, s, x, y, z)) continue;   /* 0.8.3: as in Beta, a torch by it stops it */
             if ((m = mob_new(s, d.kind, x, y, z)) != NULL) { m->flags |= MF_SPAWNER; n++; }
         }
         s->spawner_wait = (uint16_t)(200 + sim_rand(s) % 600);

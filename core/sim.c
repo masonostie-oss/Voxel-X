@@ -916,7 +916,8 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         sim_drop_item(s, cx, cy, cz, (item_t)(lb == B_BIRCH_LEAVES ? B_BIRCH_SAPLING : lb == B_SPRUCE_LEAVES ? B_SPRUCE_SAPLING : B_OAK_SAPLING), 1);
     }
     s->tired = (uint16_t)(s->tired + 30);
-    wear(s, &ev);
+    if (tool && (tool->tool == TOOL_PICK || tool->tool == TOOL_AXE || tool->tool == TOOL_SHOVEL || tool->tool == TOOL_SWORD
+                 || tool->tool == TOOL_SHEARS)) wear(s, &ev);   /* 0.8.3: only tools wear by digging, not held armor, a bow or a rod */
     return ev;
 }
 
@@ -1462,9 +1463,43 @@ static void grow_stack(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
     set_block(w, s, x, y + 1, z, id);
 }
 
+/* 0.8.3: the light a plant or the ground at (x, y, z) gets now: the sky's, darker at night, or a torch's */
+static int lit_now(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    uint8_t l = world_light(w, x, y, z);
+    int sky = (l >> 4) - sky_dark(s->time);
+    return (l & 15) > sky ? (l & 15) : sky;
+}
+
+#define SHADES(b) (BLOCKS[b].opaque || BLOCKS[b].liquid || (b) == B_ICE)   /* shuts the light out of the grass under it */
+
+/* 0.8.3: as in Beta, grass under a block that shuts out the light dies back to dirt, and lit grass spreads to dirt
+ * near it; thin snow melts by a torch's light of 12 or more, ice by 9 or more (to water, or to nothing in the Nether) */
+static int ground_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r)
+{
+    bid_t up;
+    if (id == B_SNOW_LAYER || id == B_ICE) {
+        if ((world_light(w, x, y, z) & 15) <= (id == B_ICE ? 8 : 11)) return 0;
+        set_block(w, s, x, y, z, id == B_ICE && !IN_NETHER(x) ? B_WATER : B_AIR);
+        if (id == B_SNOW_LAYER && y > 0 && state_base(world_get(w, x, y - 1, z)) == B_GRASS) set_block(w, s, x, y - 1, z, B_GRASS);
+        return 1;
+    }
+    if (y + 1 >= WORLD_H) return 0;
+    up = world_get(w, x, y + 1, z);
+    if (SHADES(up) && lit_now(w, s, x, y + 1, z) < 4) {
+        if (!(r & 3)) return set_block(w, s, x, y, z, B_DIRT);
+    } else if (lit_now(w, s, x, y + 1, z) >= 9) {
+        int32_t nx = x + (int32_t)((r >> 2) % 3) - 1, ny = y + (int32_t)((r >> 4) % 5) - 3, nz = z + (int32_t)((r >> 7) % 3) - 1;
+        if (ny < 0 || ny + 1 >= WORLD_H || !in_area(s, nx, nz, 0) || world_get(w, nx, ny, nz) != B_DIRT) return 0;
+        up = world_get(w, nx, ny + 1, nz);
+        if (!SHADES(up) && lit_now(w, s, nx, ny + 1, nz) >= 4) return set_block(w, s, nx, ny, nz, B_GRASS);
+    }
+    return 0;
+}
+
 /* 0.7.1: random ticks. Each tick, 3 cells in each 16-high section of the 3 x 3 columns get a turn, picked by a
  * hash of the tick (never the run's random numbers, so a world with nothing that grows runs as before).
- * Saplings use the turn; 0.7.3: so do cactus and sugar cane */
+ * Saplings use the turn; 0.7.3: so do cactus and sugar cane; 0.8.3: grass, thin snow and ice */
 static void grow_tick(World *w, Sim *s)
 {
     int c, sy, k;
@@ -1474,6 +1509,7 @@ static void grow_tick(World *w, Sim *s)
         bid_t id = world_get(w, x, y, z);
         if (IS_SAPLING(state_base(id))) sim_grow(w, s, x, y, z, h >> 12);
         else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
+        else if (state_base(id) == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) sim_grow(w, s, x, y, z, h >> 12);   /* 0.8.3 */
         {                                               /* 0.8: crops and farmland get turns of their own. The pick above is a
                                                          * CRC, so the same cell often comes up three times in a few ticks; a
                                                          * multiplying hash spreads these turns out, one roll each */
@@ -1537,6 +1573,7 @@ int sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
     int sky = (l >> 4) - sky_dark(s->time), lit = (l & 15) > sky ? (l & 15) : sky;
     if (base == B_WHEAT) return wheat_tick(w, s, x, y, z, id, r);          /* 0.8 */
     if (base == B_FARMLAND) return farmland_tick(w, s, x, y, z, id);
+    if (base == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) return ground_tick(w, s, x, y, z, id, r);   /* 0.8.3 */
     if (!IS_SAPLING(base) || lit < 9 || (r & 1)) return 0;
     if (!(BLOCKS[id].props && strstr(BLOCKS[id].props, "stage=1")))
         return set_block(w, s, x, y, z, (bid_t)state_with(base, "stage=1"));
@@ -1551,6 +1588,8 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (!(in->held & SIM_PAUSED) && !sim_ready(w, s)) return SIM_EV_STALL;
     if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); }
     if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
+    if (s->has_bed && sim_ready(w, s) && s->pl.x == FXI(s->bed_x) + 2048 && s->pl.y == FXI(s->bed_y) + 2048
+        && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
 
     s->pl.yaw = in->yaw;
     pitch = in->pitch;

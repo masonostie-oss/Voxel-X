@@ -30,6 +30,7 @@ int      home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev);
 uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z);          /* SIM_EV_SLEPT or SIM_EV_NO_SLEEP */
 int      home_bed_other(const World *w, bid_t id, int32_t x, int32_t y, int32_t z, int32_t *ox, int32_t *oz);   /* the bed's other half */
 void     home_bed_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);   /* half a bed alone goes */
+void     home_wake(World *w, Sim *s);                  /* 0.8.3: just back to life on the bed: step off beside it, or the world's spawn */
 int      mob_monster_near(const Sim *s, fx32 x, fx32 y, fx32 z, int r);        /* core/mob.c: one that would attack, within r blocks */
 void     rs_plates_tick(World *w, Sim *s);
 /* core/portal.c (0.7) */
