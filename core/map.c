@@ -27,7 +27,7 @@ static int colour_of_base(int b)
 {
     const BlockInfo *bi = &BLOCKS[b];
     if (bi->liquid == LIQ_WATER) return MC_WATER;
-    if (bi->liquid == LIQ_LAVA) return MC_TNT;
+    if (bi->liquid == LIQ_LAVA || b == B_TNT) return MC_TNT;   /* 0.9.1: TNT too, as in Beta */
     if (b == B_GRASS) return MC_GRASS;
     if (b == B_SAND || b == B_GRAVEL || b == B_SOUL_SAND) return MC_SAND;
     if (IS_WOOL(b) || b == B_BED || b == B_COBWEB || b == B_SPONGE) return MC_CLOTH;
@@ -39,7 +39,8 @@ static int colour_of_base(int b)
     if (b == B_DIRT || b == B_FARMLAND) return MC_DIRT;
     if (IS_PLANKS(b) || IS_LOG(b) || b == B_TABLE || b == B_CHEST || b == B_PLANK_SLAB || b == B_BIRCH_SLAB
         || b == B_SPRUCE_SLAB || b == B_PLANK_STAIRS || b == B_BIRCH_STAIRS || b == B_SPRUCE_STAIRS || IS_WOOD_DOOR(b)
-        || IS_WOOD_PLATE(b) || b == B_FENCE || b == B_SIGN || b == B_WALL_SIGN || b == B_BOOKSHELF || b == B_TRAPDOOR)
+        || IS_WOOD_PLATE(b) || b == B_FENCE || b == B_SIGN || b == B_WALL_SIGN || b == B_BOOKSHELF || b == B_TRAPDOOR
+        || b == B_NOTE_BLOCK || b == B_JUKEBOX)                  /* 0.9.1: wooden, as in Beta */
         return MC_WOOD;
     /* Beta draws nothing for glass, glowstone, cake, portals, ladders and the little redstone parts */
     if (b == B_AIR || b == B_GLASS || b == B_GLOWSTONE || b == B_CAKE || b == B_PORTAL || b == B_LADDER

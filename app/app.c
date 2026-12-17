@@ -1042,7 +1042,7 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_ATE) toast("Ate");
     if (ev & SIM_EV_TOOL_BROKE) toast("Your tool broke");
     if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
-    if (ev & SIM_EV_RIDE) toast("Riding - sneak to get off");
+    if ((ev & SIM_EV_RIDE) && A.sim.riding) toast("Riding - sneak to get off");   /* 0.9.1: not on getting out */
     if (ev & SIM_EV_LIT) toast("The portal is lit");
     if (ev & SIM_EV_PORTAL) toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "The Nether" : "Back home");
     if (ev & SIM_EV_SLEPT) toast("Good morning! Your bed is your home now");   /* 0.8 */

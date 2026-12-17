@@ -748,6 +748,7 @@ static void respawn(Sim *s)
     s->food = FOOD_MAX;
     s->tired = 0;
     s->burn = 0;                                        /* 0.9 */
+    s->riding = 0;                                      /* 0.9.1: off the boat, cart or pig, or the next tick puts the player back on it */
     s->fall_top = p->y;
     s->digging = 0;
     s->open = OPEN_NONE;
@@ -1577,6 +1578,7 @@ static void grow_tick(World *w, Sim *s)
         else if (BLOCKS[id].liquid == LIQ_LAVA) fire_lava_tick(w, s, x, y, z, h >> 12);   /* 0.9: lava lights what burns near it */
         else if (state_base(id) == B_PORTAL) sim_sound(s, SND_PORTAL, x, y, z, 0);   /* 0.9.1: a portal's hum now and then */
         else if (BLOCKS[id].liquid == LIQ_WATER && BLOCKS[id].level) sim_sound(s, SND_WATER, x, y, z, 1);   /* running water */
+        else if (state_base(id) == B_FIRE) schedule(w, s, x, y, z);   /* 0.9.1: a fire left out of a full update list gets its turn back */
         {                                               /* 0.8: crops and farmland get turns of their own. The pick above is a
                                                          * CRC, so the same cell often comes up three times in a few ticks; a
                                                          * multiplying hash spreads these turns out, one roll each */

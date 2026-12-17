@@ -4477,6 +4477,61 @@ static void test_music09(void)
     printf("0.9 music ok\n");
 }
 
+/* 0.9.1: the bug pass before 1.0 */
+static void test_bugs091(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    BlockEnt *e;
+    uint32_t ev = 0;
+    int i, n;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 2;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    calm_n(w, &s, &in, 2);
+
+    /* 1. dying in a minecart: back at the spawn, not put back in the cart by the next tick */
+    put_mob(&s, 0, MOB_MINECART, 5, FXI(8) + 2048, FXI(101), FXI(6) + 2048);
+    s.riding = 1;
+    s.health = 0;
+    for (i = 0; i < 3; i++) sim_step(w, &s, &in);
+    CHECK(s.riding == 0 && s.health == HEALTH_MAX && fx_floor(s.pl.z) <= 3 && s.mob[0].health,
+          "dying while riding leaves the cart behind");
+    memset(s.mob, 0, sizeof(s.mob));
+
+    /* 2. a dispenser's arrow hits the player, as in Beta, with its own death message */
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(7) + 2048; s.pl.vx = s.pl.vz = 0; s.fall_top = s.pl.y;
+    world_set(w, 8, 101, 5, (bid_t)state_with(B_DISPENSER, "facing=south"));
+    CHECK(music_use(w, &s, 8, 101, 5, &ev) && (e = sim_ent(&s, 8, 101, 5)) != NULL, "a dispenser's slots");
+    s.open = OPEN_NONE;
+    if (e) { e->s[0].item = I_ARROW; e->s[0].count = 3; }
+    s.health = HEALTH_MAX;
+    music_power(w, &s, 8, 101, 5, world_get(w, 8, 101, 5), 1);
+    for (i = 0; i < 10 && s.health == HEALTH_MAX; i++) calm_step(w, &s, &in);
+    CHECK(s.health < HEALTH_MAX && s.last_hurt == HURT_ARROW && !strcmp(sim_death_text(HURT_ARROW), "An arrow got you"),
+          "a dispenser's arrow hurts the player");
+
+    /* 3. fire that missed the update list (as when it is full) still gets turns, and burns out on stone */
+    for (i = 0; i < 64; i++) world_set(w, 2 + i % 8, 101, 13 + i / 8, B_FIRE);
+    calm_n(w, &s, &in, 3000);
+    n = fires_near(w, 5, 101, 16, 4);
+    printf("  0.9.1 64 fires left off the update list: %d still burn after 3000 ticks\n", n);
+    CHECK(n < 32, "fire off the update list burns out");
+
+    /* 4. the map colours of 0.9's blocks, as in Beta */
+    CHECK(map_colour_of(B_TNT) == map_colour_of(B_LAVA) && map_colour_of(B_NOTE_BLOCK) == map_colour_of(B_PLANKS)
+          && map_colour_of(B_JUKEBOX) == map_colour_of(B_PLANKS), "TNT maps red, note blocks and jukeboxes as wood");
+    free(w);
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -5039,6 +5094,7 @@ int main(void)
     test_weather09();
     test_ride09();
     test_music09();
+    test_bugs091();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

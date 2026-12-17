@@ -104,6 +104,7 @@ const char *sim_death_text(int cause)
     case HURT_FIRE:   return "You burned to death";    /* 0.9 */
     case HURT_BLAST:  return "You blew up";
     case HURT_LIGHTNING: return "Lightning struck you";   /* 0.9 */
+    case HURT_ARROW:  return "An arrow got you";      /* 0.9.1: from a dispenser */
     }
     if (cause >= HURT_MOB && cause < HURT_MOB + MOB_KINDS) return KILLED[cause - HURT_MOB];
     return "You died";
@@ -398,7 +399,7 @@ uint32_t mob_lightning(Sim *s, fx32 x, fx32 y, fx32 z)
 }
 
 /* ---- arrows and thrown eggs ---- */
-static void arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from)
+static Arrow *arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from)
 {
     int i, old = 0;
     Arrow *a;
@@ -406,9 +407,10 @@ static void arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz,
     a = &s->arrow[i < ARROW_MAX ? i : old];             /* all in flight: the oldest goes */
     a->x = x; a->y = y; a->z = z; a->vx = vx; a->vy = vy; a->vz = vz;
     a->from = (uint8_t)from; a->pad = 0; a->age = 1;
+    return a;
 }
 
-void mob_arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from) { arrow_new(s, x, y, z, vx, vy, vz, from); }   /* 0.9 */
+Arrow *mob_arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from) { return arrow_new(s, x, y, z, vx, vy, vz, from); }   /* 0.9 */
 
 static void look_dir(const Player *p, fx32 *dx, fx32 *dy, fx32 *dz)
 {
@@ -588,12 +590,19 @@ static uint32_t arrows_tick(World *w, Sim *s)
                         if (a->from == ARROW_FIREBALL_BACK) {      /* 0.7.2: a fireball sent back hits hard, then bursts */
                             mob_damage(s, m, 20, a->vx / 5, a->vz / 5, 1);
                             ev |= explode(w, s, a->x, a->y, a->z, 1, HURT_MOB + MOB_GHAST);
-                        } else if (a->from == ARROW_PLAYER) mob_damage(s, m, 6, a->vx / 5, a->vz / 5, 1);
+                        } else if (a->from == ARROW_PLAYER) mob_damage(s, m, 6, a->vx / 5, a->vz / 5, a->pad != ARROW_DISPENSED);   /* 0.9.1 */
                         else { m->b.vx += a->vx / 8; m->b.vz += a->vz / 8; if (a->from == ARROW_EGG) egg_hatch(w, s, a); }   /* a snowball only pushes */
                         ev |= SIM_EV_HIT;
                         gone = 1;
                         break;
                     }
+                }
+                if (!gone && a->pad == ARROW_DISPENSED && s->health && a->x > s->pl.x - PL_HW && a->x < s->pl.x + PL_HW
+                    && a->z > s->pl.z - PL_HW && a->z < s->pl.z + PL_HW && a->y > s->pl.y && a->y < s->pl.y + PL_H) {
+                    /* 0.9.1: what a dispenser shoots hits the player too, as in Beta: an arrow hurts, a snowball or egg pushes */
+                    if (a->from == ARROW_PLAYER) ev |= sim_hurt(s, 3, HURT_ARROW);
+                    s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
+                    gone = 1;
                 }
             } else if (a->x > s->pl.x - PL_HW && a->x < s->pl.x + PL_HW && a->z > s->pl.z - PL_HW && a->z < s->pl.z + PL_HW &&
                        a->y > s->pl.y && a->y < s->pl.y + PL_H) {
