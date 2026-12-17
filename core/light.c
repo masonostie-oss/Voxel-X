@@ -139,10 +139,16 @@ void light_column(World *w, Column *c)
 {
     static const int nb[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
     uint8_t top[16][16];          /* lowest y still in full sunlight */
-    int x, y, z, ch, i;
+    int x, y, z, ch, i, hi = WORLD_SECS_Y - 1;
 
+    /* 0.9.1: sections of open air above all the ground get full sunlight whole, and the walk down each x, z starts
+     * under them: the same light, without a step per block through the empty sky */
+    for (; hi >= 0 && !c->sec[hi].s.nonair; hi--) {
+        uint8_t *l = c->sec[hi].s.light;
+        for (i = 0; i < SEC_CELLS; i++) l[i] = (uint8_t)((l[i] & 0x0F) | 0xF0);
+    }
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-        for (y = WORLD_H - 1; y >= 0; y--) {
+        for (y = hi * 16 + 15; y >= 0; y--) {
             bid_t b = c->sec[y >> 4].s.blocks[CIDX(x, y & 15, z)];
             if (b != B_AIR && b != B_GLASS) break;
             set(&c->sec[y >> 4].s.light[CIDX(x, y & 15, z)], CH_SKY, 15);
@@ -168,8 +174,9 @@ void light_column(World *w, Column *c)
                 int k;
                 if (!c->sec[i].s.nonair) continue;    /* 0.8.2: open air holds no lamps */
                 for (k = 0; k < SEC_CELLS; k++) {
-                    int e = BLOCKS[c->sec[i].s.blocks[k]].emit;
-                    if (!e) continue;
+                    int e;
+                    if (!(BLOCK_FL[c->sec[i].s.blocks[k]] & BFL_EMIT)) continue;   /* 0.9.1: a byte table, not the block list */
+                    e = BLOCKS[c->sec[i].s.blocks[k]].emit;
                     set(&c->sec[i].s.light[k], CH_BLOCK, e);
                     q_push(w, w->q_add, c->cx * 16 + (k & 15), i * 16 + (k >> 8),
                            c->cz * 16 + ((k >> 4) & 15), e);

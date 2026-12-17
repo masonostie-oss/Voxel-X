@@ -628,7 +628,7 @@ static void block_tables(void)
         int leaves = IS_LEAVES(i);
         BLOCK_FL[i] = (uint8_t)((i == B_AIR ? BFL_AIR : 0) | (b->opaque ? BFL_OPAQUE : 0) | (b->shape ? BFL_SHAPE : 0)
                                 | (b->shape == SHAPE_LAYER ? BFL_LAYER : 0) | (b->shape == SHAPE_FLAT ? BFL_FLAT : 0)
-                                | (b->opaque && !b->shape && !leaves ? BFL_CUBE : 0) | (leaves ? BFL_LEAVES : 0));
+                                | (b->opaque && !b->shape && !leaves ? BFL_CUBE : 0) | (leaves ? BFL_LEAVES : 0) | (b->emit ? BFL_EMIT : 0));
         LIGHT_COST[i] = (uint8_t)(b->opaque ? 15 : (b->liquid == LIQ_WATER || leaves || i == B_ICE) ? 2 : 1);
     }
     tables_ready = 1;

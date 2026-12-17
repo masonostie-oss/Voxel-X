@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
+#include <time.h>
 
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
@@ -931,6 +932,7 @@ static void queue(Sim *s, int32_t x, int32_t y, int32_t z)      /* what an edit 
 static int ds_cull, sky_open;            /* count as plat/ds draws; is the eye under open sky */
 /* sections a DS-sized view would send from an eye, counting only faces that point at it (like plat/ds) */
 static int ds_vis;                       /* 0.7.5: skip sections the cave-culling walk did not reach */
+static long ds_tests;                    /* 0.9.1: quads the DSi's frustum test looks at */
 static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
 {
     int i, sy, n = 0;
@@ -965,7 +967,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
                     if (IS_NEAR_PLANT_TEX(q->tex) && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
                     if (front && !quad_within(q, vx, vy, vz, DS_REACH(w))) front = 0;   /* 0.7.6: the round view */
                 }
-                if (front) front = quad_in_view(&view, q, vx, vy, vz);   /* only what is inside the view (plat/ds tests it too) */
+                if (front) { ds_tests++; front = quad_in_view(&view, q, vx, vy, vz); }   /* only what is inside the view (plat/ds tests it too); 0.9.1: counted */
                 n += front;
             }
         }
@@ -4477,6 +4479,182 @@ static void test_music09(void)
     printf("0.9 music ok\n");
 }
 
+/* ---- 0.9.1: how fast the core runs (host numbers; the DSi's are estimated from them in the report) ---- */
+static uint64_t now_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
+static int view_in_old(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)   /* view_in as 0.9 wrote it */
+{
+    fx32 flat = fx_mul(rx, v->sy) + fx_mul(rz, v->cy);
+    fx32 depth = fx_mul(flat, v->cp) + fx_mul(ry, v->sp);
+    fx32 side = fx_mul(rz, v->sy) - fx_mul(rx, v->cy);
+    fx32 up = fx_mul(ry, v->cp) - fx_mul(flat, v->sp);
+    if (depth < -R) return 0;
+    if (side < 0) side = -side;
+    if (up < 0) up = -up;
+    if (side > fx_mul(depth, v->tx) + R + fx_mul(R, v->tx)) return 0;
+    if (up > fx_mul(depth, v->ty) + R + fx_mul(R, v->ty)) return 0;
+    return 1;
+}
+/* fire on a wooden floor, rain and thunder, falling TNT, carts on rails, boats, note blocks, dispensers and creatures */
+static void busy_scene(World *w, Sim *s, int busy)
+{
+    int x, z, k;
+    world_reset(w, 4242, NULL);
+    w->gen = 5;
+    fill(w);
+    arena(w, 0);
+    sim_init(s, 1);
+    s->time = 1000;
+    s->pl.x = FXI(8) + 2048; s->pl.y = FXI(101); s->pl.z = FXI(2) + 2048; s->fall_top = s->pl.y;
+    if (!busy) return;
+    for (x = -5; x <= 24; x++) put(w, s, x, 101, 0, "rail[shape=east_west]");
+    for (k = 0; k < 3; k++) { Mob *m = mob_add(s, MOB_MINECART, k * 7, 101, 0); if (m) m->b.vx = 500 + 100 * k; }
+    for (z = 15; z <= 23; z++) for (x = 15; x <= 23; x++) { world_set(w, x, 99, z, B_STONE); world_set(w, x, 100, z, B_WATER); }
+    for (k = 0; k < 2; k++) { Mob *m = mob_add(s, MOB_BOAT, 17 + 3 * k, 100, 17 + 2 * k); if (m) m->b.vz = k ? -300 : 300; }
+    for (z = 13; z <= 23; z++) for (x = -5; x <= 3; x++) world_set(w, x, 101, z, B_PLANKS);
+    for (k = 0; k < 5; k++) fire_place(w, s, -4 + 2 * k, 102, 14 + 2 * k, 0);
+    for (k = 0; k < 4; k++) tnt_prime(w, s, 20 + (k & 1), 101, 4 + 2 * k, 30 + 50 * k);
+    for (x = 4; x <= 9; x++) put(w, s, x, 101, 6, "note_block");
+    sim_set_block(w, s, 12, 101, 6, B_DISPENSER); sim_set_block(w, s, 13, 101, 6, B_DISPENSER);
+    for (k = 0; k < 6; k++) mob_add(s, k & 1 ? MOB_COW : MOB_ZOMBIE, 2 + 3 * k, 101, 8);
+    weather_set(w, s, 1, 1);
+}
+
+static void test_speed091(void)
+{
+    static bid_t out[SEC_CELLS];
+    static Sim s;
+    World *w = new_world(3, 4500);
+    SimIn in;
+    uint64_t t0, d, gen_ns[2] = { 0 }, gen_max[2] = { 0 }, mesh_ns[2] = { 0 }, part_ns[2] = { 0 }, part_max[2] = { 0 };
+    uint64_t mesh_max = 0, tick_ns[2] = { 0 }, tick_max[2] = { 0 }, step_max = 0;
+    int gen, cx, cz, sy, i, n_mesh[2] = { 0 }, quads[2] = { 0 }, most_q = 0, parts[2] = { 0 }, n_step = 0, f, k, bad = 0;
+    uint32_t gh[5] = { 0 };
+
+    /* 1. terrain: every version exactly as 0.9 made it, and the time a section takes in versions 4 and 5 */
+    for (gen = 1; gen <= 5; gen++) for (cz = -4; cz < 4; cz++) for (cx = -4; cx < 4; cx++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        t0 = now_ns();
+        gen_section(4242 + (uint64_t)gen, gen, cx * 7 + 3, sy, cz * 5 - 2, out);
+        d = now_ns() - t0;
+        if (gen >= 4) { gen_ns[gen - 4] += d; if (d > gen_max[gen - 4]) gen_max[gen - 4] = d; }
+        gh[gen - 1] = ov_crc32_blocks(gh[gen - 1], out);
+    }
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x62FB6DB8u && gh[3] == 0x67D9B806u && gh[4] == 0xC95D999Fu,
+          "terrain of versions 1 to 5 is what 0.9 made");
+
+    /* 2. meshing (big screens and the DSi's lean meshes) and the loading parts while walking east across 40 sections */
+    for (k = 0; k < 2; k++) {
+        int32_t x = 37 * 16;
+        world_reset(w, 4242, NULL);
+        w->gen = 5;
+        w->lean_mesh = (uint8_t)k;
+        world_set_center(w, x >> 4, -11);
+        fill(w);
+        while (world_mesh_step(w, 1000)) { }
+        for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            Column *c = &w->cols[i];
+            if (abs(c->cx - w->ccx) > 2 || abs(c->cz - w->ccz) > 2 || !c->sec[sy].s.nonair) continue;
+            t0 = now_ns();
+            mesh_section(w, c, sy);
+            d = now_ns() - t0;
+            mesh_ns[k] += d; n_mesh[k]++; quads[k] += c->sec[sy].quads;
+            if (k && d > mesh_max) mesh_max = d;
+            if (k && c->sec[sy].quads > most_q) most_q = c->sec[sy].quads;
+        }
+        if (!k) continue;
+        for (f = 0; f < 60 * 150; f++) {                /* the DSi's loop: a part and a section a frame, walking 4.3 blocks a second */
+            int light;
+            x = 37 * 16 + f * 43 / 600;
+            world_set_center(w, x >> 4, -11);
+            light = w->part_on && w->part_sy >= WORLD_SECS_Y;
+            t0 = now_ns();
+            world_stream_part(w);
+            d = now_ns() - t0;
+            if (d > 3000) { parts[light]++; part_ns[light] += d; if (d > part_max[light]) part_max[light] = d; }
+            t0 = now_ns();
+            world_mesh_step(w, 1);
+            d = now_ns() - t0;
+            if (d > step_max) step_max = d;
+            n_step += d > 3000;
+        }
+    }
+    CHECK(w->lost_quads == 0 && w->lost_light == 0 && parts[0] > 200, "the walk loads new ground and fits the pools");
+
+    /* 3. a sim tick: a calm arena, then a busy one (fire, weather, TNT, carts, boats, note blocks, dispensers) */
+    memset(&in, 0, sizeof(in));
+    for (k = 0; k < 2; k++) {
+        World *b = new_world(2, 3000);
+        int ticks = 300, played = 0;
+        busy_scene(b, &s, k);
+        for (i = 0; i < ticks; i++) {
+            if (k && i % 4 == 0) for (cx = 4; cx <= 9; cx++) music_play(b, &s, cx, 101, 6);
+            if (k && i % 10 == 0) { music_power(b, &s, 12, 101, 6, world_get(b, 12, 101, 6), (i / 10) & 1); played++; }
+            t0 = now_ns();
+            sim_step(b, &s, &in);
+            d = now_ns() - t0;
+            tick_ns[k] += d;
+            if (d > tick_max[k]) tick_max[k] = d;
+        }
+        if (k) CHECK(played && s.raining && s.thundering, "the busy scene ran in a thunderstorm");
+        free(b);
+    }
+
+    /* 4. the DSi's frustum test: 32-bit products where they fit, the same answers as the 64-bit ones */
+    {
+        uint32_t r = 91;
+        for (i = 0; i < 300000; i++) {
+            Frustum v;
+            fx32 lim, p[4];
+            int j;
+            r = r * 1664525u + 1013904223u; lim = (r >> 30) == 0 ? 600000 : 300000;
+            view_set(&v, (uint16_t)(r >> 8), (int16_t)((int)((r >> 4) & 0x7FFF) - 16384), (r & 0x700) ? 3824 : 1000 + (fx32)((r >> 12) % 8000), 2868);
+            for (j = 0; j < 4; j++) { r = r * 1664525u + 1013904223u; p[j] = (fx32)((r >> 8) % (uint32_t)(2 * lim + 1)) - lim; }
+            if (p[3] < 0) p[3] = -p[3];
+            if (i % 40 == 0) { p[0] = p[1] = p[2] = (r & 1) ? 262143 : -262143; v.sy = v.cy = v.sp = v.cp = v.tx = (r & 2) ? 4096 : -4096; }
+            bad += view_in(&v, p[0], p[1], p[2], p[3]) != view_in_old(&v, p[0], p[1], p[2], p[3]);
+        }
+        CHECK(!bad, "the frustum test gives the answers it gave in 0.9");
+        for (i = 0, bad = 0; i < STATE_MAX; i++) bad += !!(BLOCK_FL[i] & BFL_EMIT) != !!BLOCKS[i].emit;
+        CHECK(!bad, "the light table marks every block that gives light");
+    }
+
+    /* 5. the DSi's drawn quads (budget about 1,536) at busy spots of version 5, as plat/ds counts them */
+    {
+        static const int SPOT[3][2] = { {600, -180}, {-1500, 2200}, {64, 2600} };
+        int most = 0;
+        long tests = 0;
+        ds_cull = ds_vis = 1;
+        for (i = 0; i < 3; i++) {
+            int q;
+            ds_tests = 0;
+            q = busiest_view(w, 5, 4242, SPOT[i][0], SPOT[i][1]);
+            if (q > most) most = q;
+            if (ds_tests / 8 > tests) tests = ds_tests / 8;
+        }
+        ds_cull = ds_vis = 0;
+        printf("  speed 0.9.1: DSi view at 3 version-5 spots: busiest %d quads drawn of 1536, about %ld frustum tests a frame\n", most, tests);
+        CHECK(most > 0 && most < 3000, "the DSi view draws a sane number of quads");
+    }
+
+    printf("  speed 0.9.1: section gen4 %.0f us (max %.0f), gen5 %.0f us (max %.0f); mesh %.0f us / %d quads, DSi lean %.0f us / %d quads (max %.0f us, %d quads)\n",
+           gen_ns[0] / 512e3, gen_max[0] / 1e3, gen_ns[1] / 512e3, gen_max[1] / 1e3, mesh_ns[0] / 1e3 / n_mesh[0], quads[0] / n_mesh[0],
+           mesh_ns[1] / 1e3 / n_mesh[1], quads[1] / n_mesh[1], mesh_max / 1e3, most_q);
+    printf("  speed 0.9.1: walking: %d section parts %.0f us (max %.0f), %d light parts %.0f us (max %.0f), mesh steps max %.0f us\n",
+           parts[0], part_ns[0] / 1e3 / (parts[0] ? parts[0] : 1), part_max[0] / 1e3,
+           parts[1], part_ns[1] / 1e3 / (parts[1] ? parts[1] : 1), part_max[1] / 1e3, step_max / 1e3);
+    printf("  speed 0.9.1: sim tick calm %.0f us (max %.0f), busy %.0f us (max %.0f); Sim %u bytes, world %u KB (radius 3, 4500 chunks)\n",
+           tick_ns[0] / 300e3, tick_max[0] / 1e3, tick_ns[1] / 300e3, tick_max[1] / 1e3,
+           (unsigned)sizeof(Sim), (unsigned)(world_mem_size(3, 4500) / 1024));
+    /* generous limits, so a slow test machine passes but a step back of several times does not */
+    CHECK(gen_ns[1] / 512 < 2000000 && mesh_ns[1] / n_mesh[1] < 3000000 && tick_ns[1] / 300 < 10000000, "nothing got several times slower");
+    (void)n_step;
+    free(w);
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -5039,6 +5217,7 @@ int main(void)
     test_weather09();
     test_ride09();
     test_music09();
+    test_speed091();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");
