@@ -53,6 +53,7 @@ static void gfx_setup(void)
     glClearDepth(GL_MAX_DEPTH);
     glViewport(0, 0, 255, 191);
     vramSetBankA(VRAM_A_TEXTURE);
+    vramSetBankD(VRAM_D_TEXTURE_SLOT1);    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
     glGenTextures(T_COUNT, tex_id);
     for (t = 0; t < T_COUNT; t++) {
         tex_generate(t, px);
