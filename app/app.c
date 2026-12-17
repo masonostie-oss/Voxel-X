@@ -19,7 +19,7 @@
 #define VERSION "0.8"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
-       ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING };
+       ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN };
 
 #define MAX_ENTRIES 96
 typedef struct { char name[64]; uint8_t is_world, creative; } Entry;
@@ -73,6 +73,7 @@ static struct {
     int set_tab;                        /* 0.7.6: the settings category shown */
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
     int map;                            /* 0.7.5: the minimap: 0 small, 1 large, 2 off */
+    int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
 } A;
@@ -163,6 +164,19 @@ static void build_block_icon(int b)
         for (sy = 0; sy < 16; sy++) for (sx = 0; sx < 8; sx++) {
             uint16_t p = tex_px[sy < 8 ? top : bi->tex[4]][(sy & 7) * 2 * 16 + sx * 2];
             out[sy * 16 + 4 + sx] = p;
+        }
+        blk_kind[b] = 2;
+        return;
+    }
+    if (b == B_SIGN) {                             /* 0.8: a board on a post */
+        for (sy = 1; sy < 16; sy++) for (sx = 1; sx < 15; sx++) {
+            uint16_t p = tex_px[T_SIGN][sy * 16 + sx];
+            if (sy <= 9) out[sy * 16 + sx] = (sy == 1 || sy == 9 || sx == 1 || sx == 14) ? shade_px(p, 22) : p;
+            else if (sx == 7 || sx == 8) out[sy * 16 + sx] = shade_px(tex_px[T_LOG_SIDE][sy * 16 + sx], sx == 8 ? 20 : 26);
+        }
+        for (sx = 4; sx < 12; sx += 1) if (sx != 7 && sx != 11) {   /* a few lines of writing */
+            out[4 * 16 + sx] = shade_px(tex_px[T_SIGN][4 * 16 + sx], 10);
+            if (sx < 10) out[6 * 16 + sx] = shade_px(tex_px[T_SIGN][6 * 16 + sx], 10);
         }
         blk_kind[b] = 2;
         return;
@@ -733,7 +747,8 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_FLY_OFF) toast("Walking");
     if (ev & SIM_EV_CRAFTED) toast("Crafted");
     if (ev & SIM_EV_CRAFT_FAIL) toast(A.sim.creative ? "Creative: take items instead" : "Not enough materials");
-    if (ev & SIM_EV_FULL) toast("Too many chests and furnaces");
+    if (ev & SIM_EV_FULL) toast("Too many chests, furnaces and signs");
+    if (ev & SIM_EV_CAUGHT) toast("Caught a fish");   /* 0.8 */
     if (ev & SIM_EV_ATE) toast("Ate");
     if (ev & SIM_EV_TOOL_BROKE) toast("Your tool broke");
     if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
@@ -1019,8 +1034,56 @@ static void draw_wear(Canvas *c, int x, int y)
 /* the DSi's map area; a tap there (not a drag) changes small, large, off */
 #define DS_MAP_X 6
 #define DS_MAP_Y 34
-static int ds_map_w(void) { return A.map == 1 ? 244 : 112; }
-static int ds_map_h(void) { return A.map == 1 ? 130 : 112; }
+/* 0.8: holding a map shows the large map, whatever the setting (outside the Nether) */
+static int holding_map(void) { return sim_held(&A.sim) == I_MAP && !IN_NETHER(fx_floor(A.sim.pl.x)); }
+static int map_mode(void) { return holding_map() ? 1 : A.map; }
+static int ds_map_w(void) { return map_mode() == 1 ? 244 : 112; }
+static int ds_map_h(void) { return map_mode() == 1 ? 130 : 112; }
+
+/* 0.8: where the compass needle or the clock hand points on its dial, as an angle (65536 a turn, 0 up,
+ * clockwise). The compass points at the world spawn, up being the way you face; the clock's hand is up
+ * at noon. Both spin in the Nether, as in Beta */
+static int dial_angle(item_t it)
+{
+    int32_t dx, dz, fwd, side;
+    fx32 sn, cs;
+    int64_t bd = -((int64_t)1 << 62);
+    int best = 0, i;
+    if (IN_NETHER(fx_floor(A.sim.pl.x))) return (int)((A.frame * 2731u) & 0xFFFF);
+    if (it == I_CLOCK) return (int)((((A.sim.time % DAY_TICKS) + DAY_TICKS - 6000) % DAY_TICKS) * 65536u / DAY_TICKS);
+    dx = A.sim.spawn_x - fx_floor(A.sim.pl.x); dz = A.sim.spawn_z - fx_floor(A.sim.pl.z);
+    sn = fx_sin(A.sim.pl.yaw); cs = fx_cos(A.sim.pl.yaw);
+    while (dx > 30000 || dx < -30000 || dz > 30000 || dz < -30000) { dx /= 2; dz /= 2; }
+    fwd = (dx * sn + dz * cs) >> 12;                    /* toward spawn: ahead of you */
+    side = (dz * sn - dx * cs) >> 12;                   /* and to your right */
+    if (!fwd && !side) return 0;
+    for (i = 0; i < 64; i++) {                          /* the nearest of 64 directions */
+        uint16_t t = (uint16_t)(i * 1024);
+        int64_t d = (int64_t)side * fx_sin(t) + (int64_t)fwd * fx_cos(t);
+        if (d > bd) { bd = d; best = i * 1024; }
+    }
+    return best;
+}
+
+static void draw_dial(Canvas *c, int x, int y, item_t it)
+{
+    int i, j, a = dial_angle(it), cx = x + 8, cy = y + 8;
+    fx32 sn = fx_sin((uint16_t)a), cs = fx_cos((uint16_t)a);
+    for (j = 0; j < 17; j++) for (i = 0; i < 17; i++) {
+        int d = (i - 8) * (i - 8) + (j - 8) * (j - 8);
+        if (d > 72) continue;
+        fill(c, x + i, y + j, 1, 1, d > 50 ? (it == I_CLOCK ? COL(26, 21, 4) : COL(17, 17, 18))
+             : it == I_CLOCK ? (j < 8 ? COL(14, 22, 31) : COL(4, 5, 14)) : COL(27, 27, 25));
+    }
+    if (it == I_CLOCK) { fill(c, cx - 1, y + 3, 3, 3, COL(31, 29, 8)); fill(c, cx, y + 12, 2, 2, COL(28, 28, 30)); }
+    for (i = 1; i <= 6; i++) {
+        int px = cx + (int)((sn * i) >> 12), py = cy - (int)((cs * i) >> 12);
+        fill(c, px, py, 1, 1, it == I_CLOCK ? COL(4, 4, 4) : COL(30, 4, 4));
+        px = cx - (int)((sn * (i / 2)) >> 12); py = cy + (int)((cs * (i / 2)) >> 12);
+        if (it == I_COMPASS) fill(c, px, py, 1, 1, COL(8, 8, 10));
+    }
+    fill(c, cx, cy, 1, 1, COL(2, 2, 2));
+}
 
 static uint32_t mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 
@@ -1040,7 +1103,8 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
         b = mix(mix(mix(b, A.sim.inv.s[i].item), A.sim.inv.s[i].count), A.sim.inv.s[i].used);
     b = mix(b, (uint32_t)(A.in->ptr_down | (A.was_down << 1)));
     /* 0.7.5: map, coordinates, facing and wear; the map redraws when you move a block or a column changes */
-    b = mix(mix(mix(mix(b, (uint32_t)A.map), (uint32_t)A.zoom_on), map_gen), ((A.sim.pl.yaw + 1024) >> 11));
+    b = mix(mix(mix(mix(b, (uint32_t)map_mode()), (uint32_t)A.zoom_on), map_gen), ((A.sim.pl.yaw + 1024) >> 11));
+    if (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK) b = mix(b, (uint32_t)dial_angle(sim_held(&A.sim)) >> 10);   /* 0.8 */
     b = mix(mix(mix(b, (uint32_t)fx_floor(A.sim.pl.x)), (uint32_t)fx_floor(A.sim.pl.y)), (uint32_t)fx_floor(A.sim.pl.z));
     for (i = 0; i < ARMOR_N; i++) b = mix(mix(b, A.sim.armor[i].item), A.sim.armor[i].used);
     A.dirty = (fresh || !A.p.is_ds || t != A.top_sig ? 1 : 0) | (fresh || !A.p.is_ds || b != A.bot_sig ? 2 : 0);
@@ -1073,7 +1137,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
             A.drag_y = in->ptr_y;
         }
         /* 0.7.5: a tap on the map (not a drag to look) changes it: small, large, off */
-        if (A.released && A.map != 2 && !IN_NETHER(fx_floor(A.sim.pl.x))
+        if (A.released && A.map != 2 && !holding_map() && !IN_NETHER(fx_floor(A.sim.pl.x))
             && inside(A.press_x, A.press_y, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h())
             && A.last_x - A.press_x < 4 && A.press_x - A.last_x < 4 && A.last_y - A.press_y < 4 && A.press_y - A.last_y < 4) {
             A.map = (A.map + 1) % 3;
@@ -1105,7 +1169,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
     world_set_center(&A.w, cx, cz);
     stream_and_mesh();
-    if (A.map != 2) map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6);   /* 0.7.5 */
+    if (map_mode() != 2) map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6);   /* 0.7.5; 0.8: a map in the hand too */
 
     if (A.w.newer && !A.readonly) {
         A.readonly = 1;
@@ -1129,7 +1193,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
             text(bot, 113, 8, buf, COL(26, 28, 30), 1);          /* where you are, x and z, */
             snprintf(buf, sizeof(buf), "Y %d  %s", (int)fx_floor(A.sim.pl.y), facing());
             text(bot, 113, 18, buf, COL(26, 28, 30), 1);         /* then height and facing */
-            if (A.map == 2) {                           /* map off: the old hints */
+            if (map_mode() == 2) {                      /* map off: the old hints */
                 centred(bot, 62, "Drag here to look", COL(20, 22, 24), 1);
                 centred(bot, 82, A.sim.creative ? "R break   L place   A jump" : "Hold R dig   L place/use", COL(16, 18, 20), 1);
                 centred(bot, 96, "X / Y change slot", COL(16, 18, 20), 1);
@@ -1138,8 +1202,8 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
                 uses_text(buf, sizeof(buf));
                 if (buf[0]) centred(bot, 146, buf, COL(22, 26, 22), 1);
             } else {
-                draw_map(bot, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h(), A.map == 1 ? 2 : 1);
-                if (A.map == 0) {                       /* beside the small map: what you hold and what you wear */
+                draw_map(bot, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h(), map_mode() == 1 ? 2 : 1);
+                if (map_mode() == 0) {                       /* beside the small map: what you hold and what you wear */
                     snprintf(buf, sizeof(buf), "%.21s", item_name(sim_held(&A.sim)));
                     text(bot, 124, 36, buf, COL(31, 31, 22), 1);
                     uses_text(buf, sizeof(buf));
@@ -1157,7 +1221,12 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         int cy = A.show_fps ? 14 : 4, mw = A.map == 1 ? 96 : 64, mx = top->w - mw - 4, my = cy + 10;   /* 0.7.6: up top, the hearts moved */
         coords_text(buf, sizeof(buf));
         text(top, top->w - 4 - text_w(buf, 1), cy, buf, COL(31, 31, 31), 1);
-        if (A.map != 2) draw_map(top, mx, my, mw, mw, 1);
+        if (holding_map()) {                            /* 0.8: a map in the hand: a big sheet of paper in the middle */
+            int pw = 132, ph = 110, px0 = (top->w - pw) / 2, py0 = 26;
+            fill(top, px0 - 5, py0 - 5, pw + 10, ph + 10, COL(27, 25, 19));
+            fill(top, px0 - 4, py0 - 4, pw + 8, ph + 8, COL(30, 28, 22));
+            draw_map(top, px0, py0, pw, ph, 1);
+        } else if (A.map != 2) draw_map(top, mx, my, mw, mw, 1);
         if (!A.sim.creative) draw_wear(top, (A.map != 2 ? mx : top->w - 4) - 86, my);
         uses_text(buf, sizeof(buf));
         if (buf[0]) centred(top, A.sim.creative ? HOT_Y - 9 : HOT_Y - 29, buf, COL(26, 30, 26), 1);   /* 0.7.6: above the hearts */
@@ -1182,10 +1251,13 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     }
     if (A.dirty & 1) draw_status(top);
     if (A.dirty & 2) draw_hotbar(bot);
+    if ((A.dirty & 2) && (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK))   /* 0.8: its dial, beside the hotbar */
+        draw_dial(bot, hot_x(bot) + HOTBAR_N * 20 + 4, HOT_Y + 1, sim_held(&A.sim));
 
     if (in->pressed & K_PAUSE) open_menu = 1;
     if (in->pressed & K_CRAFT) open_craft = 1;
     if (A.sim.open != OPEN_NONE) open_craft = 1;          /* placed on a table, chest or furnace */
+    if (A.sim.open == OPEN_SIGN) { open_craft = 0; open_menu = 0; set_state(ST_SIGN); return; }   /* 0.8: a sign to write on */
     if (open_menu) { checkpoint(); set_state(ST_PAUSE); }
     else if (open_craft) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); }
 }
@@ -1245,7 +1317,8 @@ static int cat_of(item_t it)
 {
     const ItemInfo *t = item_info(it);
     if ((t && t->tool) || it == I_ARROW || it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET
-        || it == I_MILK_BUCKET || it == I_FLINT_STEEL || it == I_SADDLE) return CAT_EQUIP;
+        || it == I_MILK_BUCKET || it == I_FLINT_STEEL || it == I_SADDLE
+        || it == I_FISHING_ROD || it == I_COMPASS || it == I_CLOCK || it == I_MAP) return CAT_EQUIP;   /* 0.8 */
     if (it >= I_STICK) return CAT_ITEMS;
     switch (it) {
     case B_GRASS: case B_DIRT: case B_LOG: case B_BIRCH_LOG: case B_SPRUCE_LOG:
@@ -1867,6 +1940,75 @@ static void settings_screen(Canvas *bot, int back)
 #define BW 180
 #define BX ((bot->w - BW) / 2)
 
+/* ---------------------------------------------------------------- 0.8: writing on a sign
+ * Four lines of up to 15 letters, as in Beta. Each letter is a paused tick (OP_TEXT), so a replay writes the
+ * same. PC: type; Backspace rubs out, Enter or Down goes to the next line, Up to the one before, Esc is Done.
+ * DSi: the sign up top and a keyboard on the touch screen; B rubs out, A or Down next line, START is Done */
+static void sign_board(Canvas *c, int y, int sc)
+{
+    const BlockEnt *e = A.sim.open == OPEN_SIGN ? sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z) : NULL;
+    int w = SIGN_COLS * 6 * sc + 12 * sc, lh = 11 * sc, h = SIGN_LINES * lh + 6 * sc, x = (c->w - w) / 2, i, j;
+    char line[SIGN_COLS + 2];
+    for (j = 0; j < h; j += 4 * sc) for (i = 0; i < w; i += 16 * sc) {   /* planks, in big squares of the sign's wood */
+        int k, m;
+        for (m = 0; m < 4 * sc && j + m < h; m++) for (k = 0; k < 16 * sc && i + k < w; k++)
+            c->px[(y + j + m) * c->w + x + i + k] = tex_px[T_SIGN][((j + m) / sc % 16) * 16 + (k / sc) % 16];
+    }
+    fill(c, x - 2, y - 2, w + 4, 2, COL(8, 5, 2)); fill(c, x - 2, y + h, w + 4, 2, COL(8, 5, 2));
+    fill(c, x - 2, y, 2, h, COL(8, 5, 2)); fill(c, x + w, y, 2, h, COL(8, 5, 2));
+    fill(c, c->w / 2 - 3 * sc, y + h + 2, 6 * sc, 8 * sc, COL(12, 8, 4));   /* the post */
+    for (i = 0; i < SIGN_LINES; i++) {
+        int n = sign_line(e, i, line), cur = e && e->burn % SIGN_LINES == i, ly = y + 3 * sc + i * lh;
+        if (cur) {                                      /* the line being written: > text < and a cursor */
+            line[n] = '_'; line[n + 1] = 0;
+            text(c, x + 2 * sc, ly, ">", COL(2, 2, 2), sc);
+            text(c, x + w - 8 * sc, ly, "<", COL(2, 2, 2), sc);
+        }
+        if (line[0]) {
+            int lx = x + (w - (int)strlen(line) * 6 * sc) / 2, k;
+            for (k = 0; line[k]; k++) glyph(c, lx + k * 6 * sc, ly, (unsigned char)line[k], COL(1, 1, 1), sc);
+        }
+    }
+}
+
+static void sign_screen(const Input *in, Canvas *top, Canvas *bot)
+{
+    static const char *const ROWS[4] = { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?" };
+    int done = 0, i, j;
+    if (A.sim.open != OPEN_SIGN) { set_state(ST_GAME); return; }
+    A.focus = -1;                                       /* keys here type; they do not move a focus */
+    centred(top, A.p.is_ds ? 10 : 8, "Edit sign message", COL(31, 31, 31), 1);
+    sign_board(top, A.p.is_ds ? 30 : 22, 2);
+    if (in->ch >= 32 && in->ch < 127) screen_tick(OP_TEXT, (unsigned char)in->ch, 0, 0);
+    if ((in->pressed & K_BACK) && !(in->pressed & K_PAUSE)) screen_tick(OP_TEXT, 8, 0, 0);
+    if (in->pressed & (K_OK | K_MDOWN)) screen_tick(OP_TEXT, 10, 0, 0);
+    if (in->pressed & K_MUP) screen_tick(OP_TEXT, 11, 0, 0);
+    if (in->pressed & K_PAUSE) done = 1;
+    if (A.p.is_ds) {
+        centred(top, 156, "B rub out   A next line", COL(20, 22, 24), 1);
+        centred(top, 170, "START or Done when finished", COL(20, 22, 24), 1);
+        text(bot, 8, 12, "Write on the sign", COL(31, 31, 31), 1);
+        if (button(bot, 194, 6, 56, 22, "Done")) done = 1;
+        for (j = 0; j < 4; j++) for (i = 0; i < 10; i++) {
+            char k[2];
+            k[0] = A.sign_caps && ROWS[j][i] >= 'a' && ROWS[j][i] <= 'z' ? (char)(ROWS[j][i] - 32) : ROWS[j][i];
+            k[1] = 0;
+            if (button(bot, 8 + i * 24, 36 + j * 26, 22, 24, k)) screen_tick(OP_TEXT, (unsigned char)k[0], 0, 0);
+        }
+        if (button(bot, 8, 140, 44, 24, A.sign_caps ? "abc" : "ABC")) A.sign_caps = !A.sign_caps;
+        if (button(bot, 54, 140, 94, 24, "Space")) screen_tick(OP_TEXT, ' ', 0, 0);
+        if (button(bot, 150, 140, 44, 24, "Del")) screen_tick(OP_TEXT, 8, 0, 0);
+        if (button(bot, 196, 140, 52, 24, "Line")) screen_tick(OP_TEXT, 10, 0, 0);
+        text(bot, 8, 172, "Lines hold 15 letters", COL(16, 18, 20), 1);
+    } else {
+        centred(top, 142, "Enter: next line   Up: line before", COL(20, 22, 24), 1);
+        centred(top, 153, "Backspace rubs out   Esc: done", COL(20, 22, 24), 1);
+        if (button(top, (top->w - 100) / 2, 166, 100, 22, "Done")) done = 1;
+    }
+    A.focus = -1;
+    if (done) { screen_tick(OP_CLOSE, 0, 0, 0); set_state(ST_GAME); }
+}
+
 static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 {
     char buf[96], full[SAVE_PATH_MAX];
@@ -1874,7 +2016,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 
     backdrop(top);
     if (bot != top) backdrop(bot);
-    if (A.p.is_ds || A.state == ST_TITLE || A.state == ST_PLAY) title_art(top);
+    if ((A.p.is_ds && A.state != ST_SIGN) || A.state == ST_TITLE || A.state == ST_PLAY) title_art(top);
 
     switch (A.state) {
     case ST_TITLE:
@@ -2070,6 +2212,10 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         else if (button(bot, BX, 146, BW, 24, "Save and Quit")) leave_game();
         break;
 
+    case ST_SIGN:
+        sign_screen(in, top, bot);
+        break;
+
     case ST_CRAFT:
         if (A.p.is_ds) draw_sheet(top);               /* 0.7.6: the map and the player up top */
         if (!inv_screen(in, bot)) set_state(ST_GAME);
@@ -2161,6 +2307,7 @@ void app_scene(Scene *s)
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;
     s->falls = A.sim.fall;
+    s->ents = A.sim.ent;
     s->held = sim_held(&A.sim);
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
     s->fov = A.p.is_ds ? (A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */

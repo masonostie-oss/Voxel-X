@@ -55,6 +55,76 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z)
 
 int can_reach_table(const Sim *s) { return s->open == OPEN_TABLE; }
 
+/* ---- 0.8: signs. The text sits in the block entity's slots, three letters to a slot: count, then used's
+ * low and high bytes. A line's letters run from its first column with no gaps, so a slot that holds any
+ * letter has one in count (an empty count would make the save skip the slot). Such a slot is marked as
+ * holding signs (item B_SIGN), so the save keeps it under a name it knows. burn is the line being written. */
+static int sign_get(const BlockEnt *e, int i)
+{
+    const Slot *k = &e->s[i / 3];
+    return i % 3 == 0 ? k->count : i % 3 == 1 ? (k->used & 255) : (k->used >> 8);
+}
+
+static void sign_set(BlockEnt *e, int i, int c)
+{
+    Slot *k = &e->s[i / 3];
+    if (i % 3 == 0) k->count = (uint8_t)c;
+    else if (i % 3 == 1) k->used = (uint16_t)((k->used & 0xFF00) | c);
+    else k->used = (uint16_t)((k->used & 0x00FF) | (c << 8));
+    if (k->count || k->used) k->item = B_SIGN;
+    else memset(k, 0, sizeof(*k));
+}
+
+int sign_char(const BlockEnt *e, int i)
+{
+    int c;
+    if (!e || e->kind != ENT_SIGN || i < 0 || i >= SIGN_CHARS) return ' ';
+    c = sign_get(e, i);
+    return c >= 32 && c < 127 ? c : ' ';
+}
+
+int sign_line(const BlockEnt *e, int line, char out[SIGN_COLS + 1])
+{
+    int n = 0;
+    if (e && e->kind == ENT_SIGN && line >= 0 && line < SIGN_LINES)
+        while (n < SIGN_COLS && sign_get(e, line * SIGN_COLS + n)) {
+            if (out) out[n] = (char)sign_char(e, line * SIGN_COLS + n);
+            n++;
+        }
+    if (out) out[n] = 0;
+    return n;
+}
+
+int sign_facing(bid_t id, int *wall)
+{
+    int b = state_base(id);
+    const char *p = BLOCKS[id].props, *f;
+    static const char *const DIRS[4] = { "south", "north", "east", "west" };
+    int d;
+    if (b != B_SIGN && b != B_WALL_SIGN) return -1;
+    if (wall) *wall = b == B_WALL_SIGN;
+    f = p ? strstr(p, b == B_SIGN ? "rotation=" : "facing=") : NULL;
+    if (!f) return 0;
+    f += b == B_SIGN ? 9 : 7;
+    for (d = 0; d < 4; d++) if (!strncmp(f, DIRS[d], strlen(DIRS[d]))) return d;
+    return 0;
+}
+
+/* a letter typed into the open sign: 8 rubs out the last letter of the line, 10 goes to the next line, 11 back
+ * to the one before (both wrap round, as in Beta), anything printable is added to the line if it has room */
+static void sign_type(Sim *s, int c)
+{
+    BlockEnt *e = s->open == OPEN_SIGN ? sim_ent(s, s->open_x, s->open_y, s->open_z) : NULL;
+    int line, len;
+    if (!e || e->kind != ENT_SIGN) return;
+    line = e->burn % SIGN_LINES;
+    len = sign_line(e, line, NULL);
+    if (c == 8) { if (len) sign_set(e, line * SIGN_COLS + len - 1, 0); }
+    else if (c == 10) e->burn = (uint16_t)((line + 1) % SIGN_LINES);
+    else if (c == 11) e->burn = (uint16_t)((line + SIGN_LINES - 1) % SIGN_LINES);
+    else if (c >= 32 && c < 127 && len < SIGN_COLS) sign_set(e, line * SIGN_COLS + len, c);
+}
+
 Slot *sim_slot(Sim *s, int n)
 {
     BlockEnt *e;
@@ -243,10 +313,15 @@ static void schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_
 /* every change the rules make goes through here: the world, the run's hash, and the neighbours' turn */
 static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
+    int was_sign = sign_facing(world_get(w, x, y, z), NULL) >= 0;
     if (!world_set(w, x, y, z, id)) return 0;
     s->hash = mix_edit(s->hash, x, y, z, id);
     if (s->has_bed && x == s->bed_x && y == s->bed_y && z == s->bed_z && state_base(id) != B_BED) s->has_bed = 0;   /* 0.8: the bed is gone */
     schedule_around(w, s, x, y, z);
+    if (was_sign && sign_facing(id, NULL) < 0) {        /* 0.8: a sign that goes, however it goes, takes its text along */
+        BlockEnt *e = sim_ent(s, x, y, z);
+        if (e && e->kind == ENT_SIGN) memset(e, 0, sizeof(*e));
+    }
     return 1;
 }
 
@@ -734,7 +809,7 @@ void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     e = sim_ent(s, x, y, z);
     if (!e) e = loot_ent(w, s, x, y, z);
     if (!set_block(w, s, x, y, z, B_AIR)) return;
-    if (e) { spill(s, cx, cy, cz, e->s, CHEST_N, 10); memset(e, 0, sizeof(*e)); }
+    if (e) { if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10); memset(e, 0, sizeof(*e)); }
     if (b->drop && rand_next(s) % 4 == 0) sim_drop_item(s, cx, cy, cz, b->drop, 1);
 }
 
@@ -772,7 +847,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         }
     }
     if (e) {
-        if (!s->creative) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
+        if (!s->creative && e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);   /* 0.8: a sign's slots hold letters */
         memset(e, 0, sizeof(*e));
     }
     if (s->creative) return ev;
@@ -1008,6 +1083,39 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
     return 1;
 }
 
+/* 0.8: a sign on top of a block stands on a post, its front toward the player; on a side it hangs on the wall.
+ * Either way the sign opens to be written on */
+static uint32_t place_sign(World *w, Sim *s, const RayHit *r, Slot *k)
+{
+    static const char *const BACK[4][2] = { { "south", "north" }, { "north", "south" }, { "east", "west" }, { "west", "east" } };
+    bid_t there = world_get(w, r->px, r->py, r->pz), st;
+    const char *look = look_dir(s), *f = "south";
+    char p[24];
+    int i;
+    if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
+    if (r->py < r->y) return 0;                         /* nothing hangs under a ceiling */
+    if (r->py > r->y || (r->px == r->x && r->pz == r->z)) {
+        for (i = 0; i < 4; i++) if (!strcmp(look, BACK[i][0])) f = BACK[i][1];
+        snprintf(p, sizeof(p), "rotation=%s", f);
+        st = (bid_t)state_with(B_SIGN, p);
+    } else {
+        f = r->px > r->x ? "east" : r->px < r->x ? "west" : r->pz > r->z ? "south" : "north";
+        snprintf(p, sizeof(p), "facing=%s", f);
+        st = (bid_t)state_with(B_WALL_SIGN, p);
+    }
+    if (!rs_supported(w, st, r->px, r->py, r->pz)) return 0;
+    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
+    if (i == ENT_MAX) return SIM_EV_FULL;
+    if (!set_block(w, s, r->px, r->py, r->pz, st)) return 0;
+    memset(&s->ent[i], 0, sizeof(s->ent[i]));
+    s->ent[i].kind = ENT_SIGN;
+    s->ent[i].x = r->px; s->ent[i].y = (uint8_t)r->py; s->ent[i].z = r->pz;
+    if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+    s->open = OPEN_SIGN;
+    s->open_x = r->px; s->open_y = r->py; s->open_z = r->pz;
+    return SIM_EV_PLACED | SIM_EV_OPEN_SIGN;
+}
+
 static uint32_t do_place(World *w, Sim *s, const SimIn *in)
 {
     RayHit r = player_raycast(w, &s->pl);
@@ -1043,6 +1151,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         uint32_t fev = 0;
         if (farm_use(w, s, k, it, &r, &fev)) return fev;
     }
+    if (it == I_FISHING_ROD) return (in->press & SIM_PLACE) ? fish_use(w, s) : 0;   /* 0.8: cast, or reel in; a held button does not repeat */
     if (!r.hit) return eat(s);
     if (!it) return s->creative ? 0 : SIM_EV_NO_ITEM;
     if (it == I_REDSTONE) rs = 1;                       /* 0.7: redstone dust places wire */
@@ -1066,6 +1175,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
             return hev;
         }
     }
+    if (it == B_SIGN) return place_sign(w, s, &r, k);   /* 0.8 */
     there = world_get(w, r.px, r.py, r.pz);
     if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
     if (rs) {
@@ -1122,6 +1232,7 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     int n;
     switch (in->op) {
     case OP_CLOSE: s->open = OPEN_NONE; return;
+    case OP_TEXT: sign_type(s, in->a); return;          /* 0.8 */
     case OP_EAT: eat(s); return;
     case OP_PICK: {
         item_t it = (item_t)(in->a | (in->b << 8));
@@ -1392,6 +1503,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         int base = state_base(world_get(w, s->open_x, s->open_y, s->open_z));
         int32_t dx = s->open_x - fx_floor(s->pl.x), dy = s->open_y - fx_floor(s->pl.y), dz = s->open_z - fx_floor(s->pl.z);
         int want_b = s->open == OPEN_TABLE ? B_TABLE : s->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
+        if (s->open == OPEN_SIGN) want_b = base == B_WALL_SIGN ? B_WALL_SIGN : B_SIGN;   /* 0.8 */
         if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;
     }
     if (in->op) do_op(w, s, in);

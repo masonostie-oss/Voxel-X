@@ -384,6 +384,10 @@ typedef struct {
     Slot s[CHEST_N];
 } BlockEnt;
 int  sign_char(const BlockEnt *e, int i);         /* 0.8: a sign's letter at i (0..SIGN_CHARS-1), a space if none */
+int  sign_line(const BlockEnt *e, int line, char out[SIGN_COLS + 1]);   /* one line's text (out may be NULL); returns its length */
+/* a sign block's facing (0 south, 1 north, 2 east, 3 west: the way its front looks), -1 if id is not a sign;
+ * *wall (may be NULL) says whether it hangs on a wall or stands on a post */
+int  sign_facing(bid_t id, int *wall);
 #define COOK_TICKS 200
 #define DAY_TICKS  24000
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
@@ -451,6 +455,11 @@ typedef struct {
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
 enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing bobber */
+/* 0.8: a fishing bobber is an Arrow too. pad says where it is: BOB_FLYING, BOB_GROUND (lying where it landed) or
+ * BOB_WATER (bobbing on water). There it no longer moves, so vx counts the ticks until a fish bites and vz the ticks
+ * left of the bite, when a reel-in catches it (the bobber dips while vz > 0) */
+enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
+#define BOBBER_BITING(a) ((a)->from == ARROW_BOBBER && (a)->pad == BOB_WATER && (a)->vz > 0)
 /* 0.6.1: sand or gravel on its way down */
 #define FALL_MAX 16
 typedef struct { fx32 x, y, z, vy; bid_t id; } Fall;   /* id 0 = free */

@@ -66,6 +66,7 @@ typedef struct {
     int fov;                          /* 0.7.4: field of view top to bottom, in degrees (the DSi keeps 70; 0.7.5: 20 zoomed) */
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */
     int show_hand;                    /* 0.7.4: draw the hand */
+    const BlockEnt *ents;             /* 0.8: ENT_MAX block entities (kind 0 = empty); signs carry their text */
 } Scene;
 
 void app_init(const Platform *p);

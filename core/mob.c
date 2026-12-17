@@ -382,6 +382,84 @@ static void egg_hatch(World *w, Sim *s, const Arrow *a)
     if ((c = mob_new(s, MOB_CHICKEN, x, y, z)) != NULL) { c->b.x = a->x - a->vx / 4; c->b.z = a->z - a->vz / 4; }
 }
 
+/* ---- 0.8: fishing. The bobber is an Arrow (ARROW_BOBBER) that flies like a thrown egg, then lies where it lands
+ * or bobs on water. There it waits a while (from the sim's own dice, so a replay waits the same), then
+ * dips for a second or so: reeling in then brings up a fish */
+static int bobber_of(const Sim *s)
+{
+    int i;
+    for (i = 0; i < ARROW_MAX; i++) if (s->arrow[i].age && s->arrow[i].from == ARROW_BOBBER) return i;
+    return -1;
+}
+
+static int liquid_at(const World *w, fx32 x, fx32 y, fx32 z)
+{
+    if (y < 0 || y >= FXI(WORLD_H)) return LIQ_NONE;
+    return BLOCKS[world_get(w, fx_floor(x), fx_floor(y), fx_floor(z))].liquid;
+}
+
+uint32_t fish_use(World *w, Sim *s)
+{
+    const Player *p = &s->pl;
+    fx32 dx, dy, dz;
+    uint32_t ev = 0;
+    int b = bobber_of(s);
+    (void)w;
+    if (b >= 0) {                                       /* reel in */
+        if (BOBBER_BITING(&s->arrow[b])) {
+            if (slots_add(s->inv.s, INV_N, I_RAW_FISH, 1)) sim_drop_item(s, p->x, p->y + FXI(1), p->z, I_RAW_FISH, 1);
+            ev |= SIM_EV_CAUGHT;
+        }
+        sim_wear(s, &ev);                               /* Beta: a reel-in wears the rod, a catch or not */
+        memset(&s->arrow[b], 0, sizeof(s->arrow[b]));
+        return ev;
+    }
+    look_dir(p, &dx, &dy, &dz);
+    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 4, dy * 3 / 4 + 160, dz * 3 / 4, ARROW_BOBBER);
+    return SIM_EV_SHOT;
+}
+
+static void bobber_tick(World *w, Sim *s, Arrow *a)
+{
+    int step, liq;
+    fx32 ddx = a->x - s->pl.x, ddz = a->z - s->pl.z;
+    if (sim_held(s) != I_FISHING_ROD || !sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1) || a->y < 0 ||
+        ddx > FXI(32) || ddx < -FXI(32) || ddz > FXI(32) || ddz < -FXI(32)) { memset(a, 0, sizeof(*a)); return; }
+    if (a->pad == BOB_WATER) {
+        if (liquid_at(w, a->x, a->y - 512, a->z) != LIQ_WATER) { a->pad = BOB_FLYING; a->vx = a->vz = 0; a->vy = 0; return; }
+        if (a->vz > 0) { if (!--a->vz) a->vx = 100 + (fx32)(sim_rand(s) % 500); return; }   /* the fish got away */
+        if (a->vx > 0 && --a->vx) return;
+        a->vz = 20 + (fx32)(sim_rand(s) % 20);          /* a bite */
+        return;
+    }
+    if (a->pad == BOB_GROUND) {
+        if (!solid_at(w, a->x, a->y - 256, a->z)) a->pad = BOB_FLYING;   /* its ground went */
+        return;
+    }
+    for (step = 0; step < 4; step++) {
+        a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
+        if (a->y >= FXI(WORLD_H)) continue;
+        liq = liquid_at(w, a->x, a->y, a->z);
+        if (liq == LIQ_LAVA) { memset(a, 0, sizeof(*a)); return; }
+        if (liq == LIQ_WATER) {                         /* it bobs at the top of the water */
+            int32_t y = fx_floor(a->y);
+            while (y + 1 < WORLD_H && BLOCKS[world_get(w, fx_floor(a->x), y + 1, fx_floor(a->z))].liquid == LIQ_WATER) y++;
+            a->y = FXI(y) + FX_ONE - 512;
+            a->vx = 100 + (fx32)(sim_rand(s) % 500); a->vy = 0; a->vz = 0;
+            a->pad = BOB_WATER;
+            return;
+        }
+        if (solid_at(w, a->x, a->y, a->z)) {
+            a->x -= a->vx / 4; a->y -= a->vy / 4; a->z -= a->vz / 4;
+            a->vx = a->vy = a->vz = 0;
+            a->pad = BOB_GROUND;
+            return;
+        }
+    }
+    a->vy -= 164;                                       /* gravity 0.04, drag 0.92 */
+    a->vx = fx_mul(a->vx, 3768); a->vy = fx_mul(a->vy, 3768); a->vz = fx_mul(a->vz, 3768);
+}
+
 static uint32_t arrows_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
@@ -390,6 +468,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
         Arrow *a = &s->arrow[i];
         int gone = 0;
         if (!a->age) continue;
+        if (a->from == ARROW_BOBBER) { bobber_tick(w, s, a); continue; }   /* 0.8: it does not age */
         if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 2) || ++a->age > 400 || a->y < 0) { memset(a, 0, sizeof(*a)); continue; }
         for (step = 0; step < 4 && !gone; step++) {
             a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
@@ -1030,7 +1109,7 @@ uint32_t mob_digest(const Sim *s, uint32_t h)
         if (!a->age) continue;
         h = sim_mix(sim_mix(sim_mix(h, (uint32_t)a->x), (uint32_t)a->y), (uint32_t)a->z);
         h = sim_mix(sim_mix(sim_mix(h, (uint32_t)a->vx), (uint32_t)a->vy), (uint32_t)a->vz);
-        h = sim_mix(h, a->from | ((uint32_t)a->age << 8));
+        h = sim_mix(h, a->from | ((uint32_t)a->age << 8) | ((uint32_t)a->pad << 24));
     }
     h = sim_mix(h, s->riding | ((uint32_t)s->last_hurt << 8) | ((uint32_t)s->portal << 16) | ((uint32_t)s->port_cool << 24) | ((uint32_t)s->port_build << 25));   /* 0.7 */
     for (i = 0; i < FALL_MAX; i++) {
@@ -1085,14 +1164,14 @@ void arrow_pack(const Arrow *a, uint8_t *o)
 {
     ow_w32(o, (uint32_t)a->x); ow_w32(o + 4, (uint32_t)a->y); ow_w32(o + 8, (uint32_t)a->z);
     ow_w32(o + 12, (uint32_t)a->vx); ow_w32(o + 16, (uint32_t)a->vy); ow_w32(o + 20, (uint32_t)a->vz);
-    o[24] = a->from; o[25] = 0; ow_w16(o + 26, a->age);
+    o[24] = a->from; o[25] = a->pad; ow_w16(o + 26, a->age);
 }
 
 void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24] <= ARROW_FIREBALL_BACK ? o[24] : ARROW_PLAYER; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
+    a->from = o[24] <= ARROW_BOBBER ? o[24] : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER && o[25] <= BOB_WATER ? o[25] : 0; a->age = (uint16_t)ow_r16(o + 26);
 }
 
 void fall_pack(const Fall *f, uint8_t *o)

@@ -2340,6 +2340,190 @@ static void test_home08(void)
 
 static int stash_ok, stash_full;
 static Save *stash_save;
+/* ---- 0.8: signs, fishing, compass, clock and map ---- */
+static int sign_ent(const Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    int i;
+    for (i = 0; i < ENT_MAX; i++)
+        if (s->ent[i].kind == ENT_SIGN && s->ent[i].x == x && s->ent[i].y == y && s->ent[i].z == z) return i;
+    return -1;
+}
+
+static uint32_t click(World *w, Sim *s, SimIn *in)       /* one right click, then let go */
+{
+    uint32_t ev;
+    in->press = SIM_PLACE; in->held = SIM_PLACE;
+    ev = sim_step(w, s, in);
+    in->press = 0; in->held = 0;
+    return ev | sim_step(w, s, in);
+}
+
+static void type_text(World *w, Sim *s, const char *t)
+{
+    SimIn in;
+    memset(&in, 0, sizeof(in));
+    in.held = SIM_PAUSED; in.op = OP_TEXT;
+    in.yaw = s->pl.yaw; in.pitch = s->pl.pitch;
+    for (; *t; t++) { in.a = (uint8_t)*t; sim_step(w, s, &in); }
+}
+
+static int drops_of(const Sim *s, item_t it)
+{
+    int i, n = 0;
+    for (i = 0; i < DROP_MAX; i++) if (s->drop[i].k.count && s->drop[i].k.item == it) n += s->drop[i].k.count;
+    return n;
+}
+
+static void test_signs08(void)
+{
+    static Sim s;
+    static Save sv;
+    static Snap none;
+    World *w = new_world(2, 6000);
+    WorldMeta m;
+    SimIn in;
+    char line[SIGN_COLS + 1];
+    int e, wall = -1, r, k, b;
+    uint32_t ev = 0;
+    const char *dir = "build/t_sign";
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+
+    /* a sign on the ground stands on a post and looks back at the player; it opens to be written on */
+    s.inv.s[0].item = B_SIGN; s.inv.s[0].count = 1; s.inv.sel = 0;
+    in.yaw = 0; in.pitch = -12000;                      /* looking south and down at the floor */
+    ev = click(w, &s, &in);
+    CHECK(state_base(world_get(w, 0, 101, 1)) == B_SIGN && (ev & SIM_EV_OPEN_SIGN) && s.open == OPEN_SIGN, "a standing sign goes down and opens");
+    CHECK(sign_facing(world_get(w, 0, 101, 1), &wall) == 1 && !wall, "its front looks back at the player");
+    CHECK(!s.inv.s[0].count, "the sign is used up");
+    e = sign_ent(&s, 0, 101, 1);
+    CHECK(e >= 0, "the sign has its text entity");
+    type_text(w, &s, "Hello\nVoxel X!\b\n\nabcdefghijklmnopqrst");
+    CHECK(sign_line(&s.ent[e], 0, line) == 5 && !strcmp(line, "Hello"), "the first line");
+    CHECK(sign_line(&s.ent[e], 1, line) == 7 && !strcmp(line, "Voxel X"), "a typed line, rubbed out by one");
+    CHECK(sign_line(&s.ent[e], 2, NULL) == 0, "an empty line");
+    CHECK(sign_line(&s.ent[e], 3, line) == SIGN_COLS && !strcmp(line, "abcdefghijklmno"), "a line holds 15 letters at most");
+    CHECK(sign_char(&s.ent[e], 0) == 'H' && sign_char(&s.ent[e], 2 * SIGN_COLS) == ' ', "letters by index");
+    in.held = SIM_PAUSED; in.op = OP_CLOSE;
+    sim_step(w, &s, &in);
+    in.op = 0; in.held = 0;
+    CHECK(s.open == OPEN_NONE, "done closes the sign");
+    /* nothing can be written once it is shut */
+    type_text(w, &s, "zz");
+    CHECK(sign_line(&s.ent[e], 3, NULL) == SIGN_COLS, "a shut sign takes no letters");
+
+    /* on a wall it hangs facing away from the wall */
+    for (k = 101; k < 104; k++) world_set(w, 4, k, 3, B_STONE);
+    fill(w);
+    s.pl.x = FXI(4) + 2048; s.pl.z = FXI(0) + 2048;
+    s.inv.s[0].item = B_SIGN; s.inv.s[0].count = 1;
+    in.yaw = 0; in.pitch = 0;
+    step_n(w, &s, &in, 1);
+    ev = click(w, &s, &in);
+    CHECK(state_base(world_get(w, 4, 102, 2)) == B_WALL_SIGN && sign_facing(world_get(w, 4, 102, 2), &wall) == 1 && wall,
+          "a wall sign hangs on the wall's face");
+    CHECK(s.open == OPEN_SIGN && s.open_x == 4 && s.open_y == 102 && s.open_z == 2, "and opens");
+    type_text(w, &s, "Wall");
+    in.held = SIM_PAUSED; in.op = OP_CLOSE; sim_step(w, &s, &in); in.op = 0; in.held = 0;
+    /* a sign can be aimed at and broken although it is flat */
+    {
+        RayHit rh = player_raycast(w, &s.pl);
+        CHECK(rh.hit && rh.x == 4 && rh.y == 102 && rh.z == 2, "a wall sign can be aimed at");
+    }
+
+    /* saved with the world and loaded again */
+    memset(&m, 0, sizeof(m));
+    m.seed = 4242; strcpy(m.name, "Signs");
+    mkdir(dir, 0777);
+    snap_put(&none, dir);
+    CHECK(save_create(&sv, dir, &m) && save_checkpoint(&sv, w, &s), "a world with signs saves");
+    CHECK(save_open(&sv, dir), "and opens");
+    e = sign_ent(&sv.sim, 0, 101, 1);
+    CHECK(e >= 0 && sign_line(&sv.sim.ent[e], 0, line) == 5 && !strcmp(line, "Hello") && sign_line(&sv.sim.ent[e], 3, NULL) == SIGN_COLS,
+          "the sign's text comes back");
+    e = sign_ent(&sv.sim, 4, 102, 2);
+    CHECK(e >= 0 && sign_line(&sv.sim.ent[e], 0, line) == 4 && !strcmp(line, "Wall"), "the wall sign's text comes back");
+
+    /* a sign whose support goes pops off, drops a sign and takes its text along */
+    sim_set_block(w, &s, 4, 102, 3, B_AIR);
+    step_n(w, &s, &in, 4);
+    CHECK(world_get(w, 4, 102, 2) == B_AIR && sign_ent(&s, 4, 102, 2) < 0, "the wall sign pops off with its wall");
+    sim_set_block(w, &s, 0, 100, 1, B_AIR);
+    step_n(w, &s, &in, 4);
+    CHECK(world_get(w, 0, 101, 1) == B_AIR && sign_ent(&s, 0, 101, 1) < 0, "the standing sign pops off with its ground");
+    CHECK(drops_of(&s, B_SIGN) == 2, "each drops a sign");
+
+    /* fishing: cast into water, wait for a bite, reel in a fish */
+    for (k = 0; k < 6 * 6; k++) {
+        world_set(w, 8 + k % 6, 99, 3 + k / 6, B_STONE);
+        world_set(w, 8 + k % 6, 100, 3 + k / 6, (bid_t)liquid_state(LIQ_WATER, 0));
+    }
+    fill(w);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(10) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.inv.s[0].item = I_FISHING_ROD; s.inv.s[0].count = 1;
+    memset(&in, 0, sizeof(in));
+    in.yaw = 0; in.pitch = -2000;
+    step_n(w, &s, &in, 2);
+    ev = click(w, &s, &in);
+    b = -1;
+    for (k = 0; k < ARROW_MAX; k++) if (s.arrow[k].age && s.arrow[k].from == ARROW_BOBBER) b = k;
+    CHECK(b >= 0 && (ev & SIM_EV_SHOT), "the rod casts a bobber");
+    for (k = 0; k < 80 && b >= 0 && s.arrow[b].pad != BOB_WATER; k++) step_n(w, &s, &in, 1);
+    CHECK(b >= 0 && s.arrow[b].pad == BOB_WATER && s.arrow[b].from == ARROW_BOBBER, "the bobber lands on the water and floats");
+    for (k = 0; k < 900 && b >= 0 && !BOBBER_BITING(&s.arrow[b]); k++) step_n(w, &s, &in, 1);
+    CHECK(b >= 0 && BOBBER_BITING(&s.arrow[b]), "a fish bites in time");
+    printf("  signs 0.8: signs saved and popped off, a fish bit after %d ticks, %d recipes\n", k, RECIPE_N);
+    ev = click(w, &s, &in);
+    CHECK((ev & SIM_EV_CAUGHT) && inv_count(&s.inv, I_RAW_FISH) == 1 && s.inv.s[0].used == 1, "reeling in on a bite catches a fish and wears the rod");
+    for (k = 0, b = 0; k < ARROW_MAX; k++) if (s.arrow[k].age && s.arrow[k].from == ARROW_BOBBER) b++;
+    CHECK(b == 0, "the bobber comes back");
+    ev = click(w, &s, &in);
+    ev |= click(w, &s, &in);
+    CHECK(!(ev & SIM_EV_CAUGHT) && inv_count(&s.inv, I_RAW_FISH) == 1 && s.inv.s[0].used == 2, "reeling in with no bite catches nothing");
+    click(w, &s, &in);
+    in.sel = 1;
+    step_n(w, &s, &in, 2);
+    for (k = 0, b = 0; k < ARROW_MAX; k++) if (s.arrow[k].age && s.arrow[k].from == ARROW_BOBBER) b++;
+    CHECK(b == 0, "putting the rod away takes the bobber in");
+    CHECK(item_info(I_RAW_FISH)->smelt == I_COOKED_FISH && item_info(I_COOKED_FISH)->food > item_info(I_RAW_FISH)->food, "fish cooks and feeds");
+
+    /* the recipes, appended after the old ones */
+    CHECK(RECIPES[96].out == B_SPRUCE_PLATE && RECIPE_N > 97, "0.8's recipes come last");
+    r = recipe_for(B_SIGN, 3);
+    CHECK(r >= 0 && RECIPES[r].table && RECIPES[r].n[0] == 6 && RECIPES[r].in[1] == I_STICK, "6 planks and a stick make 3 signs");
+    r = recipe_for(I_FISHING_ROD, 1);
+    CHECK(r >= 0 && RECIPES[r].in[0] == I_STICK && RECIPES[r].n[0] == 3 && RECIPES[r].in[1] == I_STRING && RECIPES[r].n[1] == 2, "fishing rod recipe");
+    r = recipe_for(I_COMPASS, 1);
+    CHECK(r >= 0 && RECIPES[r].in[0] == I_IRON_INGOT && RECIPES[r].n[0] == 4 && RECIPES[r].in[1] == I_REDSTONE, "compass recipe");
+    r = recipe_for(I_CLOCK, 1);
+    CHECK(r >= 0 && RECIPES[r].in[0] == I_GOLD_INGOT && RECIPES[r].n[0] == 4 && RECIPES[r].in[1] == I_REDSTONE, "clock recipe");
+    r = recipe_for(I_MAP, 1);
+    CHECK(r >= 0 && RECIPES[r].in[0] == I_PAPER && RECIPES[r].n[0] == 8 && RECIPES[r].in[1] == I_COMPASS, "map recipe");
+    {
+        uint16_t ic[256];
+        static const item_t NEW[6] = { I_FISHING_ROD, I_RAW_FISH, I_COOKED_FISH, I_COMPASS, I_CLOCK, I_MAP };
+        int j, n, all = 1;
+        for (j = 0; j < 6; j++) {
+            item_icon(NEW[j], ic);
+            for (n = 0, k = 0; k < 256; k++) n += ic[k] != 0;
+            if (n < 20) all = 0;
+        }
+        CHECK(all, "the new items have icons");
+    }
+}
+
+static int stash_ok, stash_full;
+static Save *stash_save;
 static void stash_cb(void *ctx, const Column *c)
 {
     World *w = (World *)ctx;
@@ -2400,13 +2584,6 @@ static void test_stash(World *a, World *b)
 
 
 /* ---- 0.8: farming, food and dyes ---- */
-static int drops_of(const Sim *s, item_t it)
-{
-    int i, n = 0;
-    for (i = 0; i < DROP_MAX; i++) if (s->drop[i].k.count && s->drop[i].k.item == it) n += s->drop[i].k.count;
-    return n;
-}
-
 static int farmland_is_wet(World *w, int32_t x, int32_t y, int32_t z)
 {
     return world_get(w, x, y, z) == (bid_t)state_from_name("farmland[moisture=7]");
@@ -2699,6 +2876,7 @@ int main(void)
     test_polish073();
     test_farm08();
     test_home08();
+    test_signs08();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");
