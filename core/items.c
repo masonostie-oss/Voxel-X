@@ -112,6 +112,14 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     { "Orange dye",     "orange_dye",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Bone meal",      "bone_meal",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Cocoa beans",    "cocoa_beans",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },   /* 0.8.1 */
+    /* 0.9 */
+    { "Cookie",         "cookie",          8, TOOL_NONE, 0, 1, 0, 1, 0, 0, 0, 0 },
+    { "Boat",           "boat",            1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Minecart",       "minecart",        1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Storage minecart","chest_minecart", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Powered minecart","furnace_minecart",1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Music disc 13",  "music_disc_13",   1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Music disc cat", "music_disc_cat",  1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -486,7 +494,9 @@ const item_t CREATIVE_ITEMS[] = {
     I_RAW_FISH, I_COOKED_FISH, I_GOLDEN_APPLE, I_COMPASS, I_CLOCK, I_MAP,
     I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,
     I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL,
-    I_COCOA_BEANS, 0                                    /* 0.8.1 */
+    I_COCOA_BEANS,                                      /* 0.8.1 */
+    B_FERN, B_TNT, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
+    I_COOKIE, I_BOAT, I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_DISC_13, I_DISC_CAT, 0
 };
 
 /* ---- day and night ---- */

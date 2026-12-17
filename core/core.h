@@ -40,6 +40,7 @@ enum {
     B_ORANGE_WOOL, B_MAGENTA_WOOL, B_LIGHT_BLUE_WOOL, B_YELLOW_WOOL, B_LIME_WOOL,        /* dyed wool: colours 1..15 (white wool is 0) */
     B_PINK_WOOL, B_GRAY_WOOL, B_LIGHT_GRAY_WOOL, B_CYAN_WOOL, B_PURPLE_WOOL,
     B_BLUE_WOOL, B_BROWN_WOOL, B_GREEN_WOOL, B_RED_WOOL, B_BLACK_WOOL,
+    B_FERN, B_FIRE, B_TNT, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
     B_COUNT
 };
 enum {
@@ -71,13 +72,16 @@ enum {
     T_PAINTING_BACK = T_PAINTING + 4,
     T_DYED_WOOL,                                    /* 15: colours 1..15 */
     T_BED_TOP = T_DYED_WOOL + 15,                   /* 8: a bed's top, foot then head, each facing south, north, east, west */
-    T_COUNT = T_BED_TOP + 8
+    T_FERN = T_BED_TOP + 8, T_FIRE, T_TNT_SIDE, T_TNT_TOP, T_TNT_BOTTOM,   /* 0.9 (all drawn as shapes: past 64) */
+    T_RAIL, T_RAIL_CORNER, T_POWERED_RAIL, T_POWERED_RAIL_ON, T_DETECTOR_RAIL, T_DETECTOR_RAIL_ON,
+    T_NOTE_BLOCK, T_JUKEBOX_TOP, T_JUKEBOX_SIDE, T_DISPENSER_FRONT,
+    T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
  * Ids below B_COUNT are the default state of each block, and never change. */
 typedef uint16_t bid_t;
-#define STATE_MAX 512
+#define STATE_MAX 1024   /* 0.9: was 512; rails, fire and the 0.9 blocks need more states */
 typedef struct {
     const char *name;     /* display name */
     const char *id_name;  /* stable name stored in files, e.g. "oak_log" */
@@ -337,6 +341,7 @@ enum {
     I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,   /* dyes */
     I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL,
     I_COCOA_BEANS,                                                      /* 0.8.1: Beta's brown dye, found in dungeon chests */
+    I_COOKIE, I_BOAT, I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_DISC_13, I_DISC_CAT,   /* 0.9 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */

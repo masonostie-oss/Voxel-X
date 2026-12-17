@@ -163,6 +163,25 @@ BlockInfo BLOCKS[STATE_MAX] = {
     WOOL("Purple wool", "purple_wool", 10), WOOL("Blue wool", "blue_wool", 11), WOOL("Brown wool", "brown_wool", 12),
     WOOL("Green wool", "green_wool", 13), WOOL("Red wool", "red_wool", 14), WOOL("Black wool", "black_wool", 15),
 #undef WOOL
+    /* 0.9: placeholders made in one go so the parts built side by side agree on ids; each part finishes its own */
+    { "Fern",        "fern",         NULL, 0, 0, 0, { T_FERN, T_FERN, T_FERN, T_FERN, T_FERN, T_FERN },
+      B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT | BF_REPLACE },
+    { "Fire",        "fire",         "age=0", 0, 0, 15, { T_FIRE, T_FIRE, T_FIRE, T_FIRE, T_FIRE, T_FIRE },
+      B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_REPLACE },
+    { "TNT",         "tnt",          NULL, 1, 1, 0, { T_TNT_SIDE, T_TNT_SIDE, T_TNT_TOP, T_TNT_BOTTOM, T_TNT_SIDE, T_TNT_SIDE },
+      B_TNT, 0, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Rail",        "rail",         "shape=north_south", 0, 0, 0, { T_RAIL, T_RAIL, T_RAIL, T_RAIL, T_RAIL, T_RAIL },
+      B_RAIL, 7, TOOL_PICK, 0, SHAPE_FLAT, 0, 0, BF_ATTACH },
+    { "Powered rail", "powered_rail", "shape=north_south,powered=false", 0, 0, 0, { T_POWERED_RAIL, T_POWERED_RAIL, T_POWERED_RAIL, T_POWERED_RAIL, T_POWERED_RAIL, T_POWERED_RAIL },
+      B_POWERED_RAIL, 7, TOOL_PICK, 0, SHAPE_FLAT, 0, 0, BF_ATTACH },
+    { "Detector rail", "detector_rail", "shape=north_south,powered=false", 0, 0, 0, { T_DETECTOR_RAIL, T_DETECTOR_RAIL, T_DETECTOR_RAIL, T_DETECTOR_RAIL, T_DETECTOR_RAIL, T_DETECTOR_RAIL },
+      B_DETECTOR_RAIL, 7, TOOL_PICK, 0, SHAPE_FLAT, 0, 0, BF_ATTACH },
+    { "Note block",  "note_block",   NULL, 1, 1, 0, { T_NOTE_BLOCK, T_NOTE_BLOCK, T_NOTE_BLOCK, T_NOTE_BLOCK, T_NOTE_BLOCK, T_NOTE_BLOCK },
+      B_NOTE_BLOCK, 8, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Jukebox",     "jukebox",      NULL, 1, 1, 0, { T_JUKEBOX_SIDE, T_JUKEBOX_SIDE, T_JUKEBOX_TOP, T_JUKEBOX_SIDE, T_JUKEBOX_SIDE, T_JUKEBOX_SIDE },
+      B_JUKEBOX, 20, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Dispenser",   "dispenser",    "facing=south", 1, 1, 0, { T_FURNACE_SIDE, T_FURNACE_SIDE, T_FURNACE_TOP, T_FURNACE_TOP, T_DISPENSER_FRONT, T_FURNACE_SIDE },
+      B_DISPENSER, 35, TOOL_PICK, 1, SHAPE_BLOCK, 0, 0, 0 },
 };
 typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
 int STATE_COUNT = B_COUNT;

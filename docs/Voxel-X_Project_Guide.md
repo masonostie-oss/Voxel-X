@@ -7,7 +7,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.8.3 (the look over everything from 0.3 to 0.8.2 before 0.9) on the `083-audit` branch. 0.8.2 is on main.
+- **Current version**: 0.9 (fire, TNT, weather, boats, minecarts and more) on the `world-0.9` branch. 0.8.3 is on main.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -60,7 +60,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.8 | Home and farming: farming, bone meal, cake, golden apple, dyes and coloured wool and sheep, beds, ladders, fences, trapdoors, paintings, bookshelves, signs, fishing, compass, clock, map | On main |
 | 0.8.1 | Fixes: shape-drawn cubes lit (spruce planks no longer black), columns load a section at a time, lighter map updates, 0.8 leftovers (bone meal on grass, sheep colours and regrowth, trampling creatures, cocoa beans), 7 bug fixes | On main |
 | 0.8.2 | Second bug hunt (torches on fences, paintings over grass and in water, sugar cane pops off, one door per explosion, brown mushroom light, aiming at edges, items lost on save past 64 kinds, furnace output swap and more) and a speed pass (walking frames about half the cost on the host) | On main |
-| 0.8.3 | Finish 0.3 to 0.8.2: DSi sign text in the world and fishing line, Beta explored maps, up to 1,024 chests, furnaces and signs, open items sorted (section 8, 0.8.3), held armor and bows no longer wear or hit hard, spawners stop by a torch, bed respawn beside the bed, grass spread, snow and ice melt by torches | On branch `fixes-0.8.3` |
+| 0.8.3 | Finish 0.3 to 0.8.2: DSi sign text in the world and fishing line, Beta explored maps, up to 1,024 chests, furnaces and signs, open items sorted (section 8, 0.8.3), held armor and bows no longer wear or hit hard, spawners stop by a torch, bed respawn beside the bed, grass spread, snow and ice melt by torches | On main |
+| 0.9 | World picker, PC key rebinding, cookies, ferns, big oaks, fire, TNT, weather and lightning, boats, minecarts and rails, jukebox, note block, dispenser, chain armor | On branch `world-0.9` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---

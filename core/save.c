@@ -68,7 +68,7 @@ static int get_record(FILE *f, uint32_t off, uint32_t limit, uint32_t *total)
 static uint32_t pack_section(const bid_t in[SEC_CELLS], uint8_t *out)
 {
     static int16_t map[STATE_MAX];
-    bid_t pal[STATE_MAX];
+    static bid_t pal[STATE_MAX];                        /* 0.9: static, as STATE_MAX grew to 1024 */
     int npal = 0, i, wide;
     uint32_t n = 3;
     for (i = 0; i < STATE_MAX; i++) map[i] = -1;
