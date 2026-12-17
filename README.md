@@ -1,4 +1,4 @@
-# Voxel X 0.7.6
+# Voxel X 0.8
 
 This game was called OstieCraft up to 0.2.
 
@@ -136,6 +136,17 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## Home and farming (0.8)
+- **Farming:** a hoe turns grass or dirt into farmland, which stays wet with water within 4 blocks. Tall grass sometimes drops seeds; planted on farmland they grow into wheat in daylight, faster on wet ground. Grown wheat gives wheat and seeds; 3 wheat make bread. Landing on farmland from a jump can trample it.
+- **Bone meal** (from bones) ripens wheat at once or grows a sapling into a tree.
+- **Cake** (milk, sugar, an egg and wheat; the buckets come back): place it and take up to 6 bites. **Golden apple** (8 gold blocks around an apple) fills food and health.
+- **Dyes** from roses, dandelions, cactus (smelted), ink sacs, lapis and bone meal, mixed as in Beta. A dye colours wool in the crafting grid, or a sheep, whose wool then comes off in that colour. Brown waits for cocoa beans.
+- **Beds** (3 wool, 3 planks): sleep at night with no monsters near to skip to morning; the bed becomes where you come back after dying.
+- **Ladders** to climb, **fences** too tall to jump, **trapdoors** that open by hand or by redstone, **paintings** (four original pictures), **bookshelves** and **books**.
+- **Signs:** placed on the ground or on a wall, then written on (4 lines of 15 letters). The PC types with the keyboard; the DSi has a touch keyboard. The writing shows on signs on PC; the DSi shows it only while editing.
+- **Fishing:** cast with a rod, wait for the bobber to dip, then reel in a fish. Raw fish cooks in a furnace.
+- **Compass, clock and map:** held, the compass points to the world spawn, the clock shows the time of day, and the map shows the large map of the area around you (a live map, not a record of where you have been as in Beta).
+
 ## New screens and a lighter DSi view (0.7.6)
 - **Inventory and crafting** are one screen, in the style of current Bedrock: tabs for Build, Equip, Items and Nature, a grid of what you can make, and a details pane with **Craft** (tap makes one, hold makes as many as you can) and *Other way* for recipes with more than one. On PC a Search box finds a recipe by name. Your inventory, armor and a picture of your player sit below. Chests have *Take all* and *Put all*; furnaces show bars for fuel and progress.
 - **The DSi's top screen** shows the map, your player, health, food, armor, where you are and which way you face while the inventory is open.
@@ -177,7 +188,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim 96BA817F`, new in 0.7.3). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim BC917A5F`, new in 0.7.3 and changed in 0.8 when blocks were added). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core
@@ -190,6 +201,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Sound. Villages and other structures (after 1.0). Dyes and beds (planned before 1.0). Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
-At most 64 chests and furnaces per world.
+Sound. Villages and other structures (after 1.0). Cocoa beans and brown dye. Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
+At most 64 chests, furnaces and signs per world.
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

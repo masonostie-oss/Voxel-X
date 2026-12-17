@@ -57,6 +57,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.7.4 | Speed and settings: no save pause when ground leaves the view, faster loading, frame time, fuller settings | On main |
 | 0.7.5 | Built-in mod picks: cave culling, nearby edits first, zoom, minimap, coordinates, wear readout, Check replay, settings fixes | On main |
 | 0.7.6 | New screens: Bedrock-style inventory, DSi top screen map and player, settings in tabs, PC HUD; DSi round view with fog fits the hardware | On main |
+| 0.8 | Home and farming: farming, bone meal, cake, golden apple, dyes and coloured wool and sheep, beds, ladders, fences, trapdoors, paintings, bookshelves, signs, fishing, compass, clock, map | On branch `home-farming-0.8` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -70,7 +71,7 @@ make test
 Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
 power cuts: 467 kept the old state, 1 the new
-sim digest: 96BA817F
+sim digest: BC917A5F
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
 DSi view, busiest spot: biomes 1355 (0.5 terrain 1352), classic 771; at 24 blocks view, biomes 667
@@ -132,7 +133,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC gives **9D79E90B** (0.7.3: Beta-style walking changed it; it was F6CF6C72 from M4.1 through 0.7.2, matched by the DS emulator). The new value is not yet checked on DSi.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **96BA817F** at every view radius (0.7.3, with sponge and cobweb; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **BC917A5F** at every view radius (0.8, with the home and farming blocks; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -385,6 +386,18 @@ Built on branch `speed-extras-0.7.5`. Mason picked items 1 to 4, 13 and 20 to 22
 - Check numbers unchanged: self-check `9D79E90B`, sim `96BA817F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: culling counts and a sealed room (1 of 392 sections seen) in test_core; settings, zoom, map tap and a recorded replay that Check replay reports as matching, in both app layouts. Not play-tested on PC or DSi.
 
+### Home and farming (0.8)
+Built on branch `home-farming-0.8` (the paused work-in-progress rebased onto 0.7.6, then three parts built side by side and joined).
+- Data version 11, replay version 11. Block and item ids only appended; recipes appended after the 97 older ones.
+- Farming (core/sim.c): hoes till grass or dirt; seeds 1 in 8 from tall grass; wheat ages 0-7, one stage per random turn with light 9+ (1 in 2 wet, 1 in 4 dry); farmland wets from water within 4, dries, goes back to dirt; trampling 1 in 4 on a landing of half a block or more. Crops get their own random turns from an integer hash of the tick (the older picker repeats cells), still repeatable. Bone meal ripens wheat and grows saplings. Crafting now gives back an input's leftover item (the cake's buckets).
+- Food: bread 5, cake 6 bites of 3, golden apple fills food and health. Dyes by Beta's mixes, `dye_color()`, dye + wool, dyed sheep (Mob.extra bits 4..7).
+- Home (core/home.c): bed pairs, sleeping at night with no monster within 8, bed respawn (sim pack and the save commit record each gain 13 bytes, read only if present); ladders (climb 0.2 a tick, slide cap 0.15, no fall damage); fences 1.5 tall with rails; trapdoors by hand and power; paintings chosen by position; bookshelf gives 3 books.
+- Signs (block entity kind 3, letters three to a slot, sharing the 64 entity slots), typed through OP_TEXT so replays record them; PC draws sign text within 16 blocks, the DSi only in the editor. Fishing with a bobber (bite after 100-600 ticks, 20-40 tick dip). Compass and clock dials beside the hotbar; a held map shows the large live map.
+- DSi: textures and icons now take about 150 KB, so bank D is mapped as a second texture bank.
+- Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F` (changed from `96BA817F` when the 0.8 blocks were added, because non-default state ids moved; saves store names, so worlds are unaffected), gen 2 `FECF138B`, gen 3 counts.
+- Left for later: bone meal on grass, natural sheep colours and wool regrowth, creatures trampling farmland, brown dye (cocoa), sign text in the DSi world, the fishing line on the DSi.
+- Tests: test_farm08, test_home08, test_signs08 in test_core; bed toasts, sign editor (keys and taps), held map and compass dial in test_app. Not play-tested on PC or DSi.
+
 ### New screens and a lighter DSi view (0.7.6)
 Built on branch `screens-0.7.6`. Mason's answers: no classic layout setting; the DSi top screen shows the map and the player while the inventory is open; drop the 32-block view only if nothing else fits (it wasn't needed).
 - Inventory (app.c `inv_screen`): tabs Build, Equip, Items, Nature; a 5 x 3 grid with pages; a details pane with Craft (tap one, hold 30 frames for all) and Other way; PC search with typed focus. Inventory, armor column, player picture (`draw_player`), Move, Throw and the Can make filter below. Chest Take all / Put all; furnace bars.
@@ -411,7 +424,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 **Also in 0.7.3:** birch and spruce wood sets, sponge, cobweb. The full Beta 1.7.3 block and item checklist is in the plan doc.
 
-**Missing (planned for 0.8 to 1.0):** dyes, ladders, signs, beds, fences, fire, TNT, farmland and crops (wheat, bread), dyed wool, fishing, maps, books, minecarts and rails, boats, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
+**Missing (planned for 0.9 to 1.0):** fire, TNT, minecarts and rails, boats, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
@@ -449,6 +462,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. 0.7.6 is on main (merged 2026-12-17). Look at the DSi fog and frame rate on hardware or melonDS when there is time.
-2. Then 0.8 as the plan doc lists it (rebase `home-farming-0.8` first), after a sweep of 0.7.6 and earlier.
-3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim 96BA817F`), and try a circuit, the Nether, a sapling and armor on both machines.
+1. Merge 0.8 when Mason says. Look at the DSi fog, frame rate and the new textures on hardware or melonDS when there is time.
+2. Then 0.9 as the plan doc lists it, after a sweep of 0.8 and earlier.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim BC917A5F`), and try a circuit, the Nether, a sapling and armor on both machines.
