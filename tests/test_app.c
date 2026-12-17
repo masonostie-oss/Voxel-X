@@ -228,6 +228,28 @@ int main(int argc, char **argv)
     CHECK(world_get(sc.w, tx, ty, tz) == B_AIR);
     printf("survival dig ok (%d frames)\n", i);
 
+    /* 0.7.3 recipe book: Build tab, oak planks, make all from two logs */
+    {
+        Sim *s = app_sim();
+        CHECK(slots_add(s->inv.s, INV_N, B_LOG, 2) == 0);
+        press(K_CRAFT);
+        tap(97, 180);                                /* Craft */
+        tap(72, 20);                                 /* Build tab */
+        tap(55, 40);                                 /* first picture: oak planks */
+        {                                            /* a picture of the book, to look at */
+            FILE *f = fopen("build/t_app/book.raw", "wb");
+            CHECK(f);
+            fwrite(is_ds ? bot_px : top_px, 2, 256 * 192, f);
+            fclose(f);
+        }
+        tap(97, 146);                                /* Make all */
+        CHECK(inv_count(&s->inv, B_LOG) == 0);
+        CHECK(inv_count(&s->inv, B_PLANKS) == 8);
+        tap(35, 180);                                /* Items */
+        tap(35, 180);                                /* Back */
+        printf("recipe book ok\n");
+    }
+
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);
     return 0;

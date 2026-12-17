@@ -59,6 +59,7 @@ static struct {
     char toast[48];
     int toast_ms, fps, quads;
     int pick, mode, inv_page;         /* items screen: slot picked up (-1 none), move mode, 0 slots 1 recipes 2 creative */
+    int rb_tab, rb_sel, rb_only;      /* 0.7.3 recipe book: tab, chosen recipe (-1 none), only what can be made */
 
     /* settings */
     int look, invert, show_fps, view;
@@ -121,9 +122,89 @@ static const char *item_name(item_t it)
     return t ? t->name : "Empty hand";
 }
 
+/* ---- 0.7.3: blocks drawn as small 3D shapes, as in Beta's inventory. Each pixel looks along the
+ * view (1,1,1) into the block's boxes; the first face it meets gives the texel, shaded per side.
+ * Slabs and stairs keep their shape; a door is both halves side by side in a door's outline;
+ * plants, torches, wire, levers and buttons stay flat pictures. Built once per block. */
+static uint16_t blk_px[B_COUNT][256];
+static uint8_t blk_kind[B_COUNT];                  /* 0 not built yet, 1 flat picture, 2 drawn here */
+
+static uint16_t shade_px(uint16_t p, int k)        /* k in 32nds */
+{
+    int r = (p & 31) * k / 32, g = ((p >> 5) & 31) * k / 32, b = ((p >> 10) & 31) * k / 32;
+    return (uint16_t)(0x8000 | (b << 10) | (g << 5) | r);
+}
+
+static void build_block_icon(int b)
+{
+    const BlockInfo *bi = &BLOCKS[b];
+    int shape = bi->shape, sx, sy, k;
+    uint16_t *out = blk_px[b];
+    blk_kind[b] = 1;
+    if (b == B_REPEATER || bi->liquid) return;
+    memset(out, 0, sizeof(blk_px[b]));
+    if (IS_DOOR(b)) {                              /* a door: its lower and upper halves, one above the other */
+        int top = bi->tex[4], s;
+        for (s = B_COUNT; s < STATE_COUNT; s++)
+            if (state_base((bid_t)s) == b && BLOCKS[s].tex[4] != bi->tex[4]) { top = BLOCKS[s].tex[4]; break; }
+        for (sy = 0; sy < 16; sy++) for (sx = 0; sx < 8; sx++) {
+            uint16_t p = tex_px[sy < 8 ? top : bi->tex[4]][(sy & 7) * 2 * 16 + sx * 2];
+            out[sy * 16 + 4 + sx] = p;
+        }
+        blk_kind[b] = 2;
+        return;
+    }
+    if (shape >= SHAPE_STAIRS_N && shape <= SHAPE_STAIRS_W) shape = SHAPE_STAIRS_N;   /* steps toward the viewer */
+    else if (shape == SHAPE_SLAB_HIGH) shape = SHAPE_SLAB_LOW;
+    else if (shape != SHAPE_CUBE && shape != SHAPE_SLAB_LOW && shape != SHAPE_LAYER
+             && shape != SHAPE_PLATE && shape != SHAPE_BLOCK) return;
+    for (sy = 0; sy < 16; sy++) for (sx = 0; sx < 16; sx++) {
+        /* where this pixel's ray crosses y = 0, in 1024ths of a block */
+        int a = (2 * sx + 1 - 16) * 64, c = (2 * sy + 1 - 16) * 128;
+        int p0[3], best_t = -(1 << 30), best_f = -1, best_box = 0;
+        p0[0] = (a + c) / 2; p0[1] = 0; p0[2] = (c - a) / 2;
+        for (k = 0; k < SHAPES[shape].n; k++) {
+            const uint8_t *bx = SHAPES[shape].box[k];
+            int tmin = -(1 << 30), tmax = 1 << 30, f = 0, ax;
+            for (ax = 0; ax < 3; ax++) {
+                int lo = bx[ax] * 256 - p0[ax], hi = bx[ax + 3] * 256 - p0[ax];
+                if (lo > tmin) tmin = lo;
+                if (hi < tmax) { tmax = hi; f = ax; }
+            }
+            if (tmin < tmax && tmax > best_t) { best_t = tmax; best_f = f; best_box = k; }
+        }
+        (void)best_box;
+        if (best_f >= 0) {
+            int hx = p0[0] + best_t, hy = best_t, hz = p0[2] + best_t, u, v, t;
+            uint16_t p;
+            if (best_f == 1) { u = hx; v = hz; t = bi->tex[2]; }                 /* top */
+            else if (best_f == 0) { u = 1024 - hz; v = 1024 - hy; t = bi->tex[0]; }   /* +x: the right side */
+            else { u = hx; v = 1024 - hy; t = bi->tex[4]; }                     /* +z: the left side */
+            u = u * 16 / 1024; v = v * 16 / 1024;
+            u = u < 0 ? 0 : u > 15 ? 15 : u;
+            v = v < 0 ? 0 : v > 15 ? 15 : v;
+            p = tex_px[t][v * 16 + u];
+            if (p & 0x8000) out[sy * 16 + sx] = shade_px(p, best_f == 1 ? 32 : best_f == 2 ? 26 : 20);
+        }
+    }
+    blk_kind[b] = 2;
+}
+
 static void item_icon_at(Canvas *c, int x, int y, item_t it, int dim)
 {
     int t = item_icon_tex(it), i, j;
+    if (it > B_AIR && it < B_COUNT) {
+        if (!blk_kind[it]) build_block_icon(it);
+        if (blk_kind[it] == 2) {
+            for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
+                uint16_t p = blk_px[it][j * 16 + i];
+                if (!(p & 0x8000) || x + i < 0 || y + j < 0 || x + i >= c->w || y + j >= c->h) continue;
+                if (dim) p = (uint16_t)(0x8000 | ((p >> 1) & 0x3DEF));
+                c->px[(y + j) * c->w + x + i] = p;
+            }
+            return;
+        }
+    }
     if (t >= 0) { icon(c, x, y, t, dim); return; }
     if (it < I_STICK || it >= I_END) return;
     for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
@@ -820,13 +901,123 @@ static void slot_box(Canvas *c, int x, int y, int n)
     A.pick = -1;
 }
 
-static void recipe_label(char *buf, size_t n, const Recipe *r)
+/* ---- 0.7.3: the recipe book. Tabs of pictures, one per thing that can be made; tap one to see what
+ * it needs (have / need), then make one or as many as the inventory allows. */
+enum { RB_ALL, RB_BUILD, RB_TOOLS, RB_REDSTONE, RB_OTHER, RB_TABS };
+static const char *const RB_TAB[RB_TABS] = { "All", "Build", "Tools", "Redstone", "Other" };
+static const int RB_TAB_W[RB_TABS] = { 36, 44, 44, 56, 40 };
+#define RB_COLS 9
+#define RB_ROWS 3
+
+static int rb_group(item_t out)
 {
-    int i, len;
-    if (r->nout > 1) len = snprintf(buf, n, "%d %s:", r->nout, item_name(r->out));
-    else len = snprintf(buf, n, "%s:", item_name(r->out));         /* one made: no count (was "1Name:") */
-    for (i = 0; i < RECIPE_IN && r->n[i] && len < (int)n; i++)
-        len += snprintf(buf + len, n - (size_t)len, "%s %d %s", i ? " +" : "", r->n[i], item_name(r->in[i]));
+    const ItemInfo *t = item_info(out);
+    if ((t && t->tool) || out == I_ARROW || out == I_BUCKET || out == I_FLINT_STEEL) return RB_TOOLS;
+    if (out < I_STICK) {
+        int b = (int)out;
+        if (b == B_REDSTONE_TORCH || b == B_LEVER || IS_BUTTON(b) || IS_PLATE(b) || IS_DOOR(b)
+            || b == B_REPEATER || b == B_PISTON || b == B_STICKY_PISTON) return RB_REDSTONE;
+        return RB_BUILD;
+    }
+    return RB_OTHER;
+}
+
+/* can this recipe be used here: by hand, or anything at a table */
+static int rb_here(int r) { return A.sim.open == OPEN_TABLE || !RECIPES[r].table; }
+
+/* the recipe to show for an output: the first that can be made now, else the first */
+static int rb_best(item_t out)
+{
+    int r, first = -1;
+    for (r = 0; r < RECIPE_N; r++) {
+        if (RECIPES[r].out != out || !rb_here(r)) continue;
+        if (can_craft(&A.sim.inv, r)) return r;
+        if (first < 0) first = r;
+    }
+    return first;
+}
+
+static int recipe_book(const Input *in, Canvas *bot)
+{
+    char buf[64];
+    int list[128], n = 0, i, r, pages, per = RB_COLS * RB_ROWS;
+    int x0 = (bot->w - RB_COLS * SL) / 2, bx = (bot->w - 244) / 2;
+    int back = (in->pressed & K_BACK) || (in->pressed & K_CRAFT), at_table = A.sim.open == OPEN_TABLE;
+
+    for (r = 0; r < RECIPE_N && n < 128; r++) {          /* one picture per thing made */
+        int j, seen = 0;
+        if (!rb_here(r)) continue;
+        if (A.rb_tab != RB_ALL && rb_group(RECIPES[r].out) != A.rb_tab) continue;
+        for (j = 0; j < n && !seen; j++) seen = RECIPES[list[j]].out == RECIPES[r].out;
+        if (seen) continue;
+        if (A.rb_only && !can_craft(&A.sim.inv, rb_best(RECIPES[r].out))) continue;
+        list[n++] = r;
+    }
+    pages = (n + per - 1) / per;
+    if (pages < 1) pages = 1;
+    if (A.page >= pages) A.page = pages - 1;
+
+    centred(bot, 2, at_table ? "Crafting table" : "Crafting by hand", COL(31, 31, 31), 1);
+    for (i = 0, r = (bot->w - 236) / 2; i < RB_TABS; r += RB_TAB_W[i++] + 4) {
+        if (button(bot, r, 13, RB_TAB_W[i], 16, RB_TAB[i])) { A.rb_tab = i; A.page = 0; }
+        if (A.rb_tab == i) fill(bot, r + 2, 27, RB_TAB_W[i] - 4, 2, COL(31, 31, 22));
+    }
+    for (i = 0; i < per && A.page * per + i < n; i++) {
+        int x = x0 + (i % RB_COLS) * SL, y = 32 + (i / RB_COLS) * SL;
+        int best = rb_best(RECIPES[list[A.page * per + i]].out), ok = can_craft(&A.sim.inv, best);
+        int hi = A.rb_sel >= 0 && RECIPES[A.rb_sel].out == RECIPES[best].out;
+        fill(bot, x, y, SL, SL, hi ? COL(31, 31, 31) : COL(4, 4, 4));
+        fill(bot, x + 1 + hi, y + 1 + hi, SL - 2 - 2 * hi, SL - 2 - 2 * hi, ok ? COL(9, 13, 9) : COL(10, 10, 11));
+        item_icon_at(bot, x + 1, y + 1, RECIPES[best].out, !ok);
+        if (slot_hit(x, y)) A.rb_sel = best;
+    }
+    if (!n) centred(bot, 50, A.rb_only ? "Nothing here can be made yet" : "Nothing in this tab", COL(20, 22, 24), 1);
+
+    if (A.rb_sel >= 0 && A.rb_sel < RECIPE_N && rb_here(A.rb_sel)) {
+        const Recipe *k = &RECIPES[A.rb_sel];
+        int nin = 0, w, ok = can_craft(&A.sim.inv, A.rb_sel), alts = 0;
+        for (r = 0; r < RECIPE_N; r++) alts += RECIPES[r].out == k->out && rb_here(r);
+        if (k->nout > 1) snprintf(buf, sizeof(buf), "%s  makes %d", item_name(k->out), k->nout);
+        else snprintf(buf, sizeof(buf), "%s", item_name(k->out));
+        centred(bot, 90, buf, COL(31, 31, 22), 1);
+        while (nin < RECIPE_IN && k->n[nin]) nin++;
+        w = nin * 44 - 26;
+        for (i = 0; i < nin; i++) {
+            Slot s;
+            int x = (bot->w - w) / 2 + i * 44, have = craft_count(&A.sim.inv, A.rb_sel, i);
+            memset(&s, 0, sizeof(s));
+            s.item = k->in[i]; s.count = 1;
+            draw_slot(bot, x, 102, SL, &s, 0, 0);
+            snprintf(buf, sizeof(buf), "%d/%d", have, k->n[i]);
+            text(bot, x + SL / 2 - text_w(buf, 1) / 2, 123, buf, have >= k->n[i] ? COL(12, 30, 12) : COL(31, 10, 8), 1);
+        }
+        if (button(bot, bx, 136, 58, 20, ok ? "Make 1" : "Need more") && ok) screen_tick(0, 0, 0, A.rb_sel + 1);
+        if (button(bot, bx + 62, 136, 58, 20, "Make all") && ok) {
+            for (i = 0; i < 64 && can_craft(&A.sim.inv, A.rb_sel); i++) {
+                Inventory t = A.sim.inv;
+                craft_take(&t, A.rb_sel);
+                if (i && slots_add(t.s, INV_N, k->out, k->nout)) break;   /* stop when the bag is full */
+                screen_tick(0, 0, 0, A.rb_sel + 1);
+            }
+        }
+        if (alts > 1 && button(bot, bx + 124, 136, 58, 20, "Other way")) {
+            r = A.rb_sel;
+            do r = (r + 1) % RECIPE_N; while (RECIPES[r].out != k->out || !rb_here(r));
+            A.rb_sel = r;
+        }
+    } else {
+        A.rb_sel = -1;
+        centred(bot, 100, "Tap a picture to see what it needs", COL(20, 22, 24), 1);
+        if (!at_table) centred(bot, 114, "Tools, doors and stairs need a table", COL(20, 22, 24), 1);
+    }
+    if (button(bot, bx + 186, 136, 58, 20, A.rb_only ? "Can make" : "All shown")) { A.rb_only = !A.rb_only; A.page = 0; }
+    if (A.toast_ms > 0) { A.toast_ms -= 16; centred(bot, 159, A.toast, COL(31, 31, 22), 1); }
+    if (button(bot, bx, 170, 58, 20, "Items") || back) { A.inv_page = 0; A.page = 0; }
+    if (button(bot, bx + 62, 170, 58, 20, "Prev") && A.page > 0) A.page--;
+    if (button(bot, bx + 124, 170, 58, 20, "Next") && A.page + 1 < pages) A.page++;
+    snprintf(buf, sizeof(buf), "%d/%d", A.page + 1, pages);
+    text(bot, bx + 196, 175, buf, COL(22, 22, 22), 1);
+    return 1;
 }
 
 /* 0 = close the screen */
@@ -837,26 +1028,7 @@ static int items_screen(const Input *in, Canvas *bot)
     int i, x0 = (bot->w - 9 * SL) / 2, bx = (bot->w - 244) / 2, back = (in->pressed & K_BACK) || (in->pressed & K_CRAFT);
     int at_table = A.sim.open == OPEN_TABLE;
 
-    if (A.inv_page == 1) {                                /* recipes: by hand, or all of them at a table */
-        int list[128], n = 0, per = 6, pages;              /* 0.7: room for every recipe (there are over 32 now) */
-        for (i = 0; i < RECIPE_N && n < 128; i++) if (at_table || !RECIPES[i].table) list[n++] = i;
-        pages = (n + per - 1) / per;
-        centred(bot, 4, at_table ? "Crafting table" : "Crafting by hand", COL(31, 31, 31), 1);
-        if (!at_table) centred(bot, 16, "Tools, chests and furnaces need a table", COL(20, 22, 24), 1);
-        for (i = 0; i < per && A.page * per + i < n; i++) {
-            int r = list[A.page * per + i], ok = can_craft(&A.sim.inv, r);
-            recipe_label(buf + 2, sizeof(buf) - 2, &RECIPES[r]);
-            buf[0] = ok ? '>' : ' '; buf[1] = ' ';
-            if (button(bot, (bot->w - 244) / 2, 30 + i * 22, 244, 20, buf)) screen_tick(0, 0, 0, r + 1);
-        }
-        if (A.toast_ms > 0) { A.toast_ms -= 16; centred(bot, 160, A.toast, COL(31, 31, 22), 1); }
-        if (button(bot, bx, 170, 58, 20, "Items") || back) { A.inv_page = 0; A.page = 0; }
-        if (button(bot, bx + 62, 170, 58, 20, "Prev") && A.page > 0) A.page--;
-        if (button(bot, bx + 124, 170, 58, 20, "Next") && A.page + 1 < pages) A.page++;
-        snprintf(buf, sizeof(buf), "%d/%d", A.page + 1, pages < 1 ? 1 : pages);
-        text(bot, bx + 196, 175, buf, COL(22, 22, 22), 1);
-        return 1;
-    }
+    if (A.inv_page == 1) return recipe_book(in, bot);
     if (A.inv_page == 2) {                                /* creative: pick anything into the hotbar, 6 rows to a page */
         int n = 0, pages;
         while (CREATIVE_ITEMS[n]) n++;
@@ -929,7 +1101,7 @@ static int items_screen(const Input *in, Canvas *bot)
         A.pick = -1;
         return 0;
     }
-    if (button(bot, bx + 62, 170, 58, 20, A.sim.creative ? "All items" : "Craft")) { A.inv_page = A.sim.creative ? 2 : 1; A.page = 0; A.pick = -1; }
+    if (button(bot, bx + 62, 170, 58, 20, A.sim.creative ? "All items" : "Craft")) { A.inv_page = A.sim.creative ? 2 : 1; A.page = 0; A.pick = -1; A.rb_sel = -1; }
     if (button(bot, bx + 124, 170, 58, 20, MODES[A.mode] + 6)) A.mode = (A.mode + 1) % 3;
     if (button(bot, bx + 186, 170, 58, 20, "Throw") && A.pick >= 0) { screen_tick(OP_DROP, A.pick, 0, 0); A.pick = -1; }
     if (A.sim.open != OPEN_NONE && A.sim.open != OPEN_TABLE && !sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z)) return 0;
@@ -1206,4 +1378,6 @@ void app_scene(Scene *s)
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }
 int app_dirty(void) { return A.dirty; }
+Sim *app_sim(void) { return &A.sim; }
+
 void app_set_fps(int fps, int quads) { A.fps = fps; A.quads = quads; }

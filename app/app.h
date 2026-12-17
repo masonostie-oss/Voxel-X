@@ -67,4 +67,5 @@ int  app_wants_mouse(void);
 int  app_dirty(void);                 /* bit 0 top, bit 1 bottom changed (DS) */
 void app_suspend(void);               /* save now: lid close, focus loss, exit */
 void app_set_fps(int fps, int quads);
+Sim *app_sim(void);                   /* 0.7.3: for the tests */
 #endif
