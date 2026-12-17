@@ -7,7 +7,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.9.1 (sound, music, a bug pass and a speed pass) on the `sound-0.9.1` branch. 0.9 is on main.
+- **Current version**: 0.9.1 (sound, music, a bug pass and a speed pass) is on main. 0.9.2 (controls) and 0.9.3 (leftovers) are being built side by side.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -62,7 +62,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.8.2 | Second bug hunt (torches on fences, paintings over grass and in water, sugar cane pops off, one door per explosion, brown mushroom light, aiming at edges, items lost on save past 64 kinds, furnace output swap and more) and a speed pass (walking frames about half the cost on the host) | On main |
 | 0.8.3 | Finish 0.3 to 0.8.2: DSi sign text in the world and fishing line, Beta explored maps, up to 1,024 chests, furnaces and signs, open items sorted (section 8, 0.8.3), held armor and bows no longer wear or hit hard, spawners stop by a torch, bed respawn beside the bed, grass spread, snow and ice melt by torches | On main |
 | 0.9 | World picker, PC key rebinding, cookies, ferns, big oaks, fire, TNT, weather and lightning, boats, minecarts and rails, jukebox, note block, dispenser, chain armor | On main |
-| 0.9.1 | Sound effects and an original soundtrack, all made in code; Master/Music/Effects volume; 5 bug fixes; DSi speed pass (terrain 2.6x and frustum test 2.7x cheaper) | On branch `sound-0.9.1` |
+| 0.9.1 | Sound effects and an original soundtrack, all made in code; Master/Music/Effects volume; 5 bug fixes; DSi speed pass (terrain 2.6x and frustum test 2.7x cheaper) | On main |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -437,7 +437,7 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
 
 ### Sound, music, bugs and speed (0.9.1)
-Built on branch `sound-0.9.1` from Mason's ask for "the sound track for everything as a 0.9.1 as well as another little pass for bugs" and how performance looks, in four parts side by side after one commit set out the audio interface (app/audio.h).
+Built on branch `sound-0.9.1` (merged to main 2026-12-17) from Mason's ask for "the sound track for everything as a 0.9.1 as well as another little pass for bugs" and how performance looks, in four parts side by side after one commit set out the audio interface (app/audio.h).
 - All sound and music is original and made in code: nothing is sampled, and nothing copies Minecraft's sounds or its soundtrack. The discs are our own pieces that keep Beta's item names ("Disc 13", "Disc cat").
 - Sound effects (app/sound.c, core/sfx.c): 72 effects synthesized at start-up (464 KB) for steps and digging by material, placing and breaking, hurt, every creature, explosions and fuses, fire, lava, water, rain, thunder, doors, chests, buttons, levers, plates, pistons, bows, eating, pick-ups, tools breaking, portals, minecarts, boats, dispensers, note blocks (instrument by the block below, as in Beta) and jukeboxes. 16 voices, volume by distance. The Sim keeps a list of the tick's sound events that is never saved, packed or hashed, so the sim digest is unchanged.
 - Music (app/song.c): 12 songs composed in code on a 6-voice integer synth: Title, Day 1-4, Night 1-2, Nether 1-2, Creative 1, Disc 13, Disc cat, 2 to 3 minutes each, varied a little by seed. Songs come with quiet gaps of 2 to 5 minutes, as in Beta; a playing disc holds them. `make sounds` writes every song to build/sounds/ as WAV.
@@ -562,6 +562,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. 0.9 is on main (merged 2026-12-17). 0.9.1 (sound, music, bug and speed passes) is on branch `sound-0.9.1`; merge when Mason says. The Beta design calls in the 0.8.3 and 0.9 sections are his to decide. Listen with `make sounds`, and check 0.9 and 0.9.1 in melonDS or on a DSi.
+1. 0.9.1 is on main (merged 2026-12-17). Mason's road to 1.0: 0.9.2 controller and touch polish, 0.9.3 every leftover from 0.1 to 0.9 (missing features, blocks, bugs), 0.9.4 a DSi speed pass, then a whole-project review that decides between a 0.9.5 and the 1.0 release. The Beta design calls in the 0.8.3 and 0.9 sections are his to decide. Listen with `make sounds`, and check 0.9 and 0.9.1 in melonDS or on a DSi.
 2. Then sweep 0.3 to 0.9.1 for anything open, and ask Mason before 1.0.
 3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim 955D3B09`), and try a circuit, the Nether, a sapling and armor on both machines.
