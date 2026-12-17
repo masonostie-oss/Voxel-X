@@ -650,6 +650,7 @@ static uint16_t dig_need(const BlockInfo *b, const ItemInfo *tool)
     uint32_t base = (uint32_t)b->hard * (harvestable(b, tool) ? 3u : 10u), speed = 1;
     if (tool && tool->tool == b->tool && b->tool != TOOL_NONE) speed = tool->speed;
     if (tool && tool->tool == TOOL_SHEARS && (IS_LEAVES(b - BLOCKS) || b == &BLOCKS[B_WOOL])) speed = tool->speed;   /* 0.6.1 */
+    if (tool && (tool->tool == TOOL_SWORD || tool->tool == TOOL_SHEARS) && b == &BLOCKS[B_COBWEB]) speed = 15;      /* 0.7.3 */
     base = (base + speed - 1) / speed;
     return (uint16_t)(base ? base : 1);
 }
@@ -1059,7 +1060,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
 {
     Player *p = &s->pl;
     if (s->creative) return;
-    if (p->flying || p->in_water) s->fall_top = p->y;
+    if (p->flying || p->in_water || player_in_web(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall */
     else if (p->on_ground) {
         fx32 d = s->fall_top - p->y;
         if (d > FXI(3)) *ev |= hurt(s, fx_floor(d - FXI(3) + FX_ONE - 1), HURT_FALL);

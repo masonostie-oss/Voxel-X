@@ -1934,6 +1934,34 @@ static void test_polish073(void)
     put(w, &s, -3, 101, 0, "birch_pressure_plate[powered=false]");
     step_n(w, &s, &in, 3);
     CHECK(world_get(w, -3, 101, 0) == st("birch_pressure_plate[powered=true]"), "a birch plate goes down under the player");
+    {                                                   /* a cobweb holds the player, breaks a fall and gives string */
+        fx32 z0;
+        int hp;
+        for (i = 0; i < 9; i++) { world_set(w, -2, 101, -6 + i, B_COBWEB); world_set(w, -2, 102, -6 + i, B_COBWEB); }
+        sim_init(&s, 0);
+        s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+        memset(&in, 0, sizeof(in));
+        step_n(w, &s, &in, 3);
+        z0 = s.pl.z;
+        in.fwd = 1;
+        step_n(w, &s, &in, 20);
+        in.fwd = 0;
+        printf("  cobweb: walked %d in 20 ticks\n", (int)(s.pl.z - z0));
+        CHECK(s.pl.z - z0 > 0 && s.pl.z - z0 < 2048, "a cobweb slows walking to a crawl");
+        for (i = 0; i < 9; i++) { world_set(w, -2, 101, -6 + i, B_AIR); world_set(w, -2, 102, -6 + i, B_AIR); }
+        for (i = 101; i < WORLD_H; i++) world_set(w, -2, i, -2, B_AIR);   /* the ground stands higher here; clear a shaft */
+        for (k = 0; k < 2; k++) {
+            world_set(w, -2, 101, -2, k ? B_COBWEB : B_AIR);
+            sim_init(&s, 0);
+            s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(112); s.pl.z = FXI(-2) + 2048;   /* eleven blocks: hurts, does not kill */
+            s.fall_top = s.pl.y;
+            hp = s.health;
+            step_n(w, &s, &in, 300);
+            CHECK(s.pl.on_ground && s.pl.y < FXI(102), "the faller lands");
+            CHECK(k ? s.health == hp : s.health < hp, k ? "landing in a cobweb hurts nothing" : "the same fall onto stone hurts");
+        }
+        CHECK(BLOCKS[B_COBWEB].drop == I_STRING && !BLOCKS[B_COBWEB].solid && BLOCKS[B_SPONGE].solid, "a cobweb gives string; a sponge is a plain block");
+    }
     printf("  polish 0.7.3: %d of 35 cacti grew, ice %d vs stone %d after letting go, %d recipes\n", grown, (int)v_ice, (int)v_stone, RECIPE_N);
     free(w);
 }

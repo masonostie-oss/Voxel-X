@@ -95,6 +95,18 @@ void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 heigh
     box_hw = HALF_W; box_h = HEIGHT;
 }
 
+/* 0.7.3: does the body's box touch a cobweb? */
+static int in_web(World *w, const Player *p)
+{
+    int x, y, z, x0 = fx_floor(p->x - box_hw), x1 = fx_floor(p->x + box_hw - 1), z0 = fx_floor(p->z - box_hw), z1 = fx_floor(p->z + box_hw - 1);
+    for (y = fx_floor(p->y); y <= fx_floor(p->y + box_h - 1); y++)
+        for (x = x0; x <= x1; x++)
+            for (z = z0; z <= z1; z++)
+                if (state_base(world_get(w, x, y, z)) == B_COBWEB) return 1;
+    return 0;
+}
+int player_in_web(World *w, const Player *p) { return in_web(w, p); }
+
 static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
 {
     fx32 s = fx_sin(p->yaw), c = fx_cos(p->yaw);
@@ -136,6 +148,14 @@ static void move_body(World *w, Player *p, const TickInput *in, fx32 speed)
         if (p->vy < -TERMINAL) p->vy = -TERMINAL;
     }
 
+    if (!p->flying && in_web(w, p)) {                   /* 0.7.3: a web holds the body: a quarter across, a twentieth up and down */
+        hit_x = move_walk(w, p, 0, p->vx / 4);
+        hit_z = move_walk(w, p, 2, p->vz / 4);
+        p->on_ground = 0;
+        if (move_axis(w, p, 1, p->vy / 20) && p->vy < 0) p->on_ground = 1;
+        p->vx = p->vy = p->vz = 0;
+        return;
+    }
     hit_x = move_walk(w, p, 0, p->vx);
     hit_z = move_walk(w, p, 2, p->vz);
     if (keep) {                                           /* 0.7.3: friction after the move; a wall stops it dead */

@@ -127,6 +127,11 @@ BlockInfo BLOCKS[STATE_MAX] = {
     RS("Spruce button",   "spruce_button",  "facing=south,powered=false", 0, T_SPRUCE_PLANKS, B_SPRUCE_BUTTON, 5, SHAPE_KNOB_S),
     RS("Birch plate",     "birch_pressure_plate",  "powered=false",       0, T_BIRCH_PLANKS,  B_BIRCH_PLATE,   5, SHAPE_PLATE),
     RS("Spruce plate",    "spruce_pressure_plate", "powered=false",       0, T_SPRUCE_PLANKS, B_SPRUCE_PLATE,  5, SHAPE_PLATE),
+    /* 0.7.3: a sponge does nothing in Beta; a cobweb holds whatever walks into it and gives string */
+    { "Sponge",        "sponge",         NULL, 1, 1, 0, { T_SPONGE, T_SPONGE, T_SPONGE, T_SPONGE, T_SPONGE, T_SPONGE },
+      B_SPONGE, 6, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Cobweb",        "cobweb",         NULL, 0, 0, 0, { T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB },
+      I_STRING, 40, TOOL_SWORD, 0, SHAPE_CROSS, 0, 0, 0 },
 };
 typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
 int STATE_COUNT = B_COUNT;
@@ -643,6 +648,16 @@ void tex_generate(int t, uint16_t out[256])
             break;
         case T_DOOR_LOW:
         case T_DOOR_TOP:
+        case T_SPONGE: {                                                  /* 0.7.3: yellow with dark pores */
+            uint32_t r = th(t, x / 2, y / 2);
+            c = (r % 5 == 0) ? rgb(150, 140, 40) : speck(t, x, y, 214, 204, 72, 10);
+        } break;
+        case T_COBWEB: {                                                  /* 0.7.3: threads, see-through between */
+            int d1 = x - y, d2 = x + y - 15;
+            int ax = x * 2 - 15, ay = y * 2 - 15, ring = ((ax < 0 ? -ax : ax) + (ay < 0 ? -ay : ay)) % 10 == 0;
+            if (x == 7 || y == 7 || d1 == 0 || d2 == 0 || ring) c = rgb(228, 228, 232);
+            else c = 0;
+        } break;
         case T_BIRCH_DOOR_LOW: case T_BIRCH_DOOR_TOP: case T_SPRUCE_DOOR_LOW: case T_SPRUCE_DOOR_TOP: {
             int top = t == T_DOOR_TOP || t == T_BIRCH_DOOR_TOP || t == T_SPRUCE_DOOR_TOP;
             int wd = t >= T_SPRUCE_DOOR_LOW ? 2 : t >= T_BIRCH_DOOR_LOW ? 1 : 0;      /* 0.7.3: oak, birch, spruce */

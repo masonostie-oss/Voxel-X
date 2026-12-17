@@ -34,6 +34,7 @@ enum {
     B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK,
     B_BIRCH_PLANKS, B_SPRUCE_PLANKS, B_BIRCH_SLAB, B_SPRUCE_SLAB, B_BIRCH_STAIRS, B_SPRUCE_STAIRS,   /* 0.7.3: each wood has its own */
     B_BIRCH_DOOR, B_SPRUCE_DOOR, B_BIRCH_BUTTON, B_SPRUCE_BUTTON, B_BIRCH_PLATE, B_SPRUCE_PLATE,
+    B_SPONGE, B_COBWEB,                                           /* 0.7.3: the last two of Beta's simple blocks */
     B_COUNT
 };
 enum {
@@ -57,6 +58,7 @@ enum {
     T_WIRE_J_OFF, T_WIRE_J_ON = T_WIRE_J_OFF + 16,             /* 0.7.2: wire joined to its neighbours, 16 ways each */
     T_BIRCH_PLANKS = T_WIRE_J_ON + 16, T_SPRUCE_PLANKS,             /* 0.7.3 */
     T_BIRCH_DOOR_LOW, T_BIRCH_DOOR_TOP, T_SPRUCE_DOOR_LOW, T_SPRUCE_DOOR_TOP,
+    T_SPONGE, T_COBWEB,
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -246,6 +248,7 @@ typedef struct { int8_t fwd, strafe; uint8_t jump, down; } TickInput;
 void player_tick(World *w, Player *p, const TickInput *in);
 /* the same movement for a creature: its own box (half width, height) and walking speed */
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
+int player_in_web(World *w, const Player *p);   /* 0.7.3: touching a cobweb */
 typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */
 RayHit player_raycast(const World *w, const Player *p);
 RayHit player_raycast_liquid(const World *w, const Player *p);   /* also stops at water and lava */
