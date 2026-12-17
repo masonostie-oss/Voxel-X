@@ -16,7 +16,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.7.5"
+#define VERSION "0.7.6"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING };
@@ -1225,7 +1225,7 @@ static int rb_best(item_t out)
  * inventory, the armor and the player below. The same 256x192 layout on the DSi's bottom screen and,
  * centred, on the PC. Every change to a slot is still one paused tick, so it replays. */
 enum { CAT_BUILD, CAT_EQUIP, CAT_ITEMS, CAT_NATURE, CATS };
-static const char *const CAT_NAME[CATS] = { "Build", "Equip", "Items", "Nature" };
+static const char *const INV_TAB_NAME[CATS] = { "Build", "Equip", "Items", "Nature" };
 #define GRID_COLS 5
 #define GRID_ROWS 3
 #define HOLD_FRAMES 30                    /* holding Craft this long makes as many as possible */
@@ -1461,7 +1461,7 @@ static int inv_screen(const Input *in, Canvas *bot)
         /* tabs down the left */
         for (i = 0; i < CATS; i++) {
             int ty = 17 + i * 19;
-            if (button(bot, ox + 2, ty, 40, 18, CAT_NAME[i])) { A.rb_tab = i; A.page = 0; A.search[0] = 0; A.typing = 0; }
+            if (button(bot, ox + 2, ty, 40, 18, INV_TAB_NAME[i])) { A.rb_tab = i; A.page = 0; A.search[0] = 0; A.typing = 0; }
             if (A.rb_tab == i && !A.search[0]) {
                 outline(bot, ox + 2, ty, 40, 18, YELLOW);
                 fill(bot, ox + 42, ty + 2, 2, 14, YELLOW);
