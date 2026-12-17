@@ -2,12 +2,12 @@
 
 This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renamed Voxel-X for 0.3; on screen it is "Voxel X". The history sections (5, 6) keep the old names where they describe that time.
 
-Started 2026-12-15 for Mason (Ostie Works), updated for 0.6.1 on 2026-12-16. This is the hand-off document: what the project is, what exists, what has been proven, what is unfinished, and what to do next.
+Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. This is the hand-off document: what the project is, what exists, what has been proven, what is unfinished, and what to do next.
 
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.6 (creatures and dungeons) on the `mobs-0.6` branch: eight creatures, fighting, bow and arrows, new drops and items, dungeons as terrain version 4. 0.5.1 (finishing 0.3 to 0.5) is on main.
+- **Current version**: 0.8.3 (the look over everything from 0.3 to 0.8.2 before 0.9) on the `083-audit` branch. 0.8.2 is on main.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -59,8 +59,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.7.6 | New screens: Bedrock-style inventory, DSi top screen map and player, settings in tabs, PC HUD; DSi round view with fog fits the hardware | On main |
 | 0.8 | Home and farming: farming, bone meal, cake, golden apple, dyes and coloured wool and sheep, beds, ladders, fences, trapdoors, paintings, bookshelves, signs, fishing, compass, clock, map | On main |
 | 0.8.1 | Fixes: shape-drawn cubes lit (spruce planks no longer black), columns load a section at a time, lighter map updates, 0.8 leftovers (bone meal on grass, sheep colours and regrowth, trampling creatures, cocoa beans), 7 bug fixes | On main |
-| 0.8.2 | Second bug hunt (torches on fences, paintings over grass and in water, sugar cane pops off, one door per explosion, brown mushroom light, aiming at edges, items lost on save past 64 kinds, furnace output swap and more) and a speed pass (walking frames about half the cost on the host) | On branch `fixes-0.8.2` |
-| 0.8.3 | Leftovers: the held map is Beta's explored map (numbered, its own 128 x 128 area, remembers what it saw, saved as map_N.dat); up to 1,024 chests, furnaces and signs (was 64) | On branch `083-map` |
+| 0.8.2 | Second bug hunt (torches on fences, paintings over grass and in water, sugar cane pops off, one door per explosion, brown mushroom light, aiming at edges, items lost on save past 64 kinds, furnace output swap and more) and a speed pass (walking frames about half the cost on the host) | On main |
+| 0.8.3 | Finish 0.3 to 0.8.2: DSi sign text in the world and fishing line, Beta explored maps, up to 1,024 chests, furnaces and signs, open items sorted (section 8, 0.8.3), held armor and bows no longer wear or hit hard, spawners stop by a torch, bed respawn beside the bed, grass spread, snow and ice melt by torches | On branch `fixes-0.8.3` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -223,6 +223,8 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 4. `core_check()` and `sim_selftest()` are two separate checks; the old one still has its own copy of the movement script rather than going through `sim_step`. Harmless.
 5. **Original DS**: not a target (Mason, 2026-12-16). DSi memory is about 7 MB of 16 MB; an original DS (4 MB) may refuse to start a world, and that is accepted.
 6. **DSi polygons** (solved in 0.7.6, not yet seen on hardware): the real limit is vertex memory, 6,144 vertices or about 1,536 squares a frame (the 2,048 polygon count is not the one that binds). The view is now drawn round, 32 blocks on Far and 24 on Near, with fog at its edge, and only on-screen squares are sent. The busiest spot measured went from about 2,830 squares to about 1,400, and 150 are kept back for creatures, items and the hand.
+
+7. **Far edge**: the column-slot test loads columns about 2^27 out, where a few block and light sums overflow a 32-bit int (UBSan reports it). Players can't get within millions of blocks of it; left alone (0.8.3).
 
 ### Fixed since this list was first written
 - The 4,096-section save cap (save v2, 0.3); the 16-bit block memory re-measure (0.3: about 7 MB on DSi); `build/` in git.
@@ -442,6 +444,20 @@ Built on branch `083-map`: two leftovers.
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts.
 - Tests: test_map083 (numbers, area and grid, colours, fill radius, walking away, files and .tmp fallback, the cache, `map_N` numbers skipped on disk, the map count in the save, a 101st chest placed, 1,024 full chests saved and read back, the 1,025th refused); the held map in both app layouts and its file after Save and Quit. Not play-tested on PC or DSi; plat/ds and plat/win were not changed and were not built here.
 
+### Audit (0.8.3)
+Built on branch `083-audit`, from Mason's ask to finish everything from 0.3 to 0.8.2 "and anything not yet looked over" before 0.9. Built alongside, by others: DSi sign text in the world, the DSi fishing line, the explored held map, and more than 64 chests, furnaces and signs.
+- Looked over by reading the code and with small probes: the Nether and portals, pistons, repeaters, buttons, plates, levers and iron doors, spawning rules and caps, slimes, ghasts, wolves, Make all with a full inventory, armor and tool wear, hunger, fall damage in water, on ladders and in cobweb, day and night and sleeping, leaf decay, saplings, what saves keep, both settings layouts. ASan and UBSan builds of the core and app tests: no errors in play code (one test far past reach, section 7).
+- Fixed: digging with armor, a bow, a hoe, a rod or flint and steel in hand wore it (only picks, axes, shovels, swords and shears wear by digging now). Hitting with armor, a hoe, a rod or flint and steel hit for 2 like a tool and wore it (now a bare-hand 1, no wear). A bow that wore out vanished without the "tool broke" message. Spawners kept making monsters with torches round them (now the same darkness rule as other monsters: no light of 8 or more within 3 blocks). After dying, the player came back on top of the bed and was stuck under a roof two blocks up; now they step off beside it, as in Beta, and a bed that is gone or walled in sends them to the world spawn with "Your home bed was missing or blocked".
+- Added Beta behaviour that was missing: grass spreads to dirt with light over it (light 9 or more on the grass, 4 or more on the dirt, within 1 across and 3 down to 1 up) and dies to dirt under a block that shuts the light out (1 turn in 4); thin snow melts with a torch's light over 11, ice turns to water over 8 (to nothing in the Nether). These use the random turns saplings use.
+- Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. These fixes leave the data and replay versions alone (the explored-map part raises both to 13, so replays from before 0.8.3 don't play); a 0.8.2 recording that dug with armor in hand, died with a bed, or had grass by bare dirt may no longer match when checked.
+- Tests: test_audit083 (each check fails without its fix). Not play-tested on PC or DSi.
+
+**Open after the 0.8.3 look-over** (nothing below is a bug that was left):
+- Planned for 0.9 or later: fire (flint and steel lights only portals), TNT (gunpowder has no use yet), weather and lightning (charged creepers, pigs to pigmen), boats, minecarts and rails (powered, detector), jukebox and discs, note block, dispenser, chain armor, sound and music, a bed that blows up in the Nether (needs fire), structures and villages (after 1.0). Not in the game or the 0.9 plan and worth adding with 0.9's items: the cookie (a new item changes the replay header, so it waits for 0.9's batch), fern and dead bush kinds of tall grass, big oak trees.
+- Beta design calls for Mason: slabs craft 6 (Beta 3), signs 3 and ladders 2 (Beta gives fewer); bookshelves drop 3 books (Beta none); beds and paintings white wool only; cake bites 3; obsidian hardness 25; ladders burn; doors, cake and beds on any solid block; no flowers or saplings on farmland; buckets stack 16 (Beta 1); diamond ore can't be smelted; no pressure plates on fences; tame wolves can't be fed; no double chests; mobs don't wear tools down; whether broken ice leaves water. Found in 0.8.3: armor in Beta also cuts fall, lava and drowning damage (here only creatures, arrows, blasts and cactus); zombie hits 3 (Beta 5), skeleton arrows 3 (Beta about 4), sword and tool damage differ from Beta's; zombie pigmen drop 0-1 meat (Beta 0-2); signs on posts face 4 ways (Beta 16); paintings are 1 x 1 only (Beta has many sizes); the Lamp block is not in Beta; redstone ore smelts (not in Beta); Make all with a full pack drops the rest at your feet; pistons push cobweb and pumpkins and can't move doors or beds (Beta breaks them); a furnace stops burning fuel when nothing is left to smelt (Beta burns it out); mushrooms don't spread and don't pop off in bright light; creatures take no fall damage and don't drown; redstone ore doesn't glow when touched; cactus doesn't destroy items.
+- Mason's hardware runs: 0.4 onward on a real DSi and Windows PC; both check numbers on the DSi; DSi fog, frame rate and the second texture bank; power button and lid close; click feel; SD power cuts; the 10-minute replay (Title > Check replay); DSi column load time; the DSi display-list idea.
+- Not features, still to do: a world picker with delete, rename and world info; key rebinding on PC; file format notes for outside tools (section 9).
+
 ### Home and farming (0.8)
 Built on branch `home-farming-0.8` (the paused work-in-progress rebased onto 0.7.6, then three parts built side by side and joined).
 - Data version 11, replay version 11. Block and item ids only appended; recipes appended after the 97 older ones.
@@ -519,6 +535,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. 0.8.1 is on main (merged 2026-12-17). Merge 0.8.2 when Mason says, then sweep and ask Mason before starting 0.9. Look at the DSi fog, frame rate and the new textures on hardware or melonDS when there is time.
-2. Then 0.9 as the plan doc lists it, after a sweep of 0.8 and earlier.
+1. 0.8.2 is on main (merged 2026-12-17). 0.8.3 (all its parts joined) is on branch `fixes-0.8.3`; merge when Mason says. The Beta design calls in the 0.8.3 section are his to decide. Check the DSi sign text and fishing line in melonDS or on a DSi.
+2. Then ask Mason before 0.9, and build it as the plan doc lists it.
 3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim BC917A5F`), and try a circuit, the Nether, a sapling and armor on both machines.

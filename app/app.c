@@ -31,6 +31,7 @@ static struct {
     Sim sim;                          /* the game state: player, inventory, tick counters */
     Recorder rec;
     int recording;
+    int bed_wait;                       /* 0.8.3: died with a bed: is it still there on the next tick? */
     uint8_t latch;                    /* SIM_* presses waiting for the next tick */
     int state, settings_back, msg_back;
     int frame, ms_total;
@@ -656,6 +657,7 @@ static void start_game(void)
     A.zoom_on = 0;
     sim_init(&A.sim, A.save.meta.creative);
     A.latch = 0;
+    A.bed_wait = 0;
     A.pick = -1;
     if (A.save.has_player) A.sim = A.save.sim;
     else spawn(A.save.meta.seed, A.w.gen, &A.sim.pl);
@@ -768,10 +770,15 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_NO_SLEEP)
         toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "You can't sleep here"
               : bed_time(A.sim.time) ? "You may not rest now, there are monsters nearby" : "You can only sleep at night");
+    if (A.bed_wait && !(ev & SIM_EV_DIED)) {       /* 0.8.3: the first tick back, the bed was looked for */
+        if (!A.sim.has_bed) toast("Your home bed was missing or blocked");
+        A.bed_wait = 0;
+    }
     if (ev & SIM_EV_DIED) {                         /* 0.6.1: what did it */
         char t[sizeof(A.toast)];
         snprintf(t, sizeof(t), "%s - items dropped", sim_death_text(A.sim.last_hurt));
         toast(t);
+        A.bed_wait = A.sim.has_bed;
     }
     return 1;
 }

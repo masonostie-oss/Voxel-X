@@ -81,6 +81,35 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     return SIM_EV_SLEPT;
 }
 
+/* 0.8.3: back to life at the bed. respawn() puts the player on the bed itself; once that ground is loaded they
+ * step off beside it, as Beta does: a cell next to either half with a floor and two free cells above it.
+ * With the bed gone or walled in, it is the world's spawn and the bed is forgotten ("missing or obstructed") */
+static int stand_spot(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    const BlockInfo *f = &BLOCKS[world_get(w, x, y - 1, z)], *a = &BLOCKS[world_get(w, x, y, z)], *b = &BLOCKS[world_get(w, x, y + 1, z)];
+    return y >= 1 && y + 1 < WORLD_H && f->solid && !f->liquid && !a->solid && !a->liquid && !b->solid && !b->liquid;
+}
+
+void home_wake(World *w, Sim *s)
+{
+    bid_t id = world_get(w, s->bed_x, s->bed_y, s->bed_z);
+    int32_t hx = s->bed_x, hz = s->bed_z, x, z;
+    int half, i, j;
+    if (state_base(id) == B_BED && home_bed_other(w, id, s->bed_x, s->bed_y, s->bed_z, &hx, &hz))
+        for (half = 0; half < 2; half++) for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+            x = (half ? hx : s->bed_x) + i; z = (half ? hz : s->bed_z) + j;
+            if (!stand_spot(w, x, s->bed_y, z)) continue;
+            s->pl.x = FXI(x) + 2048; s->pl.y = FXI(s->bed_y); s->pl.z = FXI(z) + 2048;
+            s->fall_top = s->pl.y;
+            s->hash = sim_mix(s->hash, 0xBED10000u ^ (uint32_t)(half * 9 + j * 3 + i + 4));
+            return;
+        }
+    s->has_bed = 0;
+    s->pl.x = FXI(s->spawn_x) + 2048; s->pl.y = FXI(s->spawn_y ? s->spawn_y : WORLD_H); s->pl.z = FXI(s->spawn_z) + 2048;
+    s->fall_top = s->pl.y;
+    s->hash = sim_mix(s->hash, 0xBED20000u);
+}
+
 /* ---- placing a bed, a ladder, a painting or a trapdoor ---- */
 int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
 {

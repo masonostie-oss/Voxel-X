@@ -1,4 +1,4 @@
-# Voxel X 0.8.2
+# Voxel X 0.8.3
 
 This game was called OstieCraft up to 0.2.
 
@@ -139,7 +139,14 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 ## Maps and more chests (0.8.3)
 - **Maps work as in Beta.** A crafted map is blank until you first hold it; then it draws the 128 x 128 blocks around where you are (on Beta's grid), filling in as you walk within about 64 blocks of the ground it shows, and it keeps what it has seen when you leave. Each map is its own (Map 0, Map 1 ...), shows you as a dot with a line the way you face, and is saved with the world. Maps from 0.8.2 worlds start again as blank maps.
 - **Up to 1,024 chests, furnaces and signs per world** (was 64).
+- **On the DSi** you can now read signs in the world (the nearest few), and the fishing line shows.
 - Worlds saved by 0.8.3 open read-only in older versions. Replays recorded before 0.8.3 don't play.
+
+## Looking everything over (0.8.3)
+- Grass spreads onto dirt that gets light and turns back to dirt under a block, as in Beta. A torch melts thin snow, and ice near one turns to water.
+- After dying you wake beside your bed instead of on top of it, so a low roof can no longer trap you; a bed that is gone or walled in sends you back to the world's spawn.
+- Holding armor, a bow, a hoe, a fishing rod or flint and steel no longer wears it when you dig, and hitting with one is a bare-hand hit. A bow that breaks says so.
+- A torch beside a monster spawner stops it, as in Beta.
 
 ## More fixes and a speed pass (0.8.2)
 - Torches go on fences. Paintings and trapdoors can be placed when aiming at tall grass or snow, and water no longer washes paintings away. Sugar cane breaks off as soon as its water goes.
@@ -158,7 +165,7 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - **Bone meal** (from bones) ripens wheat at once or grows a sapling into a tree.
 - **Cake** (milk, sugar, an egg and wheat; the buckets come back): place it and take up to 6 bites. **Golden apple** (8 gold blocks around an apple) fills food and health.
 - **Dyes** from roses, dandelions, cactus (smelted), ink sacs, lapis and bone meal, mixed as in Beta. A dye colours wool in the crafting grid, or a sheep, whose wool then comes off in that colour. Brown waits for cocoa beans.
-- **Beds** (3 wool, 3 planks): sleep at night with no monsters near to skip to morning; the bed becomes where you come back after dying.
+- **Beds** (3 wool, 3 planks): sleep at night with no monsters near to skip to morning; the bed becomes where you come back after dying: you wake beside it, and if it is gone or walled in you are back at the world's spawn.
 - **Ladders** to climb, **fences** too tall to jump, **trapdoors** that open by hand or by redstone, **paintings** (four original pictures), **bookshelves** and **books**.
 - **Signs:** placed on the ground or on a wall, then written on (4 lines of 15 letters). The PC types with the keyboard; the DSi has a touch keyboard. The writing shows on signs on PC; the DSi shows it only while editing.
 - **Fishing:** cast with a rod, wait for the bobber to dip, then reel in a fish. Raw fish cooks in a furnace.
@@ -218,6 +225,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Sound. Villages and other structures (after 1.0). Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
+Sound. Villages and other structures (after 1.0). Fire (torches never burn out, as in Beta). Creepers charged by lightning (with weather, 0.9).
 At most 1,024 chests, furnaces and signs per world (0.8.3; it was 64).
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.
