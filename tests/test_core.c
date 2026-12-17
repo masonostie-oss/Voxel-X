@@ -939,9 +939,11 @@ static int in_view(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, fx32 R)
 }
 
 /* sections a DS-sized view would send from an eye, counting only faces that point at it (like plat/ds) */
+static int ds_vis;                       /* 0.7.5: skip sections the cave-culling walk did not reach */
 static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
 {
     int i, sy, n = 0;
+    if (ds_vis) world_cull(w, fx_floor(ex), fx_floor(ey), fx_floor(ez));
     sky_open = (world_light(w, fx_floor(ex), fx_floor(ey), fx_floor(ez)) >> 4) == 15;
     for (i = 0; i < w->dim * w->dim; i++) {
         const Column *c = &w->cols[i];
@@ -951,6 +953,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
             fx32 vx = FXI(c->cx * 16) - ex, vy = FXI(sy * 16) - ey, vz = FXI(c->cz * 16) - ez;
             int k;
             if (!view_visible(vx + FXI(8), vy + FXI(8), vz + FXI(8), yaw, 0, 3824, 2868)) continue;
+            if (ds_vis && !WORLD_SEEN(w, &c->sec[sy])) continue;
             for (m = c->sec[sy].mesh; m; m = m->next) for (k = 0; k < m->n; k++) {
                 const Quad *q = &m->q[k];
                 int front;
@@ -1001,6 +1004,84 @@ static int busiest_view(World *w, int gen, uint64_t seed, int32_t x, int32_t z)
     }
     w->lean_mesh = 0;
     return most;
+}
+
+/* 0.7.5 cave culling: an open world sees everything, a sealed stone box sees only itself and the ground it
+ * walls in, and the busiest DSi spots in each biome send fewer faces */
+static void test_cull_counts(World *w)
+{
+    static const int SPOT[][2] = { {0, 0}, {300, -200}, {-640, 512}, {1500, 900}, {-2200, -1800}, {64, 2600} };
+    int i, worst = 0, worst_cut = 0, total = 0, total_cut = 0, sy, n = 0, seen = 0;
+    ds_cull = 1;
+    for (i = 0; i < (int)(sizeof(SPOT) / sizeof(SPOT[0])); i++) {
+        int a, b;
+        ds_vis = 0;
+        a = busiest_view(w, 3, 1234, SPOT[i][0], SPOT[i][1]);
+        ds_vis = 1;
+        b = busiest_view(w, 3, 1234, SPOT[i][0], SPOT[i][1]);
+        ds_vis = 0;
+        CHECK(b <= a, "culling never adds faces");
+        if (a > worst) worst = a;
+        if (b > worst_cut) worst_cut = b;
+        total += a; total_cut += b;
+    }
+    ds_cull = 0;
+    printf("  cave culling at 6 DSi spots: busiest %d -> %d faces, all spots %d -> %d\n", worst, worst_cut, total, total_cut);
+    {   /* in caves: an eye in open air deep down at each spot, looking 8 ways */
+        int a = 0, b = 0, caves = 0;
+        ds_cull = 1;
+        for (i = 0; i < (int)(sizeof(SPOT) / sizeof(SPOT[0])); i++) {
+            int x0 = SPOT[i][0], z0 = SPOT[i][1], x, y, z, found = 0, yaw;
+            world_reset(w, 1234, NULL);
+            w->gen = 3;
+            w->lean_mesh = 1;
+            world_set_center(w, floor_shift(x0, 4), floor_shift(z0, 4));
+            fill(w);
+            while (world_mesh_step(w, 64)) { }
+            for (y = 20; y < 40 && !found; y++) for (z = z0 - 8; z < z0 + 8 && !found; z++) for (x = x0 - 8; x < x0 + 8 && !found; x++)
+                if (world_get(w, x, y, z) == B_AIR && world_get(w, x, y + 1, z) == B_AIR && !(world_light(w, x, y, z) >> 4)) {
+                    found = 1;
+                    caves++;
+                    for (yaw = 0; yaw < 65536; yaw += 8192) {
+                        ds_vis = 0;
+                        a += ds_view_quads(w, FXI(x) + 2048, FXI(y + 1) + 2048, FXI(z) + 2048, (uint16_t)yaw);
+                        ds_vis = 1;
+                        b += ds_view_quads(w, FXI(x) + 2048, FXI(y + 1) + 2048, FXI(z) + 2048, (uint16_t)yaw);
+                        ds_vis = 0;
+                    }
+                }
+            w->lean_mesh = 0;
+        }
+        ds_cull = 0;
+        CHECK(b <= a, "culling never adds faces in caves");
+        printf("  cave culling in %d caves (8 ways each): %d -> %d faces\n", caves, a, b);
+    }
+
+    /* underground: in a sealed room 40 blocks down, almost nothing is seen */
+    world_reset(w, 1234, NULL);
+    w->gen = 3;
+    world_set_center(w, 0, 0);
+    fill(w);
+    {
+        int x, y, z;
+        for (y = 18; y <= 22; y++) for (z = 2; z <= 6; z++) for (x = 2; x <= 6; x++)
+            world_set(w, x, y, z, (x == 2 || x == 6 || y == 18 || y == 22 || z == 2 || z == 6) ? B_STONE : B_AIR);
+        for (y = 14; y <= 26; y++) for (z = -2; z <= 10; z++) for (x = -2; x <= 10; x++)   /* thick walls */
+            if (x < 2 || x > 6 || y < 18 || y > 22 || z < 2 || z > 6) world_set(w, x, y, z, B_STONE);
+    }
+    while (world_mesh_step(w, 64)) { }
+    world_cull(w, 4, 20, 4);
+    for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        if (!w->cols[i].loaded) continue;
+        n++;
+        seen += WORLD_SEEN(w, &w->cols[i].sec[sy]);
+    }
+    CHECK(!w->cull_off && seen <= 8, "a sealed room sees only the sections around it");
+    printf("  sealed room deep down: %d of %d sections seen\n", seen, n);
+    /* up in the open air everything around is seen */
+    world_cull(w, 4, 120, 4);
+    for (i = 0, seen = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) seen += WORLD_SEEN(w, &w->cols[i].sec[WORLD_SECS_Y - 1]);
+    CHECK(seen == w->dim * w->dim, "open sky sees every top section");
 }
 
 static void test_world05(void)
@@ -1079,6 +1160,7 @@ static void test_world05(void)
         ds_cull = 0;
         printf("  DSi view, busiest spot: biomes %d (0.5 terrain %d), classic %d; at 16 blocks view, biomes %d\n",
                worst3, worst2, worst1, worst_small);
+        test_cull_counts(w);
         CHECK(worst2 <= worst1 + worst1 / 10, "0.5 biome worlds draw no more than classic worlds on the DSi");
         CHECK(worst3 <= worst1 + worst1 / 10, "biome worlds draw no more than classic worlds on the DSi");
         CHECK(worst_small < 1700, "biome worlds under 1700 at the 16 block view");

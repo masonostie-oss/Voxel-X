@@ -104,7 +104,7 @@ static int gather(const Scene *sc)
             const SecSlot *s = &c->sec[sy];
             Visible v;
             int32_t dx, dy, dz;
-            if (!s->quads || n >= MAX_VIS) continue;
+            if (!s->quads || n >= MAX_VIS || !WORLD_SEEN(w, s)) continue;   /* 0.7.5: hidden behind solid ground */
             v.s = s;
             v.sum = summarise(s, i * WORLD_SECS_Y + sy);
             v.x = FXI(c->cx * 16) - sc->ex;
@@ -255,6 +255,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         const MobBox *bx;
         int l, tint, scale;
         if (!m->health || !near_eye(sc, m->b.x, m->b.z)) continue;
+        if (!world_point_seen(sc->w, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z))) continue;   /* 0.7.5: behind walls */
         n = mob_model(m, &bx, &scale);
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sky_dim);
         tint = m->hurt ? 1 : (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) ? 2 : (m->flags & MF_BURNING) ? 3 : 0;
@@ -269,7 +270,7 @@ static void draw_mobs(const Scene *sc, int *budget)
     }
     for (i = 0; sc->arrows && i < ARROW_MAX && *budget >= 6; i++) {
         const Arrow *a = &sc->arrows[i];
-        if (!a->age || !near_eye(sc, a->x, a->z)) continue;
+        if (!a->age || !near_eye(sc, a->x, a->z) || !world_point_seen(sc->w, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z))) continue;
         glPushMatrix();
         glTranslatef32((a->x - sc->ex) / 4, (a->y - sc->ey) / 4, (a->z - sc->ez) / 4);
         glRotateYi(yaw_toward(a->vx, a->vz) / 2);
@@ -295,7 +296,7 @@ static void draw_drops(const Scene *sc, int *budget)
     for (i = 0; i < DROP_MAX && *budget >= 6; i++) {
         const Drop *d = &sc->drops[i];
         int t, l;
-        if (!d->k.count) continue;
+        if (!d->k.count || !world_point_seen(sc->w, fx_floor(d->x), fx_floor(d->y), fx_floor(d->z))) continue;
         if (d->x - sc->ex > FXI(24) || sc->ex - d->x > FXI(24) || d->z - sc->ez > FXI(24) || sc->ez - d->z > FXI(24))
             continue;
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(d->x), fx_floor(d->y + FX_ONE / 4), fx_floor(d->z)), sky_dim);

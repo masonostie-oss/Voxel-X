@@ -82,6 +82,7 @@ static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
         for (i = 0; i < SEC_CELLS; i++) n += s->s.blocks[i] != B_AIR;
         s->s.nonair = (uint16_t)n;
         memset(s->s.light, 0, SEC_CELLS);
+        memset(s->conn, 0x3F, 6);                 /* 0.7.5: open until its first mesh says otherwise */
         s->dirty = 1;
     }
     c->serial = ++serial;
@@ -198,10 +199,82 @@ int world_mesh_step(World *w, int max_sections)
             for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
                 SecSlot *s = &c->sec[sy];
                 if (!s->dirty) continue;
-                if (!s->s.nonair) { mesh_free(w, s); s->dirty = 0; s->rev++; continue; }
+                if (!s->s.nonair) { mesh_free(w, s); memset(s->conn, 0x3F, 6); s->dirty = 0; s->rev++; continue; }
                 if (max_sections > 0) { mesh_section(w, c, sy); max_sections--; }
                 else left++;
             }
         }
     return left;
+}
+
+/* 0.7.5: the player's own digging and building first: the 3 x 3 columns around the centre, before any new
+ * ground loads or farther sections mesh */
+int world_mesh_near(World *w, int max_sections)
+{
+    int done = 0, dx, dz, sy;
+    for (dz = -1; dz <= 1; dz++) for (dx = -1; dx <= 1; dx++) {
+        Column *c = world_column(w, w->ccx + dx, w->ccz + dz);
+        if (!c || !meshable(w, c)) continue;
+        for (sy = WORLD_SECS_Y - 1; sy >= 0 && done < max_sections; sy--) {
+            SecSlot *s = &c->sec[sy];
+            if (!s->dirty) continue;
+            if (!s->s.nonair) { mesh_free(w, s); memset(s->conn, 0x3F, 6); s->dirty = 0; s->rev++; continue; }
+            mesh_section(w, c, sy);
+            done++;
+        }
+    }
+    return done;
+}
+
+/* 0.7.5: cave culling. A walk outward from the eye's section: into a neighbour only through a face that the
+ * section it is in joins to the face it came in by, and never back toward the eye (no step opposite to one
+ * already taken). Sections the walk reaches are marked seen; the rest are hidden behind solid ground. */
+#define VIS_Q (23 * 23 * WORLD_SECS_Y)
+void world_cull(World *w, int32_t ex, int32_t ey, int32_t ez)
+{
+    static struct { Column *c; uint8_t sy, from, dirs; } q[VIS_Q];
+    static const int8_t D[6][3] = { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1} };
+    int head = 0, tail = 0, sy = ey >> 4, reach = 0x3F;
+    Column *c = world_column(w, floor_shift(ex, 4), floor_shift(ez, 4));
+    w->vis_frame++;
+    w->cull_off = 1;
+    if (!c || w->dim * w->dim * WORLD_SECS_Y > VIS_Q) return;
+    if (ey < 0) sy = 0;
+    if (sy >= WORLD_SECS_Y) sy = WORLD_SECS_Y - 1;
+    w->cull_off = 0;
+    if (ey >= 0 && ey < WORLD_H) reach = section_reach(&c->sec[sy], CIDX(ex & 15, ey & 15, ez & 15));   /* only out the eye's own open region */
+    c->sec[sy].seen = w->vis_frame;
+    q[tail].c = c; q[tail].sy = (uint8_t)sy; q[tail].from = 6; q[tail].dirs = 0; tail++;
+    while (head < tail) {
+        Column *k = q[head].c;
+        int ksy = q[head].sy, from = q[head].from, dirs = q[head].dirs, d;
+        head++;
+        for (d = 0; d < 6; d++) {
+            int opp = d ^ 1, nsy = ksy + D[d][1];
+            Column *n;
+            SecSlot *s;
+            if (dirs & (1 << opp)) continue;
+            if (from == 6 && !(reach & (1 << d))) continue;
+            if (from < 6 && !(k->sec[ksy].conn[from] & (1 << d))) continue;
+            if (nsy < 0 || nsy >= WORLD_SECS_Y) continue;
+            n = D[d][1] ? k : world_column(w, k->cx + D[d][0], k->cz + D[d][2]);
+            if (!n) continue;
+            s = &n->sec[nsy];
+            if (s->seen == w->vis_frame) continue;
+            s->seen = w->vis_frame;
+            if (tail >= VIS_Q) continue;
+            q[tail].c = n; q[tail].sy = (uint8_t)nsy; q[tail].from = (uint8_t)opp; q[tail].dirs = (uint8_t)(dirs | (1 << d));
+            tail++;
+        }
+    }
+}
+
+int world_point_seen(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    const Column *c;
+    if (w->cull_off) return 1;
+    if (y < 0) y = 0;
+    if (y >= WORLD_H) y = WORLD_H - 1;
+    c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+    return !c || c->sec[y >> 4].seen == w->vis_frame;
 }

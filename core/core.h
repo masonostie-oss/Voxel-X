@@ -156,6 +156,8 @@ typedef struct {
     uint16_t  quads;
     uint8_t   dirty;                  /* mesh out of date */
     uint32_t  rev;                    /* unique per remesh, for renderer caches */
+    uint8_t   conn[6];                /* 0.7.5: per face, the faces reachable from it through open blocks (bit per face) */
+    uint32_t  seen;                   /* 0.7.5: equals World.vis_frame when the eye can see into it */
 } SecSlot;
 
 typedef struct {
@@ -188,6 +190,8 @@ typedef struct World {
     uint32_t lost_quads, lost_light;  /* pool overflow counters */
     uint8_t  lean_mesh;               /* small screens: fewer light steps, plain leaves */
     uint32_t damaged, newer;          /* saved sections that were unreadable / from a newer build */
+    uint32_t vis_frame;               /* 0.7.5: stamp of the last world_cull */
+    uint8_t  cull_off;                /* 0.7.5: the last world_cull could not run, so every section counts as seen */
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -201,6 +205,12 @@ bid_t   world_get(const World *w, int32_t x, int32_t y, int32_t z);
 uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z); /* sky<<4 | block */
 int     world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id);
 int     world_mesh_step(World *w, int max_sections); /* returns sections still dirty */
+int     world_mesh_near(World *w, int max_sections); /* 0.7.5: only the 3 x 3 columns around the centre */
+/* 0.7.5: which sections the eye can see into, walking out from its own section through open blocks
+ * (cave culling). Render-only: the game itself never reads it. */
+void    world_cull(World *w, int32_t ex, int32_t ey, int32_t ez);
+#define WORLD_SEEN(w, s) ((w)->cull_off || (s)->seen == (w)->vis_frame)
+int     world_point_seen(const World *w, int32_t x, int32_t y, int32_t z);
 
 /* ---- terrain: a pure function of version, seed and position ---- */
 void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);
@@ -228,6 +238,8 @@ void light_block_changed(World *w, int32_t x, int32_t y, int32_t z);
 
 /* ---- meshing ---- */
 void mesh_section(World *w, Column *c, int sy);
+void section_connect(SecSlot *s);     /* 0.7.5: fills conn[] from the blocks */
+int  section_reach(const SecSlot *s, int cell);   /* 0.7.5: faces the open region holding cell touches */
 void mesh_free(World *w, SecSlot *s);
 /* expands a quad into 4 corners and texture coords, both in quarter blocks (section-local) */
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);

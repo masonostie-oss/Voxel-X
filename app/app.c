@@ -571,11 +571,13 @@ static void stream_and_mesh(void)
     uint32_t t0, col_us = 4000, all_us = A.p.is_ds ? 6000 : 8000;
     int cols = 0, secs = 0;
     if (!A.p.usec) {
+        world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);
         world_stream(&A.w, A.p.is_ds ? 1 : 2);
         world_mesh_step(&A.w, A.p.is_ds ? 1 : 24);
         return;
     }
     t0 = A.p.usec();
+    world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);     /* 0.7.5: your own digging and building shows first */
     while (cols < (A.p.is_ds ? 1 : 6) && (!cols || A.p.usec() - t0 < col_us)) {
         cols++;
         if (!world_stream(&A.w, 1)) break;
@@ -1471,6 +1473,7 @@ void app_scene(Scene *s)
     s->fov = A.p.is_ds ? 70 : A.fov;
     s->bright = A.bright;
     s->show_hand = A.hand;
+    world_cull(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez));   /* 0.7.5: skip what solid ground hides */
 }
 
 int app_wants_mouse(void) { return A.state == ST_GAME; }

@@ -187,7 +187,7 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
         const Drop *d = &sc->drops[i];
         int t, l;
         float b;
-        if (!d->k.count) continue;
+        if (!d->k.count || !world_point_seen(sc->w, fx_floor(d->x), fx_floor(d->y), fx_floor(d->z))) continue;
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(d->x), fx_floor(d->y + FX_ONE / 4), fx_floor(d->z)), sc->dark);
         b = lum(l);
         t = item_icon_tex(d->k.item);
@@ -280,7 +280,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         const MobBox *bx;
         float light;
         int l, scale;
-        if (!m->health) continue;
+        if (!m->health || !world_point_seen(sc->w, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z))) continue;   /* 0.7.5: behind walls */
         n = mob_model(m, &bx, &scale);
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sc->dark);
         light = lum(l);
@@ -301,7 +301,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
     }
     for (i = 0; sc->arrows && i < ARROW_MAX; i++) {
         const Arrow *a = &sc->arrows[i];
-        if (!a->age) continue;
+        if (!a->age || !world_point_seen(sc->w, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z))) continue;
         glPushMatrix();
         glTranslatef(a->x / 4096.0f - ex, a->y / 4096.0f - ey, a->z / 4096.0f - ez);
         glRotatef(yaw_toward(a->vx, a->vz) * 360.0f / 65536.0f, 0, 1, 0);
@@ -443,7 +443,7 @@ static void draw_world(const Scene *sc, int *quads)
             SecSlot *s = &c->sec[sy];
             int id = i * WORLD_SECS_Y + sy, mine;
             fx32 vx = FXI(c->cx * 16 + 8) - sc->ex, vy = FXI(sy * 16 + 8) - sc->ey, vz = FXI(c->cz * 16 + 8) - sc->ez;
-            if (!s->quads) continue;
+            if (!s->quads || !WORLD_SEEN(w, s)) continue;     /* 0.7.5: hidden behind solid ground */
             if (!view_visible(vx, vy, vz, sc->yaw, sc->pitch, tan_x, tan_y)) continue;
             mine = cache_ok[id] && cache_col[id] == c->serial;
             if (!mine || cache_rev[id] != s->rev || cache_dark[id] != key) {

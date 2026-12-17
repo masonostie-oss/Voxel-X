@@ -148,6 +148,64 @@ static void shell_cell(Column *nb[3][3], int x, int wy, int z, bid_t *b, uint8_t
     *l = k->sec[wy >> 4].s.light[i];
 }
 
+/* 0.7.5: the cave-culling graph. Cells that are not whole opaque cubes are open; a flood fill over them finds
+ * which faces each open region touches, and every face a region touches is joined to every other face it does. */
+static uint8_t open_done[SEC_CELLS];
+static int mark_solid(const SecSlot *s)
+{
+    const bid_t *b = s->s.blocks;
+    int i, solid = 0;
+    for (i = 0; i < SEC_CELLS; i++) {
+        const BlockInfo *bi = &BLOCKS[b[i]];
+        open_done[i] = (uint8_t)(bi->opaque && !bi->shape && !IS_LEAVES(b[i]));
+        solid += open_done[i];
+    }
+    return solid;
+}
+static int flood_faces(int start)          /* faces the open region holding start touches; marks it done */
+{
+    static uint16_t stack[SEC_CELLS];
+    int top = 0, faces = 0;
+    open_done[start] = 1;
+    stack[top++] = (uint16_t)start;
+    while (top) {
+        int p = stack[--top], x = p & 15, z = (p >> 4) & 15, y = p >> 8;
+        if (x == 15) faces |= 1;
+        if (x == 0) faces |= 2;
+        if (y == 15) faces |= 4;
+        if (y == 0) faces |= 8;
+        if (z == 15) faces |= 16;
+        if (z == 0) faces |= 32;
+        if (x < 15 && !open_done[p + 1]) { open_done[p + 1] = 1; stack[top++] = (uint16_t)(p + 1); }
+        if (x > 0 && !open_done[p - 1]) { open_done[p - 1] = 1; stack[top++] = (uint16_t)(p - 1); }
+        if (y < 15 && !open_done[p + 256]) { open_done[p + 256] = 1; stack[top++] = (uint16_t)(p + 256); }
+        if (y > 0 && !open_done[p - 256]) { open_done[p - 256] = 1; stack[top++] = (uint16_t)(p - 256); }
+        if (z < 15 && !open_done[p + 16]) { open_done[p + 16] = 1; stack[top++] = (uint16_t)(p + 16); }
+        if (z > 0 && !open_done[p - 16]) { open_done[p - 16] = 1; stack[top++] = (uint16_t)(p - 16); }
+    }
+    return faces;
+}
+
+void section_connect(SecSlot *s)
+{
+    int i, f;
+    memset(s->conn, 0x3F, 6);
+    if (mark_solid(s) < 256) return;        /* too few to wall anything off */
+    memset(s->conn, 0, 6);
+    for (i = 0; i < SEC_CELLS; i++) {
+        int faces;
+        if (open_done[i]) continue;
+        faces = flood_faces(i);
+        for (f = 0; f < 6; f++) if (faces & (1 << f)) s->conn[f] |= (uint8_t)faces;
+    }
+}
+
+int section_reach(const SecSlot *s, int cell)
+{
+    mark_solid(s);
+    return open_done[cell] ? 0x3F : flood_faces(cell);   /* an eye inside a block sees out every way */
+}
+
 void mesh_section(World *w, Column *c, int sy)
 {
     /* 18^3 copy of the section and its shell, so inner loops never search for columns */
@@ -160,6 +218,7 @@ void mesh_section(World *w, Column *c, int sy)
 
     mesh_free(w, s);
     s->dirty = 0;
+    section_connect(s);
     {
         static uint32_t serial;       /* never repeats, even across worlds */
         s->rev = ++serial;
