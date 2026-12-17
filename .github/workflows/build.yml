@@ -22,7 +22,7 @@ jobs:
         run: |
           grep -q "self-check hash: 9D79E90B" tests.log
           # 0.9: new blocks shift the ids of block variants (oak_log[axis=x] and the like), which the digest hashes, as in 0.8
-          grep -q "sim digest: 955D3B09" tests.log
+          grep -q "sim digest: 8C161A52" tests.log
           grep "power cuts" tests.log
       - uses: actions/upload-artifact@v4
         if: always()

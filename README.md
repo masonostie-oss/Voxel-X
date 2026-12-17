@@ -1,4 +1,4 @@
-# Voxel X 0.9.1
+# Voxel X 0.9.3
 
 This game was called OstieCraft up to 0.2.
 
@@ -135,6 +135,16 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
+
+## Finishing everything before 1.0 (0.9.3)
+- **Beta's last pieces:** the locked chest (it glows and vanishes, as Beta's April joke did), suffocation when your head is inside a solid block, a sword digs anything a bit faster, shears keep tall grass, ferns and dead bushes, a powered repeater glows, and a redstone torch flipped 8 times quickly burns out for a while.
+- **Achievements:** Beta's 16, from Taking Inventory to On A Rail, each after the one before it. Pause > Achievements shows them; a toast shows each new one. They aren't earned in creative.
+- **Fire and TNT:** water and lava put fire out (so does pouring a bucket on it), rain puts out a fire when it falls beside it, lit TNT gives a little hop, and blasts throw creatures, carts, boats, sand and other lit TNT away.
+- **Storms:** monsters can come out in a daytime thunderstorm, as in Beta.
+- **Small fixes:** getting off a pig, boat or cart under a low roof no longer puts you inside a block; trees near the edge of the loaded ground wait to grow; boats and carts no longer take the creatures' places (8 vehicles of their own); the storage cart's screen is called "Minecart with Chest".
+- **Bug fixes:** a portal built over a chest on the far side spills it instead of losing it; a new chest always starts empty; armor guards against dispenser arrows; going back from far out in the Nether lands you in the overworld.
+- The creative list now has every plain item.
+- Worlds saved by 0.9.3 open read-only in 0.9.1. Replays from before 0.9.3 don't play.
 
 ## Sound and music (0.9.1)
 - **Sound:** steps and digging that sound like what you walk on and dig, every creature, explosions, fire, water, rain and thunder, doors, chests, redstone parts, bows, minecarts, boats, note blocks (the block below picks the instrument) and jukeboxes. Sounds fade with distance.
