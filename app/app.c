@@ -951,13 +951,11 @@ static uint16_t shade(uint16_t c, int d)            /* lighter (d > 0) or darker
     return COL(r, g, b);
 }
 
-static int map_spot(int32_t x, int32_t z, uint16_t *col)   /* height, or -1 when not loaded yet */
+/* 0.8.2: the kept column for cx, cz, or NULL when it is not loaded yet */
+static const MapCol *map_col_at(int32_t cx, int32_t cz)
 {
-    const MapCol *m = map_slot(floor_shift(x, 4), floor_shift(z, 4));
-    int i = (int)((z & 15) * 16 + (x & 15));
-    if (!m->ok || m->cx != floor_shift(x, 4) || m->cz != floor_shift(z, 4)) return -1;
-    *col = m->c[i];
-    return m->h[i];
+    const MapCol *m = map_slot(cx, cz);
+    return m->ok && m->cx == cx && m->cz == cz ? m : NULL;
 }
 
 static const char *const FACING[8] = { "S", "SE", "E", "NE", "N", "NW", "W", "SW" };   /* yaw 0 faces +z: south */
@@ -967,22 +965,47 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
 {
     int32_t bx = fx_floor(A.sim.pl.x), bz = fx_floor(A.sim.pl.z);
     int nw = w / scale, nh = h / scale, i, j, t;
-    fill(c, x0 - 1, y0 - 1, w + 2, h + 2, COL(20, 20, 22));
+    int direct = x0 >= 0 && y0 >= 0 && x0 + nw * scale <= c->w && y0 + nh * scale <= c->h && !IN_NETHER(bx);
+    if (!direct) fill(c, x0 - 1, y0 - 1, w + 2, h + 2, COL(20, 20, 22));
+    else {                                  /* 0.8.2: the frame and any strip the spots leave, not under the spots too */
+        fill(c, x0 - 1, y0 - 1, w + 2, 1, COL(20, 20, 22));
+        fill(c, x0 - 1, y0 + nh * scale, w + 2, h + 1 - nh * scale, COL(20, 20, 22));
+        fill(c, x0 - 1, y0, 1, nh * scale, COL(20, 20, 22));
+        fill(c, x0 + nw * scale, y0, w + 1 - nw * scale, nh * scale, COL(20, 20, 22));
+    }
     if (IN_NETHER(bx)) {
         fill(c, x0, y0, w, h, COL(6, 2, 2));
         text(c, x0 + (w - text_w("No map here", 1)) / 2, y0 + h / 2 - 4, "No map here", COL(28, 20, 18), 1);
         return;
     }
+    /* 0.8.2: a row at a time, looking each column up once per run of up to 16 spots (it was two lookups, each
+     * with four divisions, per spot, which the DSi does in software), and writing pixels straight in when the
+     * whole map is on the canvas. Same pixels as before. */
     for (j = 0; j < nh; j++) {
         int32_t z = bz - nh / 2 + j;
-        for (i = 0; i < nw; i++) {
+        int row = (int)((z & 15) * 16), row_n = (int)(((z - 1) & 15) * 16);
+        uint16_t *px = direct ? c->px + (y0 + j * scale) * c->w + x0 : NULL;
+        i = 0;
+        while (i < nw) {
             int32_t x = bx - nw / 2 + i;
-            uint16_t col = COL(2, 2, 3), up;
-            int hgt = map_spot(x, z, &col), hn;
-            if (hgt >= 0 && (hn = map_spot(x, z - 1, &up)) >= 0)
-                col = shade(col, hgt > hn ? 3 : hgt < hn ? -3 : 0);   /* sunlit from the north, like a paper map */
-            if (hgt < 0) col = COL(2, 2, 3);
-            fill(c, x0 + i * scale, y0 + j * scale, scale, scale, col);
+            int run = 16 - (int)(x & 15), lx = (int)(x & 15), k;
+            const MapCol *m = map_col_at(floor_shift(x, 4), floor_shift(z, 4));
+            const MapCol *mn = m ? map_col_at(floor_shift(x, 4), floor_shift(z - 1, 4)) : NULL;
+            if (run > nw - i) run = nw - i;
+            for (k = 0; k < run; k++, i++, lx++) {
+                uint16_t col = COL(2, 2, 3);
+                if (m) {
+                    col = m->c[row + lx];
+                    if (mn && m->h[row + lx] != mn->h[row_n + lx])   /* sunlit from the north, like a paper map */
+                        col = shade(col, m->h[row + lx] > mn->h[row_n + lx] ? 3 : -3);
+                }
+                if (!direct) fill(c, x0 + i * scale, y0 + j * scale, scale, scale, col);
+                else if (scale == 1) px[i] = col;
+                else {
+                    int a, b;
+                    for (b = 0; b < scale; b++) for (a = 0; a < scale; a++) px[b * c->w + i * scale + a] = col;
+                }
+            }
         }
     }
     {   /* you: a white dot with a line the way you face */

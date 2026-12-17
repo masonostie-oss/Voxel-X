@@ -91,17 +91,18 @@ static int wire_mask(const bid_t *blk, int p)
 
 /* slabs, stairs, doors, plants and flowing liquids: each face of each box, in quarter blocks. A face on
  * the edge of the cell is hidden by an opaque neighbour (or the same liquid); faces inside are always drawn */
-static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit)
+static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit, const uint8_t *fl)
 {
     static const int STRIDE[3] = { 1, 18 * 18, 18 };
     uint8_t box[10][6], back[10];
     int x, y, z, f, i, nbox;
     for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         int p = (y + 1) * 324 + (z + 1) * 18 + x + 1, cell[3];
-        const BlockInfo *bi = &BLOCKS[blk[p]];
+        const BlockInfo *bi;
         const Shape *sh;
         uint8_t l;
-        if (!bi->shape) continue;
+        if (!(fl[p] & BFL_SHAPE)) continue;          /* 0.8.2: the flags the face search already read */
+        bi = &BLOCKS[blk[p]];
         sh = &SHAPES[bi->shape];
         l = lit[p];
         if (bi->emit) l |= 15;
@@ -174,6 +175,25 @@ static void shell_cell(Column *nb[3][3], int x, int wy, int z, bid_t *b, uint8_t
     *l = k->sec[wy >> 4].s.light[i];
 }
 
+/* 0.8.2: a whole shell row (x from -1 to 16) at once: the 16 middle cells all come from one column, so they are
+ * copied, not looked up one by one. The same values shell_cell gives. */
+static void shell_row(Column *nb[3][3], int wy, int z, bid_t *b, uint8_t *l)
+{
+    const Column *k;
+    int i;
+    shell_cell(nb, -1, wy, z, &b[0], &l[0]);
+    shell_cell(nb, 16, wy, z, &b[17], &l[17]);
+    k = nb[z < 0 ? 0 : z > 15 ? 2 : 1][1];
+    if (wy < 0 || wy >= WORLD_H || !k) {
+        bid_t fb = wy < 0 ? B_BEDROCK : wy >= WORLD_H ? B_AIR : B_BEDROCK;
+        uint8_t fl = (uint8_t)(wy < 0 ? 0 : 0xF0);
+        for (i = 1; i <= 16; i++) { b[i] = fb; l[i] = fl; }
+        return;
+    }
+    memcpy(&b[1], &k->sec[wy >> 4].s.blocks[CIDX(0, wy & 15, z & 15)], 16 * sizeof(bid_t));
+    memcpy(&l[1], &k->sec[wy >> 4].s.light[CIDX(0, wy & 15, z & 15)], 16);
+}
+
 /* 0.7.5: the cave-culling graph. Cells that are not whole opaque cubes are open; a flood fill over them finds
  * which faces each open region touches, and every face a region touches is joined to every other face it does. */
 static uint8_t open_done[SEC_CELLS];
@@ -182,8 +202,7 @@ static int mark_solid(const SecSlot *s)
     const bid_t *b = s->s.blocks;
     int i, solid = 0;
     for (i = 0; i < SEC_CELLS; i++) {
-        const BlockInfo *bi = &BLOCKS[b[i]];
-        open_done[i] = (uint8_t)(bi->opaque && !bi->shape && !IS_LEAVES(b[i]));
+        open_done[i] = (uint8_t)((BLOCK_FL[b[i]] >> 5) & 1);   /* 0.8.2: BFL_CUBE, from the table */
         solid += open_done[i];
     }
     return solid;
@@ -232,11 +251,45 @@ int section_reach(const SecSlot *s, int cell)
     return open_done[cell] ? 0x3F : flood_faces(cell);   /* an eye inside a block sees out every way */
 }
 
+/* 0.8.2: the cave walk asked section_reach every frame, a flood over up to 4,096 cells. Its answer depends only
+ * on the section's blocks and on which open region holds the eye, so keep the last region: while the column has
+ * the same load (serial) and no block has changed in it (edits), an eye anywhere in that region gets the same
+ * answer. */
+int column_reach(const Column *c, int sy, int cell)
+{
+    static struct { const Column *c; uint32_t serial, edits; int sy, faces; uint8_t in[SEC_CELLS / 8]; } memo;
+    const bid_t *b = c->sec[sy].s.blocks;
+    int i;
+    if (memo.c == c && memo.serial == c->serial && memo.edits == c->edits && memo.sy == sy
+        && (memo.in[cell >> 3] & (1 << (cell & 7))))
+        return memo.faces;
+    memo.faces = section_reach(&c->sec[sy], cell);
+    memo.c = c; memo.serial = c->serial; memo.edits = c->edits; memo.sy = sy;
+    memset(memo.in, 0, sizeof(memo.in));
+    if (BLOCK_FL[b[cell]] & BFL_CUBE) memo.in[cell >> 3] |= (uint8_t)(1 << (cell & 7));   /* inside a block: that cell alone */
+    else for (i = 0; i < SEC_CELLS; i++)                  /* the open cells the flood reached */
+        if (open_done[i] && !(BLOCK_FL[b[i]] & BFL_CUBE)) memo.in[i >> 3] |= (uint8_t)(1 << (i & 7));
+    return memo.faces;
+}
+
+/* 0.8.2: the lowest set bit's place; bits is never 0 */
+static int low_bit(uint32_t bits)
+{
+#if defined(__GNUC__)
+    return __builtin_ctz(bits);
+#else
+    int i = 0;
+    while (!(bits & 1)) { bits >>= 1; i++; }
+    return i;
+#endif
+}
+
 void mesh_section(World *w, Column *c, int sy)
 {
     /* 18^3 copy of the section and its shell, so inner loops never search for columns */
     static bid_t blk[18 * 18 * 18];
     static uint8_t lit[18 * 18 * 18], fl[18 * 18 * 18];
+    static uint32_t drw[18][18], hid[18][18], drw_t[18][18], hid_t[18][18];   /* 0.8.2: see below */
     enum { FL_AIR = 1, FL_OPAQUE = 2, FL_SHAPE = 4, FL_LAYER = 8, FL_FLAT = 16 };
     static const int STRIDE[3] = { 1, 18 * 18, 18 };   /* x, y, z */
     SecSlot *s = &c->sec[sy];
@@ -264,7 +317,7 @@ void mesh_section(World *w, Column *c, int sy)
                 shell_cell(nb, -1, wy, z, &blk[r], &lit[r]);
                 shell_cell(nb, 16, wy, z, &blk[r + 17], &lit[r + 17]);
             } else {
-                for (x = -1; x <= 16; x++) shell_cell(nb, x, wy, z, &blk[r + x + 1], &lit[r + x + 1]);
+                shell_row(nb, wy, z, &blk[r], &lit[r]);
             }
         }
     }
@@ -281,11 +334,28 @@ void mesh_section(World *w, Column *c, int sy)
         }
         if (!open) return;
     }
-    /* 0.7.4: what the face search asks of each block, read from the block table once per cell */
-    for (x = 0; x < 18 * 18 * 18; x++) {
-        const BlockInfo *bi = &BLOCKS[blk[x]];
-        fl[x] = (uint8_t)((blk[x] == B_AIR ? FL_AIR : 0) | (bi->opaque ? FL_OPAQUE : 0) | (bi->shape ? FL_SHAPE : 0)
-                          | (bi->shape == SHAPE_LAYER ? FL_LAYER : 0) | (bi->shape == SHAPE_FLAT ? FL_FLAT : 0));
+    /* 0.7.4: what the face search asks of each block, read from the block table once per cell.
+     * 0.8.2: from BLOCK_FL, and rows of bits beside it: drw marks cells that may show faces (not air, not shaped),
+     * hid marks neighbours that hide a face for sure (opaque, and not snow, wire, or leaves on big screens, which
+     * the search below looks at itself). drw/hid run along x for each y, z; drw_t/hid_t along z for each y, x. A
+     * slice with no cell in drw beside no cell in hid has no face, so the search skips it, and inside a slice it
+     * looks only at those cells: the same faces, found with far fewer steps. */
+    {
+        int off = BFL_LAYER | BFL_FLAT | (w->lean_mesh ? 0 : BFL_LEAVES);
+        memset(drw_t, 0, sizeof(drw_t));
+        memset(hid_t, 0, sizeof(hid_t));
+        for (y = 0; y < 18; y++) for (z = 0; z < 18; z++) {
+            int r = y * 324 + z * 18;
+            uint32_t d = 0, h = 0;
+            for (x = 0; x < 18; x++) {
+                int k = BLOCK_FL[blk[r + x]];
+                fl[r + x] = (uint8_t)k;
+                if (!(k & (FL_AIR | FL_SHAPE))) { d |= 1u << x; drw_t[y][x] |= 1u << z; }
+                if ((k & (BFL_OPAQUE | off)) == BFL_OPAQUE) { h |= 1u << x; hid_t[y][x] |= 1u << z; }
+            }
+            drw[y][z] = d;
+            hid[y][z] = h;
+        }
     }
 
     for (f = 0; f < 6; f++) {
@@ -293,22 +363,37 @@ void mesh_section(World *w, Column *c, int sy)
         int sn = STRIDE[a[0]] * SIGN[f], su = STRIDE[a[1]], sv = STRIDE[a[2]];
         int slice;
         for (slice = 0; slice < 16; slice++) {
-            uint16_t mask[16][16];
-            int u, v, any = 0;
+            uint16_t mask[16][16], cand[16], rows[16];   /* rows: which entries of each mask row are set */
+            uint32_t all = 0;
+            int u, v, any = 0, ns = slice + 1 + SIGN[f];
             for (v = 0; v < 16; v++) {
-                int p = 1 + 18 + 324 + slice * STRIDE[a[0]] + v * sv;
-                for (u = 0; u < 16; u++, p += su) {
+                uint32_t c = f < 2 ? drw_t[v + 1][slice + 1] & ~hid_t[v + 1][ns]
+                           : f < 4 ? drw[slice + 1][v + 1] & ~hid[ns][v + 1]
+                           : drw[v + 1][slice + 1] & ~hid[v + 1][ns];
+                cand[v] = (uint16_t)(c >> 1);
+                all |= cand[v];
+            }
+            if (!all) continue;
+            memset(mask, 0, sizeof(mask));
+            memset(rows, 0, sizeof(rows));
+            for (v = 0; v < 16; v++) {
+                int p0 = 1 + 18 + 324 + slice * STRIDE[a[0]] + v * sv;
+                uint32_t bits = cand[v];
+                while (bits) {
                     bid_t b, n;
                     uint8_t tex, l, fn;
                     const BlockInfo *bi;
-                    mask[v][u] = 0;
-                    if (fl[p] & (FL_AIR | FL_SHAPE)) continue;   /* shaped blocks: see shaped_pass */
+                    int p;
+                    u = low_bit(bits);
+                    bits &= bits - 1;
+                    p = p0 + u * su;
                     b = blk[p]; n = blk[p + sn]; fn = fl[p + sn];
                     if (f == 2 && (fn & FL_LAYER)) {
                         /* thin snow: its top is drawn here, a quarter up (flat on small screens), so a snowfield merges into few quads */
                         l = lit[p + sn];
                         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
                         mask[v][u] = (uint16_t)(0xC000 | (l << 6) | BLOCKS[n].tex[2]);
+                        rows[v] |= (uint16_t)(1u << u);
                         any = 1;
                         continue;
                     }
@@ -325,23 +410,29 @@ void mesh_section(World *w, Column *c, int sy)
                     if (bi->emit) l |= 15;
                     if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
                     mask[v][u] = (uint16_t)(0x8000 | (l << 6) | tex);
+                    rows[v] |= (uint16_t)(1u << u);
                     any = 1;
                 }
             }
             if (!any) continue;
-            for (v = 0; v < 16; v++) for (u = 0; u < 16; u++) {
-                uint16_t key = mask[v][u];
+            /* 0.8.2: the merge visits only set entries (lowest u first in each row, as the full scan did) */
+            for (v = 0; v < 16; v++) while (rows[v]) {
+                uint16_t key;
                 int qw = 1, qh = 1, i, j;
                 uint8_t pos[3];
                 Quad q;
-                if (!key) continue;
+                u = low_bit(rows[v]);
+                key = mask[v][u];
                 while (u + qw < 16 && mask[v][u + qw] == key) qw++;
                 while (v + qh < 16) {
                     for (i = 0; i < qw; i++) if (mask[v + qh][u + i] != key) break;
                     if (i < qw) break;
                     qh++;
                 }
-                for (j = 0; j < qh; j++) for (i = 0; i < qw; i++) mask[v + j][u + i] = 0;
+                for (j = 0; j < qh; j++) {
+                    for (i = 0; i < qw; i++) mask[v + j][u + i] = 0;
+                    rows[v + j] &= (uint16_t)~(((1u << qw) - 1) << u);
+                }
                 pos[a[0]] = (uint8_t)slice; pos[a[1]] = (uint8_t)u; pos[a[2]] = (uint8_t)v;
                 q.x = pos[0]; q.y = pos[1]; q.z = pos[2];
                 q.w = (uint8_t)qw; q.h = (uint8_t)qh; q.face = (uint8_t)f;
@@ -354,7 +445,7 @@ void mesh_section(World *w, Column *c, int sy)
             }
         }
     }
-    shaped_pass(w, s, blk, lit);
+    shaped_pass(w, s, blk, lit, fl);
 }
 
 int quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach)

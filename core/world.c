@@ -43,6 +43,7 @@ void world_reset(World *w, uint64_t seed, Save *save)
     /* a saved world keeps the terrain version it was made with; without a save it is classic (tests) */
     w->gen = (uint16_t)(save && save->meta.gen_version >= 1 && save->meta.gen_version <= GEN_VERSION ? save->meta.gen_version : 1);
     w->ccx = w->ccz = 0;
+    w->wrap_x = w->wrap_z = 0;
     w->lost_quads = w->lost_light = 0;
     w->damaged = w->newer = 0;
     w->part_on = 0;
@@ -50,9 +51,21 @@ void world_reset(World *w, uint64_t seed, Save *save)
 
 static int wrap(int32_t a, int m) { int r = (int)(a % m); return r < 0 ? r + m : r; }
 
-static Column *slot_for(const World *w, int32_t cx, int32_t cz)
+/* 0.8.2: the same slot as wrap(a, m), measured from base, a multiple of m near the centre. Nearly every lookup is
+ * within a view of the centre, so this is a subtraction and a compare; the DSi has no divide instruction, and
+ * each % was a call into a software divide, two per column lookup. */
+static inline int wrap_near(int32_t a, int32_t base, int m)
 {
-    return &w->cols[wrap(cz, w->dim) * w->dim + wrap(cx, w->dim)];
+    int64_t d = (int64_t)a - base;
+    if (d >= 0 && d < m) return (int)d;
+    if (d < 0 && d >= -m) return (int)(d + m);
+    if (d >= m && d < 2 * m) return (int)(d - m);
+    return wrap(a, m);
+}
+
+static inline Column *slot_for(const World *w, int32_t cx, int32_t cz)
+{
+    return &w->cols[wrap_near(cz, w->wrap_z, w->dim) * w->dim + wrap_near(cx, w->wrap_x, w->dim)];
 }
 
 Column *world_column(const World *w, int32_t cx, int32_t cz)
@@ -61,7 +74,12 @@ Column *world_column(const World *w, int32_t cx, int32_t cz)
     return (c->loaded && c->cx == cx && c->cz == cz) ? c : NULL;
 }
 
-void world_set_center(World *w, int32_t cx, int32_t cz) { w->ccx = cx; w->ccz = cz; }
+void world_set_center(World *w, int32_t cx, int32_t cz)
+{
+    w->ccx = cx; w->ccz = cz;
+    w->wrap_x = cx - wrap(cx, w->dim);
+    w->wrap_z = cz - wrap(cz, w->dim);
+}
 
 /* 0.8.1: a column loads in parts (start, each section, then light), so the DSi can spread one column over
  * several frames instead of stalling on it when you cross into new ground. The result is the same. */
@@ -294,7 +312,7 @@ void world_cull(World *w, int32_t ex, int32_t ey, int32_t ez)
     if (ey < 0) sy = 0;
     if (sy >= WORLD_SECS_Y) sy = WORLD_SECS_Y - 1;
     w->cull_off = 0;
-    if (ey >= 0 && ey < WORLD_H) reach = section_reach(&c->sec[sy], CIDX(ex & 15, ey & 15, ez & 15));   /* only out the eye's own open region */
+    if (ey >= 0 && ey < WORLD_H) reach = column_reach(c, sy, CIDX(ex & 15, ey & 15, ez & 15));   /* only out the eye's own open region */
     c->sec[sy].seen = w->vis_frame;
     q[tail].c = c; q[tail].sy = (uint8_t)sy; q[tail].from = 6; q[tail].dirs = 0; tail++;
     while (head < tail) {

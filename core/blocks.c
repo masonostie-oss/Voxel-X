@@ -540,6 +540,34 @@ static void home_states(void)
     }
 }
 
+uint8_t BLOCK_FL[STATE_MAX];
+uint8_t LIGHT_COST[STATE_MAX];
+static uint16_t base_of[STATE_MAX];          /* 0.8.2: state_base's answers, worked out once */
+static int tables_ready;
+
+static int find_base(bid_t id)
+{
+    int i;
+    if (id < B_COUNT || id >= STATE_COUNT) return id < STATE_COUNT ? id : B_AIR;
+    for (i = 1; i < B_COUNT; i++) if (BLOCKS[i].id_name == BLOCKS[id].id_name) return i;
+    return B_AIR;
+}
+
+static void block_tables(void)
+{
+    int i;
+    for (i = 0; i < STATE_MAX; i++) base_of[i] = (uint16_t)find_base((bid_t)i);
+    for (i = 0; i < STATE_MAX; i++) {                /* past STATE_COUNT the entries are empty, as BLOCKS is */
+        const BlockInfo *b = &BLOCKS[i];
+        int leaves = IS_LEAVES(i);
+        BLOCK_FL[i] = (uint8_t)((i == B_AIR ? BFL_AIR : 0) | (b->opaque ? BFL_OPAQUE : 0) | (b->shape ? BFL_SHAPE : 0)
+                                | (b->shape == SHAPE_LAYER ? BFL_LAYER : 0) | (b->shape == SHAPE_FLAT ? BFL_FLAT : 0)
+                                | (b->opaque && !b->shape && !leaves ? BFL_CUBE : 0) | (leaves ? BFL_LEAVES : 0));
+        LIGHT_COST[i] = (uint8_t)(b->opaque ? 15 : (b->liquid == LIQ_WATER || leaves || i == B_ICE) ? 2 : 1);
+    }
+    tables_ready = 1;
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -574,6 +602,7 @@ void registry_init(void)
     gap_states();
     wood_states();
     home_states();
+    block_tables();
 }
 
 /* 0.8: fences join other fences and whole solid blocks */
@@ -584,11 +613,12 @@ int fence_joins(bid_t id)
 
 int state_base(bid_t id)
 {
-    int i;
+    /* 0.8.2: a table once the registry is built (the search below took up to a hundred steps for a block in a
+     * non-default state, and creatures ask this for every cell they look at when finding their way) */
+    if (tables_ready) return id < STATE_MAX ? base_of[id] : B_AIR;
     registry_init();
-    if (id < B_COUNT || id >= STATE_COUNT) return id < STATE_COUNT ? id : B_AIR;
-    for (i = 1; i < B_COUNT; i++) if (BLOCKS[i].id_name == BLOCKS[id].id_name) return i;
-    return B_AIR;
+    if (tables_ready) return id < STATE_MAX ? base_of[id] : B_AIR;
+    return find_base(id);                      /* while the registry is still being built */
 }
 
 int state_with(bid_t base, const char *props)

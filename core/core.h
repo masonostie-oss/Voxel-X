@@ -139,6 +139,12 @@ extern const Shape SHAPES[SHAPE_COUNT];
 extern BlockInfo BLOCKS[STATE_MAX];
 extern int STATE_COUNT;
 void registry_init(void);                         /* idempotent; world_init calls it */
+/* 0.8.2: what the mesher and the light ask of each state, read once from BLOCKS at the end of registry_init */
+enum { BFL_AIR = 1, BFL_OPAQUE = 2, BFL_SHAPE = 4, BFL_LAYER = 8, BFL_FLAT = 16,
+       BFL_CUBE = 32,                                /* opaque, a full cube and not leaves: walls in the cave walk */
+       BFL_LEAVES = 64 };
+extern uint8_t BLOCK_FL[STATE_MAX];
+extern uint8_t LIGHT_COST[STATE_MAX];               /* light lost passing in: 15 (does not enter), 2 or 1 */
 int  state_from_name(const char *name);           /* "oak_log[axis=x]" -> id, -1 if unknown */
 int  state_name(bid_t id, char *out, size_t n);   /* writes the stored name, returns its length */
 int  state_base(bid_t id);                        /* the block a state belongs to (its default state id) */
@@ -205,6 +211,7 @@ typedef struct World {
     uint64_t seed;
     uint16_t gen;                     /* terrain version, 1..GEN_VERSION; world_reset sets 1 */
     int32_t  ccx, ccz;                /* centre column */
+    int32_t  wrap_x, wrap_z;          /* 0.8.2: multiples of dim near the centre, so finding a slot needs no division */
     Save    *save;                    /* may be NULL (tests) */
     void   (*checkpoint)(void *, const Column *);   /* called before an edited column is evicted (0.7.4: with that column) */
     void    *checkpoint_ctx;
@@ -264,6 +271,7 @@ void light_block_changed(World *w, int32_t x, int32_t y, int32_t z);
 void mesh_section(World *w, Column *c, int sy);
 void section_connect(SecSlot *s);     /* 0.7.5: fills conn[] from the blocks */
 int  section_reach(const SecSlot *s, int cell);   /* 0.7.5: faces the open region holding cell touches */
+int  column_reach(const Column *c, int sy, int cell);   /* 0.8.2: the same, remembering the last region */
 void mesh_free(World *w, SecSlot *s);
 /* expands a quad into 4 corners and texture coords, both in quarter blocks (section-local) */
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);
