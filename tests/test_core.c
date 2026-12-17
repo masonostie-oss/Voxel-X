@@ -3073,7 +3073,9 @@ static void test_speed082(void)
     CHECK(w->lost_quads == 0 && w->lost_light == 0, "0.8.2 check areas fit the pools");
     w->lean_mesh = 0;
     printf("  0.8.2 mesh and light %08X, cave walk %08X\n", (unsigned)all, (unsigned)cull);
-    CHECK(all == 0x7FCBCB10u, "meshes and light are the same as 0.8.1 made them");
+    /* 7FCBCB10 was 0.8.1's value. Brown mushrooms now give light 1 (0.8.2 bug hunt), which gives 96E08983;
+     * with their light set back to 0 the faster code still gives 7FCBCB10. */
+    CHECK(all == 0x96E08983u, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light");
     CHECK(cull == 0x6740A5BFu, "the cave walk sees the same sections as in 0.8.1");
 
     {   /* the tables say what BLOCKS says, and state_base gives what its old search gave */

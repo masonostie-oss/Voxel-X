@@ -58,7 +58,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.7.5 | Built-in mod picks: cave culling, nearby edits first, zoom, minimap, coordinates, wear readout, Check replay, settings fixes | On main |
 | 0.7.6 | New screens: Bedrock-style inventory, DSi top screen map and player, settings in tabs, PC HUD; DSi round view with fog fits the hardware | On main |
 | 0.8 | Home and farming: farming, bone meal, cake, golden apple, dyes and coloured wool and sheep, beds, ladders, fences, trapdoors, paintings, bookshelves, signs, fishing, compass, clock, map | On main |
-| 0.8.1 | Fixes: shape-drawn cubes lit (spruce planks no longer black), columns load a section at a time, lighter map updates, 0.8 leftovers (bone meal on grass, sheep colours and regrowth, trampling creatures, cocoa beans), 7 bug fixes | On branch `fixes-0.8.1` |
+| 0.8.1 | Fixes: shape-drawn cubes lit (spruce planks no longer black), columns load a section at a time, lighter map updates, 0.8 leftovers (bone meal on grass, sheep colours and regrowth, trampling creatures, cocoa beans), 7 bug fixes | On main |
+| 0.8.2 | Second bug hunt (torches on fences, paintings over grass and in water, sugar cane pops off, one door per explosion, brown mushroom light, aiming at edges, items lost on save past 64 kinds, furnace output swap and more) and a speed pass (walking frames about half the cost on the host) | On branch `fixes-0.8.2` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -388,18 +389,35 @@ Built on branch `speed-extras-0.7.5`. Mason picked items 1 to 4, 13 and 20 to 22
 - Tests: culling counts and a sealed room (1 of 392 sections seen) in test_core; settings, zoom, map tap and a recorded replay that Check replay reports as matching, in both app layouts. Not play-tested on PC or DSi.
 
 ### Fixes and smoother loading (0.8.1)
-Built on branch `fixes-0.8.1` from Mason's play notes ("spruce planks… looking through the world", "stepping over chunks is still tanking fps") plus a bug hunt.
+Merged to main 2026-12-17. Built on branch `fixes-0.8.1` from Mason's play notes ("spruce planks… looking through the world", "stepping over chunks is still tanking fps") plus a bug hunt.
 - Whole cubes drawn as shapes (SHAPE_BLOCK: birch and spruce planks, iron/gold/diamond/lapis blocks, jack o'lantern, double slab, pistons) took the light of their own cell, which is 0 inside an opaque block, so they drew black. Each face now takes the light of the cell it faces (`shaped_pass` in core/mesh.c).
 - Streaming: `world_stream_part()` loads a column in parts (start, one section, then light), the app's time budget runs parts. Host timing on a walk at radius 3: worst frame 491 -> 275 microseconds; on the DSi a column took longer than a frame. Results identical to `world_stream()` (tested). A part-loaded column that leaves the view is dropped.
 - Map: rebuilds a column only when its blocks change (`Column.edits`), not on every remesh, and reads sections directly.
 - 0.8 leftovers: bone meal on grass (128 walks), Beta sheep colours, wool regrowth on grass, creatures trample farmland, cocoa beans (item, brown dye, dungeon chest loot added after the old loot so other loot is unchanged).
 - Bugs fixed: redstone wire breakable; torches/levers replace tall grass or snow; doors drop when unsupported; water stopped by ladders, signs, sugar cane; saved wheat item no longer read back as the crop; unstackable items picked up one per slot; 64-bit distances for despawn and screen closing (overflow after the Nether).
 - Data version 12, replay version 12 (cocoa beans). Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts.
-- Beta differences found and left as they are for now: slabs craft 6 (Beta 3), signs craft 3 and ladders 2, bookshelves drop 3 books (Beta none), beds and paintings take white wool only, brown mushrooms give no light (Beta 1), cake bite 3 food, torches can't go on fences, obsidian hardness 25, ladders burn.
+- Beta differences found and left as they are for now: slabs craft 6 (Beta 3), signs craft 3 and ladders 2, bookshelves drop 3 books (Beta none), beds and paintings take white wool only, cake bite 3 food, obsidian hardness 25, ladders burn. (Brown mushroom light and torches on fences were fixed in 0.8.2.)
 - Tests: test_fixes081, test_left081, test_bugs081. Not play-tested on PC or DSi.
 
+### Bug hunt (0.8.2)
+Built on branch `fixes-0.8.2` (joined from `082-bugs`), from Mason's ask for "more bugs and code optimizations".
+- Torches and redstone torches stand on fence posts and drop when the fence goes.
+- Aiming at tall grass or a snow layer puts a painting or trapdoor in its place, against the wall ahead.
+- Flowing water and lava no longer wash paintings away.
+- Sugar cane pops off as soon as its water or the block under it goes (a block update, not a random tick).
+- An explosion gives at most one door per door, and a bed always gives one bed even when only its head half is caught.
+- Brown mushrooms give light 1, as in Beta. Self-check unchanged.
+- Aiming: the ray could cross two cell walls in one step, so blocks went on diagonally and torches, wire and levers failed at edges and corners. It now walks every crossed cell in order.
+- Saves: the item name table held 64 names, so a 65th kind of item (inventory, chests, drops) was lost on reload. Now 512. Saves from 0.8.1 still load; a save with more than 64 kinds won't open in a 0.8.1 build.
+- Furnace: moving the output onto a different stack no longer swaps that stack into the output slot.
+- Shears break placed leaves and dyed wool at shear speed.
+- An unopened dungeon chest blown up while every entity slot is in use spills its loot instead of losing it.
+- Creative pick refuses a piston head.
+- Left as design calls or small Beta differences: doors, cake and beds go on any solid block (Beta: full cube); flowers and saplings can't go on farmland; buckets stack to 16 (Beta 1); diamond ore can't be smelted; pressure plates can't go on fences; tame wolves can't be fed; no double chests; mobs don't wear tools down; whether broken ice leaves water; plus the 0.8.1 list (slab, sign and ladder yields, bookshelf books, white-wool beds and paintings, cake bites, obsidian hardness, ladders burn).
+- Tests: test_bugs082 (each check fails without its fix). ASan and UBSan builds of the core and app tests show no errors. Not play-tested on PC or DSi.
+
 ### Speed pass (0.8.2)
-Built on branch `082-speed`. Aimed at the DSi's frame drops when walking into new ground; the PC runs the same core code. Every change gives the same results: same meshes (every quad, in order), light, cave culling and map pixels.
+Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame drops when walking into new ground; the PC runs the same core code. Every change gives the same results: same meshes (every quad, in order), light, cave culling and map pixels.
 - Minimap (app.c `draw_map`): drawn a row at a time, each column looked up once per run of up to 16 spots instead of twice per pixel (each lookup did four divisions, which the DSi does in software), pixels written straight in, and only the frame filled, not the area under the map. Host: 3.22 million instructions per redraw of the small DSi map down to 0.63 million. While walking the lower screen redraws every few frames, so this was the largest single cost in a walking frame.
 - Column lookups (world.c): the slot is found by a subtraction from a multiple of the view width kept beside the centre (`wrap_x`, `wrap_z`), not by two `%`. Every block read goes through this (creatures, light, meshing, culling), about 2,000 lookups a sim tick and several thousand a frame while loading. On x86 it makes no difference you can see; on the DSi each `%` was a call into a software divide.
 - Block tables (blocks.c, built at the end of `registry_init`): `BLOCK_FL` (air, opaque, shape, snow layer, wire, whole cube, leaves), `LIGHT_COST`, and `state_base` answers (it used to search up to a hundred blocks for a block in a non-default state, which creatures ask for every cell they look at when finding their way).
@@ -411,7 +429,7 @@ Built on branch `082-speed`. Aimed at the DSi's frame drops when walking into ne
 - Memory added: about 7.7 KB of static tables and buffers (block tables 2 KB, mesh bit rows 5.1 KB, culling memo 0.5 KB), 8 bytes in World, 64 bytes more stack in mesh_section.
 - Looked at and left: terrain generation (about 40 microseconds a section on the host, already split into parts and worked over in 0.7.4; the cave lattices are exact integer blends that cannot be reordered), the sim with 24 creatures (13 microseconds a tick on the host, mostly path finding and block reads, which the two changes above help), splitting a column's light over frames (the column would show half-lit for a frame and creatures could spawn by that light), drawing the DSi buttons only when the lower screen changes.
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
-- Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10`, `6740A5BF`), checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
+- Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
 
 ### Home and farming (0.8)
 Built on branch `home-farming-0.8` (the paused work-in-progress rebased onto 0.7.6, then three parts built side by side and joined).
@@ -490,6 +508,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. 0.8 is on main (merged 2026-12-17). Merge 0.8.1 when Mason says. Look at the DSi fog, frame rate and the new textures on hardware or melonDS when there is time.
+1. 0.8.1 is on main (merged 2026-12-17). Merge 0.8.2 when Mason says, then sweep and ask Mason before starting 0.9. Look at the DSi fog, frame rate and the new textures on hardware or melonDS when there is time.
 2. Then 0.9 as the plan doc lists it, after a sweep of 0.8 and earlier.
 3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim BC917A5F`), and try a circuit, the Nether, a sapling and armor on both machines.

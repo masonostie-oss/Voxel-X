@@ -1,4 +1,4 @@
-# Voxel X 0.8.1
+# Voxel X 0.8.2
 
 This game was called OstieCraft up to 0.2.
 
@@ -135,6 +135,12 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
+
+## More fixes and a speed pass (0.8.2)
+- Torches go on fences. Paintings and trapdoors can be placed when aiming at tall grass or snow, and water no longer washes paintings away. Sugar cane breaks off as soon as its water goes.
+- Placing at the edge or corner of a block now goes where you aim. An explosion no longer gives two doors. Brown mushrooms glow faintly, as in Beta.
+- Worlds with more than 64 kinds of item no longer lose items when saved. The furnace output slot no longer swaps with the stack you hold. Shears are quick on leaves and dyed wool.
+- Faster walking into new ground: the map, meshing, light and cave checks were sped up, about half the work per frame, with the same picture.
 
 ## Fixes and smoother loading (0.8.1)
 - Spruce and birch planks and the ore blocks no longer draw black (they looked like holes in the world).
