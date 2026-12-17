@@ -57,7 +57,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.7.4 | Speed and settings: no save pause when ground leaves the view, faster loading, frame time, fuller settings | On main |
 | 0.7.5 | Built-in mod picks: cave culling, nearby edits first, zoom, minimap, coordinates, wear readout, Check replay, settings fixes | On main |
 | 0.7.6 | New screens: Bedrock-style inventory, DSi top screen map and player, settings in tabs, PC HUD; DSi round view with fog fits the hardware | On main |
-| 0.8 | Home and farming: farming, bone meal, cake, golden apple, dyes and coloured wool and sheep, beds, ladders, fences, trapdoors, paintings, bookshelves, signs, fishing, compass, clock, map | On branch `home-farming-0.8` |
+| 0.8 | Home and farming: farming, bone meal, cake, golden apple, dyes and coloured wool and sheep, beds, ladders, fences, trapdoors, paintings, bookshelves, signs, fishing, compass, clock, map | On main |
+| 0.8.1 | Fixes: shape-drawn cubes lit (spruce planks no longer black), columns load a section at a time, lighter map updates, 0.8 leftovers (bone meal on grass, sheep colours and regrowth, trampling creatures, cocoa beans), 7 bug fixes | On branch `fixes-0.8.1` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -386,6 +387,17 @@ Built on branch `speed-extras-0.7.5`. Mason picked items 1 to 4, 13 and 20 to 22
 - Check numbers unchanged: self-check `9D79E90B`, sim `96BA817F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: culling counts and a sealed room (1 of 392 sections seen) in test_core; settings, zoom, map tap and a recorded replay that Check replay reports as matching, in both app layouts. Not play-tested on PC or DSi.
 
+### Fixes and smoother loading (0.8.1)
+Built on branch `fixes-0.8.1` from Mason's play notes ("spruce planks… looking through the world", "stepping over chunks is still tanking fps") plus a bug hunt.
+- Whole cubes drawn as shapes (SHAPE_BLOCK: birch and spruce planks, iron/gold/diamond/lapis blocks, jack o'lantern, double slab, pistons) took the light of their own cell, which is 0 inside an opaque block, so they drew black. Each face now takes the light of the cell it faces (`shaped_pass` in core/mesh.c).
+- Streaming: `world_stream_part()` loads a column in parts (start, one section, then light), the app's time budget runs parts. Host timing on a walk at radius 3: worst frame 491 -> 275 microseconds; on the DSi a column took longer than a frame. Results identical to `world_stream()` (tested). A part-loaded column that leaves the view is dropped.
+- Map: rebuilds a column only when its blocks change (`Column.edits`), not on every remesh, and reads sections directly.
+- 0.8 leftovers: bone meal on grass (128 walks), Beta sheep colours, wool regrowth on grass, creatures trample farmland, cocoa beans (item, brown dye, dungeon chest loot added after the old loot so other loot is unchanged).
+- Bugs fixed: redstone wire breakable; torches/levers replace tall grass or snow; doors drop when unsupported; water stopped by ladders, signs, sugar cane; saved wheat item no longer read back as the crop; unstackable items picked up one per slot; 64-bit distances for despawn and screen closing (overflow after the Nether).
+- Data version 12, replay version 12 (cocoa beans). Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts.
+- Beta differences found and left as they are for now: slabs craft 6 (Beta 3), signs craft 3 and ladders 2, bookshelves drop 3 books (Beta none), beds and paintings take white wool only, brown mushrooms give no light (Beta 1), cake bite 3 food, torches can't go on fences, obsidian hardness 25, ladders burn.
+- Tests: test_fixes081, test_left081, test_bugs081. Not play-tested on PC or DSi.
+
 ### Home and farming (0.8)
 Built on branch `home-farming-0.8` (the paused work-in-progress rebased onto 0.7.6, then three parts built side by side and joined).
 - Data version 11, replay version 11. Block and item ids only appended; recipes appended after the 97 older ones.
@@ -463,6 +475,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Merge 0.8 when Mason says. Look at the DSi fog, frame rate and the new textures on hardware or melonDS when there is time.
+1. 0.8 is on main (merged 2026-12-17). Merge 0.8.1 when Mason says. Look at the DSi fog, frame rate and the new textures on hardware or melonDS when there is time.
 2. Then 0.9 as the plan doc lists it, after a sweep of 0.8 and earlier.
 3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim BC917A5F`), and try a circuit, the Nether, a sapling and armor on both machines.

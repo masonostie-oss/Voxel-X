@@ -557,7 +557,7 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    11            /* the block/item set this build knows (11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    12            /* the block/item set this build knows (12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

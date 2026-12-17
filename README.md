@@ -1,4 +1,4 @@
-# Voxel X 0.8
+# Voxel X 0.8.1
 
 This game was called OstieCraft up to 0.2.
 
@@ -136,6 +136,12 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## Fixes and smoother loading (0.8.1)
+- Spruce and birch planks and the ore blocks no longer draw black (they looked like holes in the world).
+- New ground loads a little at a time, so walking into a new chunk no longer drops the frame rate on the DSi. The map redraws less often.
+- Bone meal on grass grows tall grass and flowers. Sheep come in Beta's natural colours and grow their wool back by eating grass. Creatures can trample farmland. Cocoa beans (brown dye) turn up in dungeon chests.
+- Bug fixes: redstone wire can be broken; torches and levers go in place of tall grass or snow; doors break when the block under them goes; ladders, signs and sugar cane hold water back; saved wheat stays wheat; signs and other unstackable items no longer pick up as one stack; far creatures despawn after a Nether trip.
+
 ## Home and farming (0.8)
 - **Farming:** a hoe turns grass or dirt into farmland, which stays wet with water within 4 blocks. Tall grass sometimes drops seeds; planted on farmland they grow into wheat in daylight, faster on wet ground. Grown wheat gives wheat and seeds; 3 wheat make bread. Landing on farmland from a jump can trample it.
 - **Bone meal** (from bones) ripens wheat at once or grows a sapling into a tree.
@@ -201,6 +207,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Sound. Villages and other structures (after 1.0). Cocoa beans and brown dye. Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
+Sound. Villages and other structures (after 1.0). Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
 At most 64 chests, furnaces and signs per world.
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.
