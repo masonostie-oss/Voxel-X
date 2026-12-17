@@ -336,16 +336,18 @@ uint32_t bow_shoot(Sim *s)
     return SIM_EV_SHOT;
 }
 
-/* 0.6.1: an egg flies like an arrow and sometimes hatches a chicken where it lands */
+/* 0.6.1: an egg flies like an arrow and sometimes hatches a chicken where it lands. 0.7.1: a snowball flies the same way */
 uint32_t egg_throw(Sim *s)
 {
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const Player *p = &s->pl;
     fx32 dx, dy, dz;
-    if (!k->count || k->item != I_EGG) return 0;
+    int kind;
+    if (!k->count || (k->item != I_EGG && k->item != I_SNOWBALL)) return 0;
+    kind = k->item == I_EGG ? ARROW_EGG : ARROW_SNOWBALL;
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     look_dir(p, &dx, &dy, &dz);
-    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 2, dy * 3 / 2, dz * 3 / 2, ARROW_EGG);
+    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 2, dy * 3 / 2, dz * 3 / 2, kind);
     return SIM_EV_SHOT;
 }
 
@@ -381,7 +383,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
                     Mob *m = &s->mob[n];
                     if (m->health && inside_mob(m, a->x, a->y, a->z) && !(a->from == ARROW_EGG && a->age < 3 && m->kind == MOB_CHICKEN)) {
                         if (a->from == ARROW_PLAYER) mob_damage(s, m, 6, a->vx / 5, a->vz / 5, 1);
-                        else { m->b.vx += a->vx / 8; m->b.vz += a->vz / 8; egg_hatch(w, s, a); }
+                        else { m->b.vx += a->vx / 8; m->b.vz += a->vz / 8; if (a->from == ARROW_EGG) egg_hatch(w, s, a); }   /* a snowball only pushes */
                         ev |= SIM_EV_HIT;
                         gone = 1;
                         break;
@@ -408,7 +410,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
         }
         if (gone) { memset(a, 0, sizeof(*a)); continue; }
         if (a->from == ARROW_FIREBALL) continue;        /* a fireball flies straight, through liquids too */
-        a->vy -= a->from == ARROW_EGG ? 123 : 205;      /* gravity (an egg 0.03, an arrow 0.05), drag 0.99, more in water */
+        a->vy -= a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? 123 : 205;   /* gravity (an egg or snowball 0.03, an arrow 0.05), drag 0.99, more in water */
         a->vx = fx_mul(a->vx, 4055); a->vy = fx_mul(a->vy, 4055); a->vz = fx_mul(a->vz, 4055);
         if (BLOCKS[world_get(w, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z))].liquid) {
             a->vx = a->vx * 4 / 5; a->vy = a->vy * 4 / 5; a->vz = a->vz * 4 / 5;
@@ -549,7 +551,7 @@ static int passable(const World *w, int32_t x, int32_t y, int32_t z)
     bid_t id = world_get(w, x, y, z);
     const BlockInfo *b = &BLOCKS[id];
     if (b->liquid == LIQ_LAVA || id == B_CACTUS) return 0;
-    if (state_base(id) == B_DOOR) return strstr(b->props, "open=true") != NULL;
+    if (IS_DOOR(state_base(id))) return strstr(b->props, "open=true") != NULL;
     return !b->solid;
 }
 
@@ -561,7 +563,7 @@ static int stand_ok(const World *w, int32_t x, int32_t y, int32_t z, int c)
     if (y < 1 || y + c >= WORLD_H) return 0;
     for (i = 0; i < c; i++) if (!passable(w, x, y + i, z)) return 0;
     g = world_get(w, x, y - 1, z);
-    return (BLOCKS[g].solid && state_base(g) != B_DOOR && g != B_CACTUS) || BLOCKS[world_get(w, x, y, z)].liquid == LIQ_WATER;
+    return (BLOCKS[g].solid && !IS_DOOR(state_base(g)) && g != B_CACTUS) || BLOCKS[world_get(w, x, y, z)].liquid == LIQ_WATER;
 }
 
 static int path_step(const World *w, const Sim *s, const Mob *m, int32_t tx, int32_t ty, int32_t tz, int32_t *wx, int32_t *wz)
@@ -612,7 +614,7 @@ static void way_aim(const World *w, const Mob *m, fx32 *ax, fx32 *az)
     bid_t id = world_get(w, m->wx, fx_floor(m->b.y + 512), m->wz);
     const uint8_t *q;
     *ax = FXI(m->wx) + 2048; *az = FXI(m->wz) + 2048;
-    if (state_base(id) != B_DOOR || !BLOCKS[id].shape) return;
+    if (!IS_DOOR(state_base(id)) || !BLOCKS[id].shape) return;
     q = SHAPES[BLOCKS[id].shape].box[0];                /* a thin panel along one side */
     if (q[3] - q[0] < 4) *ax = FXI(m->wx) + (q[0] ? q[0] * 512 : (q[3] * 1024 + FX_ONE) / 2);
     if (q[5] - q[2] < 4) *az = FXI(m->wz) + (q[2] ? q[2] * 512 : (q[5] * 1024 + FX_ONE) / 2);
@@ -1037,7 +1039,7 @@ void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24] <= ARROW_FIREBALL ? o[24] : ARROW_PLAYER; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
+    a->from = o[24] <= ARROW_SNOWBALL ? o[24] : ARROW_PLAYER; a->pad = 0; a->age = (uint16_t)ow_r16(o + 26);
 }
 
 void fall_pack(const Fall *f, uint8_t *o)

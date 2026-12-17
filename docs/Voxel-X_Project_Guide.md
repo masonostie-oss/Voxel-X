@@ -65,7 +65,7 @@ make test
 Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
 power cuts: 467 kept the old state, 1 the new
-sim digest: 926747CF
+sim digest: AE408C9D
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
 DSi view, busiest spot: biomes 2627 (0.5 terrain 2628), classic 2673; at 16 blocks view, biomes 1141
@@ -127,7 +127,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC and DS emulator both give **F6CF6C72**. It is unchanged through the whole M4.1 refactor.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **926747CF** at every view radius (0.7; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **AE408C9D** at every view radius (0.7.1; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -320,6 +320,19 @@ Built on branch `nether-redstone-0.7`.
 - Not done: fire (flint and steel only lights portals), torches burning out, wall torches are drawn as a plain cross, wire is drawn plainly (no lines between neighbours), ghast fireballs cannot be hit back, water poured in the Nether does not dry up.
 - Test: a lever lights a 14-wire line (15 down to 2), a torch inverter, a repeater on 4 (about 8 ticks), a sticky piston pushing and pulling, a pressure plate pressed and let go, a lever opening and shutting a door, lighting a portal, travel there and back (80 ticks each way, the far portal found or built), the Nether's floor, roof and lava, pigmen or ghasts appearing, a Nether run repeating from its packed state, time in a portal through a save. Not play-tested on PC or DSi.
 
+### Gaps from 0.3 to 0.7 (0.7.1)
+Built on branch `fill-gaps-0.7.1`.
+- Saplings (oak, birch, spruce) drop from leaves broken without shears (1 in 20) and from withering leaves; oak leaves also drop an apple 1 in 12. Random ticks (3 cells per 16-high section of the 3 x 3 loaded columns each tick, picked by a hash of the tick, not the run's random numbers) grow a sapling in light 9 or more: first `stage=1`, then a tree of the same shape the terrain makes, if there is room. Grass under it turns to dirt.
+- Leaf decay: a leaf block updates 10 ticks after a neighbour changes and goes if no log of any kind is within 4 leaf steps (a search in a 9 x 9 x 9 box). Placed leaves are `persistent=true` and never wither.
+- Iron door: needs a pickaxe, opens only with power (redstone treats it like a wooden door), not by hand. Stone and sandstone slabs (top and bottom); a slab placed on the same slab makes smooth stone or sandstone. Smooth stone drops two stone slabs.
+- New items: paper, sugar, bowl, mushroom stew (6 food, leaves its bowl), clay ball (smelts to brick), brick, lapis, snowball (thrown like an egg; it only pushes creatures). Clay drops 4 clay balls, snow blocks and thin snow drop snowballs (needs a shovel), lapis ore drops 4 to 8 lapis. The brick block recipe (number 19) now takes 4 bricks.
+- Jack o'lantern (pumpkin + torch, light 15, faces you). Iron, gold, diamond and lapis blocks, 9 to 1 and back.
+- Armor: 4 pieces each of leather, chain (creative only), iron, gold and diamond; points 3/8/6/3 for a full set of 20, less as a piece wears. Damage from creatures, arrows, explosions and cactus is cut by points x 4% (remainders carried, so it is exact over many hits); each piece wears by a quarter of the damage (at least 1). Wear as in Beta (leather helmet 33 to diamond chestplate 384). Armor slots are 40 to 43; only the right piece fits each. Armor spills on death like the inventory.
+- Screens: armor row on the HUD (air moves down a row), armor slots and "Armor N/20" on the items screen, creative grid in pages of 54.
+- Saving: armor and its damage remainder go at the end of the save commit, read only when present, so 0.7 worlds open. Data version 9, replay version 9. Check numbers: self-check `F6CF6C72` and gen 2 `FECF138B` and the gen 3 counts unchanged, sim `AE408C9D` (new, the packed state and digest now hold armor).
+- Not done: chain armor recipe (needs fire, 0.9), armor drawn on the player (there is no player model), snow golems, a sapling's bonemeal (dyes, 0.8).
+- Test: an oak grows from a sapling, its leaves wither when the trunk is cut, placed leaves stay, a lever opens and shuts an iron door, a full iron set cuts a zombie hit by 80% and wears, falls go through, boots break when worn out, only the right piece goes in each slot, armor through a save and the packed state, stew leaves its bowl, slabs, the new recipes and a thrown snowball. Not play-tested on PC or DSi.
+
 ### M9 Weather, sound, extras
 ### M10 Modern target
 Taller worlds, modern blocks and mechanics. The v2 format already stores names and a height, so a converter should rarely be needed.
@@ -330,9 +343,9 @@ Taller worlds, modern blocks and mechanics. The v2 format already stores names a
 
 The Beta 1.7.3 list below is from memory and **must be checked against a reference at each milestone**.
 
-**Exists in 0.6.1:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; pigs, cows, sheep, chickens, squid, wolves (taming), zombies, skeletons, creepers, spiders, spider jockeys and slimes, path finding, shears, eggs, milk, saddles and riding, fighting, bow and arrows, dungeons with spawners and loot; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; creative mode; autosave; New World / My Worlds / Import Save / Settings.
+**Exists in 0.7.1:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; pigs, cows, sheep, chickens, squid, wolves (taming), zombies, skeletons, creepers, spiders, spider jockeys and slimes, path finding, shears, eggs, milk, saddles and riding, fighting, bow and arrows, dungeons with spawners and loot; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; torches, redstone wiring, levers, buttons, plates, repeaters, pistons; portals and the Nether, ghasts and zombie pigmen; saplings and tree growth, leaf decay, iron door, stone and sandstone slabs, jack o'lanterns, ore blocks, paper, sugar, mushroom stew, bricks from clay, snowballs, armor; creative mode; autosave; New World / My Worlds / Import Save / Settings.
 
-**Missing (planned for 0.7 to 1.0):** dyes, ladders, signs, beds, torches, fences, fire, TNT, farmland and crops (wheat, bread), dyed wool, more recipes (lapis, redstone and the blocks that use them), redstone wiring, minecarts and rails, boats, portals and the Nether, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
+**Missing (planned for 0.8 to 1.0):** dyes, ladders, signs, beds, fences, fire, TNT, farmland and crops (wheat, bread), dyed wool, fishing, maps, books, minecarts and rails, boats, weather, sound and music, controller/touch polish. Multiplayer is not in scope.
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
@@ -369,6 +382,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Merge 0.7 when Mason says.
-2. Before 0.8, sweep 0.7 and earlier for anything open, then 0.8 as the plan doc lists it.
-3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim 926747CF`), and try a circuit and the Nether on both machines.
+1. Merge 0.7.1 when Mason says.
+2. Before 0.8, sweep 0.7.1 and earlier for anything open, then 0.8 as the plan doc lists it.
+3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`F6CF6C72` and `sim AE408C9D`), and try a circuit, the Nether, a sapling and armor on both machines.

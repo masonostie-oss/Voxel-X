@@ -381,6 +381,8 @@ static void test_save(World *a, World *b)
     sim.fall[3].x = FXI(1) + 2048; sim.fall[3].y = FXI(80); sim.fall[3].z = FXI(2) + 2048; sim.fall[3].vy = -500; sim.fall[3].id = B_GRAVEL;
     sim.bow_wait = 4; sim.spawner_wait = 321;
     sim.portal = 37; sim.port_cool = 1; sim.port_build = 1;       /* 0.7: halfway through a portal */
+    sim.armor[1].item = I_IRON_CHEST; sim.armor[1].count = 1; sim.armor[1].used = 5;   /* 0.7.1: what the player wears */
+    sim.armor[3].item = I_DIAMOND_BOOTS; sim.armor[3].count = 1; sim.armor_carry = 13;
     CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
     before = disk_state(b, TS_DIR, &q);
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
@@ -388,6 +390,8 @@ static void test_save(World *a, World *b)
     CHECK(world_get(b, 1, 70, 1) == log_x && world_get(b, -3, 70, -3) == log_x, "block state kept");
     CHECK(save_open(&s, TS_DIR) && inv_count(&s.sim.inv, B_LOG) == 200 && s.sim.inv.sel == 4, "inventory");
     CHECK(s.sim.portal == 37 && s.sim.port_cool == 1 && s.sim.port_build == 1, "time in a portal kept");
+    CHECK(s.sim.armor[1].item == I_IRON_CHEST && s.sim.armor[1].used == 5 && s.sim.armor[3].item == I_DIAMOND_BOOTS
+          && !s.sim.armor[0].count && s.sim.armor_carry == 13, "armor kept");
     CHECK(s.sim.inv.s[30].item == I_IRON_PICK && s.sim.inv.s[30].used == 17, "tool wear kept");
     CHECK(s.sim.food == 7 && s.sim.tired == 345 && s.sim.drop[0].k.item == I_IRON_PICK && s.sim.drop[0].k.used == 9
           && s.sim.drop[0].x == FXI(5) + 100 && s.sim.drop[0].vy == -300 && s.sim.drop[0].age == 77 && s.sim.drop[0].wait == 5
@@ -1595,6 +1599,133 @@ static void test_redstone07(void)
     free(w);
 }
 
+/* ---- 0.7.1: saplings and trees, leaves that wither, the iron door, new slabs, uses for old blocks, ore blocks, armor ---- */
+static int recipe_for(item_t out, int nout)
+{
+    int i;
+    for (i = 0; i < RECIPE_N; i++) if (RECIPES[i].out == out && RECIPES[i].nout == nout) return i;
+    return -1;
+}
+
+static void test_gaps071(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, y, logs = 0, leaves = 0, tries = 0, gone, r, before;
+    uint32_t ev;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    for (i = -6; i < 24; i++) world_set(w, i, 100, 20, B_GRASS);
+    for (y = 101; y < 118; y++) for (i = 0; i < 9; i++) for (r = 16; r < 25; r++) world_set(w, i, y, r, B_AIR);
+    world_set(w, 4, 101, 24, B_GLOWSTONE);              /* light for the sapling, whatever the hour */
+    fill(w);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+
+    /* a sapling grows half way, then into an oak with its leaves */
+    put(w, &s, 4, 101, 20, "oak_sapling");
+    CHECK(state_base(world_get(w, 4, 101, 20)) == B_OAK_SAPLING, "a sapling stands on grass");
+    while (state_base(world_get(w, 4, 101, 20)) == B_OAK_SAPLING && tries < 200) sim_grow(w, &s, 4, 101, 20, (uint32_t)tries++ * 2654435761u);
+    for (y = 101; y < 112; y++) logs += world_get(w, 4, y, 20) == B_LOG;
+    for (y = 101; y < 112; y++) for (i = 2; i <= 6; i++) leaves += world_get(w, i, y, 20) == B_LEAVES || world_get(w, i, y, 21) == B_LEAVES;
+    CHECK(logs >= 3 && logs <= 5 && leaves > 8, "the sapling becomes an oak");
+    CHECK(world_get(w, 4, 100, 20) == B_DIRT, "the grass under the tree turns to dirt");
+
+    /* the leaves wither once the trunk is cut, and some leave saplings or apples */
+    step_n(w, &s, &in, 20);
+    for (y = 101; y < 112; y++) if (world_get(w, 4, y, 20) == B_LOG) sim_set_block(w, &s, 4, y, 20, B_AIR);
+    step_n(w, &s, &in, 400);
+    for (gone = 1, y = 101; y < 112; y++) for (i = 1; i <= 7; i++) for (r = 17; r <= 23; r++)
+        if (IS_LEAVES(state_base(world_get(w, i, y, r)))) gone = 0;
+    CHECK(gone, "leaves with no log near wither away");
+    /* leaves the player puts down stay */
+    s.inv.s[0].item = B_LEAVES; s.inv.s[0].count = 4;
+    CHECK(strstr(BLOCKS[state_from_name("oak_leaves[persistent=true]")].props, "persistent") != NULL, "persistent leaves exist");
+    put(w, &s, 10, 101, 20, "oak_leaves[persistent=true]");
+    step_n(w, &s, &in, 60);
+    CHECK(IS_LEAVES(state_base(world_get(w, 10, 101, 20))), "placed leaves never wither");
+
+    /* an iron door: a lever opens it, a hand does not */
+    put(w, &s, 2, 101, 14, "iron_door[facing=south,half=lower,open=false]");
+    put(w, &s, 2, 102, 14, "iron_door[facing=south,half=upper,open=false]");
+    put(w, &s, 3, 101, 14, "lever[facing=up,powered=false]");
+    step_n(w, &s, &in, 4);
+    CHECK(!has_prop(w, 2, 101, 14, "open=true"), "the iron door starts shut");
+    rs_use(w, &s, 3, 101, 14);
+    step_n(w, &s, &in, 4);
+    CHECK(has_prop(w, 2, 101, 14, "open=true") && has_prop(w, 2, 102, 14, "open=true"), "power opens both halves");
+    rs_use(w, &s, 3, 101, 14);
+    step_n(w, &s, &in, 4);
+    CHECK(!has_prop(w, 2, 101, 14, "open=true") && state_base(world_get(w, 2, 102, 14)) == B_IRON_DOOR, "and shuts them again");
+
+    /* armor: cuts a creature's hit and wears; falls go straight through */
+    s.health = 20;
+    s.armor[0].item = I_IRON_HELMET; s.armor[0].count = 1;
+    s.armor[1].item = I_IRON_CHEST; s.armor[1].count = 1;
+    s.armor[2].item = I_IRON_LEGS; s.armor[2].count = 1;
+    s.armor[3].item = I_IRON_BOOTS; s.armor[3].count = 1;
+    CHECK(sim_armor(&s) == 20, "a full iron set is 20 points");
+    sim_hurt(&s, 10, HURT_MOB + MOB_ZOMBIE);
+    CHECK(s.health == 18 && s.armor[1].used == 2, "armor takes 80% of a hit and wears");
+    before = s.health;
+    sim_hurt(&s, 3, HURT_FALL);
+    CHECK(s.health == before - 3, "armor does nothing for a fall");
+    s.armor[3].used = (uint16_t)(item_info(I_IRON_BOOTS)->uses - 1);
+    sim_hurt(&s, 4, HURT_SHOT);
+    CHECK(!s.armor[3].count, "worn-out boots break");
+    CHECK(item_info(I_LEATHER_HELMET)->uses == 33 && item_info(I_DIAMOND_CHEST)->uses == 384, "wear as in Beta");
+    /* only the right piece goes in each armor slot */
+    s.inv.s[5].item = I_GOLD_BOOTS; s.inv.s[5].count = 1;
+    s.inv.s[6].item = B_DIRT; s.inv.s[6].count = 3;
+    memset(&in, 0, sizeof(in)); in.held = SIM_PAUSED;
+    in.op = OP_MOVE; in.a = 6; in.b = SLOT_ARMOR + 3; sim_step(w, &s, &in);
+    CHECK(!s.armor[3].count, "dirt is not boots");
+    in.a = 5; sim_step(w, &s, &in);
+    CHECK(s.armor[3].item == I_GOLD_BOOTS && !s.inv.s[5].count, "boots go on the feet");
+    in.a = 5; in.b = SLOT_ARMOR; s.inv.s[5].item = I_GOLD_LEGS; s.inv.s[5].count = 1; sim_step(w, &s, &in);
+    CHECK(s.armor[0].item == I_IRON_HELMET, "leggings are not a helmet");
+    memset(&in, 0, sizeof(in));
+    /* the pack keeps it */
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(sim_digest(&t) == sim_digest(&s) && t.armor[3].item == I_GOLD_BOOTS, "armor packs and unpacks");
+
+    /* uses for old blocks, ore blocks, slabs, the iron door */
+    CHECK(recipe_for(B_BRICK, 1) == 19 && RECIPES[19].in[0] == I_BRICK, "bricks come from fired clay, at the old number");
+    CHECK(item_info(I_CLAY_BALL)->smelt == I_BRICK && BLOCKS[B_CLAY].drop == I_CLAY_BALL, "clay gives balls that fire to bricks");
+    CHECK(recipe_for(I_PAPER, 3) >= 0 && recipe_for(I_SUGAR, 1) >= 0 && recipe_for(B_JACK_O_LANTERN, 1) >= 0
+          && recipe_for(I_MUSHROOM_STEW, 1) >= 0 && recipe_for(B_SNOW, 1) >= 0, "cane, pumpkin, mushrooms and snow have uses");
+    CHECK(recipe_for(B_IRON_BLOCK, 1) >= 0 && recipe_for(I_DIAMOND, 9) >= 0 && recipe_for(B_LAPIS_BLOCK, 1) >= 0, "ore blocks both ways");
+    CHECK(recipe_for(B_STONE_SLAB, 6) >= 0 && recipe_for(B_IRON_DOOR, 1) >= 0 && recipe_for(I_IRON_CHEST, 1) >= 0, "slabs, iron door, armor");
+    CHECK(BLOCKS[B_JACK_O_LANTERN].emit == 15, "a jack o'lantern gives light");
+    /* stew leaves its bowl */
+    s.food = 4; s.inv.sel = 1; s.inv.s[1].item = I_MUSHROOM_STEW; s.inv.s[1].count = 1;
+    memset(&in, 0, sizeof(in)); in.held = SIM_PAUSED; in.op = OP_EAT; in.sel = 1;
+    sim_step(w, &s, &in);
+    CHECK(s.food == 10 && s.inv.s[1].item == I_BOWL && s.inv.s[1].count == 1, "stew fills 6 and leaves the bowl");
+    memset(&in, 0, sizeof(in));
+    /* two stone slabs make smooth stone, which breaks back into two slabs */
+    put(w, &s, 12, 101, 4, "stone_slab[type=bottom]");
+    CHECK(BLOCKS[world_get(w, 12, 101, 4)].shape == SHAPE_SLAB_LOW && BLOCKS[st("stone_slab[type=top]")].shape == SHAPE_SLAB_HIGH, "stone slabs");
+    CHECK(BLOCKS[B_SMOOTH_STONE].drop == B_STONE_SLAB, "smooth stone breaks into slabs");
+    /* a snowball flies and lands */
+    s.inv.s[2].item = I_SNOWBALL; s.inv.s[2].count = 2; s.inv.sel = 2;
+    ev = egg_throw(&s);
+    CHECK(ev == SIM_EV_SHOT && s.inv.s[2].count == 1, "a snowball is thrown");
+    for (i = 0; i < ARROW_MAX && s.arrow[i].from != ARROW_SNOWBALL; i++) { }
+    CHECK(i < ARROW_MAX, "it flies as a snowball");
+    printf("  gaps 0.7.1: oak %d logs %d leaves after %d turns, armor 20 points, %d recipes\n", logs, leaves, tries, RECIPE_N);
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -1613,6 +1744,7 @@ int main(void)
     test_mobs06();
     test_mobs061();
     test_redstone07();
+    test_gaps071();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

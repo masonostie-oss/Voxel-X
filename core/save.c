@@ -298,6 +298,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     body = pack_slots(o, 0, sim->inv.s, INV_N, &t, 0);
     for (i = 0; i < ENT_MAX; i++) if (sim->ent[i].kind) body = pack_slots(o, body, sim->ent[i].s, CHEST_N, &t, 0);
     for (i = 0; i < DROP_MAX; i++) if (sim->drop[i].k.count) name_ix(&t, sim->drop[i].k.item);
+    pack_slots(o, 0, sim->armor, ARMOR_N, &t, 0);      /* 0.7.1: names only, the armor goes at the end */
     ow_w16(o + n, (uint32_t)t.n);
     n += 2;
     for (i = 0; i < t.n; i++) {
@@ -365,6 +366,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         o[n - FALL_BYTES * nent - 1] = (uint8_t)nent;
         o[n] = sim->portal; o[n + 1] = sim->port_cool; o[n + 2] = sim->port_build;   /* 0.7: a trip through a portal */
         n += 3;
+        n = pack_slots(o, n, sim->armor, ARMOR_N, &t, 1);   /* 0.7.1: what the player wears */
+        o[n++] = sim->armor_carry;
     }
     return n;
 }
@@ -516,6 +519,10 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                         if (o + 3 <= len) {             /* 0.7 */
                             sim.portal = p[o]; sim.port_cool = p[o + 1] ? 1 : 0; sim.port_build = p[o + 2] ? 1 : 0;
                             o += 3;
+                            if (o + 1 <= len) {         /* 0.7.1: armor */
+                                if (!parse_slots(p, len, &o, sim.armor, ARMOR_N, names, (int)nn) || o + 1 > len) return 0;
+                                sim.armor_carry = (uint8_t)(p[o++] % 25);
+                            }
                         }
                     }
                 }

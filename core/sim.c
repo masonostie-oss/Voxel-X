@@ -59,6 +59,7 @@ Slot *sim_slot(Sim *s, int n)
 {
     BlockEnt *e;
     if (n >= 0 && n < INV_N) return &s->inv.s[n];
+    if (n >= SLOT_ARMOR && n < SLOT_ARMOR + ARMOR_N) return &s->armor[n - SLOT_ARMOR];   /* 0.7.1 */
     if (n < SLOT_C || (s->open != OPEN_CHEST && s->open != OPEN_FURNACE)) return NULL;
     e = sim_ent(s, s->open_x, s->open_y, s->open_z);
     if (!e || n - SLOT_C >= (e->kind == ENT_CHEST ? CHEST_N : 3)) return NULL;
@@ -208,6 +209,7 @@ static int update_delay(bid_t id)
     if (b->liquid == LIQ_LAVA) return 30;
     if (b->flags & BF_FALLS) return 2;
     if (b->flags & BF_PLANT) return 1;
+    if (IS_LEAVES(state_base(id)) && !(b->props && strstr(b->props, "persistent=true"))) return 10;   /* 0.7.1: is a log still near? */
     return 0;
 }
 
@@ -396,6 +398,44 @@ static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
     }
 }
 
+/* 0.7.1: leaves more than 4 leaf-steps from any log wither away. Gen trees keep every leaf within 4;
+ * leaves the player put down are persistent and never come here */
+static int log_near(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    static const int8_t D[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+    static uint8_t seen[729], dist[729];               /* static: kept off the DSi's small stack */
+    static uint16_t q[729];
+    int head = 0, tail = 0, i;
+    memset(seen, 0, sizeof(seen));
+    q[tail] = 4 * 81 + 4 * 9 + 4; dist[tail++] = 0; seen[4 * 81 + 4 * 9 + 4] = 1;
+    while (head < tail) {
+        int c = q[head], d = dist[head++], cx = c / 81, cy = c / 9 % 9, cz = c % 9;
+        for (i = 0; i < 6; i++) {
+            int nx = cx + D[i][0], ny = cy + D[i][1], nz = cz + D[i][2], n;
+            int base;
+            if (nx < 0 || nx > 8 || ny < 0 || ny > 8 || nz < 0 || nz > 8) continue;
+            n = nx * 81 + ny * 9 + nz;
+            if (seen[n]) continue;
+            seen[n] = 1;
+            base = state_base(world_get(w, x + nx - 4, y + ny - 4, z + nz - 4));
+            if (IS_LOG(base)) return 1;
+            if (IS_LEAVES(base) && d + 1 < 4) { q[tail] = (uint16_t)n; dist[tail++] = (uint8_t)(d + 1); }
+        }
+    }
+    return 0;
+}
+
+static void leaf_check(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int base = state_base(id);
+    fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
+    if (log_near(w, x, y, z) || !set_block(w, s, x, y, z, B_AIR)) return;
+    if (s->creative) return;
+    if (rand_next(s) % 20 == 0)
+        sim_drop_item(s, cx, cy, cz, (item_t)(base == B_BIRCH_LEAVES ? B_BIRCH_SAPLING : base == B_SPRUCE_LEAVES ? B_SPRUCE_SAPLING : B_OAK_SAPLING), 1);
+    if (base == B_LEAVES && rand_next(s) % 12 == 0) sim_drop_item(s, cx, cy, cz, I_APPLE, 1);
+}
+
 static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
@@ -424,6 +464,7 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         return;
     }
     if (rs_update(w, s, x, y, z, id)) return;          /* 0.7 */
+    if (IS_LEAVES(state_base(id)) && update_delay(id)) { leaf_check(w, s, x, y, z, id); return; }   /* 0.7.1 */
     if ((b->flags & BF_PLANT) && !plant_ground(w, (bid_t)state_base(id), x, y, z))
         wash_away(w, s, x, y, z, id, B_AIR);           /* no ground: it pops off */
 }
@@ -516,9 +557,45 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
 }
 
 /* ---- health ---- */
+/* 0.7.1: armor, as in Beta: helmet 3, chestplate 8, leggings 6, boots 3 points when new, fewer as it wears;
+ * 20 points take off 80 % of a hit. It guards against creatures, arrows, blasts and cactus, not falls,
+ * drowning, lava or hunger. Each hit wears every piece worn */
+static const uint8_t ARMOR_PTS[ARMOR_N] = { 3, 8, 6, 3 };
+int sim_armor(const Sim *s)
+{
+    int i, n = 0;
+    for (i = 0; i < ARMOR_N; i++) {
+        const Slot *k = &s->armor[i];
+        const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+        if (!t || t->tool != TOOL_ARMOR || !t->uses) continue;
+        n += (ARMOR_PTS[i] * (t->uses - k->used) + t->uses - 1) / t->uses;
+    }
+    return n > 20 ? 20 : n;
+}
+
+static int armor_cut(Sim *s, int dmg)
+{
+    int pts = sim_armor(s), i, total, wear_by = dmg / 4 > 1 ? dmg / 4 : 1;
+    if (!pts) return dmg;
+    total = dmg * (25 - pts) + s->armor_carry;
+    s->armor_carry = (uint8_t)(total % 25);
+    for (i = 0; i < ARMOR_N; i++) {
+        Slot *k = &s->armor[i];
+        const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+        if (!t || t->tool != TOOL_ARMOR) continue;
+        k->used = (uint16_t)(k->used + wear_by);
+        if (k->used >= t->uses) memset(k, 0, sizeof(*k));   /* worn through */
+    }
+    return total / 25;
+}
+
 static uint32_t hurt(Sim *s, int dmg, int cause)
 {
     if (s->creative || dmg <= 0) return 0;
+    if (cause == HURT_CACTUS || cause == HURT_BOOM || cause == HURT_SHOT || cause >= HURT_MOB) {
+        dmg = armor_cut(s, dmg);
+        if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
+    }
     s->last_hurt = (uint8_t)cause;
     s->health = (uint8_t)(dmg >= s->health ? 0 : s->health - dmg);
     s->hash = mix32(s->hash, 0xD0000000u | (uint32_t)dmg);
@@ -549,6 +626,7 @@ static uint32_t eat(Sim *s)
     if (!t || !t->food || s->food >= FOOD_MAX || s->creative) return 0;
     s->food = (uint8_t)(s->food + t->food > FOOD_MAX ? FOOD_MAX : s->food + t->food);
     if (!--k->count) memset(k, 0, sizeof(*k));
+    if (t->left) { k->item = t->left; k->count = 1; k->used = 0; }   /* 0.7.1: stew leaves its bowl */
     return SIM_EV_ATE;
 }
 
@@ -647,9 +725,9 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
     /* broken ice leaves water (unless there is nothing under it) */
     if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
-    if (state_base(id) == B_DOOR) {                     /* a door is two blocks: the other half goes too */
+    if (IS_DOOR(state_base(id))) {                      /* a door is two blocks: the other half goes too */
         int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
-        if (state_base(world_get(w, x, oy, z)) == B_DOOR) set_block(w, s, x, oy, z, B_AIR);
+        if (state_base(world_get(w, x, oy, z)) == state_base(id)) set_block(w, s, x, oy, z, B_AIR);
     }
     if (state_base(id) == B_PISTON_HEAD) {              /* 0.7: a piston's head takes its base with it */
         int d = rs_dir(id);
@@ -675,12 +753,19 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (id == B_REDSTONE_ORE) k.count = (uint8_t)(4 + rand_next(s) % 2);   /* 0.7: as in Beta */
         if (id == B_GLOWSTONE) k.count = (uint8_t)(2 + rand_next(s) % 3);
         if (id == B_GRAVEL && rand_next(s) % 10 == 0) k.item = I_FLINT;   /* 0.6: gravel sometimes gives flint, as in Beta */
+        if (id == B_LAPIS_ORE) k.count = (uint8_t)(4 + rand_next(s) % 5);   /* 0.7.1 */
+        if (id == B_CLAY || id == B_SNOW) k.count = 4;
+        if (id == B_SMOOTH_STONE) k.count = 2;
         drop_spawn(s, cx, cy, cz, &k, 10);
     }
     if (state_base(id) == B_LEAVES && rand_next(s) % 12 == 0) {
         Slot k;
         k.item = I_APPLE; k.count = 1; k.pad = 0; k.used = 0;
         drop_spawn(s, cx, cy, cz, &k, 10);
+    }
+    if (IS_LEAVES(state_base(id)) && !(tool && tool->tool == TOOL_SHEARS) && rand_next(s) % 20 == 0) {   /* 0.7.1: a sapling */
+        int lb = state_base(id);
+        sim_drop_item(s, cx, cy, cz, (item_t)(lb == B_BIRCH_LEAVES ? B_BIRCH_SAPLING : lb == B_SPRUCE_LEAVES ? B_SPRUCE_SAPLING : B_OAK_SAPLING), 1);
     }
     s->tired = (uint16_t)(s->tired + 30);
     wear(s, &ev);
@@ -722,12 +807,13 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         return (bid_t)state_with(it, ac >= as ? (cs > 0 ? "facing=south" : "facing=north") : (sn > 0 ? "facing=east" : "facing=west"));
     }
-    if (it == B_PLANK_SLAB || it == B_COBBLE_SLAB) {      /* the top half when aimed at the upper half or from below */
+    if (IS_LEAVES(it)) return (bid_t)state_with(it, "persistent=true");   /* 0.7.1: placed leaves never wither */
+    if (it == B_PLANK_SLAB || it == B_COBBLE_SLAB || it == B_STONE_SLAB || it == B_SANDSTONE_SLAB) {   /* the top half when aimed at the upper half or from below */
         fx32 frac = r->hy - FXI(r->y);
         if (r->py < r->y || (r->py == r->y && frac >= 2048)) return (bid_t)state_with(it, "type=top");
         return it;
     }
-    if (it == B_FURNACE || it == B_CHEST) {             /* the front looks back at the player */
+    if (it == B_FURNACE || it == B_CHEST || it == B_JACK_O_LANTERN) {   /* the front looks back at the player */
         fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         const char *f = ac >= as ? (cs > 0 ? "facing=north" : "facing=south") : (sn > 0 ? "facing=west" : "facing=east");
@@ -743,11 +829,11 @@ static const char *look_dir(const Sim *s)
     return ac >= as ? (cs > 0 ? "south" : "north") : (sn > 0 ? "east" : "west");
 }
 
-static bid_t door_state(const char *facing, int upper, int open)
+static bid_t door_state(int door, const char *facing, int upper, int open)   /* door: B_DOOR or B_IRON_DOOR */
 {
     char p[48];
     snprintf(p, sizeof(p), "facing=%s,half=%s,open=%s", facing, upper ? "upper" : "lower", open ? "true" : "false");
-    return (bid_t)state_with(B_DOOR, p);
+    return (bid_t)state_with(door, p);
 }
 
 /* opens or shuts both halves of a door */
@@ -761,7 +847,7 @@ static uint32_t use_door(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (!f) return 0;
     for (f += 7; f[n] && f[n] != ',' && n < 7; n++) facing[n] = f[n];
     facing[n] = 0;
-    lo = door_state(facing, 0, open); hi = door_state(facing, 1, open);
+    lo = door_state(B_DOOR, facing, 0, open); hi = door_state(B_DOOR, facing, 1, open);
     if (rs_door_powered(world_get(w, x, y, z))) { rs_door_set(w, s, x, y, z, open, 1); return SIM_EV_DOOR; }   /* 0.7 */
     set_block(w, s, x, ly, z, lo);
     if (state_base(world_get(w, x, ly + 1, z)) == B_DOOR) set_block(w, s, x, ly + 1, z, hi);
@@ -771,7 +857,7 @@ static uint32_t use_door(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 static uint32_t place_door(World *w, Sim *s, const RayHit *r, Slot *k)
 {
     const char *f = look_dir(s);
-    bid_t lo = door_state(f, 0, 0), hi = door_state(f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz);
+    bid_t lo = door_state(k->item, f, 0, 0), hi = door_state(k->item, f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz);
     if (r->py + 1 >= WORLD_H || (!open_cell(up) && !BLOCKS[up].liquid)) return 0;
     if (!BLOCKS[world_get(w, r->px, r->py - 1, r->pz)].solid) return 0;   /* it needs a floor */
     if (player_overlaps_block(&s->pl, r->px, r->py, r->pz) || player_overlaps_block(&s->pl, r->px, r->py + 1, r->pz)) return 0;
@@ -807,23 +893,23 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     }
     if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
     if (it == I_BOW) return bow_shoot(s);
-    if (it == I_EGG) return egg_throw(s);
+    if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s);
     if (it == I_FLINT_STEEL && r.hit) return portal_light(w, s, &r);   /* 0.7 */
     if (!r.hit) return eat(s);
     if (!it) return s->creative ? 0 : SIM_EV_NO_ITEM;
     if (it == I_REDSTONE) rs = 1;                       /* 0.7: redstone dust places wire */
     else if (it >= B_COUNT) return eat(s);              /* tools and plain items place nothing */
     else rs = (BLOCKS[it].flags & BF_ATTACH) || it == B_PISTON || it == B_STICKY_PISTON;
-    if ((it == B_PLANK_SLAB || it == B_COBBLE_SLAB) && base == it &&   /* slab on slab: a full block */
+    if ((it == B_PLANK_SLAB || it == B_COBBLE_SLAB || it == B_STONE_SLAB || it == B_SANDSTONE_SLAB) && base == it &&   /* slab on slab: a full block */
         ((BLOCKS[there].shape == SHAPE_SLAB_LOW && r.py > r.y) || (BLOCKS[there].shape == SHAPE_SLAB_HIGH && r.py < r.y))) {
-        st = it == B_PLANK_SLAB ? B_PLANKS : B_COBBLE;
+        st = it == B_PLANK_SLAB ? B_PLANKS : it == B_COBBLE_SLAB ? B_COBBLE : it == B_STONE_SLAB ? B_SMOOTH_STONE : B_SANDSTONE;
         if (!set_block(w, s, r.x, r.y, r.z, st)) return 0;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;
     }
     if (r.py < 0 || r.py >= WORLD_H) return 0;
     if (BLOCKS[there].flags & BF_REPLACE) { r.px = r.x; r.py = r.y; r.pz = r.z; }   /* over tall grass: it goes */
-    if (it == B_DOOR) return place_door(w, s, &r, k);
+    if (IS_DOOR(it)) return place_door(w, s, &r, k);
     there = world_get(w, r.px, r.py, r.pz);
     if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
     if (rs) {
@@ -865,6 +951,13 @@ static int want(uint8_t bit, const SimIn *in, int8_t *wait)
 }
 
 /* ---- screens: moving stacks, crafting ---- */
+static int armor_fits(int slot, const Slot *k)        /* 0.7.1: only a helmet goes on the head, and so on */
+{
+    const ItemInfo *t;
+    if (slot < SLOT_ARMOR || slot >= SLOT_ARMOR + ARMOR_N) return 1;
+    t = item_info(k->item);
+    return t && t->tool == TOOL_ARMOR && t->tier == slot - SLOT_ARMOR;
+}
 static void do_op(World *w, Sim *s, const SimIn *in)
 {
     Slot *a = sim_slot(s, in->a), *b = sim_slot(s, in->b);
@@ -893,6 +986,7 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     if (s->open == OPEN_FURNACE && in->b == SLOT_C + FURN_OUT) return;   /* the output only empties */
     t = item_info(a->item);
     if (!t) return;
+    if (!armor_fits(in->b, a) || (in->op == OP_MOVE && b->count && !armor_fits(in->a, b))) return;   /* 0.7.1 */
     if (in->op == OP_MOVE && (b->count && (b->item != a->item || t->stack == 1))) {
         Slot x = *a; *a = *b; *b = x;                   /* different things: swap */
         return;
@@ -990,6 +1084,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     }
     if (!s->health) {                                   /* everything carried stays where the player fell */
         spill(s, p->x, p->y + 2048, p->z, s->inv.s, INV_N, 40);
+        spill(s, p->x, p->y + 2048, p->z, s->armor, ARMOR_N, 40);   /* 0.7.1 */
         respawn(s);
         *ev |= SIM_EV_DIED;
     }
@@ -1012,6 +1107,73 @@ static void furnace_look(World *w, const BlockEnt *e)
     want[n] = 0;
     if (e->burn) memcpy(want + n, ",lit=true", 10);
     world_set(w, e->x, e->y, e->z, (bid_t)state_with(B_FURNACE, want));
+}
+
+/* 0.7.1: random ticks. Each tick, 3 cells in each 16-high section of the 3 x 3 columns get a turn, picked by a
+ * hash of the tick (never the run's random numbers, so a world with nothing that grows runs as before).
+ * For now only saplings use the turn */
+static void grow_tick(World *w, Sim *s)
+{
+    int c, sy, k;
+    for (c = 0; c < 9; c++) for (sy = 0; sy < WORLD_H / 16; sy++) for (k = 0; k < 3; k++) {
+        uint32_t h = mix32(mix32(0x6A0E0000u ^ s->ticks, (uint32_t)(c * 64 + sy * 4 + k)), (uint32_t)s->area_cx ^ ((uint32_t)s->area_cz << 16));
+        int32_t x = near_x0(s) + (c % 3) * 16 + (int32_t)(h & 15), y = sy * 16 + (int32_t)((h >> 4) & 15), z = near_z0(s) + (c / 3) * 16 + (int32_t)((h >> 8) & 15);
+        if (IS_SAPLING(state_base(world_get(w, x, y, z)))) sim_grow(w, s, x, y, z, h >> 12);
+    }
+}
+
+/* the tree a sapling becomes: the same shapes the world makes, if there is room */
+static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind, uint32_t r)
+{
+    int trunk = 4 + (int)(r % 3), dy, a, b;
+    int32_t h = y - 1, top;
+    bid_t log = kind == B_BIRCH_SAPLING ? B_BIRCH_LOG : kind == B_SPRUCE_SAPLING ? B_SPRUCE_LOG : B_LOG;
+    bid_t leaves = kind == B_BIRCH_SAPLING ? B_BIRCH_LEAVES : kind == B_SPRUCE_SAPLING ? B_SPRUCE_LEAVES : B_LEAVES;
+    if (kind == B_SPRUCE_SAPLING) trunk += 2;
+    if (kind == B_BIRCH_SAPLING) trunk += 1;
+    top = h + trunk;
+    if (top + 2 >= WORLD_H) return 0;
+    for (dy = 2; dy < trunk + 2; dy++) {                /* room for the trunk and the top */
+        bid_t at = world_get(w, x, h + dy, z);
+        if (at != B_AIR && !(BLOCKS[at].flags & BF_REPLACE) && !IS_LEAVES(state_base(at))) return 0;
+    }
+    if (state_base(world_get(w, x, h, z)) == B_GRASS) set_block(w, s, x, h, z, B_DIRT);
+    for (dy = 1; dy < trunk; dy++) set_block(w, s, x, h + dy, z, log);
+    if (kind == B_SPRUCE_SAPLING) {
+        for (dy = 1; dy >= 3 - trunk; dy--) {
+            int k = 1 - dy, rr = k == 0 ? 0 : k <= 2 ? 1 : 2;
+            for (b = -rr; b <= rr; b++) for (a = -rr; a <= rr; a++) {
+                bid_t at;
+                if (rr == 2 && (a == rr || a == -rr) && (b == rr || b == -rr)) continue;
+                at = world_get(w, x + a, top + dy, z + b);
+                if (at == B_AIR || (BLOCKS[at].flags & BF_REPLACE)) set_block(w, s, x + a, top + dy, z + b, leaves);
+            }
+        }
+    } else {
+        for (dy = -2; dy <= 1; dy++) {
+            int rr = dy < 0 ? 2 : 1;
+            for (b = -rr; b <= rr; b++) for (a = -rr; a <= rr; a++) {
+                bid_t at;
+                if ((a == rr || a == -rr) && (b == rr || b == -rr) && dy >= 0) continue;
+                at = world_get(w, x + a, top + dy, z + b);
+                if (at == B_AIR || (BLOCKS[at].flags & BF_REPLACE)) set_block(w, s, x + a, top + dy, z + b, leaves);
+            }
+        }
+    }
+    return 1;
+}
+
+/* one random tick of a sapling: with light it grows half way, then into a tree. r is the turn's own randomness */
+int sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
+{
+    bid_t id = world_get(w, x, y, z);
+    int base = state_base(id);
+    uint8_t l = world_light(w, x, y, z);
+    int sky = (l >> 4) - sky_dark(s->time), lit = (l & 15) > sky ? (l & 15) : sky;
+    if (!IS_SAPLING(base) || lit < 9 || (r & 1)) return 0;
+    if (!(BLOCKS[id].props && strstr(BLOCKS[id].props, "stage=1")))
+        return set_block(w, s, x, y, z, (bid_t)state_with(base, "stage=1"));
+    return grow_tree(w, s, x, y, z, base, r >> 1);
 }
 
 uint32_t sim_step(World *w, Sim *s, const SimIn *in)
@@ -1084,6 +1246,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     falls_tick(w, s);
     rs_plates_tick(w, s);                               /* 0.7 */
     ev |= portal_tick(w, s);
+    grow_tick(w, s);                                    /* 0.7.1 */
     updates_tick(w, s);
 
     s->ticks++;
@@ -1118,6 +1281,7 @@ uint32_t sim_digest(const Sim *s)
         h = mix_slots(h, e->s, CHEST_N);
     }
     h = mix32(h, s->food | ((uint32_t)s->tired << 8));
+    h = mix32(mix_slots(h, s->armor, ARMOR_N), s->armor_carry);   /* 0.7.1 */
     for (i = 0; i < DROP_MAX; i++) {
         const Drop *d = &s->drop[i];
         if (!d->k.count) continue;
@@ -1278,6 +1442,8 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += 2;
     for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_pack(&s->fall[i], o);
     o[0] = s->portal; o[1] = s->port_cool; o[2] = s->port_build;   /* 0.7 */
+    o = put_slots(o + 3, s->armor, ARMOR_N);           /* 0.7.1 */
+    o[0] = s->armor_carry;
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -1331,4 +1497,6 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += 2;
     for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_unpack(&s->fall[i], o);
     s->portal = o[0]; s->port_cool = o[1] ? 1 : 0; s->port_build = o[2] ? 1 : 0;   /* 0.7 */
+    o = get_slots(o + 3, s->armor, ARMOR_N);           /* 0.7.1 */
+    s->armor_carry = (uint8_t)(o[0] % 25);
 }

@@ -50,7 +50,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     { "Lava", "lava", NULL, 0, 1, 15, { T_LAVA, T_LAVA, T_LAVA, T_LAVA, T_LAVA, T_LAVA }, B_AIR, 255, TOOL_NONE, 0, SHAPE_CUBE, LIQ_LAVA, 0, 0 },
     BLF("Obsidian",    "obsidian",       1, 1, T_OBSIDIAN,      T_OBSIDIAN,       T_OBSIDIAN,      B_OBSIDIAN,   250, TOOL_PICK,   4, 0),
     BLF("Ice",         "ice",            1, 0, T_ICE,           T_ICE,            T_ICE,           B_AIR,          5, TOOL_PICK,   0, 0),
-    BLF("Snow",        "snow_block",     1, 1, T_SNOW,          T_SNOW,           T_SNOW,          B_SNOW,         2, TOOL_SHOVEL, 0, 0),
+    BLF("Snow",        "snow_block",     1, 1, T_SNOW,          T_SNOW,           T_SNOW,          I_SNOWBALL,     2, TOOL_SHOVEL, 1, 0),
     BLF("Cactus",      "cactus",         1, 1, T_CACTUS_TOP,    T_CACTUS_SIDE,    T_CACTUS_TOP,    B_CACTUS,       4, TOOL_NONE,   0, BF_PLANT),
     PLANT("Tall grass",  "tall_grass", T_TALL_GRASS, B_AIR,       BF_REPLACE),
     PLANT("Dandelion",   "dandelion",  T_DANDELION,  B_DANDELION, 0),
@@ -65,10 +65,10 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLF("Pumpkin",       "pumpkin",        1, 1, T_PUMPKIN_TOP, T_PUMPKIN_SIDE, T_PUMPKIN_TOP, B_PUMPKIN,     10, TOOL_AXE,    0, 0),
     PLANT("Brown mushroom","brown_mushroom", T_BROWN_MUSHROOM, B_BROWN_MUSHROOM, 0),
     PLANT("Red mushroom",  "red_mushroom",   T_RED_MUSHROOM,   B_RED_MUSHROOM,   0),
-    BLF("Clay",          "clay",           1, 1, T_CLAY,        T_CLAY,         T_CLAY,        B_CLAY,         6, TOOL_SHOVEL, 0, 0),
-    BLF("Lapis ore",     "lapis_ore",      1, 1, T_LAPIS_ORE,   T_LAPIS_ORE,    T_LAPIS_ORE,   B_LAPIS_ORE,   30, TOOL_PICK,   2, 0),
+    BLF("Clay",          "clay",           1, 1, T_CLAY,        T_CLAY,         T_CLAY,        I_CLAY_BALL,    6, TOOL_SHOVEL, 0, 0),
+    BLF("Lapis ore",     "lapis_ore",      1, 1, T_LAPIS_ORE,   T_LAPIS_ORE,    T_LAPIS_ORE,   I_LAPIS,       30, TOOL_PICK,   2, 0),
     BLF("Redstone ore",  "redstone_ore",   1, 1, T_REDSTONE_ORE,T_REDSTONE_ORE, T_REDSTONE_ORE,I_REDSTONE,    30, TOOL_PICK,   3, 0),
-    { "Snow layer", "snow", NULL, 0, 0, 0, { T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW }, B_AIR, 1, TOOL_SHOVEL, 0, SHAPE_LAYER, 0, 0, BF_PLANT | BF_REPLACE },
+    { "Snow layer", "snow", NULL, 0, 0, 0, { T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW }, I_SNOWBALL, 1, TOOL_SHOVEL, 1, SHAPE_LAYER, 0, 0, BF_PLANT | BF_REPLACE },
     /* 0.6 */
     BLK("Wool",        "white_wool",     NULL,          1, 1,  0, T_WOOL,        T_WOOL,        T_WOOL,       B_WOOL,       8, TOOL_NONE,   0),
     BLK("Mossy cobble","mossy_cobblestone", NULL,       1, 1,  0, T_MOSSY_COBBLE,T_MOSSY_COBBLE,T_MOSSY_COBBLE,B_MOSSY_COBBLE,20, TOOL_PICK, 1),
@@ -93,6 +93,25 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLF("Netherrack",  "netherrack",     1, 1, T_NETHERRACK,    T_NETHERRACK,     T_NETHERRACK,    B_NETHERRACK,   4, TOOL_PICK,   1, 0),
     BLF("Soul sand",   "soul_sand",      1, 1, T_SOUL_SAND,     T_SOUL_SAND,      T_SOUL_SAND,     B_SOUL_SAND,    5, TOOL_SHOVEL, 0, 0),
     { "Glowstone",   "glowstone",     NULL, 1, 1, 15, { T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE }, I_GLOWSTONE_DUST, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
+    /* 0.7.1: filling the gaps. New whole cubes are drawn as shapes (SHAPE_BLOCK), so they may use any texture number */
+    PLANT("Oak sapling",    "oak_sapling",    T_OAK_SAPLING,    B_OAK_SAPLING,    0),
+    PLANT("Birch sapling",  "birch_sapling",  T_BIRCH_SAPLING,  B_BIRCH_SAPLING,  0),
+    PLANT("Spruce sapling", "spruce_sapling", T_SPRUCE_SAPLING, B_SPRUCE_SAPLING, 0),
+    SHP("Iron door",         "iron_door",          "facing=south,half=lower,open=false", T_IRON_DOOR_LOW, B_IRON_DOOR, 50, TOOL_PICK, 1, SHAPE_PANEL_Z0),
+    SHP("Stone slab",        "stone_slab",         "type=bottom",  T_SLAB_SIDE,      B_STONE_SLAB,     20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
+    SHP("Sandstone slab",    "sandstone_slab",     "type=bottom",  T_SANDSTONE_SIDE, B_SANDSTONE_SLAB, 20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
+    { "Smooth stone",  "smooth_stone",   NULL, 1, 1, 0, { T_SLAB_SIDE, T_SLAB_SIDE, T_SLAB_TOP, T_SLAB_TOP, T_SLAB_SIDE, T_SLAB_SIDE },
+      B_STONE_SLAB, 20, TOOL_PICK, 1, SHAPE_BLOCK, 0, 0, 0 },          /* two stone slabs, one on the other: breaks into both */
+    { "Jack o'lantern", "jack_o_lantern", "facing=south", 1, 1, 15, { T_PUMPKIN_SIDE, T_PUMPKIN_SIDE, T_PUMPKIN_TOP, T_PUMPKIN_TOP, T_JACK_FACE, T_PUMPKIN_SIDE },
+      B_JACK_O_LANTERN, 10, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Iron block",    "iron_block",     NULL, 1, 1, 0, { T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK },
+      B_IRON_BLOCK, 50, TOOL_PICK, 2, SHAPE_BLOCK, 0, 0, 0 },
+    { "Gold block",    "gold_block",     NULL, 1, 1, 0, { T_GOLD_BLOCK, T_GOLD_BLOCK, T_GOLD_BLOCK, T_GOLD_BLOCK, T_GOLD_BLOCK, T_GOLD_BLOCK },
+      B_GOLD_BLOCK, 30, TOOL_PICK, 3, SHAPE_BLOCK, 0, 0, 0 },
+    { "Diamond block", "diamond_block",  NULL, 1, 1, 0, { T_DIAMOND_BLOCK, T_DIAMOND_BLOCK, T_DIAMOND_BLOCK, T_DIAMOND_BLOCK, T_DIAMOND_BLOCK, T_DIAMOND_BLOCK },
+      B_DIAMOND_BLOCK, 50, TOOL_PICK, 3, SHAPE_BLOCK, 0, 0, 0 },
+    { "Lapis block",   "lapis_block",    NULL, 1, 1, 0, { T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK },
+      B_LAPIS_BLOCK, 30, TOOL_PICK, 2, SHAPE_BLOCK, 0, 0, 0 },
 };
 typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
 int STATE_COUNT = B_COUNT;
@@ -307,6 +326,42 @@ static void redstone_states(void)
     }
 }
 
+/* 0.7.1: the new blocks' states, after every older one so no older state moves */
+static void gap_states(void)
+{
+    static const uint8_t SHUT[4] = { SHAPE_PANEL_Z0, SHAPE_PANEL_Z3, SHAPE_PANEL_X0, SHAPE_PANEL_X3 };
+    static const uint8_t OPEN[4] = { SHAPE_PANEL_X0, SHAPE_PANEL_X3, SHAPE_PANEL_Z3, SHAPE_PANEL_Z0 };
+    static const uint8_t FRONT[4] = { 4, 5, 0, 1 };
+    static char door[2][16][64], jack[4][16];
+    BlockInfo *b;
+    int f, h, o, p, i;
+    BLOCKS[B_STONE_SLAB].tex[2] = BLOCKS[B_STONE_SLAB].tex[3] = T_SLAB_TOP;
+    BLOCKS[B_SANDSTONE_SLAB].tex[2] = BLOCKS[B_SANDSTONE_SLAB].tex[3] = T_SANDSTONE_TOP;
+    add_state(B_STONE_SLAB, "type=top")->shape = SHAPE_SLAB_HIGH;
+    add_state(B_SANDSTONE_SLAB, "type=top")->shape = SHAPE_SLAB_HIGH;
+    for (p = 0; p < 2; p++)                          /* an iron door has every state a wooden door has */
+        for (f = 0, i = 0; f < 4; f++) for (h = 0; h < 2; h++) for (o = 0; o < 2; o++, i++) {
+            if (!p && !f && !h && !o) continue;          /* the default state */
+            snprintf(door[p][i], sizeof(door[p][i]), "facing=%s,half=%s,open=%s%s", FACING[f], h ? "upper" : "lower",
+                     o ? "true" : "false", p ? ",powered=true" : "");
+            b = add_state(B_IRON_DOOR, door[p][i]);
+            b->shape = o ? OPEN[f] : SHUT[f];
+            if (h) memset(b->tex, T_IRON_DOOR_TOP, 6);
+        }
+    add_state(B_LEAVES, "persistent=true");           /* leaves the player put down never decay */
+    add_state(B_BIRCH_LEAVES, "persistent=true");
+    add_state(B_SPRUCE_LEAVES, "persistent=true");
+    for (f = 1; f < 4; f++) {                        /* a jack o'lantern's face looks back at the player, like a furnace */
+        snprintf(jack[f], sizeof(jack[f]), "facing=%s", FACING[f]);
+        b = add_state(B_JACK_O_LANTERN, jack[f]);
+        b->tex[0] = b->tex[1] = b->tex[4] = b->tex[5] = T_PUMPKIN_SIDE;
+        b->tex[FRONT[f]] = T_JACK_FACE;
+    }
+    add_state(B_OAK_SAPLING, "stage=1");              /* half grown: the next growth makes a tree */
+    add_state(B_BIRCH_SAPLING, "stage=1");
+    add_state(B_SPRUCE_SAPLING, "stage=1");
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -338,6 +393,7 @@ void registry_init(void)
     shaped_states();
     world_states();
     redstone_states();
+    gap_states();
 }
 
 int state_base(bid_t id)
@@ -649,6 +705,50 @@ void tex_generate(int t, uint16_t out[256])
         case T_PORTAL:
             c = speck(t, (x + y) / 3, (x - y + 16) / 3, 100, 30, 200, 40);
             break;
+        /* 0.7.1 */
+        case T_OAK_SAPLING:
+        case T_BIRCH_SAPLING:
+        case T_SPRUCE_SAPLING: {                                      /* a thin stem with a small crown */
+            int dx = x - 8, dy = y - 6;
+            if ((x == 7 || x == 8) && y >= 8) c = t == T_BIRCH_SAPLING ? rgb(210, 208, 196) : rgb(104, 76, 44);
+            else if (t == T_SPRUCE_SAPLING ? (y >= 2 && y <= 10 && (dx < 0 ? -dx : dx) <= (y - 2) / 2)
+                                           : (dx * dx + dy * dy <= 16 && (h % 5)))
+                c = t == T_OAK_SAPLING ? speck(t, x, y, 70, 140, 48, 18) : t == T_BIRCH_SAPLING ? speck(t, x, y, 110, 156, 70, 18)
+                                                                         : speck(t, x, y, 44, 90, 58, 14);
+            else c = 0;
+        } break;
+        case T_IRON_DOOR_LOW:
+        case T_IRON_DOOR_TOP:
+            if (x == 0 || x == 15 || y == 0 || y == 15) c = rgb(150, 150, 156);
+            else if (t == T_IRON_DOOR_TOP && x >= 3 && x <= 12 && y >= 3 && y <= 7 && x != 7 && x != 8) c = 0;   /* two small windows */
+            else if (t == T_IRON_DOOR_LOW && x == 12 && y >= 1 && y <= 2) c = rgb(70, 70, 74);
+            else if (x == 7 || x == 8) c = rgb(176, 176, 182);
+            else c = speck(t, x / 4, y / 2, 206, 206, 212, 6);
+            break;
+        case T_SLAB_SIDE:                                                 /* smooth stone, with the seam between two halves */
+            c = (y == 0 || y == 7 || y == 8 || y == 15) ? rgb(120, 120, 124) : speck(t, x / 4, y / 4, 168, 168, 172, 4);
+            break;
+        case T_SLAB_TOP:
+            c = (x == 0 || y == 0 || x == 15 || y == 15) ? rgb(130, 130, 134) : speck(t, x / 4, y / 4, 172, 172, 176, 4);
+            break;
+        case T_JACK_FACE: {                                               /* the pumpkin side with a lit face cut in */
+            int eye = y >= 3 && y <= 6 && ((x >= 3 && x <= 5) || (x >= 10 && x <= 12)) && (y - 3 >= (x <= 5 ? 5 - x : x - 10));
+            int nose = y >= 7 && y <= 8 && x >= 7 && x <= 8;
+            int mouth = (y >= 10 && y <= 12 && x >= 3 && x <= 12) && !(y == 10 && (x == 5 || x == 10)) && !(y == 12 && (x == 7 || x == 8));
+            if (eye || nose || mouth) c = speck(t, x, y, 255, 220, 80, 20);
+            else c = (x % 4 == 0) ? speck(t, x, y, 170, 88, 16, 8) : speck(t, x, y, 220, 128, 28, 10);
+        } break;
+        case T_IRON_BLOCK:
+        case T_GOLD_BLOCK:
+        case T_DIAMOND_BLOCK:
+        case T_LAPIS_BLOCK: {                                             /* a polished block with a bevelled edge */
+            static const uint8_t COL[4][3] = { { 220, 220, 224 }, { 250, 214, 60 }, { 110, 230, 222 }, { 40, 70, 180 } };
+            const uint8_t *k = COL[t - T_IRON_BLOCK];
+            int edge = x == 0 || y == 0 || x == 15 || y == 15, lit = x == 1 || y == 1;
+            if (edge) c = rgb(k[0] * 3 / 5, k[1] * 3 / 5, k[2] * 3 / 5);
+            else if (lit) c = rgb(k[0] + 30, k[1] + 30, k[2] + 30);
+            else c = speck(t, x / 2, y / 2, k[0], k[1], k[2], 8);
+        } break;
         default:
             if (t >= T_REPEATER && t < T_REPEATER + 8) {               /* a stone slab with an arrow along its facing */
                 static const int8_t D[4][2] = { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } };

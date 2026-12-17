@@ -29,6 +29,9 @@ enum {
     B_TORCH, B_REDSTONE_TORCH, B_WIRE, B_LEVER, B_BUTTON, B_STONE_PLATE, B_WOOD_PLATE,   /* 0.7: redstone */
     B_REPEATER, B_PISTON, B_STICKY_PISTON, B_PISTON_HEAD,
     B_PORTAL, B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE,                                    /* 0.7: the Nether */
+    B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, B_IRON_DOOR,                       /* 0.7.1: filling the gaps */
+    B_STONE_SLAB, B_SANDSTONE_SLAB, B_SMOOTH_STONE, B_JACK_O_LANTERN,
+    B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK,
     B_COUNT
 };
 enum {
@@ -45,7 +48,10 @@ enum {
     T_TORCH, T_RTORCH_ON, T_RTORCH_OFF, T_WIRE_OFF, T_WIRE_ON, T_LEVER, T_LEVER_ON,   /* drawn only on shaped blocks, so any number */
     T_REPEATER,                                     /* 8 of them: facing south, north, east, west; then the same lit */
     T_PISTON_SIDE = T_REPEATER + 8, T_PISTON_BACK, T_PISTON_FACE, T_STICKY_FACE, T_PISTON_INNER,
-    T_PORTAL, T_COUNT
+    T_PORTAL,
+    T_OAK_SAPLING, T_BIRCH_SAPLING, T_SPRUCE_SAPLING, T_IRON_DOOR_LOW, T_IRON_DOOR_TOP,   /* 0.7.1, on shaped blocks only */
+    T_SLAB_SIDE, T_SLAB_TOP, T_JACK_FACE, T_IRON_BLOCK, T_GOLD_BLOCK, T_DIAMOND_BLOCK, T_LAPIS_BLOCK,
+    T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -77,6 +83,8 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
 #define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
 #define IS_LEAVES(b) ((b) == B_LEAVES || (b) == B_BIRCH_LEAVES || (b) == B_SPRUCE_LEAVES)
 #define IS_LOG(b)    ((b) == B_LOG || (b) == B_BIRCH_LOG || (b) == B_SPRUCE_LOG)   /* default states only */
+#define IS_DOOR(b)   ((b) == B_DOOR || (b) == B_IRON_DOOR)                          /* 0.7.1 */
+#define IS_SAPLING(b) ((b) == B_OAK_SAPLING || (b) == B_BIRCH_SAPLING || (b) == B_SPRUCE_SAPLING)
 #define LIQ_FALLING 8
 int liquid_state(int liquid, int level);          /* the water or lava state with that level */
 /* shaped blocks (slabs, stairs, doors) are made of boxes in quarter-block units, 0..4 on each axis */
@@ -242,9 +250,17 @@ enum {
     I_ARROW, I_GUNPOWDER, I_BOW, I_FLINT,
     I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC,   /* 0.6.1 */
     I_REDSTONE, I_FLINT_STEEL, I_GLOWSTONE_DUST,                        /* 0.7 */
+    I_PAPER, I_SUGAR, I_BOWL, I_MUSHROOM_STEW, I_CLAY_BALL, I_BRICK, I_LAPIS, I_SNOWBALL,   /* 0.7.1 */
+    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS,   /* armor: 5 kinds, 4 pieces each, in this order */
+    I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS,
+    I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS,
+    I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS,
+    I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS,
     I_END
 };
-enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS };
+enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR };   /* 0.7.1: armor (tier = its slot) */
+#define ARMOR_N 4                     /* helmet, chestplate, leggings, boots */
+#define SLOT_ARMOR 40                 /* screen slots 40..43: what the player wears */
 typedef struct {
     const char *name, *id_name;
     uint8_t stack;        /* most in one slot */
@@ -353,7 +369,7 @@ typedef struct {
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
-enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL };   /* 0.7: a ghast's fireball */
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL };   /* 0.7: a ghast's fireball; 0.7.1 snowballs */
 /* 0.6.1: sand or gravel on its way down */
 #define FALL_MAX 16
 typedef struct { fx32 x, y, z, vy; bid_t id; } Fall;   /* id 0 = free */
@@ -402,7 +418,11 @@ typedef struct {
     uint8_t   portal;                 /* 0.7: ticks stood in a portal */
     uint8_t   port_cool;              /* ticks before a portal can take the player again */
     uint8_t   port_build;             /* 1: just went through; find or build the portal on this side once the land is in */
+    Slot      armor[ARMOR_N];         /* 0.7.1: helmet, chestplate, leggings, boots */
+    uint8_t   armor_carry;            /* damage armor took off, in 25ths, carried to the next hit */
 } Sim;
+int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
+int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block; 1 if it changed */
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
 int      sim_ready(const World *w, const Sim *s);
@@ -416,7 +436,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
                         + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
-                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal */
+                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -434,7 +454,7 @@ int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, i
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    8             /* the block/item set this build knows (8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    9             /* the block/item set this build knows (9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

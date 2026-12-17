@@ -97,6 +97,21 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
   shoot fireballs and **zombie pigmen** that leave you alone until you hit one.
 - The recipe list now shows every recipe, and long recipes take two lines.
 
+## Filling the gaps (0.7.1)
+- **Saplings:** leaves now and then drop a sapling (oak leaves also an apple). Plant one on grass or dirt in good light and it
+  grows into a tree of its kind. **Leaves wither** a little while after the last log near them is gone; leaves you place stay.
+- **Iron door:** opens only with redstone (lever, button, plate), not by hand. **Stone and sandstone slabs**; two stone slabs
+  on top of each other make smooth stone, which breaks back into two slabs.
+- **Uses for old blocks:** sugar cane makes paper and sugar, a pumpkin and a torch make a **jack o'lantern** (light 15),
+  mushrooms and a bowl make **mushroom stew** (6 food, the bowl comes back), clay drops clay balls that fire into bricks
+  (4 bricks make a brick block), lapis ore drops 4 to 8 lapis, snow drops snowballs you can throw.
+- **Ore blocks:** iron, gold, diamond and lapis blocks from 9 of each, and back again.
+- **Armor:** leather, iron, gold and diamond helmets, chestplates, leggings and boots (chain mail in creative). Put them in the
+  4 armor slots on the items screen. Armor takes off part of the damage from creatures, arrows, explosions and cactus
+  (a full diamond or iron set up to 80%) and wears out; falls, lava, fire and drowning go straight through. The hearts row
+  shows an armor row above it when you wear any.
+- The creative item grid now has pages (there are more items than fit one screen).
+
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;
@@ -111,6 +126,7 @@ Worlds made by 0.3 open in 0.4 and are upgraded the first time they are opened; 
 In the same way 0.4 worlds open in 0.4.1 (full food, nothing on the ground) and are then too new for 0.4,
 0.4.1 worlds open in 0.5 (still with classic terrain) and are then too new for 0.4.1, 0.5 worlds open in 0.5.1 and are then too new for 0.5,
 and 0.5.1 worlds open in 0.6 (no dungeons in their terrain) and are then too new for 0.5.1.
+0.7 worlds open in 0.7.1 (nothing worn) and are then too new for 0.7.
 
 ## Import Save
 Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.
@@ -122,7 +138,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim 926747CF`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`F6CF6C72`) and the new simulation check (`sim AE408C9D`). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core

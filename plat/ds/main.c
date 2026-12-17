@@ -261,7 +261,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         glTranslatef32((a->x - sc->ex) / 4, (a->y - sc->ey) / 4, (a->z - sc->ez) / 4);
         glRotateYi(yaw_toward(a->vx, a->vz) / 2);
         glBegin(GL_QUADS);
-        box16(a->from == ARROW_EGG ? &EGG : &STICK, 0, 15);   /* a thrown egg is a small white box */
+        box16(a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? &EGG : &STICK, 0, 15);   /* a thrown egg is a small white box */
         glPopMatrix(1);
         *budget -= 6;
     }

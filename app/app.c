@@ -15,7 +15,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.7"
+#define VERSION "0.7.1"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
@@ -625,9 +625,20 @@ static void draw_status(Canvas *top)
             fill(top, x0 + i * 8, 12, 7, 7, COL(5, 3, 1));
             if (f >= 1) fill(top, x0 + i * 8 + 1, 13, f >= 2 ? 5 : 2, 5, COL(28, 17, 5));
         }
-        if (A.sim.air < AIR_MAX) {
-            int b = (A.sim.air + 29) / 30;
-            for (i = 0; i < b; i++) fill(top, x0 + i * 8 + 1, 21, 5, 5, COL(12, 20, 31));
+        {
+            int ar = sim_armor(&A.sim), ay = 21;              /* 0.7.1: armor points, 2 to a box, under the food */
+            if (ar) {
+                for (i = 0; i < 10; i++) {
+                    int a = ar - i * 2;
+                    fill(top, x0 + i * 8, 21, 7, 7, COL(4, 4, 5));
+                    if (a >= 1) fill(top, x0 + i * 8 + 1, 22, a >= 2 ? 5 : 2, 5, COL(24, 24, 26));
+                }
+                ay = 30;
+            }
+            if (A.sim.air < AIR_MAX) {
+                int b = (A.sim.air + 29) / 30;
+                for (i = 0; i < b; i++) fill(top, x0 + i * 8 + 1, ay, 5, 5, COL(12, 20, 31));
+            }
         }
     }
     if (A.sim.dig && A.sim.dig_need) {
@@ -649,6 +660,7 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     t = mix(t, (uint32_t)A.readonly);
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
     t = mix(mix(mix(mix(t, A.sim.health), A.sim.food), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
+    t = mix(t, (uint32_t)sim_armor(&A.sim));
     b = mix(mix(b, A.sim.inv.sel), A.save.meta.creative);
     for (i = 0; i < HOTBAR_N; i++)
         b = mix(mix(mix(b, A.sim.inv.s[i].item), A.sim.inv.s[i].count), A.sim.inv.s[i].used);
@@ -819,11 +831,15 @@ static int items_screen(const Input *in, Canvas *bot)
         text(bot, bx + 196, 175, buf, COL(22, 22, 22), 1);
         return 1;
     }
-    if (A.inv_page == 2) {                                /* creative: pick anything into the hotbar */
+    if (A.inv_page == 2) {                                /* creative: pick anything into the hotbar, 6 rows to a page */
+        int n = 0, pages;
+        while (CREATIVE_ITEMS[n]) n++;
+        pages = (n + 53) / 54;
+        if (A.page >= pages) A.page = 0;
         centred(bot, 4, "Tap to put in the selected slot", COL(31, 31, 31), 1);
-        for (i = 0; CREATIVE_ITEMS[i]; i++) {
+        for (i = A.page * 54; i < n && i < A.page * 54 + 54; i++) {
             Slot k;
-            int x = x0 + (i % 9) * SL, y = 20 + (i / 9) * SL;
+            int x = x0 + (i % 9) * SL, y = 20 + (i % 54 / 9) * SL;
             memset(&k, 0, sizeof(k));
             k.item = CREATIVE_ITEMS[i]; k.count = 1;
             draw_slot(bot, x, y, SL, &k, 0, 0);
@@ -833,7 +849,11 @@ static int items_screen(const Input *in, Canvas *bot)
             draw_slot(bot, x0 + i * SL, 132, SL, &A.sim.inv.s[i], i == A.sim.inv.sel, 0);
             if (slot_hit(x0 + i * SL, 132)) A.sim.inv.sel = (uint8_t)i;
         }
-        if (button(bot, bx, 170, 58, 20, "Items") || back) A.inv_page = 0;
+        if (button(bot, bx, 170, 58, 20, "Items") || back) { A.inv_page = 0; A.page = 0; }
+        if (button(bot, bx + 62, 170, 58, 20, "Prev") && A.page > 0) A.page--;
+        if (button(bot, bx + 124, 170, 58, 20, "Next") && A.page + 1 < pages) A.page++;
+        snprintf(buf, sizeof(buf), "%d/%d", A.page + 1, pages);
+        text(bot, bx + 196, 175, buf, COL(22, 22, 22), 1);
         return 1;
     }
 
@@ -860,7 +880,12 @@ static int items_screen(const Input *in, Canvas *bot)
             snprintf(buf, sizeof(buf), "Health %d/%d  Food %d/%d", A.sim.health, HEALTH_MAX, A.sim.food, FOOD_MAX);
             centred(bot, 20, buf, COL(22, 22, 22), 1);
         }
-        centred(bot, 40, A.pick >= 0 ? "Now tap where it goes" : "Tap a stack to pick it up", COL(20, 22, 24), 1);
+        centred(bot, 36, A.pick >= 0 ? "Now tap where it goes" : "Tap a stack to pick it up", COL(20, 22, 24), 1);
+        if (!A.sim.creative) {                          /* 0.7.1: what the player wears: head, body, legs, feet */
+            for (i = 0; i < ARMOR_N; i++) slot_box(bot, x0 + i * SL, 50, SLOT_ARMOR + i);
+            snprintf(buf, sizeof(buf), "Armor %d/20", sim_armor(&A.sim));
+            text(bot, x0 + ARMOR_N * SL + 8, 55, buf, COL(22, 22, 22), 1);
+        }
     }
     for (i = 9; i < INV_N; i++) slot_box(bot, x0 + (i % 9) * SL, 74 + (i / 9 - 1) * SL, i);
     for (i = 0; i < HOTBAR_N; i++) slot_box(bot, x0 + i * SL, 132, i);

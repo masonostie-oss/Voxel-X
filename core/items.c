@@ -57,6 +57,30 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     { "Redstone",       "redstone",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     T("Flint and steel","flint_and_steel",TOOL_NONE,   0, 1, 64),
     { "Glowstone dust", "glowstone_dust", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    /* 0.7.1 */
+    { "Paper",          "paper",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Sugar",          "sugar",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Bowl",           "bowl",           64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Mushroom stew",  "mushroom_stew",   1, TOOL_NONE, 0, 1, 0, 6, 0, 0, 0, I_BOWL },
+    { "Clay ball",      "clay_ball",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, I_BRICK, 0 },
+    { "Brick",          "brick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Lapis lazuli",   "lapis_lazuli",   64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Snowball",       "snowball",       16, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    /* armor: tier is the slot it is worn in, speed the material (wear as in Beta: base uses x 3, doubled per level) */
+#define A(n, id, slot, lv) { n, id, 1, TOOL_ARMOR, slot, lv, (uint16_t)(ARMOR_USES(slot) * 3 << (lv)), 0, 0, 0, 0, 0 }
+#define ARMOR_USES(slot) ((slot) == 0 ? 11 : (slot) == 1 ? 16 : (slot) == 2 ? 15 : 13)
+    A("Leather cap",        "leather_helmet",        0, 0), A("Leather tunic",        "leather_chestplate",    1, 0),
+    A("Leather pants",      "leather_leggings",      2, 0), A("Leather boots",        "leather_boots",         3, 0),
+    A("Chain helmet",       "chainmail_helmet",      0, 1), A("Chain chestplate",     "chainmail_chestplate",  1, 1),
+    A("Chain leggings",     "chainmail_leggings",    2, 1), A("Chain boots",          "chainmail_boots",       3, 1),
+    A("Iron helmet",        "iron_helmet",           0, 2), A("Iron chestplate",      "iron_chestplate",       1, 2),
+    A("Iron leggings",      "iron_leggings",         2, 2), A("Iron boots",           "iron_boots",            3, 2),
+    A("Golden helmet",      "golden_helmet",         0, 1), A("Golden chestplate",    "golden_chestplate",     1, 1),
+    A("Golden leggings",    "golden_leggings",       2, 1), A("Golden boots",         "golden_boots",          3, 1),
+    A("Diamond helmet",     "diamond_helmet",        0, 3), A("Diamond chestplate",   "diamond_chestplate",    1, 3),
+    A("Diamond leggings",   "diamond_leggings",      2, 3), A("Diamond boots",        "diamond_boots",         3, 3),
+#undef A
+#undef ARMOR_USES
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -93,6 +117,10 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_REDSTONE_ORE].smelt = I_REDSTONE;
     BLOCK_ITEMS[B_PISTON_HEAD].stack = 0;               /* never an item */
     BLOCK_ITEMS[B_PORTAL].stack = 0;
+    BLOCK_ITEMS[B_IRON_DOOR].stack = 1;                 /* 0.7.1 */
+    BLOCK_ITEMS[B_OAK_SAPLING].burn = 100;
+    BLOCK_ITEMS[B_BIRCH_SAPLING].burn = 100;
+    BLOCK_ITEMS[B_SPRUCE_SAPLING].burn = 100;
 }
 
 const ItemInfo *item_info(item_t it)
@@ -188,7 +216,7 @@ const Recipe RECIPES[] = {
     R2(I_IRON_AXE,     1, 1, I_IRON_INGOT, 3, I_STICK, 2),
     R2(I_IRON_SHOVEL,  1, 1, I_IRON_INGOT, 1, I_STICK, 2),
     R2(I_IRON_SWORD,   1, 1, I_IRON_INGOT, 2, I_STICK, 1),
-    R2(B_BRICK,        4, 1, B_STONE, 2, B_DIRT, 2),
+    R1(B_BRICK,        1, 0, I_BRICK, 4),            /* 0.7.1: real bricks, from clay fired in a furnace (kept at this number) */
     R1(B_PLANK_SLAB,   6, 1, B_PLANKS, 3),
     R1(B_COBBLE_SLAB,  6, 1, B_COBBLE, 3),
     R1(B_PLANK_STAIRS, 4, 1, B_PLANKS, 6),
@@ -227,6 +255,41 @@ const Recipe RECIPES[] = {
     R2(B_STICKY_PISTON, 1, 0, B_PISTON, 1, I_SLIMEBALL, 1),
     R2(I_FLINT_STEEL,  1, 0, I_IRON_INGOT, 1, I_FLINT, 1),
     R1(B_GLOWSTONE,    1, 0, I_GLOWSTONE_DUST, 4),
+    /* 0.7.1: uses for what 0.5 and 0.6 added, ore blocks, slabs, the iron door and armor */
+    R1(I_PAPER,        3, 1, B_SUGAR_CANE, 3),
+    R1(I_SUGAR,        1, 0, B_SUGAR_CANE, 1),
+    R2(B_JACK_O_LANTERN, 1, 0, B_PUMPKIN, 1, B_TORCH, 1),
+    R1(I_BOWL,         4, 1, B_PLANKS, 3),
+    R3(I_MUSHROOM_STEW, 1, 0, I_BOWL, 1, B_BROWN_MUSHROOM, 1, B_RED_MUSHROOM, 1),
+    R1(B_SNOW,         1, 0, I_SNOWBALL, 4),
+    R1(B_CLAY,         1, 0, I_CLAY_BALL, 4),
+    R1(B_IRON_BLOCK,   1, 1, I_IRON_INGOT, 9),
+    R1(I_IRON_INGOT,   9, 0, B_IRON_BLOCK, 1),
+    R1(B_GOLD_BLOCK,   1, 1, I_GOLD_INGOT, 9),
+    R1(I_GOLD_INGOT,   9, 0, B_GOLD_BLOCK, 1),
+    R1(B_DIAMOND_BLOCK, 1, 1, I_DIAMOND, 9),
+    R1(I_DIAMOND,      9, 0, B_DIAMOND_BLOCK, 1),
+    R1(B_LAPIS_BLOCK,  1, 1, I_LAPIS, 9),
+    R1(I_LAPIS,        9, 0, B_LAPIS_BLOCK, 1),
+    R1(B_STONE_SLAB,   6, 1, B_STONE, 3),
+    R1(B_SANDSTONE_SLAB, 6, 1, B_SANDSTONE, 3),
+    R1(B_IRON_DOOR,    1, 1, I_IRON_INGOT, 6),
+    R1(I_LEATHER_HELMET, 1, 1, I_LEATHER, 5),
+    R1(I_LEATHER_CHEST,  1, 1, I_LEATHER, 8),
+    R1(I_LEATHER_LEGS,   1, 1, I_LEATHER, 7),
+    R1(I_LEATHER_BOOTS,  1, 1, I_LEATHER, 4),
+    R1(I_IRON_HELMET,    1, 1, I_IRON_INGOT, 5),
+    R1(I_IRON_CHEST,     1, 1, I_IRON_INGOT, 8),
+    R1(I_IRON_LEGS,      1, 1, I_IRON_INGOT, 7),
+    R1(I_IRON_BOOTS,     1, 1, I_IRON_INGOT, 4),
+    R1(I_GOLD_HELMET,    1, 1, I_GOLD_INGOT, 5),
+    R1(I_GOLD_CHEST,     1, 1, I_GOLD_INGOT, 8),
+    R1(I_GOLD_LEGS,      1, 1, I_GOLD_INGOT, 7),
+    R1(I_GOLD_BOOTS,     1, 1, I_GOLD_INGOT, 4),
+    R1(I_DIAMOND_HELMET, 1, 1, I_DIAMOND, 5),
+    R1(I_DIAMOND_CHEST,  1, 1, I_DIAMOND, 8),
+    R1(I_DIAMOND_LEGS,   1, 1, I_DIAMOND, 7),
+    R1(I_DIAMOND_BOOTS,  1, 1, I_DIAMOND, 4),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -251,7 +314,13 @@ const item_t CREATIVE_ITEMS[] = {
     B_TORCH, B_REDSTONE_TORCH, B_LEVER, B_BUTTON, B_STONE_PLATE, B_WOOD_PLATE, B_REPEATER, B_PISTON, B_STICKY_PISTON,
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, I_REDSTONE, I_FLINT_STEEL, I_GLOWSTONE_DUST,
     I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET, I_BOW, I_ARROW, I_COOKED_PORKCHOP,
-    I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC, 0
+    I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC,
+    B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, B_IRON_DOOR, B_STONE_SLAB, B_SANDSTONE_SLAB, B_SMOOTH_STONE,
+    B_JACK_O_LANTERN, B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK,
+    I_PAPER, I_SUGAR, I_BOWL, I_MUSHROOM_STEW, I_CLAY_BALL, I_BRICK, I_LAPIS, I_SNOWBALL,
+    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS,
+    I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS,
+    I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, 0
 };
 
 /* ---- day and night ---- */
@@ -279,6 +348,26 @@ void item_icon(item_t it, uint16_t out[256])
     if (t->tier == 3) head = px(220, 220, 226);
     if (t->tier == 4) head = px(110, 230, 226);
     if (it >= I_GOLD_PICK && it <= I_GOLD_SWORD) head = px(246, 214, 60);
+    if (t->tool == TOOL_ARMOR) {                          /* 0.7.1: a helmet, chestplate, leggings or boots, in the material's colour */
+        static const uint8_t COL[5][3] = { { 160, 92, 50 }, { 150, 150, 156 }, { 220, 220, 226 }, { 246, 214, 60 }, { 110, 230, 226 } };
+        int kind = (it - I_LEATHER_HELMET) / 4;
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+            int on = 0;
+            switch (t->tier) {
+            case 0: on = y >= 3 && y <= 10 && x >= 3 && x <= 12 && !(y >= 7 && x >= 5 && x <= 10) && !(y == 3 && (x == 3 || x == 12)); break;
+            case 1: on = y >= 2 && y <= 13 && x >= 2 && x <= 13 && !(y <= 3 && x >= 6 && x <= 9) && !(y >= 8 && (x <= 3 || x >= 12)); break;
+            case 2: on = y >= 2 && y <= 13 && x >= 3 && x <= 12 && !(y >= 5 && x >= 7 && x <= 8); break;
+            default: on = y >= 8 && y <= 13 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13)) && !(y < 11 && (x == 2 || x == 13)); break;
+            }
+            if (!on) continue;
+            if (kind == 1 && (x + y) % 2) out[y * 16 + x] = px(90, 90, 96);   /* chain links */
+            else {
+                int sh = (x + y) % 7 == 0 ? 40 : 0;               /* a few darker marks */
+                out[y * 16 + x] = px(COL[kind][0] - sh, COL[kind][1] - sh, COL[kind][2] - sh);
+            }
+        }
+        return;
+    }
     for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
         uint16_t c = 0;
         int d = x + y;                                     /* the handle runs corner to corner */
@@ -374,6 +463,28 @@ void item_icon(item_t it, uint16_t out[256])
         case I_INK_SAC:
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 24 || (x >= 7 && x <= 9 && y >= 2 && y <= 5)) c = (x < 7 && y < 8) ? px(60, 60, 80) : px(24, 24, 34);
             break;
+        /* 0.7.1 */
+        case I_PAPER:
+            if (x >= 3 && x <= 12 && y >= 2 && y <= 13 && x - 3 + y - 2 > 1) c = (y % 3 == 1 && x > 4 && x < 11) ? px(200, 200, 196) : px(244, 244, 236);
+            break;
+        case I_SUGAR:
+            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 3 < 40 && y >= 6 && (h16(x, y) % 4)) c = (x + y) % 3 ? px(236, 236, 240) : px(255, 255, 255);
+            break;
+        case I_BOWL: case I_MUSHROOM_STEW:
+            if (y >= 7 && y <= 12 && x >= 2 + (y - 7) / 2 && x <= 13 - (y - 7) / 2) c = (y == 7) ? px(110, 76, 40) : px(150, 104, 56);
+            if (it == I_MUSHROOM_STEW && y == 7 && x >= 3 && x <= 12) c = (x % 3) ? px(170, 110, 70) : px(200, 60, 50);
+            break;
+        case I_CLAY_BALL: case I_SNOWBALL:
+            if ((x - 8) * (x - 8) + (y - 8) * (y - 8) < (it == I_SNOWBALL ? 26 : 20))
+                c = it == I_SNOWBALL ? ((x < 7 && y < 7) ? px(255, 255, 255) : px(222, 232, 244)) : ((x < 7 && y < 7) ? px(190, 196, 208) : px(150, 156, 170));
+            break;
+        case I_BRICK:
+            if (y >= 6 && y <= 10 && x >= 2 + (10 - y) / 2 && x <= 13 - (10 - y) / 2) c = y == 6 ? px(200, 110, 80) : px(160, 76, 54);
+            break;
+        case I_LAPIS: {
+            int dx = x < 8 ? 7 - x : x - 8;
+            if (y >= 3 && y <= 12 && dx <= 5 - (y < 6 ? 6 - y : y > 9 ? y - 9 : 0)) c = (h16(x, y) % 3) ? px(40, 70, 190) : px(110, 150, 240);
+        } break;
         case I_APPLE:
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);
             if (x == 8 && y >= 1 && y <= 4) c = px(90, 60, 30);

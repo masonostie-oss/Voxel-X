@@ -222,7 +222,7 @@ static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 static int unmovable(bid_t id)
 {
     int b = state_base(id);
-    return BLOCKS[id].hard == 255 || b == B_OBSIDIAN || b == B_CHEST || b == B_FURNACE || b == B_SPAWNER || b == B_DOOR
+    return BLOCKS[id].hard == 255 || b == B_OBSIDIAN || b == B_CHEST || b == B_FURNACE || b == B_SPAWNER || IS_DOOR(b)
         || b == B_PISTON_HEAD || b == B_PORTAL || ((b == B_PISTON || b == B_STICKY_PISTON) && ON[id]);
 }
 static int breaks_when_pushed(bid_t id)               /* air, liquids, plants and redstone parts: the line ends there */
@@ -340,7 +340,7 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
         if (!((bb == B_PISTON || bb == B_STICKY_PISTON) && ON[base] && DIR[base] == d)) sim_set_block(w, s, x, y, z, B_AIR);
         return 1;
     }
-    case B_DOOR: {
+    case B_DOOR: case B_IRON_DOOR: {
         const char *p = BLOCKS[id].props;
         int upper = strstr(p, "half=upper") != NULL, was = strstr(p, "powered=true") != NULL, now = door_powered(w, x, y, z, upper);
         if (now != was) rs_door_set(w, s, x, y, z, now, now);
@@ -359,7 +359,7 @@ int rs_delay(bid_t id)
     case B_REDSTONE_TORCH: return 2;
     case B_REPEATER: return 2 * BLOCKS[id].level;
     case B_BUTTON: case B_STONE_PLATE: case B_WOOD_PLATE: return ON[id] ? 20 : 1;
-    case B_DOOR: case B_PISTON: case B_STICKY_PISTON: case B_PISTON_HEAD: case B_PORTAL: return 1;
+    case B_DOOR: case B_IRON_DOOR: case B_PISTON: case B_STICKY_PISTON: case B_PISTON_HEAD: case B_PORTAL: return 1;
     }
     return BLOCKS[id].flags & BF_ATTACH ? 1 : 0;
 }
@@ -419,17 +419,17 @@ void rs_door_set(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int open, in
 {
     const char *p = BLOCKS[world_get(w, x, y, z)].props, *f = strstr(p, "facing=");
     char want[64];
-    int upper = strstr(p, "half=upper") != NULL, h;
+    int upper = strstr(p, "half=upper") != NULL, h, door = state_base(world_get(w, x, y, z));   /* 0.7.1: wooden or iron */
     int32_t ly = upper ? y - 1 : y;
     if (!f) return;
     for (h = 0; h < 2; h++) {
         int n = 0;
         bid_t st;
-        if (state_base(world_get(w, x, ly + h, z)) != B_DOOR) continue;
+        if (state_base(world_get(w, x, ly + h, z)) != door) continue;
         n = snprintf(want, sizeof(want), "facing=%.5s", f + 7);
         if (n > 0 && want[n - 1] == ',') want[--n] = 0;
         snprintf(want + n, sizeof(want) - (size_t)n, ",half=%s,open=%s%s", h ? "upper" : "lower", open ? "true" : "false", pow ? ",powered=true" : "");
-        st = (bid_t)state_with(B_DOOR, want);
+        st = (bid_t)state_with(door, want);
         sim_set_block(w, s, x, ly + h, z, st);
     }
 }
