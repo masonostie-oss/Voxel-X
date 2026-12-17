@@ -7,6 +7,7 @@
 #include <string.h>
 #include "plat/ow_nds.h"
 #include "../../app/app.h"
+#include "../../app/audio.h"
 
 #define PLANT_DIST (20 * 20)            /* plants are drawn in sections nearer than this (blocks, squared) */
 #define MAX_SUBMIT 1500                 /* quads sent per frame: each takes 4 of the hardware's 6,144 vertices (0.7.6: only
@@ -659,6 +660,64 @@ static void read_input(Input *in)
 
 static void fatal(const char *msg) { ow_nds_fatal("Voxel X", msg); }
 
+/* ---------------------------------------------------------------- 0.9.1: sound
+ * One hardware channel loops a ring of mono 16-bit samples forever. ARM9 timers 2 and 3 (0 and 1 are the
+ * CPU timing pair) count the samples it has played: the sound clock is half the bus clock and its reload
+ * is 1024 at 16384 Hz, so 2048 bus ticks are one sample and both stay in step. Each frame the mixer writes
+ * up to LEAD samples ahead of the play position and clears the rest, so a long frame plays silence, not
+ * a loop of old sound. Uses the libnds sound FIFO, which the stock ARM7 (arm7_minimal) serves. */
+#define SND_RATE 16384
+#define SND_RING 8192                               /* 0.5 s; a power of two that divides the 65536 count */
+#define SND_LEAD 1536                               /* about 94 ms written ahead, enough for a slow frame */
+static int16_t snd_ring[SND_RING] __attribute__((aligned(32)));
+static uint32_t snd_wr, snd_last;                    /* samples written, and the last play count read */
+
+static uint32_t snd_played(void)                    /* timer 3's 16-bit count widened by the frame-to-frame step */
+{
+    uint16_t now = TIMER_DATA(3);
+    snd_last += (uint16_t)(now - (uint16_t)snd_last);
+    return snd_last;
+}
+
+static void snd_fill(uint32_t from, uint32_t n, int mix)
+{
+    while (n) {
+        uint32_t at = from & (SND_RING - 1), k = SND_RING - at < n ? SND_RING - at : n;
+        if (mix) sound_mix(snd_ring + at, (int)k);
+        else memset(snd_ring + at, 0, k * 2);
+        from += k;
+        n -= k;
+    }
+}
+
+static void snd_start(void)
+{
+    soundEnable();
+    sound_init(SND_RATE);
+    memset(snd_ring, 0, sizeof(snd_ring));
+    DC_FlushRange(snd_ring, sizeof(snd_ring));
+    TIMER_CR(2) = 0;
+    TIMER_CR(3) = 0;
+    TIMER_DATA(2) = (uint16_t)(65536 - 2048);
+    TIMER_DATA(3) = 0;
+    TIMER_CR(3) = TIMER_ENABLE | TIMER_CASCADE;
+    soundPlaySample(snd_ring, SoundFormat_16Bit, sizeof(snd_ring), SND_RATE, 127, 64, true, 0);
+    TIMER_CR(2) = TIMER_ENABLE | TIMER_DIV_1;
+    snd_wr = snd_last = 0;
+}
+
+static void snd_pump(void)
+{
+    uint32_t play = snd_played(), to = play + SND_LEAD;
+    if ((int32_t)(snd_wr - (play + 64)) < 0) snd_wr = play + 64;   /* fell behind (a long frame): skip ahead */
+    if ((int32_t)(to - snd_wr) > 0) {
+        snd_fill(snd_wr, to - snd_wr, 1);
+        snd_wr = to;
+    }
+    snd_fill(snd_wr, SND_RING - SND_LEAD - 512, 0);  /* the rest, up to a margin behind the play position */
+    DC_FlushRange(snd_ring, sizeof(snd_ring));
+}
+
 /* 0.7.3: microseconds from the CPU timing timers ow_nds_boot starts (33.514 MHz); wraps about every
  * two minutes, which only cuts one frame's budget short */
 static uint32_t ds_usec(void) { return (uint32_t)((uint64_t)cpuGetTiming() * 1000u / 33514u); }
@@ -706,6 +765,7 @@ int main(int argc, char **argv)
     dmaFillHalfWords(0, bgGetGfxPtr(bg_bot), 256 * 256 * 2);
 
     gfx_setup();
+    snd_start();                                    /* 0.9.1: before app_init, which sets the volumes from settings */
     app_init(&p);
 
     for (;;) {
@@ -722,6 +782,7 @@ int main(int argc, char **argv)
         else glClearColor(0, 0, 0, 31);
         glFlush(0);
         swiWaitForVBlank();
+        snd_pump();
 
         if (app_dirty() & 1) {
             DC_FlushRange(top_px, sizeof(top_px));

@@ -166,6 +166,7 @@ int fire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
     }
     if (b != B_FIRE) return 0;
     fire_init();
+    if (sim_sound_odds(s, (uint32_t)x * 31u ^ (uint32_t)z * 977u ^ (uint32_t)y, 3)) sim_sound(s, SND_FIRE, x, y, z, 0);   /* 0.9.1: a crackle */
     return fire_tick(w, s, x, y, z, id);
 }
 
@@ -174,6 +175,7 @@ void fire_lava_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t 
 {
     int n = (int)(r % 3), i, k;
     fire_init();
+    if (y + 1 < WORLD_H && world_get(w, x, y + 1, z) == B_AIR) sim_sound(s, SND_LAVA, x, y, z, 0);   /* 0.9.1: a pop from open lava */
     r /= 3;
     for (i = 0; i < n; i++, r /= 9) {
         bid_t at;
@@ -193,11 +195,12 @@ uint32_t fire_light(World *w, Sim *s, const RayHit *r)
     uint32_t ev;
     int32_t x = r->px, y = r->py, z = r->pz;
     bid_t at = world_get(w, r->x, r->y, r->z);
-    if ((ev = portal_light(w, s, r)) != 0) return ev;
+    if ((ev = portal_light(w, s, r)) != 0) { sim_sound(s, SND_FLINT, r->x, r->y, r->z, 0); return ev; }   /* 0.9.1 */
     if (state_base(at) == B_FIRE) return 0;
     if (BLOCKS[at].flags & BF_REPLACE) { x = r->x; y = r->y; z = r->z; }
     else if (world_get(w, x, y, z) != B_AIR) return 0;
     if (!sim_in_area(s, x, z, 1) || !fire_place(w, s, x, y, z, 0)) return 0;
+    sim_sound(s, SND_FLINT, x, y, z, 0);                /* 0.9.1 */
     ev = SIM_EV_PLACED;
     sim_wear(s, &ev);
     return ev;
@@ -214,6 +217,7 @@ int tnt_prime(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int fuse)
         return 0;
     }
     f = &s->fall[i];
+    sim_sound(s, SND_FUSE, x, y, z, 0);                 /* 0.9.1 */
     f->x = FXI(x) + 2048; f->y = FXI(y); f->z = FXI(z) + 2048;
     f->vy = 819;                                        /* it hops up 0.2 a tick, as in Beta */
     f->id = B_TNT;

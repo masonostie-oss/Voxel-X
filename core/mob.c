@@ -215,11 +215,13 @@ static void mob_die(Sim *s, Mob *m)
     fx32 x = m->b.x, y = m->b.y + mob_height(m) / 2, z = m->b.z;
     int n, kind = m->kind, size = m->size;
     if (IS_VEHICLE(kind)) {                             /* 0.9: a boat or minecart breaks into its item (ride.c) */
+        sim_sound_at(s, SND_BREAK, x, y, z, kind == MOB_BOAT ? MAT_WOOD : MAT_METAL);   /* 0.9.1 */
         ride_broken(s, m);
         s->hash = sim_mix(s->hash, 0xDE000000u | m->kind);
         mob_free(s, m);
         return;
     }
+    sim_sound_at(s, SND_MOB_DEATH, x, y, z, kind);    /* 0.9.1 */
     n = (int)(sim_rand(s) % (t->most + 1u));
     if (m->kind == MOB_SHEEP) n = (m->flags & MF_SHEARED) ? 0 : 1;
     if (m->kind == MOB_SQUID) n = 1 + (int)(sim_rand(s) % 3);
@@ -250,6 +252,8 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
     int i;
     if (IS_VEHICLE(m->kind) && m->health) {             /* 0.9: no flashing, no knock back; each hit counts (Beta) */
         m->hurt = 10;
+        if (dmg < m->health && !(by && s->creative))     /* 0.9.1: a knock on its wood or iron */
+            sim_sound_at(s, SND_DIG, m->b.x, m->b.y, m->b.z, m->kind == MOB_BOAT ? MAT_WOOD : MAT_METAL);
         s->hash = sim_mix(s->hash, 0xDA000000u | (uint32_t)dmg);
         if (dmg >= m->health || (by && s->creative)) mob_die(s, m);
         else m->health = (uint8_t)(m->health - dmg);
@@ -283,7 +287,10 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
     }
     s->hash = sim_mix(s->hash, 0xDA000000u | (uint32_t)dmg);
     if (dmg >= m->health) mob_die(s, m);
-    else m->health = (uint8_t)(m->health - dmg);
+    else {
+        m->health = (uint8_t)(m->health - dmg);
+        sim_sound_at(s, SND_MOB_HURT, m->b.x, m->b.y, m->b.z, m->kind);   /* 0.9.1 */
+    }
     return 1;
 }
 
@@ -323,6 +330,7 @@ static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int 
     int32_t cx = fx_floor(x), cy = fx_floor(y), cz = fx_floor(z), i, j, k;
     uint32_t ev = SIM_EV_BOOM;
     fx32 d, reach = FXI(2 * r);
+    sim_sound_at(s, SND_EXPLODE, x, y, z, r <= 1 ? 1 : 0);   /* 0.9.1: a fireball's burst is smaller */
     int n, in = r * r - r / 2, edge = r * r + r;        /* r 3: 8 and 12, as before */
     for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
         int r2 = i * i + j * j + k * k;
@@ -424,6 +432,7 @@ uint32_t bow_shoot(Sim *s)
     arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 5 / 2, dy * 5 / 2, dz * 5 / 2, ARROW_PLAYER);   /* 2.5 blocks a tick */
     s->bow_wait = 15;
     s->tired = (uint16_t)(s->tired + 10);
+    sim_sound_at(s, SND_BOW, p->x, p->y, p->z, 0);   /* 0.9.1 */
     return SIM_EV_SHOT | ev;
 }
 
@@ -439,6 +448,7 @@ uint32_t egg_throw(Sim *s)
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     look_dir(p, &dx, &dy, &dz);
     arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 2, dy * 3 / 2, dz * 3 / 2, kind);
+    sim_sound_at(s, SND_BOW, p->x, p->y, p->z, 1);   /* 0.9.1: a throw, softer than a bow */
     return SIM_EV_SHOT;
 }
 
@@ -505,6 +515,7 @@ static void bobber_tick(World *w, Sim *s, Arrow *a)
         if (a->vz > 0) { if (!--a->vz) a->vx = 100 + (fx32)(sim_rand(s) % 500); return; }   /* the fish got away */
         if (a->vx > 0 && --a->vx) return;
         a->vz = 20 + (fx32)(sim_rand(s) % 20);          /* a bite */
+        sim_sound_at(s, SND_SPLASH, a->x, a->y, a->z, 1);   /* 0.9.1: the bobber dips */
         return;
     }
     if (a->pad == BOB_GROUND) {
@@ -522,6 +533,7 @@ static void bobber_tick(World *w, Sim *s, Arrow *a)
             a->y = FXI(y) + FX_ONE - 512;
             a->vx = 100 + (fx32)(sim_rand(s) % 500); a->vy = 0; a->vz = 0;
             a->pad = BOB_WATER;
+            sim_sound_at(s, SND_SPLASH, a->x, a->y, a->z, 1);   /* 0.9.1: a small splash */
             return;
         }
         if (solid_at(w, a->x, a->y, a->z)) {
@@ -602,7 +614,12 @@ static uint32_t arrows_tick(World *w, Sim *s)
                 gone = 1;
             }
         }
-        if (gone) { memset(a, 0, sizeof(*a)); continue; }
+        if (gone) {                                     /* 0.9.1: an arrow's thud, or a soft one for an egg or snowball */
+            if (a->from != ARROW_FIREBALL && a->from != ARROW_FIREBALL_BACK)
+                sim_sound_at(s, SND_ARROW_HIT, a->x, a->y, a->z, a->from == ARROW_EGG || a->from == ARROW_SNOWBALL);
+            memset(a, 0, sizeof(*a));
+            continue;
+        }
         if (a->from == ARROW_FIREBALL || a->from == ARROW_FIREBALL_BACK) continue;   /* a fireball flies straight, through liquids too */
         a->vy -= a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? 123 : 205;   /* gravity (an egg or snowball 0.03, an arrow 0.05), drag 0.99, more in water */
         a->vx = fx_mul(a->vx, 4055); a->vy = fx_mul(a->vy, 4055); a->vz = fx_mul(a->vz, 4055);
@@ -944,6 +961,10 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     if (m->cool) m->cool--;
     if (m->wait) m->wait--;
     if (IS_VEHICLE(m->kind)) return ride_tick(w, s, m);   /* 0.9: boats and minecarts (ride.c) */
+    /* 0.9.1: a creature's own noise now and then (about every 20 seconds; a ghast or an angry one more often); squid are
+     * silent. From the tick and its slot, not the rng, so the game runs the same */
+    if (m->kind != MOB_SQUID && sim_sound_odds(s, (uint32_t)IDX(s, m) * 0x9E37u + m->kind, (m->flags & MF_ANGRY) || m->kind == MOB_GHAST ? 160 : 400))
+        sim_sound_at(s, SND_MOB_IDLE, m->b.x, m->b.y, m->b.z, m->kind);
     memset(&in, 0, sizeof(in));
     dist = len3(dx, dy, dz);
     if (mount && (!mount->health || mount->kind == MOB_SPIDER)) mount = NULL, m->ride = 0;   /* 0.7.3: a jockey from an older world gets off */
@@ -953,6 +974,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 
     if (m->kind == MOB_CREEPER) {
         if (target && dist < FXI(3)) {
+            if (!m->fuse) sim_sound_at(s, SND_FUSE, m->b.x, m->b.y, m->b.z, 0);   /* 0.9.1: the hiss */
             if (++m->fuse >= FUSE_TICKS) {
                 fx32 x = m->b.x, y = m->b.y + FXI(1), z = m->b.z;
                 int r = (m->extra & MX_CHARGED) ? 6 : 3;  /* 0.9: a charged creeper blows twice as hard */
@@ -1009,6 +1031,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
                                      (fx32)((int64_t)ax * 3277 / l), (fx32)((int64_t)ay * 3277 / l), (fx32)((int64_t)az * 3277 / l), ARROW_FIREBALL);
                 m->cool = (uint8_t)(FIREBALL_WAIT + sim_rand(s) % 40);
                 ev |= SIM_EV_SHOT;
+                sim_sound_at(s, SND_FIREBALL, m->b.x, m->b.y + FXI(2), m->b.z, 0);   /* 0.9.1 */
             }
         }
         if (m->kind == MOB_SKELETON && !m->cool && dist < FXI(15) &&
@@ -1019,6 +1042,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             if (l > 0) arrow_new(s, m->b.x, m->b.y + 6000, m->b.z,
                                  (fx32)((int64_t)ax * 6554 / l), (fx32)((int64_t)ay * 6554 / l), (fx32)((int64_t)az * 6554 / l), ARROW_SKELETON);
             m->cool = (uint8_t)(40 + sim_rand(s) % 20);
+            sim_sound_at(s, SND_BOW, m->b.x, m->b.y, m->b.z, 0);   /* 0.9.1 */
         }
         m->flags |= MF_WALK;
     } else {

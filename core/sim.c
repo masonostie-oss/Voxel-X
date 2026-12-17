@@ -447,7 +447,11 @@ static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
     if (liq == LIQ_LAVA) {                              /* lava meeting water sets hard */
         for (i = 0; i < 5; i++) {
             bid_t n = i < 4 ? world_get(w, x + D[i][0], y, z + D[i][1]) : world_get(w, x, y + 1, z);
-            if (BLOCKS[n].liquid == LIQ_WATER) { set_block(w, s, x, y, z, lvl == 0 ? B_OBSIDIAN : B_COBBLE); return; }
+            if (BLOCKS[n].liquid == LIQ_WATER) {
+                set_block(w, s, x, y, z, lvl == 0 ? B_OBSIDIAN : B_COBBLE);
+                sim_sound(s, SND_FIZZ, x, y, z, 0);       /* 0.9.1 */
+                return;
+            }
         }
     }
     if (lvl != 0) {                                     /* flowing: as strong as what feeds it, or gone */
@@ -719,6 +723,7 @@ static int armor_cut(Sim *s, int dmg)
 static uint32_t hurt(Sim *s, int dmg, int cause)
 {
     if (s->creative || dmg <= 0) return 0;
+    sim_sound_at(s, SND_HURT, s->pl.x, s->pl.y, s->pl.z, 0);   /* 0.9.1 */
     if (cause == HURT_CACTUS || cause == HURT_BOOM || cause == HURT_BLAST || cause == HURT_SHOT || cause >= HURT_MOB) {
         dmg = armor_cut(s, dmg);
         if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
@@ -912,7 +917,9 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
             if (!s->creative) sim_drop_item(s, FXI(bx) + 2048, FXI(by) + 1024, FXI(bz) + 2048, (item_t)state_base(base), 1);
         }
     }
+    sim_sound_block(s, SND_BREAK, id, x, y, z);       /* 0.9.1 */
     if (e) {
+        if (e->kind == ENT_JUKEBOX && e->s[0].count) sim_sound(s, SND_DISC, x, y, z, SND_DISC_STOP);   /* 0.9.1: its disc stops */
         if (!s->creative && e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);   /* 0.8: a sign's slots hold letters */
         memset(e, 0, sizeof(*e));
     }
@@ -967,7 +974,10 @@ static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
         s->dig_need = dig_need(b, item_info(sim_held(s)));
         if (state_base(world_get(w, r.x, r.y, r.z)) == B_NOTE_BLOCK) music_play(w, s, r.x, r.y, r.z);   /* 0.9: a hit plays it */
     }
-    if (++s->dig < s->dig_need) return 0;
+    if (++s->dig < s->dig_need) {
+        if (s->dig % 4 == 1) sim_sound_block(s, SND_DIG, world_get(w, r.x, r.y, r.z), r.x, r.y, r.z);   /* 0.9.1: the knock of each hit */
+        return 0;
+    }
     s->digging = 0;
     s->dig = 0;
     return break_block(w, s, r.x, r.y, r.z);
@@ -1565,6 +1575,8 @@ static void grow_tick(World *w, Sim *s)
         else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
         else if (state_base(id) == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) sim_grow(w, s, x, y, z, h >> 12);   /* 0.8.3 */
         else if (BLOCKS[id].liquid == LIQ_LAVA) fire_lava_tick(w, s, x, y, z, h >> 12);   /* 0.9: lava lights what burns near it */
+        else if (state_base(id) == B_PORTAL) sim_sound(s, SND_PORTAL, x, y, z, 0);   /* 0.9.1: a portal's hum now and then */
+        else if (BLOCKS[id].liquid == LIQ_WATER && BLOCKS[id].level) sim_sound(s, SND_WATER, x, y, z, 1);   /* running water */
         {                                               /* 0.8: crops and farmland get turns of their own. The pick above is a
                                                          * CRC, so the same cell often comes up three times in a few ticks; a
                                                          * multiplying hash spreads these turns out, one roll each */
@@ -1672,13 +1684,16 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
 {
     uint32_t ev = 0;
     TickInput t;
-    int pitch, i;
+    int pitch, i, open0, was_water;
+    fx32 x0, z0;
     if (!(in->held & SIM_PAUSED) && !sim_ready(w, s)) return SIM_EV_STALL;
     if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); }
     if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
     if (s->has_bed && sim_ready(w, s) && s->pl.x == FXI(s->bed_x) + 2048 && s->pl.y == FXI(s->bed_y) + 2048
         && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
     s->note_n = 0;                                      /* 0.9: only this tick's notes show */
+    s->snd_n = 0;                                       /* 0.9.1: and only this tick's sounds play */
+    open0 = s->open;
 
     s->pl.yaw = in->yaw;
     pitch = in->pitch;
@@ -1722,7 +1737,11 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         s->riding = 0;
         s->fall_top = s->pl.y;
     }
-    if (!s->riding) player_tick(w, &s->pl, &t);
+    x0 = s->pl.x; z0 = s->pl.z; was_water = s->pl.in_water;
+    if (!s->riding) {
+        player_tick(w, &s->pl, &t);
+        sim_sound_feet(w, s, x0, z0, was_water);        /* 0.9.1 */
+    }
     if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
         s->digging = 0; s->dig = 0;
         s->break_wait = 6;
@@ -1734,7 +1753,21 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     } else {
         ev |= dig_tick(w, s, in);
     }
-    if (want(SIM_PLACE, in, &s->place_wait)) ev |= do_place(w, s, in);
+    if (want(SIM_PLACE, in, &s->place_wait)) {
+        RayHit r = player_raycast(w, &s->pl);           /* 0.9.1: where the sound of placing or a door comes from */
+        uint32_t pev = do_place(w, s, in);
+        if (r.hit && (pev & SIM_EV_PLACED)) {
+            bid_t b = world_get(w, r.px, r.py, r.pz);
+            if (state_base(b) == B_FIRE) { }               /* flint and steel has its own sound */
+            else if (b == B_AIR || BLOCKS[b].liquid) sim_sound_block(s, SND_PLACE, world_get(w, r.x, r.y, r.z), r.x, r.y, r.z);
+            else sim_sound_block(s, SND_PLACE, b, r.px, r.py, r.pz);
+        }
+        if (r.hit && (pev & SIM_EV_DOOR)) {
+            const char *pr = BLOCKS[world_get(w, r.x, r.y, r.z)].props;
+            sim_sound(s, SND_DOOR, r.x, r.y, r.z, pr && strstr(pr, "open=true") ? 0 : 1);   /* 0 opened, 1 shut */
+        }
+        ev |= pev;
+    }
     if (s->bow_wait) s->bow_wait--;
     if (s->riding) ride_steer(s, in);                   /* 0.9: paddling a boat */
     ev |= mobs_tick(w, s);
@@ -1754,6 +1787,19 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     grow_tick(w, s);                                    /* 0.7.1 */
     ev |= weather_tick(w, s);                           /* 0.9 */
     updates_tick(w, s);
+    {                                                   /* 0.9.1: the player's own sounds */
+        fx32 px = s->pl.x, py = s->pl.y, pz = s->pl.z;
+        if (ev & SIM_EV_ATE) sim_sound_at(s, SND_EAT, px, py, pz, 0);
+        if (ev & SIM_EV_TOOL_BROKE) sim_sound_at(s, SND_TOOL_BREAK, px, py, pz, 0);
+        if (ev & SIM_EV_PICKED) sim_sound_at(s, SND_POP, px, py, pz, 0);
+        if (ev & SIM_EV_BUCKET) sim_sound_at(s, SND_WATER, px, py, pz, 0);
+        if (ev & SIM_EV_PORTAL) sim_sound_at(s, SND_PORTAL_GO, px, py, pz, 0);
+        if ((s->open == OPEN_CHEST) != (open0 == OPEN_CHEST)) {   /* a chest opened or shut (a storage cart's: at the player) */
+            int cart = s->open_y == CART_ENT_Y && s->open_z == CART_ENT_Z;
+            if (cart) sim_sound_at(s, SND_CHEST, px, py, pz, s->open != OPEN_CHEST);
+            else sim_sound(s, SND_CHEST, s->open_x, s->open_y, s->open_z, s->open != OPEN_CHEST);
+        }
+    }
 
     s->ticks++;
     s->time++;

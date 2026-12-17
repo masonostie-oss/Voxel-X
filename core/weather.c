@@ -112,6 +112,7 @@ static uint32_t lightning_tick(World *w, Sim *s)
     y = rain_top(w, x, z) + 1;
     if (y <= 0 || y >= WORLD_H || sim_rain_at(w, s, x, y, z) != 1) return 0;
     s->bolt = BOLT_TICKS; s->bolt_x = x; s->bolt_y = (uint8_t)y; s->bolt_z = z;
+    sim_sound(s, SND_THUNDER, x, y, z, 0);            /* 0.9.1: heard far off */
     s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xB0170000u), (uint32_t)x), (uint32_t)z | ((uint32_t)y << 24));
     if (world_get(w, x, y, z) == B_AIR && BLOCKS[world_get(w, x, y - 1, z)].solid && !BLOCKS[world_get(w, x, y - 1, z)].liquid)
         sim_set_block(w, s, x, y, z, B_FIRE);         /* the fire part decides what it does next */

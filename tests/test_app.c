@@ -2,6 +2,8 @@
  * Usage: test_app [ds]     SPDX-License-Identifier: MIT */
 #include "../app/app.h"
 #include "../app/font.h"
+#include "../app/audio.h"
+#include "../core/sim_int.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -377,6 +379,159 @@ static void test_app09(const Platform *p)
     CHECK(app_key_of(KA_JUMP) == 0x20 && app_key_of(KA_FLY) == 'F' && app_key_of(KA_FORWARD) == 'W');
     frame(NULL);
     printf("key bindings ok\n");
+}
+
+/* 0.9.1: sound. Every effect is made and is neither silent nor clipped; a scripted run gives the events the
+ * speakers need (the instrument by the block below a note block); the run's digest is still the old one; the
+ * mixer stays in range with every voice busy */
+static int snd_seen(const Sim *s, int id, int *arg)          /* how many of this tick's events are id */
+{
+    int i, n = 0;
+    for (i = 0; i < s->snd_n; i++) if (s->snd[i].id == id) { n++; if (arg) *arg = s->snd[i].arg; }
+    return n;
+}
+static int snd_run(World *w, Sim *s, SimIn *in, int ticks, int id, int *arg)   /* ticks, counting events id */
+{
+    int n = 0;
+    while (ticks-- > 0) {
+        memset(s->mob, 0, sizeof(s->mob));                    /* nothing walks in to get in the way */
+        sim_step(w, s, in);
+        n += snd_seen(s, id, arg);
+    }
+    return n;
+}
+static int snd_aim(World *w, Player *p, int32_t x, int32_t y, int32_t z)   /* the pitch that looks at x,y,z */
+{
+    int pitch;
+    for (pitch = -16000; pitch <= 16000; pitch += 100) {
+        RayHit r;
+        p->pitch = (int16_t)pitch;
+        r = player_raycast(w, p);
+        if (r.hit && r.x == x && r.y == y && r.z == z) return pitch;
+    }
+    return 0;
+}
+static void test_sound091(void)
+{
+    static Sim s;
+    static int16_t out[16384];
+    World *w = (World *)malloc(sizeof(World)), *d = (World *)malloc(sizeof(World));
+    void *wm = malloc(world_mem_size(2, 6000)), *dm = malloc(world_mem_size(1, 60));
+    SimIn in;
+    SoundEv ev[20];
+    uint32_t bytes = 0, len, rate;
+    int f, i, k, n, arg = -1, lo = 0, hi = 0, nz = 0;
+    int32_t dx, dy, dz;
+
+    sound_init(16384);
+    for (f = 0; f < sound_fx_count(); f++) {                /* each one there, loud enough, never past full scale */
+        const int16_t *pcm = sound_fx_pcm(f, &len, &rate);
+        int peak = 0;
+        uint32_t sum = 0;
+        CHECK(pcm && len >= 64 && rate >= 4000 && rate <= 22050);
+        for (k = 0; k < (int)len; k++) {
+            int a = pcm[k] < 0 ? -pcm[k] : pcm[k];
+            if (a > peak) peak = a;
+            sum += (uint32_t)a;
+        }
+        if (peak < 8000 || peak > 32000 || sum / len < 150) printf("FAIL effect %s: peak %d mean %u\n", sound_fx_name(f), peak, sum / len);
+        CHECK(peak >= 8000 && peak <= 32000 && sum / len >= 150);
+        bytes += len * 2;
+    }
+    CHECK(bytes <= sound_fx_bytes() && sound_fx_bytes() - bytes < 8192);   /* the rain loop is cut a little short of its block */
+    for (k = SND_STEP; k < SND_DISC; k++) CHECK(sound_fx_of(k, k == SND_MOB_IDLE ? MOB_PIG : 0) >= 0);
+
+    /* the run: a stone floor */
+    world_init(w, wm, 2, 6000);
+    world_reset(w, 4242, NULL);
+    while (world_stream(w, 1)) { }
+    for (dz = -6; dz < 24; dz++) for (dx = -6; dx < 24; dx++) {
+        world_set(w, dx, 100, dz, B_STONE);
+        for (dy = 101; dy < 106; dy++) world_set(w, dx, dy, dz, 0);
+    }
+    while (world_stream(w, 1)) { }
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    snd_run(w, &s, &in, 2, 0, NULL);
+    in.fwd = 1;                                             /* footsteps on stone */
+    n = snd_run(w, &s, &in, 30, SND_STEP, &arg);
+    CHECK(n >= 2 && arg == MAT_STONE);
+    in.fwd = 0;
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048; s.pl.vx = s.pl.vz = 0;
+    snd_run(w, &s, &in, 2, 0, NULL);
+    memset(&s.inv.s[0], 0, sizeof(Slot));                   /* place planks on the floor: a wooden sound */
+    s.inv.s[0].item = B_PLANKS; s.inv.s[0].count = 4;
+    in.sel = 0;
+    in.pitch = (int16_t)snd_aim(w, &s.pl, 8, 100, 4);
+    CHECK(in.pitch != 0);
+    in.press = in.held = SIM_PLACE;
+    n = snd_run(w, &s, &in, 1, SND_PLACE, &arg);
+    in.press = in.held = 0;
+    CHECK(n == 1 && arg == MAT_WOOD && state_base(world_get(w, 8, 101, 4)) == B_PLANKS);
+    in.pitch = (int16_t)snd_aim(w, &s.pl, 8, 101, 4);       /* dig it out: knocks, then the break */
+    in.held = SIM_BREAK;
+    for (i = 0, n = k = 0; i < 400 && world_get(w, 8, 101, 4) != B_AIR; i++) {
+        k += snd_run(w, &s, &in, 1, SND_DIG, NULL);
+        n += snd_seen(&s, SND_BREAK, &arg);
+    }
+    in.held = 0;
+    CHECK(world_get(w, 8, 101, 4) == B_AIR && n == 1 && arg == MAT_WOOD && k >= 2);
+    s.pl.y = FXI(110); s.fall_top = s.pl.y;                 /* a fall that hurts */
+    CHECK(snd_run(w, &s, &in, 40, SND_HURT, NULL) >= 1 && s.health < 20);
+    world_set(w, 20, 101, 20, B_AIR);                       /* TNT, well away: the fuse, then the blast */
+    CHECK(tnt_prime(w, &s, 20, 101, 20, 10));
+    CHECK(snd_seen(&s, SND_FUSE, NULL) == 1);
+    CHECK(snd_run(w, &s, &in, 30, SND_EXPLODE, NULL) == 1);
+    /* a note block on stone is a bass drum; on planks, a bass */
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0;
+    s.fall_top = s.pl.y; s.health = 20;
+    sim_set_block(w, &s, 8, 101, 6, B_NOTE_BLOCK);
+    memset(&s.inv.s[0], 0, sizeof(Slot));
+    snd_run(w, &s, &in, 2, 0, NULL);
+    in.pitch = (int16_t)snd_aim(w, &s.pl, 8, 101, 6);
+    in.press = SIM_PLACE;
+    n = snd_run(w, &s, &in, 1, SND_NOTE, &arg);
+    in.press = 0;
+    CHECK(n == 1 && arg >> 5 == INSTR_BASS_DRUM && (arg & 31) == 1 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass drum"));
+    sim_set_block(w, &s, 8, 100, 6, B_PLANKS);
+    in.press = SIM_PLACE;
+    n = snd_run(w, &s, &in, 1, SND_NOTE, &arg);
+    in.press = 0;
+    CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
+    /* sounds are not part of the game state: the scripted run still gives the old digest */
+    world_init(d, dm, 1, 60);
+    CHECK(sim_selftest(d) == 0x955D3B09u);
+
+    /* the mixer: every voice busy at full volume, with rain, music and a disc, stays in range */
+    sound_set_volume(100, 100, 100);
+    sound_listen(FXI(8), FXI(102), FXI(4));
+    memset(ev, 0, sizeof(ev));
+    for (i = 0; i < 20; i++) { ev[i].id = (uint8_t)(i & 1 ? SND_EXPLODE : SND_THUNDER); ev[i].x = 8; ev[i].y = 101; ev[i].z = 4 + (i & 3); }
+    sound_events(ev, 20);
+    CHECK(sound_voices() == 16);
+    ev[0].id = SND_DISC; ev[0].arg = 1;
+    sound_events(ev, 1);
+    CHECK(sound_disc(&dx, &dy, &dz) && dx == 8 && dz == 4);
+    sound_rain(100);
+    sound_mix(out, 16384);
+    for (i = 0; i < 16384; i++) {
+        if (out[i] < lo) lo = out[i];
+        if (out[i] > hi) hi = out[i];
+        nz += out[i] != 0;
+    }
+    CHECK(lo >= -32767 && hi <= 32767 && hi > 10000 && lo < -10000 && nz > 16000);
+    ev[0].arg = SND_DISC_STOP;
+    sound_events(ev, 1);
+    CHECK(!sound_disc(&dx, &dy, &dz));
+    sound_rain(0);
+    sound_music(SM_TITLE, 0, 0, 0);                         /* the title song comes after a second */
+    for (i = nz = 0; i < 4; i++) { sound_mix(out, 16384); for (k = 0; k < 16384; k++) nz += out[k] != 0; }
+    CHECK(nz > 8000);
+    sound_music(SM_QUIET, 0, 0, 0);
+    printf("sound 0.9.1: %d effects, %u KB, events ok\n", sound_fx_count(), (unsigned)(sound_fx_bytes() + 1023) / 1024);
+    free(wm); free(dm); free(w); free(d);
 }
 
 int main(int argc, char **argv)
@@ -783,6 +938,7 @@ int main(int argc, char **argv)
     tap(128, 152);                                   /* OK */
     tap(35, 176);                                    /* Back to the title (0.9: Back is at the left) */
     test_app09(&p);
+    test_sound091();
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);

@@ -301,11 +301,13 @@ static void piston_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
         }
         changed(w, s, hx, hy, hz, HEAD[d][sticky]);
         shove(s, hx, hy, hz, d);
+        sim_sound(s, SND_PISTON, x, y, z, 0);           /* 0.9.1 */
         changed(w, s, x, y, z, PISTON[sticky][d][1]);
     } else {                                            /* pull back; a sticky one brings the block in front with it */
         int32_t fx = hx + DX[d], fy = hy + DY[d], fz = hz + DZ[d];
         bid_t f = fy >= 0 && fy < WORLD_H ? world_get(w, fx, fy, fz) : B_AIR;
         changed(w, s, x, y, z, PISTON[sticky][d][0]);
+        sim_sound(s, SND_PISTON, x, y, z, 1);           /* 0.9.1 */
         if (sticky && !breaks_when_pushed(f) && !unmovable(f) && !BLOCKS[f].shape && sim_in_area(s, fx, fz, 1)) {
             sim_set_block(w, s, hx, hy, hz, f);
             sim_set_block(w, s, fx, fy, fz, B_AIR);
@@ -359,10 +361,16 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
         return 1;
     }
     case B_BUTTON:
-        if (ON[id]) changed(w, s, x, y, z, BUTTON[button_i(state_base(id))][DIR[id]][0]);   /* a pressed button springs back */
+        if (ON[id]) {                                   /* a pressed button springs back */
+            changed(w, s, x, y, z, BUTTON[button_i(state_base(id))][DIR[id]][0]);
+            sim_sound(s, SND_CLICK, x, y, z, 1);        /* 0.9.1 */
+        }
         return 1;
     case B_STONE_PLATE: case B_WOOD_PLATE:
-        if (ON[id] && !rs_plate_pressed(s, x, y, z, b == B_WOOD_PLATE)) changed(w, s, x, y, z, PLATE[plate_i(state_base(id))][0]);
+        if (ON[id] && !rs_plate_pressed(s, x, y, z, b == B_WOOD_PLATE)) {
+            changed(w, s, x, y, z, PLATE[plate_i(state_base(id))][0]);
+            sim_sound(s, SND_PLATE, x, y, z, 1);        /* 0.9.1 */
+        }
         else if (ON[id]) sim_schedule(w, s, x, y, z);  /* still stood on: look again later */
         return 1;
     case B_REPEATER: {
@@ -385,7 +393,10 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
         int was = rs_door_powered(id), now;
         if (!rs_supported(w, id, x, y, z)) { drop_block(s, x, y, z, id); changed(w, s, x, y, z, B_AIR); return 1; }
         now = powered(w, x, y, z, -1);
-        if (now != was) changed(w, s, x, y, z, trap_state(id, now, now));
+        if (now != was) {
+            changed(w, s, x, y, z, trap_state(id, now, now));
+            sim_sound(s, SND_DOOR, x, y, z, !now);      /* 0.9.1 */
+        }
         return 1;
     }
     case B_DOOR: case B_IRON_DOOR: {
@@ -400,7 +411,10 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
             return 1;
         }
         now = door_powered(w, x, y, z, upper);
-        if (now != was) rs_door_set(w, s, x, y, z, now, now);
+        if (now != was) {
+            rs_door_set(w, s, x, y, z, now, now);
+            if (!upper) sim_sound(s, SND_DOOR, x, y, z, !now);   /* 0.9.1: once a door */
+        }
         return 1;
     }
     }
@@ -433,6 +447,7 @@ uint32_t rs_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     else if (b == B_BUTTON) { if (!ON[id]) changed(w, s, x, y, z, BUTTON[button_i(state_base(id))][DIR[id]][1]); }
     else if (b == B_REPEATER) sim_set_block(w, s, x, y, z, REP[DIR[id]][BLOCKS[id].level % 4 + 1][ON[id]]);
     else return 0;
+    sim_sound(s, SND_CLICK, x, y, z, b == B_LEVER && ON[id]);   /* 0.9.1: 1 a lever pulled off */
     return SIM_EV_CLICK;
 }
 
@@ -531,7 +546,10 @@ void rs_plates_tick(World *w, Sim *s)
         id = world_get(w, fx_floor(px), fx_floor(py + 256), fx_floor(pz));
         b = kind_of(id);
         if ((b == B_STONE_PLATE && i < MOB_MAX && (i < 0 || !IS_VEHICLE(s->mob[i].kind))) || b == B_WOOD_PLATE)
-            if (!ON[id]) changed(w, s, fx_floor(px), fx_floor(py + 256), fx_floor(pz), PLATE[plate_i(state_base(id))][1]);
+            if (!ON[id]) {
+                changed(w, s, fx_floor(px), fx_floor(py + 256), fx_floor(pz), PLATE[plate_i(state_base(id))][1]);
+                sim_sound_at(s, SND_PLATE, px, py, pz, 0);   /* 0.9.1 */
+            }
     }
 }
 

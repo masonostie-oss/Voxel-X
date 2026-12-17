@@ -148,4 +148,22 @@ int bolt_quads(const Scene *s, fx32 q[BOLT_SEGS][4][3]);
 int weather_flash(const Scene *s);    /* how bright a strike lights the sky now, 0..100 */
 /* the sky colour c (0..max a channel) greyed by rain, darker in a storm, and whiter in a lightning flash */
 void weather_sky(const Scene *s, int c[3], int max);
+
+/* 0.9.1: the mixer's side for the game (app/sound.c); app/audio.h has the platform's side (sound_init, sound_mix,
+ * sound_set_volume). These may be called before sound_init, and do nothing much until it is */
+enum { SM_QUIET, SM_TITLE, SM_WORLD };       /* what the music is for */
+void sound_listen(fx32 x, fx32 y, fx32 z);   /* where the ears are */
+void sound_events(const SoundEv *e, int n);  /* a tick's sounds from the Sim */
+void sound_music(int where, int nether, int night, int creative);
+void sound_rain(int level);                  /* 0..100: how loud the rain is here */
+int  sound_disc(int32_t *x, int32_t *y, int32_t *z);   /* 1 while a jukebox's disc plays, and where */
+void sound_disc_stop(void);
+void sound_click(void);                      /* a button pressed */
+/* for the tests */
+int  sound_fx_count(void);
+int  sound_fx_of(int id, int arg);           /* the effect a sound event plays, -1 none */
+const char *sound_fx_name(int f);
+const int16_t *sound_fx_pcm(int f, uint32_t *len, uint32_t *rate);
+uint32_t sound_fx_bytes(void);               /* the memory the effects take */
+int  sound_voices(void);                     /* voices playing */
 #endif

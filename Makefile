@@ -36,7 +36,7 @@ windows: build/Voxel-X.exe
 build/Voxel-X.exe: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/font.h app/audio.h plat/win/main.c ow-core/plat/ow_win.c ow-core/plat/ow_win.h
 	@mkdir -p build
 	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) ow-core/plat/ow_win.c plat/win/main.c -o $@ \
-	    -lopengl32 -lgdi32 -luser32 -lshell32 -lm
+	    -lopengl32 -lgdi32 -luser32 -lshell32 -lwinmm -lm
 
 clean:
 	rm -rf build

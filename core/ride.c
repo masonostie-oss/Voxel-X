@@ -619,6 +619,12 @@ uint32_t ride_tick(World *w, Sim *s, Mob *m)
     if (m->health < 5 && m->age % 10 == 0) m->health++;   /* a knock wears off, as Beta's damage does */
     if (m->kind == MOB_BOAT) { ev = boat_tick(w, s, m); if (!m->health) return ev; }
     else cart_tick(w, s, m, ridden);
+    {                                                   /* 0.9.1: a rolling cart rumbles, a moving boat laps the water */
+        fx32 v = (m->b.vx < 0 ? -m->b.vx : m->b.vx) + (m->b.vz < 0 ? -m->b.vz : m->b.vz);
+        if (m->kind == MOB_MINECART && v > 160 && m->age % 8 == 0)
+            sim_sound_at(s, SND_MINECART, m->b.x, m->b.y, m->b.z, v > 2400 ? 3 : v / 800);
+        else if (m->kind == MOB_BOAT && v > 300 && m->age % 12 == 0) sim_sound_at(s, SND_BOAT, m->b.x, m->b.y, m->b.z, 0);
+    }
     if (!s->riding) {                                   /* the player walking into it pushes it, and is pushed back a little */
         fx32 hw = m->kind == MOB_BOAT ? BOAT_HW : CART_HW, h = m->kind == MOB_BOAT ? BOAT_H : CART_H;
         fx32 dx = s->pl.x - m->b.x, dz = s->pl.z - m->b.z, d;

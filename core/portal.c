@@ -78,6 +78,7 @@ uint32_t portal_tick(World *w, Sim *s)
     int in = is_portal(world_get(w, px, py, pz)) || is_portal(world_get(w, px, py + 1, pz));
     if (!in) { s->portal = 0; s->port_cool = 0; return 0; }
     if (s->port_cool || s->port_build) return 0;        /* step out first */
+    if (!s->portal) sim_sound(s, SND_PORTAL, px, py, pz, 1);   /* 0.9.1: stepping in, the hum rises */
     if (++s->portal < (s->creative ? 1 : PORTAL_WAIT)) return 0;
     s->portal = 0;
     s->port_cool = 1;

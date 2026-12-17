@@ -1,5 +1,6 @@
 /* Menus, HUD, game loop and world management. SPDX-License-Identifier: MIT */
 #include "app.h"
+#include "audio.h"
 #include "font.h"
 #include <stdio.h>
 #include <string.h>
@@ -75,6 +76,7 @@ static struct {
     int set_tab;                        /* 0.7.6: the settings category shown */
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
     int map;                            /* 0.7.5: the minimap: 0 small, 1 large, 2 off */
+    int vol_master, vol_music, vol_fx;  /* 0.9.1: 0..100 each */
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
@@ -351,6 +353,7 @@ static int button_lit(Canvas *c, int x, int y, int w, int h, const char *label, 
 {
     int on, hit = hit_area(x, y, w, h, &on);
     button_face(c, x, y, w, h, label, on, lit);
+    if (hit) sound_click();                         /* 0.9.1 */
     return hit;
 }
 
@@ -685,6 +688,8 @@ static void load_settings(void)
     FILE *f;
     A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = 32;
     A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
+    A.vol_master = 100; A.vol_music = 70; A.vol_fx = 100;   /* 0.9.1 */
+    sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
     settings_path(path, sizeof(path));
     f = fopen(path, "r");
@@ -702,6 +707,9 @@ static void load_settings(void)
         if (sscanf(line, "vsync=%d", &v) == 1) A.vsync = !!v;
         if (sscanf(line, "fullscreen=%d", &v) == 1) A.fullscreen = !!v;
         if (sscanf(line, "map=%d", &v) == 1 && v >= 0 && v <= 2) A.map = v;
+        if (sscanf(line, "master=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_master = v;   /* 0.9.1 */
+        if (sscanf(line, "music=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_music = v;
+        if (sscanf(line, "effects=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_fx = v;
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -711,6 +719,7 @@ static void load_settings(void)
         }
     }
     fclose(f);
+    sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     {                                                   /* 0.9: a fixed or doubled key in the file: back to the defaults */
         int a, b, bad = 0;
         for (a = 0; a < KA_COUNT; a++) {
@@ -731,6 +740,7 @@ static void store_settings(void)
     if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();   /* F11 changes it too */
     fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
     fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\nmap=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen, A.map);
+    fprintf(f, "master=%d\nmusic=%d\neffects=%d\n", A.vol_master, A.vol_music, A.vol_fx);   /* 0.9.1 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
         for (a = 0; a < KA_COUNT; a++) fprintf(f, "key_%s=%d\n", KA_FILE[a], A.keys[a]);
@@ -741,7 +751,8 @@ static void store_settings(void)
 /* 0.7.4: one list of settings for every build. Each says which builds show it: the PC gets them all, the DSi a
  * smaller set that suits its screen and speed, and a later port adds its own bit and picks what makes sense. */
 enum { ON_PC = 1, ON_DSI = 2 };
-enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, S_VSYNC, S_RECORD, S_PARITY, S_COUNT };
+enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, S_VSYNC, S_RECORD, S_PARITY,
+       S_MASTER, S_MUSIC, S_EFFECTS, S_COUNT };     /* 0.9.1: volumes */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -755,6 +766,9 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC,              /* vsync: the DSi always waits for the screen */
     ON_PC | ON_DSI,     /* record a replay (in a world) */
     ON_PC | ON_DSI,     /* parity check (from the title) */
+    ON_PC | ON_DSI,     /* 0.9.1: master volume */
+    ON_PC | ON_DSI,     /* music volume */
+    ON_PC | ON_DSI,     /* sound effects volume */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -935,7 +949,7 @@ static void open_world(const char *folder)
 }
 
 
-/* ---- 0.9: there is no sound yet, so a note played shows as a note floating up, in its pitch's colour (as in Beta) */
+/* ---- 0.9: a note played shows as a note floating up, in its pitch's colour (as in Beta); 0.9.1: and is heard */
 #define NOTE_TICKS 20
 static void note_add(int32_t x, int y, int32_t z, int pitch)
 {
@@ -950,6 +964,12 @@ static void notes_after_tick(void)
     int i, n = 0;
     for (i = 0; i < A.sim.note_n; i++) note_add(A.sim.note_fx[i].x, A.sim.note_fx[i].y, A.sim.note_fx[i].z, A.sim.note_fx[i].pitch);
     if (A.sim.ticks % 20) return;
+    {                                               /* 0.9.1: a disc playing from a jukebox that is gone, or empty, stops */
+        int32_t jx, jy, jz;
+        const BlockEnt *e;
+        if (sound_disc(&jx, &jy, &jz) && (!(e = sim_ent(&A.sim, jx, jy, jz)) || e->kind != ENT_JUKEBOX || !e->s[0].count))
+            sound_disc_stop();
+    }
     for (i = 0; i < ENT_MAX && n < 2; i++) {          /* a playing jukebox sends up a note a second; the nearest two show */
         const BlockEnt *e = &A.sim.ent[i];
         int32_t dx, dz;
@@ -998,6 +1018,8 @@ static int step_sim(const SimIn *in)
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     ev = sim_step(&A.w, &A.sim, in);
     if (ev & SIM_EV_STALL) return 0;
+    sound_listen(A.sim.pl.x, A.sim.pl.y + EYE_H, A.sim.pl.z);   /* 0.9.1: this tick's sounds, heard from the eye */
+    sound_events(A.sim.snd, A.sim.snd_n);
     {                                                   /* 0.9: the rain fades in and out */
         int wet = A.sim.raining && !IN_NETHER(fx_floor(A.sim.pl.x)), storm = wet && A.sim.thundering;
         A.rain_lvl += wet ? (A.rain_lvl < 100) : -(A.rain_lvl > 0);
@@ -2102,14 +2124,15 @@ static void title_art(Canvas *top)
  * Two-state settings are switches, numbers are sliders, short lists of named values are segmented
  * buttons. Which settings a build shows is still SETTING_ON[] and setting_shown(); a tab with nothing
  * shown is left out. Laid out on 256x192 and centred on a wider PC canvas. */
-enum { CAT_VIDEO, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_COUNT };
-static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Controls", "Map", "World" };
+enum { CAT_VIDEO, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_COUNT };   /* 0.9.1: Audio */
+static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Controls", "Map", "World", "Audio" };
 static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_CONTROLS, CAT_CONTROLS,                         /* look speed, invert */
     CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO,   /* view, field of view, brightness, hand, FPS */
     CAT_MAP,                                            /* map */
     CAT_VIDEO, CAT_VIDEO,                               /* full screen, vsync */
     CAT_WORLD, CAT_WORLD,                               /* record a replay, parity check */
+    CAT_AUDIO, CAT_AUDIO, CAT_AUDIO,                    /* 0.9.1: master, music, effects */
 };
 static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
 
@@ -2178,6 +2201,9 @@ static int setting_value(int k)
         return A.fullscreen;
     case S_VSYNC:  return A.vsync;
     case S_RECORD: return A.recording;
+    case S_MASTER: return A.vol_master;             /* 0.9.1 */
+    case S_MUSIC:  return A.vol_music;
+    case S_EFFECTS: return A.vol_fx;
     default:       return 0;
     }
 }
@@ -2232,6 +2258,10 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_MAP:
         text(c, px + 3, y + 4, "Map", COL(30, 30, 30), 1);
         return segments(c, r, y, MAP_NAME, 3, v);
+    case S_MASTER: case S_MUSIC: case S_EFFECTS:     /* 0.9.1 */
+        snprintf(buf, sizeof(buf), "%s: %d%%", k == S_MASTER ? "Master" : k == S_MUSIC ? "Music" : "Effects", v);
+        text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
+        return slider(c, r - 78, y, v, 0, 100, 10);
     default:                                            /* parity check: an action */
         text(c, px + 3, y + 4, "Parity check", COL(30, 30, 30), 1);
         return button(c, r - 40, y + 1, 40, 16, "Run");
@@ -2321,6 +2351,9 @@ static void settings_screen(Canvas *bot, int back)
     case S_HAND:   A.hand = nv; break;
     case S_FPS:    A.show_fps = nv; break;
     case S_MAP:    A.map = nv; break;
+    case S_MASTER: A.vol_master = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;   /* 0.9.1 */
+    case S_MUSIC:  A.vol_music = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;
+    case S_EFFECTS: A.vol_fx = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -2810,6 +2843,21 @@ void app_init(const Platform *p)
     set_state(ST_TITLE);
 }
 
+/* 0.9.1: what the music and the rain do this frame: the title's song out of a world; in one, its songs (night ones at
+ * night or underground) and the rain, softer under a roof */
+static void sound_frame(void)
+{
+    if (A.playing) {
+        int32_t x = fx_floor(A.sim.pl.x), y = fx_floor(A.sim.pl.y + EYE_H), z = fx_floor(A.sim.pl.z);
+        int sky = world_light(&A.w, x, y, z) >> 4, nether = IN_NETHER(x);
+        sound_music(SM_WORLD, nether, !nether && (sky_dark(A.sim.time) >= 6 || !sky), A.sim.creative);
+        sound_rain(nether ? 0 : A.rain_lvl * (30 + sky * 70 / 15) / 100);
+    } else {
+        sound_music(SM_TITLE, 0, 0, 0);
+        sound_rain(0);
+    }
+}
+
 int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 {
     int alive = 1;
@@ -2843,6 +2891,7 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         A.shown_state = state;
     }
 
+    sound_frame();                                  /* 0.9.1 */
     A.prev_nbtn = A.nbtn;
     A.was_down = in->ptr_down;
     return alive;

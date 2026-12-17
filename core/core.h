@@ -440,7 +440,7 @@ int  sign_facing(bid_t id, int *wall);
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
 int  bed_time(uint32_t time);                     /* 0.8: late enough in the evening to sleep */
 int  fence_joins(bid_t id);                       /* 0.8: a fence beside this block runs a rail to it */
-/* 0.9: note blocks and jukeboxes (core/music.c). There is no sound yet, so what they play shows instead */
+/* 0.9: note blocks and jukeboxes (core/music.c); 0.9.1: what they play is heard (app/sound.c) and still shows */
 #define NOTE_PITCHES 25
 enum { INSTR_HARP, INSTR_BASS_DRUM, INSTR_SNARE, INSTR_CLICKS, INSTR_BASS };
 int  note_instrument(const World *w, int32_t x, int32_t y, int32_t z);   /* from the block under the note block */
@@ -535,6 +535,20 @@ fx32     mob_height(const Mob *m);
 const char *sim_death_text(int cause);                                /* "Slain by a Zombie" and so on */
 const char *mob_name(int kind);
 uint16_t yaw_toward(fx32 dx, fx32 dz);                            /* the yaw that faces along (dx, dz) */
+/* 0.9.1: sounds this tick, for app/sound.c to play (core/sfx.c). Like note_fx they are cleared each tick and never
+ * saved, packed or hashed, so they change nothing in the game. arg: a MAT_* for block sounds, a MOB_* for creatures,
+ * pitch | instrument << 5 for a note, a disc (0 = 13, 1 = cat, SND_DISC_STOP) for a jukebox, else a small variant */
+enum { SND_NONE, SND_STEP, SND_DIG, SND_BREAK, SND_PLACE, SND_HURT,
+       SND_MOB_IDLE, SND_MOB_HURT, SND_MOB_DEATH,
+       SND_EXPLODE, SND_FUSE, SND_FIRE, SND_LAVA, SND_FIZZ, SND_SPLASH, SND_SWIM, SND_WATER, SND_THUNDER,
+       SND_DOOR, SND_CHEST, SND_CLICK, SND_PLATE, SND_PISTON, SND_BOW, SND_ARROW_HIT, SND_EAT, SND_POP,
+       SND_TOOL_BREAK, SND_PORTAL, SND_PORTAL_GO, SND_MINECART, SND_BOAT, SND_DISPENSE, SND_FLINT, SND_FIREBALL,
+       SND_NOTE, SND_DISC, SND_COUNT };
+enum { MAT_STONE, MAT_WOOD, MAT_GRAVEL, MAT_GRASS, MAT_SAND, MAT_GLASS, MAT_CLOTH, MAT_SNOW, MAT_METAL, MAT_COUNT };
+#define SND_MAX 32
+#define SND_DISC_STOP 255
+typedef struct { int32_t x, z; int16_t y; uint8_t id, arg; } SoundEv;
+int  sound_material(bid_t id);                    /* the MAT_* a block sounds like */
 /* 0.9: a note played this tick, for the screen to show (a jukebox's notes are drawn from its block entity) */
 #define NOTE_FX_MAX 8
 typedef struct { int32_t x, z; uint8_t y, pitch; } NotePlay;
@@ -586,6 +600,9 @@ typedef struct {
     int32_t   bolt_x, bolt_z;
     uint8_t   note_n;                 /* 0.9: notes played this tick (cleared each tick; only for the screen: not saved or hashed) */
     NotePlay  note_fx[NOTE_FX_MAX];
+    uint8_t   snd_n;                  /* 0.9.1: sounds this tick (cleared each tick; only for the speakers: not saved or hashed) */
+    SoundEv   snd[SND_MAX];
+    fx32      snd_walk;               /* 0.9.1: distance walked since the last footstep (not saved: a footstep may come early after a load) */
 } Sim;
 /* 0.9: weather (core/weather.c) */
 int      sim_sky_dark(const Sim *s);  /* sky_dark, dimmed further by rain (3 levels by day) and thunderstorms (5) */

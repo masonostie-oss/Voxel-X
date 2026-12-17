@@ -3,6 +3,12 @@
 #define OV_SIM_INT_H
 #include "core.h"
 
+/* 0.9.1: core/sfx.c: queue a sound for this tick (nothing else changes) */
+void     sim_sound(Sim *s, int id, int32_t x, int32_t y, int32_t z, int arg);
+void     sim_sound_at(Sim *s, int id, fx32 x, fx32 y, fx32 z, int arg);       /* at a point, e.g. a creature's feet */
+void     sim_sound_block(Sim *s, int id, bid_t b, int32_t x, int32_t y, int32_t z);   /* a block sound in its material */
+void     sim_sound_feet(const World *w, Sim *s, fx32 x0, fx32 z0, int was_water); /* footsteps and splashes after a move */
+int      sim_sound_odds(const Sim *s, uint32_t salt, int n);   /* 1 time in n, from the tick and salt (never sim_rand) */
 uint32_t sim_rand(Sim *s);
 uint32_t sim_mix(uint32_t h, uint32_t v);
 int      sim_in_area(const Sim *s, int32_t x, int32_t z, int margin);   /* inside the 3 x 3 columns, less margin */

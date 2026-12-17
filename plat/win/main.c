@@ -9,6 +9,8 @@
 #include <string.h>
 #include "../../app/app.h"
 #include "../../app/font.h"
+#include "../../app/audio.h"
+#include <mmsystem.h>
 
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
@@ -685,6 +687,59 @@ static void draw_overlay(void)
     glEnd();
 }
 
+/* ---------------------------------------------------------------- 0.9.1: sound through winmm
+ * Mono 16-bit at 22050 Hz in a ring of small buffers, topped up from the main loop: no thread, and a
+ * frame never waits on the device. A buffer the device has finished is mixed again and queued. */
+#define AU_RATE 22050
+#define AU_BUFS 6                                   /* 6 x 512 samples: about 140 ms queued */
+#define AU_LEN  512
+static HWAVEOUT au_dev;
+static WAVEHDR au_hdr[AU_BUFS];
+static int16_t au_pcm[AU_BUFS][AU_LEN];
+static int au_ok, au_next;
+
+static void audio_open(void)
+{
+    WAVEFORMATEX f;
+    int i;
+    memset(&f, 0, sizeof(f));
+    f.wFormatTag = WAVE_FORMAT_PCM;
+    f.nChannels = 1;
+    f.nSamplesPerSec = AU_RATE;
+    f.wBitsPerSample = 16;
+    f.nBlockAlign = 2;
+    f.nAvgBytesPerSec = AU_RATE * 2;
+    if (waveOutOpen(&au_dev, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) return;   /* no device: silent */
+    for (i = 0; i < AU_BUFS; i++) {
+        memset(&au_hdr[i], 0, sizeof(au_hdr[i]));
+        au_hdr[i].lpData = (LPSTR)au_pcm[i];
+        au_hdr[i].dwBufferLength = sizeof(au_pcm[i]);
+        waveOutPrepareHeader(au_dev, &au_hdr[i], sizeof(WAVEHDR));
+    }
+    au_ok = 1;
+}
+
+static void audio_pump(void)                        /* the device plays them in order, so refill in order */
+{
+    int k;
+    if (!au_ok) return;
+    for (k = 0; k < AU_BUFS && !(au_hdr[au_next].dwFlags & WHDR_INQUEUE); k++) {
+        sound_mix(au_pcm[au_next], AU_LEN);
+        waveOutWrite(au_dev, &au_hdr[au_next], sizeof(WAVEHDR));
+        au_next = (au_next + 1) % AU_BUFS;
+    }
+}
+
+static void audio_close(void)
+{
+    int i;
+    if (!au_ok) return;
+    waveOutReset(au_dev);
+    for (i = 0; i < AU_BUFS; i++) waveOutUnprepareHeader(au_dev, &au_hdr[i], sizeof(WAVEHDR));
+    waveOutClose(au_dev);
+    au_ok = 0;
+}
+
 /* ---------------------------------------------------------------- main */
 static unsigned drives(void) { return GetLogicalDrives(); }
 
@@ -720,7 +775,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         ow_win_alert(&win, "Not enough memory.");
         return 1;
     }
+    sound_init(AU_RATE);                            /* 0.9.1: before app_init, which sets the volumes from settings */
     app_init(&p);
+    audio_open();
 
     ow_win_show(&win, show);
 
@@ -731,6 +788,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         float scale;
 
         if (!ow_win_pump(&win)) break;
+        audio_pump();
         ms = ow_win_elapsed(&win, 8);
         if (!ms) continue;
 
@@ -786,5 +844,6 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         }
     }
     app_suspend();
+    audio_close();
     return 0;
 }

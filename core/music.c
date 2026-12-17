@@ -1,6 +1,7 @@
 /* 0.9: note blocks, jukeboxes and music discs, and dispensers, as in Beta 1.7.3. SPDX-License-Identifier: MIT
- * There is no sound yet: a note shows as a small floating note over the block (the screen reads Sim.note_fx), and
- * a jukebox with a disc in shows notes and a "Now playing" line.
+ * A note is heard (0.9.1: a SND_NOTE sound, its instrument from the block under it, played by app/sound.c) and shows
+ * as a small floating note over the block (the screen reads Sim.note_fx); a jukebox with a disc in plays it (SND_DISC)
+ * and shows notes and a "Now playing" line.
  * A note block keeps its pitch in a block entity (ENT_NOTE, pitch in burn), made the first time it is tuned, so an
  * untuned note block costs no entry; being powered is a block state (powered=true), so it plays on the rising edge.
  * A jukebox's disc sits in slot 0 of an ENT_JUKEBOX entity while it is in. A dispenser's 9 slots are an ENT_DISPENSER
@@ -73,6 +74,7 @@ void music_play(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     n = &s->note_fx[s->note_n++];
     n->x = x; n->y = (uint8_t)y; n->z = z;
     n->pitch = (uint8_t)note_pitch(s, x, y, z);
+    sim_sound(s, SND_NOTE, x, y, z, n->pitch | note_instrument(w, x, y, z) << 5);   /* 0.9.1 */
 }
 
 /* ---- jukeboxes and discs ---- */
@@ -124,7 +126,8 @@ static void dispense(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
     if (!e) return;
     for (i = 0; i < DISPENSER_N; i++)
         if (e->s[i].count && sim_rand(s) % (uint32_t)++seen == 0) pick = i;
-    if (pick < 0) return;                               /* empty: Beta only clicks */
+    if (pick < 0) { sim_sound(s, SND_DISPENSE, x, y, z, 1); return; }   /* empty: Beta only clicks (0.9.1: heard now) */
+    sim_sound(s, SND_DISPENSE, x, y, z, 0);
     one = e->s[pick];
     one.count = 1;
     if (!--e->s[pick].count) memset(&e->s[pick], 0, sizeof(e->s[pick]));
@@ -175,6 +178,7 @@ int music_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t *ev)
         if (e && e->s[0].count) {                       /* out comes the disc */
             sim_drop_slot(s, FXI(x) + FX_ONE / 2, FXI(y) + FX_ONE + FX_ONE / 8, FXI(z) + FX_ONE / 2, &e->s[0]);
             memset(e, 0, sizeof(*e));
+            sim_sound(s, SND_DISC, x, y, z, SND_DISC_STOP);   /* 0.9.1 */
             *ev = SIM_EV_CLICK;
             return 1;
         }
@@ -182,6 +186,7 @@ int music_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t *ev)
         if (!e && !(e = ent_new(s, x, y, z, ENT_JUKEBOX))) { *ev = SIM_EV_FULL; return 1; }
         e->s[0] = *k;
         e->s[0].count = 1;
+        sim_sound(s, SND_DISC, x, y, z, e->s[0].item == I_DISC_CAT);   /* 0.9.1: 0 = 13, 1 = cat */
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         *ev = SIM_EV_CLICK;
         return 1;
