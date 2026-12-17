@@ -311,19 +311,8 @@ static void lat_fill(Lat *l, uint64_t seed, int32_t ox, int oy, int32_t oz, int 
         l->c[(k * ny + j) * nx + i] = (int32_t)(hash3(seed, floor_shift(ox, sx) + i, (oy >> sy) + j, floor_shift(oz, sz) + k, salt) & 0xFFFF);
 }
 
-static int32_t lat_at(const Lat *l, int x, int y, int z)
-{
-    int i = x >> l->sx, j = y >> l->sy, k = z >> l->sz, nx = l->nx, ny = l->ny;
-    int fx = ((x & ((1 << l->sx) - 1)) * 256) >> l->sx, fy = ((y & ((1 << l->sy) - 1)) * 256) >> l->sy;
-    int fz = ((z & ((1 << l->sz) - 1)) * 256) >> l->sz;
-    const int32_t *c0 = &l->c[(k * ny + j) * nx + i], *c1 = c0 + nx * ny;
-    int32_t a = lerp256(lerp256(c0[0], c0[1], fx), lerp256(c0[nx], c0[nx + 1], fx), fy);
-    int32_t b = lerp256(lerp256(c1[0], c1[1], fx), lerp256(c1[nx], c1[nx + 1], fx), fy);
-    return lerp256(a, b, fz);
-}
-
 /* 0.7.4: one x,z column of a lattice, blended across x ahead of time, so each cell down the column only
- * blends across y and z. Same sums in the same order as lat_at, so the same numbers come out. */
+ * blends across y and z. Same sums in the same order as the full blend (lat_at, until 0.9.4), so the same numbers come out. */
 typedef struct { int sy, fz; int32_t a[5], b[5]; } LatCol;
 
 static void lat_col(const Lat *l, int x, int z, LatCol *o)
@@ -338,6 +327,8 @@ static void lat_col(const Lat *l, int x, int z, LatCol *o)
         o->b[j] = lerp256(c1[j * nx], c1[j * nx + 1], fx);
     }
 }
+
+static inline int lat_fz(const Lat *l, int z) { return ((z & ((1 << l->sz) - 1)) * 256) >> l->sz; }   /* 0.9.4: as lat_col sets fz */
 
 static inline int32_t latc_at(const LatCol *o, int y)   /* 0.9.1: inline: called for nearly every block of the ground */
 {
@@ -386,11 +377,13 @@ static const ColInfo *col_info(uint64_t seed, int v, int32_t cx, int32_t cz)
     return &ci;
 }
 
-static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+static int gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int32_t ox = cx * 16, oz = cz * 16;
-    int oy = sy * 16, x, y, z, tx, tz, i, t, v3 = gen >= 3, v5 = gen >= 5;
+    int oy = sy * 16, x, y, z, tx, tz, i, t, v3 = gen >= 3, v5 = gen >= 5, lamps = oy <= 10;   /* 0.9.4: cave lava, brown mushrooms */
     static Lat cheese, worm_a, worm_b, blob;
+    static LatCol lcx[16], lwax[16], lbx[16];      /* 0.9.4: the x blends for the lattice cell row z is in */
+    int kc = -1, kw = -1;
     const ColInfo *ci = col_info(seed, v5 ? 5 : v3 ? 3 : 2, cx, cz);
     const int (*hs)[16] = ci->hs, (*bs)[16] = ci->bs;
     bid_t snowy = (bid_t)state_with(B_GRASS, "snowy=true");
@@ -421,13 +414,17 @@ static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz,
         /* v3: sugar cane on shore blocks that touch the sea, 1 to 3 tall */
         int cane = v3 && h == SEA_LEVEL && biome != BIOME_SNOWY && top != B_GRAVEL && ph % 5 == 2
                    && by_water(seed, hs, ox, oz, x, z) ? 1 + (int)((ph >> 9) % 3) : 0;
-        LatCol lc, lwa, lwb, lb;
+        LatCol *lc = &lcx[x], *lwa = &lwax[x], *lb = &lbx[x], lwb;
         int ore_y = -1000;
         bid_t ore = B_STONE;
         int lwb_ok = 0;                            /* 0.9.1: the second tunnel noise is rarely needed: blended on first use */
         if (oy <= h) {                             /* ground in this section: blend the lattices across x once */
-            lat_col(&cheese, x, z, &lc); lat_col(&worm_a, x, z, &lwa);
-            lat_col(&blob, x, z, &lb);
+            /* 0.9.4: a blend across x is the same for every z in one lattice cell, so it is made once per cell row
+             * (the cheese and blob lattices are 8 blocks deep in z, the tunnels 16), and only the z fraction changes */
+            int k;
+            if (z >> cheese.sz != kc) for (kc = z >> cheese.sz, k = 0; k < 16; k++) { lat_col(&cheese, k, z, &lcx[k]); lat_col(&blob, k, z, &lbx[k]); }
+            if (z >> worm_a.sz != kw) for (kw = z >> worm_a.sz, k = 0; k < 16; k++) lat_col(&worm_a, k, z, &lwax[k]);
+            lc->fz = lat_fz(&cheese, z); lb->fz = lat_fz(&blob, z); lwa->fz = lat_fz(&worm_a, z);
         }
         for (y = 0; y < 16; y++) {
             int wy = oy + y;
@@ -435,21 +432,23 @@ static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz,
             if (wy == 0 || (wy <= 4 && hash3(seed, ox + x, wy, oz + z, 1501) % 4 < (uint32_t)(5 - wy))) id = B_BEDROCK;
             else if (wy <= h) {
                 int32_t a, b;
-                if (clay && wy > h - 2) id = B_CLAY;
+                /* caves: big rooms where one noise is high, tunnels where two noises cross their middle.
+                 * They stay below the sea floor so water never hangs over air; the deepest fill with lava.
+                 * 0.9.4: looked at first, so a cave's cells skip the ground's choice that they would replace (an ore
+                 * draw is the same for both rows of its pair, so the row after a cave cell draws the same ore) */
+                if (wy > 4 && (wet ? wy < h - 5 : 1) &&
+                    (latc_at(lc, y) > 48500 || ((a = latc_at(lwa, y) - 32768) > -2400 && a < 2400
+                                   && (lwb_ok || (lat_col(&worm_b, x, z, &lwb), lwb_ok = 1))
+                                   && (b = latc_at(&lwb, y) - 32768) > -2400 && b < 2400)))
+                    id = wy <= 10 ? B_LAVA : B_AIR;
+                else if (clay && wy > h - 2) id = B_CLAY;
                 else if (wy == h) id = top;
                 else if (wy > h - deep) id = under;
                 else if (biome == BIOME_DESERT && wy > h - deep - 3) id = B_SANDSTONE;
                 else {                             /* one draw per 2 x 2 x 2 blocks, kept for the pair of rows */
                     if ((wy >> 1) != ore_y) ore_y = wy >> 1, ore = ore_pick(hash3(seed, floor_shift(ox + x, 1), ore_y, floor_shift(oz + z, 1), 1404), wy, v3);
-                    id = (latc_at(&lb, y) < 5000 && wy > 6) ? B_GRAVEL : ore;
+                    id = (latc_at(lb, y) < 5000 && wy > 6) ? B_GRAVEL : ore;
                 }
-                /* caves: big rooms where one noise is high, tunnels where two noises cross their middle.
-                 * They stay below the sea floor so water never hangs over air; the deepest fill with lava */
-                if (wy > 4 && (wet ? wy < h - 5 : 1) &&
-                    (latc_at(&lc, y) > 48500 || ((a = latc_at(&lwa, y) - 32768) > -2400 && a < 2400
-                                   && (lwb_ok || (lat_col(&worm_b, x, z, &lwb), lwb_ok = 1))
-                                   && (b = latc_at(&lwb, y) - 32768) > -2400 && b < 2400)))
-                    id = wy <= 10 ? B_LAVA : B_AIR;
             } else if (wy <= SEA_LEVEL) {
                 id = (wy == SEA_LEVEL && biome == BIOME_SNOWY) ? B_ICE : B_WATER;
             } else if (cane && wy > h && wy <= h + cane) {
@@ -489,7 +488,7 @@ static void gen2_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz,
             if (out[CIDX(x, y, z)] != B_AIR) continue;
             if (!BLOCKS[out[CIDX(x, y - 1, z)]].opaque || !BLOCKS[out[CIDX(x, y - 1, z)]].solid) continue;
             m = hash3(seed, ox + x, wy, oz + z, 1421);
-            if (!(m & 3) && mod_is(m, 15, 0)) out[CIDX(x, y, z)] = (m >> 8) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;   /* 0.9.1: m % 60 == 0 */
+            if (!(m & 3) && mod_is(m, 15, 0)) out[CIDX(x, y, z)] = (m >> 8) & 1 ? (lamps = 1, B_BROWN_MUSHROOM) : B_RED_MUSHROOM;   /* 0.9.1: m % 60 == 0 */
         }
     }
 
@@ -546,6 +545,7 @@ trees:
         for (dy = 1; dy < trunk; dy++) put(out, tx, h + dy - oy, tz, log, 0);
         put(out, tx, h - oy, tz, B_DIRT, 0);
     }
+    return lamps;
 }
 
 /* ---- version 4 (0.6): dungeons ----
@@ -630,9 +630,11 @@ static void dungeon_carve(uint64_t seed, const Dungeon *d, int32_t ox, int oy, i
 /* 0.7: the Nether, the part of every world from x = NETHER_X0 on. Netherrack caverns between a bedrock floor
  * and a bedrock roof, a lava sea up to NETHER_LAVA, glowstone hanging from the roof, soul sand and gravel.
  * New land in every terrain version: the overworld's output does not change */
-static int nether_solid(const Lat *a, const Lat *b, int x, int y, int z, int wy)
+/* 0.9.4: the lattices blended across x once per lattice cell row (as the overworld's caves do): the same sums in
+ * the same order as the full blend it replaces, a third of the work per cell */
+static int nether_solid(const LatCol *a, const LatCol *b, int y, int wy)
 {
-    int32_t v = (lat_at(a, x, y, z) * 2 + lat_at(b, x, y, z)) / 3;
+    int32_t v = (latc_at(a, y) * 2 + latc_at(b, y)) / 3;
     int32_t bias = wy < 34 ? (34 - wy) * 1100 : wy > 96 ? (wy - 96) * 1100 : 0;
     return v + bias > 37000;
 }
@@ -640,38 +642,46 @@ static int nether_solid(const Lat *a, const Lat *b, int x, int y, int z, int wy)
 static void nether_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     static Lat big, small;
+    static LatCol sx_[16], bx_[16];
     int32_t ox = cx * 16, oz = cz * 16;
-    int oy = sy * 16, x, y, z;
+    int oy = sy * 16, x, y, z, ks = -1, kb = -1, k;
     bid_t lava = (bid_t)liquid_state(LIQ_LAVA, 0);
     lat_fill(&small, seed, ox, oy, oz, 3, 2, 3, 2101);
     lat_fill(&big, seed, ox, oy, oz, 4, 3, 4, 2103);
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         int32_t sand = noise2(seed, ox + x, oz + z, 3, 2105), grav = noise2(seed, ox + x, oz + z, 3, 2107);
         int32_t glow = noise2(seed, ox + x, oz + z, 3, 2109);
+        LatCol *ls = &sx_[x], *lb = &bx_[x];
+        if (z >> small.sz != ks) for (ks = z >> small.sz, k = 0; k < 16; k++) lat_col(&small, k, z, &sx_[k]);
+        if (z >> big.sz != kb) for (kb = z >> big.sz, k = 0; k < 16; k++) lat_col(&big, k, z, &bx_[k]);
+        ls->fz = lat_fz(&small, z); lb->fz = lat_fz(&big, z);
         for (y = 0; y < 16; y++) {
             int wy = oy + y;
             uint32_t h = hash3(seed, ox + x, wy, oz + z, 2111);
             bid_t id;
             if (wy == 0 || wy == WORLD_H - 1 || (wy <= 4 && h % 4 < (uint32_t)(5 - wy))
                 || (wy >= WORLD_H - 5 && h % 4 < (uint32_t)(wy - (WORLD_H - 6)))) id = B_BEDROCK;
-            else if (nether_solid(&small, &big, x, y, z, wy)) {
+            else if (nether_solid(ls, lb, y, wy)) {
                 id = B_NETHERRACK;
                 if (wy >= 28 && wy <= 36 && sand < 15000) id = B_SOUL_SAND;
                 else if (wy >= 60 && wy <= 66 && grav < 11000) id = B_GRAVEL;
             } else if (wy <= NETHER_LAVA) id = lava;
             else {                                     /* open air: glowstone hangs under the roof in patches */
                 id = B_AIR;
-                if (y < 15 && glow < 9000 && h % 3 == 0 && wy > 64 && nether_solid(&small, &big, x, y + 1, z, wy + 1)) id = B_GLOWSTONE;
+                if (y < 15 && glow < 9000 && h % 3 == 0 && wy > 64 && nether_solid(ls, lb, y + 1, wy + 1)) id = B_GLOWSTONE;
             }
             out[CIDX(x, y, z)] = id;
         }
     }
 }
 
-void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+/* 0.9.4: returns nonzero when the section may hold a block that gives light, so a new column's light looks for
+ * lamps only there: the Nether's lava sea and glowstone, the overworld's cave lava (y 10 and under) and brown mushrooms */
+int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
-    if (IN_NETHER(cx * 16)) { nether_section(seed, cx, sy, cz, out); return; }
-    if (gen >= 2) gen2_section(seed, gen, cx, sy, cz, out);
+    int lamps = 0;
+    if (IN_NETHER(cx * 16)) { nether_section(seed, cx, sy, cz, out); return 1; }
+    if (gen >= 2) lamps = gen2_section(seed, gen, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
     if (gen >= 4 && sy * SEC_N < 60) {                  /* dungeons sit between y 11 and 46 */
         int i, j;
@@ -679,4 +689,5 @@ void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t o
         for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++)
             if (gen_dungeon(seed, gen, cx + i, cz + j, &d)) dungeon_carve(seed, &d, cx * 16, sy * SEC_N, cz * 16, out);
     }
+    return lamps;
 }

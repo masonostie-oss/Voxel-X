@@ -7,7 +7,7 @@ size_t world_mem_size(int radius, int chunks)
 {
     int dim = 2 * radius + 1;
     return (size_t)dim * dim * sizeof(Column) + (size_t)chunks * sizeof(MeshChunk)
-           + 2 * sizeof(LightQueue) + 64;
+           + 2 * sizeof(LightQueue) + light_job_size() + 64;   /* 0.9.4: the stepped light's queue */
 }
 
 void world_init(World *w, void *mem, int radius, int chunks)
@@ -24,6 +24,8 @@ void world_init(World *w, void *mem, int radius, int chunks)
     c = (MeshChunk *)ow_arena_take(&a, (size_t)chunks * sizeof(MeshChunk), 8);
     w->q_add = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
     w->q_del = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
+    w->lj = (LightJob *)ow_arena_take(&a, light_job_size(), 8);
+    light_cancel(w);
     for (i = 0; i < chunks; i++) c[i].next = (i + 1 < chunks) ? &c[i + 1] : NULL;
     w->free_chunks = c;
     w->chunks_total = w->chunks_free = chunks;
@@ -47,6 +49,7 @@ void world_reset(World *w, uint64_t seed, Save *save)
     w->lost_quads = w->lost_light = 0;
     w->damaged = w->newer = 0;
     w->part_on = 0;
+    light_cancel(w);
 }
 
 static int wrap(int32_t a, int m) { int r = (int)(a % m); return r < 0 ? r + m : r; }
@@ -100,6 +103,7 @@ static void col_start(World *w, Column *c, int32_t cx, int32_t cz)
     c->cx = cx;
     c->cz = cz;
     c->unsaved = 0;
+    c->lamps = 0;
 }
 
 static void col_section(World *w, Column *c, int sy)
@@ -111,28 +115,36 @@ static void col_section(World *w, Column *c, int sy)
     r = w->save ? save_load_section(w->save, c->cx, sy, c->cz, s->s.blocks) : SAVE_ABSENT;
     if (r == SAVE_DAMAGED) w->damaged++;
     if (r == SAVE_NEWER) w->newer++;
-    if (r != SAVE_OK) gen_section(w->seed, w->gen, c->cx, sy, c->cz, s->s.blocks);
-    for (i = 0; i < SEC_CELLS; i++) n += s->s.blocks[i] != B_AIR;
+    /* 0.9.4: a saved section may hold torches anywhere; a new one says where it may hold lamps. Its light is cleared
+     * when the column's light begins (LIGHT_FRESH) */
+    if (r != SAVE_OK ? gen_section(w->seed, w->gen, c->cx, sy, c->cz, s->s.blocks) : 1) c->lamps |= (uint8_t)(1u << sy);
+    for (i = 0; i < SEC_CELLS; i += 4)        /* 0.9.4: four at a time, a fifth quicker on the DSi */
+        n += (s->s.blocks[i] != B_AIR) + (s->s.blocks[i + 1] != B_AIR) + (s->s.blocks[i + 2] != B_AIR) + (s->s.blocks[i + 3] != B_AIR);
     s->s.nonair = (uint16_t)n;
-    memset(s->s.light, 0, SEC_CELLS);
     memset(s->conn, 0x3F, 6);                 /* 0.7.5: open until its first mesh says otherwise */
     s->dirty = 1;
 }
 
-static void col_finish(World *w, Column *c)
+/* 0.9.4: the column's light is done (and light_step has loaded it) */
+static void col_lit(World *w, Column *c)
 {
     static uint32_t serial;
     int32_t cx = c->cx, cz = c->cz;
     int sy, i;
     c->serial = ++serial;
-    c->loaded = 1;
-    light_column(w, c);
     /* neighbours can now mesh their shared border */
     for (i = 0; i < 4; i++) {
         static const int d[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
         Column *n = world_column(w, cx + d[i][0], cz + d[i][1]);
         if (n) for (sy = 0; sy < WORLD_SECS_Y; sy++) n->sec[sy].dirty = 1;
     }
+}
+
+static void col_finish(World *w, Column *c)
+{
+    light_begin(w, c, c->lamps | LIGHT_FRESH);
+    while (light_busy(w)) light_step(w, 1 << 20);
+    col_lit(w, c);
 }
 
 static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
@@ -172,7 +184,7 @@ int world_missing(const World *w)
 static void drop_far_part(World *w)
 {
     int32_t dx = w->part_cx - w->ccx, dz = w->part_cz - w->ccz;
-    if (w->part_on && (dx < -w->radius || dx > w->radius || dz < -w->radius || dz > w->radius)) w->part_on = 0;
+    if (w->part_on && (dx < -w->radius || dx > w->radius || dz < -w->radius || dz > w->radius)) { w->part_on = 0; light_cancel(w); }
 }
 
 int world_stream(World *w, int max_columns)
@@ -182,7 +194,8 @@ int world_stream(World *w, int max_columns)
     if (w->part_on && max_columns > 0) {            /* finish the column already begun */
         Column *c = slot_for(w, w->part_cx, w->part_cz);
         while (w->part_sy < WORLD_SECS_Y) col_section(w, c, w->part_sy++);
-        col_finish(w, c);
+        if (w->part_sy == WORLD_SECS_Y) col_finish(w, c);     /* 0.9.4: or its light, already begun, runs to the end */
+        else { while (light_busy(w)) light_step(w, 1 << 20); col_lit(w, c); }
         w->part_on = 0;
         max_columns--;
     }
@@ -191,9 +204,35 @@ int world_stream(World *w, int max_columns)
     return world_missing(w);
 }
 
-int world_stream_part(World *w)
+/* 0.9.4: about how many work units (a microsecond of the DSi's time each) a section of new ground takes: a section
+ * costs about its solid blocks, which its neighbour toward the centre, already loaded, shows well. The Nether's
+ * caverns cost the same full or empty */
+#define SECTION_UNITS_MAX 5600
+#define SECTION_UNITS(nonair) (400 + ((nonair) ? 600 : 0) + (nonair) + (nonair) / 10)
+static int section_units(const World *w, int32_t cx, int sy, int32_t cz)
 {
+    int32_t nx = cx + (cx < w->ccx) - (cx > w->ccx), nz = cz + (cz < w->ccz) - (cz > w->ccz);
+    const Column *n = world_column(w, nx, nz);
+    if (IN_NETHER(cx * 16)) return SECTION_UNITS_MAX - 600;
+    if (!n || (nx == cx && nz == cz)) return SECTION_UNITS_MAX;
+    return SECTION_UNITS(n->sec[sy].s.nonair);
+}
+
+/* the units the next part takes; 0 when nothing is left to load */
+int world_part_units(World *w)
+{
+    int32_t cx = 0, cz = 0;
     drop_far_part(w);
+    if (!w->part_on) return next_missing(w, &cx, &cz) ? section_units(w, cx, 0, cz) + 300 : 0;
+    if (w->part_sy < WORLD_SECS_Y) return section_units(w, w->part_cx, w->part_sy, w->part_cz);
+    if (w->part_sy == WORLD_SECS_Y) return 600;        /* the light's start */
+    return light_next_units(w);
+}
+
+/* one part (a section, the start of the light, or up to units of its steps); returns the units it took */
+static int part_run(World *w, int units)
+{
+    Column *c;
     if (!w->part_on) {
         int32_t cx = 0, cz = 0;
         if (!next_missing(w, &cx, &cz)) return 0;
@@ -203,8 +242,36 @@ int world_stream_part(World *w)
         w->part_cz = cz;
         w->part_sy = 0;
     }
-    if (w->part_sy < WORLD_SECS_Y) col_section(w, slot_for(w, w->part_cx, w->part_cz), w->part_sy++);
-    else { col_finish(w, slot_for(w, w->part_cx, w->part_cz)); w->part_on = 0; }
+    c = slot_for(w, w->part_cx, w->part_cz);
+    if (w->part_sy < WORLD_SECS_Y) {
+        int sy = w->part_sy++, u;
+        col_section(w, c, sy);
+        u = IN_NETHER(c->cx * 16) ? SECTION_UNITS_MAX - 600 : SECTION_UNITS(c->sec[sy].s.nonair);
+        return u;
+    }
+    if (w->part_sy == WORLD_SECS_Y) { w->part_sy++; return light_begin(w, c, c->lamps | LIGHT_FRESH); }
+    units -= light_step(w, units);
+    if (!light_busy(w)) { col_lit(w, c); w->part_on = 0; }
+    return units;
+}
+
+int world_stream_part(World *w)
+{
+    drop_far_part(w);
+    part_run(w, LIGHT_PART_UNITS);
+    return world_missing(w);
+}
+
+/* 0.9.4: parts until units are spent; a part that would not fit waits for the next call, unless it is the first */
+int world_stream_units(World *w, int units)
+{
+    int first = 1;
+    while (units > 0) {
+        int need = world_part_units(w);
+        if (!need || (!first && need > units)) break;
+        units -= part_run(w, units);
+        first = 0;
+    }
     return world_missing(w);
 }
 
