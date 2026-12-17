@@ -905,7 +905,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (id == B_BOOKSHELF) k.count = 3;             /* 0.8: three books, as in Beta */
         drop_spawn(s, cx, cy, cz, &k, 10);
     }
-    if (id == B_TALL_GRASS && rand_next(s) % 8 == 0) sim_drop_item(s, cx, cy, cz, I_SEEDS, 1);   /* 0.8: as in Beta */
+    if ((id == B_TALL_GRASS || id == B_FERN) && rand_next(s) % 8 == 0) sim_drop_item(s, cx, cy, cz, I_SEEDS, 1);   /* 0.8: as in Beta; 0.9: ferns too */
     if (state_base(id) == B_LEAVES && rand_next(s) % 12 == 0) {
         Slot k;
         k.item = I_APPLE; k.count = 1; k.pad = 0; k.used = 0;
@@ -1523,6 +1523,38 @@ static void grow_tick(World *w, Sim *s)
     }
 }
 
+/* 0.9: 1 oak sapling in 10 grows a big oak, the shape terrain 5 makes. It needs room for its trunk and branches,
+ * or the sapling waits, as in Beta. Leaves fill only air and what a block may replace */
+static int room_for_log(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    bid_t at = world_get(w, x, y, z);
+    return y < WORLD_H && (at == B_AIR || (BLOCKS[at].flags & BF_REPLACE) || IS_LEAVES(state_base(at)));
+}
+
+static int grow_big_oak(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
+{
+    BigOak o;
+    int32_t h = y - 1;
+    int c, dy, a, b, k, bx, by, bz;
+    big_oak_shape(r, &o);
+    if (h + o.trunk + 3 >= WORLD_H) return 0;
+    for (dy = 2; dy <= o.trunk; dy++) if (!room_for_log(w, x, h + dy, z)) return 0;
+    for (c = 1; c < o.n; c++) for (k = 1; big_oak_branch(&o, c, k, &bx, &by, &bz); k++)
+        if (!room_for_log(w, x + bx, h + by, z + bz)) return 0;
+    if (state_base(world_get(w, x, h, z)) == B_GRASS) set_block(w, s, x, h, z, B_DIRT);
+    for (dy = 1; dy <= o.trunk; dy++) set_block(w, s, x, h + dy, z, B_LOG);
+    for (c = 1; c < o.n; c++) for (k = 1; big_oak_branch(&o, c, k, &bx, &by, &bz); k++)
+        if (world_get(w, x + bx, h + by, z + bz) != B_LOG) set_block(w, s, x + bx, h + by, z + bz, B_LOG);
+    for (c = 0; c < o.n; c++) for (dy = -1; dy <= 2; dy++) for (b = -2; b <= 2; b++) for (a = -2; a <= 2; a++) {
+        int32_t lx = x + o.c[c][0] + a, ly = h + o.c[c][1] + dy, lz = z + o.c[c][2] + b;
+        bid_t at;
+        if (!big_oak_leaf(a, dy, b)) continue;
+        at = world_get(w, lx, ly, lz);
+        if (at == B_AIR || (BLOCKS[at].flags & BF_REPLACE)) set_block(w, s, lx, ly, lz, B_LEAVES);
+    }
+    return 1;
+}
+
 /* the tree a sapling becomes: the same shapes the world makes, if there is room */
 static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind, uint32_t r)
 {
@@ -1532,6 +1564,7 @@ static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind
     bid_t leaves = kind == B_BIRCH_SAPLING ? B_BIRCH_LEAVES : kind == B_SPRUCE_SAPLING ? B_SPRUCE_LEAVES : B_LEAVES;
     if (kind == B_SPRUCE_SAPLING) trunk += 2;
     if (kind == B_BIRCH_SAPLING) trunk += 1;
+    if (kind == B_OAK_SAPLING && (r >> 8) % 10 == 0) return grow_big_oak(w, s, x, y, z, r * 0x9E3779B1u);   /* 0.9: as in Beta */
     top = h + trunk;
     if (top + 2 >= WORLD_H) return 0;
     for (dy = 2; dy < trunk + 2; dy++) {                /* room for the trunk and the top */

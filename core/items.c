@@ -403,6 +403,7 @@ const Recipe RECIPES[] = {
     R2(I_CLOCK,         1, 1, I_GOLD_INGOT, 4, I_REDSTONE, 1),
     R2(I_MAP,           1, 1, I_PAPER, 8, I_COMPASS, 1),
     R2(B_BROWN_WOOL,    1, 0, I_COCOA_BEANS, 1, B_WOOL, 1),      /* 0.8.1: cocoa beans dye wool brown */
+    R2(I_COOKIE,        8, 1, I_WHEAT, 2, I_COCOA_BEANS, 1),     /* 0.9: wheat, cocoa, wheat in a row, as in Beta */
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -748,6 +749,11 @@ void item_icon(item_t it, uint16_t out[256])
             if (x == 8 && y >= 1 && y <= 4) c = px(90, 60, 30);
             if (y == 2 && (x == 9 || x == 10)) c = px(60, 150, 50);
             break;
+        case I_COOKIE: {                                   /* 0.9: a round biscuit with chocolate chips */
+            int r2 = (x - 8) * (x - 8) + (y - 8) * (y - 8);
+            if (r2 < 34) c = r2 > 22 ? px(168, 108, 50) : px(206, 146, 76);
+            if (r2 < 30 && h16(x / 2, y / 2) % 4 == 0 && (x + y) % 2 == 0) c = px(76, 44, 22);
+        } break;
         /* 0.8: fishing, compass, clock and map */
         case I_FISHING_ROD:                                /* the rod corner to corner, its line hanging from the tip */
             if ((d == 15 || d == 16) && x >= 2 && x <= 12) c = (x & 1) ? px(110, 80, 44) : px(150, 112, 66);
