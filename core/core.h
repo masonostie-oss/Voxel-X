@@ -446,7 +446,7 @@ typedef struct {
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
-enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing float */
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing bobber */
 /* 0.6.1: sand or gravel on its way down */
 #define FALL_MAX 16
 typedef struct { fx32 x, y, z, vy; bid_t id; } Fall;   /* id 0 = free */

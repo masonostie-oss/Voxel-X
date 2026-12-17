@@ -81,6 +81,36 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     A("Diamond leggings",   "diamond_leggings",      2, 3), A("Diamond boots",        "diamond_boots",         3, 3),
 #undef A
 #undef ARMOR_USES
+    /* 0.8: home and farming */
+    T("Wooden hoe",     "wooden_hoe",     TOOL_HOE,    1, 1, 59),
+    T("Stone hoe",      "stone_hoe",      TOOL_HOE,    2, 1, 131),
+    T("Iron hoe",       "iron_hoe",       TOOL_HOE,    3, 1, 250),
+    T("Golden hoe",     "golden_hoe",     TOOL_HOE,    1, 1, 32),
+    T("Diamond hoe",    "diamond_hoe",    TOOL_HOE,    4, 1, 1561),
+    { "Seeds",          "wheat_seeds",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Wheat",          "wheat",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Bread",          "bread",          64, TOOL_NONE, 0, 1, 0, 5, 0, 0, 0, 0 },
+    { "Book",           "book",           64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    T("Fishing rod",    "fishing_rod",    TOOL_NONE,   0, 1, 64),
+    { "Raw fish",       "cod",            64, TOOL_NONE, 0, 1, 0, 2, 0, 0, I_COOKED_FISH, 0 },
+    { "Cooked fish",    "cooked_cod",     64, TOOL_NONE, 0, 1, 0, 5, 0, 0, 0, 0 },
+    { "Golden apple",   "golden_apple",    1, TOOL_NONE, 0, 1, 0, 20, 0, 0, 0, 0 },
+    { "Compass",        "compass",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Clock",          "clock",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Map",            "map",             1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Rose red",       "red_dye",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Cactus green",   "green_dye",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Purple dye",     "purple_dye",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Cyan dye",       "cyan_dye",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Light gray dye", "light_gray_dye", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Gray dye",       "gray_dye",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Pink dye",       "pink_dye",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Lime dye",       "lime_dye",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Dandelion yellow","yellow_dye",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Light blue dye", "light_blue_dye", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Magenta dye",    "magenta_dye",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Orange dye",     "orange_dye",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Bone meal",      "bone_meal",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -111,6 +141,8 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_BIRCH_SLAB].burn = BLOCK_ITEMS[B_SPRUCE_SLAB].burn = 150;
     BLOCK_ITEMS[B_BIRCH_STAIRS].burn = BLOCK_ITEMS[B_SPRUCE_STAIRS].burn = 300;
     BLOCK_ITEMS[B_DOOR].stack = BLOCK_ITEMS[B_BIRCH_DOOR].stack = BLOCK_ITEMS[B_SPRUCE_DOOR].stack = 1;
+    BLOCK_ITEMS[B_BED].stack = BLOCK_ITEMS[B_CAKE].stack = BLOCK_ITEMS[B_SIGN].stack = 1;           /* 0.8, as in Beta */
+    BLOCK_ITEMS[B_LADDER].burn = BLOCK_ITEMS[B_FENCE].burn = BLOCK_ITEMS[B_TRAPDOOR].burn = BLOCK_ITEMS[B_BOOKSHELF].burn = 300;
     BLOCK_ITEMS[B_COBBLE].smelt = B_STONE;
     BLOCK_ITEMS[B_SAND].smelt = B_GLASS;
     BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
@@ -369,7 +401,14 @@ const item_t CREATIVE_ITEMS[] = {
     I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS,
     I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS,
     B_BIRCH_PLANKS, B_SPRUCE_PLANKS, B_BIRCH_SLAB, B_SPRUCE_SLAB, B_BIRCH_STAIRS, B_SPRUCE_STAIRS,   /* 0.7.3 */
-    B_BIRCH_DOOR, B_SPRUCE_DOOR, B_BIRCH_BUTTON, B_SPRUCE_BUTTON, B_BIRCH_PLATE, B_SPRUCE_PLATE, B_SPONGE, B_COBWEB, 0
+    B_BIRCH_DOOR, B_SPRUCE_DOOR, B_BIRCH_BUTTON, B_SPRUCE_BUTTON, B_BIRCH_PLATE, B_SPRUCE_PLATE, B_SPONGE, B_COBWEB,
+    B_BED, B_LADDER, B_FENCE, B_SIGN, B_BOOKSHELF, B_PAINTING, B_TRAPDOOR, B_CAKE,                     /* 0.8 */
+    B_ORANGE_WOOL, B_MAGENTA_WOOL, B_LIGHT_BLUE_WOOL, B_YELLOW_WOOL, B_LIME_WOOL, B_PINK_WOOL, B_GRAY_WOOL, B_LIGHT_GRAY_WOOL,
+    B_CYAN_WOOL, B_PURPLE_WOOL, B_BLUE_WOOL, B_BROWN_WOOL, B_GREEN_WOOL, B_RED_WOOL, B_BLACK_WOOL,
+    I_WOOD_HOE, I_STONE_HOE, I_IRON_HOE, I_GOLD_HOE, I_DIAMOND_HOE, I_SEEDS, I_WHEAT, I_BREAD, I_BOOK, I_FISHING_ROD,
+    I_RAW_FISH, I_COOKED_FISH, I_GOLDEN_APPLE, I_COMPASS, I_CLOCK, I_MAP,
+    I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,
+    I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL, 0
 };
 
 /* ---- day and night ---- */
