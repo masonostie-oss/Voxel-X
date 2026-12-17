@@ -2635,6 +2635,117 @@ static void test_left081(void)
 }
 
 /* 0.8.1: whole cubes drawn as shapes (spruce and birch planks, ore blocks) take light from the cells they face */
+/* 0.8.1 bug hunt: each check is a bug a player could see in 0.8 */
+static int aim_pitch(World *w, Player *p, int32_t x, int32_t y, int32_t z)   /* pitch that aims at x,y,z, or 99999 */
+{
+    int pitch;
+    for (pitch = -16000; pitch <= 6000; pitch += 100) {
+        RayHit r;
+        p->pitch = (int16_t)pitch;
+        r = player_raycast(w, p);
+        if (r.hit && r.x == x && r.y == y && r.z == z) return pitch;
+    }
+    return 99999;
+}
+
+static void test_bugs081(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int it, bad = 0, pitch, i, n;
+    uint32_t ev;
+
+    /* every item's stored name reads back as the same item. The wheat crop and the wheat item share "wheat",
+     * and a saved stack of wheat came back as the crop block (which makes no bread) */
+    for (it = 1; it < I_END; it++) {
+        const ItemInfo *t = item_info((item_t)it);
+        if (!t || it == B_WHEAT || (it < B_COUNT && !t->stack)) continue;
+        if (item_from_name(item_id_name((item_t)it)) != it) { bad++; printf("  name does not read back: %s\n", item_id_name((item_t)it)); }
+    }
+    CHECK(!bad && item_from_name("wheat") == I_WHEAT, "every item's saved name reads back as that item (wheat stays wheat)");
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.yaw = 32768; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    in.yaw = 32768;
+    step_n(w, &s, &in, 2);
+
+    /* redstone wire can be aimed at, so breaking it takes the wire, not the floor under it */
+    world_set(w, 8, 101, 4, B_WIRE);
+    pitch = aim_pitch(w, &s.pl, 8, 101, 4);
+    CHECK(pitch != 99999, "redstone wire can be aimed at");
+    in.pitch = (int16_t)pitch; in.held = in.press = SIM_BREAK;
+    for (i = 0, ev = 0; i < 40 && !(ev & SIM_EV_BROKE); i++) { ev = sim_step(w, &s, &in); in.press = 0; }
+    in.held = 0;
+    CHECK(world_get(w, 8, 101, 4) == B_AIR && world_get(w, 8, 100, 4) == B_STONE && count_item(&s, I_REDSTONE) == 1,
+          "breaking wire gives its redstone back and leaves the floor");
+
+    /* a torch or a lever aimed at tall grass or thin snow goes in its place, on the ground */
+    for (i = 0; i < 4; i++) {
+        bid_t cover = i & 1 ? B_SNOW_LAYER : B_TALL_GRASS;
+        item_t hold = i < 2 ? B_TORCH : B_LEVER;
+        world_set(w, 8, 101, 4, cover);
+        memset(&s.inv.s[0], 0, sizeof(Slot));
+        s.inv.s[0].item = hold; s.inv.s[0].count = 1;
+        in.sel = 0;
+        in.pitch = (int16_t)aim_pitch(w, &s.pl, 8, 101, 4);
+        in.press = in.held = SIM_PLACE;
+        ev = sim_step(w, &s, &in);
+        in.press = in.held = 0;
+        sim_step(w, &s, &in);
+        CHECK((ev & SIM_EV_PLACED) && world_get(w, 8, 101, 4) == hold, "a torch or lever goes in place of tall grass or snow");
+        world_set(w, 8, 101, 4, B_AIR);
+    }
+
+    /* a door with its floor dug out breaks, and gives one door back */
+    memset(s.drop, 0, sizeof(s.drop));
+    world_set(w, 12, 101, 4, (bid_t)state_from_name("oak_door[facing=south,half=lower,open=false]"));
+    world_set(w, 12, 102, 4, (bid_t)state_from_name("oak_door[facing=south,half=upper,open=false]"));
+    sim_set_block(w, &s, 12, 100, 4, B_AIR);
+    step_n(w, &s, &in, 6);
+    CHECK(world_get(w, 12, 101, 4) == B_AIR && world_get(w, 12, 102, 4) == B_AIR && count_item(&s, B_DOOR) == 1,
+          "a door with no floor under it breaks into one door");
+
+    /* water held back by a ladder, a sign and sugar cane, as in Beta; a torch still washes away */
+    world_set(w, 18, 101, 3, B_STONE);
+    world_set(w, 18, 101, 4, (bid_t)state_from_name("ladder[facing=south]"));
+    world_set(w, 17, 101, 3, B_SIGN);
+    world_set(w, 16, 101, 4, B_TORCH);
+    world_set(w, 17, 100, 5, B_DIRT);
+    world_set(w, 18, 100, 5, B_WATER);
+    world_set(w, 17, 101, 5, B_SUGAR_CANE);
+    sim_set_block(w, &s, 17, 101, 4, B_WATER);
+    step_n(w, &s, &in, 120);
+    CHECK(state_base(world_get(w, 18, 101, 4)) == B_LADDER && world_get(w, 17, 101, 3) == B_SIGN
+          && world_get(w, 17, 101, 5) == B_SUGAR_CANE, "water does not wash away ladders, signs or sugar cane");
+    CHECK(BLOCKS[world_get(w, 16, 101, 4)].liquid == LIQ_WATER, "water still washes a torch away");
+
+    /* things that never stack, picked up as one drop of three (signs crafted with full pockets), take a slot each */
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    memset(s.drop, 0, sizeof(s.drop));
+    s.drop[0].x = s.pl.x; s.drop[0].y = s.pl.y; s.drop[0].z = s.pl.z;
+    s.drop[0].k.item = B_SIGN; s.drop[0].k.count = 3;
+    step_n(w, &s, &in, 2);
+    for (i = 0, n = 0; i < INV_N; i++) n += s.inv.s[i].item == B_SIGN && s.inv.s[i].count == 1;
+    CHECK(n == 3 && !s.drop[0].k.count, "three signs picked up go one to a slot");
+
+    /* a creature 65536 blocks away goes (its distance squared no longer wraps round to near zero) */
+    memset(s.mob, 0, sizeof(s.mob));
+    s.mob[0].kind = MOB_ZOMBIE; s.mob[0].health = 20; s.mob[0].size = 1;
+    s.mob[0].b.x = s.pl.x + FXI(65536); s.mob[0].b.y = FXI(101); s.mob[0].b.z = s.pl.z;
+    sim_step(w, &s, &in);
+    CHECK(!s.mob[0].health, "a creature far away is let go");
+
+    free(w);
+    printf("0.8.1 bug hunt ok\n");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -3187,6 +3298,7 @@ int main(void)
     test_signs08();
     test_fixes081();
     test_left081();
+    test_bugs081();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

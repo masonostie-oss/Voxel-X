@@ -380,7 +380,16 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
     }
     case B_DOOR: case B_IRON_DOOR: {
         const char *p = BLOCKS[id].props;
-        int upper = strstr(p, "half=upper") != NULL, was = strstr(p, "powered=true") != NULL, now = door_powered(w, x, y, z, upper);
+        int upper = strstr(p, "half=upper") != NULL, was = strstr(p, "powered=true") != NULL, now;
+        /* 0.8.1: as in Beta, a door whose other half is gone, or with nothing solid under it, breaks (one door
+         * comes back, from the lower half) */
+        if (state_base(world_get(w, x, upper ? y - 1 : y + 1, z)) != state_base(id)
+            || (!upper && !BLOCKS[world_get(w, x, y - 1, z)].solid)) {
+            if (!upper) drop_block(s, x, y, z, id);
+            changed(w, s, x, y, z, B_AIR);
+            return 1;
+        }
+        now = door_powered(w, x, y, z, upper);
         if (now != was) rs_door_set(w, s, x, y, z, now, now);
         return 1;
     }
@@ -422,6 +431,7 @@ bid_t rs_place_state(const World *w, const Sim *s, item_t it, const RayHit *r)
     rs_init();
     for (k = 0; k < 6; k++)
         if (r->px == r->x + DX[k] && r->py == r->y + DY[k] && r->pz == r->z + DZ[k]) face = k;
+    if (face < 0 && r->px == r->x && r->py == r->y && r->pz == r->z) face = 4;   /* 0.8.1: in place of tall grass or snow: on its floor */
     {
         fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
