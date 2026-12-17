@@ -234,6 +234,7 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     Column *c;
     SecSlot *s;
+    bid_t was;
     int i;
     if (y < 0 || y >= WORLD_H || id >= STATE_COUNT) return 0;
     c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
@@ -241,10 +242,12 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
     s = &c->sec[y >> 4];
     i = CIDX(x & 15, y & 15, z & 15);
     if (s->s.blocks[i] == id) return 0;
+    was = s->s.blocks[i];
     s->s.nonair = (uint16_t)(s->s.nonair + (id != B_AIR) - (s->s.blocks[i] != B_AIR));
     s->s.blocks[i] = id;
     c->unsaved |= (uint8_t)(1u << (y >> 4));
     c->edits++;
+    if (state_base(id) == B_FIRE && state_base(was) == B_FIRE) return 1;   /* 0.9: fire ageing looks and lights the same: no remesh, no relight */
     dirty_around(w, x, y, z);
     light_block_changed(w, x, y, z);
     return 1;

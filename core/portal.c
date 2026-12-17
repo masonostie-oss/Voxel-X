@@ -18,7 +18,10 @@ static int frame_ok(const World *w, int32_t x, int32_t y, int32_t z, int ax)
     for (i = 0; i < 2; i++) {
         if (world_get(w, x + dx * i, y - 1, z + dz * i) != B_OBSIDIAN) return 0;
         if (world_get(w, x + dx * i, y + 3, z + dz * i) != B_OBSIDIAN) return 0;
-        for (j = 0; j < 3; j++) if (world_get(w, x + dx * i, y + j, z + dz * i) != B_AIR) return 0;
+        for (j = 0; j < 3; j++) {                       /* 0.9: fire inside counts as empty: it is what lights it */
+            bid_t in = world_get(w, x + dx * i, y + j, z + dz * i);
+            if (in != B_AIR && state_base(in) != B_FIRE) return 0;
+        }
     }
     for (j = 0; j < 3; j++) {
         if (world_get(w, x - dx, y + j, z - dz) != B_OBSIDIAN) return 0;
@@ -34,20 +37,27 @@ static void fill(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int ax)
     for (i = 0; i < 2; i++) for (j = 0; j < 3; j++) sim_set_block(w, s, x + (ax ? i : 0), y + j, z + (ax ? 0 : i), st);
 }
 
+/* 0.9: lights a frame that the cell x,y,z is inside of (fire there, or flint and steel used in front of it) */
+int portal_try(World *w, Sim *s, int32_t x0, int32_t y0, int32_t z0)
+{
+    int ax, o, dy;
+    if (!sim_in_area(s, x0, z0, 3)) return 0;
+    for (ax = 1; ax >= 0; ax--) for (o = 0; o >= -1; o--) for (dy = 0; dy >= -2; dy--) {
+        int32_t x = x0 + (ax ? o : 0), y = y0 + dy, z = z0 + (ax ? 0 : o);
+        if (!frame_ok(w, x, y, z, ax)) continue;
+        fill(w, s, x, y, z, ax);
+        return 1;
+    }
+    return 0;
+}
+
 /* flint and steel used on a block: lights a frame that the cell in front of the clicked face is inside of */
 uint32_t portal_light(World *w, Sim *s, const RayHit *r)
 {
-    int ax, o, dy;
     uint32_t ev = SIM_EV_LIT;
-    if (!sim_in_area(s, r->px, r->pz, 3)) return 0;
-    for (ax = 1; ax >= 0; ax--) for (o = 0; o >= -1; o--) for (dy = 0; dy >= -2; dy--) {
-        int32_t x = r->px + (ax ? o : 0), y = r->py + dy, z = r->pz + (ax ? 0 : o);
-        if (!frame_ok(w, x, y, z, ax)) continue;
-        fill(w, s, x, y, z, ax);
-        sim_wear(s, &ev);
-        return ev;
-    }
-    return 0;                                           /* no frame: nothing to light (there is no fire yet) */
+    if (!portal_try(w, s, r->px, r->py, r->pz)) return 0;   /* 0.9: no frame: fire is lit there instead (core/fire.c) */
+    sim_wear(s, &ev);
+    return ev;
 }
 
 /* a portal goes out when its frame is broken: each sheet needs portal or obsidian above, below and to both sides */

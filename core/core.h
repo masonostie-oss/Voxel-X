@@ -480,11 +480,14 @@ enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, 
  * left of the bite, when a reel-in catches it (the bobber dips while vz > 0) */
 enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
 #define BOBBER_BITING(a) ((a)->from == ARROW_BOBBER && (a)->pad == BOB_WATER && (a)->vz > 0)
-/* 0.6.1: sand or gravel on its way down */
-#define FALL_MAX 16
-typedef struct { fx32 x, y, z, vy; bid_t id; } Fall;   /* id 0 = free */
+/* 0.6.1: sand or gravel on its way down. 0.9: one with id B_TNT is primed TNT, which never lands as a block:
+ * it rests on the ground and goes off when its fuse (ticks) runs out. 0.9: was 16 */
+#define FALL_MAX 32
+typedef struct { fx32 x, y, z, vy; bid_t id; uint8_t fuse; } Fall;   /* id 0 = free */
 /* what last hurt the player, for the death message */
-enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HURT_BOOM, HURT_SHOT, HURT_MOB = 16 };   /* HURT_MOB + MOB_* */
+enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HURT_BOOM, HURT_SHOT,
+       HURT_FIRE, HURT_BLAST,         /* 0.9: burned, and TNT or a bed in the Nether */
+       HURT_MOB = 16 };               /* HURT_MOB + MOB_* */
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;
 int      mob_model(const Mob *m, const MobBox **out, int *scale);   /* returns the number of boxes; scale: 1, 2 or 4 times */
@@ -533,6 +536,8 @@ typedef struct {
     uint8_t   has_bed;                /* 0.8: slept in a bed, so the player comes back to life there while it stands */
     int32_t   bed_x, bed_y, bed_z;    /* that bed's foot */
     uint16_t  map_next;               /* 0.8.3: maps handed out so far; a map stack's used is its number + 1 (map_0 is 1), 0 = blank */
+    uint16_t  burn;                   /* 0.9: ticks the player stays on fire */
+    uint16_t  mob_burn[MOB_MAX];      /* 0.9: the same for each creature */
 } Sim;
 int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */
@@ -549,7 +554,8 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
                         + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
-                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next */
+                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2 \
+                        + 2 + MOB_MAX * 2 + FALL_MAX)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

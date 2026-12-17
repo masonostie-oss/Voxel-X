@@ -395,17 +395,19 @@ static void draw_drops(const Scene *sc, int *budget)
     }
     for (i = 0; sc->falls && i < FALL_MAX && *budget >= 6; i++) {   /* 0.6.1: falling sand and gravel, full size */
         const Fall *fb = &sc->falls[i];
-        int t, l;
+        int t, l, flash;
         if (!fb->id || (t = item_icon_tex(fb->id)) < 0) continue;
         if (fb->x - sc->ex > FXI(24) || sc->ex - fb->x > FXI(24) || fb->z - sc->ez > FXI(24) || sc->ez - fb->z > FXI(24))
             continue;
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(fb->x), fx_floor(fb->y + FX_ONE / 2), fx_floor(fb->z)), sky_dim);
+        flash = fb->id == B_TNT && !((fb->fuse / 5) & 1);   /* 0.9: primed TNT flashes, as in Beta */
+        if (flash) l = 15;
         glPushMatrix();
         glTranslatef32((fb->x - sc->ex - FX_ONE / 2) / 4, (fb->y - sc->ey) / 4, (fb->z - sc->ez - FX_ONE / 2) / 4);
         glBindTexture(GL_TEXTURE_2D, tex_id[t]);
         glBegin(GL_QUADS);
         for (f = 0; f < 6; f++) {
-            GFX_COLOR = shade[face_shade[f]][l];
+            GFX_COLOR = shade[flash ? 2 : face_shade[f]][l];
             for (k = 0; k < 4; k++) {
                 glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
                 glVertex3v16(cube[f][k][0] * BLOCK_V16, cube[f][k][1] * BLOCK_V16, cube[f][k][2] * BLOCK_V16);

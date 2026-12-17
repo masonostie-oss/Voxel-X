@@ -239,11 +239,12 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
     }
     for (i = 0; sc->falls && i < FALL_MAX; i++) {      /* 0.6.1: falling sand and gravel, full size */
         const Fall *fb = &sc->falls[i];
-        int t, l;
+        int t, l, flash;
         float b;
         if (!fb->id) continue;
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(fb->x), fx_floor(fb->y + FX_ONE / 2), fx_floor(fb->z)), sc->dark);
-        b = lum(l);
+        flash = fb->id == B_TNT && !((fb->fuse / 5) & 1);   /* 0.9: primed TNT flashes, as in Beta */
+        b = lum(flash ? 15 : l);
         t = item_icon_tex(fb->id);
         if (t < 0) continue;
         glPushMatrix();
@@ -251,7 +252,7 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
         glBindTexture(GL_TEXTURE_2D, tex[t]);
         glBegin(GL_QUADS);
         for (f = 0; f < 6; f++) {
-            float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
+            float sh = flash ? 1.0f : f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
             glColor3f(b * sh, b * sh, b * sh);
             for (v = 0; v < 4; v++) {
                 glTexCoord2f(uvs[v][0], uvs[v][1]);

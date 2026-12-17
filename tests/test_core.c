@@ -2588,7 +2588,7 @@ static void test_left081(void)
     {
         Inventory inv;
         r = recipe_for(B_BROWN_WOOL, 1);
-        CHECK(r == RECIPE_N - 1, "the brown wool recipe is the last one");
+        CHECK(r == 147, "the brown wool recipe keeps its number (the last one of 0.8.1)");   /* 0.9: recipes follow it */
         memset(&inv, 0, sizeof(inv));
         slots_add(inv.s, INV_N, I_COCOA_BEANS, 1); slots_add(inv.s, INV_N, B_BROWN_WOOL, 2);
         CHECK(!can_craft(&inv, r), "brown wool cannot be dyed brown");
@@ -3469,6 +3469,224 @@ static void test_audit083(void)
     printf("  audit 0.8.3: spawner at %d,%d,%d\n", (int)d.x, (int)d.y, (int)d.z);
 }
 
+/* 0.9: fire, TNT, the Nether bed and chain armor's recipe */
+static int fire_at(World *w, int32_t x, int32_t y, int32_t z) { return state_base(world_get(w, x, y, z)) == B_FIRE; }
+static int fires_near(World *w, int32_t x, int32_t y, int32_t z, int r)
+{
+    int32_t i, j, k;
+    int n = 0;
+    for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) n += fire_at(w, x + i, y + j, z + k);
+    return n;
+}
+static int primed(const Sim *s, int *fuse)
+{
+    int i, n = 0;
+    for (i = 0; i < FALL_MAX; i++) if (s->fall[i].id == B_TNT) { n++; if (fuse) *fuse = s->fall[i].fuse; }
+    return n;
+}
+static uint32_t calm_step(World *w, Sim *s, SimIn *in)   /* a tick, with no monsters in the dark arena to get in the way */
+{
+    int i;
+    uint32_t ev = sim_step(w, s, in);
+    for (i = 0; i < MOB_MAX; i++)
+        if (s->mob[i].health && s->mob[i].kind != MOB_PIG && s->mob[i].kind != MOB_COW) { memset(&s->mob[i], 0, sizeof(Mob)); s->mob_burn[i] = 0; }
+    return ev;
+}
+static uint32_t calm_n(World *w, Sim *s, SimIn *in, int n)
+{
+    uint32_t ev = 0;
+    while (n-- > 0) ev |= calm_step(w, s, in);
+    return ev;
+}
+static uint32_t until_no_tnt(World *w, Sim *s, SimIn *in, int max, int *ticks)
+{
+    uint32_t ev = 0;
+    int i;
+    for (i = 0; i < max && primed(s, NULL); i++) ev |= calm_step(w, s, in);
+    if (ticks) *ticks = i;
+    return ev;
+}
+
+static void test_fire09(void)
+{
+    static Sim s, t;
+    static Save sv;
+    static Snap none;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    WorldMeta m;
+    uint32_t ev;
+    int i, k, n, r, fuse = 0, first = -1, most = 0, planks;
+    uint16_t px[256];
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    calm_n(w, &s, &in, 2);
+
+    /* 1. fire has 16 ages and gives light; the new textures are drawn; the recipes */
+    k = state_from_name("fire[age=9]");
+    CHECK(k > 0 && state_base((bid_t)k) == B_FIRE && BLOCKS[k].level == 9 && BLOCKS[k].emit == 15 && !BLOCKS[k].solid,
+          "fire has ages 0..15 and gives light 15");
+    {
+        static const int T[4] = { T_FIRE, T_TNT_SIDE, T_TNT_TOP, T_TNT_BOTTOM };
+        int magenta = 0, clear[4] = { 0 };
+        for (k = 0; k < 4; k++) {
+            tex_generate(T[k], px);
+            for (i = 0; i < 256; i++) { magenta += px[i] == (uint16_t)(0x8000 | (31 << 10) | 31); clear[k] += !(px[i] & 0x8000); }
+        }
+        CHECK(!magenta && clear[0] > 30 && clear[0] < 200 && !clear[1] && !clear[2] && !clear[3], "fire and TNT are drawn");
+    }
+    r = recipe_of(B_TNT);
+    CHECK(r >= 0 && RECIPES[r].table && RECIPES[r].nout == 1 && RECIPES[r].in[0] == I_GUNPOWDER && RECIPES[r].n[0] == 5
+          && RECIPES[r].in[1] == B_SAND && RECIPES[r].n[1] == 4, "TNT: 5 gunpowder and 4 sand at a table");
+    {
+        static const item_t C[4] = { I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS };
+        static const uint8_t N[4] = { 5, 8, 7, 4 };
+        for (k = 0, n = 0; k < 4; k++) n += (r = recipe_of(C[k])) >= 0 && RECIPES[r].in[0] == B_FIRE && RECIPES[r].n[0] == N[k];
+        for (k = 0; CREATIVE_ITEMS[k]; k++) n += CREATIVE_ITEMS[k] == B_FIRE ? 10 : 0;
+        CHECK(n == 4, "chain armor is made of fire, as in Beta, and fire is not in the creative list");
+    }
+
+    /* 2. flint and steel lights fire on the floor; on stone it burns out, on netherrack it never does */
+    s.inv.s[0].item = I_FLINT_STEEL; s.inv.s[0].count = 1; in.sel = 0;
+    CHECK(aim_at(w, &s, &in, 8, 100, 5), "aim at the floor");
+    ev = click(w, &s, &in);
+    CHECK(fire_at(w, 8, 101, 5) && s.inv.s[0].used == 1 && (ev & SIM_EV_PLACED), "flint and steel lights fire and wears");
+    world_set(w, 10, 100, 5, B_NETHERRACK);
+    CHECK(fire_place(w, &s, 10, 101, 5, 0), "fire on netherrack");
+    CHECK(!fire_place(w, &s, 12, 103, 5, 0), "no fire in the air with nothing beside it");
+    for (i = 0; i < 3000; i++) { calm_step(w, &s, &in); if (first < 0 && !fire_at(w, 8, 101, 5)) first = i; }
+    printf("  0.9 fire on stone went out after %d ticks\n", first);
+    CHECK(first > 0 && fire_at(w, 10, 101, 5), "fire burns out on stone, and burns on netherrack");
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048;
+    CHECK(dig_out(w, &s, &in, 10, 101, 5) && world_get(w, 10, 100, 5) == B_NETHERRACK, "punching fire puts it out");
+
+    /* 3. fire spreads through planks, eats them, and goes out */
+    for (i = 0; i < 25; i++) world_set(w, 2 + i % 5, 101, 14 + i / 5, B_PLANKS);
+    world_set(w, 7, 101, 16, B_WOOL); world_set(w, 7, 102, 16, B_LOG);
+    CHECK(fire_place(w, &s, 4, 102, 16, 0), "fire on planks");
+    for (i = 0; i < 4000; i++) {
+        if (i % 50 == 0) { n = fires_near(w, 4, 102, 16, 4); if (n > most) most = n; }
+        calm_step(w, &s, &in);
+    }
+    for (i = 0, planks = 0; i < 25; i++) planks += world_get(w, 2 + i % 5, 101, 14 + i / 5) == B_PLANKS;
+    printf("  0.9 fire on 25 planks: up to %d fires at once, %d planks left, wool %s, log %s\n", most, planks,
+           world_get(w, 7, 101, 16) == B_WOOL ? "kept" : "burned", world_get(w, 7, 102, 16) == B_LOG ? "kept" : "burned");
+    CHECK(most >= 3 && planks < 20, "fire spreads through planks and burns them");
+
+    /* 4. the player in fire is hurt and set alight; burning goes on, and water puts it out */
+    s.health = 20; s.burn = 0;
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048; s.pl.vx = s.pl.vz = 0;
+    CHECK(fire_place(w, &s, 8, 101, 2, 0), "fire where the player stands");
+    calm_n(w, &s, &in, 30);
+    CHECK(s.health < 20 && s.burn >= 270 && s.last_hurt == HURT_FIRE, "fire hurts the player and sets them alight");
+    sim_set_block(w, &s, 8, 101, 2, B_AIR);
+    k = s.health;
+    calm_n(w, &s, &in, 61);
+    CHECK(s.burn > 0 && s.burn < 270 && s.health < k, "burning goes on hurting after the fire");
+    world_set(w, 8, 101, 2, B_WATER);
+    calm_n(w, &s, &in, 2);
+    world_set(w, 8, 101, 2, B_AIR);
+    CHECK(s.burn == 0, "water puts the player out");
+    s.health = 20;
+
+    /* 5. creatures burn too, and a pig that burns to death leaves cooked pork */
+    put_mob(&s, 0, MOB_PIG, 10, FXI(4) + 2048, FXI(101), FXI(4) + 2048);
+    fire_place(w, &s, 4, 101, 4, 0);
+    calm_n(w, &s, &in, 12);
+    CHECK(s.mob_burn[0] >= 280 && (s.mob[0].flags & MF_BURNING) && s.mob[0].health < 10, "a pig in fire burns");
+    sim_set_block(w, &s, 4, 101, 4, B_AIR);
+    for (k = 0, n = 0; k < 6 && !n; k++) {
+        put_mob(&s, 0, MOB_PIG, 1, FXI(4) + 2048, FXI(101), FXI(4) + 2048);
+        s.mob_burn[0] = 25;
+        calm_n(w, &s, &in, 8);
+        n = drops_of(&s, I_COOKED_PORKCHOP);
+        CHECK(!s.mob[0].health && !s.mob_burn[0] && !drops_of(&s, I_PORKCHOP), "a burning pig dies in the flames");
+    }
+    CHECK(n > 0, "and leaves cooked pork");
+
+    /* 6. lava lights the air beside planks near it */
+    world_set(w, 16, 101, 4, B_LAVA); world_set(w, 17, 102, 4, B_PLANKS);
+    for (r = 0, n = 0; r < 400 && !n; r++) { fire_lava_tick(w, &s, 16, 101, 4, (uint32_t)r * 2654435761u >> 8); n = fires_near(w, 16, 103, 4, 2); }
+    CHECK(n > 0, "lava sets fire beside planks");
+    world_set(w, 16, 101, 4, B_AIR);
+
+    /* 7. fire in an obsidian frame lights the portal */
+    for (i = 0; i < 4; i++) { world_set(w, i, 101, 20, B_OBSIDIAN); world_set(w, i, 105, 20, B_OBSIDIAN); }
+    for (i = 102; i < 105; i++) { world_set(w, 0, i, 20, B_OBSIDIAN); world_set(w, 3, i, 20, B_OBSIDIAN); }
+    CHECK(fire_place(w, &s, 1, 102, 20, 0) && state_base(world_get(w, 2, 104, 20)) == B_PORTAL, "fire in a frame lights the portal");
+
+    /* 8. burning and primed TNT survive a replay's packing and a save */
+    put_mob(&s, 3, MOB_COW, 10, FXI(1) + 2048, FXI(101), FXI(-4) + 2048);
+    s.burn = 123; s.mob_burn[3] = 77;
+    CHECK(tnt_prime(w, &s, 20, 101, -5, 42), "TNT primed");
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(t.burn == 123 && t.mob_burn[3] == 77 && primed(&t, &fuse) == 1 && fuse == 42 && sim_digest(&t) == sim_digest(&s),
+          "burning and fuses are packed");
+    memset(&m, 0, sizeof(m));
+    m.seed = 4242; strcpy(m.name, "Fire");
+    mkdir(TS_DIR "_fire", 0777); snap_put(&none, TS_DIR "_fire");
+    CHECK(save_create(&sv, TS_DIR "_fire", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, TS_DIR "_fire"), "save");
+    for (i = 0, k = -1; i < MOB_MAX; i++) if (sv.sim.mob[i].kind == MOB_COW && sv.sim.mob[i].health) k = i;
+    CHECK(sv.sim.burn == 123 && k >= 0 && sv.sim.mob_burn[k] == 77 && primed(&sv.sim, &fuse) == 1 && fuse == 42,
+          "burning and fuses come back from the save");
+    s.burn = 0; s.mob_burn[3] = 0; s.mob[3].health = 0;
+    memset(s.fall, 0, sizeof(s.fall));
+
+    /* 9. TNT hit with flint and steel is lit, hops, and goes off 4 seconds later */
+    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048;
+    world_set(w, 11, 101, 2, B_TNT);
+    CHECK(dig_out(w, &s, &in, 11, 101, 2) && primed(&s, &fuse) == 1 && fuse >= 75 && !drops_of(&s, B_TNT), "flint and steel lights TNT");
+    s.pl.x = FXI(1) + 2048; s.pl.z = FXI(1) + 2048; s.health = 20;   /* out of reach of the blasts, in the same 3 x 3 columns */
+    ev = until_no_tnt(w, &s, &in, 120, &k);
+    CHECK((ev & SIM_EV_BOOM) && k > 70 && k <= 80 && world_get(w, 11, 100, 2) == B_AIR, "primed TNT goes off after 4 seconds, leaving a hole");
+    CHECK(s.health == 20, "the player 10 blocks away is not hurt");
+
+    /* 10. redstone power lights TNT; its blast lights TNT near it with a shorter fuse */
+    put(w, &s, 16, 101, 13, "redstone_torch[facing=up,lit=true]");
+    sim_set_block(w, &s, 18, 101, 15, B_TNT);
+    sim_set_block(w, &s, 16, 101, 14, B_TNT);
+    calm_n(w, &s, &in, 3);
+    CHECK(world_get(w, 16, 101, 14) == B_AIR && primed(&s, NULL) == 1, "a lit redstone torch lights TNT beside it");
+    for (i = 0; i < 100 && world_get(w, 18, 101, 15) == B_TNT; i++) calm_step(w, &s, &in);
+    CHECK(world_get(w, 18, 101, 15) == B_AIR && primed(&s, &fuse) == 1 && fuse >= 8 && fuse <= 29, "a blast lights TNT near it, on a short fuse");
+    until_no_tnt(w, &s, &in, 40, NULL);
+
+    /* 11. fire lights TNT */
+    sim_set_block(w, &s, 12, 101, 19, B_TNT);
+    fire_place(w, &s, 13, 101, 19, 0);
+    for (i = 0; i < 3000 && world_get(w, 12, 101, 19) == B_TNT; i++) calm_step(w, &s, &in);
+    CHECK(world_get(w, 12, 101, 19) != B_TNT && primed(&s, NULL) == 1, "fire lights TNT");
+    printf("  0.9 fire lit TNT after %d ticks\n", i);
+    until_no_tnt(w, &s, &in, 100, NULL);
+    CHECK(s.health == 20, "the player far from all three blasts is not hurt");
+
+    /* 12. a bed used in the Nether blows up, setting fires, and is gone */
+    world_set_center(w, (NETHER_MID + 8) >> 4, 0);
+    fill(w);
+    for (i = 0; i < 15 * 15 * 6; i++) world_set(w, NETHER_MID + 1 + i % 15, 60 + i / 225, 1 + (i / 15) % 15, i < 225 ? B_NETHERRACK : B_AIR);
+    fill(w);
+    sim_init(&t, 0);
+    t.pl.x = FXI(NETHER_MID + 8) + 2048; t.pl.y = FXI(61); t.pl.z = FXI(4) + 2048; t.fall_top = t.pl.y;
+    calm_n(w, &t, &in, 2);
+    sim_set_block(w, &t, NETHER_MID + 8, 61, 8, st("bed[facing=south,part=foot]"));
+    sim_set_block(w, &t, NETHER_MID + 8, 61, 9, st("bed[facing=south,part=head]"));
+    ev = home_sleep(w, &t, NETHER_MID + 8, 61, 9);
+    n = fires_near(w, NETHER_MID + 8, 62, 9, 5);
+    printf("  0.9 a bed in the Nether: %d fires, health %d\n", n, t.health);
+    CHECK((ev & SIM_EV_BOOM) && state_base(world_get(w, NETHER_MID + 8, 61, 8)) != B_BED && !drops_of(&t, B_BED) && n > 0
+          && t.health < 20 && t.last_hurt == HURT_BLAST, "a bed in the Nether blows up, sets fires and is gone");
+    printf("fire and TNT ok\n");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -4026,6 +4244,7 @@ int main(void)
     test_bugs082();
     test_map083();
     test_audit083();
+    test_fire09();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

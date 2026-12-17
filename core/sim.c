@@ -276,6 +276,7 @@ static int update_delay(bid_t id)
     const BlockInfo *b = &BLOCKS[id];
     int r = rs_delay(id);
     if (r) return r;                                    /* 0.7: redstone parts, pistons, doors, portals */
+    if ((r = fire_delay(id)) != 0) return r;            /* 0.9: fire, and TNT looking for power */
     if (state_base(id) == B_BED) return 1;              /* 0.8: is its other half still there? */
     if (b->liquid == LIQ_WATER) return 5;
     if (b->liquid == LIQ_LAVA) return 30;
@@ -320,6 +321,7 @@ static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
     s->hash = mix_edit(s->hash, x, y, z, id);
     if (s->has_bed && x == s->bed_x && y == s->bed_y && z == s->bed_z && state_base(id) != B_BED) s->has_bed = 0;   /* 0.8: the bed is gone */
     schedule_around(w, s, x, y, z);
+    fire_neighbour_changed(w, s, x, y, z);              /* 0.9 */
     if (BLOCKS[was].liquid == LIQ_WATER && BLOCKS[id].liquid != LIQ_WATER && y + 1 < WORLD_H) {
         int k;                                          /* 0.8.2: sugar cane on the ground this water touched looks again */
         for (k = 0; k < 4; k++) {
@@ -567,6 +569,7 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         return;
     }
     if (state_base(id) == B_BED) { home_bed_update(w, s, x, y, z, id); return; }   /* 0.8 */
+    if (fire_update(w, s, x, y, z, id)) return;        /* 0.9 */
     if (rs_update(w, s, x, y, z, id)) return;          /* 0.7 */
     if (IS_LEAVES(state_base(id)) && update_delay(id)) { leaf_check(w, s, x, y, z, id); return; }   /* 0.7.1 */
     if (state_base(id) == B_FARMLAND) {                 /* 0.8: a solid block on farmland turns it back to dirt */
@@ -581,9 +584,10 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         wash_away(w, s, x, y, z, id, B_AIR);           /* no ground: it pops off */
 }
 
-/* 0.6.1: falling sand and gravel. Like drops, they only move in the 3 x 3 columns */
-static void falls_tick(World *w, Sim *s)
+/* 0.6.1: falling sand and gravel. Like drops, they only move in the 3 x 3 columns. 0.9: and primed TNT */
+static uint32_t falls_tick(World *w, Sim *s)
 {
+    uint32_t ev = 0;
     int i;
     for (i = 0; i < FALL_MAX; i++) {
         Fall *f = &s->fall[i];
@@ -593,6 +597,7 @@ static void falls_tick(World *w, Sim *s)
         if (!f->id) continue;
         x = fx_floor(f->x); z = fx_floor(f->z);
         if (!in_area(s, x, z, 1)) continue;             /* it waits in the air until the player is near */
+        if (f->id == B_TNT) { ev |= tnt_fall_tick(w, s, f); continue; }
         f->vy = fx_mul(f->vy - 164, 4014);               /* gravity 0.04 a tick, drag 0.98 */
         if (f->vy < -FX_ONE) f->vy = -FX_ONE;            /* never more than a block a tick, so no floor is skipped */
         ny = f->y + f->vy;
@@ -607,12 +612,14 @@ static void falls_tick(World *w, Sim *s)
         s->hash = mix32(s->hash, 0xFA000000u ^ (uint32_t)ly ^ ((uint32_t)x << 8) ^ ((uint32_t)z << 20));
         memset(f, 0, sizeof(*f));
     }
+    return ev;
 }
 
 static void updates_tick(World *w, Sim *s)
 {
     BlockTick due[TICK_STEP];
     int i, k = 0, nd = 0;
+    fire_tick_begin();                                  /* 0.9 */
     for (i = 0; i < s->nticks; i++) {
         BlockTick t = s->tick[i];
         if (in_area(s, t.x, t.z, 1)) {
@@ -709,7 +716,7 @@ static int armor_cut(Sim *s, int dmg)
 static uint32_t hurt(Sim *s, int dmg, int cause)
 {
     if (s->creative || dmg <= 0) return 0;
-    if (cause == HURT_CACTUS || cause == HURT_BOOM || cause == HURT_SHOT || cause >= HURT_MOB) {
+    if (cause == HURT_CACTUS || cause == HURT_BOOM || cause == HURT_BLAST || cause == HURT_SHOT || cause >= HURT_MOB) {
         dmg = armor_cut(s, dmg);
         if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
     }
@@ -732,6 +739,7 @@ static void respawn(Sim *s)
     s->air = AIR_MAX;
     s->food = FOOD_MAX;
     s->tired = 0;
+    s->burn = 0;                                        /* 0.9 */
     s->fall_top = p->y;
     s->digging = 0;
     s->open = OPEN_NONE;
@@ -835,6 +843,10 @@ void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     BlockEnt *e;
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (id == B_AIR || b->hard == 255 || b->liquid || id == B_OBSIDIAN) return;
+    if (id == B_TNT) {                                  /* 0.9: TNT in a blast is lit, with a shorter fuse (Beta: 10 to 29 ticks) */
+        if (set_block(w, s, x, y, z, B_AIR)) tnt_prime(w, s, x, y, z, 10 + (int)(rand_next(s) % 20));
+        return;
+    }
     e = sim_ent(s, x, y, z);
     if (!set_block(w, s, x, y, z, B_AIR)) return;
     if (e) { if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10); memset(e, 0, sizeof(*e)); }
@@ -860,6 +872,11 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     uint32_t ev = SIM_EV_BROKE;
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (b->hard == 255) return 0;
+    if (id == B_TNT && sim_held(s) == I_FLINT_STEEL) {   /* 0.9: TNT hit with flint and steel in hand is lit, as in Beta 1.7.3 */
+        if (!set_block(w, s, x, y, z, B_AIR)) return 0;
+        tnt_prime(w, s, x, y, z, 80);
+        return ev;
+    }
     if (!e && state_base(id) == B_CHEST && gen_dungeon_chest(w->seed, w->gen, x, y, z)) {   /* never opened: its loot spills */
         dungeon_loot(w->seed, x, y, z, loot);
         if (!s->creative) spill(s, cx, cy, cz, loot, CHEST_N, 10);
@@ -1212,7 +1229,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
     if (it == I_BOW) return bow_shoot(s);
     if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s);
-    if (it == I_FLINT_STEEL && r.hit) return portal_light(w, s, &r);   /* 0.7 */
+    if (it == I_FLINT_STEEL && r.hit) return fire_light(w, s, &r);   /* 0.7: a portal; 0.9: or fire */
     if (it && r.hit) {                                  /* 0.8: hoes, seeds, bone meal */
         uint32_t fev = 0;
         if (farm_use(w, s, k, it, &r, &fev)) return fev;
@@ -1419,6 +1436,21 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
         if (lava) *ev |= hurt(s, 4, HURT_LAVA);
         else if (prick) *ev |= hurt(s, 1, HURT_CACTUS);
     }
+    {                                                   /* 0.9: fire hurts and sets the player alight for 15 seconds (lava 30),
+                                                         * burning hurts once a second, and water puts it out, as in Beta */
+        int32_t x, y, z;
+        int fire = 0;
+        for (y = fx_floor(p->y); y <= fx_floor(p->y + 7372) && !fire; y++)
+            for (z = fx_floor(p->z - 1485); z <= fx_floor(p->z + 1484) && !fire; z++)
+                for (x = fx_floor(p->x - 1485); x <= fx_floor(p->x + 1484) && !fire; x++)
+                    fire = state_base(world_get(w, x, y, z)) == B_FIRE && player_overlaps_block(p, x, y, z);
+        if (p->in_water == LIQ_WATER) s->burn = 0;
+        else if (p->in_water == LIQ_LAVA) s->burn = 600;
+        if (fire) {
+            if (s->burn < 300) s->burn = 300;
+            if (s->ticks % 10 == 0) *ev |= hurt(s, 1, HURT_FIRE);
+        } else if (s->burn && p->in_water != LIQ_LAVA && !(--s->burn % 20)) *ev |= hurt(s, 1, HURT_FIRE);
+    }
     /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
     while (s->tired >= TIRED_FOOD) { s->tired = (uint16_t)(s->tired - TIRED_FOOD); if (s->food) s->food--; }
     if (s->ticks % 80 == 0 && s->health) {
@@ -1510,6 +1542,7 @@ static void grow_tick(World *w, Sim *s)
         if (IS_SAPLING(state_base(id))) sim_grow(w, s, x, y, z, h >> 12);
         else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
         else if (state_base(id) == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) sim_grow(w, s, x, y, z, h >> 12);   /* 0.8.3 */
+        else if (BLOCKS[id].liquid == LIQ_LAVA) fire_lava_tick(w, s, x, y, z, h >> 12);   /* 0.9: lava lights what burns near it */
         {                                               /* 0.8: crops and farmland get turns of their own. The pick above is a
                                                          * CRC, so the same cell often comes up three times in a few ticks; a
                                                          * multiplying hash spreads these turns out, one roll each */
@@ -1655,7 +1688,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
-    falls_tick(w, s);
+    ev |= falls_tick(w, s);
     rs_plates_tick(w, s);                               /* 0.7 */
     ev |= portal_tick(w, s);
     grow_tick(w, s);                                    /* 0.7.1 */
@@ -1696,6 +1729,7 @@ uint32_t sim_digest(const Sim *s)
     h = mix32(mix_slots(h, s->armor, ARMOR_N), s->armor_carry);   /* 0.7.1 */
     if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
     if (s->map_next) h = mix32(h, s->map_next);      /* 0.8.3: likewise only once a map has a number */
+    if (s->burn) h = mix32(h, 0xF0000000u | s->burn);   /* 0.9: likewise only while the player burns */
     for (i = 0; i < DROP_MAX; i++) {
         const Drop *d = &s->drop[i];
         if (!d->k.count) continue;
@@ -1861,6 +1895,10 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[1] = s->has_bed;                                  /* 0.8 */
     ow_w32(o + 2, (uint32_t)s->bed_x); ow_w32(o + 6, (uint32_t)s->bed_y); ow_w32(o + 10, (uint32_t)s->bed_z);
     ow_w16(o + 14, s->map_next);                        /* 0.8.3 */
+    o += 16;
+    ow_w16(o, s->burn);                                 /* 0.9: burning, and primed TNT's fuses */
+    for (i = 0; i < MOB_MAX; i++) ow_w16(o + 2 + i * 2, s->mob_burn[i]);
+    for (i = 0; i < FALL_MAX; i++) o[2 + MOB_MAX * 2 + i] = s->fall[i].fuse;
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -1919,4 +1957,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->has_bed = o[1] ? 1 : 0;                          /* 0.8 */
     s->bed_x = (int32_t)ow_r32(o + 2); s->bed_y = (int32_t)ow_r32(o + 6); s->bed_z = (int32_t)ow_r32(o + 10);
     s->map_next = (uint16_t)ow_r16(o + 14);             /* 0.8.3 */
+    o += 16;
+    s->burn = (uint16_t)ow_r16(o);                      /* 0.9 */
+    for (i = 0; i < MOB_MAX; i++) s->mob_burn[i] = s->mob[i].health ? (uint16_t)ow_r16(o + 2 + i * 2) : 0;
+    for (i = 0; i < FALL_MAX; i++) s->fall[i].fuse = s->fall[i].id == B_TNT ? (o[2 + MOB_MAX * 2 + i] ? o[2 + MOB_MAX * 2 + i] : 1) : 0;
 }

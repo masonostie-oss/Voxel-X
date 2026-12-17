@@ -526,3 +526,6 @@ void rs_plates_tick(World *w, Sim *s)
 
 /* when a door is used by hand, it keeps its powered mark */
 int rs_door_powered(bid_t id) { const char *p = BLOCKS[id].props; return p && strstr(p, "powered=true") != NULL; }
+
+/* 0.9: is power reaching a block at x,y,z from any side (TNT, and later the other 0.9 blocks) */
+int rs_block_powered(const World *w, int32_t x, int32_t y, int32_t z) { rs_init(); return powered(w, x, y, z, -1); }
