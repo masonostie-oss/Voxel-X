@@ -820,6 +820,64 @@ static void test_controls092(const Platform *p)
     printf("touch drag, split and edge tap ok\n");
 }
 
+/* 0.9.4: the DSi pass. Text drawn past a screen's edge is counted by the app; nothing in these tests may do it,
+ * on either layout. The two toasts wider than the DSi's 256 pixels now wrap onto two lines. */
+static void test_dsi094_app(void)
+{
+    Input in;
+    Sim *s;
+    World *w;
+    const char *last = NULL;
+    int i, before;
+    tap(128, 83);                                    /* Play */
+    tap(128, 74);                                    /* New World */
+    tap(128, 152);                                   /* Create (survival) */
+    load_world();
+    s = app_sim();
+    if (is_ds) {                                     /* look down, as above */
+        memset(&in, 0, sizeof(in));
+        in.ptr_down = 1; in.ptr_x = 128; in.ptr_y = 60; in.ptr_moved = 1;
+        frame(&in);
+        in.ptr_y = 99;
+        frame(&in);
+        frame(NULL);
+    } else {
+        memset(&in, 0, sizeof(in));
+        in.look_dy = 117;
+        frame(&in);
+    }
+    frame(NULL);
+    CHECK(sc.draw3d && sc.has_target);
+    w = sc.w;
+    before = app_text_clipped(&last);
+    world_set(w, sc.tx, sc.ty, sc.tz, state_from_name("bed[facing=south,part=foot]"));
+    s->time = (s->time / 24000) * 24000 + 15000;
+    CHECK(mob_add(s, MOB_ZOMBIE, sc.tx + 3, sc.ty + 1, sc.tz));
+    press(K_PLACE);
+    CHECK(app_toast() && !strcmp(app_toast(), "You may not rest now, there are monsters nearby"));
+    for (i = 0; i < 4; i++) frame(NULL);
+    dump("build/t_app/toast_long.raw", top_px);   /* the toast is drawn on the top screen on both layouts */
+    CHECK(app_text_clipped(&last) == before);       /* 282 pixels wide: two lines now, nothing past the edge */
+    world_set(w, sc.tx, sc.ty, sc.tz, B_AIR);
+    printf("long toast wraps ok\n");
+
+    /* the 0.9.3 achievements page and every settings tab of this layout */
+    press(K_PAUSE);
+    tap(128, 181);                                   /* Achievements */
+    frame(NULL);
+    dump("build/t_app/achievements.raw", is_ds ? bot_px : top_px);
+    tap(128, 174);                                   /* Back */
+    tap(128, 130);                                   /* Settings */
+    for (i = 0; i < 6; i++) { tab(i); frame(NULL); }
+    settings_back();
+    CHECK(!app_wants_mouse());
+    tap(128, 158);                                   /* Save and Quit */
+    i = app_text_clipped(&last);
+    if (i) printf("clipped text: %d, last \"%s\"\n", i, last ? last : "");
+    CHECK(i == 0);
+    printf("0.9.4 dsi screens ok: no text past a screen's edge\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -1227,6 +1285,7 @@ int main(int argc, char **argv)
     test_sound091();
     if (!is_ds) test_song091();                     /* 0.9.1: the songs do not depend on the layout */
     test_controls092(&p);
+    test_dsi094_app();
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);

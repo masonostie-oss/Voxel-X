@@ -368,11 +368,13 @@ static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int 
         f->vy = v[1] > FX_ONE ? FX_ONE : v[1];
         f->vz = v[2] > FX_ONE ? FX_ONE : v[2] < -FX_ONE ? -FX_ONE : v[2];
     }
+    sim_blast_begin(s, cx, cy, cz, r);                 /* 0.9.4 */
     for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
         int r2 = i * i + j * j + k * k;
         if (cy + j < 1 || cy + j >= WORLD_H) continue;
         if (r2 <= in || (r2 <= edge && sim_rand(s) % 2)) sim_blast_block(w, s, cx + i, cy + j, cz + k);
     }
+    sim_blast_end();
     if (flaming)
         for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
             if (i * i + j * j + k * k > edge || cy + j < 1 || cy + j >= WORLD_H) continue;
