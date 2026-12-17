@@ -1258,10 +1258,10 @@ static void spawn_try(World *w, Sim *s, int group)
         return;
     }
     if (group == GROUP_ANIMAL) {
-        int b = w->gen >= 2 ? gen_biome(w->seed, x, z) : BIOME_PLAINS;
+        int b = gen_biome_at(w->seed, w->gen, x, z);   /* 0.9.5 */
         if (world_get(w, x, top, z) != B_GRASS || !free_cell(w, x, top + 1, z)) return;
         kind = (int)(sim_rand(s) % 4);
-        if ((b == BIOME_FOREST || b == BIOME_SNOWY) && sim_rand(s) % 5 == 0) kind = MOB_WOLF;   /* wolves keep to the woods and the snow */
+        if (biome_wolves(b) && sim_rand(s) % 5 == 0) kind = MOB_WOLF;   /* wolves keep to the woods and the snow */
         m = mob_new(s, kind, x, top + 1, z);
         if (m && kind == MOB_SHEEP) m->extra = (uint8_t)(m->extra | mob_sheep_colour(s, x, z) << 4);   /* 0.8.1 */
         return;

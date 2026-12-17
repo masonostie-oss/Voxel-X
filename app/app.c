@@ -3429,11 +3429,11 @@ void app_scene(Scene *s)
     s->thunder = s->nether ? 0 : (A.thunder_lvl < s->rain ? A.thunder_lvl : s->rain);
     if (s->rain) {                                      /* as sim_sky_dark, part way while it fades */
         int lit = (11 - s->dark) * 256;
-        int b = A.w.gen >= 2 ? gen_biome(A.w.seed, fx_floor(s->ex), fx_floor(s->ez)) : BIOME_PLAINS;
+        int b = gen_biome_at(A.w.seed, A.w.gen, fx_floor(s->ex), fx_floor(s->ez));   /* 0.9.5 */
         lit = lit * (1600 - 5 * s->rain) / 1600;
         lit = lit * (1600 - 5 * s->thunder) / 1600;
         s->dark = 11 - (lit + 255) / 256;
-        s->fall = b == BIOME_DESERT ? 0 : b == BIOME_SNOWY ? 2 : 1;
+        s->fall = biome_dry(b) ? 0 : biome_snowy(b) ? 2 : 1;
     }
     s->bolt = s->nether ? 0 : A.sim.bolt;
     s->bolt_x = A.sim.bolt_x; s->bolt_y = A.sim.bolt_y; s->bolt_z = A.sim.bolt_z;

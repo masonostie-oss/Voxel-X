@@ -272,6 +272,15 @@ int  gen_height(uint64_t seed, int32_t x, int32_t z);              /* version 1 
 int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground height for that version */
 enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, BIOME_OCEAN, BIOME_COUNT };
 int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 biome */
+/* 0.9.5: terrain 6's Beta biomes, after the five it shares with version 2 (plains, forest, desert, mountains and ocean;
+ * snowy is version 2's alone). BIOME_COUNT stays version 2's count */
+enum { BIOME_RAINFOREST = BIOME_COUNT, BIOME_SWAMP, BIOME_SEASONAL_FOREST, BIOME_SAVANNA, BIOME_SHRUBLAND, BIOME_TAIGA,
+       BIOME_TUNDRA, BIOME_ICE_DESERT, BIOME_RIVER, BIOME_BEACH, BIOME_ALL };
+int  gen_biome_at(uint64_t seed, int gen, int32_t x, int32_t z);   /* 0.9.5: that version's biome (plains for classic) */
+int  biome_snowy(int b);                                          /* 0.9.5: snow falls and still water freezes */
+int  biome_dry(int b);                                            /* 0.9.5: no rain or snow */
+int  biome_wolves(int b);                                         /* 0.9.5: wolves can spawn */
+uint32_t gen_hash(uint64_t seed, int32_t x, int32_t y, int32_t z, uint32_t salt);   /* 0.9.5: the terrain's hash */
 /* version 4 (0.6): at most one dungeon per column, a room with a spawner and up to two chests */
 enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_CREEPER, MOB_SPIDER,
        MOB_SQUID, MOB_WOLF, MOB_SLIME,                /* 0.6.1: squid, wolves, slimes */

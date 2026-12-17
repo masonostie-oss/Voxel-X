@@ -1,6 +1,7 @@
 /* Terrain generator. A pure function of (seed, position), so load order cannot matter.
  * Changing any output here means GEN_VERSION must go up. SPDX-License-Identifier: MIT */
 #include "core.h"
+#include "gen6.h"
 #include <string.h>
 
 static uint32_t hash3(uint64_t seed, int32_t x, int32_t y, int32_t z, uint32_t salt)
@@ -11,6 +12,8 @@ static uint32_t hash3(uint64_t seed, int32_t x, int32_t y, int32_t z, uint32_t s
     h = (h ^ (uint32_t)z) * 0xC2B2AE35u;  h ^= h >> 16;
     return h;
 }
+
+uint32_t gen_hash(uint64_t seed, int32_t x, int32_t y, int32_t z, uint32_t salt) { return hash3(seed, x, y, z, salt); }
 
 /* 0.9.1: o % d == r with no divide, for odd d and r < d. The DSi's ARM9 has no divide instruction, so each % was a
  * call into a slow software divide (most of the DSi's terrain time). o - r is a multiple of d exactly when
@@ -198,8 +201,19 @@ int gen_biome(uint64_t seed, int32_t x, int32_t z)
     return biome_of(seed, x, z, h, b);
 }
 
+/* 0.9.5 */
+int gen_biome_at(uint64_t seed, int gen, int32_t x, int32_t z)
+{
+    return gen >= 6 ? g6_biome(seed, x, z) : gen >= 2 ? gen_biome(seed, x, z) : BIOME_PLAINS;
+}
+
+int biome_snowy(int b) { return b == BIOME_SNOWY || b == BIOME_TAIGA || b == BIOME_TUNDRA || b == BIOME_ICE_DESERT; }
+int biome_dry(int b) { return b == BIOME_DESERT; }
+int biome_wolves(int b) { return b == BIOME_FOREST || b == BIOME_SNOWY || b == BIOME_TAIGA; }   /* as in Beta: forest and taiga */
+
 int gen_surface(uint64_t seed, int gen, int32_t x, int32_t z)
 {
+    if (gen >= 6) return g6_surface(seed, x, z);
     return gen >= 2 ? gen2_height(seed, x, z, NULL) : gen_height(seed, x, z);
 }
 
@@ -580,6 +594,7 @@ int gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d)
 {
     uint32_t h = hash3(seed, cx, 0x0D06, cz, 4441), h2;
     int i;
+    if (gen >= 6) return g6_dungeon(seed, cx, cz, d);   /* 0.9.5 */
     if (gen < 4 || h % 8 != 0) return 0;
     h2 = hash3(seed, cx, 0x0D07, cz, 4443);
     d->x = cx * 16 + 3 + (int32_t)((h >> 4) % 10);
@@ -703,8 +718,13 @@ static void nether_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t 
 int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int lamps = 0;
-    if (IN_NETHER(cx * 16)) { nether_section(seed, cx, sy, cz, out); return 1; }
-    if (gen >= 2) lamps = gen2_section(seed, gen, cx, sy, cz, out);
+    if (IN_NETHER(cx * 16)) {
+        nether_section(seed, cx, sy, cz, out);
+        if (gen >= 6) g6_nether(seed, cx, sy, cz, out);   /* 0.9.5: fire and mushrooms, new worlds only */
+        return 1;
+    }
+    if (gen >= 6) lamps = gen6_section(seed, cx, sy, cz, out);   /* 0.9.5 */
+    else if (gen >= 2) lamps = gen2_section(seed, gen, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
     if (gen >= 4 && sy * SEC_N < 60) {                  /* dungeons sit between y 11 and 46 */
         int i, j;

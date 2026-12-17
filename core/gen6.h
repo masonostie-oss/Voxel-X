@@ -1,0 +1,39 @@
+/* 0.9.5: terrain 6, the generator for new worlds. Two files share this header:
+ *   core/gen6.c        land shape, rivers, climate and biomes, surface blocks, plants, trees, snow and ice
+ *   core/gen6_under.c  caves, lakes, springs, ore veins, dungeons and the Nether's fire and mushrooms
+ * Like every terrain version it is a pure function of (seed, position), so load order cannot matter.
+ * Once 0.9.5 ships its output must never change (a later change means a terrain 7).
+ * SPDX-License-Identifier: MIT */
+#ifndef VX_GEN6_H
+#define VX_GEN6_H
+#include "core.h"
+
+/* One column's land, worked out once per column and shared by its 8 sections. h and wet also hold a ring of one
+ * column around the 16 x 16, so the edges can see their neighbours: index [z + 1][x + 1], x and z from -1 to 16. */
+typedef struct {
+    int ok, maxh;                    /* maxh: the highest ground in the 16 x 16 */
+    uint64_t seed;
+    int32_t cx, cz;
+    int16_t h[18][18];               /* the highest ground block (not water, not plants or trees) before caves and lakes */
+    uint8_t wet[18][18];             /* water (sea, river or swamp pool) lies on top of that ground */
+    uint8_t biome[16][16];           /* BIOME_* */
+} G6Col;
+
+/* ---- core/gen6.c ---- */
+const G6Col *g6_col(uint64_t seed, int32_t cx, int32_t cz);             /* cached: the last column asked for */
+int  gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* as gen_section */
+int  g6_surface(uint64_t seed, int32_t x, int32_t z);                    /* the ground height at one x, z */
+int  g6_biome(uint64_t seed, int32_t x, int32_t z);
+
+/* ---- core/gen6_under.c ----
+ * gen6_section calls these in this order: the land (stone, water, air) and its surface blocks are laid first,
+ * then g6_ores, then g6_carve, then the plants, trees, snow and ice (only on solid ground), then g6_springs.
+ * gen_section carves dungeons after gen6_section returns. */
+void g6_ores(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* veins replace stone */
+int  g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS]);      /* caves and lakes; nonzero if lava */
+int  g6_open(uint64_t seed, int32_t x, int y, int32_t z);   /* would caves or lakes remove the ground block here? */
+int  g6_springs(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* nonzero if lava */
+int  g6_dungeon(uint64_t seed, int32_t cx, int32_t cz, Dungeon *d);   /* gen_dungeon for terrain 6 */
+void g6_nether(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);  /* after nether_section */
+
+#endif

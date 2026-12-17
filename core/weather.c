@@ -59,8 +59,8 @@ int sim_rain_at(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
         bid_t id = world_get(w, x, y, z);
         if (BLOCKS[id].solid || BLOCKS[id].liquid) return 0;
     }
-    b = w->gen >= 2 ? gen_biome(w->seed, x, z) : BIOME_PLAINS;
-    return b == BIOME_DESERT ? 0 : b == BIOME_SNOWY ? 2 : 1;
+    b = gen_biome_at(w->seed, w->gen, x, z);   /* 0.9.5: any terrain version's biomes */
+    return biome_dry(b) ? 0 : biome_snowy(b) ? 2 : 1;
 }
 
 /* the highest block that stops rain (solid or liquid) in a column, -1 for none */
@@ -86,7 +86,7 @@ static void snow_tick(World *w, Sim *s)
         if (h & 15) continue;
         x = (s->area_cx - 1 + c % 3) * 16 + (int32_t)((h >> 4) & 15);
         z = (s->area_cz - 1 + c / 3) * 16 + (int32_t)((h >> 8) & 15);
-        if (w->gen < 2 || gen_biome(w->seed, x, z) != BIOME_SNOWY) continue;
+        if (!biome_snowy(gen_biome_at(w->seed, w->gen, x, z))) continue;   /* 0.9.5 */
         y = rain_top(w, x, z);
         if (y < 0 || y + 1 >= WORLD_H || (world_light(w, x, y + 1, z) & 15) >= 10) continue;
         top = world_get(w, x, y, z);
