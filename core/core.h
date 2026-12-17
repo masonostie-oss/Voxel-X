@@ -485,6 +485,12 @@ int  rec_finish(Recorder *r, const Sim *end);       /* 1 = file complete */
 /* replays a file into a fresh world; *complete = trailer found and checked.
  * returns 1 ok, 0 unreadable, -1 digest differs from the one recorded */
 int  replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, int *complete);
+/* 0.7.5: the same, a few ticks at a time (the title screen's Check replay). begin: 1 started, 0 cannot play;
+ * step: 1 more to do; end: as replay_run, and 0 if it stopped before the file ended */
+typedef struct { OwPlayer pl; Sim s; uint32_t t0; int n, k; uint8_t open, ended; } ReplayRun;
+int  replay_begin(ReplayRun *r, World *w, const char *path);
+int  replay_step(ReplayRun *r, World *w, int max_ticks);
+int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512

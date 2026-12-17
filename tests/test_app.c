@@ -53,6 +53,22 @@ static int count_blocks(const World *w, int32_t x, int32_t y, int32_t z, uint8_t
     return n;
 }
 
+/* 0.7.5: a setting as stored in settings.txt, or -99 when it is not there */
+static int setting(const char *key)
+{
+    FILE *f = fopen("build/t_app/settings.txt", "r");
+    char line[64];
+    int v = -99;
+    size_t n = strlen(key);
+    if (!f) return v;
+    while (fgets(line, sizeof(line), f))
+        if (!strncmp(line, key, n) && line[n] == '=') v = atoi(line + n + 1);
+    fclose(f);
+    return v;
+}
+/* tap a settings row (0..3 on a page) n times */
+static void tap_row(int row, int n) { while (n-- > 0) tap(128, 64 + row * 22); }
+
 /* a pretend clock: every reading is 0.7 ms after the last, so the per-frame budgets are exercised */
 static uint32_t fake_us;
 static uint32_t fake_usec(void) { return fake_us += 700; }
@@ -174,15 +190,31 @@ int main(int argc, char **argv)
                  " && test ! -e build/t_app/saves/moved/notes.txt") == 0);   /* every world file, nothing else */
     printf("import ok\n");
 
-    /* parity check from title settings */
+    /* 0.7.5: every setting, from the title. Each change is stored at once, and later shows in the scene.
+     * DSi page 1: look, invert, view, brightness; page 2: hand, FPS, map, parity check.
+     * PC page 1: look, invert, view, field of view; page 2: brightness, hand, FPS, map; page 3: parity check */
     press(K_PAUSE);
-    tap(128, 158);
-    tap(128, 115);                                   /* Settings */
-    /* 0.7.4: settings come in pages. DSi page 1: look, invert, view, brightness; page 2: hand, FPS, parity.
-     * PC page 1: look, invert, view, field of view; page 2: brightness, hand, FPS, parity */
-    if (is_ds) tap(128, 108);                        /* View: 32 blocks -> 16 */
+    tap(128, 158);                                   /* Save and Quit */
+    tap(128, 110);                                   /* Settings */
+    tap_row(0, 1); CHECK(setting("look") == 4);
+    tap_row(0, 4); CHECK(setting("look") == 3);      /* 1..5 and round */
+    tap_row(1, 1); CHECK(setting("invert") == 1);
+    tap_row(1, 1); CHECK(setting("invert") == 0);
+    if (is_ds) { tap_row(2, 1); CHECK(setting("dsview") == 16); }   /* 32 -> 16, kept for the world below */
+    else { tap_row(2, 1); CHECK(setting("view") == 7); tap_row(2, 6); CHECK(setting("view") == 6); }
+    if (!is_ds) { tap_row(3, 1); CHECK(setting("fov") == 80); tap_row(3, 6); CHECK(setting("fov") == 70); }
+    else { tap_row(3, 1); CHECK(setting("bright") == 2); tap_row(3, 2); CHECK(setting("bright") == 1); }
     tap(128, 152);                                   /* More settings */
-    tap(128, is_ds ? 108 : 130);                     /* Parity check */
+    if (!is_ds) { tap_row(0, 1); CHECK(setting("bright") == 2); tap_row(0, 2); CHECK(setting("bright") == 1); }
+    tap_row(is_ds ? 0 : 1, 1); CHECK(setting("hand") == 0);
+    tap_row(is_ds ? 0 : 1, 1); CHECK(setting("hand") == 1);
+    tap_row(is_ds ? 1 : 2, 1); CHECK(setting("fps") == 0);
+    tap_row(is_ds ? 1 : 2, 1); CHECK(setting("fps") == 1);
+    tap_row(is_ds ? 2 : 3, 1); CHECK(setting("map") == 1);
+    tap_row(is_ds ? 2 : 3, 2); CHECK(setting("map") == 0);
+    if (!is_ds) tap(128, 152);                       /* More settings: page 3 */
+    tap_row(is_ds ? 3 : 0, 1);                       /* Parity check */
+    CHECK(app_message() && !strcmp(app_message(), "Simulation check finished."));
     frame(NULL);
     {
         FILE *f = fopen("build/t_app/screen.raw", "wb");
@@ -190,6 +222,7 @@ int main(int argc, char **argv)
         fwrite(is_ds ? bot_px : top_px, 2, 256 * 192, f);
         fclose(f);
     }
+    printf("every setting stored at once ok\n");
     /* survival: holding break digs the block under the player after a while */
     tap(128, 152);                                   /* OK */
     tap(128, 176);                                   /* Back to the title */
@@ -207,6 +240,7 @@ int main(int argc, char **argv)
         CHECK(found && sc.w->radius == 2);
         printf("ds view setting ok\n");
     }
+    CHECK(sc.bright == 1 && sc.show_hand == 1 && sc.fov == 70);   /* the settings reach the scene */
     if (is_ds) {
         memset(&in, 0, sizeof(in));
         in.ptr_down = 1; in.ptr_x = 128; in.ptr_y = 60; in.ptr_moved = 1;
@@ -252,6 +286,62 @@ int main(int argc, char **argv)
         tap(35, 180);                                /* Back */
         printf("recipe book ok\n");
     }
+
+    {                                                /* 0.7.5: the map and readouts, to look at */
+        FILE *f = fopen("build/t_app/hud.raw", "wb");
+        for (i = 0; i < 40; i++) frame(NULL);
+        CHECK(f);
+        fwrite(is_ds ? bot_px : top_px, 2, 256 * 192, f);
+        fclose(f);
+    }
+    /* 0.7.5: zoom (PC: hold C; DSi: the Zoom button) and, on the DSi, a tap on the map */
+    if (is_ds) {
+        tap(87, 17);
+        CHECK(sc.fov == 20);
+        tap(87, 17);
+        CHECK(sc.fov == 70);
+        tap(60, 90);                                 /* small map -> large */
+        CHECK(setting("map") == 1);
+        tap(60, 90);                                 /* large -> off */
+        CHECK(setting("map") == 2);
+    } else {
+        memset(&in, 0, sizeof(in));
+        in.held = K_ZOOM;
+        frame(&in);
+        CHECK(sc.fov == 17);
+        frame(NULL);
+        CHECK(sc.fov == 70);
+    }
+    printf("zoom and map ok\n");
+
+    /* 0.7.5: record a replay in a new world, then Check replay from the title */
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    tap(128, 83);                                    /* Play */
+    tap(128, 74);                                    /* New World */
+    tap(128, 152);                                   /* Create */
+    load_world();
+    press(K_PAUSE);
+    tap(128, 130);                                   /* Settings */
+    tap(128, 152);                                   /* More settings */
+    if (!is_ds) tap(128, 152);
+    tap_row(is_ds ? 3 : 0, 1);                       /* Record replay */
+    tap(128, 176);                                   /* Back */
+    tap(128, 74);                                    /* Resume */
+    CHECK(app_wants_mouse());
+    memset(&in, 0, sizeof(in));
+    in.held = K_UP;
+    for (i = 0; i < 120; i++) frame(&in);
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit: the replay is finished */
+    tap(128, 138);                                   /* Check replay */
+    tap(128, 62);                                    /* the one world with a replay */
+    for (i = 0; i < 20000 && !app_message(); i++) frame(NULL);
+    CHECK(app_message());
+    printf("check replay: %s (%d frames)\n", app_message(), i);
+    CHECK(!strcmp(app_message(), "Replay matches."));
+    tap(128, 152);                                   /* OK */
+    tap(128, 176);                                   /* Back to the title */
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);

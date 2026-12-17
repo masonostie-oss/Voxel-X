@@ -54,7 +54,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.6.1 | Finish 0.6: path finding, squid, wolves, slimes, shears, eggs, milk, saddles, death message, moving sand | On main |
 | 0.7 to 0.7.2 | Redstone, the Nether, Beta gaps (saplings, armor, ore blocks), small fixes | On main |
 | 0.7.3 | Polish pass: recipe book, 3D icons, wood sets, Beta movement, hand, chunk stall, sponge, cobweb, bee sized spiders | On main |
-| 0.7.4 | Speed and settings: no save pause when ground leaves the view, faster loading, frame time, fuller settings | Branch `speed-0.7.4`, waiting for Mason |
+| 0.7.4 | Speed and settings: no save pause when ground leaves the view, faster loading, frame time, fuller settings | On main |
+| 0.7.5 | Built-in mod picks: cave culling, nearby edits first, zoom, minimap, coordinates, wear readout, Check replay, settings fixes | Branch `speed-extras-0.7.5`, waiting for Mason |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -370,6 +371,18 @@ Built on branch `speed-0.7.4`.
 - Settings: one list (`SETTING_ON` in app.c) with a bit per build. PC: look speed, invert, view, field of view, brightness, hand, FPS and frame time, full screen, vsync. DSi: look speed, invert, view, brightness, hand, FPS and frame time. Pages when more than five. New Scene fields `fov`, `bright`, `show_hand`; new Platform hooks for full screen and vsync. Brightness is a light curve per setting on both builds.
 - Check numbers unchanged: self-check `9D79E90B`, sim `96BA817F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: a walk across 80 columns that stashes edits, falls back to a full save past two regions, and finds every edit again in memory and after reopening. The app test pages through the new settings screen. Not play-tested on PC or DSi.
+
+### Built-in mod picks (0.7.5)
+Built on branch `speed-extras-0.7.5`. Mason picked items 1 to 4, 13 and 20 to 22 from the mod list in the plan doc, plus a Check replay button and a check of every setting.
+- Cave culling (mesh.c, world.c): when a section is meshed, `section_connect` floods its open cells and records, per face, which faces it reaches (`SecSlot.conn`). Sections with under 256 solid cells count as fully open. Each frame `world_cull` walks out from the eye's own open region (`section_reach`), never turning back the way it came, and stamps `seen`; renderers skip sections without the stamp (`WORLD_SEEN`) and creatures, arrows and drops in unseen sections (`world_point_seen`). If the walk can't run, everything counts as seen. Render only: no check number changes. Measured in test_core: 6 caves 126,091 -> 60,444 faces; 6 surface spots on the DSi view 14,645 -> 13,802, busiest 2,748 -> 2,721, so the DSi 32-block view at the surface still needs something else to get under 2,048.
+- Nearby edits first: `world_mesh_near` remeshes dirty sections in the 3x3 columns around the player before streaming. Item 4 (time-budgeted loading) was already in since 0.7.3.
+- Zoom: `K_ZOOM` (PC C held, a quarter of the field of view, at least 10), DSi Zoom button (20 degrees; gather and the projection switch tan constants). Turning is a quarter as fast while zoomed.
+- Minimap (app.c): per column, the top block's colour (the average of its top texture) and height, kept for a 9 x 9 ring of columns and redone when the column's serial or section revs change, a few columns a frame. Shaded by the height to the north. Setting `map=` 0 small, 1 large, 2 off; on the DSi a tap on the map steps through them. The DSi lower screen redraws when you move a block, turn an eighth, or a column changes.
+- Readouts: coordinates and facing (both builds), uses left on the held tool, armor points and per-piece wear bars.
+- Check replay: `replay_begin/step/end` (replay.c) run the same check as `replay_run` a few ticks a frame. Title > Check replay lists worlds with `replay.orp`.
+- Settings check: every setting was traced to where it takes effect on both builds. Fixed: settings were saved only on Back (now on every change), and the PC gave no notice that a view change waits for the next world load. The app test now changes every setting, checks settings.txt after each, checks the scene uses them, and runs the parity check.
+- Check numbers unchanged: self-check `9D79E90B`, sim `96BA817F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
+- Tests: culling counts and a sealed room (1 of 392 sections seen) in test_core; settings, zoom, map tap and a recorded replay that Check replay reports as matching, in both app layouts. Not play-tested on PC or DSi.
 
 ### M9 Weather, sound, extras
 ### M10 Modern target

@@ -1,18 +1,19 @@
-# Voxel X 0.7.4
+# Voxel X 0.7.5
 
 This game was called OstieCraft up to 0.2.
 
 A block-building game by Ostie Works. It runs the same world code on Windows and on Nintendo DSi. The DSi is the target; an original DS may not have enough memory.
-Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
+Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Check replay**.
 
 ## Run it
 - **Windows:** put `Voxel-X.exe` in any folder and run it. Worlds are saved in a `saves` folder next to it.
   Keys: WASD move, mouse look, hold left click to dig, right click place or use, 1-9 or wheel pick a slot,
-  Space jump, Shift sink, F fly (creative), E items and crafting, Esc pause, F11 fullscreen.
+  Space jump, Shift sink, F fly (creative), E items and crafting, hold C to zoom, Esc pause, F11 fullscreen.
 - **DSi:** copy `Voxel-X.nds` to the SD card and start it from a homebrew launcher
   (TWiLight Menu++, a flashcart menu...). Worlds live in `voxel-x/saves` on the card.
   D-pad move, A jump, B sink, hold R to dig, L place or use, X/Y pick a slot, Start pause, Select fly (creative),
-  stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory.
+  stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory,
+  the Zoom button zooms in until you tap it again, and a tap on the map makes it bigger or hides it.
 
 ## Survival (0.4, 0.4.1)
 - **Digging** takes time; the right tool is faster (wood, stone, iron) and wears out. Stone and ores need a pickaxe to drop anything.
@@ -134,6 +135,14 @@ Home screen: **Play** (New World, My Worlds, Import Save) and **Settings**.
 - New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
+
+## Map, zoom and replays (0.7.5)
+- **Minimap**, on by default. On the DSi it fills the lower screen's left side, north up, a pixel a block, with what you hold, uses left on a tool, armor points and how worn each piece is beside it. A tap on the map makes it large (two pixels a block over the whole screen), another tap hides it and brings back the old control hints. On PC it sits at the top right. Settings > Map picks small, large or off on both. There is no map in the Nether.
+- **Coordinates and facing** are always shown: x and z, then height and N/S/E/W, at the top of the DSi's lower screen; above the map on PC. North is -z, as in Minecraft.
+- **Zoom**: hold C on PC (a quarter of your field of view), or the DSi's Zoom button (20 degrees, tap again to stop). Looking around is slower while zoomed.
+- **Check replay** on the home screen lists worlds that have a recorded `replay.orp`, plays the chosen one again tick by tick, and says whether it ends exactly as it did when recorded: *matches*, *does NOT match*, *cut off* (no ending was saved) or *can't play* (made by another version). To record one: in a world, Pause > Settings > Record replay, play, then Save and Quit.
+- **Hidden ground is skipped**: the game works out which chunks you could see through open space and does not draw the rest, or creatures and items behind solid ground. In caves that is about half as much to draw; out in the open it saves little (about 1 percent where the DSi has the most to draw).
+- **Settings** are now kept the moment you change them, not only when you press Back, and the PC says when a new view distance waits for the next time you open a world, as the DSi did.
 
 ## World folders
 Each world is a folder holding:

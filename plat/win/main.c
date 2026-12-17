@@ -54,6 +54,7 @@ static uint32_t keybits(WPARAM k)
     case VK_TAB: return K_MDOWN;
     case 'E': return K_CRAFT;
     case 'F': return K_FLY;
+    case 'C': return K_ZOOM;                        /* 0.7.5: hold to zoom */
     default: return 0;
     }
 }
@@ -386,7 +387,7 @@ static void draw_world(const Scene *sc, int *quads)
     World *w = sc->w;
     int n = 0, i, sy, pass;
     float ex = sc->ex / 4096.0f, ey = sc->ey / 4096.0f, ez = sc->ez / 4096.0f;
-    float half = (float)(sc->fov >= 30 && sc->fov <= 120 ? sc->fov : 70) * 0.5f * 3.14159265f / 180.0f;
+    float half = (float)(sc->fov >= 10 && sc->fov <= 120 ? sc->fov : 70) * 0.5f * 3.14159265f / 180.0f;
     float aspect = (float)win_w / (float)win_h, top = 0.05f * tanf(half);
     fx32 tan_y = (fx32)(tanf(half) * 4096.0f), tan_x = (fx32)(tan_y * aspect);   /* 0.7.4: the field of view setting */
     int key = sc->dark * 4 + sc->bright;           /* faces are baked for one darkness and one brightness */

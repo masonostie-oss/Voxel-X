@@ -15,7 +15,8 @@ enum {
     K_JUMP = 1 << 4, K_SNEAK = 1 << 5, K_BREAK = 1 << 6, K_PLACE = 1 << 7,
     K_PAUSE = 1 << 8, K_NEXT = 1 << 9, K_PREV = 1 << 10, K_FLY = 1 << 11,
     K_CRAFT = 1 << 12, K_OK = 1 << 13, K_BACK = 1 << 14,
-    K_MUP = 1 << 15, K_MDOWN = 1 << 16
+    K_MUP = 1 << 15, K_MDOWN = 1 << 16,
+    K_ZOOM = 1 << 17                  /* 0.7.5: held to zoom (PC: C) */
 };
 
 typedef struct {
@@ -62,7 +63,7 @@ typedef struct {
     const Fall *falls;                /* FALL_MAX falling sand and gravel; id 0 = empty (0.6.1) */
     item_t held;                      /* 0.7.3: what the hand holds, 0 = the bare hand */
     int swing;                        /* 0.7.3: how far through a swing the hand is, 0..4095; 0 = at rest */
-    int fov;                          /* 0.7.4: field of view top to bottom, in degrees (the DSi keeps 70) */
+    int fov;                          /* 0.7.4: field of view top to bottom, in degrees (the DSi keeps 70; 0.7.5: 20 zoomed) */
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */
     int show_hand;                    /* 0.7.4: draw the hand */
 } Scene;
@@ -75,4 +76,5 @@ int  app_dirty(void);                 /* bit 0 top, bit 1 bottom changed (DS) */
 void app_suspend(void);               /* save now: lid close, focus loss, exit */
 void app_set_fps(int fps, int quads);
 Sim *app_sim(void);                   /* 0.7.3: for the tests */
+const char *app_message(void);        /* 0.7.5: for the tests: the message box's first line, or NULL */
 #endif

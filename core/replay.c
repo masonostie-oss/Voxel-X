@@ -49,36 +49,56 @@ int rec_finish(Recorder *r, const Sim *end)
     return ow_rec_finish(&r->o, sim_digest(end));
 }
 
-int replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, int *complete)
+/* 0.7.5: the same check in steps, so a screen can show progress while it runs */
+int replay_begin(ReplayRun *r, World *w, const char *path)
 {
-    static Sim s;
-    OwPlayer pl;
-    uint32_t t0;
-    int n;
-    *complete = 0; *digest = 0; *ticks = 0;
-    if (!ow_play_open(&pl, path, SIMIN_BYTES, hdr, sizeof(hdr))) return 0;
+    memset(r, 0, sizeof(*r));
+    if (!ow_play_open(&r->pl, path, SIMIN_BYTES, hdr, sizeof(hdr))) return 0;
     if (memcmp(hdr, "OREP", 4) || ow_r16(hdr + 4) != REPLAY_VERSION || hdr[7] != B_COUNT
         || ow_r16(hdr + 16) < 1 || ow_r16(hdr + 16) > GEN_VERSION || ow_r16(hdr + 18) != I_END) {
-        ow_play_close(&pl); return 0;
+        ow_play_close(&r->pl); return 0;
     }
-    sim_unpack(&s, hdr + HDR_FIXED);
-    t0 = s.ticks;
+    sim_unpack(&r->s, hdr + HDR_FIXED);
+    r->t0 = r->s.ticks;
     world_reset(w, ow_r64(hdr + 8), NULL);
     w->gen = (uint16_t)ow_r16(hdr + 16);              /* the terrain the recording was made in */
+    r->open = 1;
+    return 1;
+}
 
-    while ((n = ow_play_next(&pl)) > 0) {
-        int k;
-        for (k = 0; k < n; k++) {
-            SimIn in;
-            get_simin(pl.chunk + k * SIMIN_BYTES, &in);
-            world_set_center(w, floor_shift(fx_floor(s.pl.x), 4), floor_shift(fx_floor(s.pl.z), 4));
-            while (world_stream(w, 1)) { }
-            if (sim_step(w, &s, &in) & SIM_EV_STALL) { ow_play_close(&pl); return 0; }
+int replay_step(ReplayRun *r, World *w, int max_ticks)
+{
+    while (r->open && max_ticks-- > 0) {
+        SimIn in;
+        if (r->k >= r->n) {
+            r->n = ow_play_next(&r->pl);
+            r->k = 0;
+            if (r->n <= 0) { r->open = 0; r->ended = 1; ow_play_close(&r->pl); break; }
         }
+        get_simin(r->pl.chunk + r->k * SIMIN_BYTES, &in);
+        r->k++;
+        world_set_center(w, floor_shift(fx_floor(r->s.pl.x), 4), floor_shift(fx_floor(r->s.pl.z), 4));
+        while (world_stream(w, 1)) { }
+        if (sim_step(w, &r->s, &in) & SIM_EV_STALL) { r->open = 0; ow_play_close(&r->pl); break; }
     }
-    ow_play_close(&pl);
-    *ticks = s.ticks - t0;
-    *digest = sim_digest(&s);
-    *complete = pl.complete;
-    return pl.complete && (pl.digest != *digest || pl.frames != *ticks) ? -1 : 1;
+    return r->open;
+}
+
+int replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete)
+{
+    if (r->open) { r->open = 0; ow_play_close(&r->pl); }
+    *ticks = r->s.ticks - r->t0;
+    *digest = sim_digest(&r->s);
+    *complete = r->ended && r->pl.complete;
+    if (!r->ended) return 0;                           /* stopped early or stalled */
+    return r->pl.complete && (r->pl.digest != *digest || r->pl.frames != *ticks) ? -1 : 1;
+}
+
+int replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, int *complete)
+{
+    static ReplayRun r;
+    *complete = 0; *digest = 0; *ticks = 0;
+    if (!replay_begin(&r, w, path)) return 0;
+    while (replay_step(&r, w, 1 << 30)) { }
+    return replay_end(&r, digest, ticks, complete);
 }

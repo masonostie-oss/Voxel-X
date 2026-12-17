@@ -15,10 +15,10 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.7.3"
+#define VERSION "0.7.5"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
-       ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT };
+       ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING };
 
 #define MAX_ENTRIES 96
 typedef struct { char name[64]; uint8_t is_world, creative; } Entry;
@@ -67,7 +67,11 @@ static struct {
     int fov, bright, hand, vsync, fullscreen;   /* 0.7.4 */
     int set_page;
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
+    int map;                            /* 0.7.5: the minimap: 0 small, 1 large, 2 off */
+    int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
+    char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
 } A;
+static ReplayRun rp_run;                /* 0.7.5: Check replay, a few ticks a frame */
 
 static uint16_t tex_px[T_COUNT][256];
 static uint16_t item_px[I_END - I_STICK][256];
@@ -460,7 +464,7 @@ static void load_settings(void)
     char path[SAVE_PATH_MAX], line[64];
     FILE *f;
     A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = 32;
-    A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0;
+    A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
     settings_path(path, sizeof(path));
     f = fopen(path, "r");
     if (!f) return;
@@ -476,6 +480,7 @@ static void load_settings(void)
         if (sscanf(line, "hand=%d", &v) == 1) A.hand = !!v;
         if (sscanf(line, "vsync=%d", &v) == 1) A.vsync = !!v;
         if (sscanf(line, "fullscreen=%d", &v) == 1) A.fullscreen = !!v;
+        if (sscanf(line, "map=%d", &v) == 1 && v >= 0 && v <= 2) A.map = v;
     }
     fclose(f);
 }
@@ -489,14 +494,14 @@ static void store_settings(void)
     if (!f) return;
     if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();   /* F11 changes it too */
     fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
-    fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen);
+    fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\nmap=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen, A.map);
     fclose(f);
 }
 
 /* 0.7.4: one list of settings for every build. Each says which builds show it: the PC gets them all, the DSi a
  * smaller set that suits its screen and speed, and a later port adds its own bit and picks what makes sense. */
 enum { ON_PC = 1, ON_DSI = 2 };
-enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_FULL, S_VSYNC, S_RECORD, S_PARITY, S_COUNT };
+enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, S_VSYNC, S_RECORD, S_PARITY, S_COUNT };
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -505,12 +510,14 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* brightness */
     ON_PC | ON_DSI,     /* show the hand */
     ON_PC | ON_DSI,     /* FPS and frame time */
+    ON_PC | ON_DSI,     /* 0.7.5: minimap small, large or off (tapping the map on the DSi does the same) */
     ON_PC,              /* full screen (F11 too) */
     ON_PC,              /* vsync: the DSi always waits for the screen */
     ON_PC | ON_DSI,     /* record a replay (in a world) */
     ON_PC | ON_DSI,     /* parity check (from the title) */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
+static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
 
 static int setting_shown(int k)
 {
@@ -536,6 +543,7 @@ static void setting_label(int k, char *buf, size_t n)
     case S_BRIGHT: snprintf(buf, n, "Brightness: %s", BRIGHT_NAME[A.bright]); break;
     case S_HAND:   snprintf(buf, n, "%s", A.hand ? "Show hand: On" : "Show hand: Off"); break;
     case S_FPS:    snprintf(buf, n, "%s", A.show_fps ? "FPS and frame time: On" : "FPS and frame time: Off"); break;
+    case S_MAP:    snprintf(buf, n, "Map: %s", MAP_NAME[A.map]); break;
     case S_FULL:
         if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();
         snprintf(buf, n, "%s", A.fullscreen ? "Full screen: On" : "Full screen: Off");
@@ -617,6 +625,7 @@ static void start_game(void)
     world_reset(&A.w, A.save.meta.seed, &A.save);
     A.w.checkpoint = checkpoint_cb;
     stop_recording();
+    A.zoom_on = 0;
     sim_init(&A.sim, A.save.meta.creative);
     A.latch = 0;
     A.pick = -1;
@@ -769,9 +778,10 @@ static void screen_tick(int op, int a, int b, int craft)
 
 static void turn(int dx, int dy)
 {
-    int pitch;
-    A.sim.pl.yaw = (uint16_t)(A.sim.pl.yaw - dx * (20 + 14 * A.look));
-    pitch = A.sim.pl.pitch - (A.invert ? -dy : dy) * (20 + 14 * A.look);
+    int pitch, sp = 20 + 14 * A.look;
+    if (A.zoomed) sp /= 4;                              /* 0.7.5: slower while zoomed, so aiming stays steady */
+    A.sim.pl.yaw = (uint16_t)(A.sim.pl.yaw - dx * sp);
+    pitch = A.sim.pl.pitch - (A.invert ? -dy : dy) * sp;
     if (pitch > PITCH_MAX) pitch = PITCH_MAX;
     if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
     A.sim.pl.pitch = (int16_t)pitch;
@@ -826,6 +836,179 @@ static void draw_status(Canvas *top)
     }
 }
 
+/* ---------------------------------------------------------------- 0.7.5 minimap, coordinates and wear
+ * The map shows the top block of each spot from above, north up, one pixel a block (two on the DSi's large
+ * map). Each column's 256 top colours are kept and redone only when that column changes, a few a frame. */
+#define MAP_C 9                             /* columns kept each way: covers the largest map */
+typedef struct { int32_t cx, cz; uint32_t serial, sum; uint8_t ok; uint8_t h[256]; uint16_t c[256]; } MapCol;
+static MapCol map_cols[MAP_C * MAP_C];
+static uint16_t tex_avg[T_COUNT];           /* each texture's average colour, from its opaque pixels */
+static uint32_t map_gen;                    /* goes up whenever a column's colours are redone */
+
+static void map_init(void)
+{
+    int t, i;
+    for (t = 0; t < T_COUNT; t++) {
+        int r = 0, g = 0, b = 0, n = 0;
+        for (i = 0; i < 256; i++) {
+            uint16_t p = tex_px[t][i];
+            if (!(p & 0x8000)) continue;
+            r += p & 31; g += (p >> 5) & 31; b += (p >> 10) & 31; n++;
+        }
+        tex_avg[t] = n ? COL(r / n, g / n, b / n) : COL(0, 0, 0);
+    }
+    memset(map_cols, 0, sizeof(map_cols));
+}
+
+static uint32_t col_sum(const Column *c)
+{
+    uint32_t s = c->serial * 2654435761u;
+    int i;
+    for (i = 0; i < WORLD_SECS_Y; i++) s += c->sec[i].rev * (uint32_t)(i + 1);
+    return s;
+}
+
+static MapCol *map_slot(int32_t cx, int32_t cz)
+{
+    int ix = (int)(((cx % MAP_C) + MAP_C) % MAP_C), iz = (int)(((cz % MAP_C) + MAP_C) % MAP_C);
+    return &map_cols[iz * MAP_C + ix];
+}
+
+static void map_build(MapCol *m, const Column *c)
+{
+    int i;
+    for (i = 0; i < 256; i++) {
+        int32_t x = c->cx * 16 + (i & 15), z = c->cz * 16 + (i >> 4);
+        int sy, y = -1;
+        bid_t id = B_AIR;
+        for (sy = WORLD_SECS_Y - 1; sy >= 0 && y < 0; sy--) {
+            int k;
+            if (!c->sec[sy].s.nonair) continue;
+            for (k = 15; k >= 0; k--) {
+                id = world_get(&A.w, x, sy * 16 + k, z);
+                if (id != B_AIR) { y = sy * 16 + k; break; }
+            }
+        }
+        m->h[i] = (uint8_t)(y < 0 ? 0 : y);
+        m->c[i] = y < 0 ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
+    }
+    m->cx = c->cx; m->cz = c->cz; m->serial = c->serial; m->sum = col_sum(c); m->ok = 1;
+    map_gen++;
+}
+
+/* redo up to max stale columns within r columns of the player, nearest first */
+static void map_update(int r, int max)
+{
+    int32_t pcx = floor_shift(fx_floor(A.sim.pl.x), 4), pcz = floor_shift(fx_floor(A.sim.pl.z), 4);
+    int ring, dx, dz;
+    if (r > MAP_C / 2) r = MAP_C / 2;
+    for (ring = 0; ring <= r && max > 0; ring++)
+        for (dz = -ring; dz <= ring && max > 0; dz++)
+            for (dx = -ring; dx <= ring && max > 0; dx++) {
+                const Column *c;
+                MapCol *m;
+                if (dx != -ring && dx != ring && dz != -ring && dz != ring) continue;
+                c = world_column(&A.w, pcx + dx, pcz + dz);
+                if (!c) continue;
+                m = map_slot(c->cx, c->cz);
+                if (m->ok && m->cx == c->cx && m->cz == c->cz && m->serial == c->serial && m->sum == col_sum(c)) continue;
+                map_build(m, c);
+                max--;
+            }
+}
+
+static uint16_t shade(uint16_t c, int d)            /* lighter (d > 0) or darker, per channel */
+{
+    int r = (c & 31) + d, g = ((c >> 5) & 31) + d, b = ((c >> 10) & 31) + d;
+    r = r < 0 ? 0 : r > 31 ? 31 : r; g = g < 0 ? 0 : g > 31 ? 31 : g; b = b < 0 ? 0 : b > 31 ? 31 : b;
+    return COL(r, g, b);
+}
+
+static int map_spot(int32_t x, int32_t z, uint16_t *col)   /* height, or -1 when not loaded yet */
+{
+    const MapCol *m = map_slot(floor_shift(x, 4), floor_shift(z, 4));
+    int i = (int)((z & 15) * 16 + (x & 15));
+    if (!m->ok || m->cx != floor_shift(x, 4) || m->cz != floor_shift(z, 4)) return -1;
+    *col = m->c[i];
+    return m->h[i];
+}
+
+static const char *const FACING[8] = { "S", "SE", "E", "NE", "N", "NW", "W", "SW" };   /* yaw 0 faces +z: south */
+static const char *facing(void) { return FACING[((A.sim.pl.yaw + 4096) >> 13) & 7]; }
+
+static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
+{
+    int32_t bx = fx_floor(A.sim.pl.x), bz = fx_floor(A.sim.pl.z);
+    int nw = w / scale, nh = h / scale, i, j, t;
+    fill(c, x0 - 1, y0 - 1, w + 2, h + 2, COL(20, 20, 22));
+    if (IN_NETHER(bx)) {
+        fill(c, x0, y0, w, h, COL(6, 2, 2));
+        text(c, x0 + (w - text_w("No map here", 1)) / 2, y0 + h / 2 - 4, "No map here", COL(28, 20, 18), 1);
+        return;
+    }
+    for (j = 0; j < nh; j++) {
+        int32_t z = bz - nh / 2 + j;
+        for (i = 0; i < nw; i++) {
+            int32_t x = bx - nw / 2 + i;
+            uint16_t col = COL(2, 2, 3), up;
+            int hgt = map_spot(x, z, &col), hn;
+            if (hgt >= 0 && (hn = map_spot(x, z - 1, &up)) >= 0)
+                col = shade(col, hgt > hn ? 3 : hgt < hn ? -3 : 0);   /* sunlit from the north, like a paper map */
+            if (hgt < 0) col = COL(2, 2, 3);
+            fill(c, x0 + i * scale, y0 + j * scale, scale, scale, col);
+        }
+    }
+    {   /* you: a white dot with a line the way you face */
+        int cx = x0 + (nw / 2) * scale + scale / 2, cy = y0 + (nh / 2) * scale + scale / 2;
+        fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
+        for (t = 2; t <= 6; t++) {
+            int px = cx + (int)((sx * t) >> 12), py = cy + (int)((sz * t) >> 12);
+            if (px >= x0 && px < x0 + w && py >= y0 && py < y0 + h) fill(c, px, py, 1, 1, COL(31, 6, 4));
+        }
+        fill(c, cx - 2, cy - 2, 5, 5, COL(0, 0, 0));
+        fill(c, cx - 1, cy - 1, 3, 3, COL(31, 31, 31));
+    }
+    text(c, x0 + w / 2 - 2, y0 + 1, "N", COL(31, 28, 8), 1);
+}
+
+static void coords_text(char *buf, size_t n)
+{
+    snprintf(buf, n, "%d %d %d  %s", (int)fx_floor(A.sim.pl.x), (int)fx_floor(A.sim.pl.y), (int)fx_floor(A.sim.pl.z), facing());
+}
+
+/* uses left on the held tool, as "uses 120/250", or empty when it does not wear */
+static void uses_text(char *buf, size_t n)
+{
+    const Slot *k = &A.sim.inv.s[A.sim.inv.sel];
+    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    buf[0] = 0;
+    if (t && t->uses) snprintf(buf, n, "Uses left: %d/%d", t->uses - k->used, t->uses);
+}
+
+/* worn armor, one short bar a piece: what is left of each */
+static void draw_wear(Canvas *c, int x, int y)
+{
+    static const char *const PIECE[ARMOR_N] = { "Helmet", "Chest", "Legs", "Boots" };
+    int i;
+    for (i = 0; i < ARMOR_N; i++) {
+        const Slot *k = &A.sim.armor[i];
+        const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+        int left;
+        if (!t || !t->uses) continue;
+        left = (t->uses - k->used) * 40 / t->uses;
+        text(c, x, y, PIECE[i], COL(22, 22, 24), 1);
+        fill(c, x + 40, y + 2, 40, 4, COL(2, 2, 2));
+        fill(c, x + 40, y + 2, left, 4, left * 3 > 40 ? COL(8, 28, 8) : COL(30, 8, 4));
+        y += 10;
+    }
+}
+
+/* the DSi's map area; a tap there (not a drag) changes small, large, off */
+#define DS_MAP_X 6
+#define DS_MAP_Y 34
+static int ds_map_w(void) { return A.map == 1 ? 244 : 112; }
+static int ds_map_h(void) { return A.map == 1 ? 130 : 112; }
+
 static uint32_t mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 
 /* The DS keeps its canvases between frames and only redraws what changed. */
@@ -843,6 +1026,10 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     for (i = 0; i < HOTBAR_N; i++)
         b = mix(mix(mix(b, A.sim.inv.s[i].item), A.sim.inv.s[i].count), A.sim.inv.s[i].used);
     b = mix(b, (uint32_t)(A.in->ptr_down | (A.was_down << 1)));
+    /* 0.7.5: map, coordinates, facing and wear; the map redraws when you move a block or a column changes */
+    b = mix(mix(mix(mix(b, (uint32_t)A.map), (uint32_t)A.zoom_on), map_gen), ((A.sim.pl.yaw + 1024) >> 11));
+    b = mix(mix(mix(b, (uint32_t)fx_floor(A.sim.pl.x)), (uint32_t)fx_floor(A.sim.pl.y)), (uint32_t)fx_floor(A.sim.pl.z));
+    for (i = 0; i < ARMOR_N; i++) b = mix(mix(b, A.sim.armor[i].item), A.sim.armor[i].used);
     A.dirty = (fresh || !A.p.is_ds || t != A.top_sig ? 1 : 0) | (fresh || !A.p.is_ds || b != A.bot_sig ? 2 : 0);
     A.top_sig = t;
     A.bot_sig = b;
@@ -857,6 +1044,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     int old_sel = A.sim.inv.sel, cx, cz, open_menu = 0, open_craft = 0, fresh = A.shown_state != ST_GAME;
     char buf[64];
 
+    A.zoomed = A.p.is_ds ? A.zoom_on : (in->held & K_ZOOM) != 0;   /* 0.7.5: hold C on the PC; a button on the DSi */
     if (A.p.is_ds) {                                    /* bottom screen */
         /* stylus: tap a slot, or drag anywhere above the hotbar to look */
         if (in->ptr_down) {
@@ -870,6 +1058,13 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
             }
             A.drag_x = in->ptr_x;
             A.drag_y = in->ptr_y;
+        }
+        /* 0.7.5: a tap on the map (not a drag to look) changes it: small, large, off */
+        if (A.released && A.map != 2 && !IN_NETHER(fx_floor(A.sim.pl.x))
+            && inside(A.press_x, A.press_y, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h())
+            && A.last_x - A.press_x < 4 && A.press_x - A.last_x < 4 && A.last_y - A.press_y < 4 && A.press_y - A.last_y < 4) {
+            A.map = (A.map + 1) % 3;
+            store_settings();
         }
     } else {
         turn(in->look_dx, in->look_dy);
@@ -897,6 +1092,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
     world_set_center(&A.w, cx, cz);
     stream_and_mesh();
+    if (A.map != 2) map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6);   /* 0.7.5 */
 
     if (A.w.newer && !A.readonly) {
         A.readonly = 1;
@@ -911,16 +1107,47 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     game_redraw(top, bot, fresh);
     if (A.p.is_ds) {
         A.focus = -1;                                   /* no d-pad focus in game */
-        if (button(bot, 6, 6, 72, 22, "Menu")) open_menu = 1;
-        if (button(bot, 178, 6, 72, 22, "Items")) open_craft = 1;
+        if (button(bot, 6, 6, 56, 22, "Menu")) open_menu = 1;
+        if (button(bot, 64, 6, 46, 22, A.zoom_on ? "Zoom*" : "Zoom")) A.zoom_on = !A.zoom_on;   /* 0.7.5 */
+        if (button(bot, 194, 6, 56, 22, "Items")) open_craft = 1;
         A.focus = -1;
         if (A.dirty & 2) {
-            centred(bot, 62, "Drag here to look", COL(20, 22, 24), 1);
-            centred(bot, 82, A.sim.creative ? "R break   L place   A jump" : "Hold R dig   L place/use", COL(16, 18, 20), 1);
-            centred(bot, 96, "X / Y change slot", COL(16, 18, 20), 1);
-            centred(bot, 110, A.save.meta.creative ? "SELECT fly   B sink" : "A jump   START pause", COL(16, 18, 20), 1);
-            centred(bot, 146, item_name(sim_held(&A.sim)), COL(31, 31, 22), 1);
+            snprintf(buf, sizeof(buf), "%d %d", (int)fx_floor(A.sim.pl.x), (int)fx_floor(A.sim.pl.z));
+            text(bot, 113, 8, buf, COL(26, 28, 30), 1);          /* where you are, x and z, */
+            snprintf(buf, sizeof(buf), "Y %d  %s", (int)fx_floor(A.sim.pl.y), facing());
+            text(bot, 113, 18, buf, COL(26, 28, 30), 1);         /* then height and facing */
+            if (A.map == 2) {                           /* map off: the old hints */
+                centred(bot, 62, "Drag here to look", COL(20, 22, 24), 1);
+                centred(bot, 82, A.sim.creative ? "R break   L place   A jump" : "Hold R dig   L place/use", COL(16, 18, 20), 1);
+                centred(bot, 96, "X / Y change slot", COL(16, 18, 20), 1);
+                centred(bot, 110, A.save.meta.creative ? "SELECT fly   B sink" : "A jump   START pause", COL(16, 18, 20), 1);
+                centred(bot, 130, item_name(sim_held(&A.sim)), COL(31, 31, 22), 1);
+                uses_text(buf, sizeof(buf));
+                if (buf[0]) centred(bot, 146, buf, COL(22, 26, 22), 1);
+            } else {
+                draw_map(bot, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h(), A.map == 1 ? 2 : 1);
+                if (A.map == 0) {                       /* beside the small map: what you hold and what you wear */
+                    snprintf(buf, sizeof(buf), "%.21s", item_name(sim_held(&A.sim)));
+                    text(bot, 124, 36, buf, COL(31, 31, 22), 1);
+                    uses_text(buf, sizeof(buf));
+                    if (buf[0]) text(bot, 124, 48, buf + 6, COL(22, 26, 22), 1);   /* "left: 120/250" */
+                    if (!A.sim.creative) {
+                        snprintf(buf, sizeof(buf), "Armor: %d", sim_armor(&A.sim));
+                        if (sim_armor(&A.sim)) text(bot, 124, 66, buf, COL(24, 24, 26), 1);
+                        draw_wear(bot, 124, 78);
+                    }
+                    text(bot, 124, 134, "Tap map: bigger", COL(14, 16, 18), 1);
+                }
+            }
         }
+    } else {                                            /* 0.7.5 PC: the map and its lines at the top right */
+        int mw = A.map == 1 ? 96 : 64, mx = top->w - mw - 4, my = 50;
+        coords_text(buf, sizeof(buf));
+        text(top, top->w - 4 - text_w(buf, 1), 40, buf, COL(31, 31, 31), 1);
+        if (A.map != 2) draw_map(top, mx, my, mw, mw, 1);
+        if (!A.sim.creative) draw_wear(top, (A.map != 2 ? mx : top->w - 4) - 86, my);
+        uses_text(buf, sizeof(buf));
+        if (buf[0]) centred(top, HOT_Y - 9, buf, COL(26, 30, 26), 1);
     }
 
     /* crosshair and status */
@@ -1203,10 +1430,83 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 
     switch (A.state) {
     case ST_TITLE:
-        if (button(bot, BX, 70, BW, 26, "Play")) set_state(ST_PLAY);
-        if (button(bot, BX, 102, BW, 26, "Settings")) { A.settings_back = ST_TITLE; set_state(ST_SETTINGS); }
-        if (!A.p.is_ds && button(bot, BX, 134, BW, 26, "Quit")) return 0;
+        if (button(bot, BX, 70, BW, 24, "Play")) set_state(ST_PLAY);
+        if (button(bot, BX, 98, BW, 24, "Settings")) { A.settings_back = ST_TITLE; set_state(ST_SETTINGS); }
+        if (button(bot, BX, 126, BW, 24, "Check replay")) {   /* 0.7.5: worlds with a recorded replay.orp */
+            int j, k = 0;
+            saves_dir(full, sizeof(full));
+            list_dir(full, 1);
+            for (j = 0; j < A.n_ent; j++) {
+                char rp[SAVE_PATH_MAX + 80];
+                FILE *f;
+                snprintf(rp, sizeof(rp), "%s/%s/replay.orp", full, A.ent[j].name);
+                if ((f = fopen(rp, "rb")) != NULL) { fclose(f); A.ent[k++] = A.ent[j]; }
+            }
+            A.n_ent = k;
+            set_state(ST_REPLAYS);
+        }
+        if (!A.p.is_ds && button(bot, BX, 154, BW, 24, "Quit")) return 0;
         break;
+
+    case ST_REPLAYS:                                   /* 0.7.5: pick a world whose replay to check */
+        centred(bot, 32, "Check replay", COL(31, 31, 31), 1);
+        pages = (A.n_ent + per - 1) / per;
+        if (pages < 1) pages = 1;
+        if (!A.n_ent) {
+            centred(bot, 80, "No replays yet.", COL(22, 22, 22), 1);
+            centred(bot, 96, "In a world: pause, Settings,", COL(18, 18, 18), 1);
+            centred(bot, 108, "Record replay. Play, then quit.", COL(18, 18, 18), 1);
+        }
+        for (i = 0; i < per && A.page * per + i < A.n_ent; i++) {
+            Entry *e = &A.ent[A.page * per + i];
+            snprintf(buf, sizeof(buf), "%.34s", e->name);
+            if (button(bot, (bot->w - 236) / 2, 52 + i * 22, 236, 20, buf)) {
+                char rp[SAVE_PATH_MAX + 80];
+                saves_dir(full, sizeof(full));
+                snprintf(rp, sizeof(rp), "%s/%s/replay.orp", full, e->name);
+                snprintf(A.rp_name, sizeof(A.rp_name), "%s", e->name);
+                init_world_mem();
+                if (replay_begin(&rp_run, &A.w, rp)) set_state(ST_REPLAYING);
+                else {
+                    world_reset(&A.w, 0, NULL);
+                    message(ST_REPLAYS, "Can't play this replay.", "It was made by another version,", "or the file is damaged.");
+                }
+                break;
+            }
+        }
+        if (A.state != ST_REPLAYS) break;
+        i = (bot->w - 244) / 2;
+        if (button(bot, i, 166, 58, 20, "Back") || back) { set_state(ST_TITLE); break; }
+        if (button(bot, i + 124, 166, 58, 20, "Prev") && A.page > 0) A.page--;
+        if (button(bot, i + 186, 166, 58, 20, "Next") && A.page + 1 < pages) A.page++;
+        break;
+
+    case ST_REPLAYING: {                               /* 0.7.5: plays it again here, a little each frame */
+        uint32_t t0 = A.p.usec ? A.p.usec() : 0, dg, tk;
+        int going = 1, j, done, stop;
+        for (j = 0; going && j < 64; j++) {
+            going = replay_step(&rp_run, &A.w, A.p.is_ds ? 2 : 10);
+            if (A.p.usec && A.p.usec() - t0 > (A.p.is_ds ? 12000u : 14000u)) break;
+            if (!A.p.usec && j >= 3) break;
+        }
+        snprintf(buf, sizeof(buf), "Checking %.24s", A.rp_name);
+        centred(bot, 60, buf, COL(31, 31, 31), 1);
+        snprintf(buf, sizeof(buf), "%u seconds of play so far", (unsigned)((rp_run.s.ticks - rp_run.t0) / 20));
+        centred(bot, 84, buf, COL(22, 24, 26), 1);
+        centred(bot, 100, "Plays it again, tick by tick,", COL(16, 18, 20), 1);
+        centred(bot, 112, "and checks it ends the same way.", COL(16, 18, 20), 1);
+        stop = button(bot, BX, 166, BW, 20, "Stop") || back;
+        if (going && !stop) break;
+        done = replay_end(&rp_run, &dg, &tk, &j);
+        world_reset(&A.w, 0, NULL);
+        snprintf(buf, sizeof(buf), "%u seconds played (%08X)", (unsigned)(tk / 20), (unsigned)dg);
+        if (stop) message(ST_REPLAYS, "Stopped.", buf, "Nothing was checked yet.");
+        else if (done > 0 && j) message(ST_REPLAYS, "Replay matches.", buf, "Same ending as when recorded.");
+        else if (done > 0) message(ST_REPLAYS, "Replay ran, but it was cut off.", buf, "No ending was saved to check.");
+        else if (done < 0) message(ST_REPLAYS, "Replay does NOT match.", buf, "This build ends differently.");
+        else message(ST_REPLAYS, "Replay got stuck partway.", buf, "It could not finish.");
+        break;
+    }
 
     case ST_PLAY:
         if (button(bot, BX, 62, BW, 24, "New World")) {
@@ -1312,15 +1612,15 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         case S_INVERT: A.invert = !A.invert; break;
         case S_VIEW:
             if (!A.p.is_ds) A.view = A.view >= 10 ? 4 : A.view + 1;
-            else if (A.p.max_radius >= 3) {
-                A.ds_view = A.ds_view == 32 ? 16 : 32;      /* 16 draws about half as much: smoother in busy biomes */
-                if (A.settings_back == ST_PAUSE) toast("View changes when you next open a world");
-            }
+            else if (A.p.max_radius >= 3) A.ds_view = A.ds_view == 32 ? 16 : 32;   /* 16 draws about half as much: smoother in busy biomes */
+            /* 0.7.5: the PC said nothing here before; on both, a new view distance needs the world loaded again */
+            if (A.settings_back == ST_PAUSE && (!A.p.is_ds || A.p.max_radius >= 3)) toast("View changes when you next open a world");
             break;
         case S_FOV:    A.fov = A.fov >= 110 ? 50 : A.fov + 10; break;
         case S_BRIGHT: A.bright = (A.bright + 1) % 3; break;
         case S_HAND:   A.hand = !A.hand; break;
         case S_FPS:    A.show_fps = !A.show_fps; break;
+        case S_MAP:    A.map = (A.map + 1) % 3; break;
         case S_FULL:   A.fullscreen = !A.fullscreen; A.p.set_fullscreen(A.fullscreen); break;
         case S_VSYNC:  A.vsync = !A.vsync; A.p.set_vsync(A.vsync); break;
         case S_RECORD: {
@@ -1348,6 +1648,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         }
         default: break;
         }
+        /* 0.7.5: kept at once, not only on Back, so closing the window or turning the DSi off keeps the change */
+        if (pressed >= 0 && pressed != S_RECORD && pressed != S_PARITY) store_settings();
         if (A.state != ST_SETTINGS) break;
         if (button(bot, BX, 166, BW, 20, "Back") || back) { store_settings(); A.set_page = 0; set_state(A.settings_back); }
         break;
@@ -1395,6 +1697,7 @@ void app_init(const Platform *p)
     A.p = *p;
     for (i = 0; i < T_COUNT; i++) tex_generate(i, tex_px[i]);
     for (i = I_STICK; i < I_END; i++) item_icon((item_t)i, item_px[i - I_STICK]);
+    map_init();
     MKDIR(A.p.data_dir);
     saves_dir(root, sizeof(root));
     MKDIR(root);
@@ -1470,7 +1773,7 @@ void app_scene(Scene *s)
     s->falls = A.sim.fall;
     s->held = sim_held(&A.sim);
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
-    s->fov = A.p.is_ds ? 70 : A.fov;
+    s->fov = A.p.is_ds ? (A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
     s->bright = A.bright;
     s->show_hand = A.hand;
     world_cull(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez));   /* 0.7.5: skip what solid ground hides */
@@ -1479,5 +1782,6 @@ void app_scene(Scene *s)
 int app_wants_mouse(void) { return A.state == ST_GAME; }
 int app_dirty(void) { return A.dirty; }
 Sim *app_sim(void) { return &A.sim; }
+const char *app_message(void) { return A.state == ST_MESSAGE ? A.msg[0] : NULL; }
 
 void app_set_fps(int fps, int quads) { A.fps = fps; A.quads = quads; A.worst = A.worst_run; A.worst_run = 0; }
