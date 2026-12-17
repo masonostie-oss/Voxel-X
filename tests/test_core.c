@@ -5121,6 +5121,184 @@ static void test_parity093(void)
     printf("0.9.3 parity ok\n");
 }
 
+/* ---- 0.9.4: a new column's light in steps (the DSi speed pass) ---- */
+static Column *find_col(World *w, int32_t cx, int32_t cz)
+{
+    int i;
+    for (i = 0; i < w->dim * w->dim; i++) if (w->cols[i].cx == cx && w->cols[i].cz == cz) return &w->cols[i];
+    return NULL;
+}
+
+/* 0.9.3's loading: each column's sections, then its light in one go; returns 0 when nothing is left */
+static int once_part(World *w)
+{
+    if (w->part_on && w->part_sy == WORLD_SECS_Y) {
+        Column *c = find_col(w, w->part_cx, w->part_cz);
+        int sy;
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy].s.light, 0, SEC_CELLS);
+        c->loaded = 1;
+        light_column_once(w, c);
+        w->part_on = 0;
+        return 1;
+    }
+    if (!w->part_on && !world_missing(w)) return 0;
+    world_stream_part(w);
+    return 1;
+}
+static void fill_once(World *w) { while (once_part(w)) { } }
+
+static void fill_mode(World *w, int mode, uint32_t *r)
+{
+    if (mode == 0) { fill(w); return; }
+    while (w->part_on || world_missing(w)) {
+        if (mode == 1) world_stream_part(w);
+        else { *r = *r * 1664525u + 1013904223u; world_stream_units(w, 100 + (int)((*r >> 8) % 4000)); }
+    }
+}
+
+static long light_diff(World *a, World *b, long *cells)
+{
+    long bad = 0;
+    int i, sy, k;
+    for (i = 0; i < a->dim * a->dim; i++) {
+        Column *c = &a->cols[i], *d = world_column(b, c->cx, c->cz);
+        if (!c->loaded) continue;
+        if (!d) { bad += 1000; continue; }
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            for (k = 0; k < SEC_CELLS; k++) bad += c->sec[sy].s.light[k] != d->sec[sy].s.light[k];
+            bad += memcmp(c->sec[sy].s.blocks, d->sec[sy].s.blocks, sizeof(c->sec[sy].s.blocks)) != 0;
+            *cells += SEC_CELLS;
+        }
+    }
+    return bad;
+}
+
+static void test_light094(void)
+{
+    static bid_t out[SEC_CELLS];
+    /* places: version 1 to 5 ground with caves and lakes, a version 5 big oak, the Nether's lava sea and glowstone */
+    struct { uint64_t seed; int gen; int32_t cx, cz, dx, dz; } P[7] = {
+        { 500, 1, 0, 0, 1, 0 }, { 99, 2, 3, -5, 0, 1 }, { 1234, 3, 9, 9, 1, 1 }, { 4242, 4, 37, -11, 1, 0 },
+        { 1234, 5, 0, 0, 1, 0 }, { 4242, 5, NETHER_X0 / 16 + 40, 3, 1, 0 }, { 77, 5, NETHER_X0 / 16 - 2, -7, 1, 0 } };
+    World *a = new_world(2, 3000), *b = new_world(2, 3000);
+    long bad = 0, cells = 0, lamps_missed = 0, lava = 0, leaves = 0, glow = 0, cave = 0;
+    uint32_t r = 7;
+    int p, mode, step, x, z, sy, i, oak = 0;
+
+    /* a big oak for place 4: the first version 5 column of seed 1234 with a tall trunk above the ground */
+    for (z = -6; z <= 6 && !oak; z++) for (x = -6; x <= 6 && !oak; x++) {
+        int logs = 0;
+        for (sy = 4; sy < WORLD_SECS_Y; sy++) {
+            gen_section(1234, 5, x * 9, sy, z * 9, out);
+            for (i = 0; i < SEC_CELLS; i++) logs += out[i] == B_LOG;
+        }
+        if (logs >= 12) { P[4].cx = x * 9; P[4].cz = z * 9; oak = 1; }
+    }
+    CHECK(oak, "0.9.4 found a big oak to light");
+
+    for (p = 0; p < 7; p++) for (mode = 0; mode < 3; mode++) {
+        world_reset(a, P[p].seed, NULL); world_reset(b, P[p].seed, NULL);
+        a->gen = b->gen = (uint16_t)P[p].gen;
+        for (step = 0; step < 4; step++) {           /* walk on, so new columns light beside old ones and slots are reused */
+            world_set_center(a, P[p].cx + step * P[p].dx * 2, P[p].cz + step * P[p].dz);
+            world_set_center(b, P[p].cx + step * P[p].dx * 2, P[p].cz + step * P[p].dz);
+            fill_mode(a, mode, &r);
+            fill_once(b);
+            bad += light_diff(a, b, &cells);
+        }
+        if (mode) continue;
+        for (i = 0; i < a->dim * a->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            const Section *s = &a->cols[i].sec[sy].s;
+            int k;
+            for (k = 0; k < SEC_CELLS; k++) {
+                int base = state_base(s->blocks[k]);
+                lava += base == B_LAVA; glow += base == B_GLOWSTONE;
+                leaves += base == B_LEAVES || base == B_BIRCH_LEAVES || base == B_SPRUCE_LEAVES;
+                cave += s->blocks[k] == B_AIR && (s->light[k] >> 4) > 0 && (s->light[k] >> 4) < 15 && sy < 4;
+            }
+        }
+    }
+    printf("  light 0.9.4: %ld cells compared (lava %ld, glowstone %ld, leaves %ld, dim cave air %ld): %ld differ\n",
+           cells, lava, glow, leaves, cave, bad);
+    CHECK(!bad && cells > 5000000 && lava && glow && leaves > 1000 && cave, "0.9.4 the stepped light is the one-go light, cell for cell");
+    CHECK(a->lost_light == 0 && b->lost_light == 0, "0.9.4 light queues did not overflow");
+
+    /* blocks changed beside a column while its light is in steps: the same light as the one-go pass lighting it after
+     * the change (the column is not loaded until its last step, so the change cannot reach into it before) */
+    {
+        long ebad = 0, edits = 0;
+        int round;
+        for (round = 0; round < 16; round++) {
+            int when = 1 + (round * 3) % 30, n;
+            world_reset(a, 900 + (uint64_t)round, NULL); world_reset(b, 900 + (uint64_t)round, NULL);
+            a->gen = b->gen = (uint16_t)(round & 1 ? 5 : 3);
+            world_set_center(a, round * 3, 0); world_set_center(b, round * 3, 0);
+            fill(a); fill_once(b);
+            world_set_center(a, round * 3 + 1, 0); world_set_center(b, round * 3 + 1, 0);
+            while (world_missing(a) || a->part_on) {
+                world_stream_part(a);
+                once_part(b);
+                if (!(a->part_on && a->part_sy == WORLD_SECS_Y)) continue;
+                for (n = 0; a->part_on; n++) {      /* the light in small steps, and the change at step when */
+                    if (n == when || ((round & 1) && n == when + 18)) {
+                        int32_t ex = (a->part_cx - 1) * 16 + 15 - (int32_t)(r % 2), ez = a->part_cz * 16 + (int32_t)((r >> 3) % 16), ey;
+                        bid_t to;
+                        r = r * 1664525u + 1013904223u;
+                        for (ey = WORLD_H - 2; ey > 1 && world_get(a, ex, ey, ez) == B_AIR; ey--) { }
+                        to = (r >> 20) % 3 == 0 ? B_TORCH : (r >> 20) % 3 == 1 ? B_AIR : B_STONE;
+                        if (to == B_TORCH) ey++;
+                        if (to == B_STONE) ey += 2;
+                        world_set(a, ex, ey, ez, to); world_set(b, ex, ey, ez, to);
+                        world_set(a, ex, ey - 1, ez - 1, B_AIR); world_set(b, ex, ey - 1, ez - 1, B_AIR);
+                        edits++;
+                    }
+                    world_stream_units(a, 250);
+                }
+                once_part(b);                       /* b lights it in one go, after the change */
+            }
+            ebad += light_diff(a, b, &cells);
+        }
+        CHECK(!ebad && edits > 30, "0.9.4 changes beside a column being lit leave the one-go light");
+    }
+
+    /* the sections a new column's light looks for lamps in: every section that holds a light-giving block says so */
+    for (p = 1; p <= 5; p++) for (z = -3; z <= 3; z++) for (x = -3; x <= 3; x++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        int32_t cx = x * 11 + (p == 5 && (x & 1) ? NETHER_X0 / 16 : 0), cz = z * 7;
+        if (gen_section(4242 + (uint64_t)p, p, cx, sy, cz, out)) continue;
+        for (i = 0; i < SEC_CELLS; i++) lamps_missed += !!(BLOCK_FL[out[i]] & BFL_EMIT);
+    }
+    CHECK(!lamps_missed, "0.9.4 new ground says which sections may hold lamps");
+    {   /* the Nether's terrain, made faster, is what 0.9.3 made */
+        uint32_t nh = 0;
+        for (z = -3; z < 3; z++) for (x = -3; x < 3; x++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
+            nh = ov_crc32_blocks(nh, out);
+        }
+        CHECK(nh == 0x2BF08D08u, "0.9.4 the Nether's terrain is unchanged");
+    }
+
+    /* light_column (stepped, in one go) after edits agrees with the old pass too */
+    {
+        static uint8_t want[WORLD_SECS_Y][SEC_CELLS];
+        Column *c;
+        world_reset(a, 31, NULL);
+        a->gen = 5;
+        world_set_center(a, 0, 0);
+        fill(a);
+        random_edits(a, 300, 5);
+        c = world_column(a, 0, 0);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy].s.light, 0, SEC_CELLS);
+        light_column_once(a, c);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], c->sec[sy].s.light, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy].s.light, 0, SEC_CELLS);
+        light_column(a, c);
+        for (sy = 0, bad = 0; sy < WORLD_SECS_Y; sy++) bad += memcmp(want[sy], c->sec[sy].s.light, SEC_CELLS) != 0;
+        CHECK(!bad, "0.9.4 light_column after edits is the old pass's light");
+    }
+    free(a);
+    free(b);
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -5687,6 +5865,7 @@ int main(void)
     test_music09();
     test_bugs091();
     test_speed091();
+    test_light094();
     test_parity093();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

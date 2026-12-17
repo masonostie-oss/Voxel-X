@@ -206,6 +206,7 @@ typedef struct {
     uint8_t unsaved;                  /* bit per section: edited since last checkpoint */
     uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
     uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
+    uint8_t  lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded */
     SecSlot sec[WORLD_SECS_Y];
 } Column;
 
@@ -216,6 +217,7 @@ typedef struct { int32_t x, z; uint8_t y, level; } LightNode;
 typedef struct { LightNode n[LIGHT_Q]; uint32_t head, tail; } LightQueue;
 
 typedef struct Save Save;
+typedef struct LightJob LightJob;     /* 0.9.4: a new column's light, worked out in steps (light.c) */
 typedef struct World {
     int      radius, dim;             /* dim = 2*radius+1 columns each way */
     Column  *cols;
@@ -236,6 +238,7 @@ typedef struct World {
     uint32_t damaged, newer;          /* saved sections that were unreadable / from a newer build */
     uint32_t vis_frame;               /* 0.7.5: stamp of the last world_cull */
     uint8_t  cull_off;                /* 0.7.5: the last world_cull could not run, so every section counts as seen */
+    LightJob *lj;                     /* 0.9.4: the light of the column being loaded in parts */
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -244,6 +247,11 @@ void   world_reset(World *w, uint64_t seed, Save *save);
 void   world_set_center(World *w, int32_t cx, int32_t cz);
 int    world_stream(World *w, int max_columns);  /* returns columns still missing */
 int    world_stream_part(World *w);              /* 0.8.1: one part of a column (a section, or its light); returns columns still missing */
+/* 0.9.4: loading by work units (about a microsecond of the DSi's time each), never by the clock, so it is the same on
+ * every machine. A light part is a step of up to LIGHT_PART_UNITS */
+#define LIGHT_PART_UNITS 3000
+int    world_stream_units(World *w, int units);  /* parts until units are spent; returns columns still missing */
+int    world_part_units(World *w);               /* about what the next part takes (0: nothing left to load) */
 int    world_missing(const World *w);
 Column *world_column(const World *w, int32_t cx, int32_t cz);
 bid_t   world_get(const World *w, int32_t x, int32_t y, int32_t z);
@@ -258,7 +266,7 @@ void    world_cull(World *w, int32_t ex, int32_t ey, int32_t ez);
 int     world_point_seen(const World *w, int32_t x, int32_t y, int32_t z);
 
 /* ---- terrain: a pure function of version, seed and position ---- */
-void gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);
+int  gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* 0.9.4: nonzero if it may hold a light-giving block */
 int  gen_height(uint64_t seed, int32_t x, int32_t z);              /* version 1 ground height */
 int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground height for that version */
 enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, BIOME_OCEAN, BIOME_COUNT };
@@ -290,7 +298,18 @@ int  big_oak_branch(const BigOak *o, int i, int s, int *x, int *y, int *z);   /*
 int  big_oak_leaf(int dx, int dy, int dz);                                   /* is this cell, from a cluster centre, leaves? */
 
 /* ---- light ---- */
-void light_column(World *w, Column *c);
+void light_column(World *w, Column *c);            /* the whole column's light in one go (0.9.4: light_begin, then steps) */
+void light_column_once(World *w, Column *c);       /* 0.9.4: 0.9.3's one-go pass, for the tests to check against */
+/* 0.9.4: a new column's light in steps of work units (about a microsecond of the DSi's time each). The column stays
+ * unloaded until its last step, which crosses the borders in one go (about LIGHT_BORDER_UNITS) and loads it */
+#define LIGHT_FRESH 0x100                          /* in lamps: the column's light is not set yet (a new column) */
+#define LIGHT_BORDER_UNITS 2500
+int    light_begin(World *w, Column *c, int lamps); /* lamps: sections to look for lamps in; returns units used */
+int    light_step(World *w, int units);             /* returns units left over (below 0 when a step ran over) */
+int    light_busy(const World *w);
+int    light_next_units(const World *w);           /* the least the next step needs (the borders take theirs whole) */
+void   light_cancel(World *w);
+size_t light_job_size(void);
 void light_block_changed(World *w, int32_t x, int32_t y, int32_t z);
 
 /* ---- meshing ---- */

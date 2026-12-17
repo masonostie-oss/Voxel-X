@@ -912,33 +912,49 @@ static void checkpoint_cb(void *ctx, const Column *c)
     if (A.readonly || !A.playing || !save_stash_column(&A.save, c)) checkpoint();
 }
 
+#define DS_LOAD_UNITS 5000   /* 0.9.4: a DSi frame's loading, in the core's work units (about 5 ms) */
 /* 0.7.3: load and mesh within a time budget, not a fixed count, so a slow machine loads less per
  * frame and a fast one more. Without a clock, the old fixed counts. At least one of each always runs. */
 static void stream_and_mesh(void)
 {
     uint32_t t0, col_us = 4000, all_us = A.p.is_ds ? 6000 : 8000;
     int cols = 0, secs = 0;
+    static int mesh_owed;
     if (!A.p.usec) {
         world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);
-        world_stream(&A.w, A.p.is_ds ? 1 : 2);
+        if (A.p.is_ds) world_stream_units(&A.w, DS_LOAD_UNITS);   /* 0.9.4: a frame's worth of work units */
+        else world_stream(&A.w, 2);
         world_mesh_step(&A.w, A.p.is_ds ? 1 : 24);
         return;
     }
-    static int mesh_owed;
     t0 = A.p.usec();
     world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);     /* 0.7.5: your own digging and building shows first */
-    /* 0.9.1: on the DSi a loading part (a section of new ground, or a column's light) and a mesh are each several ms,
-     * and both in one frame were the drop when crossing into new ground. When the loading used up the frame's time,
-     * this frame meshes nothing and the next one meshes first, before any loading. */
-    if (A.p.is_ds && mesh_owed) {
-        mesh_owed = 0;
+    if (A.p.is_ds) {
+        /* 0.9.4: new ground loads by the work units the core counts for each part (a microsecond of the DSi's time
+         * each): a part that would not fit in what is left of the frame's loading time waits for the next frame, so
+         * no frame takes a section of new ground on top of a full frame of loading. A column's light now comes in
+         * steps too (light_step), so the parts are all small. 0.9.1: on the DSi a loading part and a mesh are each
+         * several ms, and both in one frame were the drop when crossing into new ground. When the loading used up
+         * the frame's time, this frame meshes nothing and the next one meshes first, before any loading. */
+        uint32_t used = A.p.usec() - t0;
+        if (mesh_owed) {
+            mesh_owed = 0;
+            while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
+                secs++;
+                if (!world_mesh_step(&A.w, 1)) break;
+            }
+            used = A.p.usec() - t0;
+            if (used < all_us) {                  /* load with what is left, only a part that fits */
+                int left = (int)(all_us - used), need = world_part_units(&A.w);
+                if (need && need <= left) world_stream_units(&A.w, left);
+            }
+            return;
+        }
+        if (used < DS_LOAD_UNITS) world_stream_units(&A.w, (int)(DS_LOAD_UNITS - used));
+        if (A.p.usec() - t0 >= col_us && world_missing(&A.w)) { mesh_owed = 1; return; }
         while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
             secs++;
             if (!world_mesh_step(&A.w, 1)) break;
-        }
-        while (cols < 64 && A.p.usec() - t0 < col_us) {
-            cols++;
-            if (!world_stream_part(&A.w)) break;
         }
         return;
     }
@@ -947,8 +963,7 @@ static void stream_and_mesh(void)
         cols++;
         if (!world_stream_part(&A.w)) break;
     }
-    if (A.p.is_ds && A.p.usec() - t0 >= col_us && world_missing(&A.w)) { mesh_owed = 1; return; }
-    while (secs < (A.p.is_ds ? 4 : 64) && (!secs || A.p.usec() - t0 < all_us)) {
+    while (secs < 64 && (!secs || A.p.usec() - t0 < all_us)) {
         secs++;
         if (!world_mesh_step(&A.w, 1)) break;
     }
