@@ -337,6 +337,14 @@ const Recipe RECIPES[] = {
     R1(B_SPRUCE_BUTTON, 1, 0, B_SPRUCE_PLANKS, 1),
     R1(B_BIRCH_PLATE,   1, 0, B_BIRCH_PLANKS, 2),
     R1(B_SPRUCE_PLATE,  1, 0, B_SPRUCE_PLANKS, 2),
+    /* 0.8: home */
+    R2(B_BED,           1, 1, B_WOOL, 3, B_PLANKS, 3),
+    R1(B_LADDER,        2, 1, I_STICK, 7),
+    R1(B_FENCE,         2, 1, I_STICK, 6),
+    R1(B_TRAPDOOR,      2, 1, B_PLANKS, 6),
+    R2(B_PAINTING,      1, 1, I_STICK, 8, B_WOOL, 1),
+    R1(I_BOOK,          1, 0, I_PAPER, 3),
+    R2(B_BOOKSHELF,     1, 1, B_PLANKS, 6, I_BOOK, 3),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -420,6 +428,9 @@ int sky_dark(uint32_t time)
     if (t < 22200) return 11;                            /* night */
     return 11 - (t - 22200) * 11 / 1800;                 /* dawn */
 }
+
+/* 0.8: as in Beta, a bed can be slept in once the sky has dimmed a little, until just before sunrise */
+int bed_time(uint32_t time) { return sky_dark(time) >= 4; }
 
 /* ---- icons for plain items (original pixel art, drawn by code) ---- */
 static unsigned h16(int x, int y) { unsigned h = (unsigned)(x * 73 + y * 151) * 2654435761u; return h >> 24; }
@@ -573,6 +584,14 @@ void item_icon(item_t it, uint16_t out[256])
             int dx = x < 8 ? 7 - x : x - 8;
             if (y >= 3 && y <= 12 && dx <= 5 - (y < 6 ? 6 - y : y > 9 ? y - 9 : 0)) c = (h16(x, y) % 3) ? px(40, 70, 190) : px(110, 150, 240);
         } break;
+        case I_BOOK:                                       /* 0.8: a red cover over the pages' edge */
+            if (x >= 3 && x <= 12 && y >= 2 && y <= 13) {
+                c = (x + y) % 9 ? px(150, 40, 36) : px(120, 30, 28);
+                if (y >= 11 && x >= 4) c = (x % 2) ? px(238, 234, 220) : px(210, 206, 190);
+                if (x == 3 || y == 2) c = px(110, 26, 24);
+                if (y == 6 && x >= 6 && x <= 10) c = px(230, 200, 80);   /* a gold band on the cover */
+            }
+            break;
         case I_APPLE:
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) < 30) c = (x < 7 && y < 8) ? px(240, 90, 80) : px(200, 30, 30);
             if (x == 8 && y >= 1 && y <= 4) c = px(90, 60, 30);

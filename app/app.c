@@ -150,7 +150,8 @@ static uint16_t shade_px(uint16_t p, int k)        /* k in 32nds */
 static void build_block_icon(int b)
 {
     const BlockInfo *bi = &BLOCKS[b];
-    int shape = bi->shape, sx, sy, k;
+    int shape = bi->shape, sx, sy, k, nbox = 0;
+    const uint8_t (*boxes)[6] = NULL;
     uint16_t *out = blk_px[b];
     blk_kind[b] = 1;
     if (b == B_REPEATER || bi->liquid) return;
@@ -166,17 +167,21 @@ static void build_block_icon(int b)
         blk_kind[b] = 2;
         return;
     }
-    if (shape >= SHAPE_STAIRS_N && shape <= SHAPE_STAIRS_W) shape = SHAPE_STAIRS_N;   /* steps toward the viewer */
+    if (shape == SHAPE_FENCE) {                    /* 0.8: a post with its rails running left and right */
+        static const uint8_t FENCE[3][6] = { { 1, 0, 1, 3, 4, 3 }, { 0, 1, 1, 4, 2, 3 }, { 0, 3, 1, 4, 4, 3 } };
+        nbox = 3; boxes = FENCE;
+    } else if (shape >= SHAPE_STAIRS_N && shape <= SHAPE_STAIRS_W) shape = SHAPE_STAIRS_N;   /* steps toward the viewer */
     else if (shape == SHAPE_SLAB_HIGH) shape = SHAPE_SLAB_LOW;
     else if (shape != SHAPE_CUBE && shape != SHAPE_SLAB_LOW && shape != SHAPE_LAYER
              && shape != SHAPE_PLATE && shape != SHAPE_BLOCK) return;
+    if (!boxes) { nbox = SHAPES[shape].n; boxes = SHAPES[shape].box; }
     for (sy = 0; sy < 16; sy++) for (sx = 0; sx < 16; sx++) {
         /* where this pixel's ray crosses y = 0, in 1024ths of a block */
         int a = (2 * sx + 1 - 16) * 64, c = (2 * sy + 1 - 16) * 128;
         int p0[3], best_t = -(1 << 30), best_f = -1, best_box = 0;
         p0[0] = (a + c) / 2; p0[1] = 0; p0[2] = (c - a) / 2;
-        for (k = 0; k < SHAPES[shape].n; k++) {
-            const uint8_t *bx = SHAPES[shape].box[k];
+        for (k = 0; k < nbox; k++) {
+            const uint8_t *bx = boxes[k];
             int tmin = -(1 << 30), tmax = 1 << 30, f = 0, ax;
             for (ax = 0; ax < 3; ax++) {
                 int lo = bx[ax] * 256 - p0[ax], hi = bx[ax + 3] * 256 - p0[ax];
@@ -735,6 +740,10 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_RIDE) toast("Riding - sneak to get off");
     if (ev & SIM_EV_LIT) toast("The portal is lit");
     if (ev & SIM_EV_PORTAL) toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "The Nether" : "Back home");
+    if (ev & SIM_EV_SLEPT) toast("Good morning! Your bed is your home now");   /* 0.8 */
+    if (ev & SIM_EV_NO_SLEEP)
+        toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "You can't sleep here"
+              : bed_time(A.sim.time) ? "You may not rest now, there are monsters nearby" : "You can only sleep at night");
     if (ev & SIM_EV_DIED) {                         /* 0.6.1: what did it */
         char t[sizeof(A.toast)];
         snprintf(t, sizeof(t), "%s - items dropped", sim_death_text(A.sim.last_hurt));
@@ -2163,5 +2172,6 @@ int app_wants_mouse(void) { return A.state == ST_GAME; }
 int app_dirty(void) { return A.dirty; }
 Sim *app_sim(void) { return &A.sim; }
 const char *app_message(void) { return A.state == ST_MESSAGE ? A.msg[0] : NULL; }
+const char *app_toast(void) { return A.toast_ms > 0 ? A.toast : NULL; }
 
 void app_set_fps(int fps, int quads) { A.fps = fps; A.quads = quads; A.worst = A.worst_run; A.worst_run = 0; }

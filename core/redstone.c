@@ -2,6 +2,7 @@
  * Every change runs through the block update queue in sim.c, so a circuit is part of the deterministic run.
  * Rules follow Beta 1.7.3 in spirit, made simpler where noted. SPDX-License-Identifier: MIT */
 #include "sim_int.h"
+#include <stdio.h>
 #include <string.h>
 
 /* directions: 0 south (+z), 1 north (-z), 2 east (+x), 3 west (-x), 4 up, 5 down. d ^ 1 is the opposite */
@@ -234,7 +235,7 @@ static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 static int unmovable(bid_t id)
 {
     int b = kind_of(id);
-    return BLOCKS[id].hard == 255 || b == B_OBSIDIAN || b == B_CHEST || b == B_FURNACE || b == B_SPAWNER || IS_DOOR(b)
+    return BLOCKS[id].hard == 255 || b == B_OBSIDIAN || b == B_CHEST || b == B_FURNACE || b == B_SPAWNER || IS_DOOR(b) || b == B_BED
         || b == B_PISTON_HEAD || b == B_PORTAL || ((b == B_PISTON || b == B_STICKY_PISTON) && ON[id]);
 }
 static int breaks_when_pushed(bid_t id)               /* air, liquids, plants and redstone parts: the line ends there */
@@ -311,6 +312,24 @@ static int door_powered(const World *w, int32_t x, int32_t y, int32_t z, int upp
     return powered(w, x, ly, z, -1) || powered(w, x, ly + 1, z, -1);
 }
 
+/* ---- 0.8: trapdoors ---- */
+static bid_t trap_state(bid_t id, int open, int pow)
+{
+    char want[48];
+    snprintf(want, sizeof(want), "facing=%s,open=%s%s", DIRN[DIR[id] & 3], open ? "true" : "false", pow ? ",powered=true" : "");
+    return (bid_t)state_with(B_TRAPDOOR, want);
+}
+
+/* the player's hand opens or shuts it; it keeps its powered mark, as a door does */
+uint32_t rs_trapdoor_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    rs_init();
+    if (state_base(id) != B_TRAPDOOR) return 0;
+    sim_set_block(w, s, x, y, z, trap_state(id, !strstr(BLOCKS[id].props, "open=true"), rs_door_powered(id)));
+    return SIM_EV_DOOR;
+}
+
 /* ---- the update for one redstone block; 0 if the block is not one of them ---- */
 int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
@@ -352,6 +371,13 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
         if (!((bb == B_PISTON || bb == B_STICKY_PISTON) && ON[base] && DIR[base] == d)) sim_set_block(w, s, x, y, z, B_AIR);
         return 1;
     }
+    case B_TRAPDOOR: {                                  /* 0.8: it hangs on its wall, and opens while powered, as a door does */
+        int was = rs_door_powered(id), now;
+        if (!rs_supported(w, id, x, y, z)) { drop_block(s, x, y, z, id); changed(w, s, x, y, z, B_AIR); return 1; }
+        now = powered(w, x, y, z, -1);
+        if (now != was) changed(w, s, x, y, z, trap_state(id, now, now));
+        return 1;
+    }
     case B_DOOR: case B_IRON_DOOR: {
         const char *p = BLOCKS[id].props;
         int upper = strstr(p, "half=upper") != NULL, was = strstr(p, "powered=true") != NULL, now = door_powered(w, x, y, z, upper);
@@ -371,7 +397,7 @@ int rs_delay(bid_t id)
     case B_REDSTONE_TORCH: return 2;
     case B_REPEATER: return 2 * BLOCKS[id].level;
     case B_BUTTON: case B_STONE_PLATE: case B_WOOD_PLATE: return ON[id] ? 20 : 1;
-    case B_DOOR: case B_IRON_DOOR: case B_PISTON: case B_STICKY_PISTON: case B_PISTON_HEAD: case B_PORTAL: return 1;
+    case B_DOOR: case B_IRON_DOOR: case B_PISTON: case B_STICKY_PISTON: case B_PISTON_HEAD: case B_PORTAL: case B_TRAPDOOR: return 1;
     }
     return BLOCKS[id].flags & BF_ATTACH ? 1 : 0;
 }

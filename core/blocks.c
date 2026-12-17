@@ -492,11 +492,12 @@ static void home_states(void)
     static char bed[8][32], age[8][8], bites[6][10], ladder[4][16], sign[4][20], wsign[4][16], art[16][24], trap[16][48];
     BlockInfo *b;
     int f, k, o, p, i;
+    BLOCKS[B_BED].tex[2] = T_BED_TOP;                   /* the top turns with the bed, so the pillow is at the head end */
     for (f = 0, i = 0; f < 4; f++) for (k = 0; k < 2; k++, i++) {   /* the foot, and the head one step the way it faces */
         if (!f && !k) continue;
         snprintf(bed[i], sizeof(bed[i]), "facing=%s,part=%s", FACING[f], k ? "head" : "foot");
         b = add_state(B_BED, bed[i]);
-        if (k) b->tex[2] = T_BED_HEAD;
+        b->tex[2] = (uint8_t)(T_BED_TOP + k * 4 + f);
     }
     add_state(B_FARMLAND, "moisture=7")->tex[2] = T_FARMLAND_WET;
     for (k = 1; k < 8; k++) {
@@ -573,6 +574,12 @@ void registry_init(void)
     gap_states();
     wood_states();
     home_states();
+}
+
+/* 0.8: fences join other fences and whole solid blocks */
+int fence_joins(bid_t id)
+{
+    return state_base(id) == B_FENCE || (BLOCKS[id].solid && BLOCKS[id].opaque);
 }
 
 int state_base(bid_t id)
@@ -671,6 +678,22 @@ const uint8_t WOOL_RGB[16][3] = {
     { 226, 226, 222 }, { 232, 128, 52 }, { 188, 76, 196 }, { 108, 142, 212 }, { 204, 192, 44 }, { 70, 178, 58 },
     { 214, 134, 156 }, { 68, 68, 70 }, { 160, 164, 164 }, { 46, 118, 142 }, { 126, 62, 182 }, { 46, 58, 148 },
     { 84, 54, 32 }, { 58, 80, 28 }, { 164, 48, 42 }, { 28, 24, 24 } };
+
+/* 0.8: a bed's top. a runs along the bed (0 at the end toward the foot, 15 toward the head), c across it */
+static uint16_t bed_px(int head, int a, int c)
+{
+    uint16_t px;
+    if (!head) {                                                      /* the cover, its sheet folded back at the foot end */
+        px = a <= 1 ? speck(T_BED_SIDE, c, a, 224, 222, 214, 6) : speck(T_BED_FOOT, c / 2, a, 176, 34, 34, 10);
+        if (a == 2) px = rgb(140, 26, 26);
+    } else {                                                          /* the cover ends; a sheet and a pillow at the head */
+        px = a <= 4 ? speck(T_BED_FOOT, c / 2, a, 176, 34, 34, 10) : speck(T_BED_SIDE, c, a, 224, 222, 214, 6);
+        if (a == 4) px = rgb(140, 26, 26);
+        if (a >= 8 && a <= 13 && c >= 2 && c <= 13) px = (a == 8 || c == 2) ? rgb(206, 206, 200) : speck(T_BED_HEAD, c, a / 2, 244, 244, 238, 4);
+    }
+    if (c == 0 || c == 15) px = rgb(120, 22, 22);
+    return px;
+}
 
 /* 0.8: the four pictures a painting can show (made up here), inside a 1-texel frame */
 static uint16_t painting_px(int k, int x, int y)
@@ -1000,13 +1023,9 @@ void tex_generate(int t, uint16_t out[256])
             else c = speck(t, x / 2, y / 2, k[0], k[1], k[2], 8);
         } break;
         /* 0.8 */
-        case T_BED_FOOT:                                                  /* the cover, folded back at one end */
-            c = (y == 1) ? rgb(220, 220, 214) : speck(t, x / 2, y, 176, 34, 34, 10);
-            if (x == 0 || x == 15) c = rgb(120, 22, 22);
-            break;
-        case T_BED_HEAD:                                                  /* a pillow on the cover */
-            c = (x >= 2 && x <= 13 && y >= 2 && y <= 9) ? speck(t, x, y / 2, 236, 236, 230, 6) : speck(T_BED_FOOT, x / 2, y, 176, 34, 34, 10);
-            if (x == 0 || x == 15) c = rgb(120, 22, 22);
+        case T_BED_FOOT:                                                  /* as the bed's top facing south */
+        case T_BED_HEAD:
+            c = bed_px(t == T_BED_HEAD, y, x);
             break;
         case T_BED_SIDE:                                                  /* the cover hangs over a wooden frame (the lower half shows) */
             c = y < 12 ? speck(t, x / 2, y, 166, 30, 30, 8) : speck(T_PLANKS, x / 4, y, 160, 120, 74, 8);
@@ -1065,6 +1084,11 @@ void tex_generate(int t, uint16_t out[256])
                 break;
             }
             if (t >= T_PAINTING && t < T_PAINTING + 4) { c = painting_px(t - T_PAINTING, x, y); break; }
+            if (t >= T_BED_TOP && t < T_BED_TOP + 8) {                    /* a top face: x runs along +x, y along +z */
+                int f = (t - T_BED_TOP) & 3, head = t >= T_BED_TOP + 4;
+                c = f == 0 ? bed_px(head, y, x) : f == 1 ? bed_px(head, 15 - y, 15 - x) : f == 2 ? bed_px(head, x, 15 - y) : bed_px(head, 15 - x, y);
+                break;
+            }
             if (t >= T_DYED_WOOL && t < T_DYED_WOOL + 15) {
                 const uint8_t *k = WOOL_RGB[t - T_DYED_WOOL + 1];
                 c = speck(T_WOOL, x / 2, y / 2, k[0], k[1], k[2], 10);

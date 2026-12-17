@@ -77,4 +77,5 @@ void app_suspend(void);               /* save now: lid close, focus loss, exit *
 void app_set_fps(int fps, int quads);
 Sim *app_sim(void);                   /* 0.7.3: for the tests */
 const char *app_message(void);        /* 0.7.5: for the tests: the message box's first line, or NULL */
+const char *app_toast(void);          /* 0.8: for the tests: the short message showing, or NULL */
 #endif

@@ -94,7 +94,8 @@ static int wire_mask(const bid_t *blk, int p)
 static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit)
 {
     static const int STRIDE[3] = { 1, 18 * 18, 18 };
-    int x, y, z, f, i;
+    uint8_t box[10][6], back[10];
+    int x, y, z, f, i, nbox;
     for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         int p = (y + 1) * 324 + (z + 1) * 18 + x + 1, cell[3];
         const BlockInfo *bi = &BLOCKS[blk[p]];
@@ -106,8 +107,24 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
         if (bi->emit) l |= 15;
         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
         cell[0] = x; cell[1] = y; cell[2] = z;
-        for (i = 0; i < sh->n; i++) {
-            const uint8_t *b = sh->box[i];
+        nbox = sh->n;
+        for (i = 0; i < sh->n; i++) { memcpy(box[i], sh->box[i], 6); back[i] = 6; }
+        if (bi->shape == SHAPE_FENCE) {                 /* 0.8: two rails toward each fence or solid block beside it */
+            static const int8_t SIDE[4] = { 1, -1, 18, -18 };
+            static const uint8_t RAIL[4][6] = { { 3, 0, 1, 4, 0, 3 }, { 0, 0, 1, 1, 0, 3 }, { 1, 0, 3, 3, 0, 4 }, { 1, 0, 0, 3, 0, 1 } };
+            static const uint8_t BACK[4] = { 1, 0, 5, 4 };   /* the rail's end against the post is not drawn */
+            int k, h;
+            for (k = 0; k < 4; k++) {
+                if (!fence_joins(blk[p + SIDE[k]])) continue;
+                for (h = 0; h < 2; h++, nbox++) {
+                    memcpy(box[nbox], RAIL[k], 6);
+                    box[nbox][1] = (uint8_t)(1 + 2 * h); box[nbox][4] = (uint8_t)(2 + 2 * h);
+                    back[nbox] = BACK[k];
+                }
+            }
+        }
+        for (i = 0; i < nbox; i++) {
+            const uint8_t *b = box[i];
             for (f = 0; f < 6; f++) {
                 const uint8_t *a = AXES[f];
                 int plane = SIGN[f] > 0 ? b[3 + a[0]] : b[a[0]], edge = SIGN[f] > 0 ? plane == 4 : plane == 0;
@@ -115,6 +132,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 Quad q;
                 const BlockInfo *nb = &BLOCKS[blk[p + STRIDE[a[0]] * SIGN[f]]];
                 if (edge && (nb->opaque || (bi->liquid && nb->liquid == bi->liquid))) continue;
+                if (f == back[i] || (edge && bi->shape == SHAPE_FENCE && state_base(blk[p + STRIDE[a[0]] * SIGN[f]]) == B_FENCE)) continue;
                 if (edge && bi->shape == SHAPE_LAYER && nb == bi && f != 2) continue;   /* snow beside snow: no walls */
                 if (bi->shape == SHAPE_LAYER && (f == 2 || w->lean_mesh) && blk[p - 324] != B_AIR && !BLOCKS[blk[p - 324]].shape)
                     continue;    /* its top was drawn with the block under it; small screens draw it flat, with no sides */

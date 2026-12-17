@@ -63,6 +63,22 @@ static int targets_player(const Mob *m)
     return MOBS[m->kind].hostile;
 }
 
+/* 0.8: a creature that would attack the player, within r blocks each way (a bed will not let anyone sleep then) */
+int mob_monster_near(const Sim *s, fx32 x, fx32 y, fx32 z, int r)
+{
+    int i;
+    for (i = 0; i < MOB_MAX; i++) {
+        const Mob *m = &s->mob[i];
+        fx32 dx = m->b.x - x, dy = m->b.y - y, dz = m->b.z - z;
+        if (!m->health || !targets_player(m) || (m->flags & MF_TAMED)) continue;
+        if (dx < 0) dx = -dx;
+        if (dy < 0) dy = -dy;
+        if (dz < 0) dz = -dz;
+        if (dx <= FXI(r) && dy <= FXI(r) && dz <= FXI(r)) return 1;
+    }
+    return 0;
+}
+
 static int melee_dmg(const Mob *m)
 {
     if (m->kind == MOB_SLIME) return m->size >= 2 ? m->size : 0;   /* the smallest slimes only push */
