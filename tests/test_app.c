@@ -257,6 +257,128 @@ static void test_dsi083(void)
     printf("dsi 0.8.3 sign writing and fishing line ok\n");
 }
 
+/* 0.9: the world picker (Info, Rename, Delete with its confirm step) and, on the PC, key bindings */
+static void test_app09(const Platform *p)
+{
+    const char *w9 = "build/t_app/w09";
+    WorldInfo wi, wa;
+    Input in;
+    int i;
+    /* on a folder of its own: path tricks, a folder that is no world, rename, info, delete */
+    CHECK(system("mkdir -p build/t_app/w09/c && cp -r build/t_app/saves/world1 build/t_app/w09/a"
+                 " && cp -r build/t_app/saves/world1 build/t_app/w09/b && echo keep > build/t_app/w09/c/x.txt"
+                 " && cd build/t_app/w09/b && echo n > notes.txt && echo m > map_3.dat && echo m > map_4.tmp"
+                 " && echo r > r.9.9.tmp && echo l > level.bak && echo p > replay.orp") == 0);
+    CHECK(!app_world_folder_ok("") && !app_world_folder_ok(".") && !app_world_folder_ok(".."));
+    CHECK(!app_world_folder_ok("../x") && !app_world_folder_ok("a/b") && !app_world_folder_ok("a\\b"));
+    CHECK(!app_world_folder_ok("c:") && !app_world_folder_ok(".hidden") && app_world_folder_ok("world 2"));
+    CHECK(app_world_delete(w9, "../saves") == 0 && app_world_delete("build", "t_app") == 0);
+    CHECK(app_world_delete(w9, "c") == 0 && system("test -f build/t_app/w09/c/x.txt") == 0);   /* no world: kept */
+    CHECK(app_world_info("build/t_app/saves", "world1", &wi));
+    CHECK(app_world_info(w9, "a", &wa) && wa.m.seed == wi.m.seed && wa.bytes > 0 && wa.files >= 3 && !wa.replay);
+    CHECK(!app_world_info(w9, "c", &wa) && !app_world_info(w9, "..", &wa));
+    CHECK(app_world_rename(w9, "a", "My Base"));
+    CHECK(app_world_info(w9, "a", &wa) && !strcmp(wa.m.name, "My Base") && wa.m.seed == wi.m.seed
+          && wa.m.creative == wi.m.creative && wa.m.gen_version == wi.m.gen_version);
+    CHECK(!app_world_rename(w9, "a", "") && !app_world_rename(w9, "a", "   ") && !app_world_rename(w9, "a", "x/y"));
+    CHECK(!app_world_rename(w9, "a", "123456789012345678901234") && !app_world_rename(w9, "../w09/a", "x"));
+    CHECK(app_world_info(w9, "b", &wa) && wa.replay);
+    CHECK(app_world_delete(w9, "b") == 2);            /* every file of the world, and nothing else */
+    CHECK(system("test -f build/t_app/w09/b/notes.txt && test $(ls -A build/t_app/w09/b | wc -l) -eq 1") == 0);
+    CHECK(app_world_delete(w9, "a") == 1 && system("test ! -e build/t_app/w09/a") == 0);
+    CHECK(system("test -f build/t_app/saves/world1/world.meta") == 0);
+
+    /* from the title: Play, My Worlds, the first world's "..." (the folder "moved"): Rename, Info, Delete */
+    tap(128, 83);                                    /* Play */
+    tap(128, 102);                                   /* My Worlds */
+    tap(231, 62);                                    /* ... on the first world */
+    tap(128, 97);                                    /* Rename */
+    if (is_ds) {
+        for (i = 0; i < 10; i++) tap(172, 152);      /* Del */
+        tap(139, 100); tap(211, 74); tap(163, 126); tap(67, 74);   /* h o m e */
+        dump("build/t_app/rename.raw", top_px);      /* the name up top, the keyboard below */
+        tap(222, 17);                                /* Save */
+    } else {
+        for (i = 0; i < 10; i++) press(K_BACK);      /* Backspace */
+        type("home");
+        dump("build/t_app/rename.raw", top_px);
+        press(K_OK);                                 /* Enter */
+    }
+    CHECK(app_world_info("build/t_app/saves", "moved", &wa)
+          && (!strcmp(wa.m.name, "home") || !strcmp(wa.m.name, "HOME")));   /* the DSi keeps the sign's Caps */
+    tap(128, 123);                                   /* Info */
+    frame(NULL);
+    dump("build/t_app/world_info.raw", is_ds ? bot_px : top_px);
+    tap(128, 177);                                   /* Back */
+    CHECK(system("cd build/t_app/saves/moved && echo m > map_7.dat && echo m > map_8.tmp && echo r > r.0.0.bak") == 0);
+    tap(128, 149);                                   /* Delete */
+    tap(128, 122);                                   /* Cancel */
+    CHECK(system("test -f build/t_app/saves/moved/world.meta") == 0);
+    tap(128, 149);                                   /* Delete */
+    tap(128, 152);                                   /* Delete, for good */
+    CHECK(system("test ! -e build/t_app/saves/moved && test -f build/t_app/saves/world1/world.meta") == 0);
+    tap(35, 176);                                    /* Back */
+    tap(128, 161);                                   /* Back to the title */
+    printf("world picker ok\n");
+
+    /* key bindings: Settings, Controls; the keys sit in two columns of six under look speed and invert */
+    tap(128, 110);                                   /* Settings */
+    tab(1);
+    memset(&in, 0, sizeof(in));
+    if (is_ds) {                                     /* the DSi's buttons stay fixed: no keys there */
+        tap(108, 155);
+        in.key = 'J';
+        frame(&in);
+        CHECK(setting("key_jump") == -99 && app_key_of(KA_JUMP) == 0x20);
+        settings_back();
+        printf("keys fixed on the DSi ok\n");
+        return;
+    }
+    tap(108, 155);                                   /* Jump */
+    in.key = 'J'; frame(&in);
+    CHECK(setting("key_jump") == 'J' && (app_key_bits('J') & K_JUMP) && !(app_key_bits(0x20) & K_JUMP));
+    tap(206, 135);                                   /* Fly, onto J: they swap */
+    in.key = 'J'; frame(&in);
+    CHECK(setting("key_fly") == 'J' && setting("key_jump") == 'F' && (app_key_bits('F') & K_JUMP));
+    tap(206, 155);                                   /* Zoom, onto Enter: fixed, refused */
+    in.key = 0x0D; frame(&in);
+    CHECK(setting("key_zoom") == 'C');
+    tap(108, 175);                                   /* Sneak, then Esc keeps it and stays in Settings */
+    in.key = 0x1B; in.pressed = K_PAUSE | K_BACK; frame(&in);
+    CHECK(setting("key_sneak") == 0x10);
+    memset(&in, 0, sizeof(in));
+    tap(206, 95);                                    /* Place, onto a left click over Reset keys */
+    in.key = 1; in.ptr_down = 1; in.ptr_x = 206; in.ptr_y = 175; in.ptr_moved = 1;
+    frame(&in);
+    in.key = 0; in.ptr_down = 0; in.ptr_moved = 0;
+    frame(&in);
+    CHECK(setting("key_place") == 1 && setting("key_break") == 2 && setting("key_jump") == 'F');   /* Reset untouched */
+    dump("build/t_app/keys.raw", top_px);            /* the Controls tab with its keys, to look at */
+    CHECK(app_bind_key(KA_ZOOM, '5') == 0 && app_bind_key(KA_ZOOM, 0x26) == 0 && app_bind_key(KA_COUNT, 'Q') == 0);
+    CHECK(!strcmp(app_key_name(0x20), "Space") && !strcmp(app_key_name('Q'), "Q") && !strcmp(app_key_name(0x71), "F2"));
+    settings_back();
+    app_init(p);                                     /* kept in settings.txt */
+    CHECK(app_key_of(KA_PLACE) == 1 && app_key_of(KA_BREAK) == 2 && app_key_of(KA_FLY) == 'J');
+    CHECK((app_key_bits(1) & K_PLACE) && (app_key_bits(2) & K_BREAK) && (app_key_bits(0x1B) & K_BACK));
+    frame(NULL);
+    tap(128, 110);                                   /* Settings, Controls, Reset keys */
+    tab(1);
+    tap(206, 175);
+    CHECK(setting("key_jump") == 0x20 && setting("key_place") == 2 && setting("key_fly") == 'F');
+    CHECK(app_bind_key(KA_JUMP, 'J') == 1);          /* a doubled key in the file: all back to the defaults */
+    settings_back();
+    {
+        FILE *f = fopen("build/t_app/settings.txt", "a");
+        CHECK(f);
+        fputs("key_fly=87\n", f);                    /* W, which Forward has */
+        fclose(f);
+    }
+    app_init(p);
+    CHECK(app_key_of(KA_JUMP) == 0x20 && app_key_of(KA_FLY) == 'F' && app_key_of(KA_FORWARD) == 'W');
+    frame(NULL);
+    printf("key bindings ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -659,7 +781,8 @@ int main(int argc, char **argv)
     printf("check replay: %s (%d frames)\n", app_message(), i);
     CHECK(!strcmp(app_message(), "Replay matches."));
     tap(128, 152);                                   /* OK */
-    tap(128, 176);                                   /* Back to the title */
+    tap(35, 176);                                    /* Back to the title (0.9: Back is at the left) */
+    test_app09(&p);
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);

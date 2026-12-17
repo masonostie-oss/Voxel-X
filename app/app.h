@@ -28,7 +28,28 @@ typedef struct {
     int slot;                         /* number key 1..12, else 0 */
     char ch;                          /* typed character, else 0 */
     const char *dropped;              /* folder dragged onto the window (PC) */
+    int key;                          /* 0.9 (PC): a key or mouse button that went down this frame, as a key code, else 0 */
 } Input;
+
+/* 0.9 (PC): rebindable keys. Key codes are Windows virtual-key numbers (1 left mouse, 2 right mouse, 'A'..'Z',
+ * 0x20 space, ...); a later port with a keyboard maps its keys to these. The DSi's buttons stay fixed. */
+enum { KA_FORWARD, KA_BACK, KA_LEFT, KA_RIGHT, KA_JUMP, KA_SNEAK, KA_BREAK, KA_PLACE, KA_ITEMS, KA_FLY, KA_ZOOM,
+       KA_COUNT };
+uint32_t app_key_bits(int key);       /* the K_ bits a key gives, with the bindings in use */
+int  app_key_of(int action);          /* the key bound to an action */
+int  app_bind_key(int action, int key);   /* 0 refused (a fixed key: Esc, Enter, arrows, 0-9 ...), 1 bound,
+                                         2 swapped with the action that had the key. Not stored by itself */
+void app_keys_default(void);
+const char *app_key_name(int key);    /* a short name, at most 7 letters */
+
+/* 0.9: the world picker's work on a saves folder; folder is one world's folder name in it */
+typedef struct { WorldMeta m; uint32_t bytes; int files, replay; } WorldInfo;
+int  app_world_folder_ok(const char *folder);   /* 0 for "", ".", "..", or a name with '/', '\\' or ':' in it */
+int  app_world_info(const char *saves, const char *folder, WorldInfo *wi);   /* 1 = a world */
+int  app_world_rename(const char *saves, const char *folder, const char *name);   /* the name shown, not the folder */
+/* removes the world's own files (world.meta, level, regions, maps, replay.orp, any .tmp/.bak) and then its folder;
+ * 0 refused or failed, 1 gone, 2 its files gone but the folder kept for other files in it */
+int  app_world_delete(const char *saves, const char *folder);
 
 typedef struct {
     int is_ds;

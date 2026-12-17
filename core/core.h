@@ -629,6 +629,7 @@ int  save_read_meta(const char *dir, WorldMeta *m);   /* 1 = a world.meta this b
 int  save_create(Save *s, const char *dir, const WorldMeta *m);
 int  save_open(Save *s, const char *dir);             /* 0 = cannot open; s->too_new says if a newer build is needed */
 int  save_is_world_file(const char *name);            /* files that belong to a world folder (for copying) */
+int  save_set_name(const char *dir, const char *name);   /* 0.9: renames a world in its world.meta; 1 = done */
 enum { SAVE_ABSENT = 0, SAVE_OK = 1, SAVE_DAMAGED = -1, SAVE_NEWER = -2 };
 int  save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_CELLS]);
 int  save_checkpoint(Save *s, World *w, const Sim *sim);

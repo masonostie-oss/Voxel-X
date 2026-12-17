@@ -19,10 +19,11 @@
 #define VERSION "0.9"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
-       ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN };
+       ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
+       ST_WORLD, ST_RENAME, ST_DELETE, ST_WINFO };      /* 0.9: the world picker */
 
 #define MAX_ENTRIES 96
-typedef struct { char name[64]; uint8_t is_world, creative; } Entry;
+typedef struct { char name[64]; uint8_t is_world, creative; char title[24]; } Entry;   /* 0.9: title, the name in world.meta */
 
 static struct {
     Platform p;
@@ -77,6 +78,11 @@ static struct {
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
+    char wfolder[64], wname[24];        /* 0.9: the world picked in My Worlds, and the name being typed for it */
+    WorldInfo winfo;
+    int keys[KA_COUNT];                 /* 0.9 (PC): the key bound to each action */
+    int bind_wait, swallow;             /* 0.9: waiting for a key for action bind_wait - 1; a click bound it, so its release is no tap */
+    char bind_note[48];
 } A;
 static ReplayRun rp_run;                /* 0.7.5: Check replay, a few ticks a frame */
 static MapStore maps;                   /* 0.8.3: held maps, about 66 KB: MAP_CACHE in memory, the rest on the card */
@@ -421,7 +427,10 @@ static void list_dir(const char *dir, int worlds_only)
         if (!is_dir(full)) continue;
         memset(t, 0, sizeof(*t));
         memcpy(t->name, e->d_name, strlen(e->d_name));   /* length checked above */
-        if (save_read_meta(full, &m)) { t->is_world = 1; t->creative = m.creative; }
+        if (save_read_meta(full, &m)) {
+            t->is_world = 1; t->creative = m.creative;
+            snprintf(t->title, sizeof(t->title), "%s", m.name[0] ? m.name : t->name);   /* 0.9 */
+        }
         if (worlds_only && !t->is_world) continue;
         A.n_ent++;
     }
@@ -506,8 +515,164 @@ static void import_world(const char *src)
     message(ST_PLAY, "World imported:", m.name, "It is now in My Worlds.");
 }
 
+/* ---- 0.9: the world picker: info, rename and delete, on any saves folder (the tests use their own) */
+int app_world_folder_ok(const char *f)
+{
+    return f[0] && f[0] != '.' && strlen(f) < 64 && !strstr(f, "..") && !strpbrk(f, "/\\:");
+}
+
+static int world_dir(char *out, size_t n, const char *saves, const char *folder)
+{
+    if (!app_world_folder_ok(folder)) return 0;
+    path_join(out, n, saves, folder);
+    return is_dir(out);
+}
+
+static int world_own_file(const char *n) { return save_is_world_file(n) || !strcmp(n, "replay.orp"); }
+
+int app_world_info(const char *saves, const char *folder, WorldInfo *wi)
+{
+    char dir[SAVE_PATH_MAX], path[SAVE_PATH_MAX];
+    DIR *d;
+    struct dirent *e;
+    memset(wi, 0, sizeof(*wi));
+    if (!world_dir(dir, sizeof(dir), saves, folder) || !save_read_meta(dir, &wi->m)) return 0;
+    d = opendir(dir);
+    while (d && (e = readdir(d)) != NULL) {
+        struct stat st;
+        if (!world_own_file(e->d_name)) continue;
+        path_join(path, sizeof(path), dir, e->d_name);
+        if (stat(path, &st)) continue;
+        wi->bytes += (uint32_t)st.st_size;
+        wi->files++;
+        if (!strcmp(e->d_name, "replay.orp")) wi->replay = 1;
+    }
+    if (d) closedir(d);
+    return 1;
+}
+
+static int name_ok(const char *name)
+{
+    int i, seen = 0;
+    for (i = 0; name[i]; i++) {
+        if (name[i] < 32 || name[i] > 126 || name[i] == '/' || name[i] == '\\') return 0;
+        if (name[i] != ' ') seen = 1;
+    }
+    return seen && i <= 23;
+}
+
+int app_world_rename(const char *saves, const char *folder, const char *name)
+{
+    char dir[SAVE_PATH_MAX];
+    if (!name_ok(name) || !world_dir(dir, sizeof(dir), saves, folder)) return 0;
+    return save_set_name(dir, name);
+}
+
+int app_world_delete(const char *saves, const char *folder)
+{
+    char dir[SAVE_PATH_MAX], path[SAVE_PATH_MAX];
+    WorldMeta m;
+    DIR *d;
+    struct dirent *e;
+    int pass, left = 0;
+    if (!world_dir(dir, sizeof(dir), saves, folder) || !save_read_meta(dir, &m)) return 0;   /* only ever a world */
+    /* world.meta first, so a delete cut short never leaves half a world in the list */
+    path_join(path, sizeof(path), dir, "world.meta");
+    remove(path);
+    path_join(path, sizeof(path), dir, "world.tmp");
+    remove(path);
+    if (save_read_meta(dir, &m)) return 0;               /* locked or read-only: nothing else is touched */
+    for (pass = 0; pass < 2; pass++) {                 /* a second look: some systems skip names removed while listing */
+        d = opendir(dir);
+        left = 0;
+        while (d && (e = readdir(d)) != NULL) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            if (!world_own_file(e->d_name)) { left = 1; continue; }
+            path_join(path, sizeof(path), dir, e->d_name);
+            remove(path);
+        }
+        if (d) closedir(d);
+    }
+    if (!rmdir(dir)) return 1;
+    return left ? 2 : 0;
+}
+
 /* ---------------------------------------------------------------- settings */
 static void settings_path(char *o, size_t n) { path_join(o, n, A.p.data_dir, "settings.txt"); }
+
+/* ---- 0.9 (PC): key bindings, kept in settings.txt as key_<action>=<key code> */
+static const char *const KA_NAME[KA_COUNT] = { "Forward", "Back", "Left", "Right", "Jump", "Sneak", "Break", "Place",
+                                               "Items", "Fly", "Zoom" };
+static const char *const KA_FILE[KA_COUNT] = { "forward", "back", "left", "right", "jump", "sneak", "break", "place",
+                                               "items", "fly", "zoom" };
+static const uint32_t KA_BITS[KA_COUNT] = { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_JUMP, K_SNEAK, K_BREAK, K_PLACE,
+                                            K_CRAFT, K_FLY, K_ZOOM };
+static const int KA_DEFAULT[KA_COUNT] = { 'W', 'S', 'A', 'D', 0x20, 0x10, 0x01, 0x02, 'E', 'F', 'C' };
+enum { KC_BACKSPACE = 0x08, KC_TAB = 0x09, KC_ENTER = 0x0D, KC_ESC = 0x1B,
+       KC_LEFT = 0x25, KC_UP = 0x26, KC_RIGHT = 0x27, KC_DOWN = 0x28 };
+
+/* keys that keep their own job: Backspace, Tab, Enter, Esc, the arrows, 0-9 - = (the hotbar), F11 (full screen),
+ * the Windows keys */
+static int key_fixed(int k)
+{
+    return k <= 0 || k > 255 || k == 0x03 || k == KC_BACKSPACE || k == KC_TAB || k == KC_ENTER || k == KC_ESC
+        || (k >= KC_LEFT && k <= KC_DOWN) || (k >= '0' && k <= '9') || k == 0xBB || k == 0xBD || k == 0x7A
+        || k == 0x5B || k == 0x5C;
+}
+
+uint32_t app_key_bits(int k)
+{
+    uint32_t b = 0;
+    int a;
+    switch (k) {
+    case KC_UP:        b = K_UP | K_MUP; break;
+    case KC_DOWN:      b = K_DOWN | K_MDOWN; break;
+    case KC_LEFT:      b = K_LEFT; break;
+    case KC_RIGHT:     b = K_RIGHT; break;
+    case KC_ESC:       b = K_PAUSE | K_BACK; break;
+    case KC_BACKSPACE: b = K_BACK; break;
+    case KC_ENTER:     b = K_OK; break;
+    case KC_TAB:       b = K_MDOWN; break;
+    default: break;
+    }
+    if (k > 0) for (a = 0; a < KA_COUNT; a++) if (A.keys[a] == k) b |= KA_BITS[a];
+    return b;
+}
+
+int app_key_of(int a) { return a >= 0 && a < KA_COUNT ? A.keys[a] : 0; }
+
+void app_keys_default(void) { memcpy(A.keys, KA_DEFAULT, sizeof(A.keys)); }
+
+int app_bind_key(int a, int k)
+{
+    int b;
+    if (a < 0 || a >= KA_COUNT || key_fixed(k)) return 0;
+    for (b = 0; b < KA_COUNT && A.keys[b] != k; b++) {}
+    if (b == a) return 1;
+    if (b < KA_COUNT) { A.keys[b] = A.keys[a]; A.keys[a] = k; return 2; }   /* the other action takes this one's old key */
+    A.keys[a] = k;
+    return 1;
+}
+
+const char *app_key_name(int k)
+{
+    static char buf[8];
+    static const struct { uint8_t k; char n[8]; } NAMES[] = {
+        { 0x01, "LMB" }, { 0x02, "RMB" }, { 0x04, "MMB" }, { 0x10, "Shift" }, { 0x11, "Ctrl" }, { 0x12, "Alt" },
+        { 0x13, "Pause" }, { 0x14, "Caps" }, { 0x20, "Space" }, { 0x21, "PgUp" }, { 0x22, "PgDn" }, { 0x23, "End" },
+        { 0x24, "Home" }, { 0x2D, "Insert" }, { 0x2E, "Delete" }, { 0x6A, "Num *" }, { 0x6B, "Num +" },
+        { 0x6D, "Num -" }, { 0x6E, "Num ." }, { 0x6F, "Num /" }, { 0xA0, "LShift" }, { 0xA1, "RShift" },
+        { 0xA2, "LCtrl" }, { 0xA3, "RCtrl" }, { 0xBA, ";" }, { 0xBC, "," }, { 0xBE, "." }, { 0xBF, "/" }, { 0xC0, "`" },
+        { 0xDB, "[" }, { 0xDC, "\\" }, { 0xDD, "]" }, { 0xDE, "'" }
+    };
+    size_t i;
+    for (i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) if (NAMES[i].k == k) return NAMES[i].n;
+    if ((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9')) snprintf(buf, sizeof(buf), "%c", k);
+    else if (k >= 0x60 && k <= 0x69) snprintf(buf, sizeof(buf), "Num %d", k - 0x60);
+    else if (k >= 0x70 && k <= 0x87) snprintf(buf, sizeof(buf), "F%d", k - 0x6F);
+    else snprintf(buf, sizeof(buf), "Key %d", k & 255);
+    return buf;
+}
 
 static void load_settings(void)
 {
@@ -515,6 +680,7 @@ static void load_settings(void)
     FILE *f;
     A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = 32;
     A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
+    app_keys_default();
     settings_path(path, sizeof(path));
     f = fopen(path, "r");
     if (!f) return;
@@ -531,8 +697,23 @@ static void load_settings(void)
         if (sscanf(line, "vsync=%d", &v) == 1) A.vsync = !!v;
         if (sscanf(line, "fullscreen=%d", &v) == 1) A.fullscreen = !!v;
         if (sscanf(line, "map=%d", &v) == 1 && v >= 0 && v <= 2) A.map = v;
+        if (!strncmp(line, "key_", 4)) {                /* 0.9 */
+            int a;
+            for (a = 0; a < KA_COUNT; a++) {
+                size_t n = strlen(KA_FILE[a]);
+                if (!strncmp(line + 4, KA_FILE[a], n) && line[4 + n] == '=') A.keys[a] = atoi(line + 5 + n);
+            }
+        }
     }
     fclose(f);
+    {                                                   /* 0.9: a fixed or doubled key in the file: back to the defaults */
+        int a, b, bad = 0;
+        for (a = 0; a < KA_COUNT; a++) {
+            if (key_fixed(A.keys[a])) bad = 1;
+            for (b = 0; b < a; b++) if (A.keys[b] == A.keys[a]) bad = 1;
+        }
+        if (bad) app_keys_default();
+    }
 }
 
 static void store_settings(void)
@@ -545,6 +726,10 @@ static void store_settings(void)
     if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();   /* F11 changes it too */
     fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
     fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\nmap=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen, A.map);
+    if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
+        int a;
+        for (a = 0; a < KA_COUNT; a++) fprintf(f, "key_%s=%d\n", KA_FILE[a], A.keys[a]);
+    }
     fclose(f);
 }
 
@@ -1866,7 +2051,7 @@ static int slider(Canvas *c, int x, int y, int v, int lo, int hi, int st)
 {
     int n = (hi - lo) / st, bx = x + 16, bw = 46, kw = 6, pos;
     if (button(c, x, y + 2, 14, 14, "-") && v > lo) v -= st;
-    if (A.in->ptr_down && inside(A.press_x, A.press_y, bx - 1, y, bw + 2, SET_ROW_H)) {
+    if (A.in->ptr_down && !A.swallow && inside(A.press_x, A.press_y, bx - 1, y, bw + 2, SET_ROW_H)) {
         int i = ((A.last_x - bx - kw / 2) * n + (bw - kw) / 2) / (bw - kw);
         if (A.last_x - bx - kw / 2 < 0) i = 0;
         if (i > n) i = n;
@@ -1970,6 +2155,47 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     }
 }
 
+/* 0.9 (PC): the Controls tab's keys, two columns of six under its settings: each action and its key, and Reset.
+ * Pick one, then press a key or mouse button for it; Esc keeps the old one. A key another action has swaps */
+static void keys_panel(Canvas *c, int ox, int row)
+{
+    char buf[32];
+    int a;
+    for (a = 0; a <= KA_COUNT; a++) {
+        int x = ox + SET_PX + (a / 6) * 98, y = SET_ROW_Y(row) + (a % 6) * 20;
+        if (a == KA_COUNT) {
+            if (button(c, x, y, 96, 18, "Reset keys")) {
+                app_keys_default();
+                store_settings();
+                A.bind_wait = 0;
+                snprintf(A.bind_note, sizeof(A.bind_note), "Keys back to the defaults");
+            }
+            break;
+        }
+        snprintf(buf, sizeof(buf), "%s: %s", KA_NAME[a], A.bind_wait == a + 1 ? "?" : app_key_name(A.keys[a]));
+        if (button_lit(c, x, y, 96, 18, buf, A.bind_wait == a + 1)) {
+            A.bind_wait = a + 1;
+            snprintf(A.bind_note, sizeof(A.bind_note), "Press a key for %s (Esc: keep)", KA_NAME[a]);
+        }
+    }
+}
+
+/* 0.9: a key (or click) for the action being bound, if one came this frame */
+static void bind_take(int key)
+{
+    int a = A.bind_wait - 1, old = A.keys[a], r, b;
+    if (!key) return;
+    A.bind_wait = 0;
+    A.bind_note[0] = 0;
+    if (key == 1) A.swallow = 1;                        /* the click that bound it is no tap on what lies under it */
+    if (key == KC_ESC) return;
+    r = app_bind_key(a, key);
+    if (!r) { snprintf(A.bind_note, sizeof(A.bind_note), "%s is fixed: pick another", app_key_name(key)); return; }
+    store_settings();
+    for (b = 0; r == 2 && b < KA_COUNT; b++)
+        if (b != a && A.keys[b] == old) snprintf(A.bind_note, sizeof(A.bind_note), "Swapped: %s is now %s", KA_NAME[b], app_key_name(old));
+}
+
 static void settings_screen(Canvas *bot, int back)
 {
     char buf[64];
@@ -1978,7 +2204,9 @@ static void settings_screen(Canvas *bot, int back)
     for (k = 0; k < S_COUNT; k++) if (setting_shown(k)) has[SETTING_CAT[k]] = 1;
     if (A.set_tab < 0 || A.set_tab >= CAT_COUNT || !has[A.set_tab])
         for (A.set_tab = 0; A.set_tab < CAT_COUNT - 1 && !has[A.set_tab]; A.set_tab++) {}
-    centred(bot, 7, "Settings", COL(31, 31, 31), 1);
+    if (A.set_tab != CAT_CONTROLS || A.p.is_ds) { A.bind_wait = 0; A.bind_note[0] = 0; }
+    if (A.bind_wait) { back = 0; bind_take(A.in->key); }   /* 0.9: Esc while waiting keeps the key, and stays here */
+    centred(bot, 7, A.bind_note[0] ? A.bind_note : "Settings", A.bind_note[0] ? COL(31, 31, 18) : COL(31, 31, 31), 1);
     for (cat = 0; cat < CAT_COUNT; cat++) {
         if (!has[cat]) continue;
         if (button_lit(bot, ox + SET_TAB_X, 24 + j * 24, SET_TAB_W, 20, CAT_NAME[cat], cat == A.set_tab)) A.set_tab = cat;
@@ -1995,6 +2223,7 @@ static void settings_screen(Canvas *bot, int back)
                  k == S_PARITY ? "Runs the PC and DSi match check" : "Keeps replay.orp in this world",
                  COL(20, 20, 21), 1);
     }
+    if (A.set_tab == CAT_CONTROLS && !A.p.is_ds) keys_panel(bot, ox, row);   /* 0.9 */
     switch (pressed) {
     case S_LOOK:   A.look = nv; break;
     case S_INVERT: A.invert = nv; break;
@@ -2039,7 +2268,11 @@ static void settings_screen(Canvas *bot, int back)
     /* 0.7.5: kept at once, not only on Back, so closing the window or turning the DSi off keeps the change */
     if (pressed >= 0 && pressed != S_RECORD && pressed != S_PARITY) store_settings();
     if (A.state != ST_SETTINGS) return;
-    if (button(bot, ox + SET_TAB_X, 168, SET_TAB_W, 20, "Back") || back) { store_settings(); set_state(A.settings_back); }
+    if (button(bot, ox + SET_TAB_X, 168, SET_TAB_W, 20, "Back") || back) {
+        store_settings();
+        A.bind_wait = 0; A.bind_note[0] = 0;
+        set_state(A.settings_back);
+    }
 }
 
 #define BW 180
@@ -2076,10 +2309,28 @@ static void sign_board(Canvas *c, int y, int sc)
     }
 }
 
-static void sign_screen(const Input *in, Canvas *top, Canvas *bot)
+/* the DSi's touch keyboard: four rows of keys from y, then Caps, Space, Del and a last key named last.
+ * Gives the letter tapped, 8 for Del, 10 for the last key, or -1 (0.9: shared by the sign and Rename) */
+static int key_grid(Canvas *bot, int y, const char *last)
 {
     static const char *const ROWS[4] = { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?" };
-    int done = 0, i, j;
+    int i, j, got = -1;
+    for (j = 0; j < 4; j++) for (i = 0; i < 10; i++) {
+        char k[2];
+        k[0] = A.sign_caps && ROWS[j][i] >= 'a' && ROWS[j][i] <= 'z' ? (char)(ROWS[j][i] - 32) : ROWS[j][i];
+        k[1] = 0;
+        if (button(bot, 8 + i * 24, y + j * 26, 22, 24, k)) got = (unsigned char)k[0];
+    }
+    if (button(bot, 8, y + 104, 44, 24, A.sign_caps ? "abc" : "ABC")) A.sign_caps = !A.sign_caps;
+    if (button(bot, 54, y + 104, 94, 24, "Space")) got = ' ';
+    if (button(bot, 150, y + 104, 44, 24, "Del")) got = 8;
+    if (button(bot, 196, y + 104, 52, 24, last)) got = 10;
+    return got;
+}
+
+static void sign_screen(const Input *in, Canvas *top, Canvas *bot)
+{
+    int done = 0, k;
     if (A.sim.open != OPEN_SIGN) { set_state(ST_GAME); return; }
     A.focus = -1;                                       /* keys here type; they do not move a focus */
     centred(top, A.p.is_ds ? 10 : 8, "Edit sign message", COL(31, 31, 31), 1);
@@ -2094,16 +2345,7 @@ static void sign_screen(const Input *in, Canvas *top, Canvas *bot)
         centred(top, 170, "START or Done when finished", COL(20, 22, 24), 1);
         text(bot, 8, 12, "Write on the sign", COL(31, 31, 31), 1);
         if (button(bot, 194, 6, 56, 22, "Done")) done = 1;
-        for (j = 0; j < 4; j++) for (i = 0; i < 10; i++) {
-            char k[2];
-            k[0] = A.sign_caps && ROWS[j][i] >= 'a' && ROWS[j][i] <= 'z' ? (char)(ROWS[j][i] - 32) : ROWS[j][i];
-            k[1] = 0;
-            if (button(bot, 8 + i * 24, 36 + j * 26, 22, 24, k)) screen_tick(OP_TEXT, (unsigned char)k[0], 0, 0);
-        }
-        if (button(bot, 8, 140, 44, 24, A.sign_caps ? "abc" : "ABC")) A.sign_caps = !A.sign_caps;
-        if (button(bot, 54, 140, 94, 24, "Space")) screen_tick(OP_TEXT, ' ', 0, 0);
-        if (button(bot, 150, 140, 44, 24, "Del")) screen_tick(OP_TEXT, 8, 0, 0);
-        if (button(bot, 196, 140, 52, 24, "Line")) screen_tick(OP_TEXT, 10, 0, 0);
+        if ((k = key_grid(bot, 36, "Line")) >= 0) screen_tick(OP_TEXT, k, 0, 0);
         text(bot, 8, 172, "Lines hold 15 letters", COL(16, 18, 20), 1);
     } else {
         centred(top, 142, "Enter: next line   Up: line before", COL(20, 22, 24), 1);
@@ -2112,6 +2354,45 @@ static void sign_screen(const Input *in, Canvas *top, Canvas *bot)
     }
     A.focus = -1;
     if (done) { screen_tick(OP_CLOSE, 0, 0, 0); set_state(ST_GAME); }
+}
+
+/* 0.9: a number of any size in decimal (a world's seed) */
+static void u64_text(char out[24], uint64_t v)
+{
+    char t[24];
+    int n = 0, i;
+    do { t[n++] = (char)('0' + (int)(v % 10)); v /= 10; } while (v && n < 21);
+    for (i = 0; i < n; i++) out[i] = t[n - 1 - i];
+    out[n] = 0;
+}
+
+/* 0.9: My Worlds again, on the page it showed */
+static void worlds_again(int state)
+{
+    char full[SAVE_PATH_MAX];
+    int pg = A.page;
+    saves_dir(full, sizeof(full));
+    list_dir(full, 1);
+    if (pg * 5 < A.n_ent) A.page = pg;
+    set_state(state);
+}
+
+/* 0.9: a key for the name being typed: a letter, or 8 to rub one out */
+static void name_key(int k)
+{
+    int n = (int)strlen(A.wname);
+    if (k == 8 && n > 0) A.wname[n - 1] = 0;
+    else if (k >= 32 && k < 127 && k != '/' && k != '\\' && n < 23) { A.wname[n] = (char)k; A.wname[n + 1] = 0; }
+}
+
+/* 0.9: the world screen for one folder in saves/ */
+static void pick_world(const char *folder)
+{
+    char full[SAVE_PATH_MAX];
+    saves_dir(full, sizeof(full));
+    if (folder != A.wfolder) snprintf(A.wfolder, sizeof(A.wfolder), "%s", folder);
+    if (app_world_info(full, folder, &A.winfo)) set_state(ST_WORLD);
+    else worlds_again(ST_WORLDS);
 }
 
 static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
@@ -2259,9 +2540,13 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         if (!A.n_ent) centred(bot, 90, imp ? "No folders here" : "No worlds yet", COL(22, 22, 22), 1);
         for (i = 0; i < per && A.page * per + i < A.n_ent; i++) {
             Entry *e = &A.ent[A.page * per + i];
-            if (!imp) snprintf(buf, sizeof(buf), "%.22s (%s)", e->name, e->creative ? "creative" : "survival");
+            if (!imp) snprintf(buf, sizeof(buf), "%.20s (%s)", e->title, e->creative ? "creative" : "survival");
             else snprintf(buf, sizeof(buf), e->is_world ? "[WORLD] %.28s" : "%.34s/", e->name);
-            if (button(bot, (bot->w - 236) / 2, list_top + i * 22, 236, 20, buf)) {
+            if (!imp && button(bot, (bot->w - 236) / 2 + 206, list_top + i * 22, 30, 20, "...")) {   /* 0.9 */
+                pick_world(e->name);
+                break;
+            }
+            if (button(bot, (bot->w - 236) / 2, list_top + i * 22, imp ? 236 : 204, 20, buf)) {
                 if (!imp) { open_world(e->name); break; }
                 if (A.path[0]) path_join(full, sizeof(full), A.path, e->name);
                 else snprintf(full, sizeof(full), "%s/", e->name);
@@ -2290,6 +2575,99 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     case ST_SETTINGS:
         settings_screen(bot, back);
         break;
+
+    case ST_WORLD: {                                   /* 0.9: one world: play, rename, info, delete */
+        char seed[24];
+        centred(bot, 30, A.winfo.m.name[0] ? A.winfo.m.name : A.wfolder, COL(31, 31, 31), 1);
+        u64_text(seed, A.winfo.m.seed);
+        snprintf(buf, sizeof(buf), "%s  seed %s", A.winfo.m.creative ? "Creative" : "Survival", seed);
+        centred(bot, 44, buf, COL(20, 22, 24), 1);
+        if (button(bot, BX, 60, BW, 22, "Play")) { open_world(A.wfolder); break; }
+        if (button(bot, BX, 86, BW, 22, "Rename")) {
+            snprintf(A.wname, sizeof(A.wname), "%s", A.winfo.m.name);
+            set_state(ST_RENAME);
+            break;
+        }
+        if (button(bot, BX, 112, BW, 22, "Info")) { set_state(ST_WINFO); break; }
+        if (button(bot, BX, 138, BW, 22, "Delete")) { set_state(ST_DELETE); break; }
+        if (button(bot, BX, 166, BW, 22, "Back") || back) worlds_again(ST_WORLDS);
+        break;
+    }
+
+    case ST_RENAME: {                                  /* 0.9: typed keys on the PC, the touch keyboard on the DSi */
+        int k = -1, save = 0, cancel = 0, fy = A.p.is_ds ? 140 : 64;
+        A.focus = -1;                                  /* keys here type; they do not move a focus */
+        if (in->ch >= 32 && in->ch < 127) name_key((unsigned char)in->ch);
+        if ((in->pressed & K_BACK) && !(in->pressed & K_PAUSE)) name_key(8);   /* Backspace; B on the DSi */
+        if (in->pressed & K_OK) save = 1;             /* Enter; A on the DSi */
+        if (in->pressed & K_PAUSE) { if (A.p.is_ds) save = 1; else cancel = 1; }   /* START saves; Esc cancels */
+        centred(top, fy - 18, "Rename world", COL(31, 31, 31), 1);
+        fill(top, (top->w - 156) / 2, fy, 156, 16, COL(1, 1, 1));
+        fill(top, (top->w - 156) / 2 + 1, fy + 1, 154, 14, COL(6, 6, 7));
+        snprintf(buf, sizeof(buf), "%s_", A.wname);
+        text(top, (top->w - 150) / 2, fy + 3, buf, COL(31, 31, 31), 1);
+        if (A.p.is_ds) {
+            centred(top, fy + 24, "A or START: save   B: rub out", COL(20, 22, 24), 1);
+            text(bot, 8, 12, "Name the world", COL(31, 31, 31), 1);
+            if (button(bot, 194, 6, 56, 22, "Save")) save = 1;
+            k = key_grid(bot, 36, "Cancel");
+            if (k == 10) cancel = 1;
+            else name_key(k);                          /* shows from the next frame */
+        } else {
+            centred(bot, fy + 26, "Enter: save   Esc: cancel", COL(20, 22, 24), 1);
+            if (button(bot, BX, 140, BW, 22, "Save")) save = 1;
+            if (button(bot, BX, 166, BW, 22, "Cancel")) cancel = 1;
+        }
+        A.focus = -1;
+        if (cancel) set_state(ST_WORLD);
+        else if (save) {
+            saves_dir(full, sizeof(full));
+            if (app_world_rename(full, A.wfolder, A.wname)) pick_world(A.wfolder);
+            else message(ST_WORLD, "Could not rename that world.",
+                         A.wname[0] ? "Is the card locked?" : "Type a name first.", "");
+        }
+        break;
+    }
+
+    case ST_DELETE: {                                  /* 0.9: Cancel first, so the d-pad lands on it */
+        int r;
+        centred(bot, 50, "Delete this world?", COL(31, 31, 31), 1);
+        centred(bot, 66, A.winfo.m.name[0] ? A.winfo.m.name : A.wfolder, COL(31, 28, 12), 1);
+        centred(bot, 82, "Its files are removed for good.", COL(20, 22, 24), 1);
+        if (button(bot, BX, 110, BW, 24, "Cancel") || back) { set_state(ST_WORLD); break; }
+        if (!button(bot, BX, 140, BW, 24, "Delete")) break;
+        saves_dir(full, sizeof(full));
+        r = app_world_delete(full, A.wfolder);
+        worlds_again(ST_WORLDS);
+        if (!r) message(ST_WORLDS, "Could not delete that world.", "Is the card locked?", "");
+        else if (r == 2) message(ST_WORLDS, "World deleted. Other files", "in its folder were kept.", "");
+        break;
+    }
+
+    case ST_WINFO: {                                   /* 0.9 */
+        const WorldMeta *m = &A.winfo.m;
+        char seed[24];
+        int x = (bot->w - 236) / 2, y = 30;
+        uint32_t b = A.winfo.bytes;
+        centred(bot, 12, "World info", COL(31, 31, 31), 1);
+        u64_text(seed, m->seed);
+        snprintf(buf, sizeof(buf), "Name: %s", m->name); text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
+        snprintf(buf, sizeof(buf), "Folder: %.30s", A.wfolder); text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
+        snprintf(buf, sizeof(buf), "Mode: %s", m->creative ? "Creative" : "Survival"); text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
+        snprintf(buf, sizeof(buf), "Seed: %s", seed); text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
+        snprintf(buf, sizeof(buf), "Terrain: %s (version %u)", m->gen_version <= 1 ? "Classic" : "Biomes",
+                 (unsigned)m->gen_version);
+        text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
+        if (b < 1024u * 1024u) snprintf(buf, sizeof(buf), "Size: %u KB in %d files", (unsigned)((b + 1023) / 1024), A.winfo.files);
+        else snprintf(buf, sizeof(buf), "Size: %u.%u MB in %d files", (unsigned)(b >> 20), (unsigned)(((b & 0xFFFFFu) * 10u) >> 20), A.winfo.files);
+        text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
+        text(bot, x, y, A.winfo.replay ? "Replay: recorded" : "Replay: none", COL(30, 30, 30), 1); y += 14;
+        text(bot, x, y, m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION ? "Saved by a newer version: can't open"
+             : m->format > SAVE_FORMAT || m->data_version > DATA_VERSION ? "Saved by a newer version: read-only"
+             : "Saved by this version or older", COL(20, 22, 24), 1);
+        if (button(bot, BX, 166, BW, 22, "Back") || back) set_state(ST_WORLD);
+        break;
+    }
 
     case ST_MESSAGE:
         for (i = 0; i < 3; i++) centred(bot, 70 + i * 16, A.msg[i], COL(31, 31, 31), 1);
@@ -2361,6 +2739,7 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         A.last_y = in->ptr_y;
     }
     A.released = A.was_down && !in->ptr_down;
+    if (A.swallow) { A.released = 0; if (!in->ptr_down) A.swallow = 0; }   /* 0.9 */
     if (A.prev_nbtn > 0) {
         if (in->pressed & K_MDOWN) A.focus = (A.focus + 1) % A.prev_nbtn;
         if (in->pressed & K_MUP) A.focus = (A.focus + A.prev_nbtn - 1) % A.prev_nbtn;

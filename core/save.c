@@ -145,10 +145,9 @@ static int unpack_section(const uint8_t *p, uint32_t len, bid_t out[SEC_CELLS])
 /* ---- world.meta ----
  *  0 "OVW2" | 4 format u16 | 6 oldest reader u16 | 8 generator u16 | 10 data version u16
  * 12 seed u64 | 20 creative u8 | 21 name[23] | 44 min y i16 | 46 height u16 | 60 crc32 of 0..59 */
-int save_read_meta(const char *dir, WorldMeta *m)
+static int read_meta_bytes(const char *dir, uint8_t b[META_LEN])
 {
     char path[SAVE_PATH_MAX + 32];
-    uint8_t b[META_LEN];
     FILE *f;
     size_t got;
     join(path, dir, "world.meta");
@@ -160,7 +159,13 @@ int save_read_meta(const char *dir, WorldMeta *m)
     if (!f) return 0;
     got = fread(b, 1, META_LEN, f);
     fclose(f);
-    if (got != META_LEN || memcmp(b, "OVW2", 4) || ow_r32(b + 60) != ow_crc32(0, b, 60)) return 0;
+    return got == META_LEN && !memcmp(b, "OVW2", 4) && ow_r32(b + 60) == ow_crc32(0, b, 60);
+}
+
+int save_read_meta(const char *dir, WorldMeta *m)
+{
+    uint8_t b[META_LEN];
+    if (!read_meta_bytes(dir, b)) return 0;
     memset(m, 0, sizeof(*m));
     m->format = (uint16_t)ow_r16(b + 4);
     m->min_reader = (uint16_t)ow_r16(b + 6);
@@ -191,12 +196,10 @@ int save_is_world_file(const char *n)
     return 0;
 }
 
-/* writes world.meta through world.tmp; a cut between the two leaves world.tmp, which save_read_meta accepts */
+static int write_meta_bytes(const char *dir, uint8_t b[META_LEN]);
 static int write_meta(const char *dir, const WorldMeta *m)
 {
-    char path[SAVE_PATH_MAX + 32], tmp[SAVE_PATH_MAX + 32];
     uint8_t b[META_LEN];
-    FILE *f;
     memset(b, 0, sizeof(b));
     memcpy(b, "OVW2", 4);
     ow_w16(b + 4, SAVE_FORMAT);
@@ -209,6 +212,25 @@ static int write_meta(const char *dir, const WorldMeta *m)
     { int i; for (i = 0; i < 23 && m->name[i]; i++) b[21 + i] = (uint8_t)m->name[i]; }
     ow_w16(b + 44, 0);
     ow_w16(b + 46, WORLD_H);
+    return write_meta_bytes(dir, b);
+}
+
+/* 0.9: a new name for a world, its other bytes kept as they are (the title screen's Rename) */
+int save_set_name(const char *dir, const char *name)
+{
+    uint8_t b[META_LEN];
+    int i;
+    if (!read_meta_bytes(dir, b) || ow_r16(b + 6) > SAVE_FORMAT) return 0;
+    memset(b + 21, 0, 23);
+    for (i = 0; i < 23 && name[i]; i++) b[21 + i] = (uint8_t)name[i];
+    return write_meta_bytes(dir, b);
+}
+
+/* writes world.meta through world.tmp; a cut between the two leaves world.tmp, which save_read_meta accepts */
+static int write_meta_bytes(const char *dir, uint8_t b[META_LEN])
+{
+    char path[SAVE_PATH_MAX + 32], tmp[SAVE_PATH_MAX + 32];
+    FILE *f;
     ow_w32(b + 60, ow_crc32(0, b, 60));
     join(tmp, dir, "world.tmp");
     f = fopen(tmp, "wb");

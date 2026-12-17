@@ -34,31 +34,7 @@ static uint32_t canvas_rgba[CANVAS_MAX * CANVAS_H];
 static Canvas canvas = { canvas_px, 256, CANVAS_H };
 
 /* ---------------------------------------------------------------- input */
-static uint32_t keybits(WPARAM k)
-{
-    switch (k) {
-    case 'W': return K_UP;
-    case 'S': return K_DOWN;
-    case 'A': return K_LEFT;
-    case 'D': return K_RIGHT;
-    case VK_UP: return K_UP | K_MUP;
-    case VK_DOWN: return K_DOWN | K_MDOWN;
-    case VK_LEFT: return K_LEFT;
-    case VK_RIGHT: return K_RIGHT;
-    case VK_SPACE: return K_JUMP;
-    case VK_SHIFT: return K_SNEAK;
-    case VK_ESCAPE: return K_PAUSE | K_BACK;
-    case VK_LBUTTON: return K_BREAK;
-    case VK_RBUTTON: return K_PLACE;
-    case VK_BACK: return K_BACK;
-    case VK_RETURN: return K_OK;
-    case VK_TAB: return K_MDOWN;
-    case 'E': return K_CRAFT;
-    case 'F': return K_FLY;
-    case 'C': return K_ZOOM;                        /* 0.7.5: hold to zoom */
-    default: return 0;
-    }
-}
+/* 0.9: what each key does comes from app_key_bits (app/app.c), which follows the player's key bindings */
 
 /* number keys 1..9, 0, - and = pick hotbar slots 1..12 */
 static int slot_of(const OwWin *w)
@@ -625,6 +601,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     Platform p;
     char exe[256];
     int frames = 0, fps_ms = 0, quads = 0;
+    uint8_t mouse_was[3] = { 0, 0, 0 };
     (void)prev; (void)cmd;
 
     ow_win_exe_dir(exe, sizeof(exe));
@@ -672,8 +649,15 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 
         memset(&in, 0, sizeof(in));
         for (k = 0; k < 256; k++) {
-            if (win.held[k]) in.held |= keybits((WPARAM)k);
-            if (win.pressed[k]) in.pressed |= keybits((WPARAM)k);
+            if (win.held[k]) in.held |= app_key_bits(k);
+            if (win.pressed[k]) {
+                in.pressed |= app_key_bits(k);
+                if (!in.key) in.key = k;                /* 0.9: for binding a key */
+            }
+        }
+        for (k = VK_LBUTTON; k <= VK_RBUTTON; k++) {   /* 0.9: mouse buttons outside mouse-look, from held */
+            if (win.held[k] && !mouse_was[k] && !in.key) in.key = k;
+            mouse_was[k] = win.held[k];
         }
         if (win.look_lost) in.pressed |= K_PAUSE;
         in.wheel = win.wheel;
