@@ -56,6 +56,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.7.3 | Polish pass: recipe book, 3D icons, wood sets, Beta movement, hand, chunk stall, sponge, cobweb, bee sized spiders | On main |
 | 0.7.4 | Speed and settings: no save pause when ground leaves the view, faster loading, frame time, fuller settings | On main |
 | 0.7.5 | Built-in mod picks: cave culling, nearby edits first, zoom, minimap, coordinates, wear readout, Check replay, settings fixes | On main |
+| 0.7.6 | New screens: Bedrock-style inventory, DSi top screen map and player, settings in tabs, PC HUD; DSi round view with fog fits the hardware | On branch `screens-0.7.6` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -72,7 +73,7 @@ power cuts: 467 kept the old state, 1 the new
 sim digest: 96BA817F
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
-DSi view, busiest spot: biomes 2627 (0.5 terrain 2628), classic 2673; at 16 blocks view, biomes 1141
+DSi view, busiest spot: biomes 1355 (0.5 terrain 1352), classic 771; at 24 blocks view, biomes 667
 creatures 0.6: 513 dungeon rooms in 64x64 columns, night 0 animals 8 monsters, pig gave 1 porkchop
 self-check hash: 9D79E90B
 all core tests passed
@@ -125,7 +126,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Rendering.**
 - Windows: OpenGL 1.1 fixed pipeline from the quad pool.
-- DS: the hardware allows about 2,048 polygons per frame (about 1,536 quads), one 16x16 texture per tex id, so greedy-merged quads rely on whole-texture repeat. View distance and mob count are limited by this, not by RAM.
+- DS: the hardware holds 6,144 vertices a frame, about 1,536 squares (its 2,048 polygon count does not bind first), one 16x16 texture per tex id, so greedy-merged quads rely on whole-texture repeat. View distance and mob count are limited by this, not by RAM.
 
 **Saving (v1, what ships).** `world.meta` (48 bytes, "OVW1") plus one append-only `save.oww` log of CRC-protected records (SECTION, PLAYER, COMMIT, RLE one byte per cell). Everything after the last COMMIT is ignored, so a power cut loses at most the checkpoint being written. Compaction goes through `save.tmp`/`save.bak`. Newer-build worlds open read-only; damaged sections are reported (toast) instead of silently regenerated.
 
@@ -217,7 +218,7 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 3. **Replay limits**: a recording only verifies if started on a world with no earlier edits (it replays from the seed). Since 0.5.1 the in-game toggle warns ("Recording: edited world, may not replay").
 4. `core_check()` and `sim_selftest()` are two separate checks; the old one still has its own copy of the movement script rather than going through `sim_step`. Harmless.
 5. **Original DS**: not a target (Mason, 2026-12-16). DSi memory is about 7 MB of 16 MB; an original DS (4 MB) may refuse to start a world, and that is accepted.
-6. **DSi polygons**: the busiest spot at the 32-block view sends about 2,630 polygons, over the hardware's 2,048; Settings > View (16 blocks, about 1,140) is the fix when it stutters. The 0.7.5 cave culling barely helps there (about 1% at the surface), so this stays open.
+6. **DSi polygons** (solved in 0.7.6, not yet seen on hardware): the real limit is vertex memory, 6,144 vertices or about 1,536 squares a frame (the 2,048 polygon count is not the one that binds). The view is now drawn round, 32 blocks on Far and 24 on Near, with fog at its edge, and only on-screen squares are sent. The busiest spot measured went from about 2,830 squares to about 1,400, and 150 are kept back for creatures, items and the hand.
 
 ### Fixed since this list was first written
 - The 4,096-section save cap (save v2, 0.3); the 16-bit block memory re-measure (0.3: about 7 MB on DSi); `build/` in git.
@@ -384,6 +385,18 @@ Built on branch `speed-extras-0.7.5`. Mason picked items 1 to 4, 13 and 20 to 22
 - Check numbers unchanged: self-check `9D79E90B`, sim `96BA817F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: culling counts and a sealed room (1 of 392 sections seen) in test_core; settings, zoom, map tap and a recorded replay that Check replay reports as matching, in both app layouts. Not play-tested on PC or DSi.
 
+### New screens and a lighter DSi view (0.7.6)
+Built on branch `screens-0.7.6`. Mason's answers: no classic layout setting; the DSi top screen shows the map and the player while the inventory is open; drop the 32-block view only if nothing else fits (it wasn't needed).
+- Inventory (app.c `inv_screen`): tabs Build, Equip, Items, Nature; a 5 x 3 grid with pages; a details pane with Craft (tap one, hold 30 frames for all) and Other way; PC search with typed focus. Inventory, armor column, player picture (`draw_player`), Move, Throw and the Can make filter below. Chest Take all / Put all; furnace bars.
+- DSi top screen during the inventory: 120 x 120 map, the player at 4x, health, food, armor, position and facing.
+- Settings: tabs Video, Controls, Map, World; switches, sliders that stop at their ends, segmented buttons. Record replay only from pause, the parity check only from the title. Zoom stays a key or button.
+- PC HUD: hearts above the hotbar's left end, food at the right, armor and air above.
+- DSi drawing (plat/ds/main.c, core/mesh.c): `DS_REACH` 32 on Far, 24 on Near; sections past reach+14 skipped, squares past reach-14 tested with `quad_within` (nearest point of the square). Hardware fog from 0.75 x reach to reach, colour matched to the sky, table worked out from the projection's depth curve. Each square is also tested against the screen (`quad_in_view`), which cut squares sent at the busiest spot from about 3,150 to about 1,400. `MAX_SUBMIT` 1,500 with 150 kept back for creatures, drops, water and the hand. Greedy merging and a nearest-first budget were already in.
+- Measured (16 yaws at 12 spots): busiest kept 2,832 -> about 1,400 on Far, 667 on Near; classic terrain 771.
+- Check numbers unchanged: self-check `9D79E90B`, sim `96BA817F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
+- Not seen yet: the fog and frame rate on a real DSi or melonDS.
+- Next speed idea, not built: keep each section's squares as a ready display list on the DSi so the CPU sends one block per section, which needs a hardware test to measure.
+
 ### M9 Weather, sound, extras
 ### M10 Modern target
 Taller worlds, modern blocks and mechanics. The v2 format already stores names and a height, so a converter should rarely be needed.
@@ -403,7 +416,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
 - A world-picker screen with delete/rename/world info.
-- Settings: view distance on PC is adjustable; on DSi it is 32 or 16 blocks. Add key rebinding on PC.
+- Settings: view distance on PC is adjustable; on DSi it is 32 or 24 blocks. Add key rebinding on PC.
 - Documentation of the file formats for outside tools.
 
 ---
@@ -415,7 +428,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 | Names | Game: Voxel X (repo Voxel-X), was OstieCraft up to 0.2. Shared engine: ow-core. |
 | Target | 1.0 = Beta 1.7.3 features and behaviour on PC and DSi; DSi only, not the original DS |
 | New terrain | Added as a new generator version; old versions stay unchanged and selectable |
-| DSi view | In-game setting: 32 blocks (default) or 16 |
+| DSi view | In-game setting: 32 blocks (default) or 24, drawn round with fog (0.7.6) |
 | Settings | One shared list: the PC gets the full set, the DSi a trimmed set, later ports a sensible subset (Mason, 0.7.4) |
 | Work flow | Each version on a branch, merged when Mason says; long play tests are his to do or skip |
 | Seed/terrain | "Beta-like, not identical": own integer generator; seeds do not match real Beta |
@@ -428,7 +441,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 11. Honest limits to keep in mind
 
-- The DSi's 2,048-polygon-per-frame limit caps view distance and how many mobs can be seen. **Mechanics parity with Beta is realistic; draw-distance and visual parity are not.**
+- The DSi's limit of about 1,536 squares a frame (6,144 vertices) caps view distance and how many mobs can be seen. **Mechanics parity with Beta is realistic; draw-distance and visual parity are not.**
 - "Best of modern Java and Bedrock" is a long road; each step is gated by tests so the project does not rot.
 - Everything here was developed and tested in a sandbox. Until it runs on a real DSi, treat performance numbers (about 30 fps) and the 16 MB memory budget as **estimates**.
 
@@ -436,6 +449,6 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 ## 12. Suggested order for the next session
 
-1. Merge 0.7.4 when Mason says.
-2. Then 0.8 as the plan doc lists it (rebase `home-farming-0.8` first), after a sweep of 0.7.4 and earlier.
+1. Merge 0.7.6 when Mason says.
+2. Then 0.8 as the plan doc lists it (rebase `home-farming-0.8` first), after a sweep of 0.7.6 and earlier.
 3. When Mason has time: run the CI-built `.nds` on the DSi and check **both** parity hashes (`9D79E90B` and `sim 96BA817F`), and try a circuit, the Nether, a sapling and armor on both machines.

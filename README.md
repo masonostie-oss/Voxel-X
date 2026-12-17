@@ -1,4 +1,4 @@
-# Voxel X 0.7.5
+# Voxel X 0.7.6
 
 This game was called OstieCraft up to 0.2.
 
@@ -136,6 +136,13 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## New screens and a lighter DSi view (0.7.6)
+- **Inventory and crafting** are one screen, in the style of current Bedrock: tabs for Build, Equip, Items and Nature, a grid of what you can make, and a details pane with **Craft** (tap makes one, hold makes as many as you can) and *Other way* for recipes with more than one. On PC a Search box finds a recipe by name. Your inventory, armor and a picture of your player sit below. Chests have *Take all* and *Put all*; furnaces show bars for fuel and progress.
+- **The DSi's top screen** shows the map, your player, health, food, armor, where you are and which way you face while the inventory is open.
+- **Settings** are sorted into tabs: Video, Controls, Map and World, with switches, sliders that stop at their ends, and Record replay from the pause menu. The PC has the full set (view 4 to 10, field of view, brightness, hand, frame time, full screen, vsync); the DSi has view, brightness, hand and frame time.
+- **PC HUD**: hearts above the left end of the hotbar, food at the right, armor and air above them, as in Minecraft.
+- **DSi view**: the ground is drawn round, not square, and fades into the sky with the hardware fog. Far (32 blocks) and Near (24) both now fit what the DSi can hold (about 1,536 squares a frame): the busiest spot tested went from about 2,830 to about 1,400. The DSi also only sends squares that are on screen, and keeps 150 back for creatures, items and the hand.
+
 ## Map, zoom and replays (0.7.5)
 - **Minimap**, on by default. On the DSi it fills the lower screen's left side, north up, a pixel a block, with what you hold, uses left on a tool, armor points and how worn each piece is beside it. A tap on the map makes it large (two pixels a block over the whole screen), another tap hides it and brings back the old control hints. On PC it sits at the top right. Settings > Map picks small, large or off on both. There is no map in the Nether.
 - **Coordinates and facing** are always shown: x and z, then height and N/S/E/W, at the top of the DSi's lower screen; above the map on PC. North is -z, as in Minecraft.
@@ -185,4 +192,4 @@ See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems
 ## Not in yet
 Sound. Villages and other structures (after 1.0). Dyes and beds (planned before 1.0). Fire, and torches burning out. Creepers charged by lightning (with weather, 0.9).
 At most 64 chests and furnaces per world.
-View distance on the DSi is short: 32 blocks (Settings > View can set 16, which draws about half as much and runs smoother in busy biomes; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.
+View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.
