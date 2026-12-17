@@ -145,6 +145,11 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - **Bug fixes:** a portal built over a chest on the far side spills it instead of losing it; a new chest always starts empty; armor guards against dispenser arrows; going back from far out in the Nether lands you in the overworld.
 - The creative list now has every plain item.
 - Worlds saved by 0.9.3 open read-only in 0.9.1. Replays from before 0.9.3 don't play.
+## Controller and touch (0.9.2)
+- **Controller (PC):** an Xbox-style controller works as soon as it is plugged in. Left stick moves, right stick looks, right trigger digs and attacks, left trigger places and uses, bumpers change the hotbar slot, A jumps, B sneaks, X throws the held stack, Y opens your items, Start pauses, View flies in creative, clicking the left stick zooms. In menus the stick or d-pad moves a yellow highlight between buttons and slots, A picks and B goes back. Keyboard and mouse still work alongside it.
+- **Settings > Gamepad (PC):** stick look speed, invert stick Y, and vibration (a short shake when hurt or near a blast).
+- **Touch:** drag a stack from slot to slot in the inventory, chests, dispensers and furnaces ("half" mode splits it), swipe the recipe grid to change page, swipe lists and settings to scroll, bigger tap areas for the close button and the setting sliders, and a tap that slips a little past a slot's edge still counts. On the DSi the d-pad moves the menu highlight too.
+- **Keys (PC):** Alt and the middle mouse button can be bound, Alt no longer freezes the game, and one doubled key in settings.txt no longer resets all the others.
 
 ## Sound and music (0.9.1)
 - **Sound:** steps and digging that sound like what you walk on and dig, every creature, explosions, fire, water, rain and thunder, doors, chests, redstone parts, bows, minecarts, boats, note blocks (the block below picks the instrument) and jukeboxes. Sounds fade with distance.
@@ -255,6 +260,6 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Controller and touch polish (1.0). Villages and other structures (after 1.0). Torches never burn out, as in Beta.
+Villages and other structures (after 1.0). Torches never burn out, as in Beta.
 At most 1,024 chests, furnaces and signs per world (0.8.3; it was 64).
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.

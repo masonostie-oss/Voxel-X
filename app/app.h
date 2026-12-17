@@ -16,8 +16,23 @@ enum {
     K_PAUSE = 1 << 8, K_NEXT = 1 << 9, K_PREV = 1 << 10, K_FLY = 1 << 11,
     K_CRAFT = 1 << 12, K_OK = 1 << 13, K_BACK = 1 << 14,
     K_MUP = 1 << 15, K_MDOWN = 1 << 16,
-    K_ZOOM = 1 << 17                  /* 0.7.5: held to zoom (PC: C) */
+    K_ZOOM = 1 << 17,                 /* 0.7.5: held to zoom (PC: C) */
+    K_MLEFT = 1 << 18, K_MRIGHT = 1 << 19,   /* 0.9.2: menu focus left and right (arrows, the d-pad) */
+    K_DROP = 1 << 20                  /* 0.9.2: throw the held stack (a controller's X) */
 };
+
+/* 0.9.2: a game controller as the platform reads it (PC: XInput). The button bits are XInput's own; sticks are
+ * -32768..32767 with up and right positive, triggers 0..255. The app turns it into K_ bits, look and menu focus,
+ * so a controller never reaches the key bindings */
+enum { PAD_UP = 0x0001, PAD_DOWN = 0x0002, PAD_LEFT = 0x0004, PAD_RIGHT = 0x0008, PAD_START = 0x0010,
+       PAD_BACK = 0x0020, PAD_LS = 0x0040, PAD_RS = 0x0080, PAD_LB = 0x0100, PAD_RB = 0x0200,
+       PAD_A = 0x1000, PAD_B = 0x2000, PAD_X = 0x4000, PAD_Y = 0x8000 };
+typedef struct {
+    int on;                           /* a controller is connected */
+    uint16_t buttons;
+    uint8_t lt, rt;
+    int16_t lx, ly, rx, ry;
+} Pad;
 
 typedef struct {
     uint32_t held, pressed;
@@ -29,6 +44,7 @@ typedef struct {
     char ch;                          /* typed character, else 0 */
     const char *dropped;              /* folder dragged onto the window (PC) */
     int key;                          /* 0.9 (PC): a key or mouse button that went down this frame, as a key code, else 0 */
+    Pad pad;                          /* 0.9.2: the first connected controller, if any */
 } Input;
 
 /* 0.9 (PC): rebindable keys. Key codes are Windows virtual-key numbers (1 left mouse, 2 right mouse, 'A'..'Z',
@@ -112,6 +128,9 @@ Sim *app_sim(void);                   /* 0.7.3: for the tests */
 const MapData *app_held_map(void);    /* 0.8.3: for the tests: the map in the hand, NULL if none (or blank) */
 const char *app_message(void);        /* 0.7.5: for the tests: the message box's first line, or NULL */
 const char *app_toast(void);          /* 0.8: for the tests: the short message showing, or NULL */
+int  app_rumble(void);                /* 0.9.2: how hard the controller should shake now, 0..100 (0 off) */
+int  app_focus(void);                 /* 0.9.2: for the tests: the focused widget's number this frame, -1 none */
+int  app_focus_slot(void);            /* 0.9.2: for the tests: the inventory slot that has focus, -1 none */
 
 /* 0.8.3: what the DSi needs to write on signs and draw the fishing line, worked out here so the tests can check it.
  * The sign font: the 6x10 glyphs in 8x10 cells, 16 to a row, in a 128x64 RGB555 texture (bit 15 = opaque). */
