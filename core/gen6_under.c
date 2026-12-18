@@ -286,12 +286,25 @@ static int sea_skin(HSrc *s, int x, int wy, int z)
     return 0;
 }
 
+/* 0.9.5: sand (and a beach's gravel) lies in the top few blocks of sandy land. A section cannot see the block over
+ * its top layer, so there a cave keeps the ground under the top 7 blocks of sandy land: no sand hangs over a cave */
+static int sandy(HSrc *s, int x, int z, int h)
+{
+    int b = s->c ? s->c->biome[z][x] : g6_biome(s->seed, s->x0 + x, s->z0 + z);
+    return b == BIOME_DESERT || b == BIOME_BEACH || b == BIOME_ICE_DESERT || h < SEA_LEVEL + 3;
+}
+
 static void skin_pass(uint16_t m[256], int y0, HSrc *s)
 {
     int i, x;
     for (i = 0; i < 256; i++) if (m[i]) {
         int wy = y0 + (i >> 4), z = i & 15;
-        for (x = 0; x < 16; x++) if ((m[i] >> x & 1) && sea_skin(s, x, wy, z)) m[i] &= (uint16_t)~(1u << x);
+        for (x = 0; x < 16; x++) if (m[i] >> x & 1) {
+            int h;
+            if (sea_skin(s, x, wy, z)) { m[i] &= (uint16_t)~(1u << x); continue; }
+            if (i < 240 || wy + 1 < (h = hs_get(s, x, z)) - 6 || wy + 1 > h || !sandy(s, x, z, h)) continue;
+            m[i] &= (uint16_t)~(1u << x);
+        }
     }
 }
 
@@ -381,6 +394,10 @@ static const Lake *lake_get(uint64_t seed, int32_t cx, int32_t cz)   /* cx, cz e
     L->seed = seed; L->cx = cx; L->cz = cz; L->ok = 1;
     return L;
 }
+
+/* for the tests: the lake an even chunk holds (0 none, 1 water, 2 lava) */
+int g6_lake_kind(uint64_t seed, int32_t cx, int32_t cz);
+int g6_lake_kind(uint64_t seed, int32_t cx, int32_t cz) { return (cx | cz) & 1 ? 0 : lake_get(seed, cx, cz)->kind; }
 
 static int lake_cell(const Lake *L, int32_t x, int y, int32_t z)   /* the layer (0 to 7) if the lake holds x, y, z, else -1 */
 {
@@ -485,7 +502,8 @@ int g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS])
             if (oy + y <= 10) { *p = B_LAVA; lamps = 1; } else *p = B_AIR;
         }
     }
-    /* lakes: water or lava below, air above, ice on top in snowy lands; bare dirt beside a lake's air turns to grass;
+    /* lakes (0.9.5: never in or beside a column under water, such as a river: there the land stays as it was):
+     * water or lava below, air above, ice on top in snowy lands; bare dirt beside a lake's air turns to grass;
      * a lava lake is walled with stone wherever it would meet air or water */
     for (i = 0; i < n; i++) {
         const Lake *L = lk[i];
@@ -498,6 +516,7 @@ int g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS])
                 int32_t wx = c->cx * 16 + x, wz = c->cz * 16 + z;
                 int l = lake_cell(L, wx, wy, wz);
                 bid_t *p = &out[CIDX(x, y, z)];
+                if (c->wet[z + 1][x + 1] | c->wet[z][x + 1] | c->wet[z + 2][x + 1] | c->wet[z + 1][x] | c->wet[z + 1][x + 2]) continue;
                 if (l >= 4) *p = B_AIR;
                 else if (l >= 0) { *p = (l == 3 && L->freeze) ? (bid_t)B_ICE : liq; lamps |= lava; }
                 else if (ly >= 3 && *p == B_DIRT && lake_cell(L, wx, wy + 1, wz) >= 4) *p = B_GRASS;
@@ -516,12 +535,23 @@ int g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS])
  * chunk, so a section applies those of the 3 x 3 chunks around it, in a fixed order: the same either side of an edge */
 typedef struct { uint8_t tries, n, top; } OreKind;
 static const OreKind ORES[8] = {
-    { 20, 28, 128 }, { 10, 28, 128 }, { 20, 14, 128 }, { 20, 8, 64 },
+    { 20, 28, 128 }, { 10, 28, 128 }, { 20, 22, 128 }, { 20, 8, 64 },
     { 2, 8, 32 }, { 8, 7, 16 }, { 1, 7, 16 }, { 1, 6, 0 },     /* top 0, lapis: 0 to 30, most near 15 */
 };
 static const bid_t ORE_ID[8] = { B_DIRT, B_GRAVEL, B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_REDSTONE_ORE, B_DIAMOND_ORE, B_LAPIS_ORE };
 
-static void vein(int32_t sx, int sy0, int32_t sz, int n, uint32_t vs, bid_t id, int32_t ox, int oy, int32_t oz, bid_t out[SEC_CELLS])
+/* 0.9.5: gravel never lies over a cell that caves or lakes open (the one under a section's floor too), so none falls */
+typedef struct { uint64_t seed; int32_t cx, cz; int sy; const uint16_t *m[2]; } OreCtx;   /* m: looked up when first needed */
+
+static int open_below(OreCtx *o, int lx, int ly, int lz)
+{
+    int k = ly > 0 ? 0 : 1, y = ly > 0 ? ly - 1 : 15;
+    if (o->sy - k < 0) return 0;
+    if (!o->m[k]) o->m[k] = open_mask(o->seed, o->cx, o->sy - k, o->cz, g6_col(o->seed, o->cx, o->cz));   /* the column being made */
+    return o->m[k][(y << 4) | lz] >> lx & 1;
+}
+
+static void vein(OreCtx *o, int32_t sx, int sy0, int32_t sz, int n, uint32_t vs, bid_t id, int32_t ox, int oy, int32_t oz, bid_t out[SEC_CELLS])
 {
     uint16_t yaw = (uint16_t)(vs >> 16);
     int32_t cp = 4096 - (int32_t)((vs & 0xFF) << 2);    /* 1/64 blocks a step: up to a quarter block across */
@@ -537,7 +567,7 @@ static void vein(int32_t sx, int sy0, int32_t sz, int n, uint32_t vs, bid_t id, 
         bid_t *p;
         if ((unsigned)lx > 15 || (unsigned)ly > 15 || (unsigned)lz > 15) continue;
         p = &out[CIDX(lx, ly, lz)];
-        if (*p == B_STONE) *p = id;
+        if (*p == B_STONE && (id != B_GRAVEL || !open_below(o, lx, ly, lz))) *p = id;
     }
 }
 
@@ -545,18 +575,20 @@ void g6_ores(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]
 {
     int32_t ox = cx * 16, oz = cz * 16, i, j;
     int oy = sy * 16, k, t;
+    OreCtx o;
+    o.seed = seed; o.cx = cx; o.cz = cz; o.sy = sy; o.m[0] = o.m[1] = NULL;
     for (j = cz - 1; j <= cz + 1; j++) for (i = cx - 1; i <= cx + 1; i++) {
         uint32_t rs = gen_hash(seed, i, 0x0E, j, SALT_ORE) | 1u;
         for (k = 0; k < 8; k++) {
-            const OreKind *o = &ORES[k];
-            int reach = (o->n >> 3) + 2;
-            for (t = 0; t < o->tries; t++) {
+            const OreKind *ok = &ORES[k];
+            int reach = (ok->n >> 3) + 2;
+            for (t = 0; t < ok->tries; t++) {
                 int32_t x = i * 16 + rnd(&rs, 16), z = j * 16 + rnd(&rs, 16);
-                int y = o->top ? rnd(&rs, o->top) : rnd(&rs, 16) + rnd(&rs, 16);
+                int y = ok->top ? rnd(&rs, ok->top) : rnd(&rs, 16) + rnd(&rs, 16);
                 uint32_t vs = xs(&rs);
                 if (y + reach < oy || y - reach > oy + 15 || x + reach < ox || x - reach > ox + 15
                     || z + reach < oz || z - reach > oz + 15) continue;
-                vein(x, y, z, o->n, vs, ORE_ID[k], ox, oy, oz, out);
+                vein(&o, x, y, z, ok->n, vs, ORE_ID[k], ox, oy, oz, out);
             }
         }
     }
