@@ -25,6 +25,7 @@ static OwWin win;
 #define win_h win.h
 
 static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, font_tex, lists;
+static GLuint crack_gl[CRACK_STAGES], shadow_gl;   /* 0.9.6 */
 #define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * WORLD_SECS_Y)
 static uint32_t cache_rev[SLOTS];
 /* 0.7.3: what each display list holds now, so a stale list can still be drawn until it is rebuilt */
@@ -144,6 +145,26 @@ static void gl_setup(void)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE, f);
+    }
+    {   /* 0.9.6: the digging cracks (dark lines a little see-through, lighter chips more so) and the soft shadow */
+        uint16_t px[256];
+        uint8_t rgba[256 * 4], al[256];
+        glGenTextures(CRACK_STAGES, crack_gl);
+        for (t = 0; t <= CRACK_STAGES; t++) {
+            if (t < CRACK_STAGES) crack_tex(t, px);
+            else shadow_tex(px, al);
+            for (i = 0; i < 256; i++) {
+                rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
+                rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
+                rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
+                rgba[i * 4 + 3] = t == CRACK_STAGES ? al[i] : !(px[i] & 0x8000) ? 0 : (px[i] & 31) < 10 ? 170 : 110;
+            }
+            if (t == CRACK_STAGES) glGenTextures(1, &shadow_gl);
+            glBindTexture(GL_TEXTURE_2D, t < CRACK_STAGES ? crack_gl[t] : shadow_gl);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, t < CRACK_STAGES ? GL_NEAREST : GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, t < CRACK_STAGES ? GL_NEAREST : GL_LINEAR);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        }
     }
     lists = glGenLists(SLOTS * 2);
 }
@@ -560,6 +581,84 @@ static void draw_hand(const Scene *sc)
     glDisable(GL_TEXTURE_2D);
 }
 
+/* 0.9.6: what lies on the world's faces: soft shadows under creatures and drops (FX_SHADOW_PC, nearest first) and the
+ * dug block's cracks. See-through, pulled a little toward the eye so they never flicker into the faces under them */
+static void draw_marks(const Scene *sc)
+{
+    static FxShadow sh[FX_SHADOW_PC];
+    static const float uvs[4][2] = { {0,0},{1,0},{1,1},{0,1} };
+    fx32 cq[3][4][3];
+    uint8_t cuv[3][4][2];
+    int n, i, k;
+    glEnable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-1.0f, -2.0f);
+    if ((n = fx_shadow_quads(sc, FX_SHADOW_PC, sh)) != 0) {
+        glBindTexture(GL_TEXTURE_2D, shadow_gl);
+        glBegin(GL_QUADS);
+        for (i = 0; i < n; i++) {
+            glColor4f(0, 0, 0, sh[i].alpha / 18.0f);
+            for (k = 0; k < 4; k++) {
+                glTexCoord2f(uvs[k][0], uvs[k][1]);
+                glVertex3f(sh[i].q[k][0] / 4096.0f, sh[i].q[k][1] / 4096.0f, sh[i].q[k][2] / 4096.0f);
+            }
+        }
+        glEnd();
+    }
+    if (sc->crack && (n = crack_quads(sc, cq, cuv)) != 0) {
+        float l = lum(QUAD_LIGHT(world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)), sc->dark));
+        glBindTexture(GL_TEXTURE_2D, crack_gl[sc->crack - 1]);
+        glColor4f(l, l, l, 1);
+        glBegin(GL_QUADS);
+        for (i = 0; i < n; i++) for (k = 0; k < 4; k++) {
+            glTexCoord2f(cuv[i][k][0] / 16.0f, cuv[i][k][1] / 16.0f);
+            glVertex3f(cq[i][k][0] / 4096.0f, cq[i][k][1] / 4096.0f, cq[i][k][2] / 4096.0f);
+        }
+        glEnd();
+    }
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST);
+    glEnable(GL_CULL_FACE);
+    glColor4f(1, 1, 1, 1);
+}
+
+/* 0.9.6: particles, small squares facing the eye: the solid bits first, then smoke, splashes and the like blended */
+static void draw_particles(const Scene *sc)
+{
+    static FxQuad q[FX_PART_PC];
+    int n, i, k, pass;
+    if (sc->fx == FX_OFF || !(n = fx_particle_quads(sc, FX_PART_PC, q))) return;
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_ALPHA_TEST);
+    for (pass = 0; pass < 2; pass++) {
+        if (pass) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE); }
+        glBegin(GL_QUADS);
+        for (i = 0; i < n; i++) {
+            float l;
+            if ((q[i].alpha < 31) != pass) continue;
+            l = lum(q[i].light);
+            glColor4f((q[i].col & 31) / 31.0f * l, ((q[i].col >> 5) & 31) / 31.0f * l, ((q[i].col >> 10) & 31) / 31.0f * l,
+                      q[i].alpha / 31.0f);
+            for (k = 0; k < 4; k++) glVertex3f(q[i].q[k][0] / 4096.0f, q[i].q[k][1] / 4096.0f, q[i].q[k][2] / 4096.0f);
+        }
+        glEnd();
+    }
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
+}
+
 static void draw_world(const Scene *sc, int *quads)
 {
     static int visible[SLOTS];
@@ -671,10 +770,12 @@ static void draw_world(const Scene *sc, int *quads)
     }
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+    draw_marks(sc);                                  /* 0.9.6: shadows and cracks */
     draw_drops(sc, ex, ey, ez);
     draw_mobs(sc, ex, ey, ez);
     draw_notes(sc, ex, ey, ez);                      /* 0.9 */
     draw_signs(sc, ex, ey, ez);
+    draw_particles(sc);                              /* 0.9.6 */
     if (sc->rain || sc->bolt) draw_weather(sc, ex, ey, ez);   /* 0.9 */
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);
