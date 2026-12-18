@@ -5569,49 +5569,53 @@ static void test_qol094(void)
 static void test_terrain095(void)
 {
     enum { N = 8 };
+    static const int32_t AT[2][2] = { { -30, 50 }, { -50, 12 } };   /* desert, savanna and a river; taiga, forest and sea */
     static bid_t area[N * N][WORLD_SECS_Y * SEC_CELLS];
     static bid_t a[SEC_CELLS], b[SEC_CELLS];
     const uint64_t seed = 12345;
-    int seen[BIOME_ALL] = { 0 }, nb = 0, maxh = 0, i, cx, cz, sy, x, y, z, agree = 1;
+    int seen[BIOME_ALL] = { 0 }, nb = 0, maxh = 0, i, k, cx, cz, sy, x, y, z, agree = 1;
     long ocean = 0, river = 0, trees = 0, cactus = 0, snow = 0, floating = 0, touching = 0;
 
-    for (cz = 0; cz < N; cz++) for (cx = 0; cx < N; cx++) {
-        const G6Col *c;
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) gen_section(seed, 6, cx, sy, cz, area[cz * N + cx] + sy * SEC_CELLS);
-        c = g6_col(seed, cx, cz);
-        for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-            ocean += c->biome[z][x] == BIOME_OCEAN;
-            river += c->biome[z][x] == BIOME_RIVER;
-            if (c->h[z + 1][x + 1] > maxh) maxh = c->h[z + 1][x + 1];
-            if (c->biome[z][x] != gen_biome_at(seed, 6, cx * 16 + x, cz * 16 + z)) agree = 0;
+    for (k = 0; k < 2; k++) {
+        for (cz = 0; cz < N; cz++) for (cx = 0; cx < N; cx++) {
+            int32_t X = AT[k][0] + cx, Z = AT[k][1] + cz;
+            const G6Col *c;
+            for (sy = 0; sy < WORLD_SECS_Y; sy++) gen_section(seed, 6, X, sy, Z, area[cz * N + cx] + sy * SEC_CELLS);
+            c = g6_col(seed, X, Z);
+            for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+                ocean += c->biome[z][x] == BIOME_OCEAN;
+                river += c->biome[z][x] == BIOME_RIVER;
+                if (c->h[z + 1][x + 1] > maxh) maxh = c->h[z + 1][x + 1];
+                if (c->biome[z][x] != gen_biome_at(seed, 6, X * 16 + x, Z * 16 + z)) agree = 0;
+            }
         }
-    }
-    for (cz = 0; cz < N; cz++) for (cx = 0; cx < N; cx++) for (y = 1; y < WORLD_H; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-        const bid_t *col = area[cz * N + cx];
-        bid_t id = col[(y >> 4) * SEC_CELLS + CIDX(x, y & 15, z)], below = col[((y - 1) >> 4) * SEC_CELLS + CIDX(x, (y - 1) & 15, z)];
-        int base = state_base(id), d;
-        if (base == B_LOG || base == B_BIRCH_LOG || base == B_SPRUCE_LOG) trees += below == B_DIRT;
-        if (id == B_SNOW_LAYER) { snow++; floating += !sim_snow_holds(below); continue; }
-        if (!(BLOCKS[id].flags & BF_PLANT) && id != B_CACTUS && id != B_SUGAR_CANE) continue;
-        if (id == B_CACTUS || id == B_SUGAR_CANE) { if (below != id) cactus += id == B_CACTUS; }
-        if (below != id && (!BLOCKS[below].solid || BLOCKS[below].liquid)) floating++;
-        if (id != B_CACTUS) continue;
-        for (d = 0; d < 4; d++) {                       /* its 4 sides, inside the area */
-            int nx = cx * 16 + x + (d == 0) - (d == 1), nz = cz * 16 + z + (d == 2) - (d == 3);
-            bid_t s;
-            if (nx < 0 || nz < 0 || nx >= N * 16 || nz >= N * 16) continue;
-            s = area[(nz >> 4) * N + (nx >> 4)][(y >> 4) * SEC_CELLS + CIDX(nx & 15, y & 15, nz & 15)];
-            if (s == B_CACTUS || BLOCKS[s].solid) touching++;
+        for (cz = 0; cz < N; cz++) for (cx = 0; cx < N; cx++) for (y = 1; y < WORLD_H; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+            const bid_t *col = area[cz * N + cx];
+            bid_t id = col[(y >> 4) * SEC_CELLS + CIDX(x, y & 15, z)], below = col[((y - 1) >> 4) * SEC_CELLS + CIDX(x, (y - 1) & 15, z)];
+            int base = state_base(id), d;
+            if (base == B_LOG || base == B_BIRCH_LOG || base == B_SPRUCE_LOG) trees += below == B_DIRT;
+            if (id == B_SNOW_LAYER) { snow++; floating += !sim_snow_holds(below); continue; }
+            if (!(BLOCKS[id].flags & BF_PLANT) && id != B_CACTUS && id != B_SUGAR_CANE) continue;
+            if (id == B_CACTUS && below != id) cactus++;
+            if (below != id && (!BLOCKS[below].solid || BLOCKS[below].liquid)) floating++;
+            if (id != B_CACTUS) continue;
+            for (d = 0; d < 4; d++) {                       /* its 4 sides, inside the area */
+                int nx = cx * 16 + x + (d == 0) - (d == 1), nz = cz * 16 + z + (d == 2) - (d == 3);
+                bid_t s;
+                if (nx < 0 || nz < 0 || nx >= N * 16 || nz >= N * 16) continue;
+                s = area[(nz >> 4) * N + (nx >> 4)][(y >> 4) * SEC_CELLS + CIDX(nx & 15, y & 15, nz & 15)];
+                if (s == B_CACTUS || BLOCKS[s].solid) touching++;
+            }
         }
     }
     for (z = -256; z < 256; z += 8) for (x = -256; x < 256; x += 8) seen[gen_biome_at(seed, 6, x, z)] = 1;
     for (i = 0; i < BIOME_ALL; i++)
         nb += seen[i] && i != BIOME_OCEAN && i != BIOME_RIVER && i != BIOME_BEACH && i != BIOME_SNOWY && i != BIOME_MOUNTAINS;
     printf("  terrain 6: biomes %d of 11, ocean %ld%%, river cells %ld, max height %d, trees %ld, cactus %ld, snow %ld, floating %ld,"
-           " cactus touching %ld\n", nb, ocean * 100 / (N * N * 256), river, maxh, trees, cactus, snow, floating, touching);
+           " cactus touching %ld\n", nb, ocean * 100 / (2 * N * N * 256), river, maxh, trees, cactus, snow, floating, touching);
     CHECK(floating == 0 && touching == 0, "terrain 6: nothing floats and no cactus touches cactus or a solid block");
     CHECK(nb >= 8 && agree, "terrain 6: most of Beta's biomes, and g6_biome agrees with the column cache");
-    CHECK(maxh > SEA_LEVEL && maxh < WORLD_H - 4 && trees > 0, "terrain 6: land, sea and trees in range");
+    CHECK(maxh > SEA_LEVEL && maxh < WORLD_H - 4 && trees > 0 && cactus > 0 && snow > 0, "terrain 6: land, trees, cactus and snow");
 
     /* order independence: the same section after other columns, from far off, in another order */
     for (i = 0; i < 3; i++) {
