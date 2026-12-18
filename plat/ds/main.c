@@ -89,7 +89,7 @@ typedef struct { uint32_t rev; uint16_t lit, dark, water; } Summary;
 #define MAX_R 3                         /* largest radius the DS front end supports */
 static Summary summary[(2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y];
 
-typedef struct { const SecSlot *s; const Summary *sum; fx32 x, y, z; int32_t dist; } Visible;
+typedef struct { const SecSlot *s; const Summary *sum; fx32 x, y, z; int32_t dist; const Column *col; } Visible;   /* 0.9.6: col */
 static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
 static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
 #define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y)
@@ -124,6 +124,7 @@ static int gather(const Scene *sc)
             int32_t dx, dy, dz;
             if (!s->quads || n >= MAX_VIS || !WORLD_SEEN(w, s)) continue;   /* 0.7.5: hidden behind solid ground */
             v.s = s;
+            v.col = c;
             v.sum = summarise(s, i * WORLD_SECS_Y + sy);
             v.x = FXI(c->cx * 16) - sc->ex;
             v.y = FXI(sy * 16) - sc->ey;
@@ -185,9 +186,15 @@ static void fog_setup(int r)
 enum { PASS_LIT, PASS_DARK, PASS_WATER };
 static int sky_dim;                    /* Scene.dark for this frame */
 
+/* 0.9.6: a grey light level (0..31) times a biome colour (RGB555) */
+static inline uint16_t tint_mul(uint16_t t, int lv)
+{
+    return RGB15(((t & 31) * lv * 33 + 512) >> 10, (((t >> 5) & 31) * lv * 33 + 512) >> 10, (((t >> 10) & 31) * lv * 33 + 512) >> 10);
+}
+
 static void draw_pass(int pass, int n, int *budget)
 {
-    int i, j, k, last = -1;
+    int i, j, k, last = -1, tk = 0;
     const MeshChunk *c;
 
     glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2) | POLY_FOG
@@ -201,6 +208,7 @@ static void draw_pass(int pass, int n, int *budget)
         for (c = v->s->mesh; c && *budget > 0; c = c->next) for (j = 0; j < c->n; j++) {
             const Quad *q = &c->q[j];
             uint8_t pos[4][3], uv[4][2];
+            uint16_t col, tc[4];
             if ((q->tex == T_WATER) != (pass == PASS_WATER)) continue;
             if (pass != PASS_WATER && (q->light == 0) != (pass == PASS_DARK)) continue;
             if (!faces_eye(q, v)) continue;
@@ -210,13 +218,24 @@ static void draw_pass(int pass, int n, int *budget)
             if (q->tex != last) {
                 last = q->tex;
                 glBindTexture(GL_TEXTURE_2D, tex_id[last]);
+                tk = tint_kind(last);
             }
             quad_corners(q, pos, uv);
             glBegin(GL_QUADS);
-            GFX_COLOR = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
-            for (k = 0; k < 4; k++) {
-                glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */
-                glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+            col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
+            if (tk && tint_corners(v->col, last, pos, tc)) {   /* 0.9.6: biome colours, a corner each */
+                int lv = col & 31;
+                for (k = 0; k < 4; k++) {
+                    GFX_COLOR = tint_mul(tc[k], lv);
+                    glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);
+                    glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+                }
+            } else {
+                GFX_COLOR = col;
+                for (k = 0; k < 4; k++) {
+                    glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */
+                    glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+                }
             }
             if (--*budget <= 0) break;
         }

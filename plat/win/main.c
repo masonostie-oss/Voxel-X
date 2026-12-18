@@ -178,7 +178,7 @@ static void set_vsync(int on)
 }
 
 /* 0.7.3: sort the quads by texture once (a counting sort), then build both lists in one walk each */
-static void compile(const SecSlot *s, GLuint list, int water, int dark)
+static void compile(const Column *col, const SecSlot *s, GLuint list, int water, int dark)
 {
     static const float shade[6] = { 0.80f, 0.80f, 1.00f, 0.50f, 0.65f, 0.65f };
     static const Quad **order;
@@ -209,10 +209,14 @@ static void compile(const SecSlot *s, GLuint list, int water, int dark)
         for (i = start[t]; i < start[t + 1]; i++) {
             const Quad *q = order[i];
             uint8_t pos[4][3], uv[4][2];
+            uint16_t tc[4];
             float l = lum(QUAD_LIGHT(q->light, dark)) * shade[QUAD_FACE(q)];
+            int tinted;
             glColor3f(l, l, l);
             quad_corners(q, pos, uv);
+            tinted = tint_corners(col, t, pos, tc);         /* 0.9.6: grass and leaves take their biome's colour */
             for (k = 0; k < 4; k++) {
+                if (tinted) glColor3f(l * (tc[k] & 31) / 31.0f, l * ((tc[k] >> 5) & 31) / 31.0f, l * ((tc[k] >> 10) & 31) / 31.0f);
                 glTexCoord2f(uv[k][0] * 0.25f, uv[k][1] * 0.25f);   /* quarter blocks */
                 glVertex3f(pos[k][0] * 0.25f, pos[k][1] * 0.25f, pos[k][2] * 0.25f);
             }
@@ -651,8 +655,8 @@ static void draw_world(const Scene *sc, int *quads)
         /* the sections around the eye are always rebuilt at once: they hold the player's own edits */
         if (i && stale_d[i] > 24 * 24 && usec_now() - t0 > 5000) break;
         fresh = !(cache_ok[id] && cache_col[id] == c->serial);
-        compile(s, lists + id * 2, 0, sc->dark);
-        compile(s, lists + id * 2 + 1, 1, sc->dark);
+        compile(c, s, lists + id * 2, 0, sc->dark);
+        compile(c, s, lists + id * 2 + 1, 1, sc->dark);
         cache_rev[id] = s->rev;
         cache_dark[id] = (signed char)key;
         cache_col[id] = c->serial;

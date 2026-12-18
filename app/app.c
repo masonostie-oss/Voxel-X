@@ -105,6 +105,7 @@ static struct {
     int keys[KA_COUNT];                 /* 0.9 (PC): the key bound to each action */
     int autojump, toggle_sneak, bobbing;   /* 0.9.4: settings */
     int load_map;                       /* 0.9.5: the loading map (setting) */
+    int clouds;                         /* 0.9.6: 0 off, 1 flat, 2 3D (setting, PC) */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
@@ -807,6 +808,7 @@ static void load_settings(void)
     A.pad_look = 3; A.pad_invert = 0; A.pad_rumble = 1;     /* 0.9.2 */
     A.autojump = A.p.is_ds; A.toggle_sneak = 0; A.bobbing = 0;   /* 0.9.4: the DSi's thumb on the d-pad can't reach A */
     A.load_map = 1;                                     /* 0.9.5 */
+    A.clouds = 2;                                       /* 0.9.6 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
     settings_path(path, sizeof(path));
@@ -839,6 +841,7 @@ static void load_settings(void)
         if (sscanf(line, "togglesneak=%d", &v) == 1) A.toggle_sneak = !!v;
         if (sscanf(line, "bobbing=%d", &v) == 1) A.bobbing = !!v;
         if (sscanf(line, "loadmap=%d", &v) == 1) A.load_map = !!v;   /* 0.9.5 */
+        if (sscanf(line, "clouds=%d", &v) == 1 && v >= 0 && v <= 2) A.clouds = v;   /* 0.9.6 */
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -881,6 +884,7 @@ static void store_settings(void)
     fprintf(f, "achievements=%x\n", (unsigned)A.ach);  /* 0.9.3 */
     fprintf(f, "autojump=%d\ntogglesneak=%d\nbobbing=%d\n", A.autojump, A.toggle_sneak, A.bobbing);   /* 0.9.4 */
     fprintf(f, "loadmap=%d\n", A.load_map);          /* 0.9.5 */
+    fprintf(f, "clouds=%d\n", A.clouds);              /* 0.9.6 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
@@ -896,7 +900,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_MASTER, S_MUSIC, S_EFFECTS,                /* 0.9.1: volumes */
        S_PAD_LOOK, S_PAD_INVERT, S_RUMBLE,          /* 0.9.2: the controller */
        S_AUTOJUMP, S_TOGGLE_SNEAK, S_BOBBING,       /* 0.9.4 */
-       S_LOADMAP, S_COUNT };                        /* 0.9.5: the loading map */
+       S_LOADMAP,                                   /* 0.9.5: the loading map */
+       S_CLOUDS, S_COUNT };                         /* 0.9.6: clouds off, flat or 3D (PC) */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -920,9 +925,11 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* toggle sneak */
     ON_PC | ON_DSI,     /* view bobbing */
     ON_PC | ON_DSI,     /* 0.9.5: the loading map */
+    ON_PC,              /* 0.9.6: clouds (the DSi always draws its few flat ones) */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
+static const char *const CLOUDS_NAME[3] = { "Off", "Flat", "3D" };   /* 0.9.6 */
 
 static int setting_shown(int k)
 {
@@ -2703,6 +2710,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_PAD, CAT_PAD, CAT_PAD,                          /* 0.9.2: stick look, invert, vibration */
     CAT_CONTROLS, CAT_CONTROLS, CAT_VIDEO,              /* 0.9.4: auto-jump, toggle sneak; view bobbing */
     CAT_MAP,                                            /* 0.9.5: the loading map */
+    CAT_WORLD,                                          /* 0.9.6: clouds (Video is full) */
 };
 static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
 
@@ -2783,6 +2791,7 @@ static int setting_value(int k)
     case S_TOGGLE_SNEAK: return A.toggle_sneak;
     case S_BOBBING: return A.bobbing;
     case S_LOADMAP: return A.load_map;              /* 0.9.5 */
+    case S_CLOUDS: return A.clouds;                 /* 0.9.6 */
     default:       return 0;
     }
 }
@@ -2843,6 +2852,9 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_MAP:
         text(c, px + 3, y + 4, "Map", COL(30, 30, 30), 1);
         return segments(c, r, y, MAP_NAME, 3, v);
+    case S_CLOUDS:                                      /* 0.9.6 */
+        text(c, px + 3, y + 4, "Clouds", COL(30, 30, 30), 1);
+        return segments(c, r, y, CLOUDS_NAME, 3, v);
     case S_MASTER: case S_MUSIC: case S_EFFECTS:     /* 0.9.1 */
         snprintf(buf, sizeof(buf), "%s: %d%%", k == S_MASTER ? "Master" : k == S_MUSIC ? "Music" : "Effects", v);
         text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
@@ -2972,6 +2984,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_TOGGLE_SNEAK: A.toggle_sneak = nv; A.sneak_on = 0; break;
     case S_BOBBING: A.bobbing = nv; break;
     case S_LOADMAP: A.load_map = nv; break;         /* 0.9.5 */
+    case S_CLOUDS: A.clouds = nv; break;            /* 0.9.6 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -3595,6 +3608,9 @@ void app_scene(Scene *s)
     s->bolt = s->nether ? 0 : A.sim.bolt;
     s->bolt_x = A.sim.bolt_x; s->bolt_y = A.sim.bolt_y; s->bolt_z = A.sim.bolt_z;
     s->ms = (uint32_t)A.ms_total;
+    s->time = A.sim.time;                               /* 0.9.6: the sky */
+    s->tick_part = t > FX_ONE - 1 ? FX_ONE - 1 : t < 0 ? 0 : t;
+    s->clouds = A.p.is_ds ? 1 : A.clouds;
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;
@@ -3844,4 +3860,289 @@ void weather_sky(const Scene *s, int c[3], int max)
     lum = (c[0] * 30 + c[1] * 59 + c[2] * 11) / 100;
     if (s->thunder) for (k = 0, f = 75 * s->thunder / 100; k < 3; k++) c[k] = (c[k] * (100 - f) + lum * 2 / 10 * f) / 100;
     if ((f = weather_flash(s)) != 0) for (k = 0; k < 3; k++) c[k] += (max - c[k]) * f * 7 / 1000;   /* up to 70% of the way to white */
+}
+
+/* ---------------------------------------------------------------- 0.9.6: the sky
+ * Our own colours and shapes: a deep blue overhead fading to a pale horizon by day, near black at night; a band of
+ * sunrise or sunset colour low toward the sun, yellow while it is up, orange as it touches the horizon, red after;
+ * a square sun and moon; a few hundred stars; a layer of white clouds 12 blocks a cell, drifting east */
+static int sky_mix(int a, int b, int f) { return a + (((b - a) * f) >> 8); }   /* f 0..256 */
+
+/* how lit the sky is, 0 night .. 256 day: sky_dark's curve, without its steps */
+static int sky_light(int32_t t16)
+{
+    if (t16 < 12000 * 16) return 256;
+    if (t16 < 13800 * 16) return 256 - (t16 - 12000 * 16) * 256 / (1800 * 16);
+    if (t16 < 22200 * 16) return 0;
+    return (t16 - 22200 * 16) * 256 / (1800 * 16);
+}
+
+void sky_look(const Scene *s, SkyLook *k)
+{
+    static const int ZEN[2][3] = { { 4, 6, 16 }, { 104, 150, 238 } }, HOR[2][3] = { { 10, 13, 28 }, { 162, 196, 244 } };
+    static const int CLOUD[2][3] = { { 30, 34, 48 }, { 255, 255, 255 } };
+    int32_t t16;
+    int L, e, d, i, clear, fade, look;
+    memset(k, 0, sizeof(*k));
+    if (s->nether || s->underground || s->in_water) return;
+    k->show = 1;
+    t16 = (int32_t)(s->time % DAY_TICKS) * 16 + ((s->tick_part >> 8) & 15);   /* 16ths of a tick */
+    k->angle = (uint16_t)(((uint32_t)t16 * 699u) >> 12);            /* 65536 a day (699 / 4096 is 65536 / 384000) */
+    k->sun[0] = fx_cos(k->angle); k->sun[1] = fx_sin(k->angle); k->sun[2] = 0;
+    L = sky_light(t16);
+    for (i = 0; i < 3; i++) {
+        k->zenith[i] = sky_mix(ZEN[0][i], ZEN[1][i], L);
+        k->horizon[i] = sky_mix(HOR[0][i], HOR[1][i], L);
+        k->cloud[i] = sky_mix(CLOUD[0][i], CLOUD[1][i], L);
+    }
+    clear = 100 - (s->rain < 0 ? 0 : s->rain > 100 ? 100 : s->rain);
+    /* the glow: strongest as the sun touches the horizon, gone 0.4 above or below it */
+    e = k->sun[1];
+    d = e + 82;
+    if (d > -1638 && d < 1638) {
+        int f = d * 256 / 1638, one = 256 - f * f / 256;
+        static const int UP[3] = { 255, 198, 108 }, MID[3] = { 250, 128, 58 }, LOW[3] = { 190, 66, 84 };
+        k->glow_a = one * one / 256 * clear / 100;
+        if (k->glow_a > 255) k->glow_a = 255;
+        f = e * 256 / 1638;
+        for (i = 0; i < 3; i++) k->glow[i] = f >= 0 ? sky_mix(MID[i], UP[i], f > 256 ? 256 : f) : sky_mix(MID[i], LOW[i], -f > 256 ? 256 : -f);
+    }
+    k->glow_x = k->sun[0] >= 0 ? 1 : -1;
+    weather_sky(s, k->zenith, 255);
+    weather_sky(s, k->horizon, 255);
+    for (i = 0; i < 3; i++) k->cloud[i] = sky_mix(k->cloud[i], k->glow[i], k->glow_a * 90 / 256);   /* lit from below at dusk */
+    weather_sky(s, k->cloud, 255);
+    k->cloud_a = 204;
+    /* the fog takes the glow when you look toward it, as the horizon behind it does */
+    look = fx_sin(s->yaw) * k->glow_x;                  /* the eye's way along x: forward is (sin yaw, cos yaw) */
+    look = look > 0 ? look * look / 4096 : 0;
+    fade = k->glow_a * (look >> 4) / 256 * 150 / 256;
+    for (i = 0; i < 3; i++) k->fog[i] = sky_mix(k->horizon[i], k->glow[i], fade);
+    /* the sun and moon sink out of sight just under the horizon; stars come out once the sun is well down */
+    fade = (e + 490) * 255 / 490;
+    k->sun_a = (fade < 0 ? 0 : fade > 255 ? 255 : fade) * clear / 100;
+    fade = (490 - e) * 255 / 490;
+    k->moon_a = (fade < 0 ? 0 : fade > 255 ? 255 : fade) * clear / 100;
+    fade = (-e - 400) * 255 / 1200;
+    k->star_a = (fade < 0 ? 0 : fade > 255 ? 255 : fade) * clear / 100 * clear / 100;
+}
+
+/* the dome's rings: sine and cosine of -12, 0, 10, 25, 50 and 90 degrees, how far toward the zenith colour, how much glow */
+#define SKY_RINGS 6
+static const int16_t RING_S[SKY_RINGS] = { -852, 0, 711, 1731, 3138, 4096 }, RING_C[SKY_RINGS] = { 4006, 4096, 4034, 3712, 2633, 0 };
+static const int16_t RING_ZEN[SKY_RINGS] = { 0, 0, 96, 176, 236, 256 }, RING_GLOW[SKY_RINGS] = { 0, 256, 150, 0, 0, 0 };
+
+int sky_dome(const SkyLook *k, int segs, int band_only, fx32 r, int most, SkyVert q[][4])
+{
+    int n = 0, sg, rg, top = band_only ? 3 : SKY_RINGS - 1;
+    if (!k->show || segs < 4 || (band_only && !k->glow_a)) return 0;
+    for (sg = 0; sg < segs; sg++) {
+        uint16_t az[2];
+        fx32 ca[2], sa[2];
+        int aw[2], j;
+        az[0] = (uint16_t)(sg * 65536 / segs); az[1] = (uint16_t)((sg + 1) * 65536 / segs);
+        for (j = 0; j < 2; j++) {
+            fx32 c;
+            ca[j] = fx_cos(az[j]); sa[j] = fx_sin(az[j]);
+            c = ca[j] * k->glow_x;                      /* how much this way faces the glow's side */
+            aw[j] = c > 0 ? (int)(c * c / 4096) : 0;
+        }
+        if (band_only && !aw[0] && !aw[1]) continue;
+        for (rg = 0; rg < top && n < most; rg++) {
+            int v;
+            for (v = 0; v < 4; v++) {
+                int a = v == 1 || v == 2, ring = rg + (v >= 2), ch;
+                int w = k->glow_a * (aw[a] >> 4) / 256 * RING_GLOW[ring] / 256;   /* 0..255 */
+                SkyVert *o = &q[n][v];
+                o->p[0] = fx_mul(fx_mul(ca[a], RING_C[ring]), r);
+                o->p[1] = fx_mul(RING_S[ring], r);
+                o->p[2] = fx_mul(fx_mul(sa[a], RING_C[ring]), r);
+                for (ch = 0; ch < 3; ch++) {            /* the lowest ring and the DSi's band sit on the clear colour */
+                    int base = band_only || !ring ? k->fog[ch] : sky_mix(k->horizon[ch], k->zenith[ch], RING_ZEN[ring]);
+                    o->c[ch] = (uint8_t)sky_mix(base, k->glow[ch], w);
+                }
+            }
+            n++;
+        }
+    }
+    return n;
+}
+
+int sky_body(const SkyLook *k, int moon, fx32 r, fx32 q[4][3])
+{
+    fx32 c[3], v[3], h = r * (moon ? 26 : 36) / 256;   /* about 16 degrees across for the sun, 12 for the moon */
+    int i, sx = moon ? -1 : 1;
+    if (!k->show || !(moon ? k->moon_a : k->sun_a)) return 0;
+    for (i = 0; i < 3; i++) c[i] = fx_mul(k->sun[i] * sx, r);
+    v[0] = -k->sun[1] * sx; v[1] = k->sun[0] * sx; v[2] = 0;   /* up the sky along its path; z is across it */
+    for (i = 0; i < 4; i++) {
+        fx32 a = (i == 1 || i == 2) ? h : -h, b = i >= 2 ? h : -h;
+        q[i][0] = c[0] + fx_mul(v[0], b);
+        q[i][1] = c[1] + fx_mul(v[1], b);
+        q[i][2] = c[2] + a;
+    }
+    return 1;
+}
+
+/* the stars' places, made once: a direction and two sideways directions each (1/4096), and a size 0..15 */
+#define STAR_TABLE 800
+static int16_t star_v[STAR_TABLE][3][3];
+static uint8_t star_size[STAR_TABLE];
+static int star_ready;
+
+static uint32_t sky_hash(uint32_t a)
+{
+    a ^= a >> 16; a *= 0x7FEB352Du; a ^= a >> 15; a *= 0x846CA68Bu; a ^= a >> 16;
+    return a;
+}
+
+static int32_t sky_isqrt(int32_t v)
+{
+    int32_t r = 0, b = 1 << 30;
+    if (v <= 0) return 0;
+    while (b > v) b >>= 2;
+    while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+    return r;
+}
+
+static void stars_make(void)
+{
+    int i;
+    for (i = 0; i < STAR_TABLE; i++) {
+        uint32_t h = sky_hash(0x57A20000u + (uint32_t)i);
+        int32_t z = (int32_t)(h & 8191) - 4096, rxy = sky_isqrt(4096 * 4096 - z * z), xy;
+        uint16_t ph = (uint16_t)(h >> 13);
+        int32_t x = (int32_t)(fx_cos(ph) * rxy / 4096), y = (int32_t)(fx_sin(ph) * rxy / 4096);
+        int32_t t[3], u[3];
+        star_v[i][0][0] = (int16_t)x; star_v[i][0][1] = (int16_t)y; star_v[i][0][2] = (int16_t)z;
+        /* sideways: along the sky's turning (-y, x, 0), and across it, d x t */
+        xy = sky_isqrt(x * x + y * y);
+        if (xy < 64) { t[0] = 4096; t[1] = 0; t[2] = 0; }
+        else { t[0] = -y * 4096 / xy; t[1] = x * 4096 / xy; t[2] = 0; }
+        u[0] = (y * t[2] - z * t[1]) / 4096; u[1] = (z * t[0] - x * t[2]) / 4096; u[2] = (x * t[1] - y * t[0]) / 4096;
+        star_v[i][1][0] = (int16_t)t[0]; star_v[i][1][1] = (int16_t)t[1]; star_v[i][1][2] = (int16_t)t[2];
+        star_v[i][2][0] = (int16_t)u[0]; star_v[i][2][1] = (int16_t)u[1]; star_v[i][2][2] = (int16_t)u[2];
+        star_size[i] = (uint8_t)((h >> 29) * 2 + (h & 1));
+    }
+    star_ready = 1;
+}
+
+int sky_stars(const SkyLook *k, int most, fx32 r, fx32 half, fx32 q[][4][3])
+{
+    fx32 ca, sa;
+    int i, n = 0;
+    if (!k->show || !k->star_a || most <= 0) return 0;
+    if (!star_ready) stars_make();
+    ca = fx_cos(k->angle); sa = fx_sin(k->angle);
+    for (i = 0; i < STAR_TABLE && n < most; i++) {
+        int32_t d[3][3], j;
+        fx32 hs = half + half * star_size[i] / 15;
+        for (j = 0; j < 3; j++) {                       /* turned with the sun, about the z axis */
+            int32_t x = star_v[i][j][0], y = star_v[i][j][1];
+            d[j][0] = (x * ca - y * sa) / 4096;
+            d[j][1] = (x * sa + y * ca) / 4096;
+            d[j][2] = star_v[i][j][2];
+        }
+        if (d[0][1] < 200) continue;                    /* under or right on the horizon */
+        for (j = 0; j < 4; j++) {
+            int a = j == 1 || j == 2 ? 1 : -1, b = j >= 2 ? 1 : -1, c;
+            for (c = 0; c < 3; c++) q[n][j][c] = fx_mul(d[0][c], r) + fx_mul(d[1][c] * a + d[2][c] * b, hs);
+        }
+        n++;
+    }
+    return n;
+}
+
+void sky_texture(int moon, uint16_t px[256])
+{
+    int x, y;
+    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+        int ex = x < 8 ? 7 - x : x - 8, ey = y < 8 ? 7 - y : y - 8, rim = ex > ey ? ex : ey, r, g, b;
+        uint32_t h = sky_hash((uint32_t)(moon * 256 + y * 16 + x) + 0x5C0D0000u);
+        if (!moon) {                                    /* a hot white middle, yellow toward its square edge */
+            static const uint8_t R[8][3] = { { 255, 255, 236 }, { 255, 254, 226 }, { 255, 250, 210 }, { 255, 244, 186 },
+                                             { 255, 236, 160 }, { 255, 224, 128 }, { 254, 208, 98 }, { 246, 186, 72 } };
+            r = R[rim][0]; g = R[rim][1]; b = R[rim][2];
+            if (rim >= 3 && rim <= 5 && (h & 7) == 0) { g = g + 12 > 255 ? 255 : g + 12; b = b + 20 > 255 ? 255 : b + 20; }
+        } else {                                        /* pale grey, darker seas and a few pits, a dim edge */
+            int sea = ((x - 5) * (x - 5) + (y - 6) * (y - 6) < 9) || ((x - 10) * (x - 10) + (y - 10) * (y - 10) < 6)
+                   || ((x - 11) * (x - 11) + (y - 4) * (y - 4) < 3);
+            int v = rim == 7 ? 168 : sea ? 172 : 214;
+            if ((h & 15) == 0 && rim < 7) v -= 26;
+            else if ((h & 15) == 1 && !sea) v += 14;
+            r = v; g = v + 2; b = v + 14 > 255 ? 255 : v + 14;
+        }
+        px[y * 16 + x] = (uint16_t)(0x8000 | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3));
+    }
+}
+
+/* the cloud map: 64 x 64 cells, wrapping, made once from smoothed value noise (ours) */
+static uint8_t cloud_map[64][64];
+static int cloud_ready;
+
+static int cloud_noise(int x, int z, int step, uint32_t salt)
+{
+    int x0 = x / step, z0 = z / step, fx = (x % step) * 256 / step, fz = (z % step) * 256 / step, n = 64 / step;
+    int a = sky_hash(salt + (uint32_t)((x0 % n) + (z0 % n) * 64)) & 255, b = sky_hash(salt + (uint32_t)(((x0 + 1) % n) + (z0 % n) * 64)) & 255;
+    int c = sky_hash(salt + (uint32_t)((x0 % n) + ((z0 + 1) % n) * 64)) & 255, d = sky_hash(salt + (uint32_t)(((x0 + 1) % n) + ((z0 + 1) % n) * 64)) & 255;
+    fx = fx * fx * (768 - 2 * fx) >> 16;                /* smoothstep */
+    fz = fz * fz * (768 - 2 * fz) >> 16;
+    return sky_mix(sky_mix(a, b, fx), sky_mix(c, d, fx), fz);
+}
+
+static void clouds_make(void)
+{
+    int x, z;
+    for (z = 0; z < 64; z++) for (x = 0; x < 64; x++) {
+        int v = cloud_noise(x, z, 16, 0xC10D0000u) * 5 + cloud_noise(x, z, 8, 0xC10E0000u) * 3 + cloud_noise(x, z, 4, 0xC10F0000u) * 2;
+        cloud_map[z][x] = (uint8_t)(v / 10 > 146);
+    }
+    cloud_ready = 1;
+}
+
+static int32_t floor_div(int32_t a, int32_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+int cloud_boxes(const Scene *s, int range, int merge, int most, CloudBox out[])
+{
+    const int32_t CELL = CLOUD_CELL * FX_ONE;
+    fx32 drift, pu, ru, rz, y0;
+    int32_t bi, bj, i, j, lo, hi;
+    int n = 0;
+    if (s->nether || range <= 0 || most <= 0) return 0;
+    if (!cloud_ready) clouds_make();
+    /* 0.03 blocks a tick, as Beta's: 768 blocks (the map once round) every 25,600 ticks */
+    drift = (fx32)((s->time % 25600u) * 12288u / 100u) + (fx32)((s->tick_part & 4095) * 123 >> 12);
+    pu = s->ex - drift;
+    bi = floor_div(pu, CELL); bj = floor_div(s->ez, CELL);
+    ru = pu - bi * CELL; rz = s->ez - bj * CELL;            /* the eye inside its cell */
+    lo = -(range / CLOUD_CELL) - 1; hi = range / CLOUD_CELL + 1;
+    y0 = FXI(CLOUD_Y) - s->ey;
+    for (j = lo; j <= hi && n < most; j++) {
+        int32_t dz = (j * CLOUD_CELL + CLOUD_CELL / 2) - fx_floor(rz), run = -1000;
+        for (i = lo; i <= hi + 1 && n < most; i++) {
+            int32_t dx = (i * CLOUD_CELL + CLOUD_CELL / 2) - fx_floor(ru);
+            int on = i <= hi && dx * dx + dz * dz <= range * range && cloud_map[(bj + j) & 63][(bi + i) & 63];
+            if (merge) {
+                if (on && run == -1000) run = i;
+                if ((!on || i == hi) && run != -1000) {
+                    int32_t end = on ? i + 1 : i;
+                    CloudBox *b = &out[n++];
+                    b->x0 = run * CELL - ru; b->x1 = end * CELL - ru;
+                    b->z0 = j * CELL - rz; b->z1 = b->z0 + CELL;
+                    b->y0 = y0; b->y1 = y0 + FXI(CLOUD_H);
+                    b->open = 15;
+                    run = -1000;
+                }
+            } else if (on) {
+                CloudBox *b = &out[n++];
+                int32_t gi = bi + i, gj = bj + j;
+                b->x0 = i * CELL - ru; b->x1 = b->x0 + CELL;
+                b->z0 = j * CELL - rz; b->z1 = b->z0 + CELL;
+                b->y0 = y0; b->y1 = y0 + FXI(CLOUD_H);
+                b->open = (uint8_t)((cloud_map[gj & 63][(gi - 1) & 63] ? 0 : 1) | (cloud_map[gj & 63][(gi + 1) & 63] ? 0 : 2)
+                                    | (cloud_map[(gj - 1) & 63][gi & 63] ? 0 : 4) | (cloud_map[(gj + 1) & 63][gi & 63] ? 0 : 8));
+            }
+        }
+    }
+    return n;
 }
