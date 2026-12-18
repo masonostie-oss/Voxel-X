@@ -160,6 +160,8 @@ int  state_base(bid_t id);                        /* the block a state belongs t
 int  state_with(bid_t base, const char *props);   /* base block with these properties, or base if none match */
 /* 16x16 RGB555 texels, bit 15 = opaque */
 void tex_generate(int tex, uint16_t out[256]);
+int  tex_tinted(int tex);                         /* 0.9.6: 1 = tinted by the biome's grass colour, 2 = its leaf colour, 0 = not */
+void tex_tint(uint16_t px[256], int r, int g, int b);   /* 0.9.6: multiply a texture's opaque texels by r,g,b / 255 */
 extern const uint8_t WOOL_RGB[16][3];             /* 0.8: wool colours 0 white .. 15 black */
 
 /* ---- world ---- */
