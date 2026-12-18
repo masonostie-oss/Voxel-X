@@ -3482,6 +3482,11 @@ void app_init(const Platform *p)
     memset(&A, 0, sizeof(A));
     A.p = *p;
     for (i = 0; i < T_COUNT; i++) tex_generate(i, tex_px[i]);
+    for (i = 0; i < T_COUNT; i++)                       /* 0.9.6: grass and oak leaves are drawn pale for the biome tint; */
+        if (tex_tinted(i)) {                            /* menus and the map show them in a plains green */
+            const uint8_t *k = TEX_TINT_PLAINS[tex_tinted(i)];
+            tex_tint(tex_px[i], k[0], k[1], k[2]);
+        }
     for (i = I_STICK; i < I_END; i++) item_icon((item_t)i, item_px[i - I_STICK]);
     map_init();
     MKDIR(A.p.data_dir);

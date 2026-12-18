@@ -239,6 +239,8 @@ int tex_tinted(int t)
     if (t == T_LEAVES) return 2;
     return 0;
 }
+/* a plains green for each kind, for pictures drawn without a biome (the menus, the map) */
+const uint8_t TEX_TINT_PLAINS[3][3] = { { 255, 255, 255 }, { 124, 189, 76 }, { 110, 170, 60 } };
 void tex_tint(uint16_t px[256], int r, int g, int b)
 {
     int i;
@@ -273,7 +275,7 @@ static uint16_t torch_px(int t, int x, int y)
 static uint16_t bed_px(int head, int a, int c)
 {
     uint16_t px;
-    int cover = head ? a <= 4 : a >= 2, sheet = !cover;
+    int cover = head ? a <= 4 : a >= 2;
     if (c == 0 || c == 15) return rgb(112, 20, 20);                     /* the cover hangs down the sides */
     if (cover) {
         int quilt = ((a + c) % 6 == 0) || ((a - c + 30) % 6 == 0);
@@ -282,7 +284,6 @@ static uint16_t bed_px(int head, int a, int c)
         if (!head && a < 2) px = speck(T_BED_SIDE, c, a, 226, 222, 212, 4);
         return px;
     }
-    (void)sheet;
     px = tone(232, 230, 222, ((int)(th(T_BED_SIDE, c, a) % 3) - 1) * 2);
     if (a >= 8 && a <= 13 && c >= 2 && c <= 13) {                       /* the pillow */
         if (a == 8 || c == 2) return rgb(196, 196, 190);
@@ -355,13 +356,6 @@ static uint16_t wool_px(int t, const uint8_t *k, int x, int y)
     return tonek(k, q(v, 3));
 }
 
-/* a stalk plant's colour, lighter toward the tip */
-static uint16_t blade_px(int t, int x, int y, int r, int g, int b, int len)
-{
-    int v = len > 0 ? 6 - len * 2 : 0;
-    return tone(r, g, b, v + ((int)(th(t, x, y) % 5) - 2) * 2);
-}
-
 void tex_generate(int t, uint16_t out[256])
 {
     int x, y;
@@ -385,7 +379,7 @@ void tex_generate(int t, uint16_t out[256])
             int fr = 3 + (int)(th(t, x, 0) % 3) + ((th(t, x, 1) % 5 == 0) ? 2 : 0), v;
             if (y < fr) {
                 v = y == fr - 1 ? -16 : ((int)(h % 5) - 2) * 3;
-                c = t == T_GRASS_SNOW ? tone(238, 244, 250, v / 2) : tone(98, 152, 62, v);
+                c = t == T_GRASS_SNOW ? tone(238, 244, 250, v / 2) : tone(84, 142, 46, v);   /* untinted: the plains green */
             } else {
                 v = (vn(T_DIRT, x, y, 4) - 128) / 8 + ((int)(th(T_DIRT, x, y) % 7) - 3) * 2;
                 if (th(T_DIRT, x, y) % 11 == 0) v -= 16;
@@ -454,6 +448,7 @@ void tex_generate(int t, uint16_t out[256])
             else if (x == 15 || y == 15) c = rgb(156, 188, 204);
             else if ((x + y == 5 && x >= 2 && x <= 3) || (x + y == 8 && x >= 2 && x <= 5) || (x + y == 22 && x >= 11 && x <= 13))
                 c = rgb(236, 250, 255);
+            else if (x == 1 || y == 1) c = rgb(196, 222, 232);              /* the frame's inner edge */
             else c = 0;
             break;
         case T_BEDROCK: {
@@ -579,7 +574,8 @@ void tex_generate(int t, uint16_t out[256])
         case T_COBWEB: {                                                  /* 0.7.3: threads, see-through between */
             int d1 = x - y, d2 = x + y - 15;
             int ax = x * 2 - 15, ay = y * 2 - 15, ring = ((ax < 0 ? -ax : ax) + (ay < 0 ? -ay : ay)) % 10 == 0;
-            if (x == 7 || y == 7 || d1 == 0 || d2 == 0 || ring) c = rgb(228, 228, 232);
+            if (x == 7 || y == 7 || d1 == 0 || d2 == 0) c = (x == 7 && y == 7) ? rgb(250, 250, 252) : rgb(228, 228, 232);
+            else if (ring) c = rgb(196, 196, 204);
             else c = 0;
         } break;
         case T_TALL_GRASS: {                                              /* tinted: blades of different heights */
@@ -615,7 +611,7 @@ void tex_generate(int t, uint16_t out[256])
             break;
         case T_DEAD_BUSH:
             c = ((y >= 9 && (x == 7 || x == 8)) || (y >= 4 && y < 9 && (x - 7 == 9 - y || 8 - x == 9 - y)) ||
-                 (y >= 2 && y < 6 && (x == 3 || x == 12))) ? (x <= 7 ? rgb(146, 108, 58) : rgb(108, 78, 40)) : 0;
+                 (y >= 2 && y < 6 && (x == 3 || x == 12))) ? (y < 4 ? rgb(90, 64, 34) : x <= 7 ? rgb(146, 108, 58) : rgb(108, 78, 40)) : 0;
             break;
         case T_SUGAR_CANE:                                            /* three stalks with joints and a leaf or two */
             if (x == 3 || x == 8 || x == 12) c = ((y + x) % 6 == 0) ? rgb(170, 204, 120) : speck(t, x, y, 126, 186, 94, 8);
@@ -1095,7 +1091,7 @@ void item_icon(item_t it, uint16_t out[256])
             break;
         case I_LEATHER:
             if (x >= 3 && x <= 12 && y >= 3 && y <= 12 && !((x == 3 || x == 12) && (y == 3 || y == 12)) && !(x == 3 && y == 8) && !(y == 12 && x == 7))
-                c = ((x + y) % 5 == 0) ? px(120, 64, 34) : px(160, 92, 50);
+                c = (h16(x, y) % 7 == 0) ? px(130, 72, 38) : (h16(y, x) % 9 == 0) ? px(184, 112, 66) : px(160, 92, 50);
             break;
         case I_FEATHER: {
             int sx = x + y - 15;                           /* along the shaft, corner to corner */
@@ -1120,7 +1116,7 @@ void item_icon(item_t it, uint16_t out[256])
             shade = 0;
             break;
         case I_GUNPOWDER:
-            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 2 < 36 && y >= 6) c = ((x * 5 + y * 3) % 4) ? px(70, 70, 72) : px(120, 120, 124);
+            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 2 < 36 && y >= 6) c = (h16(x, y) % 4) ? (y >= 12 ? px(48, 48, 50) : px(70, 70, 72)) : px(120, 120, 124);
             shade = 0;
             break;
         case I_BOW: {
@@ -1163,7 +1159,8 @@ void item_icon(item_t it, uint16_t out[256])
         case I_REDSTONE:                                   /* a little heap of red dust */
         case I_GLOWSTONE_DUST:
             if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 3 < 40 && y >= 6 && (h16(x, y) % 4))
-                c = it == I_REDSTONE ? ((x + y) % 3 ? px(190, 20, 16) : px(250, 70, 60)) : ((x + y) % 3 ? px(220, 180, 90) : px(255, 236, 160));
+                c = it == I_REDSTONE ? ((x + y) % 3 ? (y >= 12 ? px(140, 12, 10) : px(190, 20, 16)) : px(250, 70, 60))
+                                     : ((x + y) % 3 ? (y >= 12 ? px(186, 140, 60) : px(220, 180, 90)) : px(255, 236, 160));
             shade = 0;
             break;
         case I_FLINT_STEEL:                                /* a steel ring and a flint */
@@ -1183,7 +1180,7 @@ void item_icon(item_t it, uint16_t out[256])
             if (x >= 3 && x <= 12 && y >= 2 && y <= 13 && x - 3 + y - 2 > 1) c = (y % 3 == 1 && x > 4 && x < 11) ? px(200, 200, 196) : px(244, 244, 236);
             break;
         case I_SUGAR:
-            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 3 < 40 && y >= 6 && (h16(x, y) % 4)) c = (x + y) % 3 ? px(230, 230, 236) : px(255, 255, 255);
+            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 3 < 40 && y >= 6 && (h16(x, y) % 4)) c = (x + y) % 3 ? (y >= 12 ? px(200, 200, 210) : px(230, 230, 236)) : px(255, 255, 255);
             shade = 0;
             break;
         case I_BOWL: case I_MUSHROOM_STEW:
@@ -1202,7 +1199,7 @@ void item_icon(item_t it, uint16_t out[256])
         /* 0.8: farming and food */
         case I_SEEDS:                                      /* a scatter of small seeds */
             if ((h16(x, y) % 5) == 0 && x >= 3 && x <= 12 && y >= 4 && y <= 13 && (x - 8) * (x - 8) + (y - 9) * (y - 9) < 26)
-                c = (x + y) % 2 ? px(70, 150, 50) : px(170, 190, 90);
+                c = (x + y) % 2 ? px(70, 150, 50) : (x < 8 ? px(170, 190, 90) : px(130, 160, 64));
             shade = 0;
             break;
         case I_WHEAT: {                                    /* a sheaf: stalks tied in the middle, heads at the top */
