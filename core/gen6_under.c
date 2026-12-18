@@ -4,6 +4,7 @@
  * no divide instruction): a draw below n is a multiply's high half. SPDX-License-Identifier: MIT */
 #include "gen6.h"
 #include <string.h>
+#include <stddef.h>
 
 #define SALT_CAVE   0x6A11u
 #define SALT_LAKE   0x6A23u
@@ -13,7 +14,7 @@
 #define SALT_NETHER 0x6A67u
 
 static uint32_t xs(uint32_t *s) { uint32_t x = *s; x ^= x << 13; x ^= x >> 17; x ^= x << 5; return *s = x; }
-static int below(uint32_t r, uint32_t n) { return (int)(((uint64_t)r * n) >> 32); }   /* r's share of 0..n-1 */
+static int below(uint32_t r, uint32_t n) { return (int)(((r >> 16) * n) >> 16); }   /* r's share of 0..n-1 (n up to 65536) */
 static int rnd(uint32_t *s, uint32_t n) { return below(xs(s), n); }
 
 /* ---- worm caves ----
@@ -33,7 +34,7 @@ typedef struct {
     CaveV v[CAVE_NV];
 } CaveSys;
 
-static int cave_has(uint64_t seed, int32_t cx, int32_t cz) { return gen_hash(seed, cx, 0x6C, cz, SALT_CAVE) % 6 == 0; }
+static int cave_has(uint64_t seed, int32_t cx, int32_t cz) { return below(gen_hash(seed, cx, 0x6C, cz, SALT_CAVE), 6) == 0; }
 
 static void cave_vert(CaveSys *c, int32_t px, int32_t py, int32_t pz, int r8, int start)
 {
@@ -52,38 +53,44 @@ static void cave_tunnel(CaveSys *c, uint32_t *rs, int32_t px, int32_t py, int32_
                         int w16, int step, int len, int branch_ok)
 {
     int32_t dyaw = 0, dpitch = 0, inc = 32768 / len;    /* one divide per tunnel */
-    int steep = rnd(rs, 6) == 0, branch = branch_ok && w16 > 16 ? len / 4 + rnd(rs, (uint32_t)(len / 2)) : -1;
+    int steep = rnd(rs, 6) == 0, branch = branch_ok && w16 > 16 ? (len / 4 + rnd(rs, (uint32_t)(len / 2))) & ~1 : -1;
     int r8 = 12, last = -1;
-    for (; step < len; step++) {
+    /* two blocks a step (the DSi's time), a point every 4 blocks */
+    for (; step < len; step += 2) {
         int32_t cp, nx, ny, nz;
         uint32_t a;
-        r8 = 12 + ((fx_sin((uint16_t)(step * inc)) * w16) >> 13);
-        if (r8 > 63) r8 = 63;
-        if ((step & 3) == 0 || step == branch || last < 0) { cave_vert(c, px, py, pz, r8, last < 0); last = step; }
+        if ((step & 3) == 0 || step == branch || last < 0) {
+            r8 = 12 + ((fx_sin((uint16_t)(step * inc)) * w16) >> 13);
+            if (r8 > 63) r8 = 63;
+            cave_vert(c, px, py, pz, r8, last < 0);
+            last = step;
+        }
         if (step == branch) {                           /* two branches leave to the sides; this one ends */
             int wa = (w16 * (8 + rnd(rs, 8))) >> 4, wb = (w16 * (8 + rnd(rs, 8))) >> 4;
-            cave_tunnel(c, rs, px, py, pz, yaw - 16384, pitch / 3, wa, step, len, 0);
-            cave_tunnel(c, rs, px, py, pz, yaw + 16384, pitch / 3, wb, step, len, 0);
+            cave_tunnel(c, rs, px, py, pz, yaw - 16384, (pitch * 21) >> 6, wa, step, len, 0);
+            cave_tunnel(c, rs, px, py, pz, yaw + 16384, (pitch * 21) >> 6, wb, step, len, 0);
             return;
         }
         cp = fx_cos((uint16_t)pitch);
-        nx = px + ((fx_cos((uint16_t)yaw) * cp) >> 16);
-        nz = pz + ((fx_sin((uint16_t)yaw) * cp) >> 16);
-        ny = py + (fx_sin((uint16_t)pitch) >> 4);
+        nx = px + ((fx_cos((uint16_t)yaw) * cp) >> 15);
+        nz = pz + ((fx_sin((uint16_t)yaw) * cp) >> 15);
+        ny = py + (fx_sin((uint16_t)pitch) >> 3);
         if (nx < -64 * 256 || nx > 64 * 256 || nz < -64 * 256 || nz > 64 * 256 || ny < 4 * 256 || ny > 124 * 256) break;
         px = nx; py = ny; pz = nz;
-        pitch = steep ? (pitch * 15) >> 4 : (pitch * 11) >> 4;
-        pitch += dpitch >> 3;
+        pitch = steep ? (pitch * 225) >> 8 : (pitch * 121) >> 8;
+        pitch += dpitch >> 2;
         if (pitch > 12000) pitch = 12000;               /* never steeper than about two thirds of straight down */
         if (pitch < -12000) pitch = -12000;
-        yaw += dyaw >> 3;
-        dpitch = (dpitch * 14) >> 4;
-        dyaw = (dyaw * 12) >> 4;
+        yaw += dyaw >> 2;
+        dpitch = (dpitch * 196) >> 8;
+        dyaw = (dyaw * 9) >> 4;
         a = xs(rs);
-        dpitch += (((int32_t)(a & 0xFFF) - (int32_t)((a >> 12) & 0xFFF)) * (int32_t)(a >> 24)) >> 7;
+        dpitch += (((int32_t)(a & 0xFFF) - (int32_t)((a >> 12) & 0xFFF)) * (int32_t)(a >> 24) * 3) >> 9;
         a = xs(rs);
-        dyaw += (((int32_t)(a & 0xFFF) - (int32_t)((a >> 12) & 0xFFF)) * (int32_t)(a >> 24)) >> 6;
+        dyaw += (((int32_t)(a & 0xFFF) - (int32_t)((a >> 12) & 0xFFF)) * (int32_t)(a >> 24) * 3) >> 8;
     }
+    r8 = 12 + ((fx_sin((uint16_t)(step * inc)) * w16) >> 13);
+    if (r8 > 63) r8 = 63;
     if (last >= 0 && last != step) cave_vert(c, px, py, pz, r8, 0);
 }
 
@@ -120,26 +127,36 @@ static void cave_build(uint64_t seed, int32_t cx, int32_t cz, CaveSys *c)
     }
 }
 
-/* 32 sets of 2, about 43 KB. A section's 10 x 10 chunks hold about 17 systems, so a column's 8 sections (and the
- * next column's, which share most of them) build each system once */
-#define CAVE_SETS 32
-static CaveSys cave_cache[CAVE_SETS][2];
-static uint8_t cave_mru[CAVE_SETS];
+/* 48 systems, about 32 KB, found through a table of the chunks a 16 x 16 window holds. A section's 10 x 10 chunks
+ * hold about 17 systems, so a column's 8 sections (and the next column's, which share most of them) build each
+ * system once. A new one takes the place of the one farthest away */
+#define CAVE_POOL 48
+static CaveSys cave_pool[CAVE_POOL];
+static uint8_t cave_idx[256];                           /* slot + 1, by the chunk's x and z, each mod 16 */
 
 static const CaveSys *cave_get(uint64_t seed, int32_t cx, int32_t cz)
 {
-    int set = (int)((cx & 7) | ((cz & 3) << 3)), w;
+    int k = (int)((cx & 15) | ((cz & 15) << 4)), w = cave_idx[k] - 1, i, far = -1;
     CaveSys *c;
-    for (w = 0; w < 2; w++) {
-        c = &cave_cache[set][w];
-        if (c->ok && c->seed == seed && c->cx == cx && c->cz == cz) { cave_mru[set] = (uint8_t)w; return c; }
+    if (w >= 0) {
+        c = &cave_pool[w];
+        if (c->ok && c->seed == seed && c->cx == cx && c->cz == cz) return c;
     }
-    w = !cave_mru[set];
-    c = &cave_cache[set][w];
+    for (w = i = 0; i < CAVE_POOL; i++) {
+        int32_t dx, dz, d;
+        c = &cave_pool[i];
+        if (!c->ok) { w = i; break; }
+        dx = c->cx - cx; dz = c->cz - cz;
+        d = (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz);
+        if (c->seed != seed) d = 0x7FFFFFFF;
+        if (d > far) { far = d; w = i; }
+    }
+    c = &cave_pool[w];
+    if (c->ok && cave_idx[(c->cx & 15) | ((c->cz & 15) << 4)] == w + 1) cave_idx[(c->cx & 15) | ((c->cz & 15) << 4)] = 0;
     c->ok = 0;
     cave_build(seed, cx, cz, c);
     c->seed = seed; c->cx = cx; c->cz = cz; c->ok = 1;
-    cave_mru[set] = (uint8_t)w;
+    cave_idx[k] = (uint8_t)(w + 1);
     return c;
 }
 
@@ -273,17 +290,16 @@ static int hs_get(HSrc *s, int x, int z)                /* x, z: -1 to 16 */
 }
 
 /* the sea lies over ground lower than its level. A cave keeps 4 blocks of ground under such a column, and never
- * comes beside its water (or the block under it) */
-static int sea_skin(HSrc *s, int x, int wy, int z)
+ * comes beside its water (or the block under it): the lowest height kept in a column, worked out once */
+static int sea_skin_lo(HSrc *s, int x, int z)
 {
     static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-    int h = hs_get(s, x, z), i;
-    if (h < SEA_LEVEL && wy >= h - 4) return 1;
+    int h = hs_get(s, x, z), lo = h < SEA_LEVEL ? h - 4 : 32767, i;
     for (i = 0; i < 4; i++) {
         int hn = hs_get(s, x + D[i][0], z + D[i][1]);
-        if (hn < SEA_LEVEL && wy >= hn - 1) return 1;
+        if (hn < SEA_LEVEL && hn - 1 < lo) lo = hn - 1;
     }
-    return 0;
+    return lo;
 }
 
 /* 0.9.5: sand (and a beach's gravel) lies in the top few blocks of sandy land. A section cannot see the block over
@@ -296,12 +312,16 @@ static int sandy(HSrc *s, int x, int z, int h)
 
 static void skin_pass(uint16_t m[256], int y0, HSrc *s)
 {
+    int16_t lo[256];
     int i, x;
+    memset(lo, 0x7F, sizeof(lo));                       /* 0x7F7F: not yet worked out */
     for (i = 0; i < 256; i++) if (m[i]) {
         int wy = y0 + (i >> 4), z = i & 15;
         for (x = 0; x < 16; x++) if (m[i] >> x & 1) {
+            int16_t *l = &lo[(z << 4) | x];
             int h;
-            if (sea_skin(s, x, wy, z)) { m[i] &= (uint16_t)~(1u << x); continue; }
+            if (*l == 0x7F7F) *l = (int16_t)sea_skin_lo(s, x, z);
+            if (wy >= *l) { m[i] &= (uint16_t)~(1u << x); continue; }
             if (i < 240 || wy + 1 < (h = hs_get(s, x, z)) - 6 || wy + 1 > h || !sandy(s, x, z, h)) continue;
             m[i] &= (uint16_t)~(1u << x);
         }
@@ -340,13 +360,13 @@ static void lake_build(uint64_t seed, int32_t cx, int32_t cz, Lake *L)
         int cx2 = rx + 2 + rnd(&rs, (uint32_t)(29 - 2 * rx)), cz2 = rz + 2 + rnd(&rs, (uint32_t)(29 - 2 * rz));
         int cy2 = ry + 2 + rnd(&rs, (uint32_t)(13 - 2 * ry));
         int32_t ix = 65536 / (rx * rx), iy = 65536 / (ry * ry), iz = 65536 / (rz * rz);   /* rare: once per ball */
-        for (y = 0; y < 8; y++) {
+        for (y = (cy2 - ry) >> 1; y <= (cy2 + ry) >> 1 && y < 8; y++) {   /* only the cells the ball can reach */
             int32_t dy = 2 * y + 1 - cy2, ty = dy * dy * iy;
             if (ty >= 65536) continue;
-            for (z = 0; z < 16; z++) {
+            for (z = (cz2 - rz) >> 1; z <= (cz2 + rz) >> 1 && z < 16; z++) {
                 int32_t dz = 2 * z + 1 - cz2, tz = ty + dz * dz * iz;
                 if (tz >= 65536) continue;
-                for (x = 0; x < 16; x++) {
+                for (x = (cx2 - rx) >> 1; x <= (cx2 + rx) >> 1 && x < 16; x++) {
                     int32_t dx = 2 * x + 1 - cx2;
                     if (tz + dx * dx * ix < 65536) L->b[y][z] |= (uint16_t)(1u << x);
                 }
@@ -459,9 +479,15 @@ static const uint16_t *open_mask(uint64_t seed, int32_t cx, int sy, int32_t cz, 
 
 int g6_open(uint64_t seed, int32_t x, int y, int32_t z)
 {
+    static const OpenMask *last;                        /* the section asked about last time, if still held */
     const uint16_t *m;
+    int32_t cx = floor_shift(x, 4), cz = floor_shift(z, 4);
     if (y < 1 || y >= WORLD_H) return 0;
-    m = open_mask(seed, floor_shift(x, 4), y >> 4, floor_shift(z, 4), NULL);
+    if (last && last->ok && last->cx == cx && last->cz == cz && last->sy == y >> 4 && last->seed == seed) m = last->m;
+    else {
+        m = open_mask(seed, cx, y >> 4, cz, NULL);
+        last = (const OpenMask *)((const char *)m - offsetof(OpenMask, m));
+    }
     return m[((y & 15) << 4) | (z & 15)] >> (x & 15) & 1;
 }
 
@@ -481,19 +507,35 @@ static int watery(bid_t id) { return BLOCKS[id].liquid == LIQ_WATER || id == B_I
 int g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS])
 {
     const Lake *lk[4];
-    int n = lakes_near(seed, c->cx, c->cz, lk);         /* before anything reads the column (see open_mask) */
-    const uint16_t *m = open_mask(seed, c->cx, sy, c->cz, c);
-    int oy = sy * 16, x, y, z, i, lamps = 0;
+    const uint16_t *m;
+    int16_t deep[256];
+    int oy = sy * 16, x, y, z, i, lamps = 0, n;
+    if (oy > c->maxh) return 0;                         /* 0.9.5: no ground to take away (and nothing that g6_open sees) */
+    n = lakes_near(seed, c->cx, c->cz, lk);             /* before anything reads the column (see open_mask) */
+    m = open_mask(seed, c->cx, sy, c->cz, c);
     /* caves: never into water, bedrock or ice, and (as far as this section shows) never beside or under water, nor
-     * under sand or gravel. These only keep ground that g6_open calls open, never the other way round */
+     * under sand or gravel. These only keep ground that g6_open calls open, never the other way round. Water, sand
+     * and ice lie on the land (gravel veins keep off caves themselves), so cells more than 12 under the ground of
+     * a column and its neighbours need no look around */
+    memset(deep, 0x7F, sizeof(deep));                   /* 0x7F7F: not yet worked out */
     for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) {
         unsigned bits = m[(y << 4) | z];
         if (!bits) continue;
         for (x = 0; x < 16; x++) {
             bid_t *p, id;
+            int16_t *d = &deep[(z << 4) | x];
             if (!(bits >> x & 1)) continue;
+            if (*d == 0x7F7F) {
+                int h = c->h[z + 1][x + 1];
+                if (c->h[z][x + 1] < h) h = c->h[z][x + 1];
+                if (c->h[z + 2][x + 1] < h) h = c->h[z + 2][x + 1];
+                if (c->h[z + 1][x] < h) h = c->h[z + 1][x];
+                if (c->h[z + 1][x + 2] < h) h = c->h[z + 1][x + 2];
+                *d = (int16_t)(h - 12);
+            }
             p = &out[CIDX(x, y, z)];
             id = *p;
+            if (oy + y < *d && id != B_BEDROCK) { if (oy + y <= 10) { *p = B_LAVA; lamps = 1; } else *p = B_AIR; continue; }
             if (id == B_AIR || BLOCKS[id].liquid || id == B_BEDROCK || id == B_ICE) continue;
             if (wet_side(c, x, oy + y, z)) continue;
             if ((x > 0 && watery(out[CIDX(x - 1, y, z)])) || (x < 15 && watery(out[CIDX(x + 1, y, z)]))
@@ -509,13 +551,20 @@ int g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS])
         const Lake *L = lk[i];
         int lava = L->kind == LAKE_LAVA;
         bid_t liq = lava ? (bid_t)B_LAVA : (bid_t)B_WATER;
+        int32_t ox = c->cx * 16, oz = c->cz * 16;
+        int xa = (int)(L->x0 - 1 - ox), xb = (int)(L->x0 + 16 - ox), za = (int)(L->z0 - 1 - oz), zb = (int)(L->z0 + 16 - oz);
+        if (xa < 0) xa = 0;
+        if (za < 0) za = 0;
+        if (xb > 15) xb = 15;
+        if (zb > 15) zb = 15;
         for (y = 0; y < 16; y++) {
             int wy = oy + y, ly = wy - L->y0;
             if (ly < -1 || ly > 7) continue;
-            for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-                int32_t wx = c->cx * 16 + x, wz = c->cz * 16 + z;
+            for (z = za; z <= zb; z++) for (x = xa; x <= xb; x++) {
+                int32_t wx = ox + x, wz = oz + z;
                 int l = lake_cell(L, wx, wy, wz);
                 bid_t *p = &out[CIDX(x, y, z)];
+                if (l < 0 && ly < 3 && !lava) continue;
                 if (c->wet[z + 1][x + 1] | c->wet[z][x + 1] | c->wet[z + 2][x + 1] | c->wet[z + 1][x] | c->wet[z + 1][x + 2]) continue;
                 if (l >= 4) *p = B_AIR;
                 else if (l >= 0) { *p = (l == 3 && L->freeze) ? (bid_t)B_ICE : liq; lamps |= lava; }
@@ -571,24 +620,44 @@ static void vein(OreCtx *o, int32_t sx, int sy0, int32_t sz, int n, uint32_t vs,
     }
 }
 
+/* a chunk's tries, worked out once (16 chunks, about 10 KB): a section looks at those of the 3 x 3 chunks around it */
+#define ORE_TRIES 82
+typedef struct { uint64_t seed; int32_t cx, cz; int ok; uint8_t xz[ORE_TRIES], y[ORE_TRIES]; uint32_t vs[ORE_TRIES]; } OreChunk;
+static OreChunk ore_cache[16];
+
+static const OreChunk *ore_get(uint64_t seed, int32_t cx, int32_t cz)
+{
+    OreChunk *e = &ore_cache[(cx & 3) | ((cz & 3) << 2)];
+    uint32_t rs;
+    int k, t, n = 0;
+    if (e->ok && e->seed == seed && e->cx == cx && e->cz == cz) return e;
+    rs = gen_hash(seed, cx, 0x0E, cz, SALT_ORE) | 1u;
+    for (k = 0; k < 8; k++) for (t = 0; t < ORES[k].tries; t++, n++) {
+        int x = rnd(&rs, 16), z = rnd(&rs, 16);
+        e->xz[n] = (uint8_t)(x | (z << 4));
+        e->y[n] = (uint8_t)(ORES[k].top ? rnd(&rs, ORES[k].top) : rnd(&rs, 16) + rnd(&rs, 16));
+        e->vs[n] = xs(&rs);
+    }
+    e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1;
+    return e;
+}
+
 void g6_ores(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
-    int32_t ox = cx * 16, oz = cz * 16, i, j;
-    int oy = sy * 16, k, t;
+    int32_t i, j;
+    int oy = sy * 16, k, t, n;
     OreCtx o;
+    if (oy > g6_col(seed, cx, cz)->maxh) return;        /* no stone in the section (the column being made) */
     o.seed = seed; o.cx = cx; o.cz = cz; o.sy = sy; o.m[0] = o.m[1] = NULL;
-    for (j = cz - 1; j <= cz + 1; j++) for (i = cx - 1; i <= cx + 1; i++) {
-        uint32_t rs = gen_hash(seed, i, 0x0E, j, SALT_ORE) | 1u;
-        for (k = 0; k < 8; k++) {
+    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        const OreChunk *e = ore_get(seed, cx + i, cz + j);
+        for (n = k = 0; k < 8; k++) {
             const OreKind *ok = &ORES[k];
             int reach = (ok->n >> 3) + 2;
-            for (t = 0; t < ok->tries; t++) {
-                int32_t x = i * 16 + rnd(&rs, 16), z = j * 16 + rnd(&rs, 16);
-                int y = ok->top ? rnd(&rs, ok->top) : rnd(&rs, 16) + rnd(&rs, 16);
-                uint32_t vs = xs(&rs);
-                if (y + reach < oy || y - reach > oy + 15 || x + reach < ox || x - reach > ox + 15
-                    || z + reach < oz || z - reach > oz + 15) continue;
-                vein(&o, x, y, z, ok->n, vs, ORE_ID[k], ox, oy, oz, out);
+            for (t = 0; t < ok->tries; t++, n++) {
+                int x = i * 16 + (e->xz[n] & 15), z = j * 16 + (e->xz[n] >> 4), y = e->y[n];
+                if (y + reach < oy || y - reach > oy + 15 || x + reach < 0 || x - reach > 15 || z + reach < 0 || z - reach > 15) continue;
+                vein(&o, cx * 16 + x, y, cz * 16 + z, ok->n, e->vs[n], ORE_ID[k], cx * 16, oy, cz * 16, out);
             }
         }
     }
@@ -711,10 +780,10 @@ void g6_nether(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
             if (out[CIDX(x, y, z)] == B_AIR && out[CIDX(x, y - 1, z)] == B_NETHERRACK) out[CIDX(x, y, z)] = B_FIRE;
         }
     }
-    if ((h >> 8) % 6 == 0) {                            /* a few mushrooms */
+    if ((h >> 8) % 4 == 0) {                            /* a few mushrooms */
         bid_t mush = (h >> 16) & 1 ? (bid_t)B_BROWN_MUSHROOM : (bid_t)B_RED_MUSHROOM;
         int px = rnd(&rs, 16), py = 1 + rnd(&rs, 13), pz = rnd(&rs, 16);
-        for (t = 0; t < 12; t++) {
+        for (t = 0; t < 16; t++) {
             int x = px + rnd(&rs, 7) - 3, y = py + rnd(&rs, 5) - 2, z = pz + rnd(&rs, 7) - 3, u, shade = 0;
             bid_t g;
             if ((unsigned)x > 15 || y < 1 || y > 15 || (unsigned)z > 15 || out[CIDX(x, y, z)] != B_AIR) continue;

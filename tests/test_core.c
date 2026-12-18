@@ -5613,7 +5613,7 @@ static void u95_area(uint64_t seed, int32_t cx0, int32_t cz0, int n, U95 *u)
             }
             if (BLOCKS[id].liquid == LIQ_WATER && !sp && (side_open || dn == B_AIR || BLOCKS[dn].liquid == LIQ_LAVA)) u->breach++;
             if ((BLOCKS[id].flags & BF_FALLS) && (dn == B_AIR || BLOCKS[dn].liquid)) u->breach++;
-            if (y >= h) continue;
+            if (y > h) continue;                        /* the ground block and what lies under it */
             for (k = 0; k < nd; k++)
                 if (abs((int)(cx0 * 16 + x - dd[k].x)) <= dd[k].hx && abs((int)(cz0 * 16 + z - dd[k].z)) <= dd[k].hz
                     && y >= dd[k].y - 1 && y <= dd[k].y + 4) dun = 1;
@@ -5635,7 +5635,7 @@ static void test_under095(void)
     const uint64_t seed = 12345;
     int same = 1, x, z, i, k, fire = 0, mush = 0, floating = 0, other = 0;
     memset(&u, 0, sizeof(u));
-    u95_area(seed, -4, -12, 4, &u);                     /* a lava lake */
+    u95_area(seed, -4, -13, 5, &u);                     /* a lava lake and a dungeon */
     u95_area(seed, 5, 1, U95_N, &u);                    /* water lakes; the area kept for the order check */
     printf("  terrain 6 under: caves %ld air cells, lava %ld, lakes %d, coal %ld, iron %ld, gold %ld, redstone %ld, diamond %ld,"
            " lapis %ld, springs %d, dungeons %d, breaches %d\n", u.caves, u.lava, u.lakes, u.cnt[B_COAL_ORE], u.cnt[B_IRON_ORE],
@@ -5644,7 +5644,7 @@ static void test_under095(void)
     CHECK(u.breach == 0, "terrain 6: no cave or lake breaches water, nothing falls into one");
     CHECK(u.missed == 0, "terrain 6: g6_open says open wherever the carving opened the ground");
     CHECK(u.caves > 1000 && u.lakes > 0 && u.cnt[B_COAL_ORE] > u.cnt[B_IRON_ORE] && u.cnt[B_IRON_ORE] > u.cnt[B_GOLD_ORE]
-          && u.cnt[B_DIAMOND_ORE] > 0 && u.cnt[B_LAPIS_ORE] > 0 && u.springs > 0, "terrain 6 has caves, lakes, ores and springs");
+          && u.cnt[B_DIAMOND_ORE] > 0 && u.cnt[B_LAPIS_ORE] > 0 && u.springs > 0 && u.dungeons > 0, "terrain 6 has caves, lakes, ores, springs and dungeons");
     for (k = 0; k < 6; k++) {                           /* the same sections again, in another order, after other land */
         int cx = (k * 5) % U95_N, cz = (k * 3 + 1) % U95_N, sy = 7 - k;
         gen_section(777, 6, 40 + k, 2, -9, s1);
