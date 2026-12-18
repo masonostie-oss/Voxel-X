@@ -7,7 +7,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.9.4 is on main. 0.9.5 (terrain 6 for new worlds, and the loading map) is on branch `terrain-0.9.5`. Next: a whole-project review that decides between more 0.9.x and 1.0.
+- **Current version**: 0.9.5 is on main (merged 2026-12-18). 0.9.6 (a visual pass: sky, digging cracks, particles, textures and icons, biome colours, creature shadows) is on branch `visual-0.9.6`. Then 1.0.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -66,7 +66,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.9.2 | Controller (XInput, loaded at run time), menu focus for controller, arrow keys and DSi d-pad, Gamepad settings and rumble, touch drags and swipes, bigger tap areas, Alt and middle mouse bindable, key-clash fix | On main |
 | 0.9.3 | Everything left before 1.0: Beta parity check (locked chest, suffocation, sword speed, shears on plants, torch burnout, 16 achievements), fire put out by liquids and rain beside it, TNT hop and blast push, storm spawning, vehicles' own slots, 5 older bugs | On main |
 | 0.9.4 | DSi speed pass (new-column light in steps, cheaper loading, meshing, blasts and busy ticks), floating snow fixed, sprinting, auto-jump, toggle sneak, view bobbing, pick block, Beta sneaking, DSi toast wrap | On main |
-| 0.9.5 | Terrain 6 for new worlds (continents, rivers, mountains with cliffs, Beta's 11 biomes, worm caves, lakes, springs, ore veins, dungeons by caves, Nether fire and mushrooms), map while loading | Branch `terrain-0.9.5` |
+| 0.9.5 | Terrain 6 for new worlds (continents, rivers, mountains with cliffs, Beta's 11 biomes, worm caves, lakes, springs, ore veins, dungeons by caves, Nether fire and mushrooms), map while loading | On main |
+| 0.9.6 | Visual pass: sky (sun, moon, stars, clouds, sunset), digging cracks, particles, redrawn textures and icons, biome colours for grass and leaves, creature shadows | Branch `visual-0.9.6` |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -574,8 +575,8 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
-- A world-picker screen with delete/rename/world info.
-- Settings: view distance on PC is adjustable; on DSi it is 32 or 24 blocks. Add key rebinding on PC.
+- A world-picker screen with delete/rename/world info (done in 0.9).
+- Settings: view distance on PC is adjustable; on DSi it is 32 or 24 blocks. Key rebinding on PC came in 0.9.
 - Documentation of the file formats for outside tools.
 
 ---
