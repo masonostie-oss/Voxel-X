@@ -240,7 +240,7 @@ void fx_sound(const World *w, const SoundEv *e, int n, fx32 ex, fx32 ey, fx32 ez
 }
 
 /* ---------------------------------------------------------------- now and then: torches, fire, furnaces, redstone */
-enum { FXE_NONE, FXE_TORCH, FXE_RTORCH, FXE_FIRE, FXE_FURNACE, FXE_WIRE, FXE_LAVA };
+enum { FXE_NONE, FXE_TORCH, FXE_RTORCH, FXE_FIRE, FXE_FURNACE, FXE_WIRE, FXE_LAVA, FXE_PORTAL, FXE_SPAWNER };
 static uint8_t emit[STATE_MAX];                     /* FXE_* | detail << 4 */
 static int emit_ok;
 static void emit_init(void)
@@ -262,6 +262,8 @@ static void emit_init(void)
             for (f = 0; f < 6; f++) if (b->tex[f] == T_FURNACE_LIT) d = f;
         } else if (base == B_WIRE && b->level) { k = FXE_WIRE; d = b->level; }
         else if (b->liquid == LIQ_LAVA && b->level == 0) k = FXE_LAVA;
+        else if (base == B_PORTAL) k = FXE_PORTAL;
+        else if (base == B_SPAWNER) k = FXE_SPAWNER;
         emit[id] = (uint8_t)(k | d << 4);
     }
     emit_ok = 1;
@@ -304,6 +306,16 @@ static void ambient_at(const World *w, int32_t x, int32_t y, int32_t z, int e)
             Part *p = spawn(FXK_SPARK, bx + rf(0, FX_ONE), by + FX_ONE, bz + rf(0, FX_ONE), 900 + rr(600), 2, COL(31, 18 + rr(8), 3));
             p->vx = rf(-1200, 1200); p->vz = rf(-1200, 1200); p->vy = rf(5000, 9000);
         }
+        break;
+    case FXE_PORTAL: {                               /* purple specks drifting out of a portal */
+        Part *p = spawn(FXK_DUST, bx + rf(0, FX_ONE), by + rf(0, FX_ONE), bz + rf(0, FX_ONE), 800 + rr(700), 2,
+                        rr(2) ? COL(20, 6, 28) : COL(27, 14, 31));
+        p->vx = rf(-900, 900); p->vy = rf(-600, 900); p->vz = rf(-900, 900);
+        break;
+    }
+    case FXE_SPAWNER:                                /* a spawner's cage smokes and flickers */
+        smoke(bx + rf(400, 3700), by + rf(400, 3700), bz + rf(400, 3700), 0);
+        flame(bx + rf(600, 3500), by + rf(600, 3500), bz + rf(600, 3500));
         break;
     default: break;
     }
