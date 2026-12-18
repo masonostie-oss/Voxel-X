@@ -362,9 +362,12 @@ static int solid_at(const World *w, fx32 x, fx32 y, fx32 z)
 
 void fx_move(const World *w, int ms)
 {
-    int i;
+    int i, k1000, k600, k900, k250, g_bit, g_drop;
     if (ms > 100) ms = 100;
     if (ms <= 0) return;
+    /* each frame's steps as fractions of 65536 once, so each particle multiplies and shifts (no divide on the DSi) */
+    k1000 = ms * 65536 / 1000; k600 = ms * 65536 / 600; k900 = ms * 65536 / 900; k250 = ms * 65536 / 250;
+    g_bit = 16 * 4096 * ms / 1000; g_drop = 22 * 4096 * ms / 1000;
     for (i = 0; i < cap; i++) {
         Part *p = &pool[i];
         fx32 nx, ny, nz;
@@ -373,21 +376,21 @@ void fx_move(const World *w, int ms)
         p->age = (uint16_t)(p->age + ms);
         switch (p->kind) {
         case FXK_BIT: case FXK_DROP: case FXK_SPARK:   /* falling, a little drag */
-            p->vy -= (p->kind == FXK_DROP ? 22 : 16) * 4096 * ms / 1000;
-            p->vx -= p->vx * ms / 1000; p->vz -= p->vz * ms / 1000;
+            p->vy -= p->kind == FXK_DROP ? g_drop : g_bit;
+            p->vx -= (p->vx * k1000) >> 16; p->vz -= (p->vz * k1000) >> 16;
             break;
         case FXK_SMOKE:                              /* rising, slowing to a drift */
-            p->vx -= p->vx * ms / 600; p->vz -= p->vz * ms / 600; p->vy -= (p->vy - 1200) * ms / 900;
+            p->vx -= (p->vx * k600) >> 16; p->vz -= (p->vz * k600) >> 16; p->vy -= ((p->vy - 1200) * k900) >> 16;
             break;
         case FXK_BLAST:                              /* thrown out fast, stopping soon, then rising */
-            p->vx -= p->vx * ms / 250; p->vz -= p->vz * ms / 250; p->vy -= (p->vy - 1000) * ms / 250;
+            p->vx -= (p->vx * k250) >> 16; p->vz -= (p->vz * k250) >> 16; p->vy -= ((p->vy - 1000) * k250) >> 16;
             break;
         default:                                     /* flames and dust: slow */
             break;
         }
-        nx = p->x + p->vx * ms / 1000;
-        ny = p->y + p->vy * ms / 1000;
-        nz = p->z + p->vz * ms / 1000;
+        nx = p->x + ((p->vx * k1000) >> 16);
+        ny = p->y + ((p->vy * k1000) >> 16);
+        nz = p->z + ((p->vz * k1000) >> 16);
         if (p->kind == FXK_BIT || p->kind == FXK_DROP || p->kind == FXK_SPARK) {   /* they land, and slide to a stop */
             if (solid_at(w, p->x, ny, p->z)) {
                 if (p->kind == FXK_DROP) { p->life = 0; continue; }
@@ -419,7 +422,8 @@ int fx_particle_quads(const Scene *s, int most, FxQuad out[])
         const Part *p;
         k = k ? k - 1 : cap - 1;
         p = &pool[k];
-        fx32 d[3], h, gx, gy;
+        fx32 d[3], h, rx, rz, ux, uy, uz;
+        int gx, gy;
         FxQuad *o;
         int a;
         if (!p->life) continue;
@@ -428,14 +432,17 @@ int fx_particle_quads(const Scene *s, int most, FxQuad out[])
         h = p->size * 64;                            /* 1/64 blocks to 1/4096 */
         if (p->kind == FXK_SMOKE || p->kind == FXK_BLAST) h += h * p->age / p->life / 2;   /* puffs swell, */
         else if (p->kind == FXK_FLAME) h -= h * p->age / p->life / 2;   /* flames shrink */
-        if (fx_mul(d[0], F[0]) + fx_mul(d[1], F[1]) + fx_mul(d[2], F[2]) < -h) continue;   /* behind the eye */
+        /* 32-bit products (d within 48 blocks, h under a block, the axes at most 1): the DSi's Thumb code has no 64-bit multiply */
+        if (((d[0] >> 4) * F[0] + (d[1] >> 4) * F[1] + (d[2] >> 4) * F[2]) >> 8 < -h) continue;   /* behind the eye */
         o = &out[n++];
+        rx = (R[0] * h) >> 12; rz = (R[2] * h) >> 12;
+        ux = (U[0] * h) >> 12; uy = (U[1] * h) >> 12; uz = (U[2] * h) >> 12;
         for (c = 0; c < 4; c++) {
-            gx = (c == 1 || c == 2) ? h : -h;
-            gy = c >= 2 ? h : -h;
-            o->q[c][0] = d[0] + fx_mul(R[0], gx) + fx_mul(U[0], gy);
-            o->q[c][1] = d[1] + fx_mul(U[1], gy);
-            o->q[c][2] = d[2] + fx_mul(R[2], gx) + fx_mul(U[2], gy);
+            gx = (c == 1 || c == 2) ? 1 : -1;
+            gy = c >= 2 ? 1 : -1;
+            o->q[c][0] = d[0] + gx * rx + gy * ux;
+            o->q[c][1] = d[1] + gy * uy;
+            o->q[c][2] = d[2] + gx * rz + gy * uz;
         }
         o->col = p->col;
         a = 31;
