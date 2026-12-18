@@ -22,6 +22,7 @@ static uint16_t top_px[256 * 192], bot_px[256 * 192];
 static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
 static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
 static int font_id;                     /* 0.8.3: the sign font, 128 x 64 */
+static int sky_id[2];                   /* 0.9.6: the sun and the moon, 16 x 16 */
 
 /* ---------------------------------------------------------------- 3D */
 static uint16_t shade[6][16];
@@ -81,6 +82,13 @@ static void gfx_setup(void)
         glGenTextures(1, &font_id);
         glBindTexture(GL_TEXTURE_2D, font_id);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_128, TEXTURE_SIZE_64, 0, TEXGEN_TEXCOORD, fpx);
+    }
+    glGenTextures(2, sky_id);                          /* 0.9.6: the sun and moon, 1 KB more */
+    for (t = 0; t < 2; t++) {
+        sky_texture(t, px);
+        DC_FlushRange(px, sizeof(px));
+        glBindTexture(GL_TEXTURE_2D, sky_id[t]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
     }
 }
 
@@ -594,12 +602,84 @@ static void draw_hand(const Scene *sc, int *budget)
     glPopMatrix(1);
 }
 
+/* 0.9.6: the sky, lighter than the PC's: the clear colour is the horizon's, with the sunrise band (up to 12 quads)
+ * only at dawn and dusk, the sun and moon (1 each), up to 16 flat clouds and up to 24 stars, all within SKY_DS_MOST
+ * of what the frame has left. Everything sits 44 to 76 blocks out, past the 46 the ground reaches and inside the
+ * far plane at 80, so the ground hides it without any fog; a cloud fades to the clear colour toward its edge */
+#define SKY_DS_MOST 48
+#define SKY_DS_CLOUDS 16
+#define CLOUD_DS_RANGE 44
+static void sky_v(const fx32 p[3]) { glVertex3v16(p[0] / 32, p[1] / 32, p[2] / 32); }   /* 1 block = 128 under the x8 */
+
+static void draw_sky(const Scene *sc, const SkyLook *k, int *budget)
+{
+    static SkyVert band[SKY_SEGS_DS * 3][4];
+    static fx32 st[SKY_STARS_DS][4][3];
+    static CloudBox cb[SKY_DS_CLOUDS];
+    static const uint8_t UV[4][2] = { { 0, 0 }, { 16, 0 }, { 16, 16 }, { 0, 16 } };
+    const int far = POLY_CULL_NONE | POLY_RENDER_FAR_POLYS;
+    fx32 q[4][3];
+    int left = *budget < SKY_DS_MOST ? *budget : SKY_DS_MOST, n, i, v;
+    if (!k->show || left <= 0) return;
+    glPushMatrix();
+    glScalef32(inttof32(8), inttof32(8), inttof32(8));
+    for (i = 0; i < 2 && left > 0; i++) {              /* the sun and the moon */
+        int a = (i ? k->moon_a : k->sun_a) * 31 / 255;
+        if (a < 1 || !sky_body(k, i, FXI(70), q)) continue;
+        glPolyFmt(POLY_ALPHA(a) | far | POLY_ID(10 + i));
+        glBindTexture(GL_TEXTURE_2D, sky_id[i]);
+        glBegin(GL_QUADS);
+        GFX_COLOR = RGB15(31, 31, 31);
+        for (v = 0; v < 4; v++) { glTexCoord2t16(UV[v][0] << 4, UV[v][1] << 4); sky_v(q[v]); }
+        left--;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    if ((n = sky_dome(k, SKY_SEGS_DS, 1, FXI(76), left < SKY_SEGS_DS * 3 ? left : SKY_SEGS_DS * 3, band)) != 0) {
+        glPolyFmt(POLY_ALPHA(31) | far | POLY_ID(12));
+        glBegin(GL_QUADS);
+        for (i = 0; i < n; i++) for (v = 0; v < 4; v++) {
+            GFX_COLOR = RGB15(band[i][v].c[0] >> 3, band[i][v].c[1] >> 3, band[i][v].c[2] >> 3);
+            glVertex3v16(band[i][v].p[0] / 32, band[i][v].p[1] / 32, band[i][v].p[2] / 32);
+        }
+        left -= n;
+    }
+    if (sc->clouds && left > 0 && (n = cloud_boxes(sc, CLOUD_DS_RANGE, 1, left < SKY_DS_CLOUDS ? left : SKY_DS_CLOUDS, cb)) != 0) {
+        fx32 y = cb[0].y0 > FXI(52) ? FXI(52) : cb[0].y0 < -FXI(52) ? -FXI(52) : cb[0].y0;   /* far below: kept in reach */
+        glPolyFmt(POLY_ALPHA(k->cloud_a * 31 / 255) | far | POLY_ID(13));
+        glBegin(GL_QUADS);
+        for (i = 0; i < n; i++) for (v = 0; v < 4; v++) {
+            fx32 x = v == 1 || v == 2 ? cb[i].x1 : cb[i].x0, z = v >= 2 ? cb[i].z1 : cb[i].z0;
+            int32_t ax = fx_floor(x < 0 ? -x : x), az = fx_floor(z < 0 ? -z : z), d = ax > az ? ax : az, f, c[3], ch;
+            f = d <= CLOUD_DS_RANGE / 2 ? 0 : (d - CLOUD_DS_RANGE / 2) * 256 / (CLOUD_DS_RANGE / 2);   /* fades over the outer half */
+            if (f > 256) f = 256;
+            for (ch = 0; ch < 3; ch++) c[ch] = (k->cloud[ch] + (((k->fog[ch] - k->cloud[ch]) * f) >> 8)) >> 3;
+            GFX_COLOR = RGB15(c[0], c[1], c[2]);
+            glVertex3v16(x / 32, y / 32, z / 32);
+        }
+        left -= n;
+    }
+    if (left > 0 && (n = sky_stars(k, left < SKY_STARS_DS ? left : SKY_STARS_DS, FXI(72), 1229, st)) != 0) {   /* 0.3 blocks: about a pixel */
+        int a = k->star_a * 31 / 255;
+        if (a >= 1) {
+            glPolyFmt(POLY_ALPHA(a) | far | POLY_RENDER_1DOT_POLYS | POLY_ID(14));
+            glBegin(GL_QUADS);
+            GFX_COLOR = RGB15(31, 31, 30);
+            for (i = 0; i < n; i++) for (v = 0; v < 4; v++) sky_v(st[i][v]);
+            left -= n;
+        }
+    }
+    glPopMatrix(1);
+    *budget -= (*budget < SKY_DS_MOST ? *budget : SKY_DS_MOST) - left;
+}
+
 static int draw_world(const Scene *sc)
 {
     int n, budget = MAX_SUBMIT;
 
-    int sky[3];
+    int sky[3], i;
+    SkyLook k;                                  /* 0.9.6 */
 
+    sky_look(sc, &k);
     sky_dim = sc->dark;
     if (sc->bright != shade_bright) make_shade(sc->bright);
     if (sc->in_water == 2) { sky[0] = 24; sky[1] = 8; sky[2] = 1; }
@@ -610,6 +690,7 @@ static int draw_world(const Scene *sc)
         sky[0] = 17 - 16 * sc->dark / 11; sky[1] = 22 - 21 * sc->dark / 11; sky[2] = 29 - 26 * sc->dark / 11;
         if (sc->rain || sc->bolt) weather_sky(sc, sky, 31);   /* 0.9: grey in the rain, white in a lightning flash */
         if (sc->dark > 0) sky_dim = sc->dark * (100 - weather_flash(sc)) / 100;   /* the flash lights the land too (free here) */
+        if (k.show) for (i = 0; i < 3; i++) sky[i] = k.fog[i] >> 3;   /* 0.9.6: the horizon, smooth through dusk */
     }
     glClearColor(sky[0], sky[1], sky[2], 31);
     reach = DS_REACH(sc->w);
@@ -641,6 +722,7 @@ static int draw_world(const Scene *sc)
     if (sc->rain || sc->bolt) draw_weather(sc, &budget);   /* 0.9 */
     draw_pass(PASS_WATER, n, &budget);
     if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */
+    draw_sky(sc, &k, &budget);                  /* 0.9.6: last, from what is left */
     return MAX_SUBMIT - budget;
 }
 

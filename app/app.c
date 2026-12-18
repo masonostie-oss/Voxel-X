@@ -4095,7 +4095,7 @@ static void clouds_make(void)
     int x, z;
     for (z = 0; z < 64; z++) for (x = 0; x < 64; x++) {
         int v = cloud_noise(x, z, 16, 0xC10D0000u) * 5 + cloud_noise(x, z, 8, 0xC10E0000u) * 3 + cloud_noise(x, z, 4, 0xC10F0000u) * 2;
-        cloud_map[z][x] = (uint8_t)(v / 10 > 146);
+        cloud_map[z][x] = (uint8_t)(v / 10 > 136);
     }
     cloud_ready = 1;
 }

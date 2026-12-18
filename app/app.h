@@ -202,7 +202,7 @@ int  sky_dome(const SkyLook *k, int segs, int band_only, fx32 r, int most, SkyVe
  * (1,1), (0,1). 0 if it is hidden (below the horizon, or no alpha) */
 int  sky_body(const SkyLook *k, int moon, fx32 r, fx32 q[4][3]);
 /* stars above the horizon as small quads r from the eye, up to most (fixed places in the sky, turning with it) */
-#define SKY_STARS_PC 400
+#define SKY_STARS_PC 320
 #define SKY_STARS_DS 24
 int  sky_stars(const SkyLook *k, int most, fx32 r, fx32 half, fx32 q[][4][3]);
 void sky_texture(int moon, uint16_t px[256]);   /* original 16x16 pixel art, every pixel opaque */
