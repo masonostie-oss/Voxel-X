@@ -1034,6 +1034,98 @@ static void test_qol094_app(void)
     CHECK(setting("autojump") == aj && setting("togglesneak") == 0 && setting("bobbing") == 0);
 }
 
+/* 0.9.5: the loading map. A Map tab switch, on by default (an old settings file without it too), kept in the file.
+ * On: while a world is built, a square of the area's columns sits above the words and the bar; each cell is dark
+ * until its column has loaded, then coloured, the middle first and every cell by the end. Off: the screen as before.
+ * Loading never touches the Sim. */
+static int lmap_dark(uint16_t v) { return v == COL(3, 3, 4) || v == COL(5, 5, 6); }
+static void load095_world(int on, int dim)
+{
+    static Sim was;
+    const uint16_t *px = is_ds ? bot_px : top_px;
+    int cs = 120 / dim, side, x0, y0, i, j, n, last = 0, frames = 0, part = 0, first = 1, k;
+    if (cs * dim > 128) cs = 128 / dim;
+    side = cs * dim; x0 = (256 - side) / 2; y0 = (192 - side - 34) / 2;
+    tap(128, 83);                                    /* Play */
+    tap(128, 74);                                    /* New World */
+    tap(128, 152);                                   /* Create */
+    for (k = 0; k < 3000 && !app_wants_mouse(); k++) {
+        frame(NULL);
+        if (!k) was = *app_sim();
+        else if (!app_wants_mouse()) CHECK(!memcmp(&was, app_sim(), sizeof(was)));   /* nothing in the Sim moves */
+        if (!on) {                                   /* as before: the words and the bar at 90 and 106, no square */
+            CHECK(px[(y0 - 1) * 256 + x0 - 1] != COL(20, 20, 22) && px[(y0 - 1) * 256 + x0 + 40] != COL(20, 20, 22));
+            CHECK(px[107 * 256 + 39] == COL(3, 3, 3) || px[107 * 256 + 39] == COL(14, 26, 10));
+            if (k == 1) dump("build/t_app/load095_off.raw", px);
+            continue;
+        }
+        CHECK(px[(y0 - 1) * 256 + x0 - 1] == COL(20, 20, 22) && px[(y0 + side) * 256 + x0 + side] == COL(20, 20, 22));
+        CHECK(px[(y0 + side + 29) * 256 + 39] == COL(3, 3, 3) || px[(y0 + side + 29) * 256 + 39] == COL(14, 26, 10));
+        for (n = 0, j = 0; j < dim; j++)
+            for (i = 0; i < dim; i++) n += !lmap_dark(px[(y0 + j * cs + 1) * 256 + x0 + i * cs + 1]);
+        CHECK(n >= last);                            /* a cell once coloured stays */
+        if (n && first) {                            /* the middle comes first, the corners last */
+            first = 0;
+            CHECK(!lmap_dark(px[(y0 + dim / 2 * cs + 1) * 256 + x0 + dim / 2 * cs + 1]));
+            CHECK(lmap_dark(px[(y0 + 1) * 256 + x0 + 1]) && lmap_dark(px[(y0 + side - cs + 1) * 256 + x0 + side - cs + 1]));
+        }
+        if (n > 0 && n < dim * dim && !part++) dump("build/t_app/load095_on.raw", px);
+        last = n;
+        frames++;
+    }
+    CHECK(app_wants_mouse());
+    if (on) {
+        CHECK(last == dim * dim && part > 0);
+        printf("loading map: %d x %d columns, %d px each, %d frames filling, all coloured\n", dim, dim, cs, part);
+    }
+    (void)frames;
+    for (i = 0; i < 20; i++) frame(NULL);
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+}
+
+static void test_load095(const Platform *p)
+{
+    char lines[64][64];
+    int n = 0, i, dim;
+    FILE *f = fopen("build/t_app/settings.txt", "r");
+    CHECK(f);                                        /* an older settings file: no loadmap line */
+    while (n < 64 && fgets(lines[n], sizeof(lines[n]), f)) if (strncmp(lines[n], "loadmap=", 8)) n++;
+    fclose(f);
+    CHECK((f = fopen("build/t_app/settings.txt", "w")) != NULL);
+    for (i = 0; i < n; i++) fputs(lines[i], f);
+    fclose(f);
+    CHECK(setting("loadmap") == -99);
+    app_init(p);
+    frame(NULL);
+    tap(128, 110);                                   /* Settings, Map: the map, then the loading map */
+    tab(2);
+    settings_back();
+    CHECK(setting("loadmap") == 1);                  /* on by default */
+    tap(128, 110);
+    tab(2);
+    tap_row(1);
+    CHECK(setting("loadmap") == 0);
+    dump("build/t_app/settings095.raw", is_ds ? bot_px : top_px);
+    settings_back();
+    app_init(p);                                     /* read back */
+    frame(NULL);
+    tap(128, 110);
+    tab(2);
+    settings_back();
+    CHECK(setting("loadmap") == 0);
+    dim = is_ds ? 2 * (setting("dsview") / 16 + 1) + 1 : 2 * (setting("view") + 1) + 1;
+    if (is_ds && dim > 2 * p->max_radius + 1) dim = 2 * p->max_radius + 1;
+    load095_world(0, dim);
+    tap(128, 110);                                   /* on again, the default */
+    tab(2);
+    tap_row(1);
+    CHECK(setting("loadmap") == 1);
+    settings_back();
+    load095_world(1, dim);
+    printf("0.9.5 loading map ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -1443,6 +1535,7 @@ int main(int argc, char **argv)
     test_controls092(&p);
     test_dsi094_app();
     test_qol094_app();
+    test_load095(&p);
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);

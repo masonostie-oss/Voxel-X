@@ -104,6 +104,7 @@ static struct {
     WorldInfo winfo;
     int keys[KA_COUNT];                 /* 0.9 (PC): the key bound to each action */
     int autojump, toggle_sneak, bobbing;   /* 0.9.4: settings */
+    int load_map;                       /* 0.9.5: the loading map (setting) */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
@@ -324,6 +325,20 @@ static void backdrop(Canvas *c)
         uint16_t *row = c->px + y * c->w;
         const uint16_t *src = &tex_px[T_DIRT][(y & 15) * 16];
         for (x = 0; x < c->w; x++) row[x] = (uint16_t)(0x8000 | ((src[x & 15] >> 1) & 0x3DEF));
+    }
+}
+
+/* 0.9.5: the same, around a box that is drawn over anyway (the loading map), which pays for the box on the DSi */
+static void backdrop_around(Canvas *c, int hx, int hy, int hw, int hh)
+{
+    int x, y;
+    for (y = 0; y < c->h; y++) {
+        uint16_t *row = c->px + y * c->w;
+        const uint16_t *src = &tex_px[T_DIRT][(y & 15) * 16];
+        int a = c->w, b = c->w;                     /* the box's columns on this row, a to b */
+        if (y >= hy && y < hy + hh) { a = hx < 0 ? 0 : hx; b = hx + hw > c->w ? c->w : hx + hw; }
+        for (x = 0; x < a; x++) row[x] = (uint16_t)(0x8000 | ((src[x & 15] >> 1) & 0x3DEF));
+        for (x = b; x < c->w; x++) row[x] = (uint16_t)(0x8000 | ((src[x & 15] >> 1) & 0x3DEF));
     }
 }
 
@@ -791,6 +806,7 @@ static void load_settings(void)
     A.vol_master = 100; A.vol_music = 70; A.vol_fx = 100;   /* 0.9.1 */
     A.pad_look = 3; A.pad_invert = 0; A.pad_rumble = 1;     /* 0.9.2 */
     A.autojump = A.p.is_ds; A.toggle_sneak = 0; A.bobbing = 0;   /* 0.9.4: the DSi's thumb on the d-pad can't reach A */
+    A.load_map = 1;                                     /* 0.9.5 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
     settings_path(path, sizeof(path));
@@ -822,6 +838,7 @@ static void load_settings(void)
         if (sscanf(line, "autojump=%d", &v) == 1) A.autojump = !!v;   /* 0.9.4 */
         if (sscanf(line, "togglesneak=%d", &v) == 1) A.toggle_sneak = !!v;
         if (sscanf(line, "bobbing=%d", &v) == 1) A.bobbing = !!v;
+        if (sscanf(line, "loadmap=%d", &v) == 1) A.load_map = !!v;   /* 0.9.5 */
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -863,6 +880,7 @@ static void store_settings(void)
     fprintf(f, "master=%d\nmusic=%d\neffects=%d\n", A.vol_master, A.vol_music, A.vol_fx);   /* 0.9.1 */
     fprintf(f, "achievements=%x\n", (unsigned)A.ach);  /* 0.9.3 */
     fprintf(f, "autojump=%d\ntogglesneak=%d\nbobbing=%d\n", A.autojump, A.toggle_sneak, A.bobbing);   /* 0.9.4 */
+    fprintf(f, "loadmap=%d\n", A.load_map);          /* 0.9.5 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
@@ -877,7 +895,8 @@ enum { ON_PC = 1, ON_DSI = 2 };
 enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, S_VSYNC, S_RECORD, S_PARITY,
        S_MASTER, S_MUSIC, S_EFFECTS,                /* 0.9.1: volumes */
        S_PAD_LOOK, S_PAD_INVERT, S_RUMBLE,          /* 0.9.2: the controller */
-       S_AUTOJUMP, S_TOGGLE_SNEAK, S_BOBBING, S_COUNT };   /* 0.9.4 */
+       S_AUTOJUMP, S_TOGGLE_SNEAK, S_BOBBING,       /* 0.9.4 */
+       S_LOADMAP, S_COUNT };                        /* 0.9.5: the loading map */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -900,6 +919,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* 0.9.4: auto-jump */
     ON_PC | ON_DSI,     /* toggle sneak */
     ON_PC | ON_DSI,     /* view bobbing */
+    ON_PC | ON_DSI,     /* 0.9.5: the loading map */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -1014,6 +1034,7 @@ static void spawn(uint64_t seed, int gen, Player *p)
 }
 
 static void stop_recording(void);
+static void lmap_reset(void);                       /* 0.9.5 */
 
 static void start_game(void)
 {
@@ -1041,6 +1062,7 @@ static void start_game(void)
     A.seen_damaged = 0;
     world_set_center(&A.w, floor_shift(fx_floor(A.sim.pl.x), 4), floor_shift(fx_floor(A.sim.pl.z), 4));
     A.load_total = world_missing(&A.w);
+    lmap_reset();                                       /* 0.9.5 */
     A.playing = 1;
     set_state(ST_LOADING);
 }
@@ -1669,6 +1691,122 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
         fill(c, cx - 1, cy - 1, 3, 3, COL(31, 31, 31));
     }
     text(c, x0 + w / 2 - 2, y0 + 1, "N", COL(31, 28, 8), 1);
+}
+
+/* ---------------------------------------------------------------- 0.9.5 the loading map
+ * While a world is built, the area being loaded shows as a square, a cell a column, filling in from the middle as
+ * the columns load (nearest first): dark while still to come, then its ground in the minimap's colours, 4 x 4 spots
+ * a column, each lit from the north as on the minimap. A column's spots are worked out once, when it has loaded;
+ * a frame only copies them out, a row of pixels built once for each row of spots. A setting (Map tab), on by default. */
+#define LMAP_DIM 23                                 /* the largest area: radius 11 */
+#define LMAP_N 4                                    /* spots a column each way */
+#define LMAP_SIDE 120                               /* the square's most pixels each way */
+static struct {
+    int32_t cx, cz;                                 /* the area's middle column */
+    int dim, left;                                  /* columns each way (0: no map); columns still dark */
+    uint8_t done[LMAP_DIM * LMAP_DIM];
+    uint16_t c[LMAP_DIM * LMAP_DIM][LMAP_N * LMAP_N];
+} lmap;
+
+/* the height of the column's top block at lx, lz (-1 when it is all air), and the block */
+static int col_top(const Column *c, int lx, int lz, bid_t *id)
+{
+    int sy, k;
+    for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
+        const bid_t *blk = c->sec[sy].s.blocks;
+        if (!c->sec[sy].s.nonair) continue;
+        for (k = 15; k >= 0; k--) {
+            bid_t b = blk[CIDX(lx, k, lz)];
+            if (b != B_AIR) { *id = b; return sy * 16 + k; }
+        }
+    }
+    *id = B_AIR;
+    return -1;
+}
+
+static void lmap_reset(void)
+{
+    memset(&lmap, 0, sizeof(lmap));
+    lmap.cx = A.w.ccx; lmap.cz = A.w.ccz;
+    lmap.dim = A.w.dim <= LMAP_DIM ? A.w.dim : 0;
+    lmap.left = lmap.dim * lmap.dim;
+}
+
+/* colours each column that has loaded since the last call (missing: the area's columns not loaded yet) */
+static void lmap_update(int missing)
+{
+    int r = lmap.dim / 2, n = 0, i, j, a, b;
+    if (lmap.left <= missing) return;               /* no column has loaded since the last call */
+    for (j = 0; j < lmap.dim; j++)
+        for (i = 0; i < lmap.dim; i++, n++) {
+            const Column *c;
+            if (lmap.done[n] || !(c = world_column(&A.w, lmap.cx + i - r, lmap.cz + j - r))) continue;
+            if (IN_NETHER(c->cx * 16))              /* under the Nether's roof: no map, as on the minimap; a red cell */
+                for (a = 0; a < LMAP_N * LMAP_N; a++) lmap.c[n][a] = (a ^ a >> 2) & 1 ? COL(12, 3, 3) : COL(10, 2, 2);
+            else for (b = 0; b < LMAP_N; b++)
+                for (a = 0; a < LMAP_N; a++) {
+                    int lx = a * (16 / LMAP_N) + 2, lz = b * (16 / LMAP_N) + 2, y, yn;
+                    bid_t id, idn;
+                    uint16_t col;
+                    y = col_top(c, lx, lz, &id);
+                    yn = col_top(c, lx, lz - 1, &idn);
+                    col = y < 0 ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
+                    if (y != yn) col = shade(col, y > yn ? 3 : -3);   /* sunlit from the north, like the minimap */
+                    lmap.c[n][b * LMAP_N + a] = col;
+                }
+            lmap.done[n] = 1;
+            lmap.left--;
+        }
+}
+
+/* where the square goes on the loading screen: gives the pixels a column (0: no square) and its top left */
+static int lmap_box(const Canvas *c, int *x0, int *y0)
+{
+    int cs, side;
+    if (!A.load_map || !lmap.dim) return 0;
+    cs = LMAP_SIDE / lmap.dim;
+    if (cs * lmap.dim > c->h - 64) cs = (c->h - 64) / lmap.dim;
+    side = cs * lmap.dim;
+    *x0 = (c->w - side) / 2;
+    *y0 = (c->h - side - 34) / 2;
+    return cs >= LMAP_N && *x0 >= 1 && *y0 >= 1 ? cs : 0;
+}
+
+/* the square, cs pixels a column, its top left at x0, y0; it must fit on the canvas */
+static void lmap_draw(Canvas *c, int x0, int y0, int cs)
+{
+    static const uint16_t DARK[2][LMAP_N * LMAP_N] = {
+        { COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4),
+          COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4), COL(3, 3, 4) },
+        { COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6),
+          COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6), COL(5, 5, 6) } };
+    uint8_t spot[LMAP_SIDE];                        /* the spot under each pixel of a cell, across or down */
+    int side = cs * lmap.dim, i, j, p, sr;
+    if (!lmap.dim || cs < LMAP_N || cs > LMAP_SIDE || x0 < 1 || y0 < 1 || x0 + side + 1 > c->w || y0 + side + 1 > c->h) return;
+    for (p = 0; p < cs; p++) spot[p] = (uint8_t)(p * LMAP_N / cs);
+    fill(c, x0 - 1, y0 - 1, side + 2, 1, COL(20, 20, 22));   /* the frame only: the cells cover the rest */
+    fill(c, x0 - 1, y0 + side, side + 2, 1, COL(20, 20, 22));
+    fill(c, x0 - 1, y0, 1, side, COL(20, 20, 22));
+    fill(c, x0 + side, y0, 1, side, COL(20, 20, 22));
+    for (j = 0; j < lmap.dim; j++) {
+        uint16_t *row0 = c->px + (y0 + j * cs) * c->w + x0;
+        for (sr = 0, p = 0; sr < LMAP_N; sr++) {
+            uint16_t *line = row0 + p * c->w;
+            uint16_t *o = line;
+            for (i = 0; i < lmap.dim; i++) {
+                int n = j * lmap.dim + i, q;
+                const uint16_t *cc = (lmap.done[n] ? lmap.c[n] : DARK[(i + j) & 1]) + sr * LMAP_N;
+                for (q = 0; q < cs; q++) *o++ = cc[spot[q]];
+            }
+            for (p++; p < cs && spot[p] == sr; p++)  /* the other pixel rows of this row of spots */
+                memcpy(row0 + p * c->w, line, (size_t)side * 2);
+        }
+    }
+    if (lmap.done[(lmap.dim / 2) * (lmap.dim + 1)]) {   /* where you start: the middle column */
+        int m = x0 + side / 2, n = y0 + side / 2;
+        fill(c, m - 2, n - 2, 5, 5, COL(0, 0, 0));
+        fill(c, m - 1, n - 1, 3, 3, COL(31, 31, 31));
+    }
 }
 
 static void coords_text(char *buf, size_t n)
@@ -2564,6 +2702,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_AUDIO, CAT_AUDIO, CAT_AUDIO,                    /* 0.9.1: master, music, effects */
     CAT_PAD, CAT_PAD, CAT_PAD,                          /* 0.9.2: stick look, invert, vibration */
     CAT_CONTROLS, CAT_CONTROLS, CAT_VIDEO,              /* 0.9.4: auto-jump, toggle sneak; view bobbing */
+    CAT_MAP,                                            /* 0.9.5: the loading map */
 };
 static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
 
@@ -2643,6 +2782,7 @@ static int setting_value(int k)
     case S_AUTOJUMP: return A.autojump;             /* 0.9.4 */
     case S_TOGGLE_SNEAK: return A.toggle_sneak;
     case S_BOBBING: return A.bobbing;
+    case S_LOADMAP: return A.load_map;              /* 0.9.5 */
     default:       return 0;
     }
 }
@@ -2665,6 +2805,7 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_AUTOJUMP: name = "Auto-jump"; break;     /* 0.9.4 */
     case S_TOGGLE_SNEAK: name = "Toggle sneak"; break;
     case S_BOBBING: name = "View bobbing"; break;
+    case S_LOADMAP: name = "Map while loading"; break;   /* 0.9.5 */
     default: break;
     }
     if (name) {                                         /* a switch: the whole row is the target */
@@ -2830,6 +2971,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_AUTOJUMP: A.autojump = nv; break;        /* 0.9.4 */
     case S_TOGGLE_SNEAK: A.toggle_sneak = nv; A.sneak_on = 0; break;
     case S_BOBBING: A.bobbing = nv; break;
+    case S_LOADMAP: A.load_map = nv; break;         /* 0.9.5 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -2990,10 +3132,15 @@ static void pick_world(const char *folder)
 static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 {
     char buf[96], full[SAVE_PATH_MAX];
-    int i, per = 5, pages, back = (in->pressed & K_BACK) != 0;
+    int i, per = 5, pages, back = (in->pressed & K_BACK) != 0, lcs, lx = 0, ly = 0;
 
-    backdrop(top);
-    if (bot != top) backdrop(bot);
+    lcs = A.state == ST_LOADING ? lmap_box(bot, &lx, &ly) : 0;   /* 0.9.5 */
+    if (lcs && bot == top) backdrop_around(top, lx - 1, ly - 1, lcs * lmap.dim + 2, lcs * lmap.dim + 2);
+    else backdrop(top);
+    if (bot != top) {
+        if (lcs) backdrop_around(bot, lx - 1, ly - 1, lcs * lmap.dim + 2, lcs * lmap.dim + 2);
+        else backdrop(bot);
+    }
     if ((A.p.is_ds && A.state != ST_SIGN) || A.state == ST_TITLE || A.state == ST_PLAY) title_art(top);
 
     switch (A.state) {
@@ -3269,15 +3416,25 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         break;
 
     case ST_LOADING: {
-        int left = world_stream(&A.w, A.p.is_ds ? 1 : 12), pct;
+        int left = world_stream(&A.w, A.p.is_ds ? 1 : 12), pct, miss;
         if (!left) left = world_mesh_step(&A.w, A.p.is_ds ? 6 : 200);
         else left = A.load_total;
-        pct = A.load_total ? 100 - world_missing(&A.w) * 100 / A.load_total : 100;
+        miss = world_missing(&A.w);                 /* 0.9.5: once a frame (it was twice) */
+        pct = A.load_total ? 100 - miss * 100 / A.load_total : 100;
         snprintf(buf, sizeof(buf), "Building world... %d%%", pct);
-        centred(bot, 90, buf, COL(31, 31, 31), 1);
-        fill(bot, BX, 106, BW, 6, COL(3, 3, 3));
-        fill(bot, BX, 106, BW * pct / 100, 6, COL(14, 26, 10));
-        if (!left && !world_missing(&A.w)) finish_loading();
+        if (lcs) {                                  /* 0.9.5: the square fills in above the words and the bar */
+            int side = lcs * lmap.dim, y0 = ly;
+            lmap_update(miss);
+            lmap_draw(bot, lx, ly, lcs);
+            centred(bot, y0 + side + 12, buf, COL(31, 31, 31), 1);
+            fill(bot, BX, y0 + side + 28, BW, 6, COL(3, 3, 3));
+            fill(bot, BX, y0 + side + 28, BW * pct / 100, 6, COL(14, 26, 10));
+        } else {
+            centred(bot, 90, buf, COL(31, 31, 31), 1);
+            fill(bot, BX, 106, BW, 6, COL(3, 3, 3));
+            fill(bot, BX, 106, BW * pct / 100, 6, COL(14, 26, 10));
+        }
+        if (!left && !miss) finish_loading();
         break;
     }
 
