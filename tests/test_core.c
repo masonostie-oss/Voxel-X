@@ -5627,6 +5627,110 @@ static void test_terrain095(void)
     }
 }
 
+/* 0.9.5: terrain 6 under the ground: caves, lakes, ores, springs and dungeons, with nothing breaching water or hanging
+ * over air, g6_open agreeing with the carving, the same sections in any order, and the Nether's fire and mushrooms */
+int g6_open(uint64_t seed, int32_t x, int y, int32_t z);
+int g6_lake_kind(uint64_t seed, int32_t cx, int32_t cz);
+int g6_spring_spots(uint64_t seed, int32_t cx, int sy, int32_t cz, int32_t xyz[16][3], int lava[16]);
+int g6_surface(uint64_t seed, int32_t x, int32_t z);
+#define U95_N 6
+typedef struct { long caves, lava, cnt[B_COUNT]; int lakes, springs, dungeons, breach, missed, kept; } U95;
+static bid_t u95_w[U95_N * U95_N * WORLD_SECS_Y * SEC_CELLS];
+static bid_t u95_at(int n, int x, int y, int z)          /* x, z: 0 to n * 16 - 1 across the n x n columns */
+{
+    return u95_w[(((z >> 4) * n + (x >> 4)) * WORLD_SECS_Y + (y >> 4)) * SEC_CELLS + CIDX(x & 15, y & 15, z & 15)];
+}
+
+static void u95_area(uint64_t seed, int32_t cx0, int32_t cz0, int n, U95 *u)
+{
+    static uint8_t spring[U95_N * 16][WORLD_H][U95_N * 2];
+    static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    Dungeon dd[U95_N * U95_N];
+    int nd = 0, x, y, z, i, k, sy;
+    memset(spring, 0, sizeof(spring));
+    for (z = 0; z < n; z++) for (x = 0; x < n; x++) {
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            int32_t sp[16][3];
+            int lv[16], ns;
+            bid_t *o = u95_w + ((z * n + x) * WORLD_SECS_Y + sy) * SEC_CELLS;
+            gen_section(seed, 6, cx0 + x, sy, cz0 + z, o);
+            for (i = 0; i < SEC_CELLS; i++) u->cnt[state_base(o[i])]++;
+            ns = g6_spring_spots(seed, cx0 + x, sy, cz0 + z, sp, lv);
+            for (k = 0; k < ns; k++) {
+                int lx = (int)(sp[k][0] - cx0 * 16), lz = (int)(sp[k][2] - cz0 * 16);
+                bid_t id = o[CIDX(lx & 15, sp[k][1] & 15, lz & 15)];
+                if (BLOCKS[id].liquid && !BLOCKS[id].level) { u->springs++; spring[lx][sp[k][1]][lz >> 3] |= (uint8_t)(1u << (lz & 7)); }
+            }
+        }
+        if (!((cx0 + x) & 1) && !((cz0 + z) & 1)) u->lakes += g6_lake_kind(seed, cx0 + x, cz0 + z) != 0;
+        if (gen_dungeon(seed, 6, cx0 + x, cz0 + z, &dd[nd])) { u->dungeons++; nd++; }
+    }
+    for (z = 1; z < n * 16 - 1; z++) for (x = 1; x < n * 16 - 1; x++) {
+        int h = g6_surface(seed, cx0 * 16 + x, cz0 * 16 + z);
+        for (y = 1; y < WORLD_H - 1; y++) {
+            bid_t id = u95_at(n, x, y, z), dn = u95_at(n, x, y - 1, z);
+            int sp = spring[x][y][z >> 3] >> (z & 7) & 1, side_open = 0, d, op, dun = 0;
+            for (d = 0; d < 4; d++) {
+                bid_t nb = u95_at(n, x + D[d][0], y, z + D[d][1]);
+                side_open |= nb == B_AIR || BLOCKS[nb].liquid == LIQ_LAVA;
+            }
+            if (BLOCKS[id].liquid == LIQ_WATER && !sp && (side_open || dn == B_AIR || BLOCKS[dn].liquid == LIQ_LAVA)) u->breach++;
+            if ((BLOCKS[id].flags & BF_FALLS) && (dn == B_AIR || BLOCKS[dn].liquid)) u->breach++;
+            if (y > h) continue;                        /* the ground block and what lies under it */
+            for (k = 0; k < nd; k++)
+                if (abs((int)(cx0 * 16 + x - dd[k].x)) <= dd[k].hx && abs((int)(cz0 * 16 + z - dd[k].z)) <= dd[k].hz
+                    && y >= dd[k].y - 1 && y <= dd[k].y + 4) dun = 1;
+            if (dun || sp) continue;
+            op = g6_open(seed, cx0 * 16 + x, y, cz0 * 16 + z);
+            if (id == B_AIR || BLOCKS[id].liquid) {     /* under the ground: only the carving opens it */
+                u->caves += id == B_AIR;
+                u->lava += BLOCKS[id].liquid == LIQ_LAVA;
+                if (!op) u->missed++;
+            } else if (op) u->kept++;
+        }
+    }
+}
+
+static void test_under095(void)
+{
+    static U95 u;
+    static bid_t s1[SEC_CELLS], a[SEC_CELLS], b[SEC_CELLS];
+    const uint64_t seed = 12345;
+    int same = 1, x, z, i, k, fire = 0, mush = 0, floating = 0, other = 0;
+    memset(&u, 0, sizeof(u));
+    u95_area(seed, -4, -13, 5, &u);                     /* a lava lake and a dungeon */
+    u95_area(seed, 5, 1, U95_N, &u);                    /* water lakes; the area kept for the order check */
+    printf("  terrain 6 under: caves %ld air cells, lava %ld, lakes %d, coal %ld, iron %ld, gold %ld, redstone %ld, diamond %ld,"
+           " lapis %ld, springs %d, dungeons %d, breaches %d\n", u.caves, u.lava, u.lakes, u.cnt[B_COAL_ORE], u.cnt[B_IRON_ORE],
+           u.cnt[B_GOLD_ORE], u.cnt[B_REDSTONE_ORE], u.cnt[B_DIAMOND_ORE], u.cnt[B_LAPIS_ORE], u.springs, u.dungeons, u.breach);
+    printf("  terrain 6 g6_open: missed %d, kept by the water and sand rules %d\n", u.missed, u.kept);
+    CHECK(u.breach == 0, "terrain 6: no cave or lake breaches water, nothing falls into one");
+    CHECK(u.missed == 0, "terrain 6: g6_open says open wherever the carving opened the ground");
+    CHECK(u.caves > 1000 && u.lakes > 0 && u.cnt[B_COAL_ORE] > u.cnt[B_IRON_ORE] && u.cnt[B_IRON_ORE] > u.cnt[B_GOLD_ORE]
+          && u.cnt[B_DIAMOND_ORE] > 0 && u.cnt[B_LAPIS_ORE] > 0 && u.springs > 0 && u.dungeons > 0, "terrain 6 has caves, lakes, ores, springs and dungeons");
+    for (k = 0; k < 6; k++) {                           /* the same sections again, in another order, after other land */
+        int cx = (k * 5) % U95_N, cz = (k * 3 + 1) % U95_N, sy = 7 - k;
+        gen_section(777, 6, 40 + k, 2, -9, s1);
+        gen_section(seed, 6, 5 + cx, sy, 1 + cz, s1);
+        if (memcmp(s1, u95_w + ((cz * U95_N + cx) * WORLD_SECS_Y + sy) * SEC_CELLS, sizeof(s1))) same = 0;
+    }
+    CHECK(same, "terrain 6: a section is the same whatever was made before it");
+    /* the Nether: fire and mushrooms on netherrack (or soul sand), nothing else changed from terrain 5's */
+    for (z = 0; z < 4; z++) for (x = 0; x < 4; x++) for (k = 0; k < WORLD_SECS_Y; k++) {
+        gen_section(seed, 5, NETHER_X0 / 16 + 3 + x, k, z - 2, a);
+        gen_section(seed, 6, NETHER_X0 / 16 + 3 + x, k, z - 2, b);
+        for (i = 0; i < SEC_CELLS; i++) if (a[i] != b[i]) {
+            int ok = a[i] == B_AIR && (i >> 8) > 0, g = ok ? b[i - 256] : 0;   /* CIDX: y is the high part */
+            if (b[i] == B_FIRE) fire++;
+            else if (b[i] == B_RED_MUSHROOM || b[i] == B_BROWN_MUSHROOM) mush++;
+            else other++;
+            if (!ok || (g != B_NETHERRACK && g != B_SOUL_SAND)) floating++;
+        }
+    }
+    printf("  terrain 6 Nether: fire %d, mushrooms %d, floating %d\n", fire, mush, floating);
+    CHECK(fire > 0 && mush > 0 && !floating && !other, "terrain 6's Nether: fire and mushrooms, on the ground");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -6198,6 +6302,7 @@ int main(void)
     test_light094();
     test_parity093();
     test_dsi094();
+    test_under095();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

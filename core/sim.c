@@ -1696,6 +1696,13 @@ static int ground_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 /* 0.7.1: random ticks. Each tick, 3 cells in each 16-high section of the 3 x 3 columns get a turn, picked by a
  * hash of the tick (never the run's random numbers, so a world with nothing that grows runs as before).
  * Saplings use the turn; 0.7.3: so do cactus and sugar cane; 0.8.3: grass, thin snow and ice */
+/* 0.9.5: a liquid source with air below it or beside it (a spring that terrain 6 set into a cave wall or cliff) */
+static int spring_open(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    return world_get(w, x, y - 1, z) == B_AIR || world_get(w, x + 1, y, z) == B_AIR || world_get(w, x - 1, y, z) == B_AIR
+        || world_get(w, x, y, z + 1) == B_AIR || world_get(w, x, y, z - 1) == B_AIR;
+}
+
 static void grow_tick(World *w, Sim *s)
 {
     int c, cx, cz, sy, k;
@@ -1708,6 +1715,7 @@ static void grow_tick(World *w, Sim *s)
         if (IS_SAPLING(base)) sim_grow(w, s, x, y, z, h >> 12);
         else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
         else if (base == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) sim_grow(w, s, x, y, z, h >> 12);   /* 0.8.3 */
+        else if (w->gen >= 6 && BLOCKS[id].liquid && !BLOCKS[id].level && spring_open(w, x, y, z)) schedule(w, s, x, y, z);   /* 0.9.5: a terrain 6 spring starts to flow */
         else if (BLOCKS[id].liquid == LIQ_LAVA) fire_lava_tick(w, s, x, y, z, h >> 12);   /* 0.9: lava lights what burns near it */
         else if (state_base(id) == B_PORTAL) sim_sound(s, SND_PORTAL, x, y, z, 0);   /* 0.9.1: a portal's hum now and then */
         else if (BLOCKS[id].liquid == LIQ_WATER && BLOCKS[id].level) sim_sound(s, SND_WATER, x, y, z, 1);   /* running water */

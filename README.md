@@ -1,4 +1,4 @@
-# Voxel X 0.9.4
+# Voxel X 0.9.5
 
 This game was called OstieCraft up to 0.2.
 
@@ -135,6 +135,13 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
+
+## New terrain and a loading map (0.9.5)
+- **New worlds get terrain 6:** continents and oceans, coasts and beaches, flat plains and rugged hills, mountain peaks up to about y 122 with cliffs and small overhangs, and rivers that run to the sea. Worlds made before 0.9.5 keep their own terrain, so nothing in them changes.
+- **Beta's 11 biomes:** rainforest, swamp, seasonal forest, forest, savanna, shrubland, taiga, desert, plains, ice desert and tundra, picked by temperature and rainfall, with uneven borders. Each has its own ground, trees and plants: cactus and dead bushes in deserts, spruce and ferns in taiga, snow and frozen water in the cold ones.
+- **Under the ground:** long winding caves with rooms and branches (lava at the bottom), water lakes on the surface and rare lava lakes deep down, springs of water and lava in cave walls that start to flow once you are near, ore veins at Beta's amounts, dungeons where caves meet them, and fire and mushrooms in the Nether.
+- **Nothing floats:** plants, cactus, snow and trees only stand on real ground, caves never break into the sea or rivers, and cactus never grows against another block.
+- **Map while loading** (Settings > Map, on by default, PC and DSi): the loading screen shows the world filling in as a top-down map square around where you start, with the progress bar under it. On the DSi it also makes the loading screen a little cheaper to draw.
 
 ## Smoother DSi, sprinting and no floating snow (0.9.4)
 - **Smoother on the DSi:** new ground lights up a little at a time instead of in one long frame (the worst loading frame drops from about 15 ms, or 49 ms in the Nether, to under 7 ms), meshing and new ground cost less, TNT blasts cost about half (one TNT: 81 ms to 35 ms), and the busy tick is about a third cheaper. The picture and the game play exactly as before; a column now shows a few frames later as it arrives.

@@ -12,7 +12,7 @@
 #define WORLD_SECS_Y 8
 #define WORLD_H      128
 #define SEA_LEVEL    63
-#define GEN_VERSION  5                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5 */
+#define GEN_VERSION  6                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6 */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
 
 /* ---- blocks: IDs are permanent, never renumber ---- */
