@@ -666,7 +666,7 @@ int gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CE
             if (sy0 >= oy && sy0 < oy + 16 && out[CIDX(x, sy0 - oy, z)] == B_AIR && (s == 2 || ground_ok(seed, k, oy, out, x, H, z)))
                 out[CIDX(x, sy0 - oy, z)] = B_SNOW_LAYER;
         }
-        if (H < SEA_LEVEL && snowy(b) && SEA_LEVEL >= oy && SEA_LEVEL < oy + 16
+        if (H < SEA_LEVEL && snowy(b) && !k->lo[z + 1][x + 1] && SEA_LEVEL >= oy && SEA_LEVEL < oy + 16
             && out[CIDX(x, SEA_LEVEL - oy, z)] == B_WATER) out[CIDX(x, SEA_LEVEL - oy, z)] = B_ICE;
     }
 
