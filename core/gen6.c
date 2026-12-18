@@ -1,60 +1,675 @@
 /* 0.9.5: terrain 6, land shape, climate, biomes, surface, plants and trees (see gen6.h).
- * STUB from the 0.9.5 base: plain rolling land so the other part has ground to work in; the shape part replaces it.
+ * The land is worked out on a grid of points 4 blocks apart (smooth gradient noise, a few octaves, a light domain warp)
+ * and blended between them: continents and coasts, erosion (flat plains or rugged land), ridged mountain peaks,
+ * rivers where a river noise crosses zero, and temperature and rainfall for Beta's 11 biomes. In the mountains a coarse
+ * 3D noise (4 x 8 x 4 blocks) bends the ground into cliffs and small overhangs. Plants, cactus, snow and trees only ever
+ * stand on ground that is really there. Every number is a pure function of (seed, position).
  * SPDX-License-Identifier: MIT */
 #include "gen6.h"
 #include <string.h>
 
-static int32_t vnoise(uint64_t seed, int32_t x, int32_t z, int shift, uint32_t salt)
+enum { S_WX = 6101, S_WZ, S_CONT = 6111, S_ERO = 6121, S_HILL = 6131, S_RIDGE = 6141, S_RIV = 6151, S_RWX = 6161, S_RWZ,
+       S_TEMP = 6171, S_RAIN = 6181, S_D3 = 6191, S_JIT = 6201, S_GRAV = 6211, S_CLAY = 6221, S_PLANT = 6231, S_PATCH,
+       S_TREE = 6241, S_LEAF = 6251, S_MUSH = 6261 };
+
+#define GN   9           /* grid points each way per column: x and z from -8 to 24, 4 apart */
+#define Y3_0 64          /* the 3D lattice: y 64 to 128, 8 apart */
+#define Y3_N 9
+#define FLAT3 (SEA_LEVEL + 2)   /* at and under this the ground is 2D only, so water never hangs over air */
+#define WC   110         /* river noise: the channel */
+#define WV   900         /*              and its valley */
+
+static inline uint32_t h3(uint64_t seed, int32_t x, int32_t y, int32_t z, uint32_t salt)
 {
-    int32_t gx = floor_shift(x, shift), gz = floor_shift(z, shift);
-    int32_t tx = ((x - gx * (1 << shift)) * 256) >> shift, tz = ((z - gz * (1 << shift)) * 256) >> shift;
-    int32_t a = (int32_t)(gen_hash(seed, gx, 0, gz, salt) & 0xFFFF), b = (int32_t)(gen_hash(seed, gx + 1, 0, gz, salt) & 0xFFFF);
-    int32_t c = (int32_t)(gen_hash(seed, gx, 0, gz + 1, salt) & 0xFFFF), d = (int32_t)(gen_hash(seed, gx + 1, 0, gz + 1, salt) & 0xFFFF);
-    int32_t ab = a + ((b - a) * tx) / 256, cd = c + ((d - c) * tx) / 256;
-    return ab + ((cd - ab) * tz) / 256;
+    uint32_t h = (uint32_t)seed ^ salt;
+    h = (h ^ (uint32_t)x) * 0x9E3779B1u;  h ^= h >> 15;
+    h = (h ^ (uint32_t)y ^ (uint32_t)(seed >> 32)) * 0x85EBCA6Bu;  h ^= h >> 13;
+    h = (h ^ (uint32_t)z) * 0xC2B2AE35u;  h ^= h >> 16;
+    return h;
 }
 
-int g6_surface(uint64_t seed, int32_t x, int32_t z) { return 56 + (int)(vnoise(seed, x, z, 5, 6001) / 2600); }
-int g6_biome(uint64_t seed, int32_t x, int32_t z) { return g6_surface(seed, x, z) < SEA_LEVEL - 4 ? BIOME_OCEAN : BIOME_PLAINS; }
+/* biome_snowy without a call: taiga, tundra and ice desert */
+#define snowy(b) ((1u << (b)) & ((1u << BIOME_TAIGA) | (1u << BIOME_TUNDRA) | (1u << BIOME_ICE_DESERT) | (1u << BIOME_SNOWY)))
+/* 0.9.5: a number from 0 to n - 1 from 16 bits of a hash, with no divide (the DSi has none) */
+static inline int pick(uint32_t r, int n) { return (int)(((r & 0xFFFFu) * (uint32_t)n) >> 16); }
+static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+static inline int32_t fade(int32_t t) { return (t * t * (768 - 2 * t)) >> 16; }   /* smoothstep on 0..256 */
 
-const G6Col *g6_col(uint64_t seed, int32_t cx, int32_t cz)
+/* gradient noise: 8 slanted gradients at the corners of a 2^sh grid, blended with smoothstep. About -25000..25000,
+ * spread 8200. Shifts of 8 and more step the fraction by 2^(sh - 8) blocks, too little to see */
+static int32_t pn2(uint64_t seed, int32_t x, int32_t z, int sh, uint32_t salt)
 {
-    static G6Col c;
-    int x, z;
-    if (c.ok && c.seed == seed && c.cx == cx && c.cz == cz) return &c;
-    c.maxh = 0;
+    static const int8_t GX[8] = { 3, 1, -1, -3, -3, -1, 1, 3 }, GZ[8] = { 1, 3, 3, 1, -1, -3, -3, -1 };
+    int32_t gx = x >> sh, gz = z >> sh, fx = x - (gx << sh), fz = z - (gz << sh), u, v, a, b, d00, d10, d01, d11;
+    uint32_t k00, k10, k01, k11;
+    if (sh >= 8) { fx >>= sh - 8; fz >>= sh - 8; } else { fx <<= 8 - sh; fz <<= 8 - sh; }
+    u = fade(fx); v = fade(fz);
+    k00 = h3(seed, gx, 0, gz, salt) >> 29;     k10 = h3(seed, gx + 1, 0, gz, salt) >> 29;
+    k01 = h3(seed, gx, 0, gz + 1, salt) >> 29; k11 = h3(seed, gx + 1, 0, gz + 1, salt) >> 29;
+    d00 = GX[k00] * fx + GZ[k00] * fz;          d10 = GX[k10] * (fx - 256) + GZ[k10] * fz;
+    d01 = GX[k01] * fx + GZ[k01] * (fz - 256);  d11 = GX[k11] * (fx - 256) + GZ[k11] * (fz - 256);
+    a = d00 + (((d10 - d00) * u) >> 8);
+    b = d01 + (((d11 - d01) * u) >> 8);
+    return (a + (((b - a) * v) >> 8)) * 48;
+}
+
+/* ---- the grid: one point every 4 blocks ---- */
+typedef struct {
+    int32_t h16;            /* land height in 16ths of a block, before rivers */
+    int16_t cont, riv;      /* continentalness, the river noise */
+    int16_t amp16;          /* how far the 3D noise moves the ground, in 16ths */
+    int16_t temp, rain;     /* per mille */
+} GPt;
+
+/* the height that continentalness gives, in 16ths: deep ocean, shelf, coast, inland */
+static int32_t base16(int32_t c)
+{
+    if (c < -20000) return 30 * 16;
+    if (c < -12000) return 30 * 16 + (((c + 20000) * 41) >> 11);
+    if (c < -7000)  return 40 * 16 + (((c + 12000) * 131) >> 12);
+    if (c < -4500)  return 50 * 16 + (((c + 7000) * 367) >> 13);
+    if (c < -3500)  return 57 * 16 + (((c + 4500) * 131) >> 11);
+    if (c < -2000)  return 61 * 16 + (((c + 3500) * 131) >> 12);
+    if (c < -500)   return 64 * 16 + (((c + 2000) * 175) >> 13);
+    if (c < 5000)   return 66 * 16 + (((c + 500) * 143) >> 13);
+    if (c < 14000)  return 72 * 16 + (((c - 5000) * 146) >> 13);
+    return 82 * 16 + ((clampi(c - 14000, 0, 10000) * 105) >> 14);
+}
+
+static void grid_calc(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
+{
+    int32_t X = gx * 4, Z = gz * 4, wx, wz, rx, rz, cont, ero, hill, riv, t, r, h16, L, e, a16, rug, m = 0, sw;
+    wx = X + (pn2(seed, X, Z, 8, S_WX) >> 9);
+    wz = Z + (pn2(seed, X, Z, 8, S_WZ) >> 9);
+    cont = pn2(seed, wx, wz, 10, S_CONT) + pn2(seed, wx, wz, 9, S_CONT + 1) / 2 + pn2(seed, wx, wz, 8, S_CONT + 2) / 4;
+    ero  = pn2(seed, X, Z, 9, S_ERO) + pn2(seed, X, Z, 8, S_ERO + 1) / 2;
+    hill = pn2(seed, X, Z, 6, S_HILL) + pn2(seed, X, Z, 5, S_HILL + 1) / 2;
+    rx = wx + (pn2(seed, X, Z, 6, S_RWX) >> 10);   /* rivers wind a little more */
+    rz = wz + (pn2(seed, X, Z, 6, S_RWZ) >> 10);
+    riv  = pn2(seed, rx, rz, 10, S_RIV) + ((pn2(seed, rx, rz, 9, S_RIV + 1) * 85) >> 8);
+    t = 540 + (((pn2(seed, wx, wz, 9, S_TEMP) + ((pn2(seed, X, Z, 7, S_TEMP + 1) * 85) >> 8)) * 7) >> 8);
+    r = 500 + (((pn2(seed, wx, wz, 9, S_RAIN) + ((pn2(seed, X, Z, 7, S_RAIN + 1) * 85) >> 8)) * 7) >> 8);
+
+    h16 = base16(cont);
+    L = clampi(((cont + 3000) * 105) >> 11, 0, 256);          /* 0 at the coast, 256 inland */
+    e = clampi(((ero + 9000) * 117) >> 13, 0, 256);           /* 0 rugged, 256 flat */
+    a16 = 48 + (256 - e);                                     /* hills of 3 to 19 blocks */
+    a16 = 32 + (((a16 - 32) * L) >> 8);                       /* gentle on the sea floor and the coast */
+    if (hill < 0) hill -= (hill * L * 85) >> 15;        /* inland, hollows are shallower than hills are high */
+    h16 += (((hill * a16) >> 6) * 175) >> 15;
+    rug = ((clampi(((-ero - 3500) * 37) >> 10, 0, 256)) * L) >> 8;
+    if (rug > 0) {                                            /* mountains: ridged noise, sharpest on its zero line */
+        int32_t rd = pn2(seed, wx, wz, 8, S_RIDGE) + pn2(seed, wx, wz, 7, S_RIDGE + 1) / 2, rp;
+        rp = 256 - clampi(((rd < 0 ? -rd : rd) * 381) >> 14, 0, 256);
+        m = (rug * ((rp * rp) >> 8)) >> 8;
+        h16 += (m * 44 * 16 + rug * 8 * 16) >> 8;
+    }
+    if (h16 > 100 * 16) h16 = 100 * 16 + ((h16 - 100 * 16) >> 1);
+    if (h16 > 122 * 16) h16 = 122 * 16;
+    if (h16 > 88 * 16) t -= (h16 - 88 * 16) >> 1;             /* high ground is colder: 8 per mille a block */
+    /* swamps are flat: near the swamp climate the land sinks toward the sea */
+    sw = (clampi(((r - 700) * 51) >> 4, 0, 256) * clampi(((t - 330) * 41) >> 3, 0, 256)) >> 8;
+    sw = (sw * clampi(((780 - t) * 41) >> 3, 0, 256)) >> 8;
+    sw = (sw * clampi((SEA_LEVEL + 22) * 16 - h16, 0, 256)) >> 8;   /* only the lowland: mountains stay */
+    if (sw > 0) {
+        int32_t s16 = (SEA_LEVEL + 1) * 16 + ((hill * 175) >> 16);
+        if (h16 > s16) h16 -= ((h16 - s16) * sw) >> 8;
+    }
+    o->h16 = h16;
+    o->cont = (int16_t)clampi(cont, -32000, 32000);
+    o->riv = (int16_t)clampi(riv, -32000, 32000);
+    o->amp16 = (int16_t)((m * 10 * 16 + rug * 3 * 16) >> 8);
+    o->temp = (int16_t)clampi(t, -200, 1200);
+    o->rain = (int16_t)clampi(r, -200, 1200);
+}
+
+/* grid points are cached by position (a 16 x 16 window never collides with itself) */
+static GPt grid_point(uint64_t seed, int32_t gx, int32_t gz)
+{
+    static struct { uint64_t seed; int32_t gx, gz; int ok; GPt p; } cache[256];
+    int i = (gx & 15) | ((gz & 15) << 4);
+    if (!cache[i].ok || cache[i].seed != seed || cache[i].gx != gx || cache[i].gz != gz) {
+        grid_calc(seed, gx, gz, &cache[i].p);
+        cache[i].seed = seed; cache[i].gx = gx; cache[i].gz = gz; cache[i].ok = 1;
+    }
+    return cache[i].p;
+}
+
+static inline int16_t lat_val(uint64_t seed, int32_t lx, int ly, int32_t lz)
+{
+    return (int16_t)((int32_t)(h3(seed, lx, ly, lz, S_D3) & 0xFFFF) - 32768);
+}
+
+/* ---- one column ---- */
+typedef struct {
+    int H2, amp16, biome, temp, rain, cont, river;   /* 2D height, 3D strength, biome, climate */
+} ColR;
+
+static int climate_biome(int t, int r)
+{
+    if (t < 170) return r < 400 ? BIOME_ICE_DESERT : BIOME_TUNDRA;
+    if (t < 330) return r < 350 ? BIOME_TUNDRA : BIOME_TAIGA;
+    if (t < 550) return r < 280 ? BIOME_SHRUBLAND : r < 560 ? BIOME_PLAINS : r < 800 ? BIOME_FOREST : BIOME_SWAMP;
+    if (t < 780) return r < 220 ? BIOME_SAVANNA : r < 480 ? BIOME_PLAINS : r < 760 ? BIOME_SEASONAL_FOREST : BIOME_SWAMP;
+    return r < 320 ? BIOME_DESERT : r < 520 ? BIOME_SAVANNA : r < 780 ? BIOME_SEASONAL_FOREST : BIOME_RAINFOREST;
+}
+
+#define BLEND(f) (((g00->f * (4 - fx) + g10->f * fx) * (4 - fz) + (g01->f * (4 - fx) + g11->f * fx) * fz) >> 4)
+
+/* a column from the 4 grid points around it; fx, fz 0..3 */
+static void col_calc(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, const GPt *g11, int fx, int fz,
+                     int32_t x, int32_t z, ColR *o)
+{
+    int32_t h16 = BLEND(h16), riv = BLEND(riv), cont = BLEND(cont), amp16 = BLEND(amp16), v, land = h16;
+    uint32_t j = h3(seed, x >> 1, 0, z >> 1, S_JIT);
+    int H;
+    v = riv < 0 ? -riv : riv;
+    if (v < WV) {                                         /* rivers: down to the sea, a valley either side */
+        int32_t rh = (SEA_LEVEL - 1) * 16 - (v < WC ? (((WC - v) * 93) >> 8) : 0);
+        if (v >= WC && h16 > (SEA_LEVEL - 1) * 16) rh = (SEA_LEVEL - 1) * 16 + (((h16 - (SEA_LEVEL - 1) * 16) * fade(((v - WC) * 83) >> 8)) >> 8);
+        if (rh < h16) h16 = rh;
+    }
+    H = (h16 + 8) >> 4;
+    o->H2 = H;
+    o->river = v < WC && land >= (SEA_LEVEL - 1) * 16;
+    amp16 = (amp16 * clampi((H - (SEA_LEVEL + 6)) * 32, 0, 256)) >> 8;
+    if (H + ((amp16 + 15) >> 4) > 124) amp16 = (124 - H) * 16;
+    o->amp16 = amp16 < 0 ? 0 : amp16;
+    o->cont = cont;
+    o->temp = BLEND(temp) + (int)(j & 15) - 8;            /* a little jitter, so borders are not smooth lines */
+    o->rain = BLEND(rain) + (int)((j >> 4) & 15) - 8;
+    if (o->river) o->biome = BIOME_RIVER;
+    else if (H < SEA_LEVEL && cont < -1000 && o->temp >= 330) o->biome = BIOME_OCEAN;   /* colder seas freeze */
+    else if (H >= SEA_LEVEL && H <= SEA_LEVEL + 1 && cont < -1200 && o->temp >= 330 && !o->amp16) o->biome = BIOME_BEACH;
+    else {
+        o->biome = climate_biome(o->temp, o->rain);
+        if (o->biome == BIOME_SWAMP && H > SEA_LEVEL + 8) o->biome = BIOME_FOREST;
+    }
+}
+
+/* the 3D noise of one column, blended from its 4 lattice columns */
+typedef struct { int H, amp16; int32_t ny[Y3_N]; } Col3;
+
+static void col3_blend(const int16_t *c00, const int16_t *c10, const int16_t *c01, const int16_t *c11, int fx, int fz, Col3 *o)
+{
+    int j;
+    for (j = 0; j < Y3_N; j++) {
+        int32_t a = c00[j] + (((c10[j] - c00[j]) * fx) >> 2), b = c01[j] + (((c11[j] - c01[j]) * fx) >> 2);
+        o->ny[j] = a + (((b - a) * fz) >> 2);
+    }
+}
+
+static inline int solid3(const Col3 *c, int y)
+{
+    int32_t n;
+    int j;
+    if (y <= FLAT3 || !c->amp16) return y <= c->H;
+    j = (y - Y3_0) >> 3;
+    n = c->ny[j] + (((c->ny[j + 1] - c->ny[j]) * ((y - Y3_0) & 7)) >> 3);
+    if (n > 0) n >>= 2;                                  /* it mostly cuts into the ground: few loose lumps */
+    return (c->H - y) * 16 + 8 + ((n * c->amp16) >> 15) > 0;
+}
+
+/* the highest solid block of a column */
+static int top3(const Col3 *c)
+{
+    int b, hi, lo, y;
+    if (!c->amp16) return c->H;
+    b = (c->amp16 + 15) >> 4;
+    hi = c->H + b + 1 < WORLD_H - 1 ? c->H + b + 1 : WORLD_H - 1;
+    lo = c->H - b > FLAT3 + 1 ? c->H - b : FLAT3 + 1;
+    for (y = hi; y >= lo; y--) if (solid3(c, y)) return y;
+    return lo - 1;
+}
+
+/* ---- the column cache: everything the 8 sections of a column share ---- */
+enum { TK_OAK, TK_BIRCH, TK_SPRUCE, TK_BIG };
+typedef struct { int16_t x, z, h; uint8_t kind, trunk; uint32_t r; } Tree;
+
+typedef struct {
+    G6Col c;                          /* first: what gen6.h shows */
+    uint32_t used;
+    int lat_ok, ntree;
+    GPt g[GN][GN];                    /* [z][x], x and z from -8 */
+    int16_t lat[GN][GN][Y3_N];
+    int16_t amp[18][18], h2[18][18];  /* the ring's 3D strength and 2D height */
+    uint8_t rb[18][18];               /* the ring's biomes */
+    uint8_t lo[18][18], hi[18][18];   /* tree blocks above the ground: lowest and highest y, 0 for none */
+    bid_t top[16][16], under[16][16];
+    uint8_t udeep[16][16], sdeep[16][16];   /* under blocks, then sandstone, in blocks */
+    bid_t plant[16][16];              /* B_AIR for none */
+    uint8_t ph[16][16];               /* its height */
+    uint8_t snow[16][16];             /* thin snow on the ground (1) or on a tree (2) */
+    Tree tree[64];
+} Col;
+
+#define NCOL 3
+static Col cols[NCOL];
+static uint32_t col_clock;
+
+static void col_rel(const Col *k, uint64_t seed, int x, int z, ColR *o)   /* x, z from -8 to 23 */
+{
+    int gx = (x + 8) >> 2, gz = (z + 8) >> 2;
+    col_calc(seed, &k->g[gz][gx], &k->g[gz][gx + 1], &k->g[gz + 1][gx], &k->g[gz + 1][gx + 1], x & 3, z & 3,
+             k->c.cx * 16 + x, k->c.cz * 16 + z, o);
+}
+
+static int top_rel(const Col *k, uint64_t seed, int x, int z, ColR *r)
+{
+    Col3 c3;
+    int gx = (x + 8) >> 2, gz = (z + 8) >> 2;
+    col_rel(k, seed, x, z, r);
+    c3.H = r->H2; c3.amp16 = r->amp16;
+    if (r->amp16) col3_blend(k->lat[gz][gx], k->lat[gz][gx + 1], k->lat[gz + 1][gx], k->lat[gz + 1][gx + 1], x & 3, z & 3, &c3);
+    return top3(&c3);
+}
+
+/* a point query, outside any column */
+static int point(uint64_t seed, int32_t x, int32_t z, ColR *r)
+{
+    int32_t gx = x >> 2, gz = z >> 2;
+    GPt g00 = grid_point(seed, gx, gz), g10 = grid_point(seed, gx + 1, gz);
+    GPt g01 = grid_point(seed, gx, gz + 1), g11 = grid_point(seed, gx + 1, gz + 1);
+    Col3 c3;
+    col_calc(seed, &g00, &g10, &g01, &g11, x & 3, z & 3, x, z, r);
+    c3.H = r->H2; c3.amp16 = r->amp16;
+    if (r->amp16) {
+        int16_t c[4][Y3_N];
+        int i, j;
+        for (i = 0; i < 4; i++) for (j = 0; j < Y3_N; j++) c[i][j] = lat_val(seed, gx + (i & 1), j + (Y3_0 >> 3), gz + (i >> 1));
+        col3_blend(c[0], c[1], c[2], c[3], x & 3, z & 3, &c3);
+    }
+    return top3(&c3);
+}
+
+int g6_surface(uint64_t seed, int32_t x, int32_t z) { ColR r; return point(seed, x, z, &r); }
+
+int g6_biome(uint64_t seed, int32_t x, int32_t z)
+{
+    int32_t gx = x >> 2, gz = z >> 2;
+    GPt g00 = grid_point(seed, gx, gz), g10 = grid_point(seed, gx + 1, gz);
+    GPt g01 = grid_point(seed, gx, gz + 1), g11 = grid_point(seed, gx + 1, gz + 1);
+    ColR r;
+    col_calc(seed, &g00, &g10, &g01, &g11, x & 3, z & 3, x, z, &r);
+    return r.biome;
+}
+
+/* ---- trees ---- */
+typedef struct { bid_t *out; int oy; Col *k; } Emit;
+enum { PUT_LEAF, PUT_LOG, PUT_BRANCH, PUT_DIRT };
+
+/* into a section (out), or into the ring's record of tree blocks above the ground (k). Leaves only fill air, a trunk
+ * goes anywhere above its own ground, a branch into air, leaves or plants. The record keeps exactly the cells that
+ * end up holding a tree block, since above the ground there is only air, water (left out) and other trees */
+static void emit(Emit *e, int x, int y, int z, bid_t id, int how)
+{
+    if (y < 0 || y >= WORLD_H) return;
+    if (e->out) {
+        bid_t *c;
+        int ly = y - e->oy;
+        if (x < 0 || x > 15 || z < 0 || z > 15 || ly < 0 || ly > 15) return;
+        c = &e->out[CIDX(x, ly, z)];
+        if (how == PUT_LEAF) { if (*c == B_AIR) *c = id; }
+        else if (how == PUT_BRANCH) { if (*c == B_AIR || IS_LEAVES(state_base(*c)) || (BLOCKS[*c].flags & BF_PLANT)) *c = id; }
+        else *c = id;
+    } else {
+        Col *k = e->k;
+        int i = z + 1, j = x + 1;
+        if (how == PUT_DIRT || x < -1 || x > 16 || z < -1 || z > 16) return;
+        if (y <= k->c.h[i][j] || (k->c.wet[i][j] && y <= SEA_LEVEL)) return;
+        if (!k->lo[i][j] || y < k->lo[i][j]) k->lo[i][j] = (uint8_t)y;
+        if (y > k->hi[i][j]) k->hi[i][j] = (uint8_t)y;
+    }
+}
+
+static void tree_emit(const Tree *t, Emit *e)
+{
+    int x = t->x, z = t->z, h = t->h, T = t->trunk, dy, a, b;
+    if (t->kind == TK_BIG) {                            /* gen.c's big oak shape */
+        BigOak o;
+        int c, s, bx, by, bz;
+        big_oak_shape(t->r, &o);
+        for (c = 0; c < o.n; c++) for (dy = -1; dy <= 2; dy++) for (b = -2; b <= 2; b++) for (a = -2; a <= 2; a++)
+            if (big_oak_leaf(a, dy, b)) emit(e, x + o.c[c][0] + a, h + o.c[c][1] + dy, z + o.c[c][2] + b, B_LEAVES, PUT_LEAF);
+        for (c = 1; c < o.n; c++) for (s = 1; big_oak_branch(&o, c, s, &bx, &by, &bz); s++)
+            emit(e, x + bx, h + by, z + bz, B_LOG, PUT_BRANCH);
+        for (dy = 1; dy <= o.trunk; dy++) emit(e, x, h + dy, z, B_LOG, PUT_LOG);
+    } else if (t->kind == TK_SPRUCE) {
+        /* a tip, a cross, then full 3 x 3 and rounded 5 x 5 layers by turns, down to 3 above the ground */
+        int k;
+        emit(e, x, h + T + 1, z, B_SPRUCE_LEAVES, PUT_LEAF);
+        for (dy = T, k = 0; dy >= 3; dy--, k++) {
+            int r = (k & 1) ? 2 : 1;
+            for (b = -r; b <= r; b++) for (a = -r; a <= r; a++) {
+                int corner = (a == r || a == -r) && (b == r || b == -r);
+                if (corner && (r == 2 || k == 0)) continue;
+                emit(e, x + a, h + dy, z + b, B_SPRUCE_LEAVES, PUT_LEAF);
+            }
+        }
+        for (dy = 1; dy <= T; dy++) emit(e, x, h + dy, z, B_SPRUCE_LOG, PUT_LOG);
+    } else {                                            /* oak and birch: two wide layers, two narrow, some corners off */
+        bid_t log = t->kind == TK_BIRCH ? B_BIRCH_LOG : B_LOG, leaves = t->kind == TK_BIRCH ? B_BIRCH_LEAVES : B_LEAVES;
+        for (dy = T - 2; dy <= T + 1; dy++) {
+            int r = dy < T ? 2 : 1;
+            for (b = -r; b <= r; b++) for (a = -r; a <= r; a++) {
+                int corner = (a == r || a == -r) && (b == r || b == -r);
+                if (corner && (dy == T + 1 || ((t->r >> ((dy - T + 2) * 4 + (a > 0) * 2 + (b > 0))) & 1))) continue;
+                emit(e, x + a, h + dy, z + b, leaves, PUT_LEAF);
+            }
+        }
+        for (dy = 1; dy <= T; dy++) emit(e, x, h + dy, z, log, PUT_LOG);
+    }
+    emit(e, x, h, z, B_DIRT, PUT_DIRT);
+}
+
+/* trees per 5 x 5 cell, in percent, by biome */
+static int tree_chance(int b)
+{
+    switch (b) {
+    case BIOME_RAINFOREST: return 70;
+    case BIOME_FOREST: return 60;
+    case BIOME_TAIGA: return 55;
+    case BIOME_SEASONAL_FOREST: return 40;
+    case BIOME_SWAMP: return 30;
+    case BIOME_SHRUBLAND: return 10;
+    case BIOME_TUNDRA: return 6;
+    case BIOME_SAVANNA: return 4;
+    case BIOME_PLAINS: return 3;
+    default: return 0;
+    }
+}
+
+static int grassy(int b)
+{
+    return b != BIOME_DESERT && b != BIOME_ICE_DESERT && b != BIOME_BEACH && b != BIOME_OCEAN && b != BIOME_RIVER;
+}
+
+static int32_t floor5(int32_t v) { return v >= 0 ? v / 5 : -((-v + 4) / 5); }
+
+static void find_trees(Col *k, uint64_t seed)
+{
+    int32_t ox = k->c.cx * 16, oz = k->c.cz * 16, i0 = floor5(ox - 5), j0 = floor5(oz - 5), i1 = floor5(ox + 20), j1 = floor5(oz + 20), i, j;
+    k->ntree = 0;
+    for (j = j0; j <= j1; j++) for (i = i0; i <= i1; i++) {
+        uint32_t c = h3(seed, i, 9, j, S_TREE), s;
+        int x = i * 5 + (int)(c & 3) - ox, z = j * 5 + (int)((c >> 2) & 3) - oz, H, d, steep = 0, T, kind;
+        ColR r, rn;
+        Tree *t;
+        if (x < -5 || x > 20 || z < -5 || z > 20 || k->ntree >= 64) continue;
+        col_rel(k, seed, x, z, &r);
+        if (pick(c >> 8, 100) >= tree_chance(r.biome)) continue;
+        H = top_rel(k, seed, x, z, &r);
+        s = h3(seed, ox + x, 10, oz + z, S_TREE + 1);
+        T = 4 + pick(s, 3);
+        switch (r.biome) {
+        case BIOME_TAIGA: case BIOME_TUNDRA: kind = TK_SPRUCE; T = 6 + (int)(s & 3); break;
+        case BIOME_FOREST: kind = pick(s >> 8, 10) < 2 ? TK_BIRCH : pick(s >> 8, 10) == 2 ? TK_BIG : TK_OAK; break;
+        case BIOME_RAINFOREST: kind = pick(s >> 8, 3) == 0 ? TK_BIG : TK_OAK; T += 1; break;
+        case BIOME_SEASONAL_FOREST: kind = pick(s >> 8, 10) == 0 ? TK_BIRCH : pick(s >> 8, 10) == 1 ? TK_BIG : TK_OAK; break;
+        default: kind = pick(s >> 8, 10) == 0 ? TK_BIG : TK_OAK; break;
+        }
+        if (kind == TK_BIRCH) T += 1;
+        if (kind == TK_BIG) { BigOak o; big_oak_shape(s ^ 0x5A5A5A5Au, &o); T = o.trunk + 3; }
+        if (H < SEA_LEVEL + 2 || H >= 106 || H + T + 4 > WORLD_H - 1 || !grassy(r.biome)) continue;
+        for (d = 0; d < 4; d++) {                       /* no trees on stone cliffs */
+            int nh = top_rel(k, seed, x + (d == 0) - (d == 1), z + (d == 2) - (d == 3), &rn);
+            if (nh - H >= 3 || H - nh >= 3) steep = 1;
+        }
+        if (steep || g6_open(seed, ox + x, H, oz + z)) continue;
+        t = &k->tree[k->ntree++];
+        t->x = (int16_t)x; t->z = (int16_t)z; t->h = (int16_t)H; t->kind = (uint8_t)kind; t->trunk = (uint8_t)T;
+        t->r = kind == TK_BIG ? s ^ 0x5A5A5A5Au : h3(seed, ox + x, 11, oz + z, S_LEAF);
+    }
+}
+
+/* ---- surface blocks and plants ---- */
+static void surface(Col *k, uint64_t seed, int x, int z)
+{
+    int32_t X = k->c.cx * 16 + x, Z = k->c.cz * 16 + z;
+    int H = k->c.h[z + 1][x + 1], b = k->c.biome[z][x], d, steep = 0, shore = 0, ud = 3, sd = 0;
+    uint32_t r = h3(seed, X >> 1, 12, Z >> 1, S_GRAV);
+    bid_t top = B_GRASS, under = B_DIRT;
+    for (d = 0; d < 4; d++) {
+        int nx = x + 1 + (d == 0) - (d == 1), nz = z + 1 + (d == 2) - (d == 3), nh = k->c.h[nz][nx];
+        if (nh - H >= 3 || H - nh >= 3) steep = 1;
+        if (k->c.wet[nz][nx]) shore = 1;
+    }
+    if (H < SEA_LEVEL) {                                /* under water: sand and gravel beds, clay in the shallows */
+        if (b == BIOME_RIVER) top = under = (r & 3) == 0 ? B_GRAVEL : B_SAND;
+        else if (b == BIOME_OCEAN) top = under = H < SEA_LEVEL - 14 ? ((r & 1) ? B_GRAVEL : B_SAND) : (pick(r >> 8, 7) == 0 ? B_GRAVEL : B_SAND);
+        else if (b == BIOME_SWAMP) top = under = B_DIRT;
+        else top = under = (r & 7) == 0 ? B_GRAVEL : B_SAND;
+        ud = 2;
+        if (H >= SEA_LEVEL - 6 && b != BIOME_RIVER && pn2(seed, X, Z, 3, S_CLAY) < -9000) top = under = B_CLAY;
+    } else if (steep && H > SEA_LEVEL + 2) {
+        top = under = B_STONE;                           /* bare cliffs */
+    } else if (b == BIOME_BEACH) {
+        top = under = pn2(seed, X, Z, 4, S_GRAV + 1) > 9000 ? B_GRAVEL : B_SAND;   /* some gravel beaches */
+        sd = 2;
+    } else if (b == BIOME_DESERT || b == BIOME_ICE_DESERT) {
+        top = under = B_SAND; ud = 4; sd = 3;
+    } else if (shore && H <= SEA_LEVEL + 1 && !snowy(b) && b != BIOME_SWAMP) {
+        top = under = B_SAND; sd = 1;                    /* river and lake banks */
+    } else if (H >= 106) {
+        top = under = B_STONE;                           /* bare peaks */
+    }
+    k->top[z][x] = top; k->under[z][x] = under; k->udeep[z][x] = (uint8_t)ud; k->sdeep[z][x] = (uint8_t)sd;
+}
+
+static int plant_rate(int b, int what)   /* per mille: 0 tall grass and ferns, 1 flowers */
+{
+    static const int16_t R[BIOME_ALL][2] = {
+        [BIOME_PLAINS] = { 300, 15 }, [BIOME_FOREST] = { 110, 15 }, [BIOME_RAINFOREST] = { 300, 8 }, [BIOME_SWAMP] = { 90, 0 },
+        [BIOME_SEASONAL_FOREST] = { 140, 25 }, [BIOME_SAVANNA] = { 330, 8 }, [BIOME_SHRUBLAND] = { 160, 15 },
+        [BIOME_TAIGA] = { 110, 0 }, [BIOME_TUNDRA] = { 30, 0 } };
+    return R[b][what];
+}
+
+/* what grows on top of a column of the 16 x 16, if anything (before asking whether caves took its ground) */
+static void plant(Col *k, uint64_t seed, int x, int z)
+{
+    int32_t X = k->c.cx * 16 + x, Z = k->c.cz * 16 + z;
+    int i = z + 1, j = x + 1, H = k->c.h[i][j], b = k->c.biome[z][x], d, n = 0, lo = k->lo[i][j] ? k->lo[i][j] : 255;
+    uint32_t r = h3(seed, X, 14, Z, S_PLANT), q = (uint32_t)pick(r >> 4, 1000);
+    bid_t top = k->top[z][x], id = B_AIR;
+    k->plant[z][x] = B_AIR; k->ph[z][x] = 0;
+    if (H < SEA_LEVEL || H > WORLD_H - 5) return;
+    if (H == SEA_LEVEL && !snowy(b) && (top == B_GRASS || top == B_SAND || top == B_DIRT) && (r & 3) == 1) {
+        for (d = 0; d < 4; d++) {                       /* sugar cane beside open water */
+            int ni = i + (d == 2) - (d == 3), nj = j + (d == 0) - (d == 1), nb = k->rb[ni][nj];
+            if (k->c.wet[ni][nj] && (nb == BIOME_RIVER || !snowy(nb))) n = 1;
+        }
+        if (n) { id = B_SUGAR_CANE; n = 1 + pick(r >> 16, 3); goto done; }
+    }
+    if (top == B_SAND) {
+        if (b != BIOME_DESERT) return;
+        if (!(X & 1) && !(Z & 1) && q < 40) {           /* cactus: never beside another or anything solid */
+            n = 1 + pick(r >> 16, 3);
+            for (d = 0; d < 4; d++) {
+                int ni = i + (d == 2) - (d == 3), nj = j + (d == 0) - (d == 1);
+                if (k->rb[ni][nj] != BIOME_DESERT || k->c.h[ni][nj] > H || k->c.h[ni][nj] < SEA_LEVEL
+                    || (k->lo[ni][nj] && k->lo[ni][nj] <= H + n)) return;
+            }
+            id = B_CACTUS;
+        } else if (q >= 40 && q < 55) { id = B_DEAD_BUSH; n = 1; }
+        goto done;
+    }
+    if (top != B_GRASS) return;
+    n = 1;
+    if (k->hi[i][j] > H && lo > H + 1 && b != BIOME_PLAINS && b != BIOME_SAVANNA && pick(r >> 16, 10) == 0)
+        id = (r >> 28) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;           /* in the shade of a tree */
+    else if (!snowy(b) && pick(h3(seed, X >> 3, 15, Z >> 3, S_PATCH), 100) == 0 && pick(r >> 16, 6) == 0)
+        id = B_PUMPKIN;                                                  /* a few pumpkin patches */
+    else if ((int)q < plant_rate(b, 0))
+        id = (b == BIOME_TAIGA || b == BIOME_TUNDRA) ? (pick(r >> 16, 3) ? B_FERN : B_TALL_GRASS)
+           : b == BIOME_RAINFOREST && pick(r >> 16, 3) == 0 ? B_FERN : B_TALL_GRASS;
+    else if ((int)q < plant_rate(b, 0) + plant_rate(b, 1))
+        id = (r >> 24) & 1 ? B_DANDELION : B_ROSE;
+done:
+    if (id != B_AIR && lo > H + n) { k->plant[z][x] = id; k->ph[z][x] = (uint8_t)n; }
+}
+
+static Col *col_build(Col *k, uint64_t seed, int32_t cx, int32_t cz)
+{
+    int x, z, i, j, y;
+    k->c.seed = seed; k->c.cx = cx; k->c.cz = cz;
+    k->lat_ok = 0;
+    for (j = 0; j < GN; j++) for (i = 0; i < GN; i++) {
+        k->g[j][i] = grid_point(seed, cx * 4 - 2 + i, cz * 4 - 2 + j);
+        if (k->g[j][i].amp16) k->lat_ok = 1;
+    }
+    if (k->lat_ok) for (j = 0; j < GN; j++) for (i = 0; i < GN; i++) for (y = 0; y < Y3_N; y++)
+        k->lat[j][i][y] = lat_val(seed, cx * 4 - 2 + i, y + (Y3_0 >> 3), cz * 4 - 2 + j);
+    k->c.maxh = 0;
     for (z = -1; z <= 16; z++) for (x = -1; x <= 16; x++) {
-        int h = g6_surface(seed, cx * 16 + x, cz * 16 + z);
-        c.h[z + 1][x + 1] = (int16_t)h;
-        c.wet[z + 1][x + 1] = (uint8_t)(h < SEA_LEVEL);
+        ColR r;
+        int h = top_rel(k, seed, x, z, &r);
+        k->c.h[z + 1][x + 1] = (int16_t)h;
+        k->c.wet[z + 1][x + 1] = (uint8_t)(h < SEA_LEVEL);
+        k->amp[z + 1][x + 1] = (int16_t)r.amp16;
+        k->h2[z + 1][x + 1] = (int16_t)r.H2;
+        k->rb[z + 1][x + 1] = (uint8_t)r.biome;
         if (x >= 0 && x < 16 && z >= 0 && z < 16) {
-            c.biome[z][x] = (uint8_t)g6_biome(seed, cx * 16 + x, cz * 16 + z);
-            if (h > c.maxh) c.maxh = h;
+            k->c.biome[z][x] = (uint8_t)r.biome;
+            if (h > k->c.maxh) k->c.maxh = h;
         }
     }
-    c.seed = seed; c.cx = cx; c.cz = cz; c.ok = 1;
-    return &c;
+    find_trees(k, seed);
+    memset(k->lo, 0, sizeof(k->lo));
+    memset(k->hi, 0, sizeof(k->hi));
+    {
+        Emit e;
+        e.out = NULL; e.oy = 0; e.k = k;
+        for (i = 0; i < k->ntree; i++) tree_emit(&k->tree[i], &e);
+    }
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int H = k->c.h[z + 1][x + 1], hi = k->hi[z + 1][x + 1];
+        surface(k, seed, x, z);
+        plant(k, seed, x, z);
+        k->snow[z][x] = 0;
+        if (snowy(k->c.biome[z][x]) && H >= SEA_LEVEL) {
+            if (hi > H) k->snow[z][x] = hi + 1 < WORLD_H ? 2 : 0;    /* on the tree's top */
+            else if (k->plant[z][x] == B_AIR && H + 1 < WORLD_H) k->snow[z][x] = 1;
+        }
+        if (k->snow[z][x] == 1 && k->top[z][x] == B_GRASS) { static bid_t sg; if (!sg) sg = (bid_t)state_with(B_GRASS, "snowy=true"); k->top[z][x] = sg; }
+    }
+    k->c.ok = 1;
+    return k;
+}
+
+static Col *col_get(uint64_t seed, int32_t cx, int32_t cz)
+{
+    int i, old = 0;
+    for (i = 0; i < NCOL; i++)
+        if (cols[i].c.ok && cols[i].c.seed == seed && cols[i].c.cx == cx && cols[i].c.cz == cz) { cols[i].used = ++col_clock; return &cols[i]; }
+    for (i = 1; i < NCOL; i++) if (!cols[i].c.ok || (cols[old].c.ok && cols[i].used < cols[old].used)) old = i;
+    cols[old].c.ok = 0;
+    cols[old].used = ++col_clock;
+    return col_build(&cols[old], seed, cx, cz);
+}
+
+const G6Col *g6_col(uint64_t seed, int32_t cx, int32_t cz) { return &col_get(seed, cx, cz)->c; }
+
+/* ---- a section ---- */
+static void land(const Col *k, int oy, bid_t out[SEC_CELLS])
+{
+    int x, z, y;
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int H = k->c.h[z + 1][x + 1], amp = k->amp[z + 1][x + 1];
+        bid_t top = k->top[z][x], under = k->under[z][x];
+        int ud = k->udeep[z][x], sd = ud + k->sdeep[z][x];
+        if (!amp || oy + 23 <= FLAT3) {                  /* plain ground: solid up to H */
+            for (y = 0; y < 16; y++) {
+                int wy = oy + y, d = H - wy;
+                bid_t id;
+                if (wy == 0) id = B_BEDROCK;
+                else if (d >= 0) id = d == 0 ? top : d <= ud ? under : d <= sd ? B_SANDSTONE : B_STONE;
+                else id = wy <= SEA_LEVEL ? B_WATER : B_AIR;
+                out[CIDX(x, y, z)] = id;
+            }
+        } else {                                         /* bent by the 3D noise: count the solid run above each cell */
+            Col3 c3;
+            int run = 8, ys = oy + 23, s, gx = (x + 8) >> 2, gz = (z + 8) >> 2;
+            bid_t lower = top == B_STONE || top == B_SAND ? top : B_GRASS;   /* tops under an overhang */
+            c3.H = k->h2[z + 1][x + 1]; c3.amp16 = amp;
+            col3_blend(k->lat[gz][gx], k->lat[gz][gx + 1], k->lat[gz + 1][gx], k->lat[gz + 1][gx + 1], x & 3, z & 3, &c3);
+            if (ys > WORLD_H - 1) { ys = WORLD_H - 1; run = 0; }
+            for (y = ys; y >= oy; y--) {
+                s = solid3(&c3, y);
+                if (y < oy + 16) {
+                    bid_t id;
+                    if (y == 0) id = B_BEDROCK;
+                    else if (s) id = run == 0 ? (y == H ? top : lower) : run <= ud ? under : run <= sd ? B_SANDSTONE : B_STONE;
+                    else id = y <= SEA_LEVEL ? B_WATER : B_AIR;
+                    out[CIDX(x, y - oy, z)] = id;
+                }
+                run = s ? (run < 8 ? run + 1 : 8) : 0;
+            }
+        }
+    }
+}
+
+/* does the ground block at (x, H, z) stand after caves and lakes? In this section look, else ask the under part */
+static int ground_ok(uint64_t seed, const Col *k, int oy, const bid_t out[SEC_CELLS], int x, int H, int z)
+{
+    if (H >= oy && H < oy + 16) { bid_t g = out[CIDX(x, H - oy, z)]; return BLOCKS[g].solid && !BLOCKS[g].liquid; }
+    return !g6_open(seed, k->c.cx * 16 + x, H, k->c.cz * 16 + z);
 }
 
 int gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
-    const G6Col *c = g6_col(seed, cx, cz);
-    int x, y, z, oy = sy * 16, lamps = 0;
+    Col *k = col_get(seed, cx, cz);
+    int oy = sy * 16, x, y, z, i, lamps = 0;
+    if (oy > k->c.maxh + 3 && oy > SEA_LEVEL) memset(out, 0, SEC_CELLS * sizeof(bid_t));   /* sky: only trees and snow */
+    else land(k, oy, out);
+    g6_ores(seed, cx, sy, cz, out);
+    lamps |= g6_carve(seed, &k->c, sy, out);
+    k = col_get(seed, cx, cz);                          /* the under part may have asked for other columns */
+
+    /* mushrooms on cave floors, in the dark */
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-        int h = c->h[z + 1][x + 1];
-        for (y = 0; y < 16; y++) {
-            int wy = oy + y;
-            bid_t id = B_AIR;
-            if (wy == 0) id = B_BEDROCK;
-            else if (wy < h - 3) id = B_STONE;
-            else if (wy < h) id = c->wet[z + 1][x + 1] ? B_SAND : B_DIRT;
-            else if (wy == h) id = c->wet[z + 1][x + 1] ? B_SAND : B_GRASS;
-            else if (wy <= SEA_LEVEL) id = B_WATER;
-            out[CIDX(x, y, z)] = id;
+        int y0 = 11 - oy > 1 ? 11 - oy : 1, y1 = k->c.h[z + 1][x + 1] - 5 - oy < 15 ? k->c.h[z + 1][x + 1] - 5 - oy : 15;
+        for (y = y0; y <= y1; y++) {
+            uint32_t m;
+            if (out[CIDX(x, y, z)] != B_AIR || !BLOCKS[out[CIDX(x, y - 1, z)]].opaque || !BLOCKS[out[CIDX(x, y - 1, z)]].solid) continue;
+            m = h3(seed, cx * 16 + x, oy + y, cz * 16 + z, S_MUSH);
+            if ((m & 63) == 0) out[CIDX(x, y, z)] = (m >> 8) & 1 ? (lamps = 1, B_BROWN_MUSHROOM) : B_RED_MUSHROOM;
         }
     }
-    g6_ores(seed, cx, sy, cz, out);
-    lamps |= g6_carve(seed, c, sy, out);
+
+    /* plants: one cell over the ground is checked where it stands, taller ones always ask the under part */
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int H = k->c.h[z + 1][x + 1], n = k->ph[z][x];
+        bid_t id = k->plant[z][x];
+        if (id == B_AIR || H + n < oy || H + 1 > oy + 15) continue;
+        if (n > 1 ? g6_open(seed, cx * 16 + x, H, cz * 16 + z) : !ground_ok(seed, k, oy, out, x, H, z)) continue;
+        for (i = 1; i <= n; i++) if (H + i >= oy && H + i < oy + 16) out[CIDX(x, H + i - oy, z)] = id;
+        if (id == B_BROWN_MUSHROOM) lamps = 1;
+    }
+
+    /* trees */
+    {
+        Emit e;
+        e.out = out; e.oy = oy; e.k = k;
+        for (i = 0; i < k->ntree; i++) {
+            const Tree *t = &k->tree[i];
+            if (t->h + t->trunk + 3 < oy || t->h > oy + 15) continue;
+            tree_emit(t, &e);
+        }
+    }
+
+    /* thin snow on the ground or the tree tops, ice on still sea and lakes under the open sky (rivers keep flowing) */
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        int H = k->c.h[z + 1][x + 1], s = k->snow[z][x], b = k->c.biome[z][x];
+        if (s) {
+            int sy0 = s == 2 ? k->hi[z + 1][x + 1] + 1 : H + 1;
+            if (sy0 >= oy && sy0 < oy + 16 && out[CIDX(x, sy0 - oy, z)] == B_AIR && (s == 2 || ground_ok(seed, k, oy, out, x, H, z)))
+                out[CIDX(x, sy0 - oy, z)] = B_SNOW_LAYER;
+        }
+        if (H < SEA_LEVEL && snowy(b) && !k->lo[z + 1][x + 1] && SEA_LEVEL >= oy && SEA_LEVEL < oy + 16
+            && out[CIDX(x, SEA_LEVEL - oy, z)] == B_WATER) out[CIDX(x, SEA_LEVEL - oy, z)] = B_ICE;
+    }
+
     lamps |= g6_springs(seed, cx, sy, cz, out);
     return lamps;
 }
