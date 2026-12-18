@@ -1126,6 +1126,161 @@ static void test_load095(const Platform *p)
     printf("0.9.5 loading map ok\n");
 }
 
+/* 0.9.6: digging cracks, particles and creature shadows. They only draw: the Sim is never written, their numbers
+ * are their own, and the DSi's stay inside its small caps */
+static void test_fx096(const Platform *p)
+{
+    static FxQuad q[FX_PART_PC];
+    static FxShadow sh[FX_SHADOW_PC];
+    static Sim was;
+    static Mob mobs[MOB_MAX];
+    static uint16_t before[256], tpx[256];
+    fx32 cq[3][4][3];
+    uint8_t cuv[3][4][2], al[256];
+    uint16_t px[256];
+    SoundEv ev[4];
+    Scene s2;
+    Input in;
+    int level = is_ds ? FX_DSI : FX_ALL, cap = is_ds ? FX_PART_DS : FX_PART_PC, most = is_ds ? FX_SHADOW_DS : FX_SHADOW_PC;
+    int i, k, n, prev = 0, stages = 0, top = 0, match = 0, nq;
+    int32_t tx, ty, tz, bid;
+    fx32 gy;
+
+    for (k = 0; k < CRACK_STAGES; k++) {             /* the crack grows from stage to stage, keeping its lines */
+        crack_tex(k, px);
+        for (n = 0, i = 0; i < 256; i++) {
+            int line = (px[i] & 0x8000) && (px[i] & 31) < 10;
+            n += line;
+            if (k && (before[i] & 0x8000) && (before[i] & 31) < 10) CHECK(line);
+        }
+        CHECK(n > prev && n < 100);
+        prev = n;
+        memcpy(before, px, sizeof(before));
+    }
+    CHECK(prev >= 50);
+    shadow_tex(px, al);                              /* dark in the middle, nothing at the corners */
+    CHECK(al[8 * 16 + 8] > 150 && al[0] == 0 && (px[8 * 16 + 8] & 0x8000) && !(px[0] & 0x8000));
+
+    if (!is_ds) {                                    /* the PC's setting: World tab, under the parity check */
+        tap(128, 110);
+        tab(3);
+        tap(208, row_y(2));
+        CHECK(setting("particles") == FX_FEWER);
+        tap(240, row_y(2));
+        CHECK(setting("particles") == FX_OFF);
+        dump("build/t_app/fx096_set.raw", top_px);
+        settings_back();
+        app_init(p);                                 /* read back */
+        frame(NULL);
+        tap(128, 110);
+        tab(3);
+        tap(176, row_y(2));
+        CHECK(setting("particles") == FX_ALL);
+        settings_back();
+    } else CHECK(setting("particles") == -99);       /* the DSi has none: always its few */
+
+    tap(128, 83);                                    /* Play, New World (survival), Create */
+    tap(128, 74);
+    tap(128, 152);
+    load_world();
+    CHECK(!app_sim()->creative && sc.fx == level);
+    if (is_ds) {                                     /* look down at the ground */
+        memset(&in, 0, sizeof(in));
+        in.ptr_down = 1; in.ptr_x = 128; in.ptr_y = 60; in.ptr_moved = 1;
+        frame(&in);
+        in.ptr_y = 99;
+        frame(&in);
+        frame(NULL);
+    } else {
+        memset(&in, 0, sizeof(in));
+        in.look_dy = 117;
+        frame(&in);
+    }
+    frame(NULL);
+    CHECK(sc.has_target && !sc.crack);
+    tx = sc.tx; ty = sc.ty; tz = sc.tz;
+    bid = world_get(sc.w, tx, ty, tz);
+    memset(&in, 0, sizeof(in));
+    in.held = K_BREAK;
+    for (i = 0; i < 400 && world_get(sc.w, tx, ty, tz) != B_AIR; i++) {   /* dig it: the crack grows with the digging */
+        frame(&in);
+        if (sc.crack) {
+            CHECK(sc.crack >= top && sc.crack <= CRACK_STAGES && sc.crack_x == tx && sc.crack_y == ty && sc.crack_z == tz);
+            if (sc.crack > top) stages++;
+            top = sc.crack;
+            n = crack_quads(&sc, cq, cuv);
+            CHECK(n >= 1 && n <= 3);
+            for (k = 0; k < 4; k++) CHECK(cq[0][k][0] > -FXI(3) && cq[0][k][0] < FXI(3) && cq[0][k][1] > -FXI(4) && cq[0][k][1] < FXI(2)
+                                          && cuv[0][k][0] <= 16 && cuv[0][k][1] <= 16);
+        }
+    }
+    CHECK(world_get(sc.w, tx, ty, tz) == B_AIR && !sc.crack);
+    CHECK(stages >= (is_ds ? 4 : 5) && top == CRACK_STAGES);
+    CHECK(fx_count() > 0 && fx_count() <= cap);      /* bits from the digging and the break */
+    nq = fx_particle_quads(&sc, cap, q);
+    CHECK(nq > 0 && nq <= fx_count());
+    tex_generate(BLOCKS[bid].tex[0], tpx);
+    for (i = 0; i < nq; i++) {
+        for (k = 0; k < 4; k++) CHECK(q[i].q[k][0] > -FXI(8) && q[i].q[k][0] < FXI(8) && q[i].q[k][1] > -FXI(8) && q[i].q[k][1] < FXI(8));
+        CHECK(q[i].alpha >= 1 && q[i].alpha <= 31 && q[i].light <= 15);
+        for (k = 0; k < 256; k++) if ((tpx[k] | 0x8000) == q[i].col) { match++; break; }
+    }
+    CHECK(match > 0);                                /* in the block's own colours */
+    printf("fx096: dug block %d: %d crack stages shown, %d particles (%d in its colours)\n", (int)bid, stages, nq, match);
+
+    was = *app_sim();                                /* bursts, fades and shadows: none of it writes the Sim */
+    memset(ev, 0, sizeof(ev));
+    ev[0].id = SND_EXPLODE; ev[1].id = SND_SPLASH; ev[2].id = SND_BREAK; ev[2].arg = MAT_SAND; ev[3].id = SND_FIZZ;
+    for (k = 0; k < 4; k++) { ev[k].x = fx_floor(sc.ex) + 2; ev[k].y = (int16_t)fx_floor(sc.ey); ev[k].z = fx_floor(sc.ez); }
+    for (i = 0; i < 40; i++) fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, level);
+    CHECK(fx_count() == cap);                        /* full, never more */
+    fx_tick(sc.w, app_sim(), level);
+    fx_move(sc.w, 16);
+    nq = fx_particle_quads(&sc, cap, q);
+    CHECK(nq > 0 && nq <= cap);
+    if (!is_ds) {
+        fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, FX_FEWER);
+        for (i = 0; i < 40; i++) fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, FX_FEWER);
+        CHECK(fx_count() == FX_PART_PC / 3);
+        fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, FX_OFF);
+        CHECK(fx_count() == 0);
+        s2 = sc; s2.fx = FX_OFF;
+        CHECK(fx_particle_quads(&s2, cap, q) == 0);
+        fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, FX_ALL);
+        CHECK(fx_count() > 0);
+    }
+    for (i = 0; i < 60; i++) fx_move(sc.w, 100);     /* six seconds: all gone */
+    CHECK(fx_count() == 0);
+
+    memset(mobs, 0, sizeof(mobs));                   /* shadows: under a pig on the ground, fainter above it, none high up */
+    s2 = sc;
+    s2.mobs = mobs;
+    s2.drops = NULL;
+    mobs[0].kind = MOB_PIG; mobs[0].health = 10;
+    mobs[0].b.x = app_sim()->pl.x + FXI(2); mobs[0].b.y = app_sim()->pl.y; mobs[0].b.z = app_sim()->pl.z;
+    while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y), fx_floor(mobs[0].b.z)) != B_AIR) mobs[0].b.y += FX_ONE;
+    while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y) - 1, fx_floor(mobs[0].b.z)) == B_AIR) mobs[0].b.y -= FX_ONE;
+    mobs[0].b.y = FXI(fx_floor(mobs[0].b.y));
+    CHECK(fx_shadow_quads(&s2, most, sh) == 1 && sh[0].alpha == 16);
+    gy = sh[0].q[0][1] + s2.ey - mobs[0].b.y;        /* just above the ground */
+    CHECK(gy > 0 && gy < 128);
+    CHECK(sh[0].q[1][0] - sh[0].q[0][0] > FXI(1) / 2 && sh[0].q[2][2] - sh[0].q[1][2] > FXI(1) / 2);
+    mobs[0].b.y += FXI(2);
+    CHECK(fx_shadow_quads(&s2, most, sh) == 1 && sh[0].alpha == 8);
+    mobs[0].b.y += FXI(3);
+    CHECK(fx_shadow_quads(&s2, most, sh) == 0);
+    mobs[0].b.y -= FXI(5);
+    for (i = 1; i < MOB_MAX; i++) { mobs[i] = mobs[0]; mobs[i].b.x += FXI(i % 6) / 2; mobs[i].b.z += FXI(i / 6) / 2; }
+    n = fx_shadow_quads(&s2, most, sh);
+    CHECK(n == most);                                /* nearest ones only */
+    CHECK(!memcmp(&was, app_sim(), sizeof(was)));
+    printf("fx096: caps %d particles, %d shadows, 3 crack faces: %d quads at most%s\n", cap, most, cap + most + 3,
+           is_ds ? " of the 150 kept for things" : "");
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    printf("0.9.6 cracks, particles and shadows ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -1536,6 +1691,7 @@ int main(int argc, char **argv)
     test_dsi094_app();
     test_qol094_app();
     test_load095(&p);
+    test_fx096(&p);
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);
