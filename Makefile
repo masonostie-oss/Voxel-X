@@ -44,7 +44,13 @@ sounds: tools/songs_wav.c app/song.c app/audio.h
 	$(CC) $(CFLAGS) tools/songs_wav.c app/song.c -o build/songs_wav
 	./build/songs_wav
 
+# 0.9.6: every creature model drawn on one sheet (build/models.ppm), to look at the boxes without starting the game
+modelsheet: tools/modelsheet.c $(CORE) core/core.h core/sim_int.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) tools/modelsheet.c -o build/modelsheet -lm
+	./build/modelsheet
+
 clean:
 	rm -rf build
 
-.PHONY: all test windows float-guard clean
+.PHONY: all test windows float-guard sounds modelsheet clean

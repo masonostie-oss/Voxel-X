@@ -571,7 +571,7 @@ enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HU
        HURT_SUFFOCATE,                /* 0.9.3: the head inside a solid block */
        HURT_MOB = 16 };               /* HURT_MOB + MOB_* */
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
-typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;
+typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;   /* pad: 0 a body part, 1 a detail (eyes, ears...), 2 a wool detail */
 int      mob_model(const Mob *m, const MobBox **out, int *scale);   /* returns the number of boxes; scale: 1, 2 or 4 times */
 fx32     mob_width(const Mob *m);                                   /* half width */
 fx32     mob_height(const Mob *m);

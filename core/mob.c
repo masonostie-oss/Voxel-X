@@ -1425,17 +1425,51 @@ void fall_unpack(Fall *f, const uint8_t *o)
 
 /* ---- how they look (boxes in 1/16 blocks, facing +z) ---- */
 #define BX(x0, y0, z0, x1, y1, z1, r, g, b) { x0, y0, z0, x1, y1, z1, r, g, b, 0 }
+/* 0.9.6: small extras (eyes, ears, snouts, spots) are detail boxes: the DSi draws them only up close and only while it has
+ * polygons to spare, Windows draws all. BW is a detail that is wool: a dyed sheep's takes the dye too. */
+#define BD(x0, y0, z0, x1, y1, z1, r, g, b) { x0, y0, z0, x1, y1, z1, r, g, b, 1 }
+#define BW(x0, y0, z0, x1, y1, z1, r, g, b) { x0, y0, z0, x1, y1, z1, r, g, b, 2 }
+#define NB(a) ((int)(sizeof(a) / sizeof((a)[0])))
+/* In every animal the body parts come first (the sheep's wool body is always box 0), then the details, and last the
+ * saddle or collar that only some have. */
 static const MobBox PIG[]     = { BX(-5, 5, -8, 5, 13, 7, 30, 19, 19), BX(-4, 7, 7, 4, 15, 13, 30, 19, 19),
-                                  BX(-4, 0, 3, 4, 5, 6, 27, 16, 16),  BX(-4, 0, -7, 4, 5, -4, 27, 16, 16),
+                                  BX(-4, 0, 3, -1, 5, 6, 27, 16, 16), BX(1, 0, 3, 4, 5, 6, 27, 16, 16),
+                                  BX(-4, 0, -7, -1, 5, -4, 27, 16, 16), BX(1, 0, -7, 4, 5, -4, 27, 16, 16),
+                                  BD(-2, 7, 13, 2, 10, 15, 31, 24, 24),                                        /* snout */
+                                  BD(-2, 8, 15, -1, 9, 16, 18, 9, 9),  BD(1, 8, 15, 2, 9, 16, 18, 9, 9),      /* nostrils */
+                                  BD(-3, 11, 13, -2, 12, 14, 2, 2, 3), BD(2, 11, 13, 3, 12, 14, 2, 2, 3),     /* eyes */
+                                  BD(-4, 15, 8, -2, 16, 10, 27, 16, 16), BD(2, 15, 8, 4, 16, 10, 27, 16, 16), /* ears */
+                                  BD(-1, 10, -9, 1, 11, -8, 28, 17, 17),                                       /* tail */
                                   BX(-5, 13, -3, 5, 14, 3, 14, 8, 4) };   /* the saddle, when it has one */
 static const MobBox COW[]     = { BX(-6, 10, -9, 6, 20, 8, 12, 8, 5), BX(-4, 14, 8, 4, 22, 14, 14, 10, 7),
-                                  BX(-5, 0, 4, 5, 10, 7, 9, 6, 4),    BX(-5, 0, -8, 5, 10, -5, 9, 6, 4) };
+                                  BX(-5, 0, 4, -2, 10, 7, 9, 6, 4),   BX(2, 0, 4, 5, 10, 7, 9, 6, 4),
+                                  BX(-5, 0, -8, -2, 10, -5, 9, 6, 4), BX(2, 0, -8, 5, 10, -5, 9, 6, 4),
+                                  BD(-7, 13, -5, -6, 18, 0, 28, 28, 27), BD(6, 11, 0, 7, 16, 5, 28, 28, 27),   /* white patches */
+                                  BD(-3, 20, -6, 3, 21, -1, 28, 28, 27),
+                                  BD(-3, 14, 14, 3, 18, 15, 23, 19, 16),                                       /* muzzle */
+                                  BD(-3, 19, 14, -2, 20, 15, 2, 2, 3), BD(2, 19, 14, 3, 20, 15, 2, 2, 3),     /* eyes */
+                                  BD(-5, 22, 10, -4, 25, 11, 29, 28, 23), BD(4, 22, 10, 5, 25, 11, 29, 28, 23), /* horns */
+                                  BD(-2, 8, -6, 2, 10, -3, 30, 21, 21),                                        /* udder */
+                                  BD(-1, 11, -10, 1, 19, -9, 10, 7, 4) };                                      /* tail */
 static const MobBox SHEEP[]   = { BX(-5, 9, -8, 5, 19, 7, 28, 28, 27), BX(-3, 13, 7, 3, 20, 13, 22, 20, 18),
-                                  BX(-4, 0, 3, 4, 9, 6, 22, 20, 18),   BX(-4, 0, -7, 4, 9, -4, 22, 20, 18) };
+                                  BX(-4, 0, 3, -1, 9, 6, 22, 20, 18),  BX(1, 0, 3, 4, 9, 6, 22, 20, 18),
+                                  BX(-4, 0, -7, -1, 9, -4, 22, 20, 18), BX(1, 0, -7, 4, 9, -4, 22, 20, 18),
+                                  BW(-3, 20, 7, 3, 22, 12, 28, 28, 27),                                        /* fluffy head */
+                                  BW(-2, 15, -9, 2, 18, -8, 28, 28, 27),                                       /* tail */
+                                  BD(-2, 16, 13, -1, 17, 14, 2, 2, 3), BD(1, 16, 13, 2, 17, 14, 2, 2, 3),     /* eyes */
+                                  BD(-5, 17, 8, -3, 18, 11, 20, 17, 15), BD(3, 17, 8, 5, 18, 11, 20, 17, 15) }; /* ears */
 static const MobBox SHORN[]   = { BX(-4, 9, -7, 4, 16, 6, 22, 20, 18), BX(-3, 13, 6, 3, 20, 12, 22, 20, 18),
-                                  BX(-4, 0, 3, 4, 9, 6, 22, 20, 18),   BX(-4, 0, -7, 4, 9, -4, 22, 20, 18) };
+                                  BX(-4, 0, 3, -1, 9, 6, 22, 20, 18),  BX(1, 0, 3, 4, 9, 6, 22, 20, 18),
+                                  BX(-4, 0, -7, -1, 9, -4, 22, 20, 18), BX(1, 0, -7, 4, 9, -4, 22, 20, 18),
+                                  BD(-2, 16, 12, -1, 17, 13, 2, 2, 3), BD(1, 16, 12, 2, 17, 13, 2, 2, 3),
+                                  BD(-5, 17, 7, -3, 18, 10, 26, 18, 17), BD(3, 17, 7, 5, 18, 10, 26, 18, 17) };
 static const MobBox CHICKEN[] = { BX(-3, 4, -4, 3, 9, 4, 30, 30, 30),  BX(-2, 8, 3, 2, 14, 6, 30, 30, 30),
-                                  BX(-1, 10, 6, 1, 12, 8, 31, 20, 4),  BX(-2, 0, -1, 2, 4, 1, 28, 22, 4) };
+                                  BX(-1, 10, 6, 1, 12, 8, 31, 20, 4),
+                                  BX(-3, 0, -1, -1, 4, 1, 28, 22, 4),  BX(1, 0, -1, 3, 4, 1, 28, 22, 4),
+                                  BD(-4, 5, -3, -3, 9, 3, 27, 27, 27), BD(3, 5, -3, 4, 9, 3, 27, 27, 27),     /* wings */
+                                  BD(-1, 7, -6, 1, 11, -4, 27, 27, 27),                                        /* tail feathers */
+                                  BD(-1, 14, 3, 1, 16, 5, 28, 3, 3),   BD(-1, 8, 6, 1, 10, 7, 28, 3, 3),      /* comb, wattle */
+                                  BD(-2, 11, 6, -1, 12, 7, 2, 2, 3),   BD(1, 11, 6, 2, 12, 7, 2, 2, 3) };     /* eyes */
 static const MobBox ZOMBIE[]  = { BX(-4, 0, -2, 4, 12, 2, 6, 6, 18),   BX(-4, 12, -2, 4, 24, 2, 2, 16, 18),
                                   BX(-4, 24, -4, 4, 32, 4, 9, 20, 9),  BX(-8, 20, -2, 8, 24, 10, 9, 20, 9) };
 static const MobBox SKELETON[]= { BX(-3, 0, -1, 3, 12, 1, 24, 24, 24), BX(-4, 12, -2, 4, 24, 2, 24, 24, 24),
@@ -1444,16 +1478,31 @@ static const MobBox CREEPER[] = { BX(-4, 6, -2, 4, 18, 2, 8, 22, 6),   BX(-4, 18
                                   BX(-4, 0, 2, 4, 6, 6, 6, 18, 5),     BX(-4, 0, -6, 4, 6, -2, 6, 18, 5) };
 static const MobBox SPIDER[]  = { BX(-3, 2, -4, 3, 6, 1, 6, 5, 5),     BX(-2, 2, 1, 2, 6, 5, 8, 6, 6),     /* 0.7.3: half size */
                                   BX(-6, 2, -2, 6, 3, 2, 5, 4, 4) };
-static const MobBox SQUID[]   = { BX(-6, 6, -6, 6, 18, 6, 5, 9, 17),   BX(-5, 0, -5, 5, 6, 5, 4, 7, 14) };
+static const MobBox SQUID[]   = { BX(-6, 6, -6, 6, 18, 6, 5, 9, 17),   BX(-5, 4, -5, 5, 6, 5, 4, 7, 14),
+                                  BD(-5, 0, -5, -2, 4, -2, 4, 7, 14),  BD(2, 0, -5, 5, 4, -2, 4, 7, 14),      /* tentacles */
+                                  BD(-5, 0, 2, -2, 4, 5, 4, 7, 14),    BD(2, 0, 2, 5, 4, 5, 4, 7, 14),
+                                  BD(-7, 10, 2, -6, 13, 5, 30, 30, 30), BD(6, 10, 2, 7, 13, 5, 30, 30, 30),   /* eyes */
+                                  BD(-8, 11, 3, -7, 12, 5, 2, 2, 4),   BD(7, 11, 3, 8, 12, 5, 2, 2, 4) };
 static const MobBox WOLF[]    = { BX(-3, 6, -6, 3, 12, 4, 25, 25, 24), BX(-3, 8, 4, 3, 14, 9, 25, 25, 24),
-                                  BX(-1, 9, 9, 1, 12, 12, 22, 22, 21), BX(-3, 0, -5, 3, 6, 3, 23, 23, 22),
+                                  BX(-1, 9, 9, 1, 12, 12, 22, 22, 21),
+                                  BX(-3, 0, 2, -1, 6, 4, 23, 23, 22),  BX(1, 0, 2, 3, 6, 4, 23, 23, 22),
+                                  BX(-3, 0, -5, -1, 6, -3, 23, 23, 22), BX(1, 0, -5, 3, 6, -3, 23, 23, 22),
                                   BX(-1, 9, -10, 1, 11, -6, 23, 23, 22),
-                                  BX(-3, 7, 3, 3, 9, 5, 28, 4, 4) };       /* the collar, when it is tame */
+                                  BD(-3, 14, 5, -1, 16, 7, 24, 24, 23), BD(1, 14, 5, 3, 16, 7, 24, 24, 23),   /* ears */
+                                  BD(-1, 10, 12, 1, 12, 13, 4, 4, 4),                                          /* nose */
+                                  BD(-3, 11, 9, -2, 12, 10, 2, 2, 3),  BD(2, 11, 9, 3, 12, 10, 2, 2, 3),     /* eyes */
+                                  BD(-2, 12, -5, 2, 13, 2, 19, 19, 18),                                        /* darker back */
+                                  BD(-1, 9, -11, 1, 11, -10, 29, 29, 28),                                      /* pale tail tip */
+                                  BX(-4, 7, 3, 4, 10, 5, 28, 4, 4) };       /* the collar, when it is tame */
 static const MobBox WOLF_SIT[]= { BX(-3, 3, -5, 3, 11, 3, 25, 25, 24), BX(-3, 8, 3, 3, 14, 8, 25, 25, 24),
                                   BX(-1, 9, 8, 1, 12, 11, 22, 22, 21), BX(-3, 0, -6, 3, 3, 3, 23, 23, 22),
+                                  BX(-3, 0, 3, -1, 8, 5, 23, 23, 22),  BX(1, 0, 3, 3, 8, 5, 23, 23, 22),
                                   BX(-1, 0, -9, 1, 2, -5, 23, 23, 22),
-                                  BX(-3, 7, 2, 3, 9, 4, 28, 4, 4) };
-static const MobBox GHAST[]   = { BX(-8, 2, -8, 8, 16, 8, 29, 29, 29),  BX(-5, 7, 8, -2, 10, 9, 6, 6, 6),
+                                  BD(-3, 14, 4, -1, 16, 6, 24, 24, 23), BD(1, 14, 4, 3, 16, 6, 24, 24, 23),
+                                  BD(-1, 10, 11, 1, 12, 12, 4, 4, 4),
+                                  BD(-3, 11, 8, -2, 12, 9, 2, 2, 3),   BD(2, 11, 8, 3, 12, 9, 2, 2, 3),
+                                  BD(-2, 11, -4, 2, 12, 2, 19, 19, 18),
+                                  BX(-4, 7, 2, 4, 10, 4, 28, 4, 4) };static const MobBox GHAST[]   = { BX(-8, 2, -8, 8, 16, 8, 29, 29, 29),  BX(-5, 7, 8, -2, 10, 9, 6, 6, 6),
                                   BX(2, 7, 8, 5, 10, 9, 6, 6, 6),      BX(-2, 3, 8, 2, 5, 9, 6, 6, 6),
                                   BX(-6, -2, -5, -4, 2, -3, 27, 27, 26), BX(-1, -3, 0, 1, 2, 2, 27, 27, 26),
                                   BX(4, -2, -5, 6, 2, -3, 27, 27, 26) };   /* 4 times: a 4-block cube with a face and legs */
@@ -1480,13 +1529,17 @@ static const MobBox FURNACE_CART[] = { BX(-8, 1, -10, 8, 3, 10, 15, 15, 16), BX(
 /* 0.8: a dyed sheep's wool takes its colour (channels 0..31 from WOOL_RGB) */
 static const MobBox *sheep_model(int c)
 {
-    static MobBox dyed[16][4];
+    static MobBox dyed[16][NB(SHEEP)];
     static uint8_t made[16];
     MobBox *b = dyed[c & 15];
+    int j;
     if (!(c & 15)) return SHEEP;
     if (!made[c & 15]) {
         memcpy(b, SHEEP, sizeof(dyed[0]));
-        b[0].r = (uint8_t)(WOOL_RGB[c & 15][0] >> 3); b[0].g = (uint8_t)(WOOL_RGB[c & 15][1] >> 3); b[0].b = (uint8_t)(WOOL_RGB[c & 15][2] >> 3);
+        for (j = 0; j < NB(SHEEP); j++)
+            if (j == 0 || b[j].pad == 2) {      /* the body and the wool details */
+                b[j].r = (uint8_t)(WOOL_RGB[c & 15][0] >> 3); b[j].g = (uint8_t)(WOOL_RGB[c & 15][1] >> 3); b[j].b = (uint8_t)(WOOL_RGB[c & 15][2] >> 3);
+            }
         made[c & 15] = 1;
     }
     return b;
@@ -1496,16 +1549,18 @@ int mob_model(const Mob *m, const MobBox **out, int *scale)
 {
     *scale = 1;
     switch (m->kind) {
-    case MOB_PIG:      *out = PIG;      return (m->extra & MX_SADDLE) ? 5 : 4;
-    case MOB_COW:      *out = COW;      return 4;
-    case MOB_SHEEP:    *out = (m->flags & MF_SHEARED) ? SHORN : sheep_model(m->extra >> 4); return 4;
-    case MOB_CHICKEN:  *out = CHICKEN;  return 4;
+    case MOB_PIG:      *out = PIG;      return (m->extra & MX_SADDLE) ? NB(PIG) : NB(PIG) - 1;
+    case MOB_COW:      *out = COW;      return NB(COW);
+    case MOB_SHEEP:    if (m->flags & MF_SHEARED) { *out = SHORN; return NB(SHORN); }
+                       *out = sheep_model(m->extra >> 4); return NB(SHEEP);
+    case MOB_CHICKEN:  *out = CHICKEN;  return NB(CHICKEN);
     case MOB_ZOMBIE:   *out = ZOMBIE;   return 4;
     case MOB_SKELETON: *out = SKELETON; return 4;
     case MOB_CREEPER:  *out = CREEPER;  return 4;
     case MOB_SPIDER:   *out = SPIDER;   return 3;
-    case MOB_SQUID:    *out = SQUID;    return 2;
-    case MOB_WOLF:     *out = (m->flags & MF_SIT) ? WOLF_SIT : WOLF; return (m->flags & MF_TAMED) ? 6 : 5;
+    case MOB_SQUID:    *out = SQUID;    return NB(SQUID);
+    case MOB_WOLF:     if (m->flags & MF_SIT) { *out = WOLF_SIT; return (m->flags & MF_TAMED) ? NB(WOLF_SIT) : NB(WOLF_SIT) - 1; }
+                       *out = WOLF; return (m->flags & MF_TAMED) ? NB(WOLF) : NB(WOLF) - 1;
     case MOB_SLIME:    *out = SLIME;    *scale = m->size ? m->size : 1; return 3;
     case MOB_GHAST:    *out = GHAST;    *scale = 4; return 7;
     case MOB_PIGMAN:   *out = PIGMAN;   return 6;

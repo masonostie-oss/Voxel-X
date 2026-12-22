@@ -3,6 +3,17 @@
 The full feature notes for every Voxel X version, newest ideas last in the list where they were added.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Unreleased: better-looking animals
+- **Animals have faces and shapes now.** Pigs have a snout with nostrils, eyes, ears and a tail; cows have white patches, a muzzle, horns, an udder and a tail;
+  sheep have eyes, ears, a woolly head and a tail (dyed sheep dye all of their wool); chickens have wings, tail feathers, a comb, a wattle and eyes;
+  wolves have ears, a nose, eyes, a darker back and a pale tail tip, with a wider collar when tame; squid have eyes and four tentacles.
+  Every animal's legs are four separate legs now.
+- **On the DSi** the small extras (eyes, ears, spots) are drawn only within 8 blocks and while the frame has polygons to spare; the bodies and legs are always drawn.
+- `make modelsheet` draws every creature model on one picture (`build/models.ppm`) so changes to them can be looked at without starting the game.
+  The save format, the simulation digest and the self-check hash are unchanged.
+
+![The animals](img/animals.png)
+
 ## Survival (0.4, 0.4.1)
 - **Digging** takes time; the right tool is faster (wood, stone, iron) and wears out. Stone and ores need a pickaxe to drop anything.
   Broken blocks drop as small items on the ground; walk over them to pick them up. Leaves sometimes drop an apple.

@@ -309,6 +309,11 @@ static int near_eye(const Scene *sc, fx32 x, fx32 z)
     return x - sc->ex <= FXI(20) && sc->ex - x <= FXI(20) && z - sc->ez <= FXI(20) && sc->ez - z <= FXI(20);
 }
 
+static int near_eye_n(const Scene *sc, fx32 x, fx32 z, int blocks)
+{
+    return x - sc->ex <= FXI(blocks) && sc->ex - x <= FXI(blocks) && z - sc->ez <= FXI(blocks) && sc->ez - z <= FXI(blocks);
+}
+
 static void draw_mobs(const Scene *sc, int *budget)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
@@ -321,7 +326,7 @@ static void draw_mobs(const Scene *sc, int *budget)
     for (i = 0; i < MOB_MAX && *budget >= 24; i++) {
         const Mob *m = &sc->mobs[i];
         const MobBox *bx;
-        int l, tint, scale;
+        int l, tint, scale, drawn = 0, detail;
         if (!m->health || !near_eye(sc, m->b.x, m->b.z)) continue;
         if (!world_point_seen(sc->w, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z))) continue;   /* 0.7.5: behind walls */
         n = mob_model(m, &bx, &scale);
@@ -332,10 +337,15 @@ static void draw_mobs(const Scene *sc, int *budget)
         glTranslatef32((m->b.x - sc->ex) / 4, (m->b.y - sc->ey) / 4, (m->b.z - sc->ez) / 4);
         glRotateYi(m->b.yaw / 2);
         if (scale > 1) glScalef32(inttof32(scale), inttof32(scale), inttof32(scale));   /* big slimes */
+        detail = *budget >= 160 && near_eye_n(sc, m->b.x, m->b.z, 8);   /* 0.9.6: eyes, ears and spots only up close, with polygons to spare */
         glBegin(GL_QUADS);
-        for (j = 0; j < n; j++) box16(&bx[j], tint, l);
+        for (j = 0; j < n; j++) {
+            if (bx[j].pad && !detail) continue;
+            box16(&bx[j], tint, l);
+            drawn++;
+        }
         glPopMatrix(1);
-        *budget -= n * 6;
+        *budget -= drawn * 6;
     }
     for (i = 0; sc->arrows && i < ARROW_MAX && *budget >= 6; i++) {
         const Arrow *a = &sc->arrows[i];
