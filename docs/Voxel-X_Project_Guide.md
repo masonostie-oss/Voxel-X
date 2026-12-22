@@ -30,8 +30,6 @@ Voxel-X/
   tests/                     test_core.c, test_app.c
   tools/                     gen_tables.py, gen_icon.py, sync-ow-core.sh
   docs/                      this guide, the original engine blueprint
-  binaries/                  old 0.2 builds under the OstieCraft name (out of date; CI builds current ones)
-  wip/save-v2/               the save v2 draft, kept for history (the finished code is in core/save.c)
 ```
 
 `main` is always green: it builds with no warnings and every test passes. Work happens on a branch and is merged when Mason says so.
@@ -101,7 +99,7 @@ make windows          # needs x86_64-w64-mingw32-gcc; output build/Voxel-X.exe
 ```
 make -f Makefile.ds BLOCKSDS=/path/to/blocksds
 ```
-Since 0.3, GitHub builds the DSi ROM on every push with the official BlocksDS image (`skylyrac/blocksds`) and keeps the `.nds` as a build artifact. The old 0.2 ROM in `binaries/` was built with a self-assembled toolchain; don't use it.
+Since 0.3, GitHub builds the DSi ROM on every push with the official BlocksDS image (`skylyrac/blocksds`) and keeps the `.nds` as a build artifact. The old 0.2 ROM that used to sit in `binaries/` (removed 2026-12-22, still in git history) was built with a self-assembled toolchain; don't use it.
 
 ### 3.4 Running
 Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A jump, B sink, R dig, L place, stylus drag to look, tap the hotbar to pick blocks. DSi: copy the `.nds` to the SD card and launch it with TWiLight Menu++ or a flashcart menu. Worlds live in `voxel-x/saves` on the card, or in a `saves` folder next to the exe on PC.
@@ -180,7 +178,7 @@ Finished Dec 16, 2026 and merged to main as part of 0.3. `core/save.c` and `core
 ### 6.1 Why
 v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error message "SAVE FAILED - check card/disk" is misleading). It also stores raw block ids, so any change to the block list breaks old worlds. You asked for a format that can hold the **full modern block set from the start** so versions convert cleanly. Old 0.1/0.2 worlds may be broken by this; that was approved.
 
-### 6.2 Design (as written in `wip/save-v2/save.c.wip`)
+### 6.2 Design (as written in `wip/save-v2/save.c.wip`, removed 2026-12-22 and still in git history at commit 9b9578e)
 - **`world.meta` v2** (64 bytes, "OVW2"): format number, oldest reader that can open it, generator version, game data version, seed, mode, name, min height, height, CRC. If the world needs a newer reader than this build, it refuses to open and says so. If it is only newer in format/data, it opens **read-only**.
 - **Sections store block names**, not ids. Each section has a palette such as `["air","stone","oak_log[axis=x]"]` and runs of palette indexes. Unknown names (from a newer build) mark the section "newer" instead of corrupting it.
 - **Region files** `r.<x>.<z>.orr`, one per 32x32 columns, each an append-only log. Only up to 4 region indexes are in memory (a direct table per region, so section lookup is O(1) and there is **no section cap**).
