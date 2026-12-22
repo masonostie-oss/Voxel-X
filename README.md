@@ -49,6 +49,7 @@ What is still open (view distance on the DSi, villages, and the rest) is listed 
 |---|---|
 | [`docs/Voxel-X_Project_Guide.md`](docs/Voxel-X_Project_Guide.md) | What exists, what is proven, what is unfinished, the plan |
 | [`docs/FEATURES.md`](docs/FEATURES.md) | The notes for every version |
+| [`docs/PROPOSED.md`](docs/PROPOSED.md) | Design changes we are considering, and the open questions |
 | [`docs/Portable_Voxel_Engine_Blueprint_v2.md`](docs/Portable_Voxel_Engine_Blueprint_v2.md) | The original design blueprint |
 | [`THIRD_PARTY.md`](THIRD_PARTY.md) | What the project uses from others |
 
