@@ -202,6 +202,12 @@ static inline uint16_t tint_mul(uint16_t t, const uint8_t *m)
     return RGB15(m[t & 31], m[(t >> 5) & 31], m[(t >> 10) & 31]);
 }
 
+/* 0.9.6: a held or dropped block's colour c (grey), times its grass or leaf colour if it takes one */
+static uint16_t item_tint(int t, uint16_t c)
+{
+    return tint_kind(t) ? tint_mul(tint_plain(t), lv_mul[c & 31]) : c;
+}
+
 static void draw_pass(int pass, int n, int *budget)
 {
     int i, j, k, last = -1, tk = 0;
@@ -441,7 +447,7 @@ static void draw_drops(const Scene *sc, int *budget)
         glBegin(GL_QUADS);
         if (t >= 0) {
             for (f = 0; f < 6; f++) {
-                GFX_COLOR = shade[face_shade[f]][l];
+                GFX_COLOR = item_tint(t, shade[face_shade[f]][l]);   /* 0.9.6 */
                 for (k = 0; k < 4; k++) {
                     glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
                     glVertex3v16(cube[f][k][0] * S - S / 2, cube[f][k][1] * S - S / 2, cube[f][k][2] * S - S / 2);
@@ -577,7 +583,7 @@ static void draw_hand(const Scene *sc, int *budget)
         glRotateYi(4096);                              /* 45 degrees */
         glBegin(GL_QUADS);
         for (f = 0; f < 6; f++) {
-            GFX_COLOR = shade[face_shade[f]][l];
+            GFX_COLOR = item_tint(t, shade[face_shade[f]][l]);   /* 0.9.6 */
             for (k = 0; k < 4; k++) {
                 glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
                 glVertex3v16(cube[f][k][0] * S - S / 2, cube[f][k][1] * S - S / 2, cube[f][k][2] * S - S / 2);

@@ -339,6 +339,7 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);
 void tint_column(const World *w, Column *c);
 int  tint_kind(int tex);
 int  tint_corners(const Column *c, int tex, const uint8_t pos[4][3], uint16_t out[4]);
+uint16_t tint_plain(int tex);        /* a held or dropped block's colour (RGB555): one for grass, one for leaves */
 /* integer frustum test for a section; rel = section centre minus eye, fx */
 int  view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
 /* 0.7.6: does any part of a quad lie within reach blocks of the eye? rel = section corner minus eye, fx.

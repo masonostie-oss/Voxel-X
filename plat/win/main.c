@@ -105,6 +105,13 @@ static void pad_rumble(int level)
 /* ---------------------------------------------------------------- drawing */
 static GLuint sky_tex[2];                           /* 0.9.6: the sun and the moon */
 
+/* 0.9.6: a held or dropped block's light l, times its grass or leaf colour if it takes one */
+static void item_color(int t, float l)
+{
+    uint16_t c = tint_plain(t);
+    glColor3f(l * (c & 31) / 31.0f, l * ((c >> 5) & 31) / 31.0f, l * ((c >> 10) & 31) / 31.0f);
+}
+
 static void sky_setup(void)
 {
     int t, i;
@@ -279,7 +286,7 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
             glBegin(GL_QUADS);
             for (f = 0; f < 6; f++) {
                 float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
-                glColor3f(b * sh, b * sh, b * sh);
+                item_color(t, b * sh);              /* 0.9.6 */
                 for (v = 0; v < 4; v++) {
                     glTexCoord2f(uvs[v][0], uvs[v][1]);
                     glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);
@@ -650,7 +657,7 @@ static void draw_hand(const Scene *sc)
         glBegin(GL_QUADS);
         for (f = 0; f < 6; f++) {
             float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
-            glColor3f(b * sh, b * sh, b * sh);
+            item_color(t, b * sh);              /* 0.9.6 */
             for (v = 0; v < 4; v++) {
                 glTexCoord2f(uvs[v][0], uvs[v][1]);
                 glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);

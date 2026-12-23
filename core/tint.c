@@ -95,3 +95,10 @@ int tint_corners(const Column *c, int tex, const uint8_t pos[4][3], uint16_t out
     }
     return 1;
 }
+
+/* a held or dropped block of a tinted texture: the classic worlds' colour (white for any other texture) */
+uint16_t tint_plain(int tex)
+{
+    int kind = tint_kind(tex);
+    return kind ? rgb555(CLASSIC_RGB[kind - 1][0], CLASSIC_RGB[kind - 1][1], CLASSIC_RGB[kind - 1][2]) : 0xFFFF;
+}
