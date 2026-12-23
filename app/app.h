@@ -118,6 +118,12 @@ typedef struct {
     uint32_t ms;                      /* 0.9: a clock for the falling rain, in ms */
     const NoteFx *notes;              /* 0.9: floating notes over note blocks and jukebox (drawn full bright, facing the eye) */
     int nnotes;
+    int crack;                        /* 0.9.6: the dug block's crack, 1..CRACK_STAGES, 0 = none; it is at crack_x, y, z */
+    int32_t crack_x, crack_y, crack_z;
+    int fx;                           /* 0.9.6: particles: FX_OFF, FX_FEWER, FX_ALL or FX_DSI */
+    uint32_t time;                    /* 0.9.6: the world's time in ticks (DAY_TICKS a day, 0 = sunrise), */
+    int tick_part;                    /* how far into the next tick, 0..4095, so the sky moves smoothly, */
+    int clouds;                       /* and the clouds: 0 none, 1 flat, 2 blocky (a PC setting; the DSi draws flat) */
 } Scene;
 
 void app_init(const Platform *p);
@@ -172,6 +178,47 @@ int weather_flash(const Scene *s);    /* how bright a strike lights the sky now,
 /* the sky colour c (0..max a channel) greyed by rain, darker in a storm, and whiter in a lightning flash */
 void weather_sky(const Scene *s, int c[3], int max);
 
+/* 0.9.6: the sky, worked out here for both platforms (and the tests). Colours are 0..255 a channel, alphas 0..255.
+ * The sun crosses from the east (+x) at sunrise (time 0) to the west at time 12000, the moon opposite; stars fade
+ * in at night; a band of sunrise or sunset colour sits low on the horizon toward the sun at dawn and dusk and tints
+ * the fog when you look that way. Rain and thunder grey the sky and hide the sun, moon and stars. Nothing in the
+ * Nether, underground or under water */
+typedef struct {
+    int show;                         /* 0: none of it (the clear colour and fog are the platform's as before) */
+    int zenith[3], horizon[3];        /* the sky overhead and at the horizon */
+    int fog[3];                       /* the fog and clear colour: the horizon, tinted by the glow when looking at it */
+    int glow[3], glow_a, glow_x;      /* the band's colour and strength; glow_x 1 east (dawn), -1 west (dusk) */
+    fx32 sun[3];                      /* unit direction of the sun (x east, y up); the moon's is -sun */
+    uint16_t angle;                   /* the sun's angle up from the east, 65536 a turn (the stars turn with it) */
+    int sun_a, moon_a, star_a;        /* how much each shows */
+    int cloud[3], cloud_a;            /* the clouds' colour and how solid they look */
+} SkyLook;
+void sky_look(const Scene *s, SkyLook *k);
+/* the sky as a dome of quads around the eye (rings from 12 degrees under the horizon up to the top), corners r
+ * (1/4096 blocks, at most 128 blocks) from the eye, each with its colour; band_only: just the quads the glow touches,
+ * over a plain horizon colour (the DSi, which clears to k->fog). Returns how many, at most most */
+typedef struct { fx32 p[3]; uint8_t c[3]; } SkyVert;
+#define SKY_SEGS_PC 16
+#define SKY_SEGS_DS 8
+int  sky_dome(const SkyLook *k, int segs, int band_only, fx32 r, int most, SkyVert q[][4]);
+/* the sun (moon 0) or moon (1) as one quad facing the eye, r from it; corners go with texture corners (0,0), (1,0),
+ * (1,1), (0,1). 0 if it is hidden (below the horizon, or no alpha) */
+int  sky_body(const SkyLook *k, int moon, fx32 r, fx32 q[4][3]);
+/* stars above the horizon as small quads r (at most 128 blocks) from the eye, up to most (fixed places in the sky,
+ * turning with it), half to twice half (1/4096 blocks) across from the middle */
+#define SKY_STARS_PC 320
+#define SKY_STARS_DS 24
+int  sky_stars(const SkyLook *k, int most, fx32 r, fx32 half, fx32 q[][4][3]);
+void sky_texture(int moon, uint16_t px[256]);   /* original 16x16 pixel art, every pixel opaque */
+/* the cloud layer: cells 12 blocks across at y CLOUD_Y..CLOUD_Y + CLOUD_H, drifting east with the time; boxes within
+ * range blocks (around the eye's x, z), corners relative to the eye (1/4096 blocks). merge: runs along x in one box
+ * (flat clouds), else a box a cell with open[]: which sides have no cloud beside them (bit 0 -x, 1 +x, 2 -z, 3 +z) */
+#define CLOUD_Y 108
+#define CLOUD_H 4
+#define CLOUD_CELL 12
+typedef struct { fx32 x0, z0, x1, z1, y0, y1; uint8_t open; } CloudBox;
+int  cloud_boxes(const Scene *s, int range, int merge, int most, CloudBox out[]);
+
 /* 0.9.1: the mixer's side for the game (app/sound.c); app/audio.h has the platform's side (sound_init, sound_mix,
  * sound_set_volume). These may be called before sound_init, and do nothing much until it is */
 enum { SM_QUIET, SM_TITLE, SM_WORLD };       /* what the music is for */
@@ -189,4 +236,29 @@ const char *sound_fx_name(int f);
 const int16_t *sound_fx_pcm(int f, uint32_t *len, uint32_t *rate);
 uint32_t sound_fx_bytes(void);               /* the memory the effects take */
 int  sound_voices(void);                     /* voices playing */
+
+/* 0.9.6: digging cracks, particles and creature shadows (app/fx.c). Drawing only: they read the World and the Sim
+ * (its sound events, creatures and drops) and never write them, and their random numbers are their own.
+ * Quads come as corners relative to the eye in 1/4096 blocks along the world's axes, like weather_quads */
+enum { FX_OFF, FX_FEWER, FX_ALL, FX_DSI };          /* the PC's Particles setting; the DSi always has its own few */
+#define FX_PART_PC 400                    /* particles at most: PC (All; Fewer keeps a third), */
+#define FX_PART_DS 36                     /* the DSi */
+#define FX_SHADOW_PC 32                   /* shadows at most, nearest first */
+#define FX_SHADOW_DS 6
+#define CRACK_STAGES 10
+typedef struct { fx32 q[4][3]; uint16_t col; uint8_t alpha, light; } FxQuad;   /* col RGB555 unlit; alpha 0..31; light 0..15 */
+typedef struct { fx32 q[4][3]; uint8_t alpha, pad[3]; } FxShadow;   /* texture corners (0,0) (16,0) (16,16) (0,16) */
+void fx_reset(void);                      /* a world opened: no particles left from the last */
+void fx_aim(const World *w, int32_t x, int32_t y, int32_t z);   /* the block the eye looks at (its bits when it breaks) */
+void fx_tick(const World *w, const Sim *s, int level);   /* after a Sim tick: its sound events and what moves */
+void fx_sound(const World *w, const SoundEv *e, int n, fx32 ex, fx32 ey, fx32 ez, int level);   /* the events alone */
+void fx_move(const World *w, int ms);    /* each frame: the particles fly, fall and fade */
+int  fx_count(void);                      /* particles alive */
+int  fx_particle_quads(const Scene *s, int most, FxQuad out[]);
+int  fx_shadow_quads(const Scene *s, int most, FxShadow out[]);
+/* the dug block's faces that face the eye (at most 3), a little out from it, and their texels (0..16) */
+int  crack_quads(const Scene *s, fx32 q[3][4][3], uint8_t uv[3][4][2]);
+void crack_tex(int stage, uint16_t px[256]);   /* stage 0..CRACK_STAGES-1: bit 15 = drawn; dark lines, light chips */
+/* a round shadow: black, alpha (PC) soft to the edge; px bit 15 is the DSi's one-bit disc with a dithered rim */
+void shadow_tex(uint16_t px[256], uint8_t alpha[256]);
 #endif

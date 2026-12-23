@@ -116,6 +116,7 @@ static void col_start(World *w, Column *c, int32_t cx, int32_t cz)
     c->cz = cz;
     c->unsaved = 0;
     c->lamps = 0;
+    tint_column(w, c);                        /* 0.9.6: its grass and leaf colours */
 }
 
 static void col_section(World *w, Column *c, int sy)
@@ -220,6 +221,7 @@ int world_stream(World *w, int max_columns)
  * costs about its solid blocks, which its neighbour toward the centre, already loaded, shows well. The Nether's
  * caverns cost the same full or empty */
 #define SECTION_UNITS_MAX 5600
+#define TINT_UNITS(w) ((w)->gen >= 2 ? 1200 : 0)   /* 0.9.6: a column's grass colours on the DSi, about 0.4 to 2.3 ms */
 #define SECTION_UNITS(nonair) (400 + ((nonair) ? 600 : 0) + (nonair) + (nonair) / 10)
 static int section_units(const World *w, int32_t cx, int sy, int32_t cz)
 {
@@ -235,7 +237,7 @@ int world_part_units(World *w)
 {
     int32_t cx = 0, cz = 0;
     drop_far_part(w);
-    if (!w->part_on) return next_missing(w, &cx, &cz) ? section_units(w, cx, 0, cz) + 300 : 0;
+    if (!w->part_on) return next_missing(w, &cx, &cz) ? section_units(w, cx, 0, cz) + 300 + TINT_UNITS(w) : 0;
     if (w->part_sy < WORLD_SECS_Y) return section_units(w, w->part_cx, w->part_sy, w->part_cz);
     if (w->part_sy == WORLD_SECS_Y) return 600;        /* the light's start */
     return light_next_units(w);
@@ -245,6 +247,7 @@ int world_part_units(World *w)
 static int part_run(World *w, int units)
 {
     Column *c;
+    int start = 0;
     if (!w->part_on) {
         int32_t cx = 0, cz = 0;
         if (!next_missing(w, &cx, &cz)) return 0;
@@ -253,13 +256,14 @@ static int part_run(World *w, int units)
         w->part_cx = cx;
         w->part_cz = cz;
         w->part_sy = 0;
+        start = TINT_UNITS(w);
     }
     c = slot_for(w, w->part_cx, w->part_cz);
     if (w->part_sy < WORLD_SECS_Y) {
         int sy = w->part_sy++, u;
         col_section(w, c, sy);
         u = IN_NETHER(c->cx * 16) ? SECTION_UNITS_MAX - 600 : SECTION_UNITS(c->sec[sy].s.nonair);
-        return u;
+        return u + start;
     }
     if (w->part_sy == WORLD_SECS_Y) { w->part_sy++; return light_begin(w, c, c->lamps | LIGHT_FRESH); }
     units -= light_step(w, units);

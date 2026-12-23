@@ -5731,6 +5731,95 @@ static void test_under095(void)
     CHECK(fire > 0 && mush > 0 && !floating && !other, "terrain 6's Nether: fire and mushrooms, on the ground");
 }
 
+/* 0.9.6: every texture and icon redrawn: none flat or missing, cut-outs still see-through, cubes solid, the tools told
+ * apart, coal and charcoal different, the tinted ones pale grey-green; one checksum pins them all */
+static void test_tex096(void)
+{
+    static uint16_t px[256], a[256], b[256];
+    static const int CUT[] = { T_GLASS, T_LEAVES, T_BIRCH_LEAVES, T_SPRUCE_LEAVES, T_DOOR_TOP, T_BIRCH_DOOR_TOP, T_SPRUCE_DOOR_TOP,
+                               T_IRON_DOOR_TOP, T_TALL_GRASS, T_DANDELION, T_ROSE, T_DEAD_BUSH, T_SUGAR_CANE, T_BROWN_MUSHROOM,
+                               T_RED_MUSHROOM, T_FERN, T_OAK_SAPLING, T_BIRCH_SAPLING, T_SPRUCE_SAPLING, T_TORCH, T_RTORCH_ON,
+                               T_RTORCH_OFF, T_TORCH_LEAN, T_LADDER, T_TRAPDOOR, T_COBWEB, T_SPAWNER, T_FIRE, T_BED_SIDE, T_WHEAT };
+    static const int SOLID[] = { T_STONE, T_GRASS_TOP, T_GRASS_SIDE, T_DIRT, T_COBBLE, T_PLANKS, T_LOG_SIDE, T_LOG_TOP, T_SAND,
+                                 T_WATER, T_BEDROCK, T_COAL_ORE, T_IRON_ORE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAPIS_ORE, T_REDSTONE_ORE,
+                                 T_GRAVEL, T_SANDSTONE_SIDE, T_LAVA, T_OBSIDIAN, T_ICE, T_SNOW, T_BRICK, T_WOOL, T_MOSSY_COBBLE,
+                                 T_IRON_BLOCK, T_GOLD_BLOCK, T_DIAMOND_BLOCK, T_LAPIS_BLOCK, T_DOOR_LOW, T_IRON_DOOR_LOW, T_CAKE_SIDE,
+                                 T_BOOKSHELF, T_TNT_SIDE, T_NOTE_BLOCK };
+    static const item_t TOOLS[5][5] = {
+        { I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_HOE, I_WOOD_SWORD }, { I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_HOE, I_STONE_SWORD },
+        { I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD }, { I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD },
+        { I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD } };
+    uint32_t sum = 0;
+    int t, i, j, k, m, flat = 0, magenta = 0, clear_ok = 1, solid_ok = 1, empty = 0, alike = 0, tint_ok = 1;
+    for (t = 0; t < T_COUNT; t++) {                     /* some variety in every texture: at least 4 colours (3 for thin ones) */
+        int n = 0;
+        tex_generate(t, px);
+        sum = ow_crc32(sum, px, sizeof(px));
+        for (i = 0; i < 256; i++) {
+            magenta += px[i] == (uint16_t)(0x8000 | (31 << 10) | 31);
+            if (!(px[i] & 0x8000)) continue;
+            for (j = 0; j < i && px[j] != px[i]; j++) {}
+            n += j == i;
+        }
+        if (n < ((t == T_GLASS || t == T_DEAD_BUSH || t == T_COBWEB) ? 3 : 4)) {   /* these three are plain on purpose */
+            flat++;
+            printf("  texture %d has only %d colours\n", t, n);
+        }
+    }
+    for (k = 0; k < (int)(sizeof(CUT) / sizeof(CUT[0])); k++) {
+        tex_generate(CUT[k], px);
+        for (i = 0, m = 0; i < 256; i++) m += !(px[i] & 0x8000);
+        if (m < 8) { clear_ok = 0; printf("  texture %d should be see-through in places\n", CUT[k]); }
+    }
+    for (k = 0; k < (int)(sizeof(SOLID) / sizeof(SOLID[0])); k++) {
+        tex_generate(SOLID[k], px);
+        for (i = 0; i < 256; i++) if (!(px[i] & 0x8000)) { solid_ok = 0; printf("  texture %d has a hole\n", SOLID[k]); break; }
+    }
+    for (t = I_STICK; t < I_END; t++) {                 /* every icon draws something with some shading */
+        int n = 0, on = 0;
+        item_icon((item_t)t, px);
+        sum = ow_crc32(sum, px, sizeof(px));
+        for (i = 0; i < 256; i++) {
+            if (!(px[i] & 0x8000)) continue;
+            on++;
+            for (j = 0; j < i && px[j] != px[i]; j++) {}
+            n += j == i;
+        }
+        if (on < 8 || n < 2 || (n < 3 && t != I_STRING && t != I_STICK)) { empty++; printf("  icon %d: %d texels, %d colours\n", t, on, n); }
+    }
+    for (m = 0; m < 5; m++) for (i = 0; i < 5; i++) for (j = i + 1; j < 5; j++) {   /* each tool's shape differs from the others' */
+        int d = 0;
+        item_icon(TOOLS[m][i], a);
+        item_icon(TOOLS[m][j], b);
+        for (k = 0; k < 256; k++) d += (a[k] & 0x8000) != (b[k] & 0x8000);
+        if (d < 12) { alike++; printf("  icons %d and %d differ in only %d texels\n", TOOLS[m][i], TOOLS[m][j], d); }
+    }
+    item_icon(I_COAL, a);
+    item_icon(I_CHARCOAL, b);
+    for (k = 0, m = 0; k < 256; k++) m += a[k] != b[k];
+    for (t = 0, k = 0; t < T_COUNT; t++) {              /* the tinted ones: pale grey-green, so a tint can colour them */
+        int r = 0, g = 0, bl = 0, n = 0;
+        if (!tex_tinted(t)) continue;
+        k++;
+        tex_generate(t, px);
+        for (i = 0; i < 256; i++) if (px[i] & 0x8000) { r += px[i] & 31; g += (px[i] >> 5) & 31; bl += (px[i] >> 10) & 31; n++; }
+        r /= n; g /= n; bl /= n;
+        if (!(g > r && g > bl && g - (r < bl ? r : bl) < 10 && g >= 18)) { tint_ok = 0; printf("  tinted texture %d is %d,%d,%d\n", t, r, g, bl); }
+    }
+    CHECK(!magenta && !flat, "every texture is drawn, none a flat colour");
+    CHECK(clear_ok && solid_ok, "cut-out textures keep see-through texels; whole cubes have none");
+    CHECK(!empty, "every item has an icon with some shading");
+    CHECK(!alike && m > 40, "pickaxe, axe, shovel, hoe and sword icons differ; coal and charcoal differ");
+    CHECK(tint_ok && k == 4 && tex_tinted(T_GRASS_TOP) == 1 && tex_tinted(T_LEAVES) == 2 && !tex_tinted(T_BIRCH_LEAVES)
+          && !tex_tinted(T_GRASS_SIDE), "grass top, tall grass, fern and oak leaves are the tinted ones, pale grey-green");
+    tex_generate(T_DOOR_LOW, a);
+    tex_generate(T_SPONGE, b);
+    for (k = 0, m = 0; k < 256; k++) m += a[k] != b[k];
+    CHECK(m > 200, "the oak door has its own texture (it wore the sponge's)");
+    printf("  tex 0.9.6: %d textures, %d icons, checksum %08X\n", T_COUNT, I_END - I_STICK, (unsigned)sum);
+    CHECK(sum == 0x11E70927u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -6303,6 +6392,7 @@ int main(void)
     test_parity093();
     test_dsi094();
     test_under095();
+    test_tex096();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

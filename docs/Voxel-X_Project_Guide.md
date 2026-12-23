@@ -7,7 +7,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.9.4 is on main. 0.9.5 (terrain 6 for new worlds, and the loading map) is on branch `terrain-0.9.5`. Next: a whole-project review that decides between more 0.9.x and 1.0.
+- **Current version**: 0.9.6 is on main (merged 2026-12-23): the visual pass (sky, digging cracks, particles, textures and icons, biome colours, creature shadows) and the BlocksDS 2.0.2 audit fixes. Then 1.0.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -64,7 +64,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.9.2 | Controller (XInput, loaded at run time), menu focus for controller, arrow keys and DSi d-pad, Gamepad settings and rumble, touch drags and swipes, bigger tap areas, Alt and middle mouse bindable, key-clash fix | On main |
 | 0.9.3 | Everything left before 1.0: Beta parity check (locked chest, suffocation, sword speed, shears on plants, torch burnout, 16 achievements), fire put out by liquids and rain beside it, TNT hop and blast push, storm spawning, vehicles' own slots, 5 older bugs | On main |
 | 0.9.4 | DSi speed pass (new-column light in steps, cheaper loading, meshing, blasts and busy ticks), floating snow fixed, sprinting, auto-jump, toggle sneak, view bobbing, pick block, Beta sneaking, DSi toast wrap | On main |
-| 0.9.5 | Terrain 6 for new worlds (continents, rivers, mountains with cliffs, Beta's 11 biomes, worm caves, lakes, springs, ore veins, dungeons by caves, Nether fire and mushrooms), map while loading | Branch `terrain-0.9.5` |
+| 0.9.5 | Terrain 6 for new worlds (continents, rivers, mountains with cliffs, Beta's 11 biomes, worm caves, lakes, springs, ore veins, dungeons by caves, Nether fire and mushrooms), map while loading | On main |
+| 0.9.6 | Visual pass: sky (sun, moon, stars, clouds, sunset), digging cracks, particles, redrawn textures and icons, biome colours for grass and leaves, creature shadows | On main |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
@@ -99,7 +100,7 @@ make windows          # needs x86_64-w64-mingw32-gcc; output build/Voxel-X.exe
 ```
 make -f Makefile.ds BLOCKSDS=/path/to/blocksds
 ```
-Since 0.3, GitHub builds the DSi ROM on every push with the official BlocksDS image (`skylyrac/blocksds`) and keeps the `.nds` as a build artifact. The old 0.2 ROM that used to sit in `binaries/` (removed 2026-12-22, still in git history) was built with a self-assembled toolchain; don't use it.
+Since 0.3, GitHub builds the DSi ROM on every push with the official BlocksDS image (`skylyrac/blocksds`, pinned to `slim-v2.0.2` since 0.9.6 so a new BlocksDS release can't break the build without notice) and keeps the `.nds` as a build artifact. The old 0.2 ROM that used to sit in `binaries/` (removed 2026-12-22, still in git history) was built with a self-assembled toolchain; don't use it.
 
 ### 3.4 Running
 Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A jump, B sink, R dig, L place, stylus drag to look, tap the hotbar to pick blocks. DSi: copy the `.nds` to the SD card and launch it with TWiLight Menu++ or a flashcart menu. Worlds live in `voxel-x/saves` on the card, or in a `saves` folder next to the exe on PC.
@@ -438,6 +439,16 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
 
+### The visual pass (0.9.6)
+
+- **Code:** core/tex.c (all 204 textures and 114 icons, redrawn; `tex_tinted` names the 4 pale textures that take a biome colour), core/tint.c (a 17 x 17 grass and leaf colour table per column, made when the column loads, not saved), app/fx.c (particles, the 10 crack stages and shadows; it only reads the Sim and has its own random numbers), and the sky in app/app.c (`sky_look`, the dome, sun, moon, stars and clouds, with its own hash).
+- **Drawing:** the PC tints when it builds its display lists; the DSi tints per quad through a 32 x 32 multiply table. core/mesh.c is unchanged.
+- **DSi limits:** things (creatures, drops, cracks, shadows, particles, the hand) stay inside the 150-quad reserve, with 6 always kept for the hand. The sky draws last, from what is left, at most 48 quads. DSi polygon IDs: cracks 8, shadows 9, particles 10 and 11, sky 20 to 24. Extra VRAM: about 6.5 KB.
+- **Settings (PC only, World tab, since Video is full):** Particles (All, Fewer, Off) and Clouds (Off, Flat, 3D).
+- **Checks:** `test_tex096` pins the texture and icon checksum (11E70927); `test_fx096` and `test_sky096` check caps, costs and that the Sim is untouched. Sim digest, self-check and every terrain line are unchanged.
+- **BlocksDS 2.0.2 audit fixes:** the DSi's millisecond clock no longer wraps after about 20 hours and uses the real 59.8261 Hz; texture, screen and sound setup are checked (a clear message for textures and screens, the game goes on silently without a sound channel); `ow_nds_storage` rejects an empty buffer; the error screen stops sound and its timers first; a bad texture number can't read past the texture table; Makefile.ds takes its banner version from app.c, depends on every header, passes PICOSPEC to the link and has `clean`; CI pins BlocksDS and fails if no ARM7 program is found.
+- **Not done here:** the grass side's fringe is a fixed green (Beta tints an overlay); particles are plain coloured squares, not texture pieces; no rain splashes or footstep bits; no moon phases. Nobody has seen 0.9.6 run on a DSi or in melonDS yet.
+
 ### Terrain 6 and the loading map (0.9.5)
 Built on branch `terrain-0.9.5` from Mason's "Merge and start 0.9.5" (the terrain overhaul for new worlds only; the preview map left out at his word) and his ask for a setting "to see the world load in map square while it generates", in three parts side by side on one base commit that set out the interface (core/gen6.h).
 - GEN_VERSION is 6: new worlds use terrain 6 (core/gen6.c for land, climate, biomes, surface, plants and trees; core/gen6_under.c for caves, lakes, springs, ore veins, dungeons and the Nether's fire and mushrooms). Terrain 1 to 5 and their check numbers are unchanged; New World's classic choice still makes terrain 1. Once 0.9.5 ships, terrain 6's output must not change (a change means a terrain 7).
@@ -572,8 +583,8 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 **Also needs work (not features):**
 - Sound and music: all art and audio must be **original** (no Mojang assets; `THIRD_PARTY.md` carries a non-affiliation note). Textures are currently procedural.
-- A world-picker screen with delete/rename/world info.
-- Settings: view distance on PC is adjustable; on DSi it is 32 or 24 blocks. Add key rebinding on PC.
+- A world-picker screen with delete/rename/world info (done in 0.9).
+- Settings: view distance on PC is adjustable; on DSi it is 32 or 24 blocks. Key rebinding on PC came in 0.9.
 - Documentation of the file formats for outside tools.
 
 ---

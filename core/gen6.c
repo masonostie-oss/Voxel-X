@@ -294,6 +294,14 @@ int g6_biome(uint64_t seed, int32_t x, int32_t z)
     return r.biome;
 }
 
+/* 0.9.6: the biome the climate alone gives at a grid point (no rivers, seas, beaches or jitter), one lookup in the
+ * grid's cache: for the grass and leaf colours (tint.c), which blend many of them */
+int g6_grid_biome(uint64_t seed, int32_t gx, int32_t gz)
+{
+    GPt g = grid_point(seed, gx, gz);
+    return climate_biome(g.temp, g.rain);
+}
+
 /* ---- trees ---- */
 typedef struct { bid_t *out; int oy; Col *k; } Emit;
 enum { PUT_LEAF, PUT_LOG, PUT_BRANCH, PUT_DIRT };

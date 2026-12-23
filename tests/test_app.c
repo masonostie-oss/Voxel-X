@@ -1126,6 +1126,309 @@ static void test_load095(const Platform *p)
     printf("0.9.5 loading map ok\n");
 }
 
+/* 0.9.6: digging cracks, particles and creature shadows. They only draw: the Sim is never written, their numbers
+ * are their own, and the DSi's stay inside its small caps */
+static void test_fx096(const Platform *p)
+{
+    static FxQuad q[FX_PART_PC];
+    static FxShadow sh[FX_SHADOW_PC];
+    static Sim was;
+    static Mob mobs[MOB_MAX];
+    static uint16_t before[256], tpx[256];
+    fx32 cq[3][4][3];
+    uint8_t cuv[3][4][2], al[256];
+    uint16_t px[256];
+    SoundEv ev[4];
+    Scene s2;
+    Input in;
+    int level = is_ds ? FX_DSI : FX_ALL, cap = is_ds ? FX_PART_DS : FX_PART_PC, most = is_ds ? FX_SHADOW_DS : FX_SHADOW_PC;
+    int i, k, n, prev = 0, stages = 0, top = 0, match = 0, nq;
+    int32_t tx, ty, tz, bid;
+    fx32 gy;
+
+    for (k = 0; k < CRACK_STAGES; k++) {             /* the crack grows from stage to stage, keeping its lines */
+        crack_tex(k, px);
+        for (n = 0, i = 0; i < 256; i++) {
+            int line = (px[i] & 0x8000) && (px[i] & 31) < 10;
+            n += line;
+            if (k && (before[i] & 0x8000) && (before[i] & 31) < 10) CHECK(line);
+        }
+        CHECK(n > prev && n < 100);
+        prev = n;
+        memcpy(before, px, sizeof(before));
+    }
+    CHECK(prev >= 50);
+    shadow_tex(px, al);                              /* dark in the middle, nothing at the corners */
+    CHECK(al[8 * 16 + 8] > 150 && al[0] == 0 && (px[8 * 16 + 8] & 0x8000) && !(px[0] & 0x8000));
+
+    if (!is_ds) {                                    /* the PC's setting: World tab, under the parity check */
+        tap(128, 110);
+        tab(3);
+        tap(208, row_y(2));
+        CHECK(setting("particles") == FX_FEWER);
+        tap(240, row_y(2));
+        CHECK(setting("particles") == FX_OFF);
+        dump("build/t_app/fx096_set.raw", top_px);
+        settings_back();
+        app_init(p);                                 /* read back */
+        frame(NULL);
+        tap(128, 110);
+        tab(3);
+        tap(176, row_y(2));
+        CHECK(setting("particles") == FX_ALL);
+        settings_back();
+    } else CHECK(setting("particles") == -99);       /* the DSi has none: always its few */
+
+    tap(128, 83);                                    /* Play, New World (survival), Create */
+    tap(128, 74);
+    tap(128, 152);
+    load_world();
+    CHECK(!app_sim()->creative && sc.fx == level);
+    if (is_ds) {                                     /* look down at the ground */
+        memset(&in, 0, sizeof(in));
+        in.ptr_down = 1; in.ptr_x = 128; in.ptr_y = 60; in.ptr_moved = 1;
+        frame(&in);
+        in.ptr_y = 99;
+        frame(&in);
+        frame(NULL);
+    } else {
+        memset(&in, 0, sizeof(in));
+        in.look_dy = 117;
+        frame(&in);
+    }
+    frame(NULL);
+    CHECK(sc.has_target && !sc.crack);
+    tx = sc.tx; ty = sc.ty; tz = sc.tz;
+    bid = world_get(sc.w, tx, ty, tz);
+    memset(&in, 0, sizeof(in));
+    in.held = K_BREAK;
+    for (i = 0; i < 400 && world_get(sc.w, tx, ty, tz) != B_AIR; i++) {   /* dig it: the crack grows with the digging */
+        frame(&in);
+        if (sc.crack) {
+            CHECK(sc.crack >= top && sc.crack <= CRACK_STAGES && sc.crack_x == tx && sc.crack_y == ty && sc.crack_z == tz);
+            if (sc.crack > top) stages++;
+            top = sc.crack;
+            n = crack_quads(&sc, cq, cuv);
+            CHECK(n >= 1 && n <= 3);
+            for (k = 0; k < 4; k++) CHECK(cq[0][k][0] > -FXI(3) && cq[0][k][0] < FXI(3) && cq[0][k][1] > -FXI(4) && cq[0][k][1] < FXI(2)
+                                          && cuv[0][k][0] <= 16 && cuv[0][k][1] <= 16);
+        }
+    }
+    CHECK(world_get(sc.w, tx, ty, tz) == B_AIR && !sc.crack);
+    CHECK(stages >= (is_ds ? 4 : 5) && top == CRACK_STAGES);
+    CHECK(fx_count() > 0 && fx_count() <= cap);      /* bits from the digging and the break */
+    nq = fx_particle_quads(&sc, cap, q);
+    CHECK(nq > 0 && nq <= fx_count());
+    tex_generate(BLOCKS[bid].tex[0], tpx);
+    for (i = 0; i < nq; i++) {
+        for (k = 0; k < 4; k++) CHECK(q[i].q[k][0] > -FXI(8) && q[i].q[k][0] < FXI(8) && q[i].q[k][1] > -FXI(8) && q[i].q[k][1] < FXI(8));
+        CHECK(q[i].alpha >= 1 && q[i].alpha <= 31 && q[i].light <= 15);
+        for (k = 0; k < 256; k++) if ((tpx[k] | 0x8000) == q[i].col) { match++; break; }
+    }
+    CHECK(match > 0);                                /* in the block's own colours */
+    printf("fx096: dug block %d: %d crack stages shown, %d particles (%d in its colours)\n", (int)bid, stages, nq, match);
+
+    was = *app_sim();                                /* bursts, fades and shadows: none of it writes the Sim */
+    memset(ev, 0, sizeof(ev));
+    ev[0].id = SND_EXPLODE; ev[1].id = SND_SPLASH; ev[2].id = SND_BREAK; ev[2].arg = MAT_SAND; ev[3].id = SND_FIZZ;
+    for (k = 0; k < 4; k++) { ev[k].x = fx_floor(sc.ex) + 2; ev[k].y = (int16_t)fx_floor(sc.ey); ev[k].z = fx_floor(sc.ez); }
+    for (i = 0; i < 40; i++) fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, level);
+    CHECK(fx_count() == cap);                        /* full, never more */
+    fx_tick(sc.w, app_sim(), level);
+    fx_move(sc.w, 16);
+    nq = fx_particle_quads(&sc, cap, q);
+    CHECK(nq > 0 && nq <= cap);
+    if (!is_ds) {
+        fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, FX_FEWER);
+        for (i = 0; i < 40; i++) fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, FX_FEWER);
+        CHECK(fx_count() == FX_PART_PC / 3);
+        fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, FX_OFF);
+        CHECK(fx_count() == 0);
+        s2 = sc; s2.fx = FX_OFF;
+        CHECK(fx_particle_quads(&s2, cap, q) == 0);
+        fx_sound(sc.w, ev, 4, sc.ex, sc.ey, sc.ez, FX_ALL);
+        CHECK(fx_count() > 0);
+    }
+    for (i = 0; i < 60; i++) fx_move(sc.w, 100);     /* six seconds: all gone */
+    CHECK(fx_count() == 0);
+
+    memset(mobs, 0, sizeof(mobs));                   /* shadows: under a pig on the ground, fainter above it, none high up */
+    s2 = sc;
+    s2.mobs = mobs;
+    s2.drops = NULL;
+    mobs[0].kind = MOB_PIG; mobs[0].health = 10;
+    mobs[0].b.x = app_sim()->pl.x + FXI(2); mobs[0].b.y = app_sim()->pl.y; mobs[0].b.z = app_sim()->pl.z;
+    while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y), fx_floor(mobs[0].b.z)) != B_AIR) mobs[0].b.y += FX_ONE;
+    while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y) - 1, fx_floor(mobs[0].b.z)) == B_AIR) mobs[0].b.y -= FX_ONE;
+    mobs[0].b.y = FXI(fx_floor(mobs[0].b.y));
+    CHECK(fx_shadow_quads(&s2, most, sh) == 1 && sh[0].alpha == 16);
+    gy = sh[0].q[0][1] + s2.ey - mobs[0].b.y;        /* just above the ground */
+    CHECK(gy > 0 && gy < 128);
+    CHECK(sh[0].q[1][0] - sh[0].q[0][0] > FXI(1) / 2 && sh[0].q[2][2] - sh[0].q[1][2] > FXI(1) / 2);
+    mobs[0].b.y += FXI(2);
+    CHECK(fx_shadow_quads(&s2, most, sh) == 1 && sh[0].alpha == 8);
+    mobs[0].b.y += FXI(3);
+    CHECK(fx_shadow_quads(&s2, most, sh) == 0);
+    mobs[0].b.y -= FXI(5);
+    for (i = 1; i < MOB_MAX; i++) { mobs[i] = mobs[0]; mobs[i].b.x += FXI(i % 6) / 2; mobs[i].b.z += FXI(i / 6) / 2; }
+    n = fx_shadow_quads(&s2, most, sh);
+    CHECK(n == most);                                /* nearest ones only */
+    CHECK(!memcmp(&was, app_sim(), sizeof(was)));
+    printf("fx096: caps %d particles, %d shadows, 3 crack faces: %d quads at most%s\n", cap, most, cap + most + 3,
+           is_ds ? " of the 150 kept for things" : "");
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    printf("0.9.6 cracks, particles and shadows ok\n");
+}
+
+/* 0.9.6: the sky (the sun and moon's paths, the glow at dawn and dusk only, stars at night, rain hiding them, smooth
+ * colours, the dome, the clouds drifting east) and the grass and leaf colours by biome (one colour in classic worlds,
+ * neighbours matching at their edges, gentle steps across borders), with what they cost the DSi */
+#define CLOUD_DS_TEST 44                             /* the DSi's cloud range (plat/ds/main.c CLOUD_DS_RANGE) */
+static void test_sky096(void)
+{
+    static SkyVert dome[SKY_SEGS_PC * 5][4];
+    static fx32 st[SKY_STARS_PC][4][3];
+    static CloudBox cb[4096], cb2[4096];
+    static Column col[2];
+    static World tw;
+    Scene s;
+    SkyLook k, m;
+    fx32 q[4][3];
+    uint16_t px[256], tc[4];
+    int i, j, n, v, ch, step = 0, worst = 0, on = 0, ds_most = 0, pc_quads = 0, gx, gz, distinct = 0;
+    long sun = 0, moon = 0;
+    static uint16_t seen[4096];
+    uint8_t pos[4][3] = { { 0, 0, 0 }, { 64, 0, 0 }, { 64, 0, 64 }, { 0, 0, 64 } };
+
+    memset(&s, 0, sizeof(s));
+    s.time = 6000;                                   /* noon: the sun straight up, no glow, no stars */
+    sky_look(&s, &k);
+    CHECK(k.show && k.sun[1] > 4090 && k.sun_a == 255 && k.moon_a == 0 && k.star_a == 0 && k.glow_a == 0);
+    CHECK(k.zenith[2] > k.zenith[0] + 80 && k.horizon[0] > k.zenith[0] && !sky_body(&k, 1, FXI(100), q));
+    CHECK(sky_body(&k, 0, FXI(100), q) && q[0][1] > FXI(98) && q[2][1] > FXI(98));
+    CHECK(sky_dome(&k, SKY_SEGS_PC, 0, FXI(100), SKY_SEGS_PC * 5, dome) == SKY_SEGS_PC * 5);
+    CHECK(sky_dome(&k, SKY_SEGS_DS, 1, FXI(76), 24, dome) == 0);   /* the DSi's band: only at dawn and dusk */
+    printf("sky noon: zenith %d %d %d, horizon %d %d %d\n", k.zenith[0], k.zenith[1], k.zenith[2], k.horizon[0], k.horizon[1], k.horizon[2]);
+    s.time = 0;                                      /* sunrise: in the east, a strong glow there */
+    sky_look(&s, &k);
+    CHECK(k.sun[0] > 4090 && k.glow_a > 200 && k.glow_x == 1 && k.star_a == 0);
+    n = sky_dome(&k, SKY_SEGS_DS, 1, FXI(76), 24, dome);
+    CHECK(n > 0 && n <= 12);
+    for (i = 0; i < n; i++) for (v = 0; v < 4; v++) {   /* the band's edges are the clear colour; every corner 76 out */
+        int32_t x = fx_floor(dome[i][v].p[0] * 4), y = fx_floor(dome[i][v].p[1] * 4), z = fx_floor(dome[i][v].p[2] * 4), d = x * x + y * y + z * z;
+        CHECK(d > 300 * 300 && d < 308 * 308);
+        if (dome[i][v].p[1] < 0 || dome[i][v].p[1] > FXI(30))
+            for (ch = 0; ch < 3; ch++) CHECK(dome[i][v].c[ch] == k.fog[ch]);
+    }
+    printf("sky sunrise: glow %d %d %d strength %d, DSi band %d quads\n", k.glow[0], k.glow[1], k.glow[2], k.glow_a, n);
+    s.yaw = 16384;                                   /* looking east, into it: the fog takes the glow */
+    sky_look(&s, &m);
+    CHECK(m.fog[1] < k.fog[1] && m.fog[0] >= k.fog[0] - 2);
+    s.yaw = 0;
+    s.time = 12000;                                  /* sunset: in the west */
+    sky_look(&s, &k);
+    CHECK(k.sun[0] < -4090 && k.glow_a > 200 && k.glow_x == -1);
+    s.time = 18000;                                  /* midnight: the moon up, the stars out */
+    sky_look(&s, &k);
+    CHECK(k.sun[1] < -4090 && k.sun_a == 0 && k.moon_a == 255 && k.star_a == 255 && k.glow_a == 0);
+    CHECK(k.zenith[0] < 20 && k.zenith[2] < 30 && sky_body(&k, 1, FXI(100), q) && !sky_body(&k, 0, FXI(100), q));
+    n = sky_stars(&k, SKY_STARS_PC, FXI(100), 410, st);
+    CHECK(n == SKY_STARS_PC);
+    for (i = 0; i < n; i++) for (v = 0; v < 4; v++) CHECK(st[i][v][1] > 0);
+    CHECK(sky_stars(&k, SKY_STARS_DS, FXI(72), 1229, st) == SKY_STARS_DS);
+    s.rain = 100; s.thunder = 100;                   /* a storm hides them and greys the sky */
+    sky_look(&s, &m);
+    CHECK(m.moon_a == 0 && m.star_a == 0 && !sky_body(&m, 1, FXI(100), q) && !sky_stars(&m, 24, FXI(72), 1229, st));
+    s.time = 0;
+    sky_look(&s, &m);
+    CHECK(m.sun_a == 0 && m.glow_a == 0);
+    s.rain = s.thunder = 0;
+    s.nether = 1; sky_look(&s, &m); CHECK(!m.show && !sky_dome(&m, 16, 0, FXI(100), 80, dome)); s.nether = 0;
+    s.underground = 1; sky_look(&s, &m); CHECK(!m.show); s.underground = 0;
+    s.in_water = 1; sky_look(&s, &m); CHECK(!m.show); s.in_water = 0;
+    for (i = 11800; i < 24400; i += 5) {             /* through dusk and dawn the colours move a little at a time */
+        int t;
+        s.time = (uint32_t)(i % DAY_TICKS);
+        sky_look(&s, &m);
+        if (i > 11800) for (ch = 0; ch < 3; ch++) {
+            t = m.horizon[ch] - k.horizon[ch]; if (t < 0) t = -t; if (t > step) step = t;
+            t = m.zenith[ch] - k.zenith[ch]; if (t < 0) t = -t; if (t > step) step = t;
+        }
+        k = m;
+    }
+    CHECK(step <= 2);
+    for (i = 0; i < 2; i++) {                        /* the sun and moon pictures: solid, the sun brighter and warmer */
+        sky_texture(i, px);
+        for (j = 0; j < 256; j++) {
+            CHECK(px[j] & 0x8000);
+            if (i) moon += (px[j] & 31) + ((px[j] >> 5) & 31); else sun += (px[j] & 31) + ((px[j] >> 5) & 31) - ((px[j] >> 10) & 31);
+        }
+    }
+    CHECK(sun > moon * 3 / 4 && sun > 256 * 30);
+    printf("sky: steps through dusk at most %d, stars %d (DSi 24)\n", step, n);
+
+    /* clouds: the same boxes 100 ticks on, 3 blocks further east; the DSi's few fit its cap */
+    s.time = 5000; s.ex = FXI(100); s.ey = FXI(70); s.ez = FXI(-40);
+    n = cloud_boxes(&s, 160, 0, 4096, cb);
+    s.time = 5100; s.ex += FXI(3);
+    CHECK(n > 20 && cloud_boxes(&s, 160, 0, 4096, cb2) == n && !memcmp(cb, cb2, sizeof(cb[0]) * (size_t)n));
+    for (i = 0; i < n; i++) {
+        CHECK(cb[i].y1 - cb[i].y0 == FXI(CLOUD_H) && cb[i].y0 == FXI(CLOUD_Y - 70) && cb[i].x1 - cb[i].x0 == FXI(CLOUD_CELL));
+        pc_quads += 2;
+        for (j = 0; j < 4; j++) pc_quads += (cb[i].open >> j) & 1;
+    }
+    for (gz = 0; gz < 64; gz++) for (gx = 0; gx < 64; gx++) {   /* how much of the sky is cloud, over a few places */
+        s.ex = FXI(gx * 37); s.ez = FXI(gz * 53);
+        if (!gx && !gz) continue;
+        if ((gx | gz) & 7) continue;
+        v = cloud_boxes(&s, CLOUD_DS_TEST, 1, 4096, cb2);
+        if (v > ds_most) ds_most = v;
+        on += cloud_boxes(&s, 200, 0, 4096, cb2);
+    }
+    on = on * 100 / (63 * 873);                     /* a 200-block circle holds about 873 cells */
+    CHECK(on >= 20 && on <= 60);
+    s.nether = 1; CHECK(!cloud_boxes(&s, 160, 1, 16, cb)); s.nether = 0;
+    printf("clouds: %d%% of the sky, %d boxes in 160 blocks (%d quads in 3D), DSi flat at most %d in %d blocks\n", on, n, pc_quads, ds_most, CLOUD_DS_TEST);
+
+    /* grass and leaf colours: classic one colour; terrain 6's corners match across columns and change gently */
+    registry_init();
+    memset(&tw, 0, sizeof(tw));
+    tw.seed = 4242; tw.gen = 1;
+    tint_column(&tw, &col[0]);
+    for (i = 1; i < TINT_N * TINT_N; i++) CHECK(col[0].tint[0][i] == col[0].tint[0][0] && col[0].tint[1][i] == col[0].tint[1][0]);
+    CHECK(tint_corners(&col[0], T_GRASS_TOP, pos, tc) && tint_corners(&col[0], T_FERN, pos, tc) && tint_corners(&col[0], T_LEAVES, pos, tc));
+    CHECK(!tint_corners(&col[0], T_STONE, pos, tc) && !tint_corners(&col[0], T_GRASS_SIDE, pos, tc));
+    CHECK(!tint_corners(&col[0], T_BIRCH_LEAVES, pos, tc) && !tint_corners(&col[0], T_SPRUCE_LEAVES, pos, tc));   /* their own colours */
+    for (i = 0; i < T_COUNT; i++) CHECK(!!tint_kind(i) == (i == T_GRASS_TOP || i == T_TALL_GRASS || i == T_FERN || i == T_LEAVES));
+    CHECK(tint_plain(T_STONE) == 0xFFFF && tint_plain(T_LEAVES) == col[0].tint[1][0] && tint_plain(T_FERN) == col[0].tint[0][0]);   /* held, dropped */
+    memset(seen, 0, sizeof(seen));
+    for (v = 5; v <= 6; v++) {
+        tw.gen = (uint16_t)v;
+        for (gz = -24; gz < 24; gz++) for (gx = -24; gx < 24; gx++) {
+            col[0].cx = gx; col[0].cz = gz; tint_column(&tw, &col[0]);
+            col[1].cx = gx + 1; col[1].cz = gz; tint_column(&tw, &col[1]);
+            for (j = 0; j < TINT_N; j++) CHECK(col[0].tint[0][j * TINT_N + 16] == col[1].tint[0][j * TINT_N]);
+            for (j = 0; j < TINT_N * TINT_N; j++) {
+                uint16_t a = col[0].tint[0][j];
+                if (!seen[a & 4095]) { seen[a & 4095] = 1; distinct++; }
+                for (i = 0; i < 2; i++) {                /* to the next corner along x and along z */
+                    int nb = i ? j + TINT_N : j + 1;
+                    if ((i ? j / TINT_N == 16 : j % TINT_N == 16)) continue;
+                    for (ch = 0; ch < 3; ch++) {
+                        int t = ((a >> (ch * 5)) & 31) - ((col[0].tint[0][nb] >> (ch * 5)) & 31);
+                        if (t < 0) t = -t;
+                        if (t > worst) worst = t;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(distinct > 40 && worst <= 2);
+    printf("biome colours: 2 x 48 x 48 columns, %d grass colours, steps of at most %d (of 31) from block to block\n", distinct, worst);
+    printf("0.9.6 sky ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -1536,6 +1839,9 @@ int main(int argc, char **argv)
     test_dsi094_app();
     test_qol094_app();
     test_load095(&p);
+    test_fx096(&p);
+    test_sky096();                                   /* 0.9.6 */
+    if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
     free(p.world_mem);
