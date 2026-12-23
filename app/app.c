@@ -3262,6 +3262,10 @@ static void stats_screen(Canvas *bot, int back)
     char buf[48], name[24], val[3][20];
     int x0 = (bot->w - 252) / 2, i, tx, n, pages;
     static const int TW[STAB_N] = { 48, 42, 36, 60, 48 };
+    if (A.in->pressed & (K_NEXT | K_PREV)) {           /* shoulder buttons (DSi X, Y): the next tab */
+        A.stat_tab = (A.stat_tab + ((A.in->pressed & K_NEXT) ? 1 : STAB_N - 1)) % STAB_N;
+        A.stat_page = 0;
+    }
     centred(bot, 4, A.stat_all ? "Statistics: all worlds" : "Statistics: this world", COL(31, 31, 31), 1);
     for (i = 0, tx = x0; i < STAB_N; tx += TW[i] + 3, i++) {
         if (button(bot, tx, 16, TW[i], 16, STAB_NAME[i])) { A.stat_tab = i; A.stat_page = 0; }

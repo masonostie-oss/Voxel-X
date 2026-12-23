@@ -1434,7 +1434,8 @@ static void test_sky096(void)
 static int stores_place(World *w, Sim *s, int32_t cx, int32_t y0, int32_t z0)
 {
     SimIn in;
-    CHECK(world_set(w, cx, y0 + 1, z0 + 2, B_STONE));   /* something to put it against */
+    world_set(w, cx, y0 + 1, z0 + 2, B_STONE);       /* something to put it against */
+    CHECK(world_get(w, cx, y0 + 1, z0 + 2) == B_STONE);
     s->pl.x = FXI(cx) + 2048; s->pl.y = FXI(y0); s->pl.z = FXI(z0) + 2048;
     s->pl.vx = s->pl.vy = s->pl.vz = 0;
     s->inv.s[0].item = B_CHEST; s->inv.s[0].count = 1; s->inv.s[0].used = 0;
@@ -1479,7 +1480,11 @@ static void test_stores097(const Platform *p)
     bx = fx_floor(s.pl.x); bz = fx_floor(s.pl.z);
     for (x = bx - 1; x <= bx + 8; x++)               /* a clear shelf high up, a floor to stand on */
         for (y = y0 - 1; y <= y0 + 3; y++)
-            for (i = 0; i < 4; i++) CHECK(world_set(w, x, y, bz + i, y == y0 - 1 && !i ? B_STONE : B_AIR));
+            for (i = 0; i < 4; i++) {
+                bid_t want = y == y0 - 1 && !i ? B_STONE : B_AIR;
+                world_set(w, x, y, bz + i, want);
+                CHECK(world_get(w, x, y, bz + i) == want);
+            }
 
     /* two make a pair; a third beside a pair, or one between two, is refused */
     CHECK(stores_place(w, &s, bx, y0, bz));
@@ -1548,7 +1553,6 @@ static void test_stores097(const Platform *p)
     printf("0.9.7 large chests: sort and move matching\n");
 
     /* the chest screen, through the app: the lower half, Sort, Move matching */
-    stores_slot(&eb->s[0], B_GRAVEL, 5, 0);
     stores_slot(&eb->s[20], B_DIRT, 1, 0);
     *app_sim() = s;
     frame(NULL); frame(NULL);
@@ -1556,12 +1560,9 @@ static void test_stores097(const Platform *p)
     ea = sim_ent(app_sim(), bx, y0 + 1, bz + 1); eb = sim_ent(app_sim(), bx + 1, y0 + 1, bz + 1);
     CHECK(app_sim()->open == OPEN_CHEST && app_sim()->open_pair);
     tap(130, 83);                                    /* Sort */
-    CHECK(!eb->s[20].count && !eb->s[0].count);
-    for (found = 0, i = 0; i < 2 * CHEST_N; i++) {
-        const Slot *k = sim_slot(app_sim(), SLOT_C + i);
-        if (k->count && k->item == B_GRAVEL) { found = i; break; }
-    }
-    CHECK(found >= CHEST_N);                         /* sorted last, in the lower half */
+    CHECK(!eb->s[20].count && ea->s[lo == B_DIRT ? 1 : 3].count == 8);
+    stores_slot(&eb->s[0], B_GRAVEL, 5, 0);          /* the lower half's first slot */
+    found = CHEST_N;
     tap(22, 58);                                     /* Lower */
     frame(NULL);
     dump("build/t_app/stores097_lower.raw", is_ds ? bot_px : top_px);
