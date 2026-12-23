@@ -441,6 +441,15 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
 
+### The visual pass (0.9.6)
+
+- **Code:** core/tex.c (all 204 textures and 114 icons, redrawn; `tex_tinted` names the 4 pale textures that take a biome colour), core/tint.c (a 17 x 17 grass and leaf colour table per column, made when the column loads, not saved), app/fx.c (particles, the 10 crack stages and shadows; it only reads the Sim and has its own random numbers), and the sky in app/app.c (`sky_look`, the dome, sun, moon, stars and clouds, with its own hash).
+- **Drawing:** the PC tints when it builds its display lists; the DSi tints per quad through a 32 x 32 multiply table. core/mesh.c is unchanged.
+- **DSi limits:** things (creatures, drops, cracks, shadows, particles, the hand) stay inside the 150-quad reserve, with 6 always kept for the hand. The sky draws last, from what is left, at most 48 quads. DSi polygon IDs: cracks 8, shadows 9, particles 10 and 11, sky 20 to 24. Extra VRAM: about 6.5 KB.
+- **Settings (PC only, World tab, since Video is full):** Particles (All, Fewer, Off) and Clouds (Off, Flat, 3D).
+- **Checks:** `test_tex096` pins the texture and icon checksum (11E70927); `test_fx096` and `test_sky096` check caps, costs and that the Sim is untouched. Sim digest, self-check and every terrain line are unchanged.
+- **Not done here:** the grass side's fringe is a fixed green (Beta tints an overlay); particles are plain coloured squares, not texture pieces; no rain splashes or footstep bits; no moon phases. Nobody has seen 0.9.6 run on a DSi or in melonDS yet.
+
 ### Terrain 6 and the loading map (0.9.5)
 Built on branch `terrain-0.9.5` from Mason's "Merge and start 0.9.5" (the terrain overhaul for new worlds only; the preview map left out at his word) and his ask for a setting "to see the world load in map square while it generates", in three parts side by side on one base commit that set out the interface (core/gen6.h).
 - GEN_VERSION is 6: new worlds use terrain 6 (core/gen6.c for land, climate, biomes, surface, plants and trees; core/gen6_under.c for caves, lakes, springs, ore veins, dungeons and the Nether's fire and mushrooms). Terrain 1 to 5 and their check numbers are unchanged; New World's classic choice still makes terrain 1. Once 0.9.5 ships, terrain 6's output must not change (a change means a terrain 7).

@@ -104,6 +104,36 @@ static void pad_rumble(int level)
 }
 
 /* ---------------------------------------------------------------- drawing */
+static GLuint sky_tex[2];                           /* 0.9.6: the sun and the moon */
+
+/* 0.9.6: a held or dropped block's light l, times its grass or leaf colour if it takes one */
+static void item_color(int t, float l)
+{
+    uint16_t c = tint_plain(t);
+    glColor3f(l * (c & 31) / 31.0f, l * ((c >> 5) & 31) / 31.0f, l * ((c >> 10) & 31) / 31.0f);
+}
+
+static void sky_setup(void)
+{
+    int t, i;
+    glGenTextures(2, sky_tex);
+    for (t = 0; t < 2; t++) {
+        uint16_t px[256];
+        uint8_t rgba[256 * 4];
+        sky_texture(t, px);
+        for (i = 0; i < 256; i++) {
+            rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
+            rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
+            rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
+            rgba[i * 4 + 3] = 255;
+        }
+        glBindTexture(GL_TEXTURE_2D, sky_tex[t]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    }
+}
+
 static void gl_setup(void)
 {
     int t, i;
@@ -167,6 +197,7 @@ static void gl_setup(void)
         }
     }
     lists = glGenLists(SLOTS * 2);
+    sky_setup();                                    /* 0.9.6 */
 }
 
 /* microseconds, for the per-frame budgets */
@@ -199,7 +230,7 @@ static void set_vsync(int on)
 }
 
 /* 0.7.3: sort the quads by texture once (a counting sort), then build both lists in one walk each */
-static void compile(const SecSlot *s, GLuint list, int water, int dark)
+static void compile(const Column *col, const SecSlot *s, GLuint list, int water, int dark)
 {
     static const float shade[6] = { 0.80f, 0.80f, 1.00f, 0.50f, 0.65f, 0.65f };
     static const Quad **order;
@@ -230,10 +261,14 @@ static void compile(const SecSlot *s, GLuint list, int water, int dark)
         for (i = start[t]; i < start[t + 1]; i++) {
             const Quad *q = order[i];
             uint8_t pos[4][3], uv[4][2];
+            uint16_t tc[4];
             float l = lum(QUAD_LIGHT(q->light, dark)) * shade[QUAD_FACE(q)];
+            int tinted;
             glColor3f(l, l, l);
             quad_corners(q, pos, uv);
+            tinted = tint_corners(col, t, pos, tc);         /* 0.9.6: grass and leaves take their biome's colour */
             for (k = 0; k < 4; k++) {
+                if (tinted) glColor3f(l * (tc[k] & 31) / 31.0f, l * ((tc[k] >> 5) & 31) / 31.0f, l * ((tc[k] >> 10) & 31) / 31.0f);
                 glTexCoord2f(uv[k][0] * 0.25f, uv[k][1] * 0.25f);   /* quarter blocks */
                 glVertex3f(pos[k][0] * 0.25f, pos[k][1] * 0.25f, pos[k][2] * 0.25f);
             }
@@ -272,7 +307,7 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
             glBegin(GL_QUADS);
             for (f = 0; f < 6; f++) {
                 float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
-                glColor3f(b * sh, b * sh, b * sh);
+                item_color(t, b * sh);              /* 0.9.6 */
                 for (v = 0; v < 4; v++) {
                     glTexCoord2f(uvs[v][0], uvs[v][1]);
                     glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);
@@ -433,6 +468,102 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
     glColor3f(1, 1, 1);
 }
 
+/* 0.9.6: the sky behind everything, drawn first with no depth: the dome with its sunrise band, the stars, the moon
+ * and the sun, the last three added on (shapes from app.c). The eye is at the origin, turned, not moved */
+static void draw_sky(const SkyLook *k)
+{
+    static SkyVert dome[SKY_SEGS_PC * (6 - 1)][4];
+    static fx32 st[SKY_STARS_PC][4][3];
+    fx32 q[4][3];
+    const fx32 R = FXI(100);
+    int n, i, v;
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_FOG);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_ALPHA_TEST);
+    n = sky_dome(k, SKY_SEGS_PC, 0, R, SKY_SEGS_PC * 5, dome);
+    glBegin(GL_QUADS);
+    for (i = 0; i < n; i++) for (v = 0; v < 4; v++) {
+        glColor3ub(dome[i][v].c[0], dome[i][v].c[1], dome[i][v].c[2]);
+        glVertex3f(dome[i][v].p[0] / 4096.0f, dome[i][v].p[1] / 4096.0f, dome[i][v].p[2] / 4096.0f);
+    }
+    glEnd();
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);              /* light added to the sky, as Beta's */
+    if ((n = sky_stars(k, SKY_STARS_PC, R, 410, st)) != 0) {   /* 0.1 to 0.2 blocks at 100: a pixel or two */
+        glColor4f(1, 1, 1, k->star_a / 255.0f);
+        glBegin(GL_QUADS);
+        for (i = 0; i < n; i++) for (v = 0; v < 4; v++) glVertex3f(st[i][v][0] / 4096.0f, st[i][v][1] / 4096.0f, st[i][v][2] / 4096.0f);
+        glEnd();
+    }
+    glEnable(GL_TEXTURE_2D);
+    for (i = 1; i >= 0; i--) {                      /* the moon, then the sun */
+        static const float UV[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+        if (!sky_body(k, i, R, q)) continue;
+        glBindTexture(GL_TEXTURE_2D, sky_tex[i]);
+        glColor4f(1, 1, 1, (i ? k->moon_a : k->sun_a) / 255.0f);
+        glBegin(GL_QUADS);
+        for (v = 0; v < 4; v++) { glTexCoord2f(UV[v][0], UV[v][1]); glVertex3f(q[v][0] / 4096.0f, q[v][1] / 4096.0f, q[v][2] / 4096.0f); }
+        glEnd();
+    }
+    glDisable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_ALPHA_TEST);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_FOG);
+    glColor4f(1, 1, 1, 1);
+}
+
+/* 0.9.6: the clouds, after the ground: 3D boxes (only their outer faces, shaded by side) or flat ones, fading
+ * into the fog toward their edge */
+static void draw_clouds(const Scene *sc, const SkyLook *k, int range)
+{
+    static CloudBox b[2048];
+    static const float SH[6] = { 1.0f, 0.72f, 0.9f, 0.9f, 0.8f, 0.8f };   /* top, bottom, -x, +x, -z, +z */
+    float a = k->cloud_a / 255.0f;
+    int n, i, f;
+    if (!sc->clouds || (n = cloud_boxes(sc, range, sc->clouds == 1, 2048, b)) == 0) return;
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glFogf(GL_FOG_START, range * 0.45f);
+    glFogf(GL_FOG_END, (float)range);
+    if (sc->clouds == 1) glDisable(GL_CULL_FACE);
+    glBegin(GL_QUADS);
+    for (i = 0; i < n; i++) {
+        float x0 = b[i].x0 / 4096.0f, x1 = b[i].x1 / 4096.0f, z0 = b[i].z0 / 4096.0f, z1 = b[i].z1 / 4096.0f;
+        float y0 = b[i].y0 / 4096.0f, y1 = b[i].y1 / 4096.0f;
+        if (sc->clouds == 1) {                      /* flat: one sheet at the layer's foot */
+            glColor4f(k->cloud[0] / 255.0f, k->cloud[1] / 255.0f, k->cloud[2] / 255.0f, a);
+            glVertex3f(x0, y0, z0); glVertex3f(x1, y0, z0); glVertex3f(x1, y0, z1); glVertex3f(x0, y0, z1);
+            continue;
+        }
+        for (f = 0; f < 6; f++) {
+            if (f >= 2 && !(b[i].open & (1 << (f - 2)))) continue;   /* a side against more cloud */
+            glColor4f(k->cloud[0] * SH[f] / 255.0f, k->cloud[1] * SH[f] / 255.0f, k->cloud[2] * SH[f] / 255.0f, a);
+            switch (f) {                            /* each wound counter-clockwise seen from outside */
+            case 0: glVertex3f(x0, y1, z0); glVertex3f(x0, y1, z1); glVertex3f(x1, y1, z1); glVertex3f(x1, y1, z0); break;
+            case 1: glVertex3f(x0, y0, z0); glVertex3f(x1, y0, z0); glVertex3f(x1, y0, z1); glVertex3f(x0, y0, z1); break;
+            case 2: glVertex3f(x0, y0, z0); glVertex3f(x0, y0, z1); glVertex3f(x0, y1, z1); glVertex3f(x0, y1, z0); break;
+            case 3: glVertex3f(x1, y0, z0); glVertex3f(x1, y1, z0); glVertex3f(x1, y1, z1); glVertex3f(x1, y0, z1); break;
+            case 4: glVertex3f(x0, y0, z0); glVertex3f(x0, y1, z0); glVertex3f(x1, y1, z0); glVertex3f(x1, y0, z0); break;
+            default: glVertex3f(x0, y0, z1); glVertex3f(x1, y0, z1); glVertex3f(x1, y1, z1); glVertex3f(x0, y1, z1); break;
+            }
+        }
+    }
+    glEnd();
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST);
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
+}
+
 /* 0.9: rain streaks or snowflakes around the eye, and a lightning bolt (shapes from app.c) */
 static void draw_weather(const Scene *sc, float ex, float ey, float ez)
 {
@@ -547,7 +678,7 @@ static void draw_hand(const Scene *sc)
         glBegin(GL_QUADS);
         for (f = 0; f < 6; f++) {
             float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
-            glColor3f(b * sh, b * sh, b * sh);
+            item_color(t, b * sh);              /* 0.9.6 */
             for (v = 0; v < 4; v++) {
                 glTexCoord2f(uvs[v][0], uvs[v][1]);
                 glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);
@@ -672,6 +803,7 @@ static void draw_world(const Scene *sc, int *quads)
     float far_d = (float)((w->radius - 1) * 16);
     float night = sc->dark / 11.0f;
     GLfloat fog[4];
+    SkyLook sky;                                    /* 0.9.6 */
     static int stale[SLOTS];
     static int32_t stale_d[SLOTS];
     int nstale;
@@ -690,6 +822,8 @@ static void draw_world(const Scene *sc, int *quads)
         for (k = 0; k < 3; k++) fog[k] = c[k] / 1000.0f;
     }
 
+    sky_look(sc, &sky);                                 /* 0.9.6: the sky's own colours, smooth through dusk */
+    if (sky.show) for (i = 0; i < 3; i++) fog[i] = sky.fog[i] / 255.0f;
     if (sc->underground) { fog[0] = 0.02f; fog[1] = 0.02f; fog[2] = 0.03f; }
     if (sc->nether) { fog[0] = 0.28f; fog[1] = 0.06f; fog[2] = 0.03f; }
     if (sc->in_water == 2) { fog[0] = 0.80f; fog[1] = 0.25f; fog[2] = 0.02f; }
@@ -715,6 +849,7 @@ static void draw_world(const Scene *sc, int *quads)
     glFogf(GL_FOG_START, sc->in_water == 2 ? 0.2f : sc->in_water ? 2.0f : far_d * 0.6f);
     glFogf(GL_FOG_END, sc->in_water == 2 ? 3.0f : sc->in_water ? 24.0f : far_d * 1.15f);
     glFogfv(GL_FOG_COLOR, fog);
+    if (sky.show) draw_sky(&sky);                       /* 0.9.6 */
 
     /* 0.7.3: rebuilding every list in one frame (at dusk, or when many sections change) froze the game.
      * Now stale sections are rebuilt nearest first within a time budget; the rest keep drawing their
@@ -750,8 +885,8 @@ static void draw_world(const Scene *sc, int *quads)
         /* the sections around the eye are always rebuilt at once: they hold the player's own edits */
         if (i && stale_d[i] > 24 * 24 && usec_now() - t0 > 5000) break;
         fresh = !(cache_ok[id] && cache_col[id] == c->serial);
-        compile(s, lists + id * 2, 0, sc->dark);
-        compile(s, lists + id * 2 + 1, 1, sc->dark);
+        compile(c, s, lists + id * 2, 0, sc->dark);
+        compile(c, s, lists + id * 2 + 1, 1, sc->dark);
         cache_rev[id] = s->rev;
         cache_dark[id] = (signed char)key;
         cache_col[id] = c->serial;
@@ -776,6 +911,12 @@ static void draw_world(const Scene *sc, int *quads)
     draw_notes(sc, ex, ey, ez);                      /* 0.9 */
     draw_signs(sc, ex, ey, ez);
     draw_particles(sc);                              /* 0.9.6 */
+    if (sky.show) {                                     /* 0.9.6: past the ground, and never under 96 blocks */
+        int range = (int)far_d + 48 < 96 ? 96 : (int)far_d + 48 > 256 ? 256 : (int)far_d + 48;
+        draw_clouds(sc, &sky, range);
+        glFogf(GL_FOG_START, sc->in_water == 2 ? 0.2f : sc->in_water ? 2.0f : far_d * 0.6f);
+        glFogf(GL_FOG_END, sc->in_water == 2 ? 3.0f : sc->in_water ? 24.0f : far_d * 1.15f);
+    }
     if (sc->rain || sc->bolt) draw_weather(sc, ex, ey, ez);   /* 0.9 */
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);

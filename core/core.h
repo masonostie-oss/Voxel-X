@@ -211,6 +211,7 @@ typedef struct {
     uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
     uint8_t  lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded */
     SecSlot sec[WORLD_SECS_Y];
+    uint16_t tint[2][17 * 17];        /* 0.9.6: grass and leaf colours (RGB555) at each corner of its blocks, x fastest */
 } Column;
 
 typedef struct { int32_t x, z; uint8_t y, level; } LightNode;
@@ -333,6 +334,15 @@ int  column_reach(const Column *c, int sy, int cell);   /* 0.8.2: the same, reme
 void mesh_free(World *w, SecSlot *s);
 /* expands a quad into 4 corners and texture coords, both in quarter blocks (section-local) */
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);
+/* 0.9.6: biome colours for grass tops, tall grass, ferns and leaves (tint.c). tint_column fills c->tint when the
+ * column loads; tint_corners gives a quad's colour at each of its corners (pos from quad_corners), to multiply
+ * with its light, or 0 if its texture takes none. tint_kind: 0 none, 1 grass (grass top, tall grass, fern), 2 leaves
+ * (oak only), which are c->tint[kind - 1][z * TINT_N + x] */
+#define TINT_N 17
+void tint_column(const World *w, Column *c);
+int  tint_kind(int tex);
+int  tint_corners(const Column *c, int tex, const uint8_t pos[4][3], uint16_t out[4]);
+uint16_t tint_plain(int tex);        /* a held or dropped block's colour (RGB555): one for grass, one for leaves */
 /* integer frustum test for a section; rel = section centre minus eye, fx */
 int  view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
 /* 0.7.6: does any part of a quad lie within reach blocks of the eye? rel = section corner minus eye, fx.

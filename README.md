@@ -1,4 +1,4 @@
-# Voxel X 0.9.5
+# Voxel X 0.9.6
 
 This game was called OstieCraft up to 0.2.
 
@@ -135,6 +135,16 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
+
+## A visual pass (0.9.6)
+
+- **Sky:** a sun that rises in the east and a moon opposite it, stars at night, a warm band low in the sky at sunrise and sunset, and clouds drifting east. Rain greys the sky and hides the sun, moon and stars. None of it shows in the Nether or underground. The PC has a full colour dome and a Clouds setting (Off, Flat or 3D, in the World tab); the DSi draws the horizon colour, the sunrise band, a few flat clouds and 24 stars.
+- **Biome colours:** grass, tall grass, ferns and oak leaves take their biome's colour, blended across borders. Classic worlds and the Nether use one colour. Birch and spruce leaves keep their own.
+- **Digging cracks:** 10 crack stages grow on the block you dig. The DSi also keeps its digging bar.
+- **Particles:** bits in the block's colours when you dig and break, smoke from torches, fire, furnaces, spawners, lit TNT, fireballs and explosions, splashes, lava sparks, portal and redstone specks. The PC has a Particles setting (All, Fewer or Off, in the World tab); the DSi shows up to 36.
+- **Creature shadows:** a soft round shadow under creatures and dropped items, fainter the higher they are. The DSi draws the 6 nearest.
+- **Textures and icons:** every block texture and item icon is redrawn in code, all original: ores, stone, cobble, sand, gravel, water, lava, metal and gem blocks, wool, wood, doors (the oak door wore the sponge texture before), bed, cake and the rest. Tools have five clear shapes, and coal and charcoal now look different.
+- Nothing here changes the world, saves or replays.
 
 ## New terrain and a loading map (0.9.5)
 - **New worlds get terrain 6:** continents and oceans, coasts and beaches, flat plains and rugged hills, mountain peaks up to about y 122 with cliffs and small overhangs, and rivers that run to the sea. Worlds made before 0.9.5 keep their own terrain, so nothing in them changes.
