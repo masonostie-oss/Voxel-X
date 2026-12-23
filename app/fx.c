@@ -569,6 +569,10 @@ int crack_quads(const Scene *s, fx32 q[3][4][3], uint8_t uv[3][4][2])
         }
         for (k = 0; k < 3; k++) if (hi[k] <= lo[k]) { lo[k] = 0; hi[k] = 4; }
         if (b->shape == SHAPE_FLAT) hi[1] = 1;
+    } else if (b->shape >= SHAPE_ART_S && b->shape <= SHAPE_ART_W) {   /* 0.9.7: a painting's cell: a thin panel on its wall */
+        int d = b->shape - SHAPE_ART_S;
+        if (d == 0 || d == 2) hi[d ? 0 : 2] = 1;
+        else lo[d == 1 ? 2 : 0] = 3;
     }
     o[0] = FXI(s->crack_x) - s->ex; o[1] = FXI(s->crack_y) - s->ey; o[2] = FXI(s->crack_z) - s->ez;
     for (k = 0; k < 3; k++) e[k] = -o[k];            /* the eye from the block's corner */

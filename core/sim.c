@@ -117,8 +117,62 @@ int sign_facing(bid_t id, int *wall)
     f = p ? strstr(p, b == B_SIGN ? "rotation=" : "facing=") : NULL;
     if (!f) return 0;
     f += b == B_SIGN ? 9 : 7;
+    if (*f >= '0' && *f <= '9') {                       /* 0.9.7: turned between the four ways: the nearest of them */
+        static const uint8_t NEAR[4] = { 0, 3, 1, 2 };   /* south, west, north, east */
+        int r = f[0] - '0';
+        if (f[1] >= '0' && f[1] <= '9') r = r * 10 + f[1] - '0';
+        return NEAR[((r + 1) >> 2) & 3];
+    }
     for (d = 0; d < 4; d++) if (!strncmp(f, DIRS[d], strlen(DIRS[d]))) return d;
     return 0;
+}
+
+int sign_rot16(bid_t id)                                /* 0.9.7 */
+{
+    static const uint8_t R[4] = { 0, 8, 12, 4 };        /* south, north, east, west */
+    int wall = 0, d = sign_facing(id, &wall);
+    const char *f;
+    if (d < 0) return -1;
+    if (!wall && BLOCKS[id].props && (f = strstr(BLOCKS[id].props, "rotation=")) != NULL && f[9] >= '0' && f[9] <= '9') {
+        int r = f[9] - '0';
+        if (f[10] >= '0' && f[10] <= '9') r = r * 10 + f[10] - '0';
+        return r & 15;
+    }
+    return R[d];
+}
+
+uint16_t sign_ink(const BlockEnt *e)                    /* 0.9.7 */
+{
+    int c = e ? e->cook & 31 : 0;
+    const uint8_t *k;
+    if (!c || c > 16) return 0x0422;                    /* the old writing: RGB 2, 1, 1 of 31 */
+    k = WOOL_RGB[c - 1];
+    return (uint16_t)((k[2] >> 3) << 10 | (k[1] >> 3) << 5 | (k[0] >> 3));
+}
+
+int sign_glows(const BlockEnt *e) { return e && e->kind == ENT_SIGN && (e->cook & SIGN_GLOW); }   /* 0.9.7 */
+
+/* 0.9.7: the use button on a sign, past Beta: a dye colours its writing, glowstone dust makes it glow (each takes one,
+ * and nothing if the sign already shows it), anything else opens it to write on again. 0: not a sign with writing */
+static uint32_t sign_use(World *w, Sim *s, Slot *k, item_t it, int32_t x, int32_t y, int32_t z)
+{
+    BlockEnt *e = sim_ent(s, x, y, z);
+    int c = it ? dye_color(it) : -1;
+    if (!e || e->kind != ENT_SIGN) return 0;
+    if (c >= 0 || it == I_GLOWSTONE_DUST) {
+        int was = e->cook;
+        if (c >= 0) e->cook = (uint16_t)((e->cook & ~31) | (c + 1));
+        else e->cook |= SIGN_GLOW;
+        if (e->cook == was) return 0;
+        if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+        s->hash = mix32(s->hash, 0x5160D000u ^ e->cook);
+        sim_sound_block(s, SND_PLACE, world_get(w, x, y, z), x, y, z);
+        return SIM_EV_CLICK;
+    }
+    e->burn = 0;                                        /* writing starts again on the first line */
+    s->open = OPEN_SIGN;
+    s->open_x = x; s->open_y = y; s->open_z = z;
+    return SIM_EV_OPEN_SIGN;
 }
 
 /* a letter typed into the open sign: 8 rubs out the last letter of the line, 10 goes to the next line, 11 back
@@ -359,6 +413,8 @@ static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
         BlockEnt *e = sim_ent(s, x, y, z);
         if (e && e->kind == ENT_SIGN) memset(e, 0, sizeof(*e));
     }
+    if (BLOCKS[was].level >= PAINT_OLD && state_base(was) == B_PAINTING && id != was)
+        home_painting_gone(w, s, x, y, z, was);         /* 0.9.7: a cell of a big painting goes: all of it goes */
     return 1;
 }
 
@@ -1306,16 +1362,18 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
  * Either way the sign opens to be written on */
 static uint32_t place_sign(World *w, Sim *s, const RayHit *r, Slot *k)
 {
-    static const char *const BACK[4][2] = { { "south", "north" }, { "north", "south" }, { "east", "west" }, { "west", "east" } };
+    static const char *const CARD[4] = { "south", "west", "north", "east" };   /* Beta's rotation 0, 4, 8, 12 */
     bid_t there = world_get(w, r->px, r->py, r->pz), st;
-    const char *look = look_dir(s), *f = "south";
+    const char *f = "south";
     char p[24];
     int i;
     if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
     if (r->py < r->y) return 0;                         /* nothing hangs under a ceiling */
     if (r->py > r->y || (r->px == r->x && r->pz == r->z)) {
-        for (i = 0; i < 4; i++) if (!strcmp(look, BACK[i][0])) f = BACK[i][1];
-        snprintf(p, sizeof(p), "rotation=%s", f);
+        /* 0.9.7: on a post it turns 16 ways to face the player, as in Beta (the four ways are the 0.8 states) */
+        int rot = (int)((((uint32_t)(32768u - s->pl.yaw) & 0xFFFFu) + 2048u) >> 12) & 15;
+        if (rot & 3) snprintf(p, sizeof(p), "rotation=%d", rot);
+        else snprintf(p, sizeof(p), "rotation=%s", CARD[rot >> 2]);
         st = (bid_t)state_with(B_SIGN, p);
     } else {
         f = r->px > r->x ? "east" : r->px < r->x ? "west" : r->pz > r->z ? "south" : "north";
@@ -1355,6 +1413,11 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
         if (!in->down && base == B_TRAPDOOR) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
         if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
+        if (!in->down && (base == B_SIGN || base == B_WALL_SIGN)) {   /* 0.9.7: dye, glow, or write again */
+            uint32_t sev = sign_use(w, s, k, it, r.x, r.y, r.z);
+            if (sev) return sev;
+        }
+        if (in->down && base == B_PAINTING) return home_painting_next(w, s, r.x, r.y, r.z);   /* 0.9.7: the next that fits */
         if (!in->down && (base == B_NOTE_BLOCK || base == B_JUKEBOX || base == B_DISPENSER)) {   /* 0.9 */
             uint32_t mev = 0;
             if (music_use(w, s, r.x, r.y, r.z, &mev)) return mev;

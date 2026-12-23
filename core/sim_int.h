@@ -47,6 +47,8 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z);         
 int      home_bed_other(const World *w, bid_t id, int32_t x, int32_t y, int32_t z, int32_t *ox, int32_t *oz);   /* the bed's other half */
 void     home_bed_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);   /* half a bed alone goes */
 void     home_wake(World *w, Sim *s);                  /* 0.8.3: just back to life on the bed: step off beside it, or the world's spawn */
+void     home_painting_gone(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t was);   /* 0.9.7: a big painting's cell went: the rest goes */
+uint32_t home_painting_next(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* 0.9.7: sneak + use: the next picture that fits */
 int      mob_monster_near(const Sim *s, fx32 x, fx32 y, fx32 z, int r);        /* core/mob.c: one that would attack, within r blocks */
 void     rs_plates_tick(World *w, Sim *s);
 int      rs_powered(const World *w, int32_t x, int32_t y, int32_t z);               /* 0.9: power reaches the cell from a side */

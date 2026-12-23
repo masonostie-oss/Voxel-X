@@ -117,6 +117,135 @@ void home_wake(World *w, Sim *s)
     s->hash = sim_mix(s->hash, 0xBED20000u);
 }
 
+/* ---- 0.9.7: paintings of 1x1 to 4x4 blocks. A picture's cells run to the viewer's right (RX, RZ) and up from its
+ * lower left cell, which holds its ENT_PAINTING entry; the 0.8 pictures are single blocks with no entry ---- */
+static const int8_t RX[4] = { 1, -1, 0, 0 }, RZ[4] = { 0, 0, -1, 1 };
+static int paint_busy;                                  /* a painting being changed for another: its cells going is not it going */
+
+static int ent_free(const Sim *s)
+{
+    int i;
+    for (i = 0; i < ENT_MAX; i++) if (!s->ent[i].kind) return i;
+    return -1;
+}
+
+/* does picture k fit with its lower left cell at a, facing d: every cell free with a wall behind it? Cells across
+ * less than w0 and up less than h0 belong to the picture it replaces, so count as free */
+static int paint_fits(const World *w, const Sim *s, int k, int d, int32_t ax, int32_t ay, int32_t az, int w0, int h0)
+{
+    int u, v;
+    for (v = 0; v < PAINT_H[k]; v++) for (u = 0; u < PAINT_W[k]; u++) {
+        int32_t x = ax + u * RX[d], y = ay + v, z = az + u * RZ[d];
+        if (y < 0 || y >= WORLD_H || !sim_in_area(s, x, z, 0)) return 0;
+        if (!(u < w0 && v < h0) && !room(w, x, y, z)) return 0;
+        if (!wall(w, x - DX[d], y, z - DZ[d])) return 0;
+    }
+    return 1;
+}
+
+static int paint_put(World *w, Sim *s, int k, int d, int32_t ax, int32_t ay, int32_t az)
+{
+    char props[32];
+    int u, v, i;
+    if (k < PAINT_OLD) {
+        snprintf(props, sizeof(props), "facing=%s,art=%d", DIRN[d], k);
+        return sim_set_block(w, s, ax, ay, az, (bid_t)state_with(B_PAINTING, props));
+    }
+    if ((i = ent_free(s)) < 0) return 0;
+    memset(&s->ent[i], 0, sizeof(s->ent[i]));
+    s->ent[i].kind = ENT_PAINTING;
+    s->ent[i].x = ax; s->ent[i].y = (uint8_t)ay; s->ent[i].z = az;
+    s->ent[i].burn = (uint16_t)k;
+    for (v = 0; v < PAINT_H[k]; v++) for (u = 0; u < PAINT_W[k]; u++) {
+        snprintf(props, sizeof(props), "facing=%s,art=%d", DIRN[d], 4 + u + 4 * v);
+        sim_set_block(w, s, ax + u * RX[d], ay + v, az + u * RZ[d], (bid_t)state_with(B_PAINTING, props));
+    }
+    return 1;
+}
+
+/* as in Beta: a picture is chosen at random among the largest that fit, centred on the cell aimed at (a picture
+ * two or four across reaches further right, two or four high further up) */
+static uint32_t paint_place(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int d)
+{
+    int best = 0, n = 0, k, pick[PAINT_KINDS], room_ent = ent_free(s) >= 0;
+    for (k = 0; k < PAINT_KINDS; k++) {
+        int a = PAINT_W[k] * PAINT_H[k], l = (PAINT_W[k] - 1) / 2;
+        if ((k >= PAINT_OLD && !room_ent) || a < best) continue;
+        if (!paint_fits(w, s, k, d, x - l * RX[d], y - (PAINT_H[k] - 1) / 2, z - l * RZ[d], 0, 0)) continue;
+        if (a > best) { best = a; n = 0; }
+        pick[n++] = k;
+    }
+    if (!n) return 0;
+    k = pick[n > 1 ? sim_rand(s) % (uint32_t)n : 0];
+    {
+        int l = (PAINT_W[k] - 1) / 2;
+        return paint_put(w, s, k, d, x - l * RX[d], y - (PAINT_H[k] - 1) / 2, z - l * RZ[d]) ? SIM_EV_PLACED : 0;
+    }
+}
+
+void home_painting_gone(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t was)
+{
+    int d = BLOCKS[was].shape - SHAPE_ART_S, piece = BLOCKS[was].level - 4, k, u, v;
+    int32_t ax, ay, az;
+    BlockEnt *e;
+    if (paint_busy || d < 0 || d > 3 || piece < 0 || piece > 15) return;
+    ax = x - (piece & 3) * RX[d]; ay = y - (piece >> 2); az = z - (piece & 3) * RZ[d];
+    e = sim_ent(s, ax, ay, az);
+    if (!e || e->kind != ENT_PAINTING) return;          /* already going (this runs again for each cell taken) */
+    k = e->burn;
+    memset(e, 0, sizeof(*e));
+    if (k >= PAINT_KINDS) return;
+    for (v = 0; v < PAINT_H[k]; v++) for (u = 0; u < PAINT_W[k]; u++) {
+        int32_t cx = ax + u * RX[d], cy = ay + v, cz = az + u * RZ[d];
+        bid_t b = world_get(w, cx, cy, cz);
+        if ((cx != x || cy != y || cz != z) && state_base(b) == B_PAINTING && BLOCKS[b].level == 4 + u + 4 * v
+            && BLOCKS[b].shape == SHAPE_ART_S + d) sim_set_block(w, s, cx, cy, cz, B_AIR);
+    }
+}
+
+int painting_kind(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    int lv = BLOCKS[id].level, d = rs_dir(id);
+    BlockEnt *e;
+    if (state_base(id) != B_PAINTING || d < 0 || d > 3) return -1;
+    if (lv < PAINT_OLD) return lv;
+    e = sim_ent(s, x - ((lv - 4) & 3) * RX[d], y - ((lv - 4) >> 2), z - ((lv - 4) & 3) * RZ[d]);
+    return e && e->kind == ENT_PAINTING && e->burn < PAINT_KINDS ? e->burn : -1;
+}
+
+/* past Beta: sneak + use on a painting puts up the next picture (in order, round again) that fits with the same
+ * lower left cell */
+uint32_t home_painting_next(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    int lv = BLOCKS[id].level, d = rs_dir(id), k, j, u, v, w0, h0, ents;
+    int32_t ax = x, ay = y, az = z;
+    BlockEnt *e = NULL;
+    if (state_base(id) != B_PAINTING || d < 0 || d > 3) return 0;
+    if (lv >= PAINT_OLD) {
+        ax = x - ((lv - 4) & 3) * RX[d]; ay = y - ((lv - 4) >> 2); az = z - ((lv - 4) & 3) * RZ[d];
+        e = sim_ent(s, ax, ay, az);
+        if (!e || e->kind != ENT_PAINTING || e->burn >= PAINT_KINDS) return 0;
+        k = e->burn;
+    } else k = lv;
+    w0 = PAINT_W[k]; h0 = PAINT_H[k];
+    ents = e || ent_free(s) >= 0;
+    for (j = 1; j < PAINT_KINDS; j++) {
+        int n = (k + j) % PAINT_KINDS;
+        if ((n >= PAINT_OLD && !ents) || !paint_fits(w, s, n, d, ax, ay, az, w0, h0)) continue;
+        paint_busy = 1;
+        if (e) memset(e, 0, sizeof(*e));
+        for (v = 0; v < h0; v++) for (u = 0; u < w0; u++)
+            if (u >= PAINT_W[n] || v >= PAINT_H[n]) sim_set_block(w, s, ax + u * RX[d], ay + v, az + u * RZ[d], B_AIR);
+        paint_put(w, s, n, d, ax, ay, az);
+        paint_busy = 0;
+        sim_sound_block(s, SND_PLACE, world_get(w, ax, ay, az), ax, ay, az);
+        return SIM_EV_CLICK;
+    }
+    return 0;
+}
+
 /* ---- placing a bed, a ladder, a painting or a trapdoor ---- */
 int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
 {
@@ -151,12 +280,9 @@ int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
             for (k = 0; k < 4 && d < 0; k++) if (wall(w, x - DX[k], y, z - DZ[k])) d = k;
         }
         if (d < 0 || !wall(w, x - DX[d], y, z - DZ[d])) return 1;
+        if (it == B_PAINTING) { *ev = paint_place(w, s, x, y, z, d); return 1; }   /* 0.9.7 */
         if (it == B_LADDER) snprintf(props, sizeof(props), "facing=%s", DIRN[d]);
-        else if (it == B_TRAPDOOR) snprintf(props, sizeof(props), "facing=%s,open=false", DIRN[d]);
-        else {                                          /* the picture is chosen by the place, so a replay shows the same */
-            uint32_t h = (uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u;
-            snprintf(props, sizeof(props), "facing=%s,art=%u", DIRN[d], (unsigned)((h >> 7) & 3));
-        }
+        else snprintf(props, sizeof(props), "facing=%s,open=false", DIRN[d]);
         st = (bid_t)state_with((bid_t)it, props);
         if (BLOCKS[st].solid && player_overlaps_block(&s->pl, x, y, z)) return 1;
         if (sim_set_block(w, s, x, y, z, st)) *ev = SIM_EV_PLACED;

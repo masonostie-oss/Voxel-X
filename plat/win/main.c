@@ -26,6 +26,7 @@ static OwWin win;
 
 static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, font_tex, lists;
 static GLuint crack_gl[CRACK_STAGES], shadow_gl;   /* 0.9.6 */
+static GLuint paint_gl[PAINT_KINDS];                 /* 0.9.7: each painting whole, 16 texels a block (rows past 48 unused) */
 #define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * WORLD_SECS_Y)
 static uint32_t cache_rev[SLOTS];
 /* 0.7.3: what each display list holds now, so a stale list can still be drawn until it is rebuilt */
@@ -196,6 +197,25 @@ static void gl_setup(void)
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         }
     }
+    {   /* 0.9.7: the paintings, at most 64 x 64 (a 4 x 3 picture leaves its last 16 rows empty), about 100 KB */
+        static uint8_t rgba[64 * 64 * 4];
+        int k, x, y;
+        glGenTextures(PAINT_KINDS, paint_gl);
+        for (k = PAINT_OLD; k < PAINT_KINDS; k++) {
+            int W = PAINT_W[k] * 16, H = PAINT_H[k] * 16, TH = H > 32 ? 64 : H;
+            memset(rgba, 0, sizeof(rgba));
+            for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+                uint16_t c = paint_px(k, x, y);
+                uint8_t *o = rgba + (y * W + x) * 4;
+                o[0] = (uint8_t)((c & 31) * 255 / 31); o[1] = (uint8_t)(((c >> 5) & 31) * 255 / 31);
+                o[2] = (uint8_t)(((c >> 10) & 31) * 255 / 31); o[3] = 255;
+            }
+            glBindTexture(GL_TEXTURE_2D, paint_gl[k]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, TH, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        }
+    }
     lists = glGenLists(SLOTS * 2);
     sky_setup();                                    /* 0.9.6 */
 }
@@ -229,8 +249,20 @@ static void set_vsync(int on)
     if (f) f(on ? 1 : 0);
 }
 
-/* 0.7.3: sort the quads by texture once (a counting sort), then build both lists in one walk each */
-static void compile(const Column *col, const SecSlot *s, GLuint list, int water, int dark)
+/* 0.9.7: a corner's brightness with smooth lighting: the open cells' light averaged, then its soft shadow */
+static float corner_lum(const SmoothCorner *k, int dark, int flat)
+{
+    static const float AO[4] = { 1.0f, 0.80f, 0.66f, 0.54f };
+    float sum = 0;
+    int i;
+    if (!k->n) return lum(flat) * AO[k->ao & 3];
+    for (i = 0; i < k->n; i++) sum += lum(QUAD_LIGHT(k->l[i], dark));
+    return sum / k->n * AO[k->ao & 3];
+}
+
+/* 0.7.3: sort the quads by texture once (a counting sort), then build both lists in one walk each.
+ * 0.9.7: with smooth lighting each corner of a block's face takes its own light (quad_smooth) */
+static void compile(const World *w, const Column *col, int sy, const SecSlot *s, GLuint list, int water, int dark)
 {
     static const float shade[6] = { 0.80f, 0.80f, 1.00f, 0.50f, 0.65f, 0.65f };
     static const Quad **order;
@@ -262,13 +294,18 @@ static void compile(const Column *col, const SecSlot *s, GLuint list, int water,
             const Quad *q = order[i];
             uint8_t pos[4][3], uv[4][2];
             uint16_t tc[4];
-            float l = lum(QUAD_LIGHT(q->light, dark)) * shade[QUAD_FACE(q)];
-            int tinted;
+            float l = lum(QUAD_LIGHT(q->light, dark)) * shade[QUAD_FACE(q)], lc[4];
+            int tinted, smooth;
+            SmoothCorner sm[4];
             glColor3f(l, l, l);
             quad_corners(q, pos, uv);
             tinted = tint_corners(col, t, pos, tc);         /* 0.9.6: grass and leaves take their biome's colour */
+            smooth = w->smooth && !water && quad_smooth(w, col, sy, q, sm);
+            for (k = 0; k < 4; k++)
+                lc[k] = smooth ? corner_lum(&sm[k], dark, QUAD_LIGHT(q->light, dark)) * shade[QUAD_FACE(q)] : l;
             for (k = 0; k < 4; k++) {
-                if (tinted) glColor3f(l * (tc[k] & 31) / 31.0f, l * ((tc[k] >> 5) & 31) / 31.0f, l * ((tc[k] >> 10) & 31) / 31.0f);
+                if (tinted) glColor3f(lc[k] * (tc[k] & 31) / 31.0f, lc[k] * ((tc[k] >> 5) & 31) / 31.0f, lc[k] * ((tc[k] >> 10) & 31) / 31.0f);
+                else if (smooth) glColor3f(lc[k], lc[k], lc[k]);
                 glTexCoord2f(uv[k][0] * 0.25f, uv[k][1] * 0.25f);   /* quarter blocks */
                 glVertex3f(pos[k][0] * 0.25f, pos[k][1] * 0.25f, pos[k][2] * 0.25f);
             }
@@ -602,7 +639,42 @@ static void draw_weather(const Scene *sc, float ex, float ey, float ez)
     glColor4f(1, 1, 1, 1);
 }
 
-/* 0.8: the writing on signs within 16 blocks: black letters from the font texture, just in front of the board */
+/* 0.9.7: the paintings bigger than a block (and the new single ones): each picture as one quad, 1/16 block out
+ * from its wall, lit by the light at its middle; the mesh draws nothing for their cells */
+static void draw_paintings(const Scene *sc, float ex, float ey, float ez)
+{
+    int i, j;
+    if (!sc->ents) return;
+    glEnable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    for (i = 0; i < ENT_MAX; i++) {
+        const BlockEnt *e = &sc->ents[i];
+        fx32 q[4][3];
+        int32_t mid[3];
+        int k;
+        float dx, dz, b, v1;
+        if (e->kind != ENT_PAINTING) continue;
+        dx = e->x + 0.5f - ex; dz = e->z + 0.5f - ez;
+        if (dx * dx + dz * dz > 160 * 160 || !painting_quad(sc->w, e, FX_ONE / 16, q, &k, mid)) continue;
+        if (!world_point_seen(sc->w, mid[0], mid[1], mid[2])) continue;
+        b = lum(QUAD_LIGHT(world_light(sc->w, mid[0], mid[1], mid[2]), sc->dark)) * (q[0][0] != q[1][0] ? 0.65f : 0.80f);
+        v1 = PAINT_H[k] == 3 ? 0.75f : 1.0f;            /* a 4 x 3 picture fills 48 of its texture's 64 rows */
+        glBindTexture(GL_TEXTURE_2D, paint_gl[k]);
+        glColor3f(b, b, b);
+        glBegin(GL_QUADS);
+        for (j = 0; j < 4; j++) {
+            glTexCoord2f(j == 1 || j == 2 ? 1.0f : 0.0f, j < 2 ? 0.0f : v1);
+            glVertex3f(q[j][0] / 4096.0f - ex, q[j][1] / 4096.0f - ey, q[j][2] / 4096.0f - ez);
+        }
+        glEnd();
+    }
+    glEnable(GL_CULL_FACE);
+    glColor3f(1, 1, 1);
+}
+
+/* 0.8: the writing on signs within 16 blocks: letters from the font texture, just in front of the board.
+ * 0.9.7: the boards of signs turned between the four ways (the mesh draws only their posts), writing that faces the
+ * way the sign does, in its dye's colour, lit like the board or, with glowstone dust, full bright */
 static void draw_signs(const Scene *sc, float ex, float ey, float ez)
 {
     static const float F[4][3] = { { 0, 0, 1 }, { 0, 0, -1 }, { 1, 0, 0 }, { -1, 0, 0 } };   /* south, north, east, west */
@@ -610,22 +682,46 @@ static void draw_signs(const Scene *sc, float ex, float ey, float ez)
     if (!sc->ents) return;
     glEnable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
-    glBindTexture(GL_TEXTURE_2D, font_tex);
-    glColor3f(0.05f, 0.04f, 0.03f);
+    glBindTexture(GL_TEXTURE_2D, tex[T_SIGN]);
     glBegin(GL_QUADS);
     for (i = 0; i < ENT_MAX; i++) {
         const BlockEnt *e = &sc->ents[i];
-        float cx, cy, cz, dx, dz, rx, rz;
-        int wall, f;
+        fx32 q[4][3];
+        float dx, dz, b;
+        int j;
+        if (e->kind != ENT_SIGN) continue;
+        dx = e->x + 0.5f - ex; dz = e->z + 0.5f - ez;
+        if (dx * dx + dz * dz > 96 * 96 || !world_point_seen(sc->w, e->x, e->y, e->z) || !sign_board_quad(sc->w, e, q)) continue;
+        b = lum(QUAD_LIGHT(world_light(sc->w, e->x, e->y, e->z), sc->dark)) * 0.8f;
+        glColor3f(b, b, b);
+        for (j = 0; j < 4; j++) {
+            glTexCoord2f(j == 1 || j == 2 ? 1.0f : 0.0f, j < 2 ? 0.0f : 0.5f);
+            glVertex3f(q[j][0] / 4096.0f - ex, q[j][1] / 4096.0f - ey, q[j][2] / 4096.0f - ez);
+        }
+    }
+    glEnd();
+    glBindTexture(GL_TEXTURE_2D, font_tex);
+    glBegin(GL_QUADS);
+    for (i = 0; i < ENT_MAX; i++) {
+        const BlockEnt *e = &sc->ents[i];
+        float cx, cy, cz, dx, dz, rx, rz, fx, fz, lv;
+        int wall, f, rot;
+        uint16_t ink;
         if (e->kind != ENT_SIGN) continue;
         dx = e->x + 0.5f - ex; dz = e->z + 0.5f - ez;
         if (dx * dx + dz * dz > 16 * 16 || !world_point_seen(sc->w, e->x, e->y, e->z)) continue;
         f = sign_facing(world_get(sc->w, e->x, e->y, e->z), &wall);
         if (f < 0) continue;
+        rot = sign_rot16(world_get(sc->w, e->x, e->y, e->z));
+        fx = F[f][0]; fz = F[f][2];
+        if (!wall && (rot & 3)) { fx = -sinf(rot * 0.39269908f); fz = cosf(rot * 0.39269908f); }   /* 22.5 degrees a step */
+        ink = sign_ink(e);
+        lv = sign_glows(e) ? 1.0f : lum(QUAD_LIGHT(world_light(sc->w, e->x, e->y, e->z), sc->dark));
+        glColor3f((ink & 31) / 31.0f * lv, ((ink >> 5) & 31) / 31.0f * lv, ((ink >> 10) & 31) / 31.0f * lv);
         cx = e->x + 0.5f - ex; cy = e->y + (wall ? 0.5f : 0.75f) - ey; cz = e->z + 0.5f - ez;
-        if (wall) { cx -= F[f][0] * 0.25f; cz -= F[f][2] * 0.25f; }
-        cx += F[f][0] * 0.02f; cz += F[f][2] * 0.02f;
-        rx = F[f][2]; rz = -F[f][0];                       /* to the right, for someone reading it */
+        if (wall) { cx -= fx * 0.25f; cz -= fz * 0.25f; }
+        cx += fx * 0.02f; cz += fz * 0.02f;
+        rx = fz; rz = -fx;                                 /* to the right, for someone reading it */
         for (ln = 0; ln < SIGN_LINES; ln++) {
             char t[SIGN_COLS + 1];
             int n = sign_line(e, ln, t);
@@ -885,8 +981,8 @@ static void draw_world(const Scene *sc, int *quads)
         /* the sections around the eye are always rebuilt at once: they hold the player's own edits */
         if (i && stale_d[i] > 24 * 24 && usec_now() - t0 > 5000) break;
         fresh = !(cache_ok[id] && cache_col[id] == c->serial);
-        compile(c, s, lists + id * 2, 0, sc->dark);
-        compile(c, s, lists + id * 2 + 1, 1, sc->dark);
+        compile(w, c, id % WORLD_SECS_Y, s, lists + id * 2, 0, sc->dark);   /* 0.9.7: the world and section, for smooth lighting */
+        compile(w, c, id % WORLD_SECS_Y, s, lists + id * 2 + 1, 1, sc->dark);
         cache_rev[id] = s->rev;
         cache_dark[id] = (signed char)key;
         cache_col[id] = c->serial;
@@ -909,6 +1005,7 @@ static void draw_world(const Scene *sc, int *quads)
     draw_drops(sc, ex, ey, ez);
     draw_mobs(sc, ex, ey, ez);
     draw_notes(sc, ex, ey, ez);                      /* 0.9 */
+    draw_paintings(sc, ex, ey, ez);                  /* 0.9.7 */
     draw_signs(sc, ex, ey, ez);
     draw_particles(sc);                              /* 0.9.6 */
     if (sky.show) {                                     /* 0.9.6: past the ground, and never under 96 blocks */
