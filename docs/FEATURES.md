@@ -3,6 +3,11 @@
 The full feature notes for every Voxel X version, newest ideas last in the list where they were added.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.0, the first release
+- Beta 1.7.3-style survival on Windows and the Nintendo DSi, with one world format that opens on both.
+- Everything from 0.3 to 0.9.7 below. No new features over 0.9.7: 1.0 is the version number, the docs and the first downloads.
+- Next: multiplayer, then ten bigger updates toward today's Minecraft (see the project guide).
+
 ## Better-looking animals (0.9.6)
 - **Animals have faces and shapes now.** Pigs have a snout with nostrils, eyes, ears and a tail; cows have white patches, a muzzle, horns, an udder and a tail;
   sheep have eyes, ears, a woolly head and a tail (dyed sheep dye all of their wool); chickens have wings, tail feathers, a comb, a wattle and eyes;

@@ -67,6 +67,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.9.5 | Terrain 6 for new worlds (continents, rivers, mountains with cliffs, Beta's 11 biomes, worm caves, lakes, springs, ore veins, dungeons by caves, Nether fire and mushrooms), map while loading | On main |
 | 0.9.6 | Visual pass: sky (sun, moon, stars, clouds, sunset), digging cracks, particles, redrawn textures and icons, biome colours for grass and leaves, creature shadows | On main |
 | 0.9.7 | The 8 Beta 1.7.3 gaps, each past Beta: difficulty per world, smooth lighting, double chests with Sort, statistics and records, about 25 original paintings in many sizes, 16-way signs with colour and glow, armour and creature damage, mushrooms that spread and grow huge | On main |
+| 1.0 | The first release: version 1.0, the docs, and Windows and DSi downloads on GitHub. No new features over 0.9.7 | On main, release v1.0 |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
