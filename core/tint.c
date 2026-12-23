@@ -27,7 +27,8 @@ static const uint8_t BIOME_RGB[BIOME_ALL][2][3] = {
     { { 140, 186,  84 }, { 104, 160,  52 } },   /* beach */
 };
 static const uint8_t CLASSIC_RGB[2][3] = { { 128, 186, 80 }, { 92, 158, 50 } };   /* classic worlds: one colour */
-static const uint8_t BIRCH_RGB[3] = { 132, 170, 92 }, SPRUCE_RGB[3] = { 96, 148, 100 };   /* fixed, as in Beta */
+#define RGB555(r, g, b) (0x8000 | (((b) >> 3) << 10) | (((g) >> 3) << 5) | ((r) >> 3))
+const uint16_t TINT_FIXED[2] = { RGB555(132, 170, 92), RGB555(96, 148, 100) };   /* birch and spruce: fixed, as in Beta */
 
 static uint16_t rgb555(int r, int g, int b) { return (uint16_t)(0x8000 | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3)); }
 
@@ -90,8 +91,7 @@ int tint_corners(const Column *c, int tex, const uint8_t pos[4][3], uint16_t out
     int kind = tint_kind(tex), k;
     if (!kind) return 0;
     if (kind >= 3) {
-        const uint8_t *f = kind == 3 ? BIRCH_RGB : SPRUCE_RGB;
-        out[0] = out[1] = out[2] = out[3] = rgb555(f[0], f[1], f[2]);
+        out[0] = out[1] = out[2] = out[3] = TINT_FIXED[kind - 3];
         return 1;
     }
     for (k = 0; k < 4; k++) {                           /* quarter blocks; a corner past the column takes its edge */

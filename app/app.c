@@ -3954,9 +3954,9 @@ int sky_dome(const SkyLook *k, int segs, int band_only, fx32 r, int most, SkyVer
                 int a = v == 1 || v == 2, ring = rg + (v >= 2), ch;
                 int w = k->glow_a * (aw[a] >> 4) / 256 * RING_GLOW[ring] / 256;   /* 0..255 */
                 SkyVert *o = &q[n][v];
-                o->p[0] = fx_mul(fx_mul(ca[a], RING_C[ring]), r);
-                o->p[1] = fx_mul(RING_S[ring], r);
-                o->p[2] = fx_mul(fx_mul(sa[a], RING_C[ring]), r);
+                o->p[0] = ((ca[a] * RING_C[ring] >> 12) * (r >> 4)) >> 8;   /* 32 bits, for r up to 128 blocks */
+                o->p[1] = (RING_S[ring] * (r >> 4)) >> 8;
+                o->p[2] = ((sa[a] * RING_C[ring] >> 12) * (r >> 4)) >> 8;
                 for (ch = 0; ch < 3; ch++) {            /* the lowest ring and the DSi's band sit on the clear colour */
                     int base = band_only || !ring ? k->fog[ch] : sky_mix(k->horizon[ch], k->zenith[ch], RING_ZEN[ring]);
                     o->c[ch] = (uint8_t)sky_mix(base, k->glow[ch], w);
@@ -4035,18 +4035,21 @@ int sky_stars(const SkyLook *k, int most, fx32 r, fx32 half, fx32 q[][4][3])
     if (!star_ready) stars_make();
     ca = fx_cos(k->angle); sa = fx_sin(k->angle);
     for (i = 0; i < STAR_TABLE && n < most; i++) {
-        int32_t d[3][3], j;
-        fx32 hs = half + half * star_size[i] / 15;
+        int32_t d[3][3], j, x = star_v[i][0][0], y = star_v[i][0][1], c;
+        fx32 hs;
+        if (((x * sa + y * ca) >> 12) < 200) continue;  /* under or right on the horizon */
+        hs = half + half * star_size[i] / 15;
         for (j = 0; j < 3; j++) {                       /* turned with the sun, about the z axis */
-            int32_t x = star_v[i][j][0], y = star_v[i][j][1];
-            d[j][0] = (x * ca - y * sa) / 4096;
-            d[j][1] = (x * sa + y * ca) / 4096;
+            x = star_v[i][j][0]; y = star_v[i][j][1];
+            d[j][0] = (x * ca - y * sa) >> 12;
+            d[j][1] = (x * sa + y * ca) >> 12;
             d[j][2] = star_v[i][j][2];
         }
-        if (d[0][1] < 200) continue;                    /* under or right on the horizon */
-        for (j = 0; j < 4; j++) {
-            int a = j == 1 || j == 2 ? 1 : -1, b = j >= 2 ? 1 : -1, c;
-            for (c = 0; c < 3; c++) q[n][j][c] = fx_mul(d[0][c], r) + fx_mul(d[1][c] * a + d[2][c] * b, hs);
+        /* in 32 bits (the DSi's fx_mul is a library call): |d| <= 4096 and r up to 128 blocks fit as d * (r / 16) */
+        for (c = 0; c < 3; c++) {
+            fx32 mid = (d[0][c] * (r >> 4)) >> 8, s1 = (d[1][c] * hs) >> 12, s2 = (d[2][c] * hs) >> 12;
+            q[n][0][c] = mid - s1 - s2; q[n][1][c] = mid + s1 - s2;
+            q[n][2][c] = mid + s1 + s2; q[n][3][c] = mid - s1 + s2;
         }
         n++;
     }
@@ -4094,8 +4097,9 @@ static void clouds_make(void)
 {
     int x, z;
     for (z = 0; z < 64; z++) for (x = 0; x < 64; x++) {
-        int v = cloud_noise(x, z, 16, 0xC10D0000u) * 5 + cloud_noise(x, z, 8, 0xC10E0000u) * 3 + cloud_noise(x, z, 4, 0xC10F0000u) * 2;
-        cloud_map[z][x] = (uint8_t)(v / 10 > 136);
+        int v = cloud_noise(x, z, 16, 0xC10D0000u) * 5 + cloud_noise(x, z, 8, 0xC10E0000u) * 3 + cloud_noise(x, z, 4, 0xC10F0000u) * 2
+              + cloud_noise(x, z, 2, 0xC1100000u) * 2;  /* the last for ragged edges */
+        cloud_map[z][x] = (uint8_t)(v / 12 > 133);
     }
     cloud_ready = 1;
 }

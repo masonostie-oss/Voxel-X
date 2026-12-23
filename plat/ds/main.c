@@ -27,6 +27,7 @@ static int sky_id[2];                   /* 0.9.6: the sun and the moon, 16 x 16 
 /* ---------------------------------------------------------------- 3D */
 static uint16_t shade[6][16];
 static int shade_bright = -1;
+static uint8_t lv_mul[32][32];          /* 0.9.6: a colour channel (0..31) times a light level (0..31), over 31 */
 
 /* light level to colour, per face; 0.7.4: one curve per brightness setting (moody, normal, bright) */
 static void make_shade(int bright)
@@ -49,9 +50,10 @@ static void make_shade(int bright)
 static void gfx_setup(void)
 {
     static uint16_t px[256];
-    int t;
+    int t, l;
 
     make_shade(1);
+    for (l = 0; l < 32; l++) for (t = 0; t < 32; t++) lv_mul[l][t] = (uint8_t)((t * l * 33 + 512) >> 10);   /* 0.9.6 */
     glInit();
     glEnable(GL_TEXTURE_2D);
     glEnable(GL_BLEND);
@@ -194,10 +196,10 @@ static void fog_setup(int r)
 enum { PASS_LIT, PASS_DARK, PASS_WATER };
 static int sky_dim;                    /* Scene.dark for this frame */
 
-/* 0.9.6: a grey light level (0..31) times a biome colour (RGB555) */
-static inline uint16_t tint_mul(uint16_t t, int lv)
+/* 0.9.6: a biome colour (RGB555) times a grey light level: m is lv_mul[level], each channel times level / 31 */
+static inline uint16_t tint_mul(uint16_t t, const uint8_t *m)
 {
-    return RGB15(((t & 31) * lv * 33 + 512) >> 10, (((t >> 5) & 31) * lv * 33 + 512) >> 10, (((t >> 10) & 31) * lv * 33 + 512) >> 10);
+    return RGB15(m[t & 31], m[(t >> 5) & 31], m[(t >> 10) & 31]);
 }
 
 static void draw_pass(int pass, int n, int *budget)
@@ -216,7 +218,7 @@ static void draw_pass(int pass, int n, int *budget)
         for (c = v->s->mesh; c && *budget > 0; c = c->next) for (j = 0; j < c->n; j++) {
             const Quad *q = &c->q[j];
             uint8_t pos[4][3], uv[4][2];
-            uint16_t col, tc[4];
+            uint16_t col;
             if ((q->tex == T_WATER) != (pass == PASS_WATER)) continue;
             if (pass != PASS_WATER && (q->light == 0) != (pass == PASS_DARK)) continue;
             if (!faces_eye(q, v)) continue;
@@ -231,14 +233,19 @@ static void draw_pass(int pass, int n, int *budget)
             quad_corners(q, pos, uv);
             glBegin(GL_QUADS);
             col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
-            if (tk && tint_corners(v->col, last, pos, tc)) {   /* 0.9.6: biome colours, a corner each */
-                int lv = col & 31;
+            /* 0.9.6: biome colours from the column. A face a block or less across (leaves, mostly) takes one; a wider
+             * one (merged grass) one at each corner, so borders blend */
+            if (tk && tk <= 2 && ((q->face & QUAD_FINE) ? q->w > 4 || q->h > 4 : q->w > 1 || q->h > 1)) {
+                const uint8_t *m = lv_mul[col & 31];
+                const uint16_t *tt = v->col->tint[tk - 1];
                 for (k = 0; k < 4; k++) {
-                    GFX_COLOR = tint_mul(tc[k], lv);
+                    GFX_COLOR = tint_mul(tt[(pos[k][2] >> 2) * TINT_N + (pos[k][0] >> 2)], m);
                     glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);
                     glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
                 }
             } else {
+                if (tk) col = tint_mul(tk <= 2 ? v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)] : TINT_FIXED[tk - 3],
+                                       lv_mul[col & 31]);
                 GFX_COLOR = col;
                 for (k = 0; k < 4; k++) {
                     glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */

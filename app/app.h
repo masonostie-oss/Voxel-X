@@ -185,15 +185,15 @@ typedef struct {
     int zenith[3], horizon[3];        /* the sky overhead and at the horizon */
     int fog[3];                       /* the fog and clear colour: the horizon, tinted by the glow when looking at it */
     int glow[3], glow_a, glow_x;      /* the band's colour and strength; glow_x 1 east (dawn), -1 west (dusk) */
-    fx32 sun[3];                      /* unit direction of the sun (x east, y up, z south); the moon's is -sun */
+    fx32 sun[3];                      /* unit direction of the sun (x east, y up); the moon's is -sun */
     uint16_t angle;                   /* the sun's angle up from the east, 65536 a turn (the stars turn with it) */
     int sun_a, moon_a, star_a;        /* how much each shows */
     int cloud[3], cloud_a;            /* the clouds' colour and how solid they look */
 } SkyLook;
 void sky_look(const Scene *s, SkyLook *k);
 /* the sky as a dome of quads around the eye (rings from 12 degrees under the horizon up to the top), corners r
- * (1/4096 blocks) from the eye, each with its colour; band_only: just the quads the glow touches, over a plain
- * horizon colour (the DSi, which clears to k->fog). Returns how many, at most most */
+ * (1/4096 blocks, at most 128 blocks) from the eye, each with its colour; band_only: just the quads the glow touches,
+ * over a plain horizon colour (the DSi, which clears to k->fog). Returns how many, at most most */
 typedef struct { fx32 p[3]; uint8_t c[3]; } SkyVert;
 #define SKY_SEGS_PC 16
 #define SKY_SEGS_DS 8
@@ -201,7 +201,8 @@ int  sky_dome(const SkyLook *k, int segs, int band_only, fx32 r, int most, SkyVe
 /* the sun (moon 0) or moon (1) as one quad facing the eye, r from it; corners go with texture corners (0,0), (1,0),
  * (1,1), (0,1). 0 if it is hidden (below the horizon, or no alpha) */
 int  sky_body(const SkyLook *k, int moon, fx32 r, fx32 q[4][3]);
-/* stars above the horizon as small quads r from the eye, up to most (fixed places in the sky, turning with it) */
+/* stars above the horizon as small quads r (at most 128 blocks) from the eye, up to most (fixed places in the sky,
+ * turning with it), half to twice half (1/4096 blocks) across from the middle */
 #define SKY_STARS_PC 320
 #define SKY_STARS_DS 24
 int  sky_stars(const SkyLook *k, int most, fx32 r, fx32 half, fx32 q[][4][3]);
