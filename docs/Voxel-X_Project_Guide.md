@@ -7,7 +7,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.9.6 is on main (merged 2026-12-23). 0.9.7 (the 8 gaps a code check found against Beta 1.7.3, each taken past Beta: difficulty, smooth lighting, double chests, statistics, paintings, 16-way signs, damage, mushrooms) is on branch `gaps-0.9.7`. Then 1.0.
+- **Current version**: 0.9.7 is on main (merged 2026-12-23): the 8 Beta 1.7.3 gaps, each taken past Beta. Then 1.0.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
@@ -66,7 +66,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.9.4 | DSi speed pass (new-column light in steps, cheaper loading, meshing, blasts and busy ticks), floating snow fixed, sprinting, auto-jump, toggle sneak, view bobbing, pick block, Beta sneaking, DSi toast wrap | On main |
 | 0.9.5 | Terrain 6 for new worlds (continents, rivers, mountains with cliffs, Beta's 11 biomes, worm caves, lakes, springs, ore veins, dungeons by caves, Nether fire and mushrooms), map while loading | On main |
 | 0.9.6 | Visual pass: sky (sun, moon, stars, clouds, sunset), digging cracks, particles, redrawn textures and icons, biome colours for grass and leaves, creature shadows | On main |
-| 0.9.7 | The 8 Beta 1.7.3 gaps, each past Beta: difficulty per world, smooth lighting, double chests with Sort, statistics and records, about 25 original paintings in many sizes, 16-way signs with colour and glow, armour and creature damage, mushrooms that spread and grow huge | Branch `gaps-0.9.7` |
+| 0.9.7 | The 8 Beta 1.7.3 gaps, each past Beta: difficulty per world, smooth lighting, double chests with Sort, statistics and records, about 25 original paintings in many sizes, 16-way signs with colour and glow, armour and creature damage, mushrooms that spread and grow huge | On main |
 | Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
 
 ---
