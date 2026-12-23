@@ -22,6 +22,7 @@ static uint16_t top_px[256 * 192], bot_px[256 * 192];
 static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
 static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
 static int font_id;                     /* 0.8.3: the sign font, 128 x 64 */
+static int crack_id[CRACK_STAGES], shadow_id;   /* 0.9.6: 11 more 16 x 16 textures, 5.5 KB */
 
 /* ---------------------------------------------------------------- 3D */
 static uint16_t shade[6][16];
@@ -81,6 +82,21 @@ static void gfx_setup(void)
         glGenTextures(1, &font_id);
         glBindTexture(GL_TEXTURE_2D, font_id);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_128, TEXTURE_SIZE_64, 0, TEXGEN_TEXCOORD, fpx);
+    }
+    {   /* 0.9.6: the digging cracks and the round shadow, one-bit see-through like the block textures */
+        static uint8_t al[256];
+        glGenTextures(CRACK_STAGES, crack_id);
+        for (t = 0; t < CRACK_STAGES; t++) {
+            crack_tex(t, px);
+            DC_FlushRange(px, sizeof(px));
+            glBindTexture(GL_TEXTURE_2D, crack_id[t]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+        }
+        shadow_tex(px, al);
+        DC_FlushRange(px, sizeof(px));
+        glGenTextures(1, &shadow_id);
+        glBindTexture(GL_TEXTURE_2D, shadow_id);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
     }
 }
 
@@ -575,6 +591,70 @@ static void draw_hand(const Scene *sc, int *budget)
     glPopMatrix(1);
 }
 
+/* 0.9.6: the dug block's cracks over the faces that face the eye (up to 3 quads), pulled toward the eye like the
+ * outline so they never sink into the block; lit as the eye is */
+static void draw_cracks(const Scene *sc, int *budget)
+{
+    fx32 q[3][4][3];
+    uint8_t uv[3][4][2];
+    int n, i, k, l;
+    if (*budget < 3 || !(n = crack_quads(sc, q, uv))) return;
+    l = QUAD_LIGHT(world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)), sky_dim);
+    glPolyFmt(POLY_ALPHA(22) | POLY_CULL_NONE | POLY_ID(8) | POLY_FOG);
+    glBindTexture(GL_TEXTURE_2D, crack_id[sc->crack - 1]);
+    glPushMatrix();
+    glScalef32(4050, 4050, 4050);
+    glBegin(GL_QUADS);
+    GFX_COLOR = shade[2][l];
+    for (i = 0; i < n; i++) for (k = 0; k < 4; k++) {
+        glTexCoord2t16(uv[i][k][0] << 4, uv[i][k][1] << 4);
+        glVertex3v16(q[i][k][0] / 4, q[i][k][1] / 4, q[i][k][2] / 4);   /* 1 block = 1024 */
+    }
+    glPopMatrix(1);
+    *budget -= n;
+}
+
+/* 0.9.6: round shadows under the nearest few creatures and drops, fainter the higher they are (a quad each), and
+ * the particles: small squares facing the eye, untextured (FX_PART_DS at most). Both leave 6 for the hand. The
+ * hardware will not blend a see-through polygon over one with its own ID, so shadows and smoke never stack darker */
+static void draw_shadows(const Scene *sc, int *budget)
+{
+    static FxShadow q[FX_SHADOW_DS];
+    static const uint8_t uvs[4][2] = { {0,0},{16,0},{16,16},{0,16} };
+    int n, i, k, most = *budget - 6 < FX_SHADOW_DS ? *budget - 6 : FX_SHADOW_DS;
+    if (most <= 0 || !(n = fx_shadow_quads(sc, most, q))) return;
+    glBindTexture(GL_TEXTURE_2D, shadow_id);
+    for (i = 0; i < n; i++) {
+        glPolyFmt(POLY_ALPHA(q[i].alpha) | POLY_CULL_NONE | POLY_ID(9) | POLY_FOG);
+        glBegin(GL_QUADS);
+        GFX_COLOR = RGB15(0, 0, 0);
+        for (k = 0; k < 4; k++) {
+            glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
+            glVertex3v16(q[i].q[k][0] / 4, q[i].q[k][1] / 4, q[i].q[k][2] / 4);
+        }
+    }
+    *budget -= n;
+}
+
+static void draw_particles(const Scene *sc, int *budget)
+{
+    static FxQuad q[FX_PART_DS];
+    int n, i, k, most = *budget - 6 < FX_PART_DS ? *budget - 6 : FX_PART_DS, last = -1;
+    if (most <= 0 || !(n = fx_particle_quads(sc, most, q))) return;
+    glBindTexture(GL_TEXTURE_2D, 0);
+    for (i = 0; i < n; i++) {
+        int c = q[i].col, v = shade[2][q[i].light] & 31;
+        if (q[i].alpha != last) {                    /* a new polygon format only when the see-through level changes */
+            last = q[i].alpha;
+            glPolyFmt(POLY_ALPHA(last) | POLY_CULL_NONE | POLY_ID(last == 31 ? 10 : 11) | POLY_FOG);
+            glBegin(GL_QUADS);
+        }
+        GFX_COLOR = RGB15((c & 31) * v / 31, ((c >> 5) & 31) * v / 31, ((c >> 10) & 31) * v / 31);
+        for (k = 0; k < 4; k++) glVertex3v16(q[i].q[k][0] / 4, q[i].q[k][1] / 4, q[i].q[k][2] / 4);
+    }
+    *budget -= n;
+}
+
 static int draw_world(const Scene *sc)
 {
     int n, budget = MAX_SUBMIT;
@@ -615,12 +695,15 @@ static int draw_world(const Scene *sc)
         draw_pass(PASS_DARK, n, &budget);
     if (budget < 0) budget = 0;
     budget += KEEP_FOR_THINGS;
+    if (sc->crack) draw_cracks(sc, &budget);    /* 0.9.6 */
     draw_drops(sc, &budget);
     draw_mobs(sc, &budget);
     draw_notes(sc, &budget);                    /* 0.9 */
     draw_sign_text(sc, &budget);                /* 0.8.3 */
     if (sc->rain || sc->bolt) draw_weather(sc, &budget);   /* 0.9 */
     draw_pass(PASS_WATER, n, &budget);
+    draw_shadows(sc, &budget);                  /* 0.9.6: after the water, so they never take its quads */
+    if (sc->fx != FX_OFF) draw_particles(sc, &budget);
     if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */
     return MAX_SUBMIT - budget;
 }

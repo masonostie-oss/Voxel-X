@@ -118,6 +118,9 @@ typedef struct {
     uint32_t ms;                      /* 0.9: a clock for the falling rain, in ms */
     const NoteFx *notes;              /* 0.9: floating notes over note blocks and jukebox (drawn full bright, facing the eye) */
     int nnotes;
+    int crack;                        /* 0.9.6: the dug block's crack, 1..CRACK_STAGES, 0 = none; it is at crack_x, y, z */
+    int32_t crack_x, crack_y, crack_z;
+    int fx;                           /* 0.9.6: particles: FX_OFF, FX_FEWER, FX_ALL or FX_DSI */
 } Scene;
 
 void app_init(const Platform *p);
@@ -189,4 +192,29 @@ const char *sound_fx_name(int f);
 const int16_t *sound_fx_pcm(int f, uint32_t *len, uint32_t *rate);
 uint32_t sound_fx_bytes(void);               /* the memory the effects take */
 int  sound_voices(void);                     /* voices playing */
+
+/* 0.9.6: digging cracks, particles and creature shadows (app/fx.c). Drawing only: they read the World and the Sim
+ * (its sound events, creatures and drops) and never write them, and their random numbers are their own.
+ * Quads come as corners relative to the eye in 1/4096 blocks along the world's axes, like weather_quads */
+enum { FX_OFF, FX_FEWER, FX_ALL, FX_DSI };          /* the PC's Particles setting; the DSi always has its own few */
+#define FX_PART_PC 400                    /* particles at most: PC (All; Fewer keeps a third), */
+#define FX_PART_DS 36                     /* the DSi */
+#define FX_SHADOW_PC 32                   /* shadows at most, nearest first */
+#define FX_SHADOW_DS 6
+#define CRACK_STAGES 10
+typedef struct { fx32 q[4][3]; uint16_t col; uint8_t alpha, light; } FxQuad;   /* col RGB555 unlit; alpha 0..31; light 0..15 */
+typedef struct { fx32 q[4][3]; uint8_t alpha, pad[3]; } FxShadow;   /* texture corners (0,0) (16,0) (16,16) (0,16) */
+void fx_reset(void);                      /* a world opened: no particles left from the last */
+void fx_aim(const World *w, int32_t x, int32_t y, int32_t z);   /* the block the eye looks at (its bits when it breaks) */
+void fx_tick(const World *w, const Sim *s, int level);   /* after a Sim tick: its sound events and what moves */
+void fx_sound(const World *w, const SoundEv *e, int n, fx32 ex, fx32 ey, fx32 ez, int level);   /* the events alone */
+void fx_move(const World *w, int ms);    /* each frame: the particles fly, fall and fade */
+int  fx_count(void);                      /* particles alive */
+int  fx_particle_quads(const Scene *s, int most, FxQuad out[]);
+int  fx_shadow_quads(const Scene *s, int most, FxShadow out[]);
+/* the dug block's faces that face the eye (at most 3), a little out from it, and their texels (0..16) */
+int  crack_quads(const Scene *s, fx32 q[3][4][3], uint8_t uv[3][4][2]);
+void crack_tex(int stage, uint16_t px[256]);   /* stage 0..CRACK_STAGES-1: bit 15 = drawn; dark lines, light chips */
+/* a round shadow: black, alpha (PC) soft to the edge; px bit 15 is the DSi's one-bit disc with a dithered rim */
+void shadow_tex(uint16_t px[256], uint8_t alpha[256]);
 #endif

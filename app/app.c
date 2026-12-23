@@ -105,6 +105,7 @@ static struct {
     int keys[KA_COUNT];                 /* 0.9 (PC): the key bound to each action */
     int autojump, toggle_sneak, bobbing;   /* 0.9.4: settings */
     int load_map;                       /* 0.9.5: the loading map (setting) */
+    int particles;                      /* 0.9.6 (PC): FX_ALL, FX_FEWER or FX_OFF (setting); the DSi has its own few */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
@@ -807,6 +808,7 @@ static void load_settings(void)
     A.pad_look = 3; A.pad_invert = 0; A.pad_rumble = 1;     /* 0.9.2 */
     A.autojump = A.p.is_ds; A.toggle_sneak = 0; A.bobbing = 0;   /* 0.9.4: the DSi's thumb on the d-pad can't reach A */
     A.load_map = 1;                                     /* 0.9.5 */
+    A.particles = FX_ALL;                               /* 0.9.6 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
     settings_path(path, sizeof(path));
@@ -839,6 +841,7 @@ static void load_settings(void)
         if (sscanf(line, "togglesneak=%d", &v) == 1) A.toggle_sneak = !!v;
         if (sscanf(line, "bobbing=%d", &v) == 1) A.bobbing = !!v;
         if (sscanf(line, "loadmap=%d", &v) == 1) A.load_map = !!v;   /* 0.9.5 */
+        if (sscanf(line, "particles=%d", &v) == 1 && v >= FX_OFF && v <= FX_ALL) A.particles = v;   /* 0.9.6 */
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -881,6 +884,7 @@ static void store_settings(void)
     fprintf(f, "achievements=%x\n", (unsigned)A.ach);  /* 0.9.3 */
     fprintf(f, "autojump=%d\ntogglesneak=%d\nbobbing=%d\n", A.autojump, A.toggle_sneak, A.bobbing);   /* 0.9.4 */
     fprintf(f, "loadmap=%d\n", A.load_map);          /* 0.9.5 */
+    if (!A.p.is_ds) fprintf(f, "particles=%d\n", A.particles);   /* 0.9.6 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
@@ -896,7 +900,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_MASTER, S_MUSIC, S_EFFECTS,                /* 0.9.1: volumes */
        S_PAD_LOOK, S_PAD_INVERT, S_RUMBLE,          /* 0.9.2: the controller */
        S_AUTOJUMP, S_TOGGLE_SNEAK, S_BOBBING,       /* 0.9.4 */
-       S_LOADMAP, S_COUNT };                        /* 0.9.5: the loading map */
+       S_LOADMAP,                                   /* 0.9.5: the loading map */
+       S_PARTICLES, S_COUNT };                      /* 0.9.6 (PC): particles all, fewer or off */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -920,9 +925,11 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* toggle sneak */
     ON_PC | ON_DSI,     /* view bobbing */
     ON_PC | ON_DSI,     /* 0.9.5: the loading map */
+    ON_PC,              /* 0.9.6: particles (the DSi always shows a few) */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
+static const char *const PART_NAME[3] = { "All", "Fewer", "Off" };   /* 0.9.6: FX_ALL, FX_FEWER, FX_OFF */
 
 static int setting_shown(int k)
 {
@@ -1046,6 +1053,7 @@ static void start_game(void)
     A.sneak_on = A.sprint_latch = A.sel_was = A.sel_combo = A.fov_kick = A.bob_amp = A.sneak_now = 0;   /* 0.9.4 */
     A.up_ms = 10000; A.pick_item = 0;
     sim_init(&A.sim, A.save.meta.creative);
+    fx_reset();                                         /* 0.9.6 */
     A.latch = 0;
     A.bed_wait = 0;
     A.pick = -1;
@@ -1216,6 +1224,9 @@ static void rumble(int level, int ms)
     if (A.rumble_ms <= 0 || level >= A.rumble_lvl) { A.rumble_lvl = level; A.rumble_ms = ms; }
 }
 
+/* 0.9.6: how many particles: the PC's setting, the DSi's own few */
+static int fx_level(void) { return A.p.is_ds ? FX_DSI : A.particles; }
+
 static int step_sim(const SimIn *in)
 {
     uint32_t ev;
@@ -1233,6 +1244,7 @@ static int step_sim(const SimIn *in)
     }
     sound_listen(A.sim.pl.x, A.sim.pl.y + EYE_H, A.sim.pl.z);   /* 0.9.1: this tick's sounds, heard from the eye */
     sound_events(A.sim.snd, A.sim.snd_n);
+    fx_tick(&A.w, &A.sim, fx_level());               /* 0.9.6: particles from what happened, read only */
     {                                                   /* 0.9: the rain fades in and out */
         int wet = A.sim.raining && !IN_NETHER(fx_floor(A.sim.pl.x)), storm = wet && A.sim.thundering;
         A.rain_lvl += wet ? (A.rain_lvl < 100) : -(A.rain_lvl > 0);
@@ -1530,7 +1542,7 @@ static void draw_status(Canvas *top)
         }
 #undef FOOD_X
     }
-    if (A.sim.dig && A.sim.dig_need) {
+    if (A.sim.dig && A.sim.dig_need && A.p.is_ds) {     /* 0.9.6: the block shows its cracks now; the DSi's small screen keeps the bar too */
         int w = 24 * A.sim.dig / A.sim.dig_need;
         fill(top, top->w / 2 - 12, top->h / 2 + 8, 24, 3, COL(2, 2, 2));
         fill(top, top->w / 2 - 12, top->h / 2 + 8, w > 24 ? 24 : w, 3, COL(31, 31, 31));
@@ -2069,6 +2081,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         if (!tick(in->held)) { if (A.tick_acc > 50) A.tick_acc = 50; break; }
         A.tick_acc -= 50;
     }
+    fx_move(&A.w, ms);                                  /* 0.9.6 */
 
     cx = floor_shift(fx_floor(A.sim.pl.x), 4);
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
@@ -2703,6 +2716,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_PAD, CAT_PAD, CAT_PAD,                          /* 0.9.2: stick look, invert, vibration */
     CAT_CONTROLS, CAT_CONTROLS, CAT_VIDEO,              /* 0.9.4: auto-jump, toggle sneak; view bobbing */
     CAT_MAP,                                            /* 0.9.5: the loading map */
+    CAT_WORLD,                                          /* 0.9.6: particles (Video is full on PC: eight rows) */
 };
 static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
 
@@ -2783,6 +2797,7 @@ static int setting_value(int k)
     case S_TOGGLE_SNEAK: return A.toggle_sneak;
     case S_BOBBING: return A.bobbing;
     case S_LOADMAP: return A.load_map;              /* 0.9.5 */
+    case S_PARTICLES: return A.particles;           /* 0.9.6 */
     default:       return 0;
     }
 }
@@ -2843,6 +2858,9 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_MAP:
         text(c, px + 3, y + 4, "Map", COL(30, 30, 30), 1);
         return segments(c, r, y, MAP_NAME, 3, v);
+    case S_PARTICLES:                                   /* 0.9.6 */
+        text(c, px + 3, y + 4, "Particles", COL(30, 30, 30), 1);
+        return FX_ALL - segments(c, r, y, PART_NAME, 3, FX_ALL - v);
     case S_MASTER: case S_MUSIC: case S_EFFECTS:     /* 0.9.1 */
         snprintf(buf, sizeof(buf), "%s: %d%%", k == S_MASTER ? "Master" : k == S_MUSIC ? "Music" : "Effects", v);
         text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
@@ -2936,10 +2954,12 @@ static void settings_screen(Canvas *bot, int back)
         v = setting_row(bot, ox, k, SET_ROW_Y(row));
         if (k == S_PARITY ? v : v != setting_value(k)) { pressed = k; nv = v; }
         row++;
-        if (k == S_PARITY || k == S_RECORD)             /* a line on what it does */
+        if (k == S_PARITY || k == S_RECORD) {           /* a line on what it does */
             text(bot, ox + SET_PX + 3, SET_ROW_Y(row) + 4,
                  k == S_PARITY ? "Runs the PC and DSi match check" : "Keeps replay.orp in this world",
                  COL(20, 20, 21), 1);
+            row++;                                      /* 0.9.6: the next row goes below it (Particles) */
+        }
     }
     if (A.set_tab == CAT_KEYS && !A.p.is_ds) keys_panel(bot, ox, row);   /* 0.9; 0.9.4: its own tab */
     if (A.set_tab == CAT_PAD) pad_panel(bot, ox, row);    /* 0.9.2 */
@@ -2972,6 +2992,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_TOGGLE_SNEAK: A.toggle_sneak = nv; A.sneak_on = 0; break;
     case S_BOBBING: A.bobbing = nv; break;
     case S_LOADMAP: A.load_map = nv; break;         /* 0.9.5 */
+    case S_PARTICLES: A.particles = nv; break;      /* 0.9.6 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -3582,6 +3603,13 @@ void app_scene(Scene *s)
         RayHit r = player_raycast(&A.w, &A.sim.pl);
         s->has_target = r.hit;
         s->tx = r.x; s->ty = r.y; s->tz = r.z;
+        if (r.hit) fx_aim(&A.w, r.x, r.y, r.z);         /* 0.9.6: its bits, if it breaks */
+    }
+    s->fx = fx_level();                                 /* 0.9.6: the dug block's crack, and the particles */
+    if (A.sim.digging && A.sim.dig && A.sim.dig_need) {
+        int st = A.sim.dig * CRACK_STAGES / A.sim.dig_need;
+        s->crack = 1 + (st >= CRACK_STAGES ? CRACK_STAGES - 1 : st);
+        s->crack_x = A.sim.dig_x; s->crack_y = A.sim.dig_y; s->crack_z = A.sim.dig_z;
     }
     s->underground = !(world_light(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) >> 4);
     s->in_water = BLOCKS[world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez))].liquid;   /* 1 water, 2 lava */
