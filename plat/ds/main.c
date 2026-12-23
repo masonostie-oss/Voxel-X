@@ -235,7 +235,7 @@ static void draw_pass(int pass, int n, int *budget)
             col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
             /* 0.9.6: biome colours from the column. A face a block or less across (leaves, mostly) takes one; a wider
              * one (merged grass) one at each corner, so borders blend */
-            if (tk && tk <= 2 && ((q->face & QUAD_FINE) ? q->w > 4 || q->h > 4 : q->w > 1 || q->h > 1)) {
+            if (tk && ((q->face & QUAD_FINE) ? q->w > 4 || q->h > 4 : q->w > 1 || q->h > 1)) {
                 const uint8_t *m = lv_mul[col & 31];
                 const uint16_t *tt = v->col->tint[tk - 1];
                 for (k = 0; k < 4; k++) {
@@ -244,8 +244,7 @@ static void draw_pass(int pass, int n, int *budget)
                     glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
                 }
             } else {
-                if (tk) col = tint_mul(tk <= 2 ? v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)] : TINT_FIXED[tk - 3],
-                                       lv_mul[col & 31]);
+                if (tk) col = tint_mul(v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)], lv_mul[col & 31]);
                 GFX_COLOR = col;
                 for (k = 0; k < 4; k++) {
                     glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */

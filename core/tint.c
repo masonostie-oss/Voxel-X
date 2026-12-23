@@ -27,8 +27,6 @@ static const uint8_t BIOME_RGB[BIOME_ALL][2][3] = {
     { { 140, 186,  84 }, { 104, 160,  52 } },   /* beach */
 };
 static const uint8_t CLASSIC_RGB[2][3] = { { 128, 186, 80 }, { 92, 158, 50 } };   /* classic worlds: one colour */
-#define RGB555(r, g, b) (0x8000 | (((b) >> 3) << 10) | (((g) >> 3) << 5) | ((r) >> 3))
-const uint16_t TINT_FIXED[2] = { RGB555(132, 170, 92), RGB555(96, 148, 100) };   /* birch and spruce: fixed, as in Beta */
 
 static uint16_t rgb555(int r, int g, int b) { return (uint16_t)(0x8000 | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3)); }
 
@@ -77,23 +75,18 @@ void tint_column(const World *w, Column *c)
     }
 }
 
+/* which colour a texture takes: the textures drawn pale for it (birch and spruce leaves keep their own colours, as
+ * in Beta). The same ids as the texture part's tex_tinted(), which can take its place at the join */
 int tint_kind(int tex)
 {
     if (tex == T_GRASS_TOP || tex == T_TALL_GRASS || tex == T_FERN) return 1;
-    if (tex == T_LEAVES) return 2;
-    if (tex == T_BIRCH_LEAVES) return 3;
-    if (tex == T_SPRUCE_LEAVES) return 4;
-    return 0;
+    return tex == T_LEAVES ? 2 : 0;
 }
 
 int tint_corners(const Column *c, int tex, const uint8_t pos[4][3], uint16_t out[4])
 {
     int kind = tint_kind(tex), k;
     if (!kind) return 0;
-    if (kind >= 3) {
-        out[0] = out[1] = out[2] = out[3] = TINT_FIXED[kind - 3];
-        return 1;
-    }
     for (k = 0; k < 4; k++) {                           /* quarter blocks; a corner past the column takes its edge */
         int x = pos[k][0] >> 2, z = pos[k][2] >> 2;
         if (x > 16) x = 16;

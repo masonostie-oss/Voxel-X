@@ -1244,7 +1244,8 @@ static void test_sky096(void)
     for (i = 1; i < TINT_N * TINT_N; i++) CHECK(col[0].tint[0][i] == col[0].tint[0][0] && col[0].tint[1][i] == col[0].tint[1][0]);
     CHECK(tint_corners(&col[0], T_GRASS_TOP, pos, tc) && tint_corners(&col[0], T_FERN, pos, tc) && tint_corners(&col[0], T_LEAVES, pos, tc));
     CHECK(!tint_corners(&col[0], T_STONE, pos, tc) && !tint_corners(&col[0], T_GRASS_SIDE, pos, tc));
-    CHECK(tint_corners(&col[0], T_BIRCH_LEAVES, pos, tc) && tc[0] == tc[3]);
+    CHECK(!tint_corners(&col[0], T_BIRCH_LEAVES, pos, tc) && !tint_corners(&col[0], T_SPRUCE_LEAVES, pos, tc));   /* their own colours */
+    for (i = 0; i < T_COUNT; i++) CHECK(!!tint_kind(i) == (i == T_GRASS_TOP || i == T_TALL_GRASS || i == T_FERN || i == T_LEAVES));
     memset(seen, 0, sizeof(seen));
     for (v = 5; v <= 6; v++) {
         tw.gen = (uint16_t)v;

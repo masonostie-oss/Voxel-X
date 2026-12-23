@@ -333,12 +333,12 @@ void mesh_free(World *w, SecSlot *s);
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);
 /* 0.9.6: biome colours for grass tops, tall grass, ferns and leaves (tint.c). tint_column fills c->tint when the
  * column loads; tint_corners gives a quad's colour at each of its corners (pos from quad_corners), to multiply
- * with its light, or 0 if its texture takes none. tint_kind: 0 none, 1 grass, 2 leaves, 3 birch, 4 spruce */
+ * with its light, or 0 if its texture takes none. tint_kind: 0 none, 1 grass (grass top, tall grass, fern), 2 leaves
+ * (oak only), which are c->tint[kind - 1][z * TINT_N + x] */
 #define TINT_N 17
 void tint_column(const World *w, Column *c);
 int  tint_kind(int tex);
 int  tint_corners(const Column *c, int tex, const uint8_t pos[4][3], uint16_t out[4]);
-extern const uint16_t TINT_FIXED[2];  /* kinds 3 and 4; kinds 1 and 2 are c->tint[kind - 1][z * TINT_N + x] */
 /* integer frustum test for a section; rel = section centre minus eye, fx */
 int  view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
 /* 0.7.6: does any part of a quad lie within reach blocks of the eye? rel = section corner minus eye, fx.
