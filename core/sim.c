@@ -1,5 +1,6 @@
 /* The simulation step: one 50 ms tick, driven only by a SimIn record. SPDX-License-Identifier: MIT */
 #include "core.h"
+#include <stdlib.h>
 #include "sim_int.h"
 #include <string.h>
 
@@ -2275,23 +2276,26 @@ uint32_t sim_scripted(World *w, const char *record_to)
 {
     Recorder rec;
     int recording = 0;
-    static Sim s;                                     /* 0.8.3: about 200 KB with 1024 block entities: never on the stack */
+    static Sim *sp;                                   /* 0.8.3: about 200 KB with 1024 block entities: never on the stack;
+                                                       * 0.9.7: taken from the heap the first time, so the DSi's program
+                                                       * image (static data must fit its first 3.5 MB) keeps room */
     SimIn in;
     uint32_t rng = 777;
     int t;
+    if (!sp && (sp = malloc(sizeof(Sim))) == NULL) return 0;
     memset(&in, 0, sizeof(in));
-    sim_init(&s, 0);
+    sim_init(sp, 0);
     world_reset(w, 0x0571E5EEDull, NULL);
-    s.pl.x = FXI(8); s.pl.z = FXI(8); s.pl.y = FXI(gen_height(w->seed, 8, 8) + 2);
-    s.spawn_x = 8; s.spawn_z = 8; s.spawn_y = gen_height(w->seed, 8, 8) + 1;
-    slots_add(s.inv.s, INV_N, B_LOG, 8);
-    slots_add(s.inv.s, INV_N, B_COBBLE, 12);
-    slots_add(s.inv.s, INV_N, I_COAL, 3);
-    slots_add(s.inv.s, INV_N, B_IRON_ORE, 2);
-    slots_add(s.inv.s, INV_N, I_APPLE, 2);
-    s.health = 14;
-    s.food = 12;
-    if (record_to) recording = rec_start(&rec, record_to, w->seed, w->gen, &s);
+    sp->pl.x = FXI(8); sp->pl.z = FXI(8); sp->pl.y = FXI(gen_height(w->seed, 8, 8) + 2);
+    sp->spawn_x = 8; sp->spawn_z = 8; sp->spawn_y = gen_height(w->seed, 8, 8) + 1;
+    slots_add(sp->inv.s, INV_N, B_LOG, 8);
+    slots_add(sp->inv.s, INV_N, B_COBBLE, 12);
+    slots_add(sp->inv.s, INV_N, I_COAL, 3);
+    slots_add(sp->inv.s, INV_N, B_IRON_ORE, 2);
+    slots_add(sp->inv.s, INV_N, I_APPLE, 2);
+    sp->health = 14;
+    sp->food = 12;
+    if (record_to) recording = rec_start(&rec, record_to, w->seed, w->gen, sp);
     for (t = 0; t < 1200; t++) {
         in.press = 0; in.op = 0; in.a = in.b = 0; in.craft = 0;
         if (t < 600) {
@@ -2320,11 +2324,11 @@ uint32_t sim_scripted(World *w, const char *record_to)
             }
             if (t == 620) {                              /* find the apples and the table and put them in the hotbar */
                 int i;
-                for (i = HOTBAR_N; i < INV_N; i++) if (s.inv.s[i].item == I_APPLE) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 5; }
+                for (i = HOTBAR_N; i < INV_N; i++) if (sp->inv.s[i].item == I_APPLE) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 5; }
             }
             if (t == 621) {
                 int i;
-                for (i = HOTBAR_N; i < INV_N; i++) if (s.inv.s[i].item == B_TABLE) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 6; }
+                for (i = HOTBAR_N; i < INV_N; i++) if (sp->inv.s[i].item == B_TABLE) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 6; }
             }
             if (t == 630) { in.sel = 5; in.op = OP_EAT; }
             if (t >= 640 && t < 700) { in.sel = 0; in.held = SIM_BREAK; in.pitch = -PITCH_MAX; }   /* dig down by hand */
@@ -2339,15 +2343,15 @@ uint32_t sim_scripted(World *w, const char *record_to)
             if (t != 620 && t != 621 && in.op == OP_MOVE) in.op = 0;
             if (t >= 640 && in.sel == 0 && t % 200 == 100) {   /* hold the pickaxe if there is one */
                 int i;
-                for (i = 0; i < INV_N; i++) if (s.inv.s[i].item == I_WOOD_PICK) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 0; }
+                for (i = 0; i < INV_N; i++) if (sp->inv.s[i].item == I_WOOD_PICK) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 0; }
             }
         }
-        world_set_center(w, floor_shift(fx_floor(s.pl.x), 4), floor_shift(fx_floor(s.pl.z), 4));
+        world_set_center(w, floor_shift(fx_floor(sp->pl.x), 4), floor_shift(fx_floor(sp->pl.z), 4));
         while (world_stream(w, 1)) { }
-        if (!(sim_step(w, &s, &in) & SIM_EV_STALL) && recording) rec_tick(&rec, &in);
+        if (!(sim_step(w, sp, &in) & SIM_EV_STALL) && recording) rec_tick(&rec, &in);
     }
-    if (recording) rec_finish(&rec, &s);
-    return sim_digest(&s);
+    if (recording) rec_finish(&rec, sp);
+    return sim_digest(sp);
 }
 
 uint32_t sim_selftest(World *w) { return sim_scripted(w, NULL); }
