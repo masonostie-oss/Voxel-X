@@ -860,7 +860,7 @@ void tex_generate(int t, uint16_t out[256])
             if (th(t + 1, x, y / 4) % 7 == 0) c = tone(196, 186, 160, 0);   /* a darker fibre now and then */
             break;
         case T_MUSH_PORES:                                                /* 0.9.7: gills under a cap, or a stem's cut end */
-            c = ((x + (y >> 1)) & 1) ? tone(214, 182, 156, (int)(h % 3) - 2) : tone(232, 208, 184, (int)(h % 3));
+            c = ((x + (y >> 1)) & 1) ? tone(214, 182, 156, ((int)(h % 3) - 1) * 6) : tone(232, 208, 184, ((int)(h % 3) - 1) * 5);
             if ((x & 7) == 7 || (y & 7) == 7) c = tone(176, 146, 122, 0);
             break;
         default:

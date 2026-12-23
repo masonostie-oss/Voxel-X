@@ -1743,7 +1743,7 @@ static void test_gaps071(void)
     step_n(w, &s, &in, 4);
     CHECK(!has_prop(w, 2, 101, 14, "open=true") && state_base(world_get(w, 2, 102, 14)) == B_IRON_DOOR, "and shuts them again");
 
-    /* armor: cuts a creature's hit and wears; falls go straight through */
+    /* armor: cuts a creature's hit and wears; 0.9.7: and a fall, as in Beta */
     s.health = 20;
     s.armor[0].item = I_IRON_HELMET; s.armor[0].count = 1;
     s.armor[1].item = I_IRON_CHEST; s.armor[1].count = 1;
@@ -1753,8 +1753,8 @@ static void test_gaps071(void)
     sim_hurt(&s, 10, HURT_MOB + MOB_ZOMBIE);
     CHECK(s.health == 18 && s.armor[1].used == 2, "armor takes 80% of a hit and wears");
     before = s.health;
-    sim_hurt(&s, 3, HURT_FALL);
-    CHECK(s.health == before - 3, "armor does nothing for a fall");
+    sim_hurt(&s, 5, HURT_FALL);
+    CHECK(s.health == before - 1, "0.9.7: armor takes 80% of a fall too");
     s.armor[3].used = (uint16_t)(item_info(I_IRON_BOOTS)->uses - 1);
     sim_hurt(&s, 4, HURT_SHOT);
     CHECK(!s.armor[3].count, "worn-out boots break");
@@ -3501,7 +3501,8 @@ static void test_gen09(void)
         gen_section(4242, 4, x * 3, sy, z * 3 - 1, s4);
         h = ov_crc32_blocks(h, s4);
     }
-    CHECK(h == 0x890733C8u, "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.4: was 489616D1; only the thin
+    CHECK(h == 0x9C7DF586u, "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+                                                                      * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
 
@@ -4604,7 +4605,8 @@ static void test_speed091(void)
         gh[gen - 1] = ov_crc32_blocks(gh[gen - 1], out);
     }
     /* 0.9.4: 3 and 5 were A75ADFB8 and 81E004BF; thin snow over cave openings went, every other cell is the same */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x22C09510u && gh[3] == 0x67D9B806u && gh[4] == 0x6B1E382Au,   /* 0.9.3: 3 and 5 were
+    /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xC77FB33Au && gh[3] == 0x67D9B806u && gh[4] == 0xCA17E9B5u,   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5279,7 +5281,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-        CHECK(nh == 0x555AAD0Fu, "0.9.4 the Nether's terrain is unchanged");   /* was 2BF08D08 before the floating-snow fix: the
+        CHECK(nh == 0xACA7F84Fu, "0.9.4 the Nether's terrain is unchanged");   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
 
@@ -5406,7 +5408,8 @@ static void test_dsi094(void)
      * gives FF52968E and 1FDA7426, and the speed changes on top of it give the same, so they still change nothing */
     CHECK(mesh == 0xFF52968Eu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x1FDA7426u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");
+    CHECK(blast == 0x6CC73A23u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 0.9.7: was 1FDA7426;
+                                                     * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
 
     /* 4. the remembered column: a slot reused by a column far away is never taken for the old one */
@@ -5817,7 +5820,8 @@ static void test_tex096(void)
     for (k = 0, m = 0; k < 256; k++) m += a[k] != b[k];
     CHECK(m > 200, "the oak door has its own texture (it wore the sponge's)");
     printf("  tex 0.9.6: %d textures, %d icons, checksum %08X\n", T_COUNT, I_END - I_STICK, (unsigned)sum);
-    CHECK(sum == 0x11E70927u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+    /* 0.9.7: was 11E70927 with 204 textures; the four huge mushroom textures were added at the end */
+    CHECK(sum == 0x22E1A94Eu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
 }
 
 static void test_fixes081(void)
