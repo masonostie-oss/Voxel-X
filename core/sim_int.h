@@ -120,4 +120,9 @@ void mobx_pack(const Mob *m, uint8_t *o);
 void mobx_unpack(Mob *m, const uint8_t *o);
 void fall_pack(const Fall *f, uint8_t *o);
 void fall_unpack(Fall *f, const uint8_t *o);
+/* 0.9.7: statistics hooks (core/stats.c): they only add to the Stats being counted, never change the game */
+void     stats_mined(int id);
+void     stats_dealt(int dmg);
+void     stats_kill(int kind);
+void     stats_taken(int dmg);
 #endif

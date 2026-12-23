@@ -476,6 +476,10 @@ typedef struct {
     Slot s[CHEST_N];
 } BlockEnt;
 int  sign_char(const BlockEnt *e, int i);         /* 0.8: a sign's letter at i (0..SIGN_CHARS-1), a space if none */
+/* 0.9.7: double chests. Two chests side by side are one chest of 54 slots, as in Beta 1.7.3; the half further west or
+ * north is the top. Where the other half of the chest at x, y, z is (0 none: also not a chest) */
+enum { CHEST_PAIR_NONE, CHEST_PAIR_WEST, CHEST_PAIR_EAST, CHEST_PAIR_NORTH, CHEST_PAIR_SOUTH };
+int  chest_pair(const World *w, int32_t x, int32_t y, int32_t z);
 int  sign_line(const BlockEnt *e, int line, char out[SIGN_COLS + 1]);   /* one line's text (out may be NULL); returns its length */
 /* a sign block's facing (0 south, 1 north, 2 east, 3 west: the way its front looks), -1 if id is not a sign;
  * *wall (may be NULL) says whether it hangs on a wall or stands on a post */
@@ -500,7 +504,8 @@ enum { SIM_BREAK = 1, SIM_PLACE = 2, SIM_FLY = 4, SIM_PAUSED = 8,   /* PAUSED: m
        SIM_SPRINT = 16,                /* 0.9.4 (held): the player wants to sprint (the Sim says whether they can) */
        SIM_AUTOJUMP = 32 };            /* 0.9.4 (held): auto-jump is on: walking into a one-block rise jumps */
 /* screen actions, one per tick. Slots: 0..35 the inventory, SLOT_C + i the open chest or furnace */
-enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP, OP_TEXT };   /* 0.8: OP_TEXT types a into the open sign (8 rubs out, 10 next line) */
+enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP, OP_TEXT,   /* 0.8: OP_TEXT types a into the open sign (8 rubs out, 10 next line) */
+       OP_SORT, OP_MATCH };            /* 0.9.7: sort the open chest; move every stack whose item the chest already holds into it */
 #define SLOT_C 64
 typedef struct {
     int8_t   fwd, strafe;
@@ -681,6 +686,8 @@ typedef struct {
     int32_t   ach_cart_x, ach_cart_z;
     fx32      ach_pig_top;
     uint8_t   sprinting;              /* 0.9.4: the player sprinted this tick (worked out each tick from SimIn: not saved, packed or hashed) */
+    uint8_t   open_pair;              /* 0.9.7: the open chest's other half (CHEST_PAIR_*, 0 none), found again each tick from the
+                                       * world: not saved, packed or hashed. With one, SLOT_C + 0..53 run top half, then bottom */
 } Sim;
 /* 0.9: weather (core/weather.c) */
 int      sim_sky_dark(const Sim *s);  /* sky_dark, dimmed further by rain (3 levels by day) and thunderstorms (5) */
@@ -845,6 +852,38 @@ int      map_flush(MapStore *ms);             /* writes every changed map; 1 = a
 int      map_colour_of(bid_t id);             /* MC_* for a block state */
 void     map_rgb(int px, uint8_t rgb[3]);     /* a pixel's colour, 0..255 a channel (unseen: a paper colour) */
 int      map_number(uint16_t used);           /* map_N's N for a stack's used value, -1 for a blank map */
+
+/* ---- 0.9.7: statistics (core/stats.c). Kept out of the Sim: sim_step_stats counts what a tick did into a Stats (the
+ * world's, and the all-worlds totals) through a few hooks that only add numbers, so no rule, digest or replay changes.
+ * A world keeps its own in stats.txt in its folder; the totals live in the game's data folder. Distances are in cm */
+enum { SG_TICKS, SG_WALK, SG_SWIM, SG_DIVE, SG_FALL, SG_CLIMB, SG_FLY, SG_CART, SG_BOAT, SG_PIG,
+       SG_JUMPS, SG_DROPPED, SG_DEALT, SG_TAKEN, SG_DEATHS, SG_KILLS, SG_FISH,   /* damage in half hearts */
+       SG_OPENED, SG_CREATED,          /* worlds opened (Beta's saves loaded) and worlds made: counted by the app */
+       SG_MINED, SG_CRAFTED,           /* everything mined and crafted, for the general page */
+       SG_N };
+#define STAT_BLOCKS 256                /* block ids are below 256, plain items from 256 */
+#define STAT_ITEMS  512
+#define STAT_MOBS   32
+typedef struct {
+    uint32_t gen[SG_N];
+    uint32_t mined[STAT_BLOCKS], crafted[STAT_ITEMS], used[STAT_ITEMS], broken[STAT_ITEMS];
+    uint32_t kills[STAT_MOBS];         /* by MOB_* */
+    /* the Records page: deepest dig (lowest y in the overworld), longest life (ticks), nights survived, most mined in a day */
+    int32_t  deepest;
+    uint8_t  has_deepest;
+    uint32_t best_life, nights, best_day;
+    /* a world's own running state (unused in the totals): this life's ticks, the day's mined count, the night under way */
+    uint32_t life, day, day_mined;
+    uint8_t  day_set, night_on, night_ok;
+    uint32_t carry[SG_PIG + 1];        /* distance not yet a whole cm, in fx x 100 (not saved) */
+} Stats;
+const char *stats_name(int g);         /* "Distance walked" and so on */
+int  stats_is_dist(int g);
+/* one tick of the game as sim_step, counted into world and all (either may be NULL) */
+uint32_t sim_step_stats(World *w, Sim *s, const SimIn *in, Stats *world, Stats *all);
+void stats_count(Stats *world, Stats *all, int g, uint32_t n);   /* the app's own (SG_OPENED, SG_CREATED) */
+int  stats_save(const Stats *st, const char *path);   /* 1 = written (path.tmp, then renamed) */
+int  stats_load(Stats *st, const char *path);         /* 0 = no file (st is zeroed); unknown lines are skipped */
 
 /* ---- determinism self-check ---- */
 uint32_t core_check(World *w);

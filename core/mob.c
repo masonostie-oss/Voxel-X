@@ -292,6 +292,10 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
     if (dmg >= m->health && by && (m->kind == MOB_ZOMBIE || m->kind == MOB_SKELETON || m->kind == MOB_CREEPER
                                    || m->kind == MOB_SPIDER || m->kind == MOB_PIGMAN))
         sim_achieve(s, ACH_MONSTER);                    /* 0.9.3: Beta's monsters (not slimes or ghasts) */
+    if (by) {                                           /* 0.9.7: statistics, counts only */
+        stats_dealt(dmg >= m->health ? m->health : dmg);
+        if (dmg >= m->health) stats_kill(m->kind);
+    }
     if (dmg >= m->health) mob_die(s, m);
     else {
         m->health = (uint8_t)(m->health - dmg);
