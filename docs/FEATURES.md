@@ -135,6 +135,17 @@ The short overview and how to run the game are in the [README](../README.md); th
 - With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
 - A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
 
+## The last Beta gaps, past Beta (0.9.7)
+- **Difficulty:** Peaceful, Easy, Normal and Hard for each world, picked on the New World screen and changeable any time from the pause menu. Peaceful has no monsters, heals you slowly and keeps you fed. Easy softens monster hits and starving stops at 5 hearts; Hard hits harder and starving can kill. Normal plays as before. Old worlds open on Normal.
+- **Smooth lighting (PC):** light blends across each block's corners with soft shadows in inside corners. On by default, in Settings > World. The DSi stays flat-lit: smooth light would need about twice the quads it can draw.
+- **Large chests:** two chests side by side join into one 54-slot chest; a third can't join. The chest screen shows the two halves in turn, with Sort and Move matching buttons beside Take all and Put all.
+- **Statistics:** a Statistics screen in the pause menu, for this world or all worlds: time, distances, jumps, blocks mined, items made, used and broken, damage, deaths, creatures and fish. A Records page keeps your deepest dig, longest life, nights survived and most blocks mined in a day.
+- **Paintings:** 26 original pictures from 1 x 1 up to 4 x 4. Placing one picks among the largest that fit; sneak and use to step to the next one that fits.
+- **Signs:** standing signs face 16 ways. A dye colours the writing, glowstone dust makes it glow, and using a sign lets you write on it again.
+- **Damage:** armour also cuts fall, fire, lava, drowning, suffocation and lightning damage. Creatures take fall damage (not chickens or slimes) and drown, except squid and ghasts.
+- **Mushrooms:** they spread slowly in dim light and pop off in bright light, and bone meal grows a huge brown or red mushroom.
+- Worlds from earlier versions open and keep their land. Replays from earlier versions don't play in 0.9.7.
+
 ## A visual pass (0.9.6)
 
 - **Sky:** a sun that rises in the east and a moon opposite it, stars at night, a warm band low in the sky at sunrise and sunset, and clouds drifting east. Rain greys the sky and hides the sun, moon and stars. None of it shows in the Nether or underground. The PC has a full colour dome and a Clouds setting (Off, Flat or 3D, in the World tab); the DSi draws the horizon colour, the sunrise band, a few flat clouds and 24 stars.

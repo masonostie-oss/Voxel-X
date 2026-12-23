@@ -132,4 +132,9 @@ void     rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls);   /
 int      rules_mushroom_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r);   /* 1 if it changed */
 int      rules_huge_mushroom(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* bone meal: 1 if it grew */
 void     mob_hurt_env(Sim *s, Mob *m, int dmg);         /* core/mob.c: a fall or drowning (no knock back, no anger) */
+/* 0.9.7: statistics hooks (core/stats.c): they only add to the Stats being counted, never change the game */
+void     stats_mined(int id);
+void     stats_dealt(int dmg);
+void     stats_kill(int kind);
+void     stats_taken(int dmg);
 #endif

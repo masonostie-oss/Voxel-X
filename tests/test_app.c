@@ -1712,6 +1712,250 @@ static void test_looks097(const Platform *p)
     printf("0.9.7 smooth lighting, paintings and signs ok\n");
 }
 
+/* 0.9.7: large chests (two side by side, never three; Sort and Move matching) and statistics (counted beside the Sim,
+ * never in it; per world and every world; records; files that load back, skipping what they don't know) */
+static int stores_place(World *w, Sim *s, int32_t cx, int32_t y0, int32_t z0)
+{
+    SimIn in;
+    world_set(w, cx, y0 + 1, z0 + 2, B_STONE);       /* something to put it against */
+    CHECK(world_get(w, cx, y0 + 1, z0 + 2) == B_STONE);
+    s->pl.x = FXI(cx) + 2048; s->pl.y = FXI(y0); s->pl.z = FXI(z0) + 2048;
+    s->pl.vx = s->pl.vy = s->pl.vz = 0;
+    s->inv.s[0].item = B_CHEST; s->inv.s[0].count = 1; s->inv.s[0].used = 0;
+    s->place_wait = 0; s->open = OPEN_NONE;
+    memset(&in, 0, sizeof(in));
+    in.press = in.held = SIM_PLACE;
+    sim_step(w, s, &in);
+    world_set(w, cx, y0 + 1, z0 + 2, B_AIR);
+    return state_base(world_get(w, cx, y0 + 1, z0 + 1)) == B_CHEST;
+}
+static int stores_total(const Sim *s, item_t it)    /* on the ground and carried */
+{
+    int i, n = 0;
+    for (i = 0; i < DROP_MAX; i++) if (s->drop[i].k.count && s->drop[i].k.item == it) n += s->drop[i].k.count;
+    for (i = 0; i < INV_N; i++) if (s->inv.s[i].count && s->inv.s[i].item == it) n += s->inv.s[i].count;
+    return n;
+}
+static void stores_slot(Slot *k, item_t it, int n, int used)
+{
+    k->item = it; k->count = (uint8_t)n; k->pad = 0; k->used = (uint16_t)used;
+}
+
+static void test_stores097(const Platform *p)
+{
+    static Sim s, s2, first;
+    static Stats st, st2, st3, was;
+    World *w;
+    BlockEnt *ea, *eb;
+    SimIn in;
+    Input key;
+    char path[96];
+    int32_t bx, bz, y0 = 110, x, y;
+    int i, found, lo, hi, clip0 = app_text_clipped(NULL);
+    uint32_t ev, day;
+    (void)p;
+
+    tap(128, 83); tap(128, 74); tap(128, 152);       /* Play, New World, Create: survival */
+    load_world();
+    w = sc.w;
+    s = *app_sim();
+    CHECK(!s.creative);
+    bx = fx_floor(s.pl.x); bz = fx_floor(s.pl.z);
+    for (x = bx - 1; x <= bx + 8; x++)               /* a clear shelf high up, a floor to stand on */
+        for (y = y0 - 1; y <= y0 + 3; y++)
+            for (i = 0; i < 4; i++) {
+                bid_t want = y == y0 - 1 && !i ? B_STONE : B_AIR;
+                world_set(w, x, y, bz + i, want);
+                CHECK(world_get(w, x, y, bz + i) == want);
+            }
+
+    /* two make a pair; a third beside a pair, or one between two, is refused */
+    CHECK(stores_place(w, &s, bx, y0, bz));
+    CHECK(chest_pair(w, bx, y0 + 1, bz + 1) == CHEST_PAIR_NONE);
+    CHECK(stores_place(w, &s, bx + 1, y0, bz));
+    CHECK(chest_pair(w, bx, y0 + 1, bz + 1) == CHEST_PAIR_EAST && chest_pair(w, bx + 1, y0 + 1, bz + 1) == CHEST_PAIR_WEST);
+    CHECK(world_get(w, bx, y0 + 1, bz + 1) == world_get(w, bx + 1, y0 + 1, bz + 1));   /* both face the same way */
+    CHECK(!stores_place(w, &s, bx + 2, y0, bz));
+    CHECK(s.inv.s[0].count == 1);                    /* the refused chest stays in the hand */
+    CHECK(stores_place(w, &s, bx + 4, y0, bz));
+    CHECK(stores_place(w, &s, bx + 6, y0, bz));
+    CHECK(!stores_place(w, &s, bx + 5, y0, bz));
+    CHECK(chest_pair(w, bx + 4, y0 + 1, bz + 1) == CHEST_PAIR_NONE);
+    printf("0.9.7 large chests: a pair joins, a third is refused\n");
+
+    /* opening either half shows both, the west half on top */
+    memset(&s.inv.s[0], 0, sizeof(Slot));
+    s.pl.x = FXI(bx + 1) + 2048;
+    s.place_wait = 0;
+    memset(&in, 0, sizeof(in));
+    in.press = in.held = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    CHECK((ev & SIM_EV_OPEN_CHEST) && s.open == OPEN_CHEST && s.open_x == bx + 1 && s.open_pair == CHEST_PAIR_WEST);
+    ea = sim_ent(&s, bx, y0 + 1, bz + 1); eb = sim_ent(&s, bx + 1, y0 + 1, bz + 1);
+    CHECK(ea && eb && ea != eb);
+    CHECK(sim_slot(&s, SLOT_C) == &ea->s[0] && sim_slot(&s, SLOT_C + 26) == &ea->s[26]);
+    CHECK(sim_slot(&s, SLOT_C + 27) == &eb->s[0] && sim_slot(&s, SLOT_C + 53) == &eb->s[26] && !sim_slot(&s, SLOT_C + 54));
+    memset(&in, 0, sizeof(in));
+    in.held = SIM_PAUSED;
+    s2 = s;
+    sim_step(w, &s, &in);                            /* a paused tick, counted or not, is the same tick */
+    sim_step_stats(w, &s2, &in, &st, &st2);
+    CHECK(!memcmp(&s, &s2, sizeof(s)) && s.open_pair == CHEST_PAIR_WEST);
+    memset(&st, 0, sizeof(st)); memset(&st2, 0, sizeof(st2));
+
+    /* Sort: like stacks merged, ordered by item then wear, and the same whatever the start */
+    stores_slot(&ea->s[5], B_COBBLE, 10, 0); stores_slot(&eb->s[3], B_COBBLE, 60, 0);
+    stores_slot(&ea->s[0], B_DIRT, 3, 0); stores_slot(&eb->s[0], B_DIRT, 63, 0);
+    stores_slot(&eb->s[26], I_IRON_SWORD, 1, 5); stores_slot(&ea->s[10], I_IRON_SWORD, 1, 2);
+    in.op = OP_SORT;
+    sim_step(w, &s, &in);
+    lo = B_DIRT < B_COBBLE ? B_DIRT : B_COBBLE; hi = B_DIRT < B_COBBLE ? B_COBBLE : B_DIRT;
+    CHECK(ea->s[0].item == lo && ea->s[0].count == 64 && ea->s[1].item == lo && ea->s[1].count == (lo == B_DIRT ? 2 : 6));
+    CHECK(ea->s[2].item == hi && ea->s[2].count == 64 && ea->s[3].item == hi && ea->s[3].count == (hi == B_DIRT ? 2 : 6));
+    CHECK(ea->s[4].item == I_IRON_SWORD && ea->s[4].used == 2 && ea->s[5].item == I_IRON_SWORD && ea->s[5].used == 5);
+    for (i = 6; i < 2 * CHEST_N; i++) CHECK(!sim_slot(&s, SLOT_C + i)->count);
+    memcpy(first.ent, s.ent, sizeof(first.ent));
+    for (i = 0; i < 6; i++) { Slot t = ea->s[i]; memset(&ea->s[i], 0, sizeof(t)); eb->s[26 - 3 * i] = t; }   /* scattered */
+    { Slot t = eb->s[26]; t.count = 30; eb->s[26] = t; stores_slot(&ea->s[8], t.item, 34, 0); }       /* and split */
+    sim_step(w, &s, &in);
+    CHECK(!memcmp(first.ent, s.ent, sizeof(first.ent)));
+
+    /* Move matching: what the chest already holds goes in, onto its stacks first; the rest stays */
+    stores_slot(&s.inv.s[12], B_COBBLE, 20, 0);
+    stores_slot(&s.inv.s[3], B_DIRT, 5, 0);
+    stores_slot(&s.inv.s[20], I_APPLE, 7, 0);
+    in.op = OP_MATCH;
+    sim_step(w, &s, &in);
+    CHECK(!s.inv.s[12].count && !s.inv.s[3].count && s.inv.s[20].count == 7);
+    for (found = 0, i = 0; i < 2 * CHEST_N; i++) {
+        const Slot *k = sim_slot(&s, SLOT_C + i);
+        if (k->count && k->item == B_COBBLE) found += k->count;
+        CHECK(!k->count || k->item != I_APPLE);
+    }
+    CHECK(found == 90 && ea->s[lo == B_COBBLE ? 1 : 3].count == 26);
+    printf("0.9.7 large chests: sort and move matching\n");
+
+    /* the chest screen, through the app: the lower half, Sort, Move matching */
+    stores_slot(&eb->s[20], B_DIRT, 1, 0);
+    *app_sim() = s;
+    frame(NULL); frame(NULL);
+    dump("build/t_app/stores097_top.raw", is_ds ? bot_px : top_px);
+    ea = sim_ent(app_sim(), bx, y0 + 1, bz + 1); eb = sim_ent(app_sim(), bx + 1, y0 + 1, bz + 1);
+    CHECK(app_sim()->open == OPEN_CHEST && app_sim()->open_pair);
+    tap(130, 83);                                    /* Sort */
+    CHECK(!eb->s[20].count && ea->s[lo == B_DIRT ? 1 : 3].count == 8);
+    stores_slot(&eb->s[0], B_GRAVEL, 5, 0);          /* the lower half's first slot */
+    found = CHEST_N;
+    tap(22, 58);                                     /* Lower */
+    frame(NULL);
+    dump("build/t_app/stores097_lower.raw", is_ds ? bot_px : top_px);
+    CHECK(!app_sim()->inv.s[9].count);
+    tap(47 + ((found - CHEST_N) % 9) * 18 + 9, 18 + ((found - CHEST_N) / 9) * 18 + 9);   /* pick the gravel up */
+    tap(11, 107);                                    /* and put it in the first main row slot */
+    CHECK(app_sim()->inv.s[9].item == B_GRAVEL && app_sim()->inv.s[9].count == 5);
+    stores_slot(&eb->s[25], B_GRAVEL, 1, 0);
+    tap(194, 83);                                    /* Move matching */
+    CHECK(!app_sim()->inv.s[9].count && eb->s[25].count == 6);
+    tap(246, 8);                                     /* X: close */
+    CHECK(app_sim()->open == OPEN_NONE && app_wants_mouse());
+    s = *app_sim();
+    printf("0.9.7 large chest screen: both halves, sort, move matching\n");
+
+    /* breaking one half spills only that half; it is counted as mined */
+    ea = sim_ent(&s, bx, y0 + 1, bz + 1); eb = sim_ent(&s, bx + 1, y0 + 1, bz + 1);
+    stores_slot(&eb->s[4], B_SAND, 33, 0);
+    for (found = 0, i = 0; i < CHEST_N; i++) if (ea->s[i].count && ea->s[i].item == B_COBBLE) found += ea->s[i].count;
+    found += stores_total(&s, B_COBBLE);
+    s.pl.x = FXI(bx) + 2048; s.pl.y = FXI(y0); s.pl.z = FXI(bz) + 2048;
+    memset(&in, 0, sizeof(in));
+    in.held = SIM_BREAK; in.press = SIM_BREAK;
+    for (i = 0; i < 1200 && state_base(world_get(w, bx, y0 + 1, bz + 1)) == B_CHEST; i++) {
+        sim_step_stats(w, &s, &in, &st, &st2);
+        in.press = 0;
+    }
+    CHECK(state_base(world_get(w, bx, y0 + 1, bz + 1)) != B_CHEST);
+    for (i = 0; i < 10; i++) sim_step_stats(w, &s, &in, &st, &st2);
+    eb = sim_ent(&s, bx + 1, y0 + 1, bz + 1);
+    CHECK(stores_total(&s, B_COBBLE) == found && stores_total(&s, B_SAND) == 0 && eb && eb->s[4].count == 33);
+    CHECK(chest_pair(w, bx + 1, y0 + 1, bz + 1) == CHEST_PAIR_NONE);
+    CHECK(st.mined[B_CHEST] == 1 && st.gen[SG_MINED] == 1 && st2.mined[B_CHEST] == 1 && st.best_day == 1 && st2.best_day == 1);
+    CHECK(st.gen[SG_TICKS] > 10 && st.gen[SG_TICKS] == st2.gen[SG_TICKS] && st.life == st.gen[SG_TICKS]);
+    CHECK(st.has_deepest && st.deepest == y0 && st2.deepest == y0);
+    printf("0.9.7 large chests: a broken half spills only its own\n");
+
+    /* records: a night lived through counts at dawn; one with a death in it does not */
+    memset(&in, 0, sizeof(in));
+    day = s.time / DAY_TICKS + 1;
+    s.time = day * DAY_TICKS + 1000; sim_step_stats(w, &s, &in, &st, &st2);
+    s.time = day * DAY_TICKS + 15000; sim_step_stats(w, &s, &in, &st, &st2);
+    CHECK(st.night_on && st.night_ok && st.nights == 0);
+    s.time = (day + 1) * DAY_TICKS + 10; sim_step_stats(w, &s, &in, &st, &st2);
+    CHECK(st.nights == 1 && st2.nights == 1 && st.day == day + 1 && !st.day_mined);
+    s.time = (day + 1) * DAY_TICKS + 15000; sim_step_stats(w, &s, &in, &st, &st2);
+    i = (int)st.life;
+    s.health = 0;
+    ev = sim_step_stats(w, &s, &in, &st, &st2);
+    CHECK((ev & SIM_EV_DIED) && st.gen[SG_DEATHS] == 1 && st2.gen[SG_DEATHS] == 1 && !st.life && st.best_life >= (uint32_t)i);
+    s.time = (day + 2) * DAY_TICKS + 10; sim_step_stats(w, &s, &in, &st, &st2);
+    CHECK(st.nights == 1 && st.life == 1);
+    printf("0.9.7 records: nights %lu, longest life %lu ticks, deepest y %ld\n", (unsigned long)st.nights,
+           (unsigned long)st.best_life, (long)st.deepest);
+
+    /* files: back as they were; lines from a newer version skipped; no file, all zero */
+    CHECK(stats_save(&st, "build/t_app/stats097.txt"));
+    { FILE *f = fopen("build/t_app/stats097.txt", "a"); CHECK(f); fputs("future.thing=5\nnot a line\nfuture=9\n", f); fclose(f); }
+    CHECK(stats_load(&st3, "build/t_app/stats097.txt"));
+    CHECK(!memcmp(st3.gen, st.gen, sizeof(st.gen)) && !memcmp(st3.mined, st.mined, sizeof(st.mined))
+          && !memcmp(st3.used, st.used, sizeof(st.used)) && st3.nights == st.nights && st3.best_life == st.best_life
+          && st3.deepest == st.deepest && st3.has_deepest && st3.day == st.day && st3.night_ok == st.night_ok);
+    CHECK(!stats_load(&st3, "build/t_app/no-such-stats.txt") && !st3.gen[SG_TICKS] && !st3.has_deepest);
+
+    /* through the app: a fall counts as fallen and as damage taken, a jump as a jump, walking as walked */
+    was = *app_stats(0);
+    CHECK(was.gen[SG_OPENED] == 1 && was.gen[SG_CREATED] == 1 && was.gen[SG_TICKS] > 0);
+    app_sim()->pl.y = FXI(y0 + 12); app_sim()->fall_top = app_sim()->pl.y; app_sim()->pl.vy = 0;
+    for (i = 0; i < 300 && (i < 6 || !app_sim()->pl.on_ground); i++) frame(NULL);
+    CHECK(app_sim()->pl.on_ground && app_stats(0)->gen[SG_FALL] >= was.gen[SG_FALL] + 1000);
+    CHECK(app_stats(0)->gen[SG_TAKEN] > was.gen[SG_TAKEN] && app_stats(1)->gen[SG_TAKEN] >= app_stats(0)->gen[SG_TAKEN]);
+    memset(&key, 0, sizeof(key));
+    key.held = K_JUMP;
+    for (i = 0; i < 30; i++) frame(&key);
+    key.held = K_LEFT;
+    for (i = 0; i < 30; i++) frame(&key);
+    CHECK(app_stats(0)->gen[SG_JUMPS] > was.gen[SG_JUMPS] && app_stats(0)->gen[SG_WALK] > was.gen[SG_WALK]);
+    CHECK(app_stats(1)->gen[SG_CREATED] >= 1 && app_stats(1)->gen[SG_OPENED] >= app_stats(1)->gen[SG_CREATED]);
+
+    /* the Statistics screen from the pause menu: every tab, both sets, no text past the screen's edge */
+    press(K_PAUSE);
+    tap(179, 181);                                   /* Statistics */
+    frame(NULL);
+    dump("build/t_app/stats097_general.raw", is_ds ? bot_px : top_px);
+    tap(74, 24); frame(NULL);                        /* Blocks */
+    tap(116, 24); frame(NULL);                       /* Items */
+    tap(167, 24); frame(NULL);                       /* Creatures */
+    tap(224, 24); frame(NULL);                       /* Records */
+    dump("build/t_app/stats097_records.raw", is_ds ? bot_px : top_px);
+    tap(138, 178); frame(NULL);                      /* All worlds */
+    for (i = 0; i < 5; i++) { tap(26 + i * 50, 24); frame(NULL); }
+    CHECK(app_text_clipped(NULL) == clip0);
+    tap(220, 178);                                   /* Back */
+    tap(128, 158);                                   /* Save and Quit */
+    CHECK(!app_wants_mouse());
+
+    /* the files: the world's in its folder, every world's beside settings.txt */
+    CHECK(stats_load(&st3, "build/t_app/stats.txt") && st3.gen[SG_TICKS] >= app_stats(0)->gen[SG_TICKS]
+          && st3.gen[SG_CREATED] >= 1);
+    for (found = 0, i = 1; i < 200 && !found; i++) {
+        snprintf(path, sizeof(path), "build/t_app/saves/world%d/stats.txt", i);
+        found = stats_load(&st3, path) && st3.gen[SG_TICKS] == app_stats(0)->gen[SG_TICKS] && st3.gen[SG_FALL] == app_stats(0)->gen[SG_FALL];
+    }
+    CHECK(found && st3.gen[SG_CREATED] == 1 && st3.gen[SG_TAKEN] > 0);
+    CHECK(save_is_world_file("stats.txt"));
+    printf("0.9.7 statistics: ticks %lu, walked %lu cm, fell %lu cm, jumps %lu; files ok\n",
+           (unsigned long)st3.gen[SG_TICKS], (unsigned long)st3.gen[SG_WALK], (unsigned long)st3.gen[SG_FALL],
+           (unsigned long)st3.gen[SG_JUMPS]);
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -2125,6 +2369,7 @@ int main(int argc, char **argv)
     test_fx096(&p);
     test_sky096();                                   /* 0.9.6 */
     test_looks097(&p);                               /* 0.9.7 */
+    test_stores097(&p);                              /* 0.9.7 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");

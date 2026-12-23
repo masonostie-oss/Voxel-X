@@ -191,12 +191,29 @@ static void sign_type(Sim *s, int c)
     else if (c >= 32 && c < 127 && len < SIGN_COLS) sign_set(e, line * SIGN_COLS + len, c);
 }
 
+/* 0.9.7: large chests */
+static const int8_t PAIR_DX[5] = { 0, -1, 1, 0, 0 }, PAIR_DZ[5] = { 0, 0, 0, -1, 1 };
+int chest_pair(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    int d;
+    if (y < 0 || y >= WORLD_H || state_base(world_get(w, x, y, z)) != B_CHEST) return CHEST_PAIR_NONE;
+    for (d = 1; d <= 4; d++) if (state_base(world_get(w, x + PAIR_DX[d], y, z + PAIR_DZ[d])) == B_CHEST) return d;
+    return CHEST_PAIR_NONE;
+}
+
 Slot *sim_slot(Sim *s, int n)
 {
     BlockEnt *e;
     if (n >= 0 && n < INV_N) return &s->inv.s[n];
     if (n >= SLOT_ARMOR && n < SLOT_ARMOR + ARMOR_N) return &s->armor[n - SLOT_ARMOR];   /* 0.7.1 */
     if (n < SLOT_C || (s->open != OPEN_CHEST && s->open != OPEN_FURNACE && s->open != OPEN_DISPENSER)) return NULL;
+    if (s->open == OPEN_CHEST && s->open_pair >= 1 && s->open_pair <= 4) {   /* 0.9.7: a large chest, top half first */
+        int i = n - SLOT_C, d = s->open_pair, top_other = d == CHEST_PAIR_WEST || d == CHEST_PAIR_NORTH;
+        if (i >= 2 * CHEST_N) return NULL;
+        if (top_other == (i < CHEST_N)) e = sim_ent(s, s->open_x + PAIR_DX[d], s->open_y, s->open_z + PAIR_DZ[d]);
+        else e = sim_ent(s, s->open_x, s->open_y, s->open_z);
+        return e && e->kind == ENT_CHEST ? &e->s[i % CHEST_N] : NULL;
+    }
     e = sim_ent(s, s->open_x, s->open_y, s->open_z);
     if (!e || n - SLOT_C >= (e->kind == ENT_CHEST || e->kind == ENT_CART ? CHEST_N : e->kind == ENT_DISPENSER ? DISPENSER_N : 3)) return NULL;   /* 0.9: a storage cart's 27, a dispenser's 9 */
     return &e->s[n - SLOT_C];
@@ -852,6 +869,7 @@ static uint32_t hurt(Sim *s, int dmg, int cause)
         if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
     }
     s->last_hurt = (uint8_t)cause;
+    stats_taken(dmg >= s->health ? s->health : dmg);    /* 0.9.7: counts only */
     s->health = (uint8_t)(dmg >= s->health ? 0 : s->health - dmg);
     s->hash = mix32(s->hash, 0xD0000000u | (uint32_t)dmg);
     return SIM_EV_HURT;
@@ -977,6 +995,108 @@ static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t 
     return &s->ent[i];
 }
 
+/* 0.9.7: the open chest's other half, found again from the world; a dungeon chest nobody opened yet gets its loot */
+static void chest_pair_open(const World *w, Sim *s)
+{
+    int d;
+    s->open_pair = 0;
+    if (s->open != OPEN_CHEST || (s->open_y == CART_ENT_Y && s->open_z == CART_ENT_Z)) return;
+    d = chest_pair(w, s->open_x, s->open_y, s->open_z);
+    if (!d) return;
+    if (!sim_ent(s, s->open_x + PAIR_DX[d], s->open_y, s->open_z + PAIR_DZ[d])
+        && !loot_ent(w, s, s->open_x + PAIR_DX[d], s->open_y, s->open_z + PAIR_DZ[d])) return;   /* no room: one half shows */
+    s->open_pair = (uint8_t)d;
+}
+
+/* 0.9.7: a chest may go here: not beside two chests, nor beside a chest that already has its other half (Beta) */
+static int chest_place_ok(const World *w, int32_t x, int32_t y, int32_t z, int *pair)
+{
+    int d, n = 0;
+    *pair = 0;
+    for (d = 1; d <= 4; d++) {
+        int32_t nx = x + PAIR_DX[d], nz = z + PAIR_DZ[d];
+        if (state_base(world_get(w, nx, y, nz)) != B_CHEST) continue;
+        if (++n > 1 || chest_pair(w, nx, y, nz)) return 0;
+        *pair = d;
+    }
+    return 1;
+}
+
+/* 0.9.7: the open chest's slots (both halves of a large one) in screen order; returns how many */
+static int chest_slots(Sim *s, Slot **out)
+{
+    int i, n = 0;
+    if (s->open != OPEN_CHEST) return 0;
+    for (i = 0; i < 2 * CHEST_N; i++) {
+        Slot *k = sim_slot(s, SLOT_C + i);
+        if (k) out[n++] = k;
+    }
+    return n;
+}
+
+/* 0.9.7: Sort: like stacks merged, then everything in order of item, wear (or map number) and count, the same order
+ * whatever the chest held where. Past Beta, which has no sort */
+static void chest_sort(Sim *s)
+{
+    Slot *at[2 * CHEST_N], list[2 * CHEST_N];
+    int n = chest_slots(s, at), m = 0, i, j;
+    for (i = 0; i < n; i++) if (at[i]->count) list[m++] = *at[i];
+    for (i = 1; i < m; i++) {                           /* insertion sort: stable, and only 54 at most */
+        Slot k = list[i];
+        for (j = i; j > 0; j--) {
+            const Slot *p = &list[j - 1];
+            if (p->item < k.item || (p->item == k.item && (p->used < k.used || (p->used == k.used && p->count >= k.count)))) break;
+            list[j] = list[j - 1];
+        }
+        list[j] = k;
+    }
+    for (i = 0; i < m; i++) {                           /* fill each stack from the ones after it of the same thing */
+        const ItemInfo *t = item_info(list[i].item);
+        int most = t ? t->stack : 1;
+        for (j = i + 1; j < m && list[i].count < most; j++) {
+            int mv;
+            if (list[j].item != list[i].item || list[j].used != list[i].used || list[j].pad != list[i].pad || !list[j].count) continue;
+            mv = most - list[i].count < list[j].count ? most - list[i].count : list[j].count;
+            list[i].count = (uint8_t)(list[i].count + mv);
+            list[j].count = (uint8_t)(list[j].count - mv);
+        }
+    }
+    for (i = j = 0; i < m; i++) if (list[i].count) list[j++] = list[i];
+    for (i = 0; i < n; i++) {
+        if (i < j) *at[i] = list[i];
+        else memset(at[i], 0, sizeof(*at[i]));
+    }
+}
+
+/* 0.9.7: Move matching: every stack in the inventory (main rows, then the hotbar) whose item the chest already held goes
+ * in, onto stacks of the same thing first, then into empty slots; what does not fit stays */
+static void chest_match(Sim *s)
+{
+    Slot *at[2 * CHEST_N];
+    item_t had[2 * CHEST_N];
+    int n = chest_slots(s, at), nh = 0, i, j, k;
+    for (i = 0; i < n; i++) if (at[i]->count) had[nh++] = at[i]->item;
+    for (k = 0; k < INV_N; k++) {
+        Slot *a = &s->inv.s[k < INV_N - HOTBAR_N ? HOTBAR_N + k : k - (INV_N - HOTBAR_N)];
+        const ItemInfo *t = a->count ? item_info(a->item) : NULL;
+        int found = 0;
+        if (!t) continue;
+        for (j = 0; j < nh && !found; j++) found = had[j] == a->item;
+        if (!found) continue;
+        for (i = 0; i < n && a->count && t->stack > 1; i++) {
+            Slot *b = at[i];
+            int mv;
+            if (!b->count || b->item != a->item || b->used != a->used || b->pad != a->pad || b->count >= t->stack) continue;
+            mv = t->stack - b->count < a->count ? t->stack - b->count : a->count;
+            b->count = (uint8_t)(b->count + mv);
+            a->count = (uint8_t)(a->count - mv);
+        }
+        for (i = 0; i < n && a->count; i++)
+            if (!at[i]->count) { *at[i] = *a; a->count = 0; }
+        if (!a->count) memset(a, 0, sizeof(*a));
+    }
+}
+
 /* 0.9.4: the block entities inside a blast's box, found once per blast: looking each block up among all ENT_MAX
  * entries cost more than the rest of the blast on the DSi. A blast makes no new entry, and an entry it empties has
  * kind 0, so searching only these (in the same order) finds what sim_ent would */
@@ -1067,6 +1187,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
     /* broken ice leaves water (unless there is nothing under it) */
     if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && !IN_NETHER(x) && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
+    stats_mined(state_base(id));                        /* 0.9.7: counts only */
     if (IS_DOOR(state_base(id))) {                      /* a door is two blocks: the other half goes too */
         int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
         if (state_base(world_get(w, x, oy, z)) == state_base(id)) set_block(w, s, x, oy, z, B_AIR);
@@ -1407,7 +1528,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     item_t it = k->count ? k->item : 0;
     bid_t there = B_AIR, st;
-    int base = B_AIR, i, rs = 0;
+    int base = B_AIR, i, rs = 0, pair = 0;
     {
         uint32_t mev = 0;                               /* 0.6.1: a creature in front comes first */
         if (ride_use(w, s, in, &mev)) return mev;       /* 0.9: a boat or minecart */
@@ -1435,6 +1556,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
             s->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
             s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
+            chest_pair_open(w, s);                      /* 0.9.7: and its other half */
             return base == B_TABLE ? SIM_EV_OPEN_TABLE : base == B_CHEST ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE;
         }
     }
@@ -1488,6 +1610,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (it == B_CAKE && !BLOCKS[world_get(w, r.px, r.py - 1, r.pz)].solid) return 0;   /* 0.8: a cake stands on something */
     if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
     if (r.py < 0 || r.py >= WORLD_H) return 0;
+    if (it == B_CHEST && !chest_place_ok(w, r.px, r.py, r.pz, &pair)) return 0;   /* 0.9.7: never three in a row */
     i = ENT_MAX;
     if (it == B_CHEST || it == B_FURNACE) {
         BlockEnt *old = sim_ent(s, r.px, r.py, r.pz);   /* 0.9.3: one left over at this spot is taken over, never
@@ -1499,6 +1622,18 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         }
     }
     st = facing_state(it, s, &r);
+    if (it == B_CHEST && pair) {                        /* 0.9.7: both halves face the same way, across the pair */
+        int32_t ox = r.px + PAIR_DX[pair], oz = r.pz + PAIR_DZ[pair];
+        bid_t other = world_get(w, ox, r.py, oz);
+        const char *op = BLOCKS[other].props ? BLOCKS[other].props : "";
+        int along_x = pair <= CHEST_PAIR_EAST;
+        if (along_x ? (strstr(op, "north") || strstr(op, "south")) : (strstr(op, "east") || strstr(op, "west"))) st = other;
+        else {
+            st = (bid_t)state_with(B_CHEST, along_x ? (fx_cos(s->pl.yaw) > 0 ? "facing=north" : "facing=south")
+                                                    : (fx_sin(s->pl.yaw) > 0 ? "facing=west" : "facing=east"));
+            set_block(w, s, ox, r.py, oz, st);
+        }
+    }
     if (!set_block(w, s, r.px, r.py, r.pz, st)) return 0;
     if (i < ENT_MAX) {
         memset(&s->ent[i], 0, sizeof(s->ent[i]));
@@ -1540,6 +1675,8 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     case OP_DIFFICULTY:                                 /* 0.9.7: from the pause menu, so a replay changes it too */
         if (in->a < DIFF_COUNT && in->a != s->difficulty) { s->difficulty = in->a; s->hash = mix32(s->hash, 0xD1F00000u | in->a); }
         return;
+    case OP_SORT: chest_sort(s); return;                /* 0.9.7 */
+    case OP_MATCH: chest_match(s); return;
     case OP_EAT: eat(s); return;
     case OP_PICK: {
         item_t it = (item_t)(in->a | (in->b << 8));
@@ -1990,6 +2127,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         if (s->open == OPEN_DISPENSER) want_b = B_DISPENSER;   /* 0.9 */
         if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;
     }
+    chest_pair_open(w, s);                              /* 0.9.7: a large chest's other half, as the world has it now */
     if (in->op) do_op(w, s, in);
     if (in->craft) ev |= do_craft(s, in->craft - 1);
 

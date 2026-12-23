@@ -440,6 +440,16 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
 
+### The last Beta gaps (0.9.7)
+
+Built on branch `gaps-0.9.7` from Mason's "plan out 0.9.7 properly and better than 1.7.3 beta" and his pick "Only the 8 gaps", in three parts side by side on 3cd976e.
+- **Code:** core/rules.c (difficulty, creature falls and drowning, mushrooms), core/paint.c (26 paintings, sizes, art), app/looks.c (painting and turned-sign drawing helpers), core/stats.c (statistics beside the Sim, never in its digest; `stats.txt` per world and in the data folder), large chests in core/sim.c, smooth lighting in core/mesh.c (`World.smooth`, `quad_smooth`).
+- **New:** blocks brown cap, red cap, mushroom stem (drawn as shapes, so their textures sit past 64); 12 turned-sign states and 64 painting-cell states; `OP_DIFFICULTY`, `OP_SORT`, `OP_MATCH`; settings `S_SMOOTH` (PC, World tab). DATA_VERSION 16, REPLAY_VERSION 16.
+- **Checks:** sim digest 85BD1238 (the three new blocks moved the state ids; the rules change nothing in that run), self-check 9D79E90B, texture checksum 22E1A94E with 208 textures. All terrain lines unchanged.
+- **Costs:** smooth lighting on PC +61% quads (about 634 KB more mesh). DSi: flat, since smooth light needs about 1,500 near quads against the 1,350 the ground gets. Paintings: 16.5 KB DSi VRAM. A huge mushroom grown with bone meal is one hitch of about 58 ms on the DSi (relighting 49 blocks).
+- **Choices made here:** Easy halves monster hits (+1), Hard x1.5; Peaceful keeps food full; slimes and ghast fireballs scale with difficulty, dispenser arrows don't; Move matching takes from the hotbar too; a large chest still draws as two chest blocks; standing signs turn 16 ways, wall signs 4; using a sign with anything but dye or glowstone opens it to write again.
+- **For Mason:** terrain 6 puts some mushrooms in light of 13 or more under trees; those now pop off when you come near, as Beta's rule says. Paintings pick among the largest that fit (Beta may pick among all that fit).
+
 ### The visual pass (0.9.6)
 
 - **Code:** core/tex.c (all 204 textures and 114 icons, redrawn; `tex_tinted` names the 4 pale textures that take a biome colour), core/tint.c (a 17 x 17 grass and leaf colour table per column, made when the column loads, not saved), app/fx.c (particles, the 10 crack stages and shadows; it only reads the Sim and has its own random numbers), and the sky in app/app.c (`sky_look`, the dome, sun, moon, stars and clouds, with its own hash).

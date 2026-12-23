@@ -184,6 +184,7 @@ int save_is_world_file(const char *n)
 {
     size_t l = strlen(n);
     if (!strcmp(n, "world.meta") || !strcmp(n, "world.tmp")) return 1;
+    if (!strcmp(n, "stats.txt") || !strcmp(n, "stats.txt.tmp")) return 1;   /* 0.9.7: the world's statistics */
     if (!strncmp(n, "map_", 4) && l > 8) {               /* 0.8.3: map_N.dat, and map_N.tmp while one is written */
         const char *e = n + l - 4;
         return !strcmp(e, ".dat") || !strcmp(e, ".tmp");

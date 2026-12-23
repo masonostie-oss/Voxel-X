@@ -17,12 +17,13 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "0.9.6"
+#define VERSION "0.9.7"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
        ST_WORLD, ST_RENAME, ST_DELETE, ST_WINFO,        /* 0.9: the world picker */
-       ST_ACH };                                         /* 0.9.3: achievements */
+       ST_ACH,                                           /* 0.9.3: achievements */
+       ST_STATS };                                       /* 0.9.7: statistics */
 
 #define MAX_ENTRIES 96
 #define FOCUS_MAX 160                   /* 0.9.2: focusable areas a screen keeps for the d-pad */
@@ -97,6 +98,8 @@ static struct {
     int map;                            /* 0.7.5: the minimap: 0 small, 1 large, 2 off */
     int vol_master, vol_music, vol_fx;  /* 0.9.1: 0..100 each */
     uint32_t ach;                       /* 0.9.3: achievements earned (bit per ACH_*), kept in settings.txt for every world */
+    Stats stats, stats_all;             /* 0.9.7: this world's statistics (stats.txt in its folder) and every world's (data folder) */
+    int stat_tab, stat_all, stat_page;  /* 0.9.7: the Statistics screen's tab, which set it shows, its page */
     int pad_look, pad_invert, pad_rumble;   /* 0.9.2 (PC): stick look speed 1..5, invert it, vibration */
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
@@ -956,12 +959,27 @@ static int setting_shown(int k)
 }
 
 /* ---------------------------------------------------------------- game */
+/* 0.9.7: statistics files: the world's in its folder, every world's beside settings.txt */
+static void stats_paths(char *world, char *all, size_t n)
+{
+    if (world) path_join(world, n, A.save.dir, "stats.txt");
+    if (all) path_join(all, n, A.p.data_dir, "stats.txt");
+}
+static void stats_store(void)
+{
+    char w[SAVE_PATH_MAX], a[SAVE_PATH_MAX];
+    stats_paths(w, a, sizeof(w));
+    if (!A.readonly) stats_save(&A.stats, w);
+    stats_save(&A.stats_all, a);
+}
+
 static int checkpoint(void)
 {
     if (!A.playing || A.readonly) return 1;
     A.since_save = 0;
     if (save_checkpoint(&A.save, &A.w, &A.sim)) {
         if (!map_flush(&maps)) toast("A map was not saved");   /* 0.8.3: after the save, so a map never runs ahead of it */
+        stats_store();                                  /* 0.9.7 */
         return 1;
     }
     if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
@@ -1084,6 +1102,13 @@ static void start_game(void)
     A.pick = -1;
     if (A.save.has_player) A.sim = A.save.sim;
     else spawn(A.save.meta.seed, A.w.gen, &A.sim.pl);
+    {                                                   /* 0.9.7: this world's statistics; a world from before has none yet */
+        char sp[SAVE_PATH_MAX];
+        stats_paths(sp, NULL, sizeof(sp));
+        stats_load(&A.stats, sp);
+        stats_count(&A.stats, &A.stats_all, SG_OPENED, 1);
+        if (!A.save.has_player) stats_count(&A.stats, &A.stats_all, SG_CREATED, 1);
+    }
     A.sim.creative = A.save.meta.creative;
     A.sim.open = OPEN_NONE;
     map_store_init(&maps, A.save.dir);                 /* 0.8.3: this world's maps */
@@ -1273,7 +1298,7 @@ static int step_sim(const SimIn *in)
     uint32_t ev;
     int hp = A.sim.health, i;
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
-    ev = sim_step(&A.w, &A.sim, in);
+    ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, &A.stats_all);   /* 0.9.7: counts, changes nothing */
     if (ev & SIM_EV_STALL) return 0;
     if (A.sim.health < hp) rumble(50 + (hp - A.sim.health) * 5, 200);   /* 0.9.2: a short shake when hurt */
     for (i = 0; i < A.sim.snd_n; i++) if (A.sim.snd[i].id == SND_EXPLODE) {   /* and a harder one for a blast nearby */
@@ -2468,7 +2493,7 @@ static int inv_screen(const Input *in, Canvas *bot)
     int at_table = A.sim.open == OPEN_TABLE, crafting = !chest && !furnace && !disp;
     int has_search = !A.p.is_ds && crafting, px = ox + 140, pw = 114;
     int cart = chest && A.sim.open_y == CART_ENT_Y && A.sim.open_z == CART_ENT_Z;   /* 0.9.3: a storage minecart's slots */
-    const char *title = cart ? "Minecart with Chest" : chest ? "Chest" : furnace ? "Furnace" : disp ? "Dispenser" : creative ? (has_search ? "Creative" : "Inventory (creative)")
+    const char *title = cart ? "Minecart with Chest" : chest && A.sim.open_pair ? (A.page ? "Large chest 2/2" : "Large chest 1/2") : chest ? "Chest" : furnace ? "Furnace" : disp ? "Dispenser" : creative ? (has_search ? "Creative" : "Inventory (creative)")
                       : at_table ? "Crafting table" : "Inventory";
 
     /* keys: while the search field has focus, letters go there (E too); Esc leaves it, Backspace deletes */
@@ -2504,14 +2529,23 @@ static int inv_screen(const Input *in, Canvas *bot)
     if (small_button(bot, ox + 238, 1, 17, 14, ox + 237, 0, 19, 16, "X")) close = 1;
 
     if (chest) {                                          /* the chest's 27 slots and moving everything at once */
-        int inv[INV_N], box[CHEST_N];
+        int inv[INV_N], box[2 * CHEST_N], nbox = A.sim.open_pair ? 2 * CHEST_N : CHEST_N, half;
         for (i = 0; i < INV_N; i++) inv[i] = i < INV_N - HOTBAR_N ? HOTBAR_N + i : i - (INV_N - HOTBAR_N);   /* main rows, then the hotbar */
-        for (i = 0; i < CHEST_N; i++) {
-            box[i] = SLOT_C + i;
-            slot_box(bot, ox + 47 + (i % 9) * SL, 18 + (i / 9) * SL, SLOT_C + i);
-        }
-        if (button(bot, ox + 47, 74, 70, 16, "Take all")) move_all(box, CHEST_N, inv, INV_N);
-        if (button(bot, ox + 121, 74, 70, 16, "Put all")) move_all(inv, INV_N - HOTBAR_N, box, CHEST_N);   /* the hotbar stays */
+        if (nbox > CHEST_N) {                             /* 0.9.7: a large chest, one half at a time (both screens are 192 high) */
+            if (in->pressed & (K_NEXT | K_PREV)) A.page = !A.page;   /* shoulder buttons (DSi X, Y) too */
+            if (A.page > 1) A.page = 0;
+            if (button(bot, ox + 2, 18, 42, 26, "Top")) A.page = 0;
+            if (button(bot, ox + 2, 46, 42, 26, "Lower")) A.page = 1;
+            outline(bot, ox + 2, A.page ? 46 : 18, 42, 26, YELLOW);
+            fill(bot, ox + 44, A.page ? 48 : 20, 2, 22, YELLOW);
+        } else A.page = 0;
+        half = A.page * CHEST_N;
+        for (i = 0; i < nbox; i++) box[i] = SLOT_C + i;
+        for (i = 0; i < CHEST_N; i++) slot_box(bot, ox + 47 + (i % 9) * SL, 18 + (i / 9) * SL, SLOT_C + half + i);
+        if (button(bot, ox + 4, 75, 52, 16, "Take all")) move_all(box, nbox, inv, INV_N);
+        if (button(bot, ox + 60, 75, 48, 16, "Put all")) move_all(inv, INV_N - HOTBAR_N, box, nbox);   /* the hotbar stays */
+        if (button(bot, ox + 112, 75, 36, 16, "Sort")) { screen_tick(OP_SORT, 0, 0, 0); A.pick = -1; }   /* 0.9.7 */
+        if (button(bot, ox + 152, 75, 84, 16, "Move matching")) { screen_tick(OP_MATCH, 0, 0, 0); A.pick = -1; }
     } else if (disp) {                                    /* 0.9: a dispenser's 3 x 3, as the chest's screen does it */
         int inv[INV_N], box[DISPENSER_N];
         for (i = 0; i < INV_N; i++) inv[i] = i < INV_N - HOTBAR_N ? HOTBAR_N + i : i - (INV_N - HOTBAR_N);
@@ -3175,6 +3209,148 @@ static void u64_text(char out[24], uint64_t v)
     out[n] = 0;
 }
 
+/* ---- 0.9.7: the Statistics screen: Beta's general, blocks, items and creatures pages, and past Beta a Records page, for
+ * this world or for every world. Ten rows a page, on the PC and the DSi's bottom screen alike */
+enum { STAB_GENERAL, STAB_BLOCKS, STAB_ITEMS, STAB_MOBS, STAB_RECORDS, STAB_N };
+static const char *const STAB_NAME[STAB_N] = { "General", "Blocks", "Items", "Creatures", "Records" };
+#define STAT_ROWS 10
+
+static void stat_time(char *o, size_t n, uint32_t ticks)   /* 20 ticks a second */
+{
+    uint32_t sec = ticks / 20, m = sec / 60, h = m / 60, d = h / 24;
+    if (d) snprintf(o, n, "%lu d %lu h", (unsigned long)d, (unsigned long)(h % 24));
+    else if (h) snprintf(o, n, "%lu h %lu min", (unsigned long)h, (unsigned long)(m % 60));
+    else if (m) snprintf(o, n, "%lu min %lu s", (unsigned long)m, (unsigned long)(sec % 60));
+    else snprintf(o, n, "%lu s", (unsigned long)sec);
+}
+static void stat_dist(char *o, size_t n, uint32_t cm)
+{
+    if (cm >= 100000) snprintf(o, n, "%lu.%02lu km", (unsigned long)(cm / 100000), (unsigned long)(cm / 1000 % 100));
+    else if (cm >= 100) snprintf(o, n, "%lu.%lu m", (unsigned long)(cm / 100), (unsigned long)(cm / 10 % 10));
+    else snprintf(o, n, "%lu cm", (unsigned long)cm);
+}
+static const char *stat_block_name(int id)
+{
+    const ItemInfo *t = item_info((item_t)id);
+    return t ? t->name : BLOCKS[id].name;
+}
+
+/* row k of a tab: its name and up to three numbers as text; returns how many rows the tab has (k < 0 only counts) */
+static int stat_row(const Stats *st, int tab, int k, char *name, char val[3][20])
+{
+    int i, n = 0;
+    if (tab == STAB_GENERAL) {
+        static const int ORDER[] = { SG_TICKS, SG_OPENED, SG_CREATED, SG_WALK, SG_SWIM, SG_DIVE, SG_FALL, SG_CLIMB, SG_FLY,
+                                     SG_CART, SG_BOAT, SG_PIG, SG_JUMPS, SG_DROPPED, SG_MINED, SG_CRAFTED, SG_DEALT, SG_TAKEN,
+                                     SG_DEATHS, SG_KILLS, SG_FISH };
+        int g;
+        n = (int)(sizeof(ORDER) / sizeof(ORDER[0]));
+        if (k < 0 || k >= n) return n;
+        g = ORDER[k];
+        snprintf(name, 24, "%s", stats_name(g));
+        if (g == SG_TICKS) stat_time(val[0], 20, st->gen[g]);
+        else if (stats_is_dist(g)) stat_dist(val[0], 20, st->gen[g]);
+        else if (g == SG_DEALT || g == SG_TAKEN)            /* half hearts, shown as hearts */
+            snprintf(val[0], 20, "%lu%s", (unsigned long)(st->gen[g] / 2), st->gen[g] & 1 ? ".5" : "");
+        else snprintf(val[0], 20, "%lu", (unsigned long)st->gen[g]);
+        return n;
+    }
+    if (tab == STAB_RECORDS) {
+        n = st == &A.stats ? 5 : 4;
+        if (k < 0 || k >= n) return n;
+        if (k == 0) {
+            snprintf(name, 24, "Deepest dig");
+            if (st->has_deepest) snprintf(val[0], 20, "y %ld", (long)st->deepest);
+            else snprintf(val[0], 20, "-");
+        } else if (k == 1) { snprintf(name, 24, "Longest life"); stat_time(val[0], 20, st->best_life); }
+        else if (k == 2) { snprintf(name, 24, "Nights survived"); snprintf(val[0], 20, "%lu", (unsigned long)st->nights); }
+        else if (k == 3) { snprintf(name, 24, "Most mined in a day"); snprintf(val[0], 20, "%lu", (unsigned long)st->best_day); }
+        else { snprintf(name, 24, "This life so far"); stat_time(val[0], 20, st->life); }
+        return n;
+    }
+    if (tab == STAB_BLOCKS) {
+        for (i = 1; i < B_COUNT && i < STAT_BLOCKS; i++) {
+            if (!st->mined[i]) continue;
+            if (n++ != k) continue;
+            snprintf(name, 24, "%.20s", stat_block_name(i));
+            snprintf(val[0], 20, "%lu", (unsigned long)st->mined[i]);
+        }
+        return n;
+    }
+    if (tab == STAB_MOBS) {
+        for (i = 0; i < MOB_KINDS && i < STAT_MOBS; i++) {
+            if (!st->kills[i]) continue;
+            if (n++ != k) continue;
+            snprintf(name, 24, "%.20s", mob_name(i));
+            snprintf(val[0], 20, "%lu", (unsigned long)st->kills[i]);
+        }
+        return n;
+    }
+    for (i = 1; i < I_END && i < STAT_ITEMS; i++) {         /* items: made, used, broken */
+        if (!st->crafted[i] && !st->used[i] && !st->broken[i]) continue;
+        if (n++ != k) continue;
+        snprintf(name, 24, "%.17s", item_name((item_t)i));
+        snprintf(val[0], 20, "%lu", (unsigned long)st->crafted[i]);
+        snprintf(val[1], 20, "%lu", (unsigned long)st->used[i]);
+        snprintf(val[2], 20, "%lu", (unsigned long)st->broken[i]);
+    }
+    return n;
+}
+
+static void stats_screen(Canvas *bot, int back)
+{
+    const Stats *st = A.stat_all ? &A.stats_all : &A.stats;
+    char buf[48], name[24], val[3][20];
+    int x0 = (bot->w - 252) / 2, i, tx, n, pages;
+    static const int TW[STAB_N] = { 48, 42, 36, 60, 48 };
+    if (A.in->pressed & (K_NEXT | K_PREV)) {           /* shoulder buttons (DSi X, Y): the next tab */
+        A.stat_tab = (A.stat_tab + ((A.in->pressed & K_NEXT) ? 1 : STAB_N - 1)) % STAB_N;
+        A.stat_page = 0;
+    }
+    centred(bot, 4, A.stat_all ? "Statistics: all worlds" : "Statistics: this world", COL(31, 31, 31), 1);
+    for (i = 0, tx = x0; i < STAB_N; tx += TW[i] + 3, i++) {
+        if (button(bot, tx, 16, TW[i], 16, STAB_NAME[i])) { A.stat_tab = i; A.stat_page = 0; }
+        if (A.stat_tab == i) outline(bot, tx, 16, TW[i], 16, YELLOW);
+    }
+    if (A.stat_tab < 0 || A.stat_tab >= STAB_N) A.stat_tab = 0;
+    n = stat_row(st, A.stat_tab, -1, name, val);
+    pages = n ? (n + STAT_ROWS - 1) / STAT_ROWS : 1;
+    if (A.stat_page >= pages) A.stat_page = pages - 1;
+    if (A.stat_page < 0) A.stat_page = 0;
+    fill(bot, x0, 35, 252, STAT_ROWS * 12 + 12, COL(4, 4, 5));
+    if (A.stat_tab == STAB_ITEMS) {
+        text(bot, x0 + 132, 37, "Made", GREY, 1);
+        text(bot, x0 + 172, 37, "Used", GREY, 1);
+        text(bot, x0 + 208, 37, "Broke", GREY, 1);
+    }
+    for (i = 0; i < STAT_ROWS; i++) {
+        int k = A.stat_page * STAT_ROWS + i, y = 49 + i * 12;
+        if (k >= n) break;
+        name[0] = 0; val[0][0] = val[1][0] = val[2][0] = 0;
+        stat_row(st, A.stat_tab, k, name, val);
+        if (i & 1) fill(bot, x0, y - 2, 252, 12, COL(5, 5, 6));
+        text(bot, x0 + 3, y, name, COL(28, 28, 28), 1);
+        if (A.stat_tab == STAB_ITEMS) {
+            text(bot, x0 + 156 - text_w(val[0], 1), y, val[0], COL(31, 31, 20), 1);
+            text(bot, x0 + 196 - text_w(val[1], 1), y, val[1], COL(31, 31, 20), 1);
+            text(bot, x0 + 238 - text_w(val[2], 1), y, val[2], COL(31, 31, 20), 1);
+        } else text(bot, x0 + 249 - text_w(val[0], 1), y, val[0], COL(31, 31, 20), 1);
+    }
+    if (!n) centred(bot, 80, A.stat_tab == STAB_ITEMS ? "Nothing made or used yet"
+                    : A.stat_tab == STAB_MOBS ? "No creatures killed yet" : "Nothing mined yet", COL(20, 22, 24), 1);
+    {                                                   /* a swipe over the list turns the page, as other lists do */
+        int sw = swipe(x0, 35, 252, STAT_ROWS * 12 + 12, 1);
+        if (sw > 0 && A.stat_page + 1 < pages) A.stat_page++;
+        if (sw < 0 && A.stat_page > 0) A.stat_page--;
+    }
+    if (button(bot, x0, 168, 24, 20, "<") && A.stat_page > 0) A.stat_page--;
+    snprintf(buf, sizeof(buf), "%d/%d", A.stat_page + 1, pages);
+    text(bot, x0 + 44 - text_w(buf, 1) / 2, 174, buf, COL(24, 24, 24), 1);
+    if (button(bot, x0 + 64, 168, 24, 20, ">") && A.stat_page + 1 < pages) A.stat_page++;
+    if (button(bot, x0 + 94, 168, 84, 20, A.stat_all ? "This world" : "All worlds")) { A.stat_all = !A.stat_all; A.stat_page = 0; }
+    if (button(bot, x0 + 184, 168, 68, 20, "Back") || back) set_state(ST_PAUSE);
+}
+
 /* 0.9: My Worlds again, on the page it showed */
 static void worlds_again(int state)
 {
@@ -3522,7 +3698,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
         else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
         else if (button(bot, BX, 146, BW, 24, "Save and Quit")) leave_game();
-        else if (button(bot, BX, 172, BW, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
+        else if (button(bot, BX, 172, BW / 2 + 8, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
+        else if (button(bot, BX + BW / 2 + 12, 172, BW / 2 - 12, 18, "Statistics")) { A.stat_page = 0; set_state(ST_STATS); }   /* 0.9.7 */
         break;
 
     case ST_ACH: {                                     /* 0.9.3: Beta's 16, two columns: earned bright, open grey, locked dark */
@@ -3539,6 +3716,10 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         if (button(bot, BX, 162, BW, 24, "Back") || back) set_state(ST_PAUSE);
         break;
     }
+
+    case ST_STATS:                                     /* 0.9.7 */
+        stats_screen(bot, back);
+        break;
 
     case ST_SIGN:
         sign_screen(in, top, bot);
@@ -3571,6 +3752,11 @@ void app_init(const Platform *p)
     saves_dir(root, sizeof(root));
     MKDIR(root);
     load_settings();
+    {                                                   /* 0.9.7: every world's statistics */
+        char sp[SAVE_PATH_MAX];
+        stats_paths(NULL, sp, sizeof(sp));
+        stats_load(&A.stats_all, sp);
+    }
     A.focus_want = -1;                                  /* 0.9.2 */
     if (A.p.set_vsync) A.p.set_vsync(A.vsync);
     if (A.p.set_fullscreen && A.fullscreen) A.p.set_fullscreen(1);
@@ -3722,6 +3908,7 @@ int app_focus(void) { return A.focus; }
 int app_focus_slot(void) { return A.focus_slot; }
 int app_dirty(void) { return A.dirty; }
 Sim *app_sim(void) { return &A.sim; }
+const Stats *app_stats(int all) { return all ? &A.stats_all : &A.stats; }   /* 0.9.7 */
 const MapData *app_held_map(void) { return held_map(); }
 const char *app_message(void) { return A.state == ST_MESSAGE ? A.msg[0] : NULL; }
 const char *app_toast(void) { return A.toast_ms > 0 ? A.toast : NULL; }
