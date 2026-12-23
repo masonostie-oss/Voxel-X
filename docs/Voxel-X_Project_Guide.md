@@ -7,7 +7,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, ten bigger updates toward current Minecraft (see the plan doc).
-- **Current version**: 0.9.7 is on main (merged 2026-12-23): the 8 Beta 1.7.3 gaps, each taken past Beta. Then 1.0.
+- **Current version**: 1.0, the first release, is on main (merged 2026-12-23) and on GitHub as release v1.0. After 1.0: multiplayer, then updates 1.1 to 1.10.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
 
