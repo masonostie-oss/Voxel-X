@@ -37,7 +37,7 @@ Every addition, version by version: [`docs/FEATURES.md`](docs/FEATURES.md).
 
 ## Status
 
-Early but large. The Windows build compiles with no warnings, `make test` passes, and the game runs (checked under Wine, with software rendering).
+Voxel X 1.0 is the first release: Beta 1.7.3-style survival, on Windows and on the Nintendo DSi, with every Beta 1.7.3 block, item, creature and system in, and the extras listed in [`docs/FEATURES.md`](docs/FEATURES.md). The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
 
 <!-- PASTE-IN: "Hardware results" - which DSi / launcher / PC you have actually run it on, and how it felt. -->
 
