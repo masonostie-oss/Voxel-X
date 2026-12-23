@@ -77,7 +77,7 @@ void rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls)
 
 /* ---- mushrooms ----
  * Beta's rule on a random tick: in light of 13 or more (the full light, whatever the time of day) a mushroom pops off
- * as an item; otherwise now and then it spreads to a free cell beside it (a block either way, up or down one) on an
+ * as an item (here only under open sky or by a lamp, see mushroom_too_bright); otherwise now and then it spreads to a free cell beside it (a block either way, up or down one) on an
  * opaque block, in light of 12 or less. Past Beta, as later versions do, it stops spreading when 5 of its kind are
  * within 4 blocks across and 1 up or down. Beta's odds are 1 in 100 of its random ticks; this world gives fewer
  * random ticks, so 1 in 32 keeps about Beta's pace */
@@ -87,11 +87,24 @@ static int full_light(const World *w, int32_t x, int32_t y, int32_t z)
     return (l >> 4) > (l & 15) ? l >> 4 : l & 15;
 }
 
+/* Too bright to stay: lit to 13 or more by a torch or the like, or by the open sky right above it. A mushroom in the
+ * shade of a tree stays, so the mushrooms that terrain 6 sets under trees (and those older terrain sets in shade) keep
+ * their place: the terrain itself never changes. Only the sky light counts here, so this stops at the first block above */
+static int mushroom_too_bright(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    uint8_t l = world_light(w, x, y, z);
+    int32_t yy;
+    if ((l & 15) >= 13) return 1;
+    if ((l >> 4) < 13) return 0;
+    for (yy = y + 1; yy < WORLD_H; yy++) if (world_get(w, x, yy, z) != B_AIR) return 0;
+    return 1;
+}
+
 int rules_mushroom_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r)
 {
     int32_t nx, ny, nz, i, j, k;
     int n = 0;
-    if (full_light(w, x, y, z) >= 13) {
+    if (mushroom_too_bright(w, x, y, z)) {             /* 0.9.7: open sky or a lamp; a tree's shade keeps it */
         if (!sim_set_block(w, s, x, y, z, B_AIR)) return 0;
         sim_drop_item(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, (item_t)id, 1);
         return 1;

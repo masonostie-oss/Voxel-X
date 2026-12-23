@@ -448,7 +448,8 @@ Built on branch `gaps-0.9.7` from Mason's "plan out 0.9.7 properly and better th
 - **Checks:** sim digest 85BD1238 (the three new blocks moved the state ids; the rules change nothing in that run), self-check 9D79E90B, texture checksum 22E1A94E with 208 textures. All terrain lines unchanged.
 - **Costs:** smooth lighting on PC +61% quads (about 634 KB more mesh). DSi: flat, since smooth light needs about 1,500 near quads against the 1,350 the ground gets. Paintings: 16.5 KB DSi VRAM. A huge mushroom grown with bone meal is one hitch of about 58 ms on the DSi (relighting 49 blocks).
 - **Choices made here:** Easy halves monster hits (+1), Hard x1.5; Peaceful keeps food full; slimes and ghast fireballs scale with difficulty, dispenser arrows don't; Move matching takes from the hotbar too; a large chest still draws as two chest blocks; standing signs turn 16 ways, wall signs 4; using a sign with anything but dye or glowstone opens it to write again.
-- **For Mason:** terrain 6 puts some mushrooms in light of 13 or more under trees; those now pop off when you come near, as Beta's rule says. Paintings pick among the largest that fit (Beta may pick among all that fit).
+- **Mushrooms and the light:** Beta pops a mushroom off in light of 13 or more. Terrain 6 sets some mushrooms under trees where the sky light is still 13 or more, so here a mushroom pops off only under open sky or by a lamp; a tree's shade keeps it. The terrain itself is unchanged. In a sample of 6 areas per terrain this leaves 0 of 642 terrain 6 mushrooms and 3 to 4 of about 1,050 in terrains 3 to 5 popping off (was 238 and 17).
+- **For Mason:** paintings pick among the largest that fit (Beta may pick among all that fit).
 
 ### The visual pass (0.9.6)
 

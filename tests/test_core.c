@@ -6007,6 +6007,13 @@ static void test_rules097(void)
     world_set(w, 4, 101, 4, B_BROWN_MUSHROOM);
     CHECK(sim_grow(w, &t, 4, 101, 4, 1) && world_get(w, 4, 101, 4) == B_AIR && drops_of(&t, B_BROWN_MUSHROOM) == 1,
           "0.9.7 a mushroom in bright light pops off");
+    world_set(w, 8, 101, 8, B_BROWN_MUSHROOM);           /* under a leaf: the sky light is still 13 or more, but it stays */
+    world_set(w, 8, 103, 8, B_LEAVES);
+    ok = (world_light(w, 8, 101, 8) >> 4) >= 13;
+    CHECK(ok && !sim_grow(w, &t, 8, 101, 8, 1) && world_get(w, 8, 101, 8) == B_BROWN_MUSHROOM,
+          "0.9.7 a mushroom in a tree's shade stays, whatever the sky light");
+    world_set(w, 8, 101, 8, B_AIR);
+    world_set(w, 8, 103, 8, B_AIR);
     for (y = 100; y <= 104; y++) for (z = 23; z <= 29; z++) for (x = 23; x <= 29; x++)
         world_set(w, x, y, z, (y == 100 || y == 104 || x == 23 || x == 29 || z == 23 || z == 29) ? B_STONE : B_AIR);
     world_set(w, 26, 101, 26, B_RED_MUSHROOM);

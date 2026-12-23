@@ -143,7 +143,7 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **Paintings:** 26 original pictures from 1 x 1 up to 4 x 4. Placing one picks among the largest that fit; sneak and use to step to the next one that fits.
 - **Signs:** standing signs face 16 ways. A dye colours the writing, glowstone dust makes it glow, and using a sign lets you write on it again.
 - **Damage:** armour also cuts fall, fire, lava, drowning, suffocation and lightning damage. Creatures take fall damage (not chickens or slimes) and drown, except squid and ghasts.
-- **Mushrooms:** they spread slowly in dim light and pop off in bright light, and bone meal grows a huge brown or red mushroom.
+- **Mushrooms:** they spread slowly in dim light and pop off under open sky or by a lamp (a tree's shade keeps them), and bone meal grows a huge brown or red mushroom.
 - Worlds from earlier versions open and keep their land. Replays from earlier versions don't play in 0.9.7.
 
 ## A visual pass (0.9.6)
