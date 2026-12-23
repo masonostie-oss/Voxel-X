@@ -261,6 +261,8 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 1, { { 3, 1, 0, 3, 3, 4 } } },
     { 1, { { 1, 0, 1, 3, 4, 3 } } },                         /* a fence post */
     { 1, { { 0, 0, 0, 4, 0, 4 } } },                         /* 0.9: an ascending rail: the floor plane, which the mesh tilts */
+    { 1, { { 2, 0, 2, 3, 2, 3 } } },                         /* 0.9.7: a turned sign's post (the board is drawn turned) */
+    { 0, { { 0 } } }, { 0, { { 0 } } }, { 0, { { 0 } } }, { 0, { { 0 } } },   /* 0.9.7: painting cells: the picture is drawn whole */
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -664,6 +666,27 @@ static void music_states(void)
     }
 }
 
+/* 0.9.7: standing signs turned between the four ways (Beta's rotation numbers; 0, 4, 8 and 12 are the 0.8 states),
+ * and the cells of the paintings bigger than the 0.8 ones: art 4 + across + 4 * up, facing each way */
+static void looks_states(void)
+{
+    static char rot[16][16], art[4][16][32];
+    int r, f, k;
+    for (r = 0; r < 16; r++) {
+        if (!(r & 3)) continue;
+        snprintf(rot[r], sizeof(rot[r]), "rotation=%d", r);
+        add_state(B_SIGN, rot[r])->shape = SHAPE_SIGN_POST;
+    }
+    for (f = 0; f < 4; f++) for (k = 0; k < 16; k++) {
+        BlockInfo *b;
+        snprintf(art[f][k], sizeof(art[f][k]), "facing=%s,art=%d", FACING[f], 4 + k);
+        b = add_state(B_PAINTING, art[f][k]);
+        memset(b->tex, T_PAINTING_BACK, 6);
+        b->shape = (uint8_t)(SHAPE_ART_S + f);
+        b->level = (uint8_t)(4 + k);
+    }
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -706,6 +729,7 @@ void registry_init(void)
     rail_states();                                   /* 0.9 */
     music_states();                                     /* 0.9 */
     for (i = 0; i < sizeof(LOCKED) / sizeof(LOCKED[0]); i++) memcpy(add_state(B_LOCKED_CHEST, LOCKED[i].props)->tex, LOCKED[i].tex, 6);
+    looks_states();                                     /* 0.9.7 */
     block_tables();
 }
 

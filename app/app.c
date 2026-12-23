@@ -108,6 +108,7 @@ static struct {
     int load_map;                       /* 0.9.5: the loading map (setting) */
     int particles;                      /* 0.9.6 (PC): FX_ALL, FX_FEWER or FX_OFF (setting); the DSi has its own few */
     int clouds;                         /* 0.9.6: 0 off, 1 flat, 2 3D (setting, PC) */
+    int smooth;                         /* 0.9.7: smooth lighting (setting, PC; the DSi draws flat) */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
@@ -812,6 +813,7 @@ static void load_settings(void)
     A.load_map = 1;                                     /* 0.9.5 */
     A.particles = FX_ALL;                               /* 0.9.6 */
     A.clouds = 2;                                       /* 0.9.6 */
+    A.smooth = 1;                                       /* 0.9.7 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
     settings_path(path, sizeof(path));
@@ -846,6 +848,7 @@ static void load_settings(void)
         if (sscanf(line, "loadmap=%d", &v) == 1) A.load_map = !!v;   /* 0.9.5 */
         if (sscanf(line, "particles=%d", &v) == 1 && v >= FX_OFF && v <= FX_ALL) A.particles = v;   /* 0.9.6 */
         if (sscanf(line, "clouds=%d", &v) == 1 && v >= 0 && v <= 2) A.clouds = v;   /* 0.9.6 */
+        if (sscanf(line, "smooth=%d", &v) == 1) A.smooth = !!v;   /* 0.9.7 */
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -890,6 +893,7 @@ static void store_settings(void)
     fprintf(f, "loadmap=%d\n", A.load_map);          /* 0.9.5 */
     if (!A.p.is_ds) fprintf(f, "particles=%d\n", A.particles);   /* 0.9.6 */
     fprintf(f, "clouds=%d\n", A.clouds);              /* 0.9.6 */
+    if (!A.p.is_ds) fprintf(f, "smooth=%d\n", A.smooth);   /* 0.9.7 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
@@ -907,7 +911,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_AUTOJUMP, S_TOGGLE_SNEAK, S_BOBBING,       /* 0.9.4 */
        S_LOADMAP,                                   /* 0.9.5: the loading map */
        S_PARTICLES,                      /* 0.9.6 (PC): particles all, fewer or off */
-       S_CLOUDS, S_COUNT };                         /* 0.9.6: clouds off, flat or 3D (PC) */
+       S_CLOUDS,                                    /* 0.9.6: clouds off, flat or 3D (PC) */
+       S_SMOOTH, S_COUNT };                         /* 0.9.7: smooth lighting (PC) */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -933,6 +938,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* 0.9.5: the loading map */
     ON_PC,              /* 0.9.6: particles (the DSi always shows a few) */
     ON_PC,              /* 0.9.6: clouds (the DSi always draws its few flat ones) */
+    ON_PC,              /* 0.9.7: smooth lighting (the DSi draws flat: more quads than it can send, see the guide) */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -1035,6 +1041,17 @@ static void init_world_mem(void)
     if (radius > A.p.max_radius) radius = A.p.max_radius;
     world_init(&A.w, A.p.world_mem, radius, A.p.chunks);
     A.w.lean_mesh = (uint8_t)A.p.is_ds;
+    A.w.smooth = (uint8_t)(!A.p.is_ds && A.smooth);     /* 0.9.7 */
+}
+
+/* 0.9.7: smooth lighting turned on or off: every loaded section is meshed again (nearest first, as ever) */
+static void smooth_apply(void)
+{
+    int i, sy;
+    A.w.smooth = (uint8_t)(!A.p.is_ds && A.smooth);
+    if (!A.w.cols) return;
+    for (i = 0; i < A.w.dim * A.w.dim; i++) if (A.w.cols[i].loaded)
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) A.w.cols[i].sec[sy].dirty = 1;
 }
 
 static void spawn(uint64_t seed, int gen, Player *p)
@@ -1286,6 +1303,8 @@ static int step_sim(const SimIn *in)
         RayHit r = player_raycast(&A.w, &A.sim.pl);
         char t[sizeof(A.toast)];
         if (r.hit && music_status(&A.w, &A.sim, r.x, r.y, r.z, t, sizeof(t))) toast(t);
+        else if (r.hit && painting_kind(&A.w, &A.sim, r.x, r.y, r.z) >= 0)   /* 0.9.7: stepped to another picture: its name */
+            toast(painting_title(painting_kind(&A.w, &A.sim, r.x, r.y, r.z)));
     }
     notes_after_tick();
     if (ev & SIM_EV_ATE) toast("Ate");
@@ -2742,6 +2761,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_MAP,                                            /* 0.9.5: the loading map */
     CAT_WORLD,                                          /* 0.9.6: particles (Video is full on PC: eight rows) */
     CAT_WORLD,                                          /* 0.9.6: clouds (Video is full) */
+    CAT_WORLD,                                          /* 0.9.7: smooth lighting (Video is full) */
 };
 static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
 
@@ -2824,6 +2844,7 @@ static int setting_value(int k)
     case S_LOADMAP: return A.load_map;              /* 0.9.5 */
     case S_PARTICLES: return A.particles;           /* 0.9.6 */
     case S_CLOUDS: return A.clouds;                 /* 0.9.6 */
+    case S_SMOOTH: return A.smooth;                 /* 0.9.7 */
     default:       return 0;
     }
 }
@@ -2847,6 +2868,7 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_TOGGLE_SNEAK: name = "Toggle sneak"; break;
     case S_BOBBING: name = "View bobbing"; break;
     case S_LOADMAP: name = "Map while loading"; break;   /* 0.9.5 */
+    case S_SMOOTH: name = "Smooth lighting"; break;  /* 0.9.7 */
     default: break;
     }
     if (name) {                                         /* a switch: the whole row is the target */
@@ -3023,6 +3045,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_LOADMAP: A.load_map = nv; break;         /* 0.9.5 */
     case S_PARTICLES: A.particles = nv; break;      /* 0.9.6 */
     case S_CLOUDS: A.clouds = nv; break;            /* 0.9.6 */
+    case S_SMOOTH: A.smooth = nv; smooth_apply(); break;   /* 0.9.7 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -3089,7 +3112,8 @@ static void sign_board(Canvas *c, int y, int sc)
         }
         if (line[0]) {
             int lx = x + (w - (int)strlen(line) * 6 * sc) / 2, k;
-            for (k = 0; line[k]; k++) glyph(c, lx + k * 6 * sc, ly, (unsigned char)line[k], COL(1, 1, 1), sc);
+            for (k = 0; line[k]; k++)                   /* 0.9.7: in the dye's colour */
+                glyph(c, lx + k * 6 * sc, ly, (unsigned char)line[k], e && (e->cook & 31) ? (uint16_t)(0x8000 | sign_ink(e)) : COL(1, 1, 1), sc);
         }
     }
 }
@@ -3763,15 +3787,17 @@ int sign_nearest(const Scene *s, const Frustum *view, int range, int most, int o
 int sign_face(bid_t id, const BlockEnt *e, fx32 lift, SignFace *f)
 {
     static const signed char F[4][2] = { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } };   /* x, z: south, north, east, west */
-    int wall = 0, d = sign_facing(id, &wall);
-    fx32 out;
+    int wall = 0, d = sign_facing(id, &wall), rot = sign_rot16(id);
+    fx32 out, fx_ = F[d < 0 ? 0 : d][0] * FX_ONE, fz_ = F[d < 0 ? 0 : d][1] * FX_ONE;
     if (d < 0 || !e || !f) return 0;
+    if (!wall && (rot & 3)) { fx_ = -fx_sin((uint16_t)(rot * 4096)); fz_ = fx_cos((uint16_t)(rot * 4096)); }   /* 0.9.7: turned */
     out = lift - (wall ? FX_ONE / 4 : 0);            /* a wall sign's board sits a quarter block out from the wall */
-    f->x = FXI(e->x) + FX_ONE / 2 + F[d][0] * out;
+    f->x = FXI(e->x) + FX_ONE / 2 + fx_mul(fx_, out);
     f->y = FXI(e->y) + (wall ? FX_ONE / 2 : FX_ONE * 3 / 4);
-    f->z = FXI(e->z) + FX_ONE / 2 + F[d][1] * out;
+    f->z = FXI(e->z) + FX_ONE / 2 + fx_mul(fz_, out);
     f->rx = F[d][1];                                 /* to the right, for someone reading it (as on PC) */
     f->rz = -F[d][0];
+    f->ux = fz_; f->uz = -fx_;                       /* 0.9.7: the same, exactly, for a sign turned between the four */
     return 1;
 }
 

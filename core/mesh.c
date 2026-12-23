@@ -399,6 +399,59 @@ int column_reach(const Column *c, int sy, int cell)
     return memo.faces;
 }
 
+/* 0.9.7: smooth lighting. A cell in front of a face casts a soft shadow on the face's corners if it is solid (opaque,
+ * not leaves). A face lights evenly when the 3 x 3 cells in front of it are all open and all hold the same light as
+ * the one it faces; only such faces merge, so a merged quad's four corners light the same as each of its cells */
+#define SMOOTH_SOLID(flags) (((flags) & (BFL_OPAQUE | BFL_LEAVES)) == BFL_OPAQUE)
+static int smooth_even(const uint8_t *fl, const uint8_t *lit, int c, int su, int sv)
+{
+    uint8_t l = lit[c];
+    int i, j;
+    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        int q = c + i * su + j * sv;
+        if (SMOOTH_SOLID(fl[q]) || lit[q] != l) return 0;
+    }
+    return 1;
+}
+
+int quad_smooth(const World *w, const Column *c, int sy, const Quad *q, SmoothCorner out[4])
+{
+    uint8_t pos[4][3], uv[4][2];
+    int f = QUAD_FACE(q), k, qp[3];
+    const uint8_t *a = AXES[f];
+    int32_t org[3];
+    bid_t b;
+    if (q->face & QUAD_FINE) return 0;
+    org[0] = c->cx * 16; org[1] = sy * 16; org[2] = c->cz * 16;
+    qp[0] = q->x; qp[1] = q->y; qp[2] = q->z;
+    b = world_get(w, org[0] + qp[0], org[1] + qp[1], org[2] + qp[2]);
+    if (BLOCKS[b].liquid || BLOCKS[b].emit || BLOCKS[b].shape) return 0;
+    quad_corners(q, pos, uv);
+    for (k = 0; k < 4; k++) {
+        static const int8_t DU[4] = { 0, 1, 0, 1 }, DV[4] = { 0, 0, 1, 1 };   /* the face's cell, side, side, diagonal */
+        int cu = pos[k][a[1]] >> 2, cv = pos[k][a[2]] >> 2, in_u = cu == qp[a[1]] ? cu : cu - 1, in_v = cv == qp[a[2]] ? cv : cv - 1;
+        int out_u = cu == qp[a[1]] ? cu - 1 : cu, out_v = cv == qp[a[2]] ? cv - 1 : cv, solid[4], i;
+        uint8_t l[4];
+        SmoothCorner *o = &out[k];
+        for (i = 0; i < 4; i++) {
+            int32_t p[3];
+            bid_t id;
+            p[a[0]] = (pos[k][a[0]] >> 2) - (SIGN[f] > 0 ? 0 : 1);
+            p[a[1]] = DU[i] ? out_u : in_u;
+            p[a[2]] = DV[i] ? out_v : in_v;
+            p[0] += org[0]; p[1] += org[1]; p[2] += org[2];
+            id = world_get(w, p[0], p[1], p[2]);
+            solid[i] = i && SMOOTH_SOLID(BLOCK_FL[id]);
+            l[i] = world_light(w, p[0], p[1], p[2]);
+        }
+        o->ao = (uint8_t)(solid[1] && solid[2] ? 3 : solid[1] + solid[2] + solid[3]);
+        o->n = 0;
+        for (i = 0; i < 4; i++)
+            if (!solid[i] && !(i == 3 && solid[1] && solid[2])) o->l[o->n++] = l[i];
+    }
+    return 1;
+}
+
 void mesh_section(World *w, Column *c, int sy)
 {
     /* 18^3 copy of the section and its shell, so inner loops never search for columns */
@@ -411,7 +464,7 @@ void mesh_section(World *w, Column *c, int sy)
     enum { FL_AIR = 1, FL_OPAQUE = 2, FL_SHAPE = 4, FL_LAYER = 8, FL_FLAT = 16 };
     static const int STRIDE[3] = { 1, 18 * 18, 18 };   /* x, y, z */
     SecSlot *s = &c->sec[sy];
-    int x, y, z, f;
+    int x, y, z, f, smooth = w->smooth && !w->lean_mesh;   /* 0.9.7 */
 
     mesh_free(w, s);
     s->dirty = 0;
@@ -514,6 +567,7 @@ void mesh_section(World *w, Column *c, int sy)
         int slice;
         for (slice = 0; slice < 16; slice++) {
             uint16_t cand[16], rows[16];               /* rows: which entries of each mask row are set */
+            uint16_t solo[16];                         /* 0.9.7: smooth lighting: entries whose corners differ, drawn alone */
             uint32_t all = 0;
             int u, v, any = 0, ns = slice + 1 + SIGN[f];
             for (v = 0; v < 16; v++) {
@@ -532,6 +586,7 @@ void mesh_section(World *w, Column *c, int sy)
             }
             if (!all) continue;
             zero_u16(rows, 16);
+            if (smooth) zero_u16(solo, 16);
             for (v = 0; v < 16; v++) {
                 int p0 = 1 + 18 + 324 + slice * STRIDE[a[0]] + v * sv;
                 uint32_t bits = cand[v];
@@ -568,6 +623,7 @@ void mesh_section(World *w, Column *c, int sy)
                     mask[v][u] = (uint16_t)(0x8000 | (l << 6) | tex);
                     rows[v] |= (uint16_t)(1u << u);
                     any = 1;
+                    if (smooth && !bi->liquid && !bi->emit && !smooth_even(fl, lit, p + sn, su, sv)) solo[v] |= (uint16_t)(1u << u);
                 }
             }
             if (!any) continue;
@@ -579,11 +635,20 @@ void mesh_section(World *w, Column *c, int sy)
                 Quad q;
                 u = low_bit(rows[v]);
                 key = mask[v][u];
-                while (u + qw < 16 && mask[v][u + qw] == key) qw++;
-                while (v + qh < 16) {
-                    for (i = 0; i < qw; i++) if (mask[v + qh][u + i] != key) break;
-                    if (i < qw) break;
-                    qh++;
+                if (!smooth) {
+                    while (u + qw < 16 && mask[v][u + qw] == key) qw++;
+                    while (v + qh < 16) {
+                        for (i = 0; i < qw; i++) if (mask[v + qh][u + i] != key) break;
+                        if (i < qw) break;
+                        qh++;
+                    }
+                } else if (!(solo[v] >> u & 1)) {      /* 0.9.7: merge only faces whose corners all agree */
+                    while (u + qw < 16 && mask[v][u + qw] == key && !(solo[v] >> (u + qw) & 1)) qw++;
+                    while (v + qh < 16) {
+                        for (i = 0; i < qw; i++) if (mask[v + qh][u + i] != key || (solo[v + qh] >> (u + i) & 1)) break;
+                        if (i < qw) break;
+                        qh++;
+                    }
                 }
                 for (j = 0; j < qh; j++) {
                     zero_u16(&mask[v + j][u], qw);

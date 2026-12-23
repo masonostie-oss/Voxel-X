@@ -1431,6 +1431,287 @@ static void test_sky096(void)
     printf("0.9.6 sky ok\n");
 }
 
+/* 0.9.7 looks: smooth lighting (only even faces merge; soft corners by solid blocks; what it costs in quads on this
+ * terrain), paintings (26 of our own, the largest that fit, sneak + use steps through all that fit, a cell going takes
+ * the whole picture and gives one painting, how both front ends draw them) and signs (16 ways on a post, dye and
+ * glowstone on the writing, use to write again, turned boards) */
+static int looks_quads(World *w, int smooth, int lean, int32_t ex, int32_t ey, int32_t ez, int *near, uint32_t *lost)
+{
+    int i, sy, n = 0;
+    w->smooth = (uint8_t)smooth; w->lean_mesh = (uint8_t)lean;
+    w->lost_quads = 0;
+    for (i = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) for (sy = 0; sy < WORLD_SECS_Y; sy++) w->cols[i].sec[sy].dirty = 1;
+    world_mesh_step(w, 1 << 30);
+    *near = 0;
+    for (i = 0; i < w->dim * w->dim; i++) {
+        const Column *c = &w->cols[i];
+        if (!c->loaded) continue;
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            int32_t dx = c->cx * 16 + 8 - ex, dy = sy * 16 + 8 - ey, dz = c->cz * 16 + 8 - ez;
+            n += c->sec[sy].quads;
+            if (dx * dx + dy * dy + dz * dz <= 24 * 24) *near += c->sec[sy].quads;   /* sections with a part within 16 blocks */
+        }
+    }
+    *lost = w->lost_quads;
+    return n;
+}
+
+static const Quad *looks_quad_at(const World *w, int32_t x, int32_t y, int32_t z, int face)   /* the 1 x 1 face of a block */
+{
+    const Column *c = world_column(w, x >> 4, z >> 4);
+    const MeshChunk *m;
+    int i;
+    if (!c) return NULL;
+    for (m = c->sec[y >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+        const Quad *q = &m->q[i];
+        if (QUAD_FACE(q) == face && !(q->face & QUAD_FINE) && q->x == (x & 15) && q->y == (y & 15) && q->z == (z & 15)) return q;
+    }
+    return NULL;
+}
+
+static void test_looks097(const Platform *p)
+{
+    static Sim ts;
+    World *w;
+    SimIn in;
+    RayHit r;
+    uint32_t ev, lost0, lost1;
+    int i, k, n, near0, near1, flat, sm, seen, start, kind;
+    int32_t ex, ey, ez, bx, by = 112, bz, mid[3];
+    fx32 q[4][3];
+    SmoothCorner cn[4];
+    const Quad *fq;
+    BlockEnt *e;
+    Scene s2;
+    int pick[16];
+    uint16_t small[32 * 32];
+    (void)p;
+
+    if (!is_ds) {                                    /* the PC's setting: World tab, on by default, saved */
+        tap(128, 110);
+        tab(3);
+        CHECK(setting("smooth") == 1);
+        tap_row(4);
+        CHECK(setting("smooth") == 0);
+        tap_row(4);
+        CHECK(setting("smooth") == 1);
+        settings_back();
+    } else CHECK(setting("smooth") == -99);          /* the DSi draws flat */
+    tap(128, 83);                                    /* Play, New World (survival), Create */
+    tap(128, 74);
+    tap(128, 152);
+    load_world();
+    w = sc.w;
+    CHECK(w->smooth == !is_ds);
+    ex = fx_floor(sc.ex); ey = fx_floor(sc.ey); ez = fx_floor(sc.ez);
+
+    /* smooth lighting on this new world's ground: what it costs */
+    flat = looks_quads(w, 0, 0, ex, ey, ez, &near0, &lost0);
+    sm = looks_quads(w, 1, 0, ex, ey, ez, &near1, &lost1);
+    CHECK(sm > flat && sm < flat * 3);
+    printf("looks097: smooth lighting on terrain %d: %d quads flat, %d smooth (+%d%%), %d KB more mesh; near the eye "
+           "(sections within 24 blocks) %d flat, %d smooth; lost %u\n", (int)w->gen, flat, sm, (sm - flat) * 100 / flat,
+           (sm - flat) * 8 / 1024, near0, near1, (unsigned)lost1);
+    n = looks_quads(w, 0, 1, ex, ey, ez, &near0, &lost0);
+    printf("looks097: the DSi's lean mesh here: %d quads, %d near; smooth would need every corner's light (not lean) and "
+           "4 colours a quad\n", n, near0);
+
+    /* soft corners: a stone floor high in the sky, one block on it */
+    bx = ex + 3; bz = ez + 3;
+    for (k = -3; k <= 3; k++) for (i = -3; i <= 3; i++) world_set(w, bx + i, by, bz + k, B_STONE);
+    world_set(w, bx, by + 1, bz, B_STONE);
+    looks_quads(w, 1, 0, ex, ey, ez, &near0, &lost0);
+    fq = looks_quad_at(w, bx - 1, by, bz, 2);        /* the floor beside the block: its own quad, two corners shaded */
+    CHECK(fq && fq->w == 1 && fq->h == 1 && quad_smooth(w, world_column(w, bx >> 4, bz >> 4), by >> 4, fq, cn));
+    for (k = 0, n = 0; k < 4; k++) {
+        uint8_t pos[4][3], uv[4][2];
+        quad_corners(fq, pos, uv);
+        CHECK(cn[k].ao == ((pos[k][0] >> 2) == ((bx - 1) & 15) + 1));   /* the corners on the block's side */
+        CHECK(cn[k].n == (cn[k].ao ? 3 : 4) && cn[k].l[0] == 0xF0);
+        n += cn[k].ao;
+    }
+    CHECK(n == 2);
+    for (i = 0, n = 0; i < 4; i++) {
+        const Quad *cq = looks_quad_at(w, bx - 3 + (i & 1) * 6, by, bz - 3 + (i >> 1) * 6, 2);
+        n += cq && cq->w == 1 && cq->h == 1;
+    }
+    CHECK(n == 0);                                   /* the floor's far corners are even: merged into bigger quads */
+    world_set(w, bx, by + 1, bz, B_AIR);
+    for (k = -3; k <= 3; k++) for (i = -3; i <= 3; i++) world_set(w, bx + i, by, bz + k, B_AIR);
+    looks_quads(w, w->smooth, is_ds, ex, ey, ez, &near0, &lost0);   /* back as the platform has it */
+    w->lean_mesh = (uint8_t)is_ds;
+    printf("looks097: soft corners beside a block ok\n");
+
+    /* paintings: every picture has its size, a frame, and fits the DSi's half size */
+    for (k = 0; k < PAINT_KINDS; k++) {
+        int pw, ph;
+        CHECK(PAINT_W[k] >= 1 && PAINT_W[k] <= 4 && PAINT_H[k] >= 1 && PAINT_H[k] <= 4 && painting_title(k)[0]);
+        CHECK(paint_px(k, 0, 0) & 0x8000);
+        if (k < PAINT_OLD) continue;
+        CHECK(paint_px(k, 0, 5) == paint_px(k, 5, 0) && paint_px(k, PAINT_W[k] * 16 - 1, 3) == paint_px(k, 3, PAINT_H[k] * 16 - 1));
+        paint_small(k, small, &pw, &ph);
+        CHECK(pw == PAINT_W[k] * 8 && ph == PAINT_H[k] * 8 && pw <= 32 && ph <= 32 && (small[0] & 0x8000));
+    }
+    CHECK(PAINT_KINDS >= 25 && PAINT_W[25] == 4 && PAINT_H[25] == 4 && PAINT_W[21] == 4 && PAINT_H[21] == 3);
+
+    /* a wall 6 x 6 high in the air, facing north; a Sim of the test's own stands in front */
+    sim_init(&ts, 0);
+    ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by - 2); ts.pl.z = FXI(bz - 5) + 2048;
+    for (k = 0; k < 6; k++) for (i = 0; i < 6; i++) world_set(w, bx + i, by + k, bz, B_STONE);
+    memset(&r, 0, sizeof(r));
+    r.hit = 1; r.x = bx + 2; r.y = by + 2; r.z = bz; r.px = bx + 2; r.py = by + 2; r.pz = bz - 1;
+    CHECK(home_place(w, &ts, B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
+    e = sim_ent(&ts, bx + 3, by + 1, bz - 1);         /* centred on the cell aimed at: right is -x facing north */
+    CHECK(e && e->kind == ENT_PAINTING && e->burn >= 23 && e->burn < PAINT_KINDS);   /* the largest: 4 x 4 */
+    for (k = 0; k < 4; k++) for (i = 0; i < 4; i++) {
+        bid_t b = world_get(w, bx + 3 - i, by + 1 + k, bz - 1);
+        CHECK(state_base(b) == B_PAINTING && BLOCKS[b].level == 4 + i + 4 * k && BLOCKS[b].shape == SHAPE_ART_N);
+    }
+    CHECK(painting_quad(w, e, 256, q, &kind, mid) && kind == e->burn);
+    CHECK(q[0][0] == FXI(bx + 4) && q[1][0] == FXI(bx) && q[0][1] == FXI(by + 5) && q[3][1] == FXI(by + 1)
+          && q[0][2] == FXI(bz) - 256 && q[2][2] == q[0][2] && mid[0] == bx + 2 && mid[1] == by + 2);
+    s2 = sc; s2.ents = ts.ent;
+    s2.ex = FXI(bx) + 2048; s2.ey = FXI(by + 2); s2.ez = FXI(bz - 6);
+    CHECK(painting_nearest(&s2, NULL, 32, 8, pick) == 1 && pick[0] == (int)(e - ts.ent));
+    start = e->burn;
+    for (k = PAINT_OLD, n = 0, i = 0; k < PAINT_KINDS; k++) {   /* texture memory: the PC's whole, the DSi's half size */
+        int th = PAINT_H[k] * 8;
+        n += PAINT_W[k] * 16 * (PAINT_H[k] == 3 ? 64 : PAINT_H[k] * 16) * 4;
+        i += PAINT_W[k] * 8 * (th <= 8 ? 8 : th <= 16 ? 16 : 32) * 2;
+    }
+    printf("looks097: %d paintings, %d new: PC textures %d KB (RGBA), DSi %d bytes (RGB555, 8 texels a block)\n",
+           PAINT_KINDS, PAINT_KINDS - PAINT_OLD, n / 1024, i);
+    CHECK(i <= 17 * 1024);
+    for (k = 0, seen = 0; k < PAINT_KINDS; k++) {    /* sneak + use: every picture fits here, each in turn, then round */
+        BlockEnt *pe;
+        bid_t b = world_get(w, bx + 3, by + 1, bz - 1);
+        int now = BLOCKS[b].level < PAINT_OLD ? BLOCKS[b].level : (pe = sim_ent(&ts, bx + 3, by + 1, bz - 1)) ? pe->burn : -1;
+        CHECK(now >= 0 && painting_kind(w, &ts, bx + 3 - (PAINT_W[now] - 1), by + PAINT_H[now], bz - 1) == now);
+        seen |= 1 << now;
+        for (i = 0, n = 0; i < 16; i++) n += state_base(world_get(w, bx + 3 - (i & 3), by + 1 + (i >> 2), bz - 1)) == B_PAINTING;
+        CHECK(n == PAINT_W[now] * PAINT_H[now]);     /* the cells it no longer covers are free again */
+        CHECK(home_painting_next(w, &ts, bx + 3, by + 1, bz - 1) == SIM_EV_CLICK);
+    }
+    CHECK(seen == (1 << PAINT_KINDS) - 1 && (e = sim_ent(&ts, bx + 3, by + 1, bz - 1)) && e->burn == start);
+    sim_set_block(w, &ts, bx + 1, by + 3, bz - 1, B_AIR);   /* one cell taken: the whole picture goes */
+    for (k = 0, n = 0; k < 4; k++) for (i = 0; i < 4; i++) n += world_get(w, bx + 3 - i, by + 1 + k, bz - 1) != B_AIR;
+    CHECK(n == 0 && !sim_ent(&ts, bx + 3, by + 1, bz - 1));
+    CHECK(home_place(w, &ts, B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
+    memset(ts.drop, 0, sizeof(ts.drop));
+    sim_set_block(w, &ts, bx + 2, by + 4, bz, B_AIR);   /* its wall goes under one cell: one painting drops */
+    memset(&in, 0, sizeof(in));
+    in.yaw = 0; in.pitch = 0;
+    for (i = 0; i < 6; i++) sim_step(w, &ts, &in);
+    for (k = 0, n = 0, i = 0; i < DROP_MAX; i++) if (ts.drop[i].k.count && ts.drop[i].k.item == B_PAINTING) n += ts.drop[i].k.count;
+    for (k = 0; k < 16; k++) CHECK(world_get(w, bx + 3 - (k & 3), by + 1 + (k >> 2), bz - 1) == B_AIR);
+    CHECK(n == 1);
+    world_set(w, bx + 2, by + 4, bz, B_STONE);
+    for (k = 0; k < 2; k++) {                       /* a single block of wall takes a single one; two across, two by one */
+        for (n = 0; n < 6; n++) for (i = 0; i < 6; i++) world_set(w, bx + i, by + n, bz, B_AIR);
+        world_set(w, bx + 2, by + 2, bz, B_STONE);
+        if (k) world_set(w, bx + 1, by + 2, bz, B_STONE);   /* to the right, seen from the north */
+        CHECK(home_place(w, &ts, B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
+        {
+            bid_t b = world_get(w, bx + 2, by + 2, bz - 1);
+            BlockEnt *pe = sim_ent(&ts, bx + 2, by + 2, bz - 1);
+            int got = BLOCKS[b].level < PAINT_OLD ? BLOCKS[b].level : pe ? pe->burn : -1;
+            CHECK(got >= 0 && PAINT_H[got] == 1 && PAINT_W[got] == 1 + k);
+        }
+        sim_set_block(w, &ts, bx + 2, by + 2, bz - 1, B_AIR);
+        CHECK(world_get(w, bx + 1, by + 2, bz - 1) == B_AIR);
+    }
+    printf("looks097: the largest that fit; sneak + use steps through all %d on a 4 x 4 wall; one drops\n", PAINT_KINDS);
+
+    /* signs: 16 ways on a post, as the player looks; dye, glowstone, writing again */
+    for (i = 0; i < 6; i++) for (n = 0; n < 6; n++) world_set(w, bx + i, by + n, bz, B_AIR);
+    world_set(w, bx, by, bz, B_STONE);
+    for (k = 0; k < 16; k++) {
+        int wall = 0;
+        bid_t b;
+        world_set(w, bx, by + 1, bz, B_AIR);
+        memset(ts.ent, 0, sizeof(ts.ent));
+        ts.open = OPEN_NONE;
+        ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by + 1); ts.pl.z = FXI(bz) + 2048;
+        memset(&ts.inv, 0, sizeof(ts.inv));
+        ts.inv.s[0].item = B_SIGN; ts.inv.s[0].count = 1;
+        memset(&in, 0, sizeof(in));
+        in.yaw = (uint16_t)(32768u - (uint32_t)k * 4096u + 900u);   /* a little off the 16 ways: still that one */
+        in.pitch = -16384;                          /* straight down at the stone under the feet */
+        for (i = 0; i < 8 && state_base(world_get(w, bx, by + 1, bz)) != B_SIGN; i++) {
+            in.held = in.press = (uint8_t)(i & 1 ? 0 : SIM_PLACE);
+            sim_step(w, &ts, &in);
+        }
+        b = world_get(w, bx, by + 1, bz);
+        CHECK(state_base(b) == B_SIGN && sign_rot16(b) == k && sign_facing(b, &wall) >= 0 && !wall);
+        CHECK((BLOCKS[b].shape == SHAPE_SIGN_POST) == ((k & 3) != 0));
+        e = sim_ent(&ts, bx, by + 1, bz);
+        CHECK(e && e->kind == ENT_SIGN && ts.open == OPEN_SIGN);
+        CHECK(sign_board_quad(w, e, q) == ((k & 3) != 0));
+        if (k & 3) {                                 /* the board turns with it: its right side is cos, sin of the turn */
+            fx32 rx = q[1][0] - q[0][0], rz = q[1][2] - q[0][2];
+            CHECK(rx == fx_cos((uint16_t)(k * 4096)) / 2 * 2 && rz == fx_sin((uint16_t)(k * 4096)) / 2 * 2);
+        }
+    }
+    {
+        SignFace f;
+        int wall;
+        bid_t b = (bid_t)state_with(B_SIGN, "rotation=south");
+        CHECK(sign_rot16(b) == 0 && sign_rot16((bid_t)state_with(B_SIGN, "rotation=west")) == 4
+              && sign_rot16((bid_t)state_with(B_SIGN, "rotation=north")) == 8 && sign_rot16((bid_t)state_with(B_SIGN, "rotation=east")) == 12);
+        b = (bid_t)state_with(B_WALL_SIGN, "facing=west");
+        CHECK(sign_rot16(b) == 4 && sign_facing(b, &wall) == 3 && wall && sign_rot16(B_STONE) == -1);
+        b = (bid_t)state_with(B_SIGN, "rotation=6");    /* south-west and a half: its writing faces that way */
+        CHECK(sign_facing(b, NULL) == 3 && sign_face(b, e, 0, &f));
+        CHECK(f.ux == fx_cos(6 * 4096) && f.uz == fx_sin(6 * 4096));
+    }
+    /* the last sign stands at rotation 15: dye it red, make it glow, write on it again */
+    ts.open = OPEN_NONE;
+    CHECK(e->cook == 0 && sign_ink(e) == 0x0422 && !sign_glows(e));   /* as the 0.8 signs */
+    memset(&ts.inv, 0, sizeof(ts.inv));
+    ts.inv.s[0].item = I_ROSE_RED; ts.inv.s[0].count = 2;
+    ts.inv.s[1].item = I_GLOWSTONE_DUST; ts.inv.s[1].count = 1;
+    ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by + 1); ts.pl.z = FXI(bz - 2) + 2048;
+    world_set(w, bx, by, bz - 2, B_STONE);
+    memset(&in, 0, sizeof(in));
+    in.yaw = 0; in.pitch = -3000;                   /* north is behind: look south at the sign */
+    {
+        RayHit hr;
+        Player pl = ts.pl;
+        int pitch;
+        for (pitch = 0; pitch > -12000; pitch -= 500) {
+            pl.yaw = 0; pl.pitch = (int16_t)pitch;
+            hr = player_raycast(w, &pl);
+            if (hr.hit && hr.x == bx && hr.y == by + 1 && hr.z == bz) break;
+        }
+        CHECK(pitch > -12000);
+        in.pitch = (int16_t)pitch;
+    }
+    in.held = in.press = SIM_PLACE; in.sel = 0;
+    sim_step(w, &ts, &in);
+    CHECK(sign_ink(e) != 0x0422 && (e->cook & 31) == 15 && ts.inv.s[0].count == 1 && ts.open == OPEN_NONE);   /* red, one dye used */
+    in.held = in.press = 0; sim_step(w, &ts, &in);
+    in.held = in.press = SIM_PLACE;
+    sim_step(w, &ts, &in);
+    CHECK(ts.inv.s[0].count == 1);                   /* red again: nothing happens, nothing used */
+    in.held = in.press = 0; sim_step(w, &ts, &in);
+    in.sel = 1; in.held = in.press = SIM_PLACE;
+    sim_step(w, &ts, &in);
+    CHECK(sign_glows(e) && !ts.inv.s[1].count && (e->cook & 31) == 15);
+    in.held = in.press = 0; sim_step(w, &ts, &in);
+    in.sel = 2; in.held = in.press = SIM_PLACE;      /* an empty hand: write on it again */
+    sim_step(w, &ts, &in);
+    CHECK(ts.open == OPEN_SIGN && ts.open_x == bx && ts.open_y == by + 1 && ts.open_z == bz && e->burn == 0);
+    s2 = sc; s2.ents = ts.ent; s2.ex = ts.pl.x; s2.ey = ts.pl.y; s2.ez = ts.pl.z;
+    CHECK(sign_turned_nearest(&s2, NULL, 16, 6, pick) == 1);
+    printf("looks097: signs 16 ways, dyed and glowing writing, written again ok\n");
+    world_set(w, bx, by + 1, bz, B_AIR);
+    world_set(w, bx, by, bz, B_AIR);
+    world_set(w, bx, by, bz - 2, B_AIR);
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    printf("0.9.7 smooth lighting, paintings and signs ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -1843,6 +2124,7 @@ int main(int argc, char **argv)
     test_load095(&p);
     test_fx096(&p);
     test_sky096();                                   /* 0.9.6 */
+    test_looks097(&p);                               /* 0.9.7 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");

@@ -143,6 +143,8 @@ enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS
        SHAPE_WSIGN_S, SHAPE_WSIGN_N, SHAPE_WSIGN_E, SHAPE_WSIGN_W,  /* a sign on a wall */
        SHAPE_FENCE,                                                 /* a post; the mesh adds rails to fences beside it */
        SHAPE_RAIL_UP,                                               /* 0.9: an ascending rail, drawn as a slope over the ground */
+       SHAPE_SIGN_POST,                                             /* 0.9.7: a sign turned between the four ways: the post (the renderer draws its board) */
+       SHAPE_ART_S, SHAPE_ART_N, SHAPE_ART_E, SHAPE_ART_W,          /* 0.9.7: a cell of a painting the renderer draws: no boxes of its own */
        SHAPE_COUNT };
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
@@ -246,6 +248,7 @@ typedef struct World {
     uint8_t  cull_off;                /* 0.7.5: the last world_cull could not run, so every section counts as seen */
     LightJob *lj;                     /* 0.9.4: the light of the column being loaded in parts */
     Column  *hint;                    /* 0.9.4: the column world_column found last (a guess, checked on every use) */
+    uint8_t  smooth;                  /* 0.9.7: smooth lighting (PC): faces whose corners differ are not merged */
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -336,6 +339,11 @@ int  column_reach(const Column *c, int sy, int cell);   /* 0.8.2: the same, reme
 void mesh_free(World *w, SecSlot *s);
 /* expands a quad into 4 corners and texture coords, both in quarter blocks (section-local) */
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);
+/* 0.9.7: smooth lighting (World.smooth). Each corner of a whole block's face takes the light of the open cells
+ * around it in front of the face, and a soft shadow (ao 0..3) from the solid ones: l holds the light (sky << 4 |
+ * block) of n open cells. Corners in quad_corners' order. 0: draw the quad flat (a shape, a liquid, a lamp) */
+typedef struct { uint8_t l[4]; uint8_t n, ao; } SmoothCorner;
+int  quad_smooth(const World *w, const Column *c, int sy, const Quad *q, SmoothCorner out[4]);
 /* 0.9.6: biome colours for grass tops, tall grass, ferns and leaves (tint.c). tint_column fills c->tint when the
  * column loads; tint_corners gives a quad's colour at each of its corners (pos from quad_corners), to multiply
  * with its light, or 0 if its texture takes none. tint_kind: 0 none, 1 grass (grass top, tall grass, fern), 2 leaves
@@ -457,7 +465,8 @@ extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
 enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN,      /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
        ENT_CART,                                         /* 0.9: a storage minecart's 27 slots */
-       ENT_NOTE, ENT_JUKEBOX, ENT_DISPENSER };           /* 0.9: a note block's pitch in burn; a jukebox's disc in slot 0; 9 slots */
+       ENT_NOTE, ENT_JUKEBOX, ENT_DISPENSER,             /* 0.9: a note block's pitch in burn; a jukebox's disc in slot 0; 9 slots */
+       ENT_PAINTING };                                   /* 0.9.7: a painting's kind in burn, at its lower left cell (see PAINT_*) */
 /* 0.9: a storage minecart's 27 slots live in an ENT_CART record, keyed off the map: x is the cart's id, y CART_ENT_Y, z CART_ENT_Z */
 #define CART_ENT_Y 255
 #define CART_ENT_Z (-2147483647 - 1)
@@ -482,6 +491,27 @@ int  sign_line(const BlockEnt *e, int line, char out[SIGN_COLS + 1]);   /* one l
 /* a sign block's facing (0 south, 1 north, 2 east, 3 west: the way its front looks), -1 if id is not a sign;
  * *wall (may be NULL) says whether it hangs on a wall or stands on a post */
 int  sign_facing(bid_t id, int *wall);
+/* 0.9.7: standing signs turn 16 ways, as in Beta (0 south, 4 west, 8 north, 12 east); a wall sign gives its facing's
+ * number. -1 if id is not a sign. The way the front looks: x -sin, z cos of rot * 22.5 degrees */
+int  sign_rot16(bid_t id);
+/* 0.9.7: past Beta, a dye colours a sign's writing and glowstone dust makes it glow. Kept in the entry's cook (signs
+ * used none before, so old signs read as the old dark writing, not glowing): the low 5 bits 0, or 1 + the dye's
+ * colour (0 white .. 15 black, as WOOL_RGB); SIGN_GLOW. */
+#define SIGN_GLOW 32
+uint16_t sign_ink(const BlockEnt *e);             /* the writing's colour, RGB555 */
+int  sign_glows(const BlockEnt *e);
+/* 0.9.7: paintings, as in Beta: 26 pictures of 1x1 to 4x4 blocks, all our own. Kinds 0..PAINT_OLD-1 are the 0.8
+ * pictures, a block each, drawn by the mesh (painting[art=0..3]); the rest hang as an ENT_PAINTING entry (kind in
+ * burn) at the picture's lower left cell, as seen from the front, over cells of painting[art=4..19] (4 + the cell's
+ * place: across + 4 * up), which have no boxes: the renderer draws the picture as one quad */
+#define PAINT_KINDS 26
+#define PAINT_OLD 4
+extern const uint8_t PAINT_W[PAINT_KINDS], PAINT_H[PAINT_KINDS];   /* in blocks */
+const char *painting_title(int kind);
+uint16_t paint_px(int kind, int x, int y);        /* x 0..16 w - 1, y 0..16 h - 1 from the top; RGB555, bit 15 set */
+/* an ENT_PAINTING entry's picture: corners (1/4096 blocks, the world's) top left, top right, bottom right, bottom
+ * left, lift in front of the wall; *kind; mid: the cell its light is read from. 0 if its cells are not there */
+int  painting_quad(const World *w, const BlockEnt *e, fx32 lift, fx32 q[4][3], int *kind, int32_t mid[3]);
 #define COOK_TICKS 200
 #define DAY_TICKS  24000
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
@@ -694,6 +724,7 @@ enum { DIFF_PEACEFUL, DIFF_EASY, DIFF_NORMAL, DIFF_HARD, DIFF_COUNT };
 int      sim_difficulty(const Sim *s);
 void     sim_set_difficulty(Sim *s, int d);   /* outside a tick (a new world); in play the pause menu sends OP_DIFFICULTY */
 const char *difficulty_name(int d);
+int  painting_kind(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* 0.9.7: the picture a cell is part of, -1 none */
 /* 0.9: weather (core/weather.c) */
 int      sim_sky_dark(const Sim *s);  /* sky_dark, dimmed further by rain (3 levels by day) and thunderstorms (5) */
 int      sim_bed_time(const Sim *s);  /* a bed can be slept in: night, or a thunderstorm */

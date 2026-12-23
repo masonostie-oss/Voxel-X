@@ -269,6 +269,15 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
         const uint8_t *q = WALL_TORCH[b->shape - SHAPE_TORCH_S];
         return x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024 ? q : NULL;
     }
+    if (b->shape == SHAPE_SIGN_POST) {                /* 0.9.7: a turned sign: aim at the middle of its cell, post and board */
+        static const uint8_t TURNED[6] = { 1, 0, 1, 3, 4, 3 };
+        return x >= 1024 && x < 3072 && z >= 1024 && z < 3072 ? TURNED : NULL;
+    }
+    if (b->shape >= SHAPE_ART_S && b->shape <= SHAPE_ART_W) {   /* 0.9.7: a painting's cell: a thin panel on its wall */
+        static const uint8_t ART[4][6] = { { 0, 0, 0, 4, 4, 1 }, { 0, 0, 3, 4, 4, 4 }, { 0, 0, 0, 1, 4, 4 }, { 3, 0, 0, 4, 4, 4 } };
+        const uint8_t *q = ART[b->shape - SHAPE_ART_S];
+        return x >= q[0] * 1024 && x < q[3] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024 ? q : NULL;
+    }
     if (b->shape >= SHAPE_LADDER_S) {                 /* 0.8: a flat plane is aimed at as a quarter-block slab behind it */
         static uint8_t aim[2][6];
         for (n = 0; n < sh->n && n < 2; n++) {

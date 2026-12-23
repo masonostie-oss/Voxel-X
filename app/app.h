@@ -154,12 +154,22 @@ void sign_font_uv(int g, int *u, int *v); /* glyph g (a letter minus 32) starts 
  * frustum, on screen; nearest first. Their indexes in s->ents go in out; returns how many */
 int sign_nearest(const Scene *s, const Frustum *view, int range, int most, int out[]);
 /* the middle of a sign's writing, lift (1/4096 blocks) in front of the board, and the reader's right (rx, rz) */
-typedef struct { fx32 x, y, z; int rx, rz; } SignFace;
+typedef struct { fx32 x, y, z; int rx, rz; fx32 ux, uz; } SignFace;   /* 0.9.7: ux, uz the reader's right in 1/4096 (turned signs) */
 int sign_face(bid_t id, const BlockEnt *e, fx32 lift, SignFace *f);   /* 0 if id is not a sign */
 /* each letter's bottom left corner from the middle of the writing (x along the reader's right, y up; 1/4096 blocks),
  * and its glyph; spaces are left out. Returns how many letters */
 typedef struct { int16_t x, y; uint8_t g; } SignGlyph;
 int sign_glyphs(const BlockEnt *e, SignGlyph out[SIGN_CHARS]);
+/* 0.9.7 (app/looks.c): paintings and the boards of signs turned between the four ways. The nearest most paintings
+ * (ENT_PAINTING) or turned signs within range blocks, seen through the cave culling and on screen given a frustum,
+ * nearest first, their indexes in s->ents in out; the board of a turned sign as one quad (corners top left, top
+ * right, bottom right, bottom left, the world's, 1/4096 blocks; 0 if e is not one); a picture at half size (8 texels
+ * a block) for the DSi: *w by *h texels, at most 32 x 32 */
+#define PAINT_MOST_DS 10
+int  painting_nearest(const Scene *s, const Frustum *view, int range, int most, int out[]);
+int  sign_turned_nearest(const Scene *s, const Frustum *view, int range, int most, int out[]);
+int  sign_board_quad(const World *w, const BlockEnt *e, fx32 q[4][3]);
+void paint_small(int kind, uint16_t *px, int *w, int *h);
 /* the fishing line from the rod's tip (eye space: x right, y up, -z ahead; 1/4096 blocks) to the top of the bobber,
  * as a strip about 1.5 pixels wide at any distance, its 4 corners in eye space. 0 if there is nothing to draw */
 int rod_line(const Scene *s, const Arrow *a, const fx32 tip[3], fx32 q[4][3]);

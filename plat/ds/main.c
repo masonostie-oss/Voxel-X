@@ -26,6 +26,8 @@ static int tex_of(int t) { return (unsigned)t < T_COUNT ? tex_id[t] : tex_id[0];
 static int font_id;                     /* 0.8.3: the sign font, 128 x 64 */
 static int crack_id[CRACK_STAGES], shadow_id;   /* 0.9.6: 11 more 16 x 16 textures, 5.5 KB */
 static int sky_id[2];                   /* 0.9.6: the sun and the moon, 16 x 16 */
+static int paint_id[PAINT_KINDS];       /* 0.9.7: the paintings at 8 texels a block, 16.5 KB */
+#define TURNED_MOST 6                   /* 0.9.7: boards of turned signs drawn a frame, nearest first (a quad each) */
 
 /* ---------------------------------------------------------------- 3D */
 static uint16_t shade[6][16];
@@ -109,6 +111,20 @@ static void gfx_setup(void)
         DC_FlushRange(px, sizeof(px));
         glBindTexture(GL_TEXTURE_2D, sky_id[t]);
         ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+    }
+    {   /* 0.9.7: the paintings, half size (8 texels a block, 32 x 32 at most: a 4 x 3 picture leaves 8 rows empty).
+         * 22 textures, 16.5 KB in banks A and D, which had about 70 KB free */
+        static uint16_t ppx[32 * 32];
+        int w, h;
+        ok &= !!glGenTextures(PAINT_KINDS, paint_id);
+        for (t = PAINT_OLD; t < PAINT_KINDS; t++) {
+            memset(ppx, 0, sizeof(ppx));
+            paint_small(t, ppx, &w, &h);
+            DC_FlushRange(ppx, sizeof(ppx));
+            glBindTexture(GL_TEXTURE_2D, paint_id[t]);
+            ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w <= 8 ? TEXTURE_SIZE_8 : w <= 16 ? TEXTURE_SIZE_16 : TEXTURE_SIZE_32,
+                                 h <= 8 ? TEXTURE_SIZE_8 : h <= 16 ? TEXTURE_SIZE_16 : TEXTURE_SIZE_32, 0, TEXGEN_TEXCOORD, ppx);
+        }
     }
     if (!ok) ow_nds_fatal("Voxel X", "Not enough texture memory.");
 }
@@ -543,6 +559,56 @@ static void draw_notes(const Scene *sc, int *budget)
     }
 }
 
+/* 0.9.7: one quad, corners q (the world's, 1/4096 blocks) with texels (0,0) (tw,0) (tw,th) (0,th), at q[3] */
+static void flat_quad(const Scene *sc, fx32 q[4][3], int tw, int th, uint16_t col)
+{
+    int j;
+    glPushMatrix();
+    glTranslatef32((q[3][0] - sc->ex) / 4, (q[3][1] - sc->ey) / 4, (q[3][2] - sc->ez) / 4);
+    glBegin(GL_QUADS);
+    GFX_COLOR = col;
+    for (j = 0; j < 4; j++) {
+        glTexCoord2t16((j == 1 || j == 2 ? tw : 0) << 4, (j < 2 ? 0 : th) << 4);
+        glVertex3v16((q[j][0] - q[3][0]) / 4, (q[j][1] - q[3][1]) / 4, (q[j][2] - q[3][2]) / 4);
+    }
+    glPopMatrix(1);
+}
+
+/* 0.9.7: the nearest paintings bigger than the 0.8 ones, a quad each, as on PC (the mesh draws nothing for their
+ * cells), leaving room for the hand */
+static void draw_paintings(const Scene *sc, int *budget)
+{
+    int pick[PAINT_MOST_DS], n, i;
+    if (*budget <= 8 || !(n = painting_nearest(sc, &view, reach, PAINT_MOST_DS, pick))) return;
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(8) | POLY_FOG);
+    for (i = 0; i < n && *budget > 8; i++) {
+        fx32 q[4][3];
+        int32_t m[3];
+        int k, l;
+        if (!painting_quad(sc->w, &sc->ents[pick[i]], 300, q, &k, m)) continue;   /* 0.07 block out, for the DSi's depth */
+        l = QUAD_LIGHT(world_light(sc->w, m[0], m[1], m[2]), sky_dim);
+        glBindTexture(GL_TEXTURE_2D, paint_id[k]);
+        flat_quad(sc, q, PAINT_W[k] * 8, PAINT_H[k] * 8, shade[q[0][0] != q[1][0] ? 4 : 0][l]);
+        --*budget;
+    }
+}
+
+/* 0.9.7: the boards of the nearest signs turned between the four ways (the mesh draws only their posts) */
+static void draw_sign_boards(const Scene *sc, int *budget)
+{
+    int pick[TURNED_MOST], n, i;
+    if (*budget <= 8 || !(n = sign_turned_nearest(sc, &view, reach, TURNED_MOST, pick))) return;
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(1) | POLY_FOG);
+    glBindTexture(GL_TEXTURE_2D, tex_of(T_SIGN));
+    for (i = 0; i < n && *budget > 8; i++) {
+        const BlockEnt *e = &sc->ents[pick[i]];
+        fx32 q[4][3];
+        if (!sign_board_quad(sc->w, e, q)) continue;
+        flat_quad(sc, q, 16, 8, shade[0][QUAD_LIGHT(world_light(sc->w, e->x, e->y, e->z), sky_dim)]);
+        --*budget;
+    }
+}
+
 /* 0.8.3: the writing on the nearest few signs, black letters from the font texture just in front of the board, as
  * on PC; a quad a letter, whole signs only, nearest first, within SIGN_QUADS and leaving room for the hand */
 static void draw_sign_text(const Scene *sc, int *budget)
@@ -563,18 +629,23 @@ static void draw_sign_text(const Scene *sc, int *budget)
         glPushMatrix();
         glTranslatef32((f.x - sc->ex) / 4, (f.y - sc->ey) / 4, (f.z - sc->ez) / 4);
         glBegin(GL_QUADS);
-        GFX_COLOR = RGB15(2, 1, 1);
-        for (j = 0; j < m; j++) {
+        {   /* 0.9.7: the dye's colour, lit like the board, or full bright with glowstone dust */
+            uint16_t ink = sign_ink(e);
+            int l = QUAD_LIGHT(world_light(sc->w, e->x, e->y, e->z), sky_dim);
+            GFX_COLOR = sign_glows(e) ? ink : tint_mul(ink, lv_mul[shade[2][l] & 31]);
+        }
+        for (j = 0; j < m; j++) {               /* 0.9.7: along the reader's right in 1/4096 (exact for the four ways) */
             int u, v, x0 = gl[j].x / 4, x1 = (gl[j].x + SIGN_GLYPH_W) / 4, y0 = gl[j].y / 4, y1 = (gl[j].y + SIGN_GLYPH_H) / 4;
+            int ax0 = (f.ux * x0) >> 12, az0 = (f.uz * x0) >> 12, ax1 = (f.ux * x1) >> 12, az1 = (f.uz * x1) >> 12;
             sign_font_uv(gl[j].g, &u, &v);
             glTexCoord2t16(u << 4, (v + 10) << 4);
-            glVertex3v16(f.rx * x0, y0, f.rz * x0);
+            glVertex3v16(ax0, y0, az0);
             glTexCoord2t16((u + 6) << 4, (v + 10) << 4);
-            glVertex3v16(f.rx * x1, y0, f.rz * x1);
+            glVertex3v16(ax1, y0, az1);
             glTexCoord2t16((u + 6) << 4, v << 4);
-            glVertex3v16(f.rx * x1, y1, f.rz * x1);
+            glVertex3v16(ax1, y1, az1);
             glTexCoord2t16(u << 4, v << 4);
-            glVertex3v16(f.rx * x0, y1, f.rz * x0);
+            glVertex3v16(ax0, y1, az0);
         }
         glPopMatrix(1);
         left -= m;
@@ -824,6 +895,8 @@ static int draw_world(const Scene *sc)
     draw_drops(sc, &budget);
     draw_mobs(sc, &budget);
     draw_notes(sc, &budget);                    /* 0.9 */
+    draw_paintings(sc, &budget);                /* 0.9.7 */
+    draw_sign_boards(sc, &budget);
     draw_sign_text(sc, &budget);                /* 0.8.3 */
     if (sc->rain || sc->bolt) draw_weather(sc, &budget);   /* 0.9 */
     draw_pass(PASS_WATER, n, &budget);
