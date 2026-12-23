@@ -476,7 +476,7 @@ typedef struct {
     Slot s[CHEST_N];
 } BlockEnt;
 int  sign_char(const BlockEnt *e, int i);         /* 0.8: a sign's letter at i (0..SIGN_CHARS-1), a space if none */
-/* 0.9.7: double chests. Two chests side by side are one chest of 54 slots, as in Beta 1.7.3; the half further west or
+/* 0.9.7: large chests. Two chests side by side are one chest of 54 slots, as in Beta 1.7.3; the half further west or
  * north is the top. Where the other half of the chest at x, y, z is (0 none: also not a chest) */
 enum { CHEST_PAIR_NONE, CHEST_PAIR_WEST, CHEST_PAIR_EAST, CHEST_PAIR_NORTH, CHEST_PAIR_SOUTH };
 int  chest_pair(const World *w, int32_t x, int32_t y, int32_t z);

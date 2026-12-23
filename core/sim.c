@@ -136,7 +136,7 @@ static void sign_type(Sim *s, int c)
     else if (c >= 32 && c < 127 && len < SIGN_COLS) sign_set(e, line * SIGN_COLS + len, c);
 }
 
-/* 0.9.7: double chests */
+/* 0.9.7: large chests */
 static const int8_t PAIR_DX[5] = { 0, -1, 1, 0, 0 }, PAIR_DZ[5] = { 0, 0, 0, -1, 1 };
 int chest_pair(const World *w, int32_t x, int32_t y, int32_t z)
 {
@@ -152,7 +152,7 @@ Slot *sim_slot(Sim *s, int n)
     if (n >= 0 && n < INV_N) return &s->inv.s[n];
     if (n >= SLOT_ARMOR && n < SLOT_ARMOR + ARMOR_N) return &s->armor[n - SLOT_ARMOR];   /* 0.7.1 */
     if (n < SLOT_C || (s->open != OPEN_CHEST && s->open != OPEN_FURNACE && s->open != OPEN_DISPENSER)) return NULL;
-    if (s->open == OPEN_CHEST && s->open_pair >= 1 && s->open_pair <= 4) {   /* 0.9.7: a double chest, top half first */
+    if (s->open == OPEN_CHEST && s->open_pair >= 1 && s->open_pair <= 4) {   /* 0.9.7: a large chest, top half first */
         int i = n - SLOT_C, d = s->open_pair, top_other = d == CHEST_PAIR_WEST || d == CHEST_PAIR_NORTH;
         if (i >= 2 * CHEST_N) return NULL;
         if (top_other == (i < CHEST_N)) e = sim_ent(s, s->open_x + PAIR_DX[d], s->open_y, s->open_z + PAIR_DZ[d]);
@@ -964,7 +964,7 @@ static int chest_place_ok(const World *w, int32_t x, int32_t y, int32_t z, int *
     return 1;
 }
 
-/* 0.9.7: the open chest's slots (both halves of a double one) in screen order; returns how many */
+/* 0.9.7: the open chest's slots (both halves of a large one) in screen order; returns how many */
 static int chest_slots(Sim *s, Slot **out)
 {
     int i, n = 0;
@@ -2049,7 +2049,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         if (s->open == OPEN_DISPENSER) want_b = B_DISPENSER;   /* 0.9 */
         if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;
     }
-    chest_pair_open(w, s);                              /* 0.9.7: a double chest's other half, as the world has it now */
+    chest_pair_open(w, s);                              /* 0.9.7: a large chest's other half, as the world has it now */
     if (in->op) do_op(w, s, in);
     if (in->craft) ev |= do_craft(s, in->craft - 1);
 
