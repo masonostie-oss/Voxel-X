@@ -411,6 +411,9 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += 10;
         for (i = 0; i < FALL_MAX; i++)                  /* 0.9.3: the kept falling blocks' sideways speed, in the order above */
             if (sim->fall[i].id) { ow_w32(o + n, (uint32_t)sim->fall[i].vx); ow_w32(o + n + 4, (uint32_t)sim->fall[i].vz); n += 8; }
+        o[n++] = sim->difficulty;                       /* 0.9.7: the difficulty, then the kept creatures' breath and falls */
+        for (i = 0; i < MOB_MAX; i++)
+            if (sim->mob[i].health) { ow_w16(o + n, sim->mob_air[i]); ow_w32(o + n + 2, (uint32_t)sim->mob_fall[i]); n += 6; }
     }
     return n;
 }
@@ -581,10 +584,17 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                             sim.rain_end = ow_r32(p + o); sim.thunder_end = ow_r32(p + o + 4);
                                             sim.raining = p[o + 8] ? 1 : 0; sim.thundering = p[o + 9] ? 1 : 0;
                                             o += 10;
-                                            if (o + 8 * nf <= len)      /* 0.9.3: sideways speed */
+                                            if (o + 8 * nf <= len) {    /* 0.9.3: sideways speed */
                                                 for (i = 0; i < nf; i++, o += 8) {
                                                     sim.fall[i].vx = (fx32)ow_r32(p + o); sim.fall[i].vz = (fx32)ow_r32(p + o + 4);
                                                 }
+                                                if (o + 1 + 6 * nm <= len) {   /* 0.9.7: difficulty (older worlds: Normal), breath, falls */
+                                                    sim.difficulty = p[o] < DIFF_COUNT ? p[o] : DIFF_NORMAL;
+                                                    for (o++, i = 0; i < nm; i++, o += 6) {
+                                                        sim.mob_air[i] = (uint16_t)ow_r16(p + o); sim.mob_fall[i] = (fx32)ow_r32(p + o + 2);
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

@@ -35,6 +35,7 @@ void sim_init(Sim *s, int creative)
     s->air = AIR_MAX;
     s->food = FOOD_MAX;
     s->rng = 0x5EED;
+    s->difficulty = DIFF_NORMAL;                        /* 0.9.7 */
     if (creative)
         for (i = 0; i < HOTBAR_N && CREATIVE_ITEMS[i]; i++) { s->inv.s[i].item = CREATIVE_ITEMS[i]; s->inv.s[i].count = 1; }
 }
@@ -753,8 +754,8 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
 
 /* ---- health ---- */
 /* 0.7.1: armor, as in Beta: helmet 3, chestplate 8, leggings 6, boots 3 points when new, fewer as it wears;
- * 20 points take off 80 % of a hit. It guards against creatures, arrows, blasts and cactus, not falls,
- * drowning, lava or hunger. Each hit wears every piece worn */
+ * 20 points take off 80 % of a hit. 0.9.7: as in Beta it guards against everything but hunger (falls, drowning, lava
+ * and fire too; see rules_armor_guards). Each hit wears every piece worn */
 static const uint8_t ARMOR_PTS[ARMOR_N] = { 3, 8, 6, 3 };
 int sim_armor(const Sim *s)
 {
@@ -787,9 +788,10 @@ static int armor_cut(Sim *s, int dmg)
 static uint32_t hurt(Sim *s, int dmg, int cause)
 {
     if (s->creative || dmg <= 0) return 0;
+    if ((dmg = rules_damage(s, dmg, cause)) <= 0) return 0;   /* 0.9.7: the difficulty (Peaceful: no monster hurts) */
     sim_sound_at(s, SND_HURT, s->pl.x, s->pl.y, s->pl.z, 0);   /* 0.9.1 */
-    if (cause == HURT_CACTUS || cause == HURT_BOOM || cause == HURT_BLAST || cause == HURT_SHOT || cause == HURT_ARROW   /* 0.9.3: a dispenser's arrow too */
-        || cause >= HURT_MOB) {
+    /* 0.9.7: a stats hook for damage taken (dmg, before armour) can go here */
+    if (rules_armor_guards(cause)) {                    /* 0.9.7: was creatures, arrows, blasts and cactus only */
         dmg = armor_cut(s, dmg);
         if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
     }
@@ -1052,7 +1054,11 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (id == B_CLAY || id == B_SNOW) k.count = 4;
         if (id == B_SMOOTH_STONE) k.count = 2;
         if (id == B_BOOKSHELF) k.count = 3;             /* 0.8: three books, as in Beta */
-        drop_spawn(s, cx, cy, cz, &k, 10);
+        if (id == B_BROWN_CAP || id == B_RED_CAP) {     /* 0.9.7: 0 to 2 small mushrooms, mostly none (Beta 1.8) */
+            int n = (int)(rand_next(s) % 10) - 7;
+            k.count = (uint8_t)(n > 0 ? n : 0);
+        }
+        if (k.count) drop_spawn(s, cx, cy, cz, &k, 10);
     }
     if ((id == B_TALL_GRASS || id == B_FERN) && rand_next(s) % 8 == 0) sim_drop_item(s, cx, cy, cz, I_SEEDS, 1);   /* 0.8: as in Beta; 0.9: ferns too */
     if (state_base(id) == B_LEAVES && rand_next(s) % 12 == 0) {
@@ -1295,7 +1301,9 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         if (base == B_WHEAT && BLOCKS[there].level < 7) set_block(w, s, r->x, r->y, r->z, wheat_state(7));
         else if (IS_SAPLING(base)) grow_tree(w, s, r->x, r->y, r->z, base, rand_next(s));   /* used even with no room, as in Beta */
         else if (base == B_GRASS) bone_meal_grass(w, s, r->x, r->y, r->z);   /* 0.8.1 */
-        else return 0;
+        else if (base == B_BROWN_MUSHROOM || base == B_RED_MUSHROOM) {   /* 0.9.7: a huge mushroom, or nothing (kept) */
+            if (!rules_huge_mushroom(w, s, r->x, r->y, r->z, rand_next(s))) return 0;
+        } else return 0;
     } else return 0;
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     *ev = SIM_EV_PLACED;
@@ -1466,6 +1474,9 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     switch (in->op) {
     case OP_CLOSE: s->open = OPEN_NONE; return;
     case OP_TEXT: sign_type(s, in->a); return;          /* 0.8 */
+    case OP_DIFFICULTY:                                 /* 0.9.7: from the pause menu, so a replay changes it too */
+        if (in->a < DIFF_COUNT && in->a != s->difficulty) { s->difficulty = in->a; s->hash = mix32(s->hash, 0xD1F00000u | in->a); }
+        return;
     case OP_EAT: eat(s); return;
     case OP_PICK: {
         item_t it = (item_t)(in->a | (in->b << 8));
@@ -1613,13 +1624,15 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
             if (s->ticks % 10 == 0) *ev |= hurt(s, 1, HURT_FIRE);
         } else if (s->burn && p->in_water != LIQ_LAVA && !(--s->burn % 20)) *ev |= hurt(s, 1, HURT_FIRE);
     }
+    rules_player_tick(s);                               /* 0.9.7: Peaceful heals and keeps the food full */
     /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
     while (s->tired >= TIRED_FOOD) { s->tired = (uint16_t)(s->tired - TIRED_FOOD); if (s->food) s->food--; }
     if (s->ticks % 80 == 0 && s->health) {
         if (s->food >= 18 && s->health < HEALTH_MAX) { s->health++; s->tired = (uint16_t)(s->tired + 300); }
-        else if (!s->food && s->health > 1) *ev |= hurt(s, 1, HURT_STARVE);
+        else if (!s->food && s->health > rules_starve_floor(s)) *ev |= hurt(s, 1, HURT_STARVE);   /* 0.9.7: the floor by difficulty */
     }
     if (!s->health) {                                   /* everything carried stays where the player fell */
+        /* 0.9.7: a stats hook for deaths (cause s->last_hurt) can go here */
         spill(s, p->x, p->y + 2048, p->z, s->inv.s, INV_N, 40);
         spill(s, p->x, p->y + 2048, p->z, s->armor, ARMOR_N, 40);   /* 0.7.1 */
         respawn(s);
@@ -1715,6 +1728,7 @@ static void grow_tick(World *w, Sim *s)
         if (IS_SAPLING(base)) sim_grow(w, s, x, y, z, h >> 12);
         else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
         else if (base == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) sim_grow(w, s, x, y, z, h >> 12);   /* 0.8.3 */
+        else if (id == B_BROWN_MUSHROOM || id == B_RED_MUSHROOM) sim_grow(w, s, x, y, z, h >> 12);   /* 0.9.7 */
         else if (w->gen >= 6 && BLOCKS[id].liquid && !BLOCKS[id].level && spring_open(w, x, y, z)) schedule(w, s, x, y, z);   /* 0.9.5: a terrain 6 spring starts to flow */
         else if (BLOCKS[id].liquid == LIQ_LAVA) fire_lava_tick(w, s, x, y, z, h >> 12);   /* 0.9: lava lights what burns near it */
         else if (state_base(id) == B_PORTAL) sim_sound(s, SND_PORTAL, x, y, z, 0);   /* 0.9.1: a portal's hum now and then */
@@ -1822,6 +1836,7 @@ int sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
     if (base == B_WHEAT) return wheat_tick(w, s, x, y, z, id, r);          /* 0.8 */
     if (base == B_FARMLAND) return farmland_tick(w, s, x, y, z, id);
     if (base == B_GRASS || id == B_SNOW_LAYER || id == B_ICE) return ground_tick(w, s, x, y, z, id, r);   /* 0.8.3 */
+    if (id == B_BROWN_MUSHROOM || id == B_RED_MUSHROOM) return rules_mushroom_tick(w, s, x, y, z, id, r);   /* 0.9.7 */
     if (!IS_SAPLING(base) || lit < 9 || (r & 1)) return 0;
     if (!(BLOCKS[id].props && strstr(BLOCKS[id].props, "stage=1")))
         return set_block(w, s, x, y, z, (bid_t)state_with(base, "stage=1"));
@@ -2037,6 +2052,9 @@ uint32_t sim_digest(const Sim *s)
     if (s->burn) h = mix32(h, 0xF0000000u | s->burn);   /* 0.9: likewise only while the player burns */
     if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
         h = mix32(mix32(mix32(h, s->rain_end), s->thunder_end), s->raining | ((uint32_t)s->thundering << 8) | ((uint32_t)s->bolt << 16));
+    if (s->difficulty != DIFF_NORMAL) h = mix32(h, 0xD1F00000u | s->difficulty);   /* 0.9.7: likewise only off Normal */
+    for (i = 0; i < MOB_MAX; i++)                       /* 0.9.7: and only while a creature falls or holds its breath */
+        if (s->mob_air[i] | s->mob_fall[i]) h = mix32(mix32(h, 0xA1000000u | (uint32_t)i << 16 | s->mob_air[i]), (uint32_t)s->mob_fall[i]);
     for (i = 0; i < DROP_MAX; i++) {
         const Drop *d = &s->drop[i];
         if (!d->k.count) continue;
@@ -2218,6 +2236,9 @@ void sim_pack(const Sim *s, uint8_t *o)
         ow_w32(o + 1 + i * 13, (uint32_t)r->x); o[5 + i * 13] = r->y;
         ow_w32(o + 6 + i * 13, (uint32_t)r->z); ow_w32(o + 10 + i * 13, r->t);
     }
+    o += 1 + RS_BURN_MAX * 13;
+    o[0] = s->difficulty;                               /* 0.9.7: difficulty, creatures' breath and falls */
+    for (i = 0; i < MOB_MAX; i++) { ow_w16(o + 1 + i * 6, s->mob_air[i]); ow_w32(o + 3 + i * 6, (uint32_t)s->mob_fall[i]); }
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2293,4 +2314,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
         r->x = (int32_t)ow_r32(o + 1 + i * 13); r->y = o[5 + i * 13];
         r->z = (int32_t)ow_r32(o + 6 + i * 13); r->t = ow_r32(o + 10 + i * 13);
     }
+    o += 1 + RS_BURN_MAX * 13;
+    s->difficulty = o[0] < DIFF_COUNT ? o[0] : DIFF_NORMAL;   /* 0.9.7 */
+    for (i = 0; i < MOB_MAX; i++)
+        if (s->mob[i].health) { s->mob_air[i] = (uint16_t)ow_r16(o + 1 + i * 6); s->mob_fall[i] = (fx32)ow_r32(o + 3 + i * 6); }
 }

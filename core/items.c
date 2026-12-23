@@ -515,6 +515,7 @@ const item_t CREATIVE_ITEMS[] = {
     I_COCOA_BEANS,                                      /* 0.8.1 */
     B_FERN, B_TNT, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
     I_COOKIE, I_BOAT, I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_DISC_13, I_DISC_CAT,
+    B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM,             /* 0.9.7 */
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,

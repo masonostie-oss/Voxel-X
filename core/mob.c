@@ -203,6 +203,7 @@ static void mob_free(Sim *s, Mob *m)
     if (m->kind == MOB_MINECART) ride_forget(s, m);   /* 0.9 */
     memset(m, 0, sizeof(*m));
     s->mob_burn[id - 1] = 0;                            /* 0.9 */
+    s->mob_air[id - 1] = 0; s->mob_fall[id - 1] = 0;    /* 0.9.7 */
     for (i = 0; i < MOB_MAX; i++) {
         if (s->mob[i].ride == id) s->mob[i].ride = 0;
         if (s->mob[i].foe == id) s->mob[i].foe = 0;
@@ -301,6 +302,18 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
 }
 
 Mob *mob_add(Sim *s, int kind, int32_t x, int32_t y, int32_t z) { return mob_new(s, kind, x, y, z); }
+
+/* 0.9.7: a fall or drowning (core/rules.c): it flashes and may die, but is not knocked back, and nothing is made
+ * angry or sent running by it (a passive spider stays passive) */
+void mob_hurt_env(Sim *s, Mob *m, int dmg)
+{
+    if (!m->health || dmg <= 0) return;
+    m->hurt = 10;
+    s->hash = sim_mix(s->hash, 0xDB000000u | (uint32_t)dmg);
+    if (dmg >= m->health) { mob_die(s, m); return; }
+    m->health = (uint8_t)(m->health - dmg);
+    sim_sound_at(s, SND_MOB_HURT, m->b.x, m->b.y, m->b.z, m->kind);
+}
 void mob_remove(Sim *s, Mob *m) { mob_free(s, m); }
 
 static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
@@ -314,6 +327,7 @@ static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
     m = &s->mob[i];
     memset(m, 0, sizeof(*m));
     s->mob_burn[i] = 0;                                 /* 0.9 */
+    s->mob_air[i] = 0; s->mob_fall[i] = 0;              /* 0.9.7 */
     m->kind = (uint8_t)kind;
     m->size = 1;
     m->health = MOBS[kind].health;
@@ -992,7 +1006,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed, hw = mob_width(m), h = mob_height(m);
     int32_t bx = fx_floor(m->b.x), bz = fx_floor(m->b.z);
     int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
-    fx32 vy0;
+    fx32 vy0, y0;
     Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
 
@@ -1121,9 +1135,11 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             m->wait = (uint16_t)((target ? 10 : 20) + sim_rand(s) % 20);
         }
         in.fwd = !m->b.on_ground || in.jump;
-        was_ground = m->b.on_ground; vy0 = m->b.vy;
+        was_ground = m->b.on_ground; vy0 = m->b.vy; y0 = m->b.y;
         body_move(w, &m->b, &in, hw, h, speed);
         mob_landed(w, s, m, was_ground, vy0);
+        rules_mob_tick(s, m, w, y0, 0);                 /* 0.9.7: slimes drown, but take no falls (Beta) */
+        if (!m->health) return ev;
     } else if (m->kind == MOB_GHAST) {                  /* floats: drifts up or down now and then, toward the player's height */
         int32_t gy = fx_floor(m->b.y);
         m->b.flying = 1;
@@ -1144,14 +1160,16 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             fx32 ahead = hw + 1024;
             fx32 fx = m->b.x + fx_mul(fx_sin(m->b.yaw), ahead), fz = m->b.z + fx_mul(fx_cos(m->b.yaw), ahead);
             if (solid_at(w, fx, m->b.y + 256, fz)) {
-                if (m->kind == MOB_SPIDER) m->b.vy = 700;
+                if (m->kind == MOB_SPIDER) { m->b.vy = 700; s->mob_fall[IDX(s, m)] = 0; }   /* 0.9.7: climbing breaks a fall */
                 else if (!solid_at(w, fx, m->b.y + FXI(1) + 256, fz)) in.jump = 1;
             }
         }
         if (m->b.in_water) in.jump = 1;                 /* stay at the top */
-        was_ground = m->b.on_ground; vy0 = m->b.vy;
+        was_ground = m->b.on_ground; vy0 = m->b.vy; y0 = m->b.y;
         body_move(w, &m->b, &in, hw, h, speed);
         mob_landed(w, s, m, was_ground, vy0);
+        rules_mob_tick(s, m, w, y0, m->kind != MOB_CHICKEN);   /* 0.9.7: falls (not chickens: they flap) and drowning */
+        if (!m->health) return ev;
         if (m->kind == MOB_SHEEP && (m->flags & MF_SHEARED) && m->b.on_ground && !(m->extra & MX_PATH)
             && sim_mix(0x6EA70000u ^ s->ticks, (uint32_t)IDX(s, m)) % 1000 == 0) {   /* 0.8.1: a shorn sheep grazes */
             int32_t gx = fx_floor(m->b.x), gy = fx_floor(m->b.y) - 1, gz = fx_floor(m->b.z);
@@ -1283,6 +1301,7 @@ static void spawners_tick(World *w, Sim *s)
 {
     int32_t pcx = floor_shift(fx_floor(s->pl.x), 4), pcz = floor_shift(fx_floor(s->pl.z), 4), i, j;
     if (s->spawner_wait) { s->spawner_wait--; return; }
+    if (sim_difficulty(s) == DIFF_PEACEFUL) return;     /* 0.9.7: as in Beta, nothing comes out on Peaceful */
     s->spawner_wait = 20;
     for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
         Dungeon d;
@@ -1310,12 +1329,17 @@ uint32_t mobs_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
     int i, n[3];
-    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health) ev |= mob_tick(w, s, &s->mob[i]);
+    int peaceful = sim_difficulty(s) == DIFF_PEACEFUL;
+    for (i = 0; i < MOB_MAX; i++) {
+        if (!s->mob[i].health) continue;
+        if (peaceful && rules_monster(s->mob[i].kind)) { mob_free(s, &s->mob[i]); continue; }   /* 0.9.7: Peaceful takes them away */
+        ev |= mob_tick(w, s, &s->mob[i]);
+    }
     ev |= arrows_tick(w, s);
     if (s->ticks % 20 == 7) {
         count_mobs(s, n);
         if (n[GROUP_ANIMAL] < ANIMALS_MAX && sim_sky_dark(s) < 6) spawn_try(w, s, GROUP_ANIMAL);   /* 0.9.3: rain dims it too */
-        if (n[GROUP_MONSTER] < MONSTERS_MAX) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
+        if (n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
         if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER);
     }
     spawners_tick(w, s);

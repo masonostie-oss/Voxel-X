@@ -42,6 +42,7 @@ enum {
     B_BLUE_WOOL, B_BROWN_WOOL, B_GREEN_WOOL, B_RED_WOOL, B_BLACK_WOOL,
     B_FERN, B_FIRE, B_TNT, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
     B_LOCKED_CHEST,                                           /* 0.9.3: Beta's locked chest (glows, vanishes on a random tick) */
+    B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM,                  /* 0.9.7: a huge mushroom's blocks (bone meal on a mushroom) */
     B_COUNT
 };
 enum {
@@ -76,6 +77,7 @@ enum {
     T_FERN = T_BED_TOP + 8, T_FIRE, T_TNT_SIDE, T_TNT_TOP, T_TNT_BOTTOM,   /* 0.9 (all drawn as shapes: past 64) */
     T_RAIL, T_RAIL_CORNER, T_POWERED_RAIL, T_POWERED_RAIL_ON, T_DETECTOR_RAIL, T_DETECTOR_RAIL_ON,
     T_NOTE_BLOCK, T_JUKEBOX_TOP, T_JUKEBOX_SIDE, T_DISPENSER_FRONT,
+    T_BROWN_CAP, T_RED_CAP, T_MUSH_STEM, T_MUSH_PORES,      /* 0.9.7: huge mushrooms (drawn as shapes: past 64) */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -500,7 +502,8 @@ enum { SIM_BREAK = 1, SIM_PLACE = 2, SIM_FLY = 4, SIM_PAUSED = 8,   /* PAUSED: m
        SIM_SPRINT = 16,                /* 0.9.4 (held): the player wants to sprint (the Sim says whether they can) */
        SIM_AUTOJUMP = 32 };            /* 0.9.4 (held): auto-jump is on: walking into a one-block rise jumps */
 /* screen actions, one per tick. Slots: 0..35 the inventory, SLOT_C + i the open chest or furnace */
-enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP, OP_TEXT };   /* 0.8: OP_TEXT types a into the open sign (8 rubs out, 10 next line) */
+enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP, OP_TEXT,   /* 0.8: OP_TEXT types a into the open sign (8 rubs out, 10 next line) */
+       OP_DIFFICULTY };                /* 0.9.7: the world's difficulty becomes a (DIFF_*), from the pause menu */
 #define SLOT_C 64
 typedef struct {
     int8_t   fwd, strafe;
@@ -681,7 +684,16 @@ typedef struct {
     int32_t   ach_cart_x, ach_cart_z;
     fx32      ach_pig_top;
     uint8_t   sprinting;              /* 0.9.4: the player sprinted this tick (worked out each tick from SimIn: not saved, packed or hashed) */
+    uint8_t   difficulty;             /* 0.9.7: DIFF_* (worlds from before load as Normal) */
+    uint16_t  mob_air[MOB_MAX];       /* 0.9.7: breath each creature has used with its head under water (0 = full) */
+    fx32      mob_fall[MOB_MAX];      /* 0.9.7: how far each creature has fallen since it last stood or swam */
 } Sim;
+/* 0.9.7: difficulty, as in Beta: Peaceful (no monsters, slow healing, no hunger), Easy (monsters hit softer, starving
+ * stops at 5 hearts), Normal (as before 0.9.7), Hard (monsters hit harder, starving can kill). core/rules.c */
+enum { DIFF_PEACEFUL, DIFF_EASY, DIFF_NORMAL, DIFF_HARD, DIFF_COUNT };
+int      sim_difficulty(const Sim *s);
+void     sim_set_difficulty(Sim *s, int d);   /* outside a tick (a new world); in play the pause menu sends OP_DIFFICULTY */
+const char *difficulty_name(int d);
 /* 0.9: weather (core/weather.c) */
 int      sim_sky_dark(const Sim *s);  /* sky_dark, dimmed further by rain (3 levels by day) and thunderstorms (5) */
 int      sim_bed_time(const Sim *s);  /* a bed can be slept in: night, or a thunderstorm */
@@ -708,7 +720,8 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
                         + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2 \
                         + 2 + MOB_MAX * 2 + FALL_MAX + 20 + FALL_MAX * 8 \
-                        + 1 + RS_BURN_MAX * 13)   /* 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + 1 + RS_BURN_MAX * 13 \
+                        + 1 + MOB_MAX * 6)   /* 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

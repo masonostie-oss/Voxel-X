@@ -838,6 +838,31 @@ void tex_generate(int t, uint16_t out[256])
             else if (r2 <= 6) c = t == T_TNT_TOP ? speck(t, x, y, 200, 180, 160, 8) : speck(t, x, y, 150, 140, 130, 8);
             else c = speck(t, x, y, 186, 48, 36, 10);
         } break;
+        case T_BROWN_CAP:                                                 /* 0.9.7: a huge mushroom's cap: soft tan, mottled */
+            c = tone(152, 110, 78, q((vn(t, x, y, 4) - 128) / 6 + (int)(h % 5) - 2, 3));
+            if (vn(t + 3, x, y, 2) > 200) c = tone(178, 136, 100, (int)(h % 3) - 1);   /* paler blotches */
+            break;
+        case T_RED_CAP: {                                                 /* 0.9.7: red, with round pale spots that tile */
+            static const int8_t SP[5][2] = { { 3, 3 }, { 11, 2 }, { 7, 8 }, { 14, 11 }, { 2, 13 } };
+            int i, spot = 0;
+            for (i = 0; i < 5 && !spot; i++) {
+                int dx = x - SP[i][0], dy = y - SP[i][1];
+                dx = dx > 8 ? dx - 16 : dx < -8 ? dx + 16 : dx;
+                dy = dy > 8 ? dy - 16 : dy < -8 ? dy + 16 : dy;
+                spot = dx * dx + dy * dy <= 2 ? 2 : dx * dx + dy * dy <= 4 ? 1 : 0;
+            }
+            if (spot == 2) c = tone(236, 230, 218, (int)(h % 3) - 1);
+            else if (spot == 1) c = tone(214, 196, 186, -4);
+            else c = tone(196, 36, 34, q((vn(t, x, y, 4) - 128) / 7 + (int)(h % 5) - 2, 3));
+        } break;
+        case T_MUSH_STEM:                                                 /* 0.9.7: pale and fibrous, running up and down */
+            c = tone(220, 212, 188, ((int)(th(t, x, 0) % 5) - 2) * 3 + (int)(h % 3) - 1);
+            if (th(t + 1, x, y / 4) % 7 == 0) c = tone(196, 186, 160, 0);   /* a darker fibre now and then */
+            break;
+        case T_MUSH_PORES:                                                /* 0.9.7: gills under a cap, or a stem's cut end */
+            c = ((x + (y >> 1)) & 1) ? tone(214, 182, 156, (int)(h % 3) - 2) : tone(232, 208, 184, (int)(h % 3));
+            if ((x & 7) == 7 || (y & 7) == 7) c = tone(176, 146, 122, 0);
+            break;
         default:
             if (t >= T_WHEAT && t < T_WHEAT + 8) {                        /* stalks that grow taller and turn gold */
                 int k = t - T_WHEAT, tall = 3 + k * 12 / 7, stalk = (x % 3 == 1) || (x % 5 == 2 && k > 2);

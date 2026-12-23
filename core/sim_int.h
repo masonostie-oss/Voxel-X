@@ -120,4 +120,14 @@ void mobx_pack(const Mob *m, uint8_t *o);
 void mobx_unpack(Mob *m, const uint8_t *o);
 void fall_pack(const Fall *f, uint8_t *o);
 void fall_unpack(Fall *f, const uint8_t *o);
+/* core/rules.c (0.9.7): difficulty, creatures' falls and drowning, mushrooms */
+int      rules_monster(int kind);                      /* a monster Peaceful takes away (not wolves) */
+int      rules_damage(const Sim *s, int dmg, int cause);   /* a hit on the player, scaled by the difficulty (0: none) */
+int      rules_armor_guards(int cause);                /* armour cuts it: everything but starving, as in Beta */
+int      rules_starve_floor(const Sim *s);             /* the health starving stops at (0: it can kill) */
+void     rules_player_tick(Sim *s);                    /* Peaceful: slow healing, and food that never runs down */
+void     rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls);   /* after a creature moved: falls, drowning */
+int      rules_mushroom_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r);   /* 1 if it changed */
+int      rules_huge_mushroom(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* bone meal: 1 if it grew */
+void     mob_hurt_env(Sim *s, Mob *m, int dmg);         /* core/mob.c: a fall or drowning (no knock back, no anger) */
 #endif

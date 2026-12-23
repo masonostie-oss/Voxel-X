@@ -36,7 +36,9 @@ static int colour_of_base(int b)
     if (IS_LEAVES(b) || b == B_CACTUS || b == B_PUMPKIN || b == B_JACK_O_LANTERN || b == B_WHEAT) return MC_FOLIAGE;
     if (b == B_SNOW || b == B_SNOW_LAYER) return MC_SNOW;
     if (b == B_CLAY) return MC_CLAY;
-    if (b == B_DIRT || b == B_FARMLAND) return MC_DIRT;
+    if (b == B_DIRT || b == B_FARMLAND || b == B_BROWN_CAP) return MC_DIRT;   /* 0.9.7: huge mushrooms */
+    if (b == B_RED_CAP) return MC_TNT;
+    if (b == B_MUSHROOM_STEM) return MC_CLOTH;
     if (IS_PLANKS(b) || IS_LOG(b) || b == B_TABLE || b == B_CHEST || b == B_PLANK_SLAB || b == B_BIRCH_SLAB
         || b == B_SPRUCE_SLAB || b == B_PLANK_STAIRS || b == B_BIRCH_STAIRS || b == B_SPRUCE_STAIRS || IS_WOOD_DOOR(b)
         || IS_WOOD_PLATE(b) || b == B_FENCE || b == B_SIGN || b == B_WALL_SIGN || b == B_BOOKSHELF || b == B_TRAPDOOR

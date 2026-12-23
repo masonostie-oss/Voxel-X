@@ -185,6 +185,14 @@ BlockInfo BLOCKS[STATE_MAX] = {
     /* 0.9.3: Beta's locked chest: a chest that gives full light, breaks at a touch and is gone at its first random tick */
     { "Locked chest", "locked_chest", "facing=south", 1, 1, 15, { T_CHEST_SIDE, T_CHEST_SIDE, T_CHEST_TOP, T_CHEST_TOP, T_CHEST_FRONT, T_CHEST_SIDE },
       B_LOCKED_CHEST, 0, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
+    /* 0.9.7: a huge mushroom (bone meal on a mushroom), as Beta 1.8 has them. Whole cubes drawn as shapes, so their
+     * textures may sit past 64; a cap shows its gills underneath and drops 0 to 2 mushrooms (sim.c), a stem nothing */
+    { "Brown mushroom block", "brown_mushroom_block", NULL, 1, 1, 0, { T_BROWN_CAP, T_BROWN_CAP, T_BROWN_CAP, T_MUSH_PORES, T_BROWN_CAP, T_BROWN_CAP },
+      B_BROWN_MUSHROOM, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Red mushroom block", "red_mushroom_block", NULL, 1, 1, 0, { T_RED_CAP, T_RED_CAP, T_RED_CAP, T_MUSH_PORES, T_RED_CAP, T_RED_CAP },
+      B_RED_MUSHROOM, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+    { "Mushroom stem", "mushroom_stem", NULL, 1, 1, 0, { T_MUSH_STEM, T_MUSH_STEM, T_MUSH_PORES, T_MUSH_PORES, T_MUSH_STEM, T_MUSH_STEM },
+      B_AIR, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
 };
 typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
 int STATE_COUNT = B_COUNT;

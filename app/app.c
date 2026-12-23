@@ -72,6 +72,7 @@ static struct {
     char msg[3][64];
     uint32_t new_seed;
     int new_creative, new_classic, typing_seed;
+    int new_diff;                     /* 0.9.7: the New World screen's difficulty (DIFF_*) */
 
     /* game */
     int playing, tick_acc, since_save, load_total;
@@ -1135,6 +1136,22 @@ static void create_world(void)
         return;
     }
     start_game();
+    if (!A.save.has_player) sim_set_difficulty(&A.sim, A.new_diff);   /* 0.9.7: saved with the first checkpoint */
+}
+
+static void screen_tick(int op, int a, int b, int craft);
+/* 0.9.7: the difficulty button, which steps Peaceful, Easy, Normal, Hard and round again. On the New World screen it
+ * sets the new world's; in the pause menu it changes this world's through the Sim (OP_DIFFICULTY), so a replay that is
+ * recording keeps it */
+static void difficulty_button(Canvas *bot, int x, int y, int w, int h, int in_game)
+{
+    char buf[32];
+    int d = in_game ? sim_difficulty(&A.sim) : A.new_diff;
+    snprintf(buf, sizeof(buf), "Difficulty: %s", difficulty_name(d));
+    if (!button(bot, x, y, w, h, buf)) return;
+    d = (d + 1) & 3;
+    if (!in_game) A.new_diff = d;
+    else screen_tick(OP_DIFFICULTY, d, 0, 0);
 }
 
 static void open_world(const char *folder)
@@ -3263,6 +3280,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             A.new_seed = (uint32_t)(A.p.entropy() % 1000000000u);
             A.new_creative = 0;
             A.new_classic = 0;
+            A.new_diff = DIFF_NORMAL;                     /* 0.9.7 */
             A.typing_seed = 0;
             set_state(ST_NEW);
         }
@@ -3280,13 +3298,14 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         break;
 
     case ST_NEW:
-        centred(bot, 42, "New World", COL(31, 31, 31), 1);
-        if (button(bot, BX, 58, BW, 24, A.new_creative ? "Mode: Creative" : "Mode: Survival"))
+        centred(bot, 26, "New World", COL(31, 31, 31), 1);   /* 0.9.7: rows 2 closer, for the difficulty */
+        difficulty_button(bot, BX, 40, BW, 22, 0);
+        if (button(bot, BX, 64, BW, 22, A.new_creative ? "Mode: Creative" : "Mode: Survival"))
             A.new_creative = !A.new_creative;
-        if (button(bot, BX, 86, BW, 24, A.new_classic ? "Terrain: Classic" : "Terrain: Biomes"))
+        if (button(bot, BX, 88, BW, 22, A.new_classic ? "Terrain: Classic" : "Terrain: Biomes"))
             A.new_classic = !A.new_classic;
         snprintf(buf, sizeof(buf), "Seed: %u  (change)", (unsigned)A.new_seed);
-        if (button(bot, BX, 114, BW, 24, buf)) {
+        if (button(bot, BX, 112, BW, 22, buf)) {
             A.new_seed = (uint32_t)(A.p.entropy() % 1000000000u);
             A.typing_seed = 0;
         }
@@ -3294,8 +3313,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             if (!A.typing_seed) { A.new_seed = 0; A.typing_seed = 1; }
             if (A.new_seed < 100000000u) A.new_seed = A.new_seed * 10 + (uint32_t)(in->ch - '0');
         }
-        if (button(bot, BX, 142, BW, 22, "Create")) create_world();
-        if (button(bot, BX, 168, BW, 22, "Back") || (back && !in->ch)) set_state(ST_PLAY);
+        if (button(bot, BX, 138, BW, 22, "Create")) create_world();
+        if (button(bot, BX, 164, BW, 22, "Back") || (back && !in->ch)) set_state(ST_PLAY);
         break;
 
     case ST_WORLDS:
@@ -3473,7 +3492,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     }
 
     case ST_PAUSE:
-        centred(bot, 44, "Paused - world saved", COL(31, 31, 31), 1);
+        centred(bot, 14, "Paused - world saved", COL(31, 31, 31), 1);
+        difficulty_button(bot, BX, 30, BW, 24, 1);       /* 0.9.7 */
         if (button(bot, BX, 62, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);
         else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
         else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
