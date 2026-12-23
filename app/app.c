@@ -3650,8 +3650,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
         else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
         else if (button(bot, BX, 146, BW, 24, "Save and Quit")) leave_game();
-        else if (button(bot, BX, 172, BW / 2 - 2, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
-        else if (button(bot, BX + BW / 2 + 2, 172, BW / 2 - 2, 18, "Statistics")) { A.stat_page = 0; set_state(ST_STATS); }   /* 0.9.7 */
+        else if (button(bot, BX, 172, BW / 2 + 8, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
+        else if (button(bot, BX + BW / 2 + 12, 172, BW / 2 - 12, 18, "Statistics")) { A.stat_page = 0; set_state(ST_STATS); }   /* 0.9.7 */
         break;
 
     case ST_ACH: {                                     /* 0.9.3: Beta's 16, two columns: earned bright, open grey, locked dark */
@@ -3860,6 +3860,7 @@ int app_focus(void) { return A.focus; }
 int app_focus_slot(void) { return A.focus_slot; }
 int app_dirty(void) { return A.dirty; }
 Sim *app_sim(void) { return &A.sim; }
+const Stats *app_stats(int all) { return all ? &A.stats_all : &A.stats; }   /* 0.9.7 */
 const MapData *app_held_map(void) { return held_map(); }
 const char *app_message(void) { return A.state == ST_MESSAGE ? A.msg[0] : NULL; }
 const char *app_toast(void) { return A.toast_ms > 0 ? A.toast : NULL; }
