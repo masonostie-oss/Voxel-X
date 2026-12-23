@@ -5824,6 +5824,245 @@ static void test_tex096(void)
     CHECK(sum == 0x22E1A94Eu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
 }
 
+/* 0.9.7: difficulty, armour on every hurt, creatures' falls and drowning, mushrooms that spread, pop off and grow huge */
+static int rules097_count(World *w, bid_t id, int32_t x0, int32_t y0, int32_t z0, int32_t x1, int32_t y1, int32_t z1)
+{
+    int32_t x, y, z;
+    int n = 0;
+    for (y = y0; y <= y1; y++) for (z = z0; z <= z1; z++) for (x = x0; x <= x1; x++) n += world_get(w, x, y, z) == id;
+    return n;
+}
+static long rules097_quads(World *w, int lean)       /* every section meshed again, the DSi's lean way or the PC's */
+{
+    int dx, dz, sy;
+    long n = 0;
+    w->lean_mesh = (uint8_t)lean;
+    for (dz = -2; dz <= 2; dz++) for (dx = -2; dx <= 2; dx++) {
+        Column *c = world_column(w, dx, dz);
+        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) c->sec[sy].dirty = 1;
+    }
+    while (world_mesh_step(w, 1000)) { }
+    for (dz = -2; dz <= 2; dz++) for (dx = -2; dx <= 2; dx++) {
+        Column *c = world_column(w, dx, dz);
+        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) n += c->sec[sy].quads;
+    }
+    w->lean_mesh = 0;
+    return n;
+}
+static void test_rules097(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    static Save sv;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    WorldMeta m;
+    Mob *mb;
+    int d, i, k, x, z, lost[4], ok, died, pitch;
+    int32_t y;
+    long q0, q1, q2, lq0, lq1, lq2;
+    RayHit r;
+    static const int ZOMBIE_LOST[4] = { 0, 4, 6, 9 };
+
+    /* the platform: stone 24 x 24 at y 100, high in the open sky, the player in the middle */
+    world_reset(w, 4242, NULL);                       /* classic terrain: nothing here reaches past 70 */
+    fill(w);
+    for (z = -4; z < 32; z++) for (x = -4; x < 32; x++) world_set(w, x, 100, z, B_STONE);
+    sim_init(&s, 0);
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.time = 1000;
+    memset(&in, 0, sizeof(in));
+    CHECK(sim_difficulty(&s) == DIFF_NORMAL && !strcmp(difficulty_name(DIFF_PEACEFUL), "Peaceful")
+          && !strcmp(difficulty_name(DIFF_HARD), "Hard"), "0.9.7 a new Sim is Normal");
+
+    /* 1. a monster's hit by difficulty (Beta: none, half and one, as is, half again); a wolf's and a fall's stay */
+    for (d = 0, ok = 1; d < DIFF_COUNT; d++) {
+        sim_set_difficulty(&s, d);
+        s.health = 20; sim_hurt(&s, 6, HURT_MOB + MOB_ZOMBIE); lost[d] = 20 - s.health;
+        s.health = 20; sim_hurt(&s, 4, HURT_MOB + MOB_WOLF); ok &= s.health == 16;
+        s.health = 20; sim_hurt(&s, 4, HURT_FALL); ok &= s.health == 16;
+        s.health = 20; sim_hurt(&s, 1, HURT_SHOT); ok &= s.health == (d ? 19 : 20);
+    }
+    CHECK(!memcmp(lost, ZOMBIE_LOST, sizeof(lost)) && ok, "0.9.7 a zombie's 6 takes 0, 4, 6, 9 by difficulty; wolves and falls as they were");
+    printf("  rules 0.9.7: a zombie's 3 hearts take %d, %d, %d, %d half hearts on Peaceful, Easy, Normal, Hard\n", lost[0], lost[1], lost[2], lost[3]);
+
+    /* 2. armour: everything but starving, as in Beta */
+    sim_set_difficulty(&s, DIFF_NORMAL);
+    s.armor[0].item = I_IRON_HELMET; s.armor[1].item = I_IRON_CHEST; s.armor[2].item = I_IRON_LEGS; s.armor[3].item = I_IRON_BOOTS;
+    for (i = 0; i < ARMOR_N; i++) { s.armor[i].count = 1; s.armor[i].used = 0; }
+    s.armor_carry = 0;
+    s.health = 20; sim_hurt(&s, 10, HURT_LAVA);  ok = s.health == 18;
+    s.health = 20; sim_hurt(&s, 10, HURT_DROWN); ok &= s.health == 18;
+    s.health = 20; sim_hurt(&s, 10, HURT_FIRE);  ok &= s.health == 18;
+    s.health = 20; sim_hurt(&s, 10, HURT_FALL);  ok &= s.health == 18;
+    s.health = 20; sim_hurt(&s, 2, HURT_STARVE); ok &= s.health == 18;
+    CHECK(ok && s.armor[1].used > 0, "0.9.7 armour cuts lava, drowning, fire and falls, not starving, and wears");
+    memset(s.armor, 0, sizeof(s.armor));
+    s.armor_carry = 0;
+
+    /* 3. the pause menu's change goes through the Sim, kept in the packed state and the save */
+    in.held = SIM_PAUSED; in.op = OP_DIFFICULTY; in.a = DIFF_HARD;
+    sim_step(w, &s, &in);
+    in.a = 9;
+    sim_step(w, &s, &in);
+    memset(&in, 0, sizeof(in));
+    CHECK(sim_difficulty(&s) == DIFF_HARD, "0.9.7 OP_DIFFICULTY sets it, and a bad value is left alone");
+    mb = mob_add(&s, MOB_PIG, 3, 101, 3);
+    CHECK(mb != NULL, "a pig");
+    s.mob_air[mb - s.mob] = 77; s.mob_fall[mb - s.mob] = FXI(2) + 5;
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(sim_digest(&t) == sim_digest(&s) && t.difficulty == DIFF_HARD && t.mob_air[mb - s.mob] == 77
+          && t.mob_fall[mb - s.mob] == FXI(2) + 5, "0.9.7 difficulty, breath and falls pack and unpack");
+    {
+        World *v = new_world(1, 3000);
+        memset(&m, 0, sizeof(m));
+        m.seed = 97;
+        strcpy(m.name, "Rules");
+        CHECK(system("rm -rf build/t_rules097") == 0, "clear");
+        mkdir("build/t_rules097", 0777);
+        CHECK(save_create(&sv, "build/t_rules097", &m), "create");
+        world_reset(v, m.seed, &sv);
+        fill(v);
+        CHECK(save_checkpoint(&sv, v, &s), "checkpoint");
+        CHECK(save_open(&sv, "build/t_rules097") && sv.sim.difficulty == DIFF_HARD && sv.sim.mob[0].kind == MOB_PIG
+              && sv.sim.mob_air[0] == 77 && sv.sim.mob_fall[0] == FXI(2) + 5, "0.9.7 difficulty, breath and falls are saved");
+        sim_set_difficulty(&s, DIFF_NORMAL);
+        CHECK(save_checkpoint(&sv, v, &s) && save_open(&sv, "build/t_rules097") && sv.sim.difficulty == DIFF_NORMAL, "and changed");
+        world_reset(v, 0, NULL);
+        free(v);
+    }
+    memset(s.mob, 0, sizeof(s.mob));
+    memset(s.mob_air, 0, sizeof(s.mob_air));
+    memset(s.mob_fall, 0, sizeof(s.mob_fall));
+
+    /* 4. starving: stops at 5 hearts on Easy, half a heart on Normal, kills on Hard */
+    s.food = 0; s.tired = 0;
+    sim_set_difficulty(&s, DIFF_EASY);   s.health = 13; step_n(w, &s, &in, 400); ok = s.health == 10;
+    sim_set_difficulty(&s, DIFF_NORMAL); s.health = 3;  step_n(w, &s, &in, 400); ok &= s.health == 1;
+    sim_set_difficulty(&s, DIFF_HARD);   s.health = 3;  died = (step_n(w, &s, &in, 400) & SIM_EV_DIED) != 0;
+    CHECK(ok && died, "0.9.7 starving stops at 10 (Easy) and 1 (Normal), and kills on Hard");
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.pl.vx = s.pl.vy = s.pl.vz = 0;
+
+    /* 5. Peaceful: monsters go (not wolves), none come, half a heart a second back and the food fills */
+    sim_set_difficulty(&s, DIFF_PEACEFUL);
+    CHECK(mob_add(&s, MOB_ZOMBIE, 5, 101, 5) && mob_add(&s, MOB_SLIME, 6, 101, 5) && mob_add(&s, MOB_WOLF, 7, 101, 5), "three creatures");
+    s.health = 10; s.food = 4;
+    step_n(w, &s, &in, 1);
+    for (i = 0, k = 0, d = 0; i < MOB_MAX; i++) { k += s.mob[i].health && rules_monster(s.mob[i].kind); d += s.mob[i].health && s.mob[i].kind == MOB_WOLF; }
+    CHECK(!k && d == 1, "0.9.7 Peaceful takes the monsters away, not the wolf");
+    s.time = DAY_TICKS / 2 + 1000;
+    for (i = 0, k = 0; i < 1200; i++) {
+        sim_step(w, &s, &in);
+        for (d = 0; d < MOB_MAX; d++) k += s.mob[d].health && rules_monster(s.mob[d].kind);
+    }
+    CHECK(!k && s.health == 20 && s.food == FOOD_MAX, "0.9.7 no monster all night on Peaceful; health and food back");
+    memset(s.mob, 0, sizeof(s.mob));
+    s.time = 1000;
+    sim_init(&t, 1);                                    /* a creative Sim for the creatures: nothing goes for the player */
+    t.pl = s.pl; t.fall_top = s.fall_top; t.time = 1000;
+    sim_step(w, &t, &in);
+
+    /* 6. creatures fall as the player does: 11 blocks take 8; a chicken flaps, a slime bounces; a spider stays calm */
+    {
+        static const int K[4] = { MOB_PIG, MOB_CHICKEN, MOB_SPIDER, MOB_SLIME };
+        int hp0[4], idx[4];
+        for (k = 0; k < 4; k++) {
+            Mob *c = mob_add(&t, K[k], 3 + k * 5, 112, 20);
+            c->size = 1; c->health = K[k] == MOB_SLIME ? 1 : c->health;
+            c->b.yaw = 0; c->wait = 200; c->flags = 0;
+            idx[k] = (int)(c - t.mob); hp0[k] = c->health;
+        }
+        step_n(w, &t, &in, 60);
+        CHECK(t.mob[idx[0]].health == hp0[0] - 8, "0.9.7 a pig that falls 11 blocks loses 8");
+        CHECK(t.mob[idx[1]].health == hp0[1] && t.mob[idx[3]].health == hp0[3], "0.9.7 a chicken and a slime take no fall");
+        CHECK(t.mob[idx[2]].health == hp0[2] - 8 && !(t.mob[idx[2]].flags & MF_ANGRY), "0.9.7 a spider falls, and is not made angry");
+        printf("  rules 0.9.7: from 11 blocks a pig %d -> %d, a chicken %d -> %d, a spider %d -> %d\n", hp0[0], t.mob[idx[0]].health,
+               hp0[1], t.mob[idx[1]].health, hp0[2], t.mob[idx[2]].health);
+    }
+    memset(t.mob, 0, sizeof(t.mob));
+
+    /* 7. drowning: a zombie held under by a roof runs out of breath after 15 seconds; a squid never does */
+    for (k = 0; k < 2; k++) {
+        int32_t cx = 22 + k * 4;
+        for (y = 101; y <= 104; y++) for (z = 3; z <= 5; z++) for (x = cx - 1; x <= cx + 1; x++)
+            world_set(w, x, y, z, (x == cx && z == 4 && y < 104) ? B_WATER : B_STONE);
+    }
+    {
+        Mob *zb = mob_add(&t, MOB_ZOMBIE, 22, 101, 4), *sq = mob_add(&t, MOB_SQUID, 26, 101, 4);
+        int zi = (int)(zb - t.mob), si = (int)(sq - t.mob), h20;
+        step_n(w, &t, &in, 290);
+        h20 = t.mob[zi].health;
+        step_n(w, &t, &in, 110);
+        CHECK(h20 == 20 && t.mob[zi].health > 0 && t.mob[zi].health <= 12 && t.mob[si].health == 10,
+              "0.9.7 a zombie under water drowns slowly after its breath runs out; a squid is at home");
+        printf("  rules 0.9.7: a zombie under a roof of water: %d after 290 ticks, %d after 400\n", h20, t.mob[zi].health);
+    }
+    memset(t.mob, 0, sizeof(t.mob));
+    memset(t.mob_air, 0, sizeof(t.mob_air));
+
+    /* 8. mushrooms: in the open (light 15) one pops off as an item; in a dark box one spreads till 5 are near */
+    world_set(w, 4, 101, 4, B_BROWN_MUSHROOM);
+    CHECK(sim_grow(w, &t, 4, 101, 4, 1) && world_get(w, 4, 101, 4) == B_AIR && drops_of(&t, B_BROWN_MUSHROOM) == 1,
+          "0.9.7 a mushroom in bright light pops off");
+    for (y = 100; y <= 104; y++) for (z = 23; z <= 29; z++) for (x = 23; x <= 29; x++)
+        world_set(w, x, y, z, (y == 100 || y == 104 || x == 23 || x == 29 || z == 23 || z == 29) ? B_STONE : B_AIR);
+    world_set(w, 26, 101, 26, B_RED_MUSHROOM);
+    ok = (world_light(w, 25, 101, 25) & 0xFF) == 0;
+    for (i = 0, k = 0; i < 400; i++) k += sim_grow(w, &t, 26, 101, 26, (uint32_t)i * 32);
+    CHECK(ok && k == 4 && rules097_count(w, B_RED_MUSHROOM, 24, 101, 24, 28, 103, 28) == 5,
+          "0.9.7 in the dark a mushroom spreads, and stops when 5 are near");
+    for (i = 0, k = 0; i < 64; i++) k += sim_grow(w, &t, 26, 101, 26, (uint32_t)i * 32 + 1);
+    CHECK(!k, "0.9.7 most turns it does nothing");
+    world_set(w, 25, 101, 24, B_TORCH);
+    world_set(w, 24, 101, 24, B_RED_MUSHROOM);
+    CHECK(sim_grow(w, &t, 24, 101, 24, 32) && world_get(w, 24, 101, 24) == B_AIR, "0.9.7 a torch's light (13 beside it) pops one off too");
+
+    /* 9. huge mushrooms from bone meal, on dirt or grass with room */
+    q0 = rules097_quads(w, 0);
+    lq0 = rules097_quads(w, 1);
+    world_set(w, 4, 100, 14, B_GRASS);
+    world_set(w, 4, 101, 14, B_BROWN_MUSHROOM);
+    t.inv.s[0].item = I_BONE_MEAL; t.inv.s[0].count = 5;
+    t.pl.x = FXI(4) + 2048; t.pl.y = FXI(101); t.pl.z = FXI(11) + 2048; t.pl.yaw = 0;
+    for (pitch = -1000; pitch > -14000; pitch -= 250) {
+        t.pl.pitch = (int16_t)pitch;
+        r = player_raycast(w, &t.pl);
+        if (r.hit && r.x == 4 && r.y == 101 && r.z == 14) break;
+    }
+    in.sel = 0; in.yaw = 0; in.pitch = (int16_t)pitch; in.press = SIM_PLACE;
+    t.creative = 0; t.health = 20;
+    sim_step(w, &t, &in);
+    memset(&in, 0, sizeof(in));
+    k = rules097_count(w, B_MUSHROOM_STEM, 4, 101, 14, 4, 107, 14);
+    CHECK(k >= 4 && k <= 6 && rules097_count(w, B_BROWN_CAP, 1, 101 + k, 11, 7, 101 + k, 17) == 45 && t.inv.s[0].count == 4,
+          "0.9.7 bone meal on a brown mushroom grows a flat cap of 45 on a stem of 4 to 6");
+    q1 = rules097_quads(w, 0);
+    lq1 = rules097_quads(w, 1);
+    world_set(w, 14, 100, 4, B_DIRT);
+    world_set(w, 14, 101, 4, B_RED_MUSHROOM);
+    CHECK(rules_huge_mushroom(w, &t, 14, 101, 4, 2) && rules097_count(w, B_MUSHROOM_STEM, 14, 101, 4, 14, 106, 4) == 6
+          && rules097_count(w, B_RED_CAP, 12, 104, 2, 16, 107, 6) == 9 + 36 && world_get(w, 14, 107, 4) == B_RED_CAP
+          && world_get(w, 12, 105, 4) == B_RED_CAP && world_get(w, 12, 105, 2) == B_AIR && world_get(w, 13, 105, 4) == B_AIR,
+          "0.9.7 a red one is a dome: a 3 x 3 top on three rings of 12 round a stem of 6");
+    q2 = rules097_quads(w, 0);
+    lq2 = rules097_quads(w, 1);
+    printf("  rules 0.9.7: huge mushrooms (drawn as shapes, with the shade on the floor): brown +%ld quads, red +%ld; DSi lean +%ld, +%ld\n",
+           q1 - q0, q2 - q1, lq1 - lq0, lq2 - lq1);
+    CHECK(q1 - q0 < 200 && q2 - q1 < 200 && lq1 - lq0 < 200 && lq2 - lq1 < 200, "0.9.7 a huge mushroom costs under 200 quads");
+    world_set(w, 20, 100, 14, B_DIRT);
+    world_set(w, 20, 101, 14, B_BROWN_MUSHROOM);
+    world_set(w, 22, 105, 14, B_STONE);
+    world_set(w, 20, 107, 14, B_STONE);
+    CHECK(!rules_huge_mushroom(w, &t, 20, 101, 14, 0) && world_get(w, 20, 101, 14) == B_BROWN_MUSHROOM
+          && !rules097_count(w, B_MUSHROOM_STEM, 20, 101, 14, 20, 106, 14), "0.9.7 no room: nothing grows");
+    world_set(w, 10, 101, 20, B_BROWN_MUSHROOM);
+    CHECK(!rules_huge_mushroom(w, &t, 10, 101, 20, 0), "0.9.7 nor on stone");
+    free(w);
+    printf("0.9.7 rules ok\n");
+}
+
 static void test_fixes081(void)
 {
     static const bid_t IDS[] = { B_SPRUCE_PLANKS, B_BIRCH_PLANKS, B_IRON_BLOCK, B_GOLD_BLOCK };
@@ -6397,6 +6636,7 @@ int main(void)
     test_dsi094();
     test_under095();
     test_tex096();
+    test_rules097();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");
