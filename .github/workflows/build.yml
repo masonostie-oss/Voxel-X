@@ -53,12 +53,13 @@ jobs:
       - name: make -f Makefile.ds (BlocksDS in Docker)
         shell: bash
         run: |
-          docker run --rm -v "$PWD:/work" -w /work skylyrac/blocksds:slim-latest sh -c '
+          docker run --rm -v "$PWD:/work" -w /work skylyrac/blocksds:slim-v2.0.2 sh -c '
             set -e
             B=/opt/wonderful/thirdparty/blocksds/core
             TC=/opt/wonderful/toolchain/gcc-arm-none-eabi/bin/arm-none-eabi-
             A7=$(ls $B/sys/arm7/main_core/arm7_minimal.elf $B/sys/default_arm7/arm7.elf 2>/dev/null | head -n 1)
             echo "arm7: $A7"
+            [ -n "$A7" ] || { echo "no ARM7 program found in this BlocksDS"; exit 1; }
             make -f Makefile.ds BLOCKSDS=$B PREFIX=$TC ARM7ELF=$A7
           ' 2>&1 | tee dsi.log; exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4

@@ -102,7 +102,7 @@ make windows          # needs x86_64-w64-mingw32-gcc; output build/Voxel-X.exe
 ```
 make -f Makefile.ds BLOCKSDS=/path/to/blocksds
 ```
-Since 0.3, GitHub builds the DSi ROM on every push with the official BlocksDS image (`skylyrac/blocksds`) and keeps the `.nds` as a build artifact. The old 0.2 ROM in `binaries/` was built with a self-assembled toolchain; don't use it.
+Since 0.3, GitHub builds the DSi ROM on every push with the official BlocksDS image (`skylyrac/blocksds`, pinned to `slim-v2.0.2` since 0.9.6 so a new BlocksDS release can't break the build without notice) and keeps the `.nds` as a build artifact. The old 0.2 ROM in `binaries/` was built with a self-assembled toolchain; don't use it.
 
 ### 3.4 Running
 Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A jump, B sink, R dig, L place, stylus drag to look, tap the hotbar to pick blocks. DSi: copy the `.nds` to the SD card and launch it with TWiLight Menu++ or a flashcart menu. Worlds live in `voxel-x/saves` on the card, or in a `saves` folder next to the exe on PC.
@@ -448,6 +448,7 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - **DSi limits:** things (creatures, drops, cracks, shadows, particles, the hand) stay inside the 150-quad reserve, with 6 always kept for the hand. The sky draws last, from what is left, at most 48 quads. DSi polygon IDs: cracks 8, shadows 9, particles 10 and 11, sky 20 to 24. Extra VRAM: about 6.5 KB.
 - **Settings (PC only, World tab, since Video is full):** Particles (All, Fewer, Off) and Clouds (Off, Flat, 3D).
 - **Checks:** `test_tex096` pins the texture and icon checksum (11E70927); `test_fx096` and `test_sky096` check caps, costs and that the Sim is untouched. Sim digest, self-check and every terrain line are unchanged.
+- **BlocksDS 2.0.2 audit fixes:** the DSi's millisecond clock no longer wraps after about 20 hours and uses the real 59.8261 Hz; texture, screen and sound setup are checked (a clear message for textures and screens, the game goes on silently without a sound channel); `ow_nds_storage` rejects an empty buffer; the error screen stops sound and its timers first; a bad texture number can't read past the texture table; Makefile.ds takes its banner version from app.c, depends on every header, passes PICOSPEC to the link and has `clean`; CI pins BlocksDS and fails if no ARM7 program is found.
 - **Not done here:** the grass side's fringe is a fixed green (Beta tints an overlay); particles are plain coloured squares, not texture pieces; no rain splashes or footstep bits; no moon phases. Nobody has seen 0.9.6 run on a DSi or in melonDS yet.
 
 ### Terrain 6 and the loading map (0.9.5)

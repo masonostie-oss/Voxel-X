@@ -21,6 +21,8 @@
 static uint16_t top_px[256 * 192], bot_px[256 * 192];
 static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
 static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
+/* 0.9.6: a texture's handle, or the first texture's for a number out of range, so a bad number never reads past tex_id */
+static int tex_of(int t) { return (unsigned)t < T_COUNT ? tex_id[t] : tex_id[0]; }
 static int font_id;                     /* 0.8.3: the sign font, 128 x 64 */
 static int crack_id[CRACK_STAGES], shadow_id;   /* 0.9.6: 11 more 16 x 16 textures, 5.5 KB */
 static int sky_id[2];                   /* 0.9.6: the sun and the moon, 16 x 16 */
@@ -51,7 +53,7 @@ static void make_shade(int bright)
 static void gfx_setup(void)
 {
     static uint16_t px[256];
-    int t, l;
+    int t, l, ok = 1;                              /* 0.9.6: every texture made, or a clear message */
 
     make_shade(1);
     for (l = 0; l < 32; l++) for (t = 0; t < 32; t++) lv_mul[l][t] = (uint8_t)((t * l * 33 + 512) >> 10);   /* 0.9.6 */
@@ -63,51 +65,52 @@ static void gfx_setup(void)
     glViewport(0, 0, 255, 191);
     vramSetBankA(VRAM_A_TEXTURE);
     vramSetBankD(VRAM_D_TEXTURE_SLOT1);    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
-    glGenTextures(T_COUNT, tex_id);
+    ok &= !!glGenTextures(T_COUNT, tex_id);
     for (t = 0; t < T_COUNT; t++) {
         tex_generate(t, px);
         DC_FlushRange(px, sizeof(px));
         glBindTexture(GL_TEXTURE_2D, tex_id[t]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0,
+        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0,
                      TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, px);
     }
-    glGenTextures(I_END - I_STICK, icon_id);           /* icons for plain items lying on the ground */
+    ok &= !!glGenTextures(I_END - I_STICK, icon_id);           /* icons for plain items lying on the ground */
     for (t = 0; t < I_END - I_STICK; t++) {
         item_icon((item_t)(I_STICK + t), px);
         DC_FlushRange(px, sizeof(px));
         glBindTexture(GL_TEXTURE_2D, icon_id[t]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
     }
     {   /* 0.8.3: the 6x10 font for writing on signs: 16 KB more in banks A and D, which had about 104 KB free */
         static uint16_t fpx[SIGN_FONT_W * SIGN_FONT_H];
         sign_font(fpx);
         DC_FlushRange(fpx, sizeof(fpx));
-        glGenTextures(1, &font_id);
+        ok &= !!glGenTextures(1, &font_id);
         glBindTexture(GL_TEXTURE_2D, font_id);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_128, TEXTURE_SIZE_64, 0, TEXGEN_TEXCOORD, fpx);
+        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_128, TEXTURE_SIZE_64, 0, TEXGEN_TEXCOORD, fpx);
     }
     {   /* 0.9.6: the digging cracks and the round shadow, one-bit see-through like the block textures */
         static uint8_t al[256];
-        glGenTextures(CRACK_STAGES, crack_id);
+        ok &= !!glGenTextures(CRACK_STAGES, crack_id);
         for (t = 0; t < CRACK_STAGES; t++) {
             crack_tex(t, px);
             DC_FlushRange(px, sizeof(px));
             glBindTexture(GL_TEXTURE_2D, crack_id[t]);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+            ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
         }
         shadow_tex(px, al);
         DC_FlushRange(px, sizeof(px));
-        glGenTextures(1, &shadow_id);
+        ok &= !!glGenTextures(1, &shadow_id);
         glBindTexture(GL_TEXTURE_2D, shadow_id);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
     }
-    glGenTextures(2, sky_id);                          /* 0.9.6: the sun and moon, 1 KB more */
+    ok &= !!glGenTextures(2, sky_id);                          /* 0.9.6: the sun and moon, 1 KB more */
     for (t = 0; t < 2; t++) {
         sky_texture(t, px);
         DC_FlushRange(px, sizeof(px));
         glBindTexture(GL_TEXTURE_2D, sky_id[t]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
     }
+    if (!ok) ow_nds_fatal("Voxel X", "Not enough texture memory.");
 }
 
 /* what each section's mesh contains, so a pass can skip it without walking it */
@@ -249,7 +252,7 @@ static void draw_pass(int pass, int n, int *budget)
             if (!quad_in_view(&view, q, v->x, v->y, v->z)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
             if (q->tex != last) {
                 last = q->tex;
-                glBindTexture(GL_TEXTURE_2D, tex_id[last]);
+                glBindTexture(GL_TEXTURE_2D, tex_of(last));
                 tk = tint_kind(last);
             }
             quad_corners(q, pos, uv);
@@ -459,7 +462,7 @@ static void draw_drops(const Scene *sc, int *budget)
         glPushMatrix();
         glTranslatef32((d->x - sc->ex) / 4, (d->y - sc->ey + FX_ONE / 8) / 4, (d->z - sc->ez) / 4);
         glRotateYi((int)(d->age % 120) * 32768 / 120);
-        glBindTexture(GL_TEXTURE_2D, t >= 0 ? tex_id[t] : icon_id[d->k.item - I_STICK]);
+        glBindTexture(GL_TEXTURE_2D, t >= 0 ? tex_of(t) : icon_id[d->k.item - I_STICK]);
         glBegin(GL_QUADS);
         if (t >= 0) {
             for (f = 0; f < 6; f++) {
@@ -491,7 +494,7 @@ static void draw_drops(const Scene *sc, int *budget)
         if (flash) l = 15;
         glPushMatrix();
         glTranslatef32((fb->x - sc->ex - FX_ONE / 2) / 4, (fb->y - sc->ey) / 4, (fb->z - sc->ez - FX_ONE / 2) / 4);
-        glBindTexture(GL_TEXTURE_2D, tex_id[t]);
+        glBindTexture(GL_TEXTURE_2D, tex_of(t));
         glBegin(GL_QUADS);
         for (f = 0; f < 6; f++) {
             GFX_COLOR = shade[flash ? 2 : face_shade[f]][l];
@@ -595,7 +598,7 @@ static void draw_hand(const Scene *sc, int *budget)
     glRotateXi(-(s1 * 3641 >> 12));                    /* up to 40 degrees, 32768 a turn */
     if (t >= 0) {
         int S = K * 2 / 5;                             /* 0.4 of a block */
-        glBindTexture(GL_TEXTURE_2D, tex_id[t]);
+        glBindTexture(GL_TEXTURE_2D, tex_of(t));
         glRotateYi(4096);                              /* 45 degrees */
         glBegin(GL_QUADS);
         for (f = 0; f < 6; f++) {
@@ -886,6 +889,7 @@ static void snd_fill(uint32_t from, uint32_t n, int mix)
     }
 }
 
+static int snd_ok = 1;                              /* 0.9.6: 0 if no sound channel could start */
 static void snd_start(void)
 {
     soundEnable();
@@ -897,13 +901,18 @@ static void snd_start(void)
     TIMER_DATA(2) = (uint16_t)(65536 - 2048);
     TIMER_DATA(3) = 0;
     TIMER_CR(3) = TIMER_ENABLE | TIMER_CASCADE;
-    soundPlaySample(snd_ring, SoundFormat_16Bit, sizeof(snd_ring), SND_RATE, 127, 64, true, 0);
+    if (soundPlaySample(snd_ring, SoundFormat_16Bit, sizeof(snd_ring), SND_RATE, 127, 64, true, 0) < 0) {
+        TIMER_CR(3) = 0;                            /* 0.9.6: no free channel: the game goes on without sound */
+        snd_ok = 0;
+        return;
+    }
     TIMER_CR(2) = TIMER_ENABLE | TIMER_DIV_1;
     snd_wr = snd_last = 0;
 }
 
 static void snd_pump(void)
 {
+    if (!snd_ok) return;                            /* 0.9.6 */
     uint32_t play = snd_played(), to = play + SND_LEAD;
     if ((int32_t)(snd_wr - (play + 64)) < 0) snd_wr = play + 64;   /* fell behind (a long frame): skip ahead */
     if ((int32_t)(to - snd_wr) > 0) {
@@ -952,11 +961,13 @@ int main(int argc, char **argv)
     videoSetMode(MODE_5_3D);
     vramSetBankB(VRAM_B_MAIN_BG_0x06000000);
     bg_top = bgInit(2, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+    if (bg_top < 0) fatal("Could not set up the top screen.");   /* 0.9.6 */
     bgSetPriority(bg_top, 0);                   /* canvas over the 3D layer */
     REG_BG0CNT = BG_PRIORITY(1);
     videoSetModeSub(MODE_5_2D);
     vramSetBankC(VRAM_C_SUB_BG);
     bg_bot = bgInitSub(2, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+    if (bg_bot < 0) fatal("Could not set up the bottom screen.");   /* 0.9.6 */
     dmaFillHalfWords(0, bgGetGfxPtr(bg_top), 256 * 256 * 2);
     dmaFillHalfWords(0, bgGetGfxPtr(bg_bot), 256 * 256 * 2);
 

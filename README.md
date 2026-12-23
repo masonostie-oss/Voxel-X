@@ -144,6 +144,7 @@ Home screen: **Play** (New World, My Worlds, Import Save), **Settings** and **Ch
 - **Particles:** bits in the block's colours when you dig and break, smoke from torches, fire, furnaces, spawners, lit TNT, fireballs and explosions, splashes, lava sparks, portal and redstone specks. The PC has a Particles setting (All, Fewer or Off, in the World tab); the DSi shows up to 36.
 - **Creature shadows:** a soft round shadow under creatures and dropped items, fainter the higher they are. The DSi draws the 6 nearest.
 - **Textures and icons:** every block texture and item icon is redrawn in code, all original: ores, stone, cobble, sand, gravel, water, lava, metal and gem blocks, wool, wood, doors (the oak door wore the sponge texture before), bed, cake and the rest. Tools have five clear shapes, and coal and charcoal now look different.
+- **DSi fixes from the BlocksDS 2.0.2 audit:** the game's clock no longer wraps after about 20 hours of play, texture, screen and sound setup are checked instead of failing silently, a bad texture number is caught, the DSi build file shows the real version, and GitHub builds use a fixed BlocksDS release.
 - Nothing here changes the world, saves or replays.
 
 ## New terrain and a loading map (0.9.5)
