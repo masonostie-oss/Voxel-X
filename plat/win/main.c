@@ -9,6 +9,7 @@
 #include <string.h>
 #include "../../app/app.h"
 #include "../../app/font.h"
+#include "../../app/pano.h"
 #include "../../app/audio.h"
 #include <mmsystem.h>
 
@@ -1052,6 +1053,23 @@ static void draw_world(const Scene *sc, int *quads)
     }
 }
 
+/* 1.2: a menu's dark veil over the scene, level 0 .. 256 */
+static void draw_veil(int level)
+{
+    if (level <= 0) return;
+    glMatrixMode(GL_PROJECTION); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_CULL_FACE); glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f((MENU_SLATE & 31) / 31.0f, ((MENU_SLATE >> 5) & 31) / 31.0f, ((MENU_SLATE >> 10) & 31) / 31.0f, level / 256.0f);
+    glBegin(GL_QUADS);
+    glVertex2f(-1, -1); glVertex2f(1, -1); glVertex2f(1, 1); glVertex2f(-1, 1);
+    glEnd();
+    glDisable(GL_BLEND);
+    glColor4f(1, 1, 1, 1);
+}
+
 static void draw_overlay(void)
 {
     int i, n = canvas.w * CANVAS_H;
@@ -1229,7 +1247,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 
         glViewport(0, 0, win_w, win_h);
         app_scene(&sc);
-        if (sc.draw3d) draw_world(&sc, &quads);
+        if (sc.draw3d) { draw_world(&sc, &quads); draw_veil(sc.veil); }
         else glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         draw_overlay();
         ow_win_swap(&win);

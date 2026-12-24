@@ -3,6 +3,19 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.2, second part: new menus and your profile
+
+New screens around the game, drawn in one look on both machines. Nothing in the worlds, their rules or their saves changed.
+
+- **Your worlds:** Play opens the list straight away, the world played last on top, with its mode and when it was last played. Create and Import are above it. The "..." button opens one world: its facts, Play, Rename and Delete.
+- **Create a world:** one screen with Name, Mode, Difficulty, Terrain and Seed, and a map of the land around the start that redraws when the seed or terrain changes (on the DSi it is on the top screen). On the PC you type the name and seed right there; on the DSi a tap opens the touch keyboard, or a number pad for the seed.
+- **Terrain names:** Default is always the newest terrain, so it changes with updates. Beta is the first terrain (version 1), called Classic before. Today's terrain (version 6), called Biomes before, comes back as Classic once a newer one exists. Only the names changed: a world keeps the terrain it was made with.
+- **Profile:** the button with your face, bottom left on the title screen, sets a username of up to 15 letters. It is kept in `settings.txt` (`username=`) and goes into the players list of every world you open. Never set, new worlds say "Player" and old ones keep the name they had.
+- **Behind the menus, Windows:** the same place as on the DSi, a river under a snowy mountain at sunset, drawn live by the game with the view turning once around every two minutes. It loads a bit each frame after the menus are up, and its memory goes back before a world opens.
+- **Behind the menus, DSi:** a still picture of that place across both screens, which slowly zooms and drifts, coming round every 80 seconds. The DSi draws the picture itself the first time, a bit each frame behind the plain menus, and keeps it as `title.pic` next to `settings.txt`; later starts read it back. A damaged or missing file is drawn again.
+- **Settings, World, Moving menu background:** off holds the scene still (`movingmenu=`).
+- The pause menu, settings, inventory and statistics opened in a world keep that world behind them, darkened.
+
 ## Voxel X 1.2, our own names
 
 The second point version on the way to 2.0. The names on screen are now Voxel X's own; the names saved in world files stay the same, so every world opens as before.
