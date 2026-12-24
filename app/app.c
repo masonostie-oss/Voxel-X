@@ -141,7 +141,7 @@ static struct {
     uint32_t note_tick[NOTE_SHOW];
     int note_next;
 } A;
-static ReplayRun rp_run;                /* 0.7.5: Check replay, a few ticks a frame */
+static ReplayRun *rp_run;               /* 0.7.5: Check replay, a few ticks a frame (1.2.4: from malloc while it runs) */
 static MapStore maps;                   /* 0.8.3: held maps, about 66 KB: MAP_CACHE in memory, the rest on the card */
 static void held_map_tick(void);
 
@@ -4197,7 +4197,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
                 snprintf(A.rp_name, sizeof(A.rp_name), "%s", e->name);
                 pano_drop();
                 init_world_mem();
-                if (replay_begin(&rp_run, &A.w, rp)) set_state(ST_REPLAYING);
+                if ((rp_run || (rp_run = (ReplayRun *)malloc(sizeof(ReplayRun))) != NULL) && replay_begin(rp_run, &A.w, rp)) set_state(ST_REPLAYING);
                 else {
                     world_reset(&A.w, 0, NULL);
                     message(ST_REPLAYS, "Can't play this replay.", "It was made by another version,", "or the file is damaged.");
@@ -4217,19 +4217,20 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         uint32_t t0 = A.p.usec ? A.p.usec() : 0, dg, tk;
         int going = 1, j, done, stop;
         for (j = 0; going && j < 64; j++) {
-            going = replay_step(&rp_run, &A.w, A.p.is_ds ? 2 : 10);
+            going = replay_step(rp_run, &A.w, A.p.is_ds ? 2 : 10);
             if (A.p.usec && A.p.usec() - t0 > (A.p.is_ds ? 12000u : 14000u)) break;
             if (!A.p.usec && j >= 3) break;
         }
         snprintf(buf, sizeof(buf), "Checking %.24s", A.rp_name);
         label(bot, 60, buf, COL(31, 31, 31));
-        snprintf(buf, sizeof(buf), "%u seconds of play so far", (unsigned)((rp_run.s.ticks - rp_run.t0) / 20));
+        snprintf(buf, sizeof(buf), "%u seconds of play so far", (unsigned)((rp_run->s.ticks - rp_run->t0) / 20));
         label(bot, 84, buf, COL(22, 24, 26));
         label(bot, 100, "Plays it again, tick by tick,", COL(16, 18, 20));
         label(bot, 112, "and checks it ends the same way.", COL(16, 18, 20));
         stop = button(bot, BX, 166, BW, 20, "Stop") || back;
         if (going && !stop) break;
-        done = replay_end(&rp_run, &dg, &tk, &j);
+        done = replay_end(rp_run, &dg, &tk, &j);
+        free(rp_run); rp_run = NULL;
         world_reset(&A.w, 0, NULL);
         snprintf(buf, sizeof(buf), "%u seconds played (%08X)", (unsigned)(tk / 20), (unsigned)dg);
         if (stop) message(ST_REPLAYS, "Stopped.", buf, "Nothing was checked yet.");
