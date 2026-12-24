@@ -24,7 +24,7 @@ Voxel-X/
   .github/workflows/build.yml  tests, Windows and DSi builds on every push
   core/                      the game engine: pure C99, integer-only, no OS or GPU headers
   ow-core/                   pinned copy of the shared engine pieces (main copy in Studio-X)
-  app/                       menus, HUD, game loop, bitmap font (shared by both platforms); pano.c draws the DSi's menu scene
+  app/                       menus, HUD, game loop, bitmap font (shared by both platforms); pano.c is the place behind the menus
   plat/win/main.c            Windows front end (Win32 + OpenGL 1.1, no SDL)
   plat/ds/                   DSi front end (libnds) + icon
   tests/                     test_core.c, test_app.c
@@ -453,14 +453,14 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 
 ### New menus and the username (1.2, second part)
 Built on branch `world-screens` (merged to main 2026-12-24) from Mason's asks of the same day. Nothing in core/ changed, so the parity numbers stay as they are.
-- **Code:** app/app.c (new screens, username, the scene's state machine `pano_*`), app/pano.c and app/pano.h (the place, seed 1565, and the DSi's picture and its path), plat/win/main.c (`draw_veil`), plat/ds/main.c (`still_setup`, `still_show`).
+- **Code:** app/app.c (new screens, username, the PC scene's loading `pano_*`), app/pano.c and app/pano.h (the place, seed 1565, and the way the DSi's picture moves), tools/title_pic.c (draws the DSi's picture on a PC into plat/ds/title_pic.h), plat/win/main.c (`draw_veil`), plat/ds/main.c (`still_setup`, `still_show`).
 - **PC:** after the menus are up the place loads in up to 6 ms a frame into the world memory a game would use, and is let go before a world opens. The scene is an ordinary one with no creatures, no hand and a dark veil.
-- **DSi:** app/pano.c casts a ray per pixel through the same place (256 x 384, 256 colours) within 5 ms a frame, then keeps the picture in `title.pic` (98,824 bytes, with a checksum) in the data folder. Later starts read it back. It lies on layer 3 of each engine: 64 KB in VRAM bank E for the top screen and the last 32 KB of bank C for the bottom one; the hardware does the zoom and drift. The top canvas moved to 0x06020000 to make room.
+- **DSi:** tools/title_pic.c casts a ray per pixel through the same place (256 x 384, 256 colours) and writes plat/ds/title_pic.h, which is part of the DSi program (about 97 KB). `make title-pic` makes it again; `make test` fails with that advice when the terrain, light, sky or textures change what it should show. It is copied to video memory once, before anything else loads. It lies on layer 3 of each engine: 64 KB in VRAM bank E for the top screen and the last 32 KB of bank C for the bottom one; the hardware does the zoom and drift. The top canvas moved to 0x06020000 to make room.
 - **DSi, menus in a world:** the last 3D picture stays on the top screen (`Scene.hold`), since nothing new is sent.
 - **settings.txt:** `username=` (only once set) and `movingmenu=`.
 - **Username:** goes into `player_list[0]` when a world opens; never set, the world keeps the name it had.
 - **Terrain names** (`terrain_list` in app/app.c): Default = GEN_VERSION, Beta = 1. Classic = 6 shows by itself once GEN_VERSION goes past 6 (planned for 1.6); until then terrain 6 reads Default.
-- **Checks:** `test_menus12` in tests/test_app.c on both layouts; worlds made by 1.0 and by 1.1 opened before and after with the same blocks, player and items. Not measured: how long the first picture takes on a real DSi (about 20 seconds by estimate).
+- **Checks:** `test_menus12` in tests/test_app.c on both layouts; worlds made by 1.0 and by 1.1 opened before and after with the same blocks, player and items. Up to 1.2.3 the DSi cast the rays itself, 5 ms a frame, and kept the picture in `title.pic`. On Studio-X's stand-in DSi that took 981 title frames (16 seconds; a real DSi is likely slower) and began again whenever a world was opened or the game closed first, so Mason never saw it on their DSi (2026-12-24).
 
 ### The last Beta gaps (0.9.7)
 

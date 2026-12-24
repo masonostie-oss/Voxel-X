@@ -4,6 +4,10 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.2.3 fix: the DSi's menu background (2026-12-24)
+- The scene behind the menus now shows on the DSi from the first moment. Before, the DSi drew it itself, a bit each frame, and started over whenever a world was opened or the game was closed before it was finished, so it often never showed.
+- The picture is part of the game now (about 97 KB), and `title.pic` on the card is no longer used; the game removes it.
+
 ### 1.2.3, Limited or Unlimited worlds (2026-12-24)
 - New worlds can be **Limited**, 3,000 by 3,000 blocks, or **Unlimited**, on a new World row of the create world screen. A Limited world's own screen says so, and offers to make it Unlimited (it asks first, and it can't be undone).
 - Every world now has an edge: 1,500 blocks out each way in a Limited world, 250,000 in an Unlimited one, short of where the numbers stop working. You're held inside it, with a message the first time you reach it. The Ashlands get a matching edge at the world's portal ratio, so a portal always lands inside it on either side. Worlds from before are Unlimited.

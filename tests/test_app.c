@@ -421,7 +421,7 @@ static void test_menus12(const Platform *p)
     CHECK(system("rm -rf build/t_app && mkdir -p build/t_app") == 0);
     app_init(p);
     frame(NULL);
-    CHECK(!strcmp(app_username(), "Player") && app_backdrop() == 1);   /* the menus are up before the scene is */
+    CHECK(!strcmp(app_username(), "Player") && app_backdrop() == (is_ds ? 2 : 1));   /* the PC's menus are up before the scene is; the DSi's scene is there at once */
     /* never set: a world made keeps "Player" */
     new_world(0);
     load_world();
@@ -501,20 +501,13 @@ static void test_menus12(const Platform *p)
     CHECK(app_world_info("build/t_app/saves", "world3", &wi) && wi.m.gen_version == 1 && sc.w->gen == 1);
     press(K_PAUSE);
     tap(128, 158);
-    /* the scene behind the menus. DSi: a picture made once and kept in title.pic; PC: the camera turns, unless the
+    /* the scene behind the menus. DSi: a picture that is part of the program (make test's title_pic check looks at it); PC: the camera turns, unless the
      * setting holds it still */
     wait_scene();
     for (i = 0; i < 80; i++) frame(NULL);
     if (is_ds) {
-        uint16_t pal[256];
         StillView v, v2;
-        static uint8_t first[STILL_W * (STILL_TOP + STILL_BOT)];
-        const uint8_t *pic = app_still(pal);
-        CHECK(pic && !sc.draw3d && !sc.hold);
-        memcpy(first, pic, sizeof(first));
-        for (i = 0; i < (int)sizeof(first); i++) CHECK(first[i]);   /* 0 is the plain backdrop's */
-        for (i = 1; i < 256; i++) diff += pal[i] != pal[i - 1];
-        CHECK(diff > 100 && !app_still(pal));        /* handed over once */
+        CHECK(!sc.draw3d && !sc.hold);
         for (i = 0; i < 5000; i++) {                 /* never past the picture's edges */
             still_view((uint32_t)i * 17, &v);
             CHECK(v.x >= 0 && v.x + 255 * v.step < STILL_W * 256 && v.top_y >= 0 && v.top_y + 191 * v.step < STILL_TOP * 256);
@@ -523,20 +516,26 @@ static void test_menus12(const Platform *p)
         still_view(STILL_LOOP, &v); still_view(0, &v2);
         CHECK(v.x == v2.x && v.step == v2.step && v.top_y == v2.top_y && v.bot_y == v2.bot_y);   /* comes round without a jump */
         app_still_view(&v);
-        CHECK(v.level == 32);
+        CHECK(v.on);
         for (i = 0; i < 100; i++) frame(NULL);
         app_still_view(&v2);
-        CHECK(v2.x != v.x || v2.step != v.step);
-        app_init(p);                                 /* the next start reads it back */
-        for (i = 0; i < 20 && app_backdrop() != 2; i++) frame(NULL);
-        pic = app_still(pal);
-        CHECK(app_backdrop() == 2 && pic && !memcmp(pic, first, sizeof(first)));
-        CHECK(system("printf x | dd of=build/t_app/title.pic bs=1 seek=5000 conv=notrunc 2>/dev/null") == 0);
-        app_init(p);                                 /* a damaged one is made again */
-        wait_scene();
-        pic = app_still(pal);
-        CHECK(pic && !memcmp(pic, first, sizeof(first)));
-        printf("still scene ok: picture %08X\n", (unsigned)ow_crc32(0, first, sizeof(first)));
+        CHECK(v2.on && (v2.x != v.x || v2.step != v.step));
+        CHECK(system("touch build/t_app/title.pic") == 0);   /* what 1.2 to 1.2.3 drew and kept on the card */
+        app_init(p);
+        CHECK(system("test ! -e build/t_app/title.pic") == 0);
+        frame(NULL);                                 /* a cold start: there on the first frame, */
+        app_still_view(&v);
+        CHECK(app_backdrop() == 2 && v.on);
+        new_world(0);                                /* while a world loads, */
+        app_still_view(&v);
+        CHECK(v.on);
+        load_world();
+        app_still_view(&v);
+        CHECK(!v.on);
+        press(K_PAUSE);
+        tap(128, 158);
+        app_still_view(&v);
+        CHECK(v.on);                                 /* and at once when it is left, however soon it was opened */
     } else {
         uint16_t yaw;
         CHECK(sc.draw3d && sc.w && sc.veil > 0 && sc.veil < 128 && !sc.mobs && !sc.show_hand);

@@ -3471,151 +3471,42 @@ static void pick_world(const char *folder)
     else worlds_again(ST_WORLDS);
 }
 
-/* ---------------------------------------------------------------- 1.2: the scene behind the menus (the place itself and
- * the DSi's picture of it are in pano.c)
+/* ---------------------------------------------------------------- 1.2: the scene behind the menus (the place itself is
+ * in pano.c)
  * PC: the World the menus leave idle holds the place, loaded a little each frame, and app_scene shows it with the
- * camera turning. DSi: the place is loaded and drawn into a picture once, a little each frame, and kept in title.pic,
- * so later starts only read it; the platform puts it in video memory and moves it. Whatever needs the World calls
- * pano_drop first. Until there is a scene, the plain backdrop shows and the menus work as ever */
-enum { PANO_NONE, PANO_LOAD, PANO_RAYS, PANO_TONES, PANO_PACK, PANO_KEEP, PANO_READ, PANO_READY, PANO_OFF };
-#define PIC_BYTES (STILL_W * (STILL_TOP + STILL_BOT))
-#define PIC_HEAD  (8 + 512)                                /* a mark, a check sum, the colours */
-static struct {
-    uint16_t *px, *work;                /* the picture in full colour, and the colour table's work */
-    uint8_t *pic;                       /* head and picture, as in the file */
-    FILE *f;
-    int at, given;                      /* bytes done; 1 the platform has it to copy */
-} still;
+ * camera turning. Whatever needs the World calls pano_drop first. Until there is a scene, the plain backdrop shows and
+ * the menus work as ever. DSi: a picture of the place is part of its program, so it is there from the start; the
+ * platform puts it in video memory and moves it as app_still_view says */
+enum { PANO_NONE, PANO_LOAD, PANO_READY };
 
-static void still_free(void)
-{
-    if (still.f) fclose(still.f);
-    free(still.px); free(still.work); free(still.pic);
-    memset(&still, 0, sizeof(still));
-}
-
-/* the World is wanted: the PC's scene goes, a DSi picture half made is dropped (one that is up stays in video memory) */
 static void pano_drop(void)
 {
-    if (A.p.is_ds && (A.pano == PANO_READY || A.pano == PANO_OFF)) return;
-    still_free();
+    if (A.p.is_ds) return;
     A.pano = PANO_NONE;
     A.pano_fade = 0;
 }
 
-static void still_file(char *o, size_t n) { path_join(o, n, A.p.data_dir, "title.pic"); }
-static uint32_t still_mark(void)                            /* changes with the place, its look or the game's textures */
-{
-    uint32_t k = 0x31505856u;                               /* VXP1 */
-    int i, t;
-    k = (k ^ PANO_VER) * 16777619u;
-    for (t = 0; t < T_COUNT; t++) for (i = 0; i < 256; i += 7) k = (k ^ tex_px[t][i]) * 16777619u;
-    return (k ^ GEN_VERSION) * 16777619u;
-}
-
-static void pano_world(void)
-{
-    int radius = A.p.max_radius, dx = 0, dz = 0;
-    A.w.checkpoint = NULL;
-    if (A.p.is_ds) {                                        /* the still looks corner to corner of all that fits */
-        world_init(&A.w, A.p.world_mem, radius, A.p.chunks);
-        A.w.lean_mesh = 1;
-        dx = fx_sin(PANO_STILL_YAW) > 0 ? radius : -radius;
-        dz = fx_cos(PANO_STILL_YAW) > 0 ? radius : -radius;
-    } else init_world_mem();
-    world_reset(&A.w, PANO_SEED, NULL);
-    A.w.gen = GEN_VERSION;
-    world_set_center(&A.w, floor_shift(PANO_X, 4) + dx, floor_shift(PANO_Z, 4) + dz);
-}
-
-static uint32_t pano_used(uint32_t t0) { return A.p.usec ? A.p.usec() - t0 : 0; }
-
-static void pano_frame_ds(void)
-{
-    char path[SAVE_PATH_MAX];
-    uint32_t t0 = A.p.usec ? A.p.usec() : 0, head[2];
-    int i, n;
-    switch (A.pano) {
-    case PANO_NONE:                                         /* kept from an earlier start? */
-        still_file(path, sizeof(path));
-        if ((still.f = fopen(path, "rb")) != NULL && (still.pic = (uint8_t *)malloc(PIC_HEAD + PIC_BYTES)) != NULL) { A.pano = PANO_READ; break; }
-        still_free();
-        pano_world();
-        A.pano = PANO_LOAD;
-        break;
-    case PANO_READ:
-        n = PIC_HEAD + PIC_BYTES - still.at;
-        if (n > 16384) n = 16384;
-        if (n > 0 && (int)fread(still.pic + still.at, 1, (size_t)n, still.f) != n) n = -1;
-        if (n > 0) { still.at += n; break; }
-        memcpy(head, still.pic, 8);
-        if (!n && head[0] == still_mark() && head[1] == ow_crc32(0, still.pic + 8, 512 + PIC_BYTES)) { fclose(still.f); still.f = NULL; A.pano = PANO_READY; A.pano_fade = 0; break; }
-        still_free();                                       /* cut short, or an older look: made again */
-        pano_world();
-        A.pano = PANO_LOAD;
-        break;
-    case PANO_LOAD:
-        if (world_stream_units(&A.w, DS_LOAD_UNITS)) break;
-        still.px = (uint16_t *)malloc(PIC_BYTES * 2);
-        if (!still.px) { still_free(); A.pano = PANO_OFF; break; }
-        still_begin(&A.w, (const uint16_t (*)[256])tex_px, still.px);
-        A.pano = PANO_RAYS;
-        break;
-    case PANO_RAYS:
-        do n = still_rays(32); while (n && pano_used(t0) < DS_LOAD_UNITS && A.p.usec);
-        if (!n) A.pano = PANO_TONES;
-        break;
-    case PANO_TONES: {
-        uint16_t pal[256];
-        still.work = (uint16_t *)malloc(65536);
-        still.pic = (uint8_t *)malloc(PIC_HEAD + PIC_BYTES);
-        if (!still.work || !still.pic || !still_palette(still.px, pal, still.work)) { still_free(); A.pano = PANO_OFF; break; }
-        for (i = 0; i < 256; i++) { still.pic[8 + i * 2] = (uint8_t)pal[i]; still.pic[9 + i * 2] = (uint8_t)(pal[i] >> 8); }
-        still.at = 0;
-        A.pano = PANO_PACK;
-        break;
-    }
-    case PANO_PACK:
-        for (i = 0; i < 32 * STILL_W && still.at < PIC_BYTES; i++, still.at++)
-            still.pic[PIC_HEAD + still.at] = (uint8_t)still.work[still.px[still.at] & 0x7FFF];
-        if (still.at < PIC_BYTES) break;
-        free(still.px); free(still.work); still.px = NULL; still.work = NULL;
-        head[0] = still_mark(); head[1] = ow_crc32(0, still.pic + 8, 512 + PIC_BYTES);
-        memcpy(still.pic, head, 8);
-        still_file(path, sizeof(path));
-        still.f = fopen(path, "wb");                        /* a card that can't take it only means making it again */
-        still.at = 0;
-        A.pano = PANO_KEEP;
-        break;
-    case PANO_KEEP:
-        n = PIC_HEAD + PIC_BYTES - still.at;
-        if (n > 16384) n = 16384;
-        if (still.f && n > 0 && (int)fwrite(still.pic + still.at, 1, (size_t)n, still.f) == n) { still.at += n; break; }
-        if (still.f) fclose(still.f);
-        still.f = NULL;
-        A.pano = PANO_READY;
-        A.pano_fade = 0;
-        break;
-    default: break;
-    }
-}
-
-/* a frame of a menu outside a world: on with the scene */
 static void pano_frame(int ms)
 {
+    if (A.p.is_ds) A.pano = PANO_READY;
     if (A.pano == PANO_READY) {
         if (ms > 100) ms = 100;
         if (A.pano_fade < 1000) A.pano_fade += ms;
         if (A.moving) A.pano_ms = (int)(((unsigned)A.pano_ms + (unsigned)ms) % 3840000u);   /* the camera, the still and the clouds all come round */
         return;
     }
-    if (A.pano == PANO_OFF) return;
-    if (A.p.is_ds) { if (A.state != ST_NEW) pano_frame_ds(); return; }   /* the seed's map has the DSi's time there */
-    if (A.pano == PANO_NONE) { pano_world(); A.pano = PANO_LOAD; }
+    if (A.pano == PANO_NONE) {
+        A.w.checkpoint = NULL;
+        init_world_mem();
+        world_reset(&A.w, PANO_SEED, NULL);
+        A.w.gen = GEN_VERSION;
+        world_set_center(&A.w, floor_shift(PANO_X, 4), floor_shift(PANO_Z, 4));
+        A.pano = PANO_LOAD;
+    }
     {
         uint32_t t0 = A.p.usec ? A.p.usec() : 0;
         int i, left = 1;
-        for (i = 0; left && (A.p.usec ? pano_used(t0) < 6000 : i < 4); i++) {
+        for (i = 0; left && (A.p.usec ? A.p.usec() - t0 < 6000 : i < 4); i++) {
             left = world_missing(&A.w) ? (world_stream(&A.w, 1), 1) : world_mesh_step(&A.w, 8);
         }
         if (!left) { A.pano = PANO_READY; A.pano_fade = 0; }
@@ -3625,31 +3516,20 @@ static void pano_frame(int ms)
 /* what lies behind this frame's menu: 1 a scene (leave the canvas see-through), 0 nothing (fill it) */
 static int menu_scene(void)
 {
-    if (A.p.is_ds) return 1;                               /* a layer of its own under the canvas; its plain colour if empty */
+    if (A.p.is_ds) return 1;                               /* a layer of its own under the canvas */
     if (A.playing) return A.state != ST_LOADING;
     return A.pano == PANO_READY && A.state != ST_REPLAYING;
-}
-
-const uint8_t *app_still(uint16_t pal[256])
-{
-    int i;
-    if (!A.p.is_ds || A.pano != PANO_READY || !still.pic) return NULL;
-    if (still.given) { still_free(); return NULL; }
-    still.given = 1;
-    for (i = 0; i < 256; i++) pal[i] = (uint16_t)(still.pic[8 + i * 2] | still.pic[9 + i * 2] << 8);
-    return still.pic + PIC_HEAD;
 }
 
 void app_still_view(StillView *v)
 {
     memset(v, 0, sizeof(*v));
-    if (!A.p.is_ds || A.pano != PANO_READY || (A.playing && A.state != ST_LOADING)) return;
+    if (!A.p.is_ds || (A.playing && A.state != ST_LOADING)) return;
     still_view((uint32_t)A.pano_ms, v);
-    v->level = A.pano_fade * 32 / 1000;
-    if (v->level > 32) v->level = 32;
+    v->on = 1;
 }
 
-int app_backdrop(void) { return A.pano == PANO_READY ? 2 : A.pano != PANO_NONE && A.pano != PANO_OFF; }
+int app_backdrop(void) { return A.pano == PANO_READY ? 2 : A.pano != PANO_NONE; }
 const char *app_username(void) { return A.user[0] ? A.user : "Player"; }
 
 /* the scene behind a PC menu: the place turning by, or, in a world, the world as it stood */
@@ -4379,6 +4259,11 @@ void app_init(const Platform *p)
     MKDIR(A.p.data_dir);
     saves_dir(root, sizeof(root));
     MKDIR(root);
+    if (A.p.is_ds) {                                    /* 1.2 to 1.2.3 drew the menus' picture here and kept it on the card */
+        char pic[SAVE_PATH_MAX];
+        path_join(pic, sizeof(pic), A.p.data_dir, "title.pic");
+        remove(pic);
+    }
     load_settings();
     {                                                   /* 0.9.7: every world's statistics */
         char sp[SAVE_PATH_MAX];
