@@ -527,7 +527,7 @@ enum { INSTR_HARP, INSTR_BASS_DRUM, INSTR_SNARE, INSTR_CLICKS, INSTR_BASS };
 int  note_instrument(const World *w, int32_t x, int32_t y, int32_t z);   /* from the block under the note block */
 const char *note_instrument_name(int instr);
 const char *note_name(int pitch);                 /* "F#" for 0 .. "F#" again for 24 */
-const char *disc_title(item_t it);                /* "Disc 13", or NULL if it is not a disc */
+const char *disc_title(item_t it);                /* "Disc Dusk", or NULL if it is not a disc */
 
 /* ---- simulation (core/sim.c): one 50 ms tick; the only code that changes game state ----
  * Everything a tick needs comes in through SimIn, so a recording of the SimIn stream
@@ -584,7 +584,11 @@ typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* 
 /* 0.9.3: 32 entries: up to 24 creatures, as before, and up to 8 boats and minecarts, which never despawn, so vehicles
  * left about the world no longer use up the creatures' room and stop spawning */
 #define MOB_MAX   32
-#define PORT_LINK_MAX 16             /* 1.1: portal pairs remembered (the oldest goes when full) */
+#define PORT_LINK_MAX 64             /* 1.1: portal pairs remembered (the oldest goes when full); 1.2: was 16 */
+#define PORT_RATIO_OLD 8             /* 1.2: blocks outside for one in the Ashlands, in worlds made before 1.2 */
+#define PORT_RATIO_NEW 4             /* 1.2: and in worlds made from 1.2 on (saved with each world) */
+#define PLAYERS_MAX 4                /* 1.2: the players list (one player for now; groundwork for co-op) */
+#define PLAYER_NAME_MAX 16
 #define CREATURE_MAX 24
 #define VEHICLE_MAX  8
 #define ARROW_MAX 16
@@ -735,6 +739,9 @@ typedef struct {
     uint8_t   port_links, port_link_next;    /* 1.1: entries in use, and the one the next new link overwrites when full */
     uint8_t   port_has_from;          /* 1.1: port_from holds the portal the player just went through */
     int32_t   port_from[3];
+    uint8_t   port_ratio;             /* 1.2: PORT_RATIO_OLD or PORT_RATIO_NEW; hashed only when not the old one */
+    uint8_t   nplayers;               /* 1.2: entries in player_list; entry 0 is pl (not hashed) */
+    struct { uint32_t id; char name[PLAYER_NAME_MAX]; } player_list[PLAYERS_MAX];
 } Sim;
 /* 0.9.7: difficulty, as in Beta: Peaceful (no monsters, slow healing, no hunger), Easy (monsters hit softer, starving
  * stops at 5 hearts), Normal (as before 0.9.7), Hard (monsters hit harder, starving can kill). core/rules.c */
@@ -771,7 +778,8 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 2 + MOB_MAX * 2 + FALL_MAX + 20 + FALL_MAX * 8 \
                         + 1 + RS_BURN_MAX * 13 \
                         + 1 + MOB_MAX * 6 \
-                        + 2 + PORT_LINK_MAX * 24 + 13)   /* 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + 2 + PORT_LINK_MAX * 24 + 13 \
+                        + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX))   /* 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -795,7 +803,7 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    17            /* the block/item set this build knows (17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    18            /* the block/item set this build knows (18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

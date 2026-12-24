@@ -80,7 +80,7 @@ void music_play(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 /* ---- jukeboxes and discs ---- */
 const char *disc_title(item_t it)
 {
-    return it == I_DISC_13 ? "Disc 13" : it == I_DISC_CAT ? "Disc cat" : NULL;
+    return it == I_DISC_13 ? "Disc Dusk" : it == I_DISC_CAT ? "Disc Lantern" : NULL;
 }
 
 int music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, char *out, int n)

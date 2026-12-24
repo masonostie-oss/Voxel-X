@@ -67,7 +67,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     PLANT("Red mushroom",  "red_mushroom",   T_RED_MUSHROOM,   B_RED_MUSHROOM,   0),
     BLF("Clay",          "clay",           1, 1, T_CLAY,        T_CLAY,         T_CLAY,        I_CLAY_BALL,    6, TOOL_SHOVEL, 0, 0),
     BLF("Lapis ore",     "lapis_ore",      1, 1, T_LAPIS_ORE,   T_LAPIS_ORE,    T_LAPIS_ORE,   I_LAPIS,       30, TOOL_PICK,   2, 0),
-    BLF("Redstone ore",  "redstone_ore",   1, 1, T_REDSTONE_ORE,T_REDSTONE_ORE, T_REDSTONE_ORE,I_REDSTONE,    30, TOOL_PICK,   3, 0),
+    BLF("Spark ore",      "redstone_ore",   1, 1, T_REDSTONE_ORE,T_REDSTONE_ORE, T_REDSTONE_ORE,I_REDSTONE,    30, TOOL_PICK,   3, 0),
     { "Snow layer", "snow", NULL, 0, 0, 0, { T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW, T_SNOW }, I_SNOWBALL, 1, TOOL_SHOVEL, 1, SHAPE_LAYER, 0, 0, BF_PLANT | BF_REPLACE },
     /* 0.6 */
     BLK("Wool",        "white_wool",     NULL,          1, 1,  0, T_WOOL,        T_WOOL,        T_WOOL,       B_WOOL,       8, TOOL_NONE,   0),
@@ -75,8 +75,8 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLK("Spawner",     "spawner",        NULL,          1, 0,  0, T_SPAWNER,     T_SPAWNER,     T_SPAWNER,    B_AIR,       50, TOOL_PICK,   1),
     /* 0.7: redstone. "facing" points away from the block a part hangs on (up: it stands on the floor) */
     RS("Torch",          "torch",              "facing=up",                          14, T_TORCH,     B_TORCH,          0, SHAPE_CROSS),
-    RS("Redstone torch", "redstone_torch",     "facing=up,lit=true",                  7, T_RTORCH_ON, B_REDSTONE_TORCH, 0, SHAPE_CROSS),
-    RS("Redstone wire",  "redstone_wire",      "power=0",                             0, T_WIRE_OFF,  I_REDSTONE,       0, SHAPE_FLAT),
+    RS("Spark torch",    "redstone_torch",     "facing=up,lit=true",                  7, T_RTORCH_ON, B_REDSTONE_TORCH, 0, SHAPE_CROSS),
+    RS("Spark wire",     "redstone_wire",      "power=0",                             0, T_WIRE_OFF,  I_REDSTONE,       0, SHAPE_FLAT),
     RS("Lever",          "lever",              "facing=up,powered=false",             0, T_LEVER,     B_LEVER,          5, SHAPE_KNOB_DOWN),
     RS("Button",         "stone_button",       "facing=south,powered=false",          0, T_STONE,     B_BUTTON,         5, SHAPE_KNOB_S),
     RS("Stone plate",    "stone_pressure_plate", "powered=false",                     0, T_STONE,     B_STONE_PLATE,    5, SHAPE_PLATE),
@@ -90,9 +90,9 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_AIR, 5, TOOL_NONE, 0, SHAPE_HEAD_UP, 0, 0, 0 },
     /* 0.7: the Nether */
     { "Portal",      "nether_portal", "axis=x", 0, 0, 11, { T_PORTAL, T_PORTAL, T_PORTAL, T_PORTAL, T_PORTAL, T_PORTAL }, B_AIR, 255, TOOL_NONE, 0, SHAPE_PORTAL_X, 0, 0, 0 },
-    BLF("Netherrack",  "netherrack",     1, 1, T_NETHERRACK,    T_NETHERRACK,     T_NETHERRACK,    B_NETHERRACK,   4, TOOL_PICK,   1, 0),
-    BLF("Soul sand",   "soul_sand",      1, 1, T_SOUL_SAND,     T_SOUL_SAND,      T_SOUL_SAND,     B_SOUL_SAND,    5, TOOL_SHOVEL, 0, 0),
-    { "Glowstone",   "glowstone",     NULL, 1, 1, 15, { T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE }, I_GLOWSTONE_DUST, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
+    BLF("Ashstone",    "netherrack",     1, 1, T_NETHERRACK,    T_NETHERRACK,     T_NETHERRACK,    B_NETHERRACK,   4, TOOL_PICK,   1, 0),
+    BLF("Wailing sand", "soul_sand",      1, 1, T_SOUL_SAND,     T_SOUL_SAND,      T_SOUL_SAND,     B_SOUL_SAND,    5, TOOL_SHOVEL, 0, 0),
+    { "Lanternstone", "glowstone",     NULL, 1, 1, 15, { T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE }, I_GLOWSTONE_DUST, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
     /* 0.7.1: filling the gaps. New whole cubes are drawn as shapes (SHAPE_BLOCK), so they may use any texture number */
     PLANT("Oak sapling",    "oak_sapling",    T_OAK_SAPLING,    B_OAK_SAPLING,    0),
     PLANT("Birch sapling",  "birch_sapling",  T_BIRCH_SAPLING,  B_BIRCH_SAPLING,  0),

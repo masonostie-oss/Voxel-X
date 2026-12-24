@@ -4315,7 +4315,7 @@ static void test_music09(void)
         for (n = 0, r = 0; n < 256; n++) r += (px16[n] & 0x8000) != 0;
         if (r < 100) ok = 0;
     }
-    CHECK(ok && strcmp(disc_title(I_DISC_CAT), "Disc cat") == 0 && !disc_title(I_APPLE), "discs have pictures and titles");
+    CHECK(ok && strcmp(disc_title(I_DISC_CAT), "Disc Lantern") == 0 && !disc_title(I_APPLE), "discs have pictures and titles");
     world_set(w, 0, 101, 0, B_GLASS); world_set(w, 1, 101, 0, B_SAND); world_set(w, 2, 101, 0, B_SPRUCE_PLANKS);
     world_set(w, 3, 101, 0, B_WOOL);
     CHECK(note_instrument(w, 0, 102, 0) == INSTR_CLICKS && note_instrument(w, 1, 102, 0) == INSTR_SNARE
@@ -4373,7 +4373,7 @@ static void test_music09(void)
     CLICK(1);
     e = sim_ent(&s, 11, 101, 6);
     CHECK((ev & SIM_EV_CLICK) && !s.inv.s[1].count && e && e->kind == ENT_JUKEBOX && e->s[0].item == I_DISC_13, "a disc goes in");
-    CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Now playing: Disc 13"), "the jukebox says what it plays");
+    CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Now playing: Disc Dusk"), "the jukebox says what it plays");
     CLICK(1);
     CHECK((ev & SIM_EV_CLICK) && drops_of(&s, I_DISC_13) == 1 && !sim_ent(&s, 11, 101, 6), "using it again throws the disc out");
     CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Jukebox: empty"), "then it is empty");
@@ -6710,6 +6710,87 @@ static void test_fixes11(void)
     printf("1.1 fixes ok\n");
 }
 
+/* 1.2: names on screen, the portal ratio saved per world, more portal pairs, the players list */
+static void test_names12(void)
+{
+    World *w = new_world(2, 6000);
+    static Sim s, t;
+    static Save sv;
+    static uint8_t buf[SIM_PACK_BYTES];
+    WorldMeta m;
+    int i, k, ok;
+    uint32_t ev;
+    static const char *old[] = { "nether", "redstone", "glowstone", "soul sand" };
+    char low[64];
+    for (i = 0, ok = 1; i < STATE_COUNT; i++) {
+        int j;
+        for (j = 0; BLOCKS[i].name && BLOCKS[i].name[j] && j < 63; j++) low[j] = (char)(BLOCKS[i].name[j] | 32);
+        low[j] = 0;
+        for (k = 0; k < 4; k++) if (BLOCKS[i].name && strstr(low, old[k])) ok = 0;
+    }
+    for (i = 0; i < 65536; i++) {
+        const ItemInfo *it = item_info((item_t)i);
+        int j;
+        if (!it || !it->name) continue;
+        for (j = 0; it->name[j] && j < 63; j++) low[j] = (char)(it->name[j] | 32);
+        low[j] = 0;
+        for (k = 0; k < 4; k++) if (strstr(low, old[k])) ok = 0;
+        if (strstr(low, "disc 13") || strstr(low, "disc cat")) ok = 0;
+    }
+    CHECK(ok, "no block or item shows the old names");
+    CHECK(!strcmp(BLOCKS[B_NETHERRACK].name, "Ashstone") && !strcmp(BLOCKS[B_NETHERRACK].id_name, "netherrack")
+          && !strcmp(BLOCKS[B_SOUL_SAND].name, "Wailing sand") && !strcmp(BLOCKS[B_SOUL_SAND].id_name, "soul_sand")
+          && !strcmp(BLOCKS[B_GLOWSTONE].name, "Lanternstone") && !strcmp(item_info(I_REDSTONE)->name, "Spark dust")
+          && !strcmp(item_info(I_REDSTONE)->id_name, "redstone") && !strcmp(disc_title(I_DISC_13), "Disc Dusk"),
+          "new names on screen, the saved names unchanged");
+
+    /* the portal ratio: 8:1 unless the world was made from 1.2 on */
+    sim_init(&s, 0);
+    CHECK(s.port_ratio == PORT_RATIO_OLD && s.nplayers == 1 && !strcmp(s.player_list[0].name, "Player"),
+          "a world starts at 8:1 with one player in the list");
+    t = s;
+    world_set_center(w, 0, 0);
+    fill(w);
+    for (i = 0; i < 2; i++) for (k = 0; k < 3; k++) world_set(w, 24 + i, 101 + k, 8, B_PORTAL);
+    s.port_ratio = PORT_RATIO_NEW;
+    s.pl.x = FXI(24) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    s.portal = 200; s.port_cool = s.port_build = 0;
+    ev = portal_tick(w, &s);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.pl.x) == NETHER_MID + 6 && fx_floor(s.pl.z) == 2, "at 4:1, x 24 z 8 leads to a quarter");
+    t.pl = s.pl; t.pl.x = FXI(24) + 2048; t.pl.z = FXI(8) + 2048;
+    t.portal = 200; t.port_cool = t.port_build = 0;
+    ev = portal_tick(w, &t);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(t.pl.x) == NETHER_MID + 3 && fx_floor(t.pl.z) == 1, "an older world keeps its eighth");
+    s.port_has_from = 0; s.port_link_next = 0;
+    s.pl.x = FXI(NETHER_MID + 6) + 2048; s.pl.z = FXI(2) + 2048; s.pl.y = FXI(101);
+    world_set_center(w, (NETHER_MID + 6) >> 4, 0);
+    fill(w);
+    for (i = 0; i < 2; i++) for (k = 0; k < 3; k++) world_set(w, NETHER_MID + 6 + i, 101 + k, 2, B_PORTAL);
+    s.port_links = 0;
+    s.portal = 200; s.port_cool = s.port_build = 0;
+    ev = portal_tick(w, &s);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.pl.x) == 24 && fx_floor(s.pl.z) == 8, "and back at 4:1 to four times as far");
+
+    /* more than 16 portal pairs, the ratio and the players list: kept in the packed state and the save */
+    s.port_links = 40; s.port_link_next = 0;
+    for (i = 0; i < 40; i++) for (k = 0; k < 6; k++) s.port_link[i][k] = i * 10 + k;
+    s.nplayers = 1;
+    sim_pack(&s, buf);
+    memset(&t, 0, sizeof(t));
+    sim_unpack(&t, buf);
+    CHECK(t.port_links == 40 && t.port_link[39][5] == 395 && t.port_ratio == PORT_RATIO_NEW && t.nplayers == 1
+          && !strcmp(t.player_list[0].name, "Player") && t.player_list[0].id == 1, "40 pairs, 4:1 and the players list pack");
+    CHECK(system("rm -rf build/t_save12") == 0, "clear");
+    mkdir("build/t_save12", 0777);
+    memset(&m, 0, sizeof(m)); m.seed = 12; strcpy(m.name, "Twelve");
+    CHECK(save_create(&sv, "build/t_save12", &m) && save_checkpoint(&sv, NULL, &s), "a 1.2 world saves");
+    CHECK(save_open(&sv, "build/t_save12") && sv.sim.port_ratio == PORT_RATIO_NEW && sv.sim.port_links == 40
+          && sv.sim.port_link[39][5] == 395 && sv.sim.nplayers == 1 && !strcmp(sv.sim.player_list[0].name, "Player")
+          && sv.meta.data_version == DATA_VERSION, "and reads back at 4:1 with its 40 pairs and its player");
+    free(w);
+    printf("1.2 names and portals ok\n");
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -6760,6 +6841,7 @@ int main(void)
     test_tex096();
     test_rules097();
     test_fixes11();
+    test_names12();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

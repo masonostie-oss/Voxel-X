@@ -1182,7 +1182,10 @@ static void create_world(void)
         return;
     }
     start_game();
-    if (!A.save.has_player) sim_set_difficulty(&A.sim, A.new_diff);   /* 0.9.7: saved with the first checkpoint */
+    if (!A.save.has_player) {                           /* a new world: saved with the first checkpoint */
+        sim_set_difficulty(&A.sim, A.new_diff);         /* 0.9.7 */
+        A.sim.port_ratio = PORT_RATIO_NEW;              /* 1.2: new worlds travel 4:1 to the Ashlands; older ones keep 8:1 */
+    }
 }
 
 static void screen_tick(int op, int a, int b, int craft);
@@ -1341,7 +1344,7 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
     if ((ev & SIM_EV_RIDE) && A.sim.riding) toast("Riding - sneak to get off");   /* 0.9.1: not on getting out */
     if (ev & SIM_EV_LIT) toast("The portal is lit");
-    if (ev & SIM_EV_PORTAL) toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "The Nether" : "Back home");
+    if (ev & SIM_EV_PORTAL) toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "The Ashlands" : "Back home");
     if (ev & SIM_EV_SLEPT) toast("Good morning! Your bed is your home now");   /* 0.8 */
     if (ev & SIM_EV_NO_SLEEP)
         toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "You can't sleep here"

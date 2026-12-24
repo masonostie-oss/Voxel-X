@@ -37,6 +37,10 @@ void sim_init(Sim *s, int creative)
     s->food = FOOD_MAX;
     s->rng = 0x5EED;
     s->difficulty = DIFF_NORMAL;                        /* 0.9.7 */
+    s->port_ratio = PORT_RATIO_OLD;                     /* 1.2: a new world's screen sets PORT_RATIO_NEW */
+    s->nplayers = 1;                                    /* 1.2: the players list, with the one player in it */
+    s->player_list[0].id = 1;
+    memcpy(s->player_list[0].name, "Player", 7);
     if (creative)
         for (i = 0; i < HOTBAR_N && CREATIVE_ITEMS[i]; i++) { s->inv.s[i].item = CREATIVE_ITEMS[i]; s->inv.s[i].count = 1; }
 }
@@ -2274,6 +2278,7 @@ uint32_t sim_digest(const Sim *s)
     if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
         h = mix32(mix32(mix32(h, s->rain_end), s->thunder_end), s->raining | ((uint32_t)s->thundering << 8) | ((uint32_t)s->bolt << 16));
     if (s->difficulty != DIFF_NORMAL) h = mix32(h, 0xD1F00000u | s->difficulty);   /* 0.9.7: likewise only off Normal */
+    if (s->port_ratio != PORT_RATIO_OLD) h = mix32(h, 0x9A7E0000u | s->port_ratio);   /* 1.2: likewise only at 4:1 */
     for (i = 0; i < s->port_links; i++)                 /* 1.1: likewise only once a portal pair is known */
         h = mix32(mix32(mix32(h, 0x9A1E0000u | (uint32_t)i), (uint32_t)s->port_link[i][0] ^ (uint32_t)s->port_link[i][2] << 8),
                   (uint32_t)s->port_link[i][3] ^ (uint32_t)s->port_link[i][5] << 8 ^ (uint32_t)s->port_link[i][4] << 24);
@@ -2472,6 +2477,12 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += 2 + PORT_LINK_MAX * 24;
     o[0] = s->port_has_from;
     for (i = 0; i < 3; i++) ow_w32(o + 1 + i * 4, (uint32_t)s->port_from[i]);
+    o += 13;
+    o[0] = s->port_ratio; o[1] = s->nplayers;           /* 1.2: portal ratio, players list */
+    for (i = 0; i < PLAYERS_MAX; i++) {
+        ow_w32(o + 2 + i * (4 + PLAYER_NAME_MAX), s->player_list[i].id);
+        memcpy(o + 6 + i * (4 + PLAYER_NAME_MAX), s->player_list[i].name, PLAYER_NAME_MAX);
+    }
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2558,4 +2569,12 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += 2 + PORT_LINK_MAX * 24;
     s->port_has_from = o[0] ? 1 : 0;
     for (i = 0; i < 3; i++) s->port_from[i] = (int32_t)ow_r32(o + 1 + i * 4);
+    o += 13;
+    s->port_ratio = o[0] == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2 */
+    s->nplayers = o[1] >= 1 && o[1] <= PLAYERS_MAX ? o[1] : 1;
+    for (i = 0; i < PLAYERS_MAX; i++) {
+        s->player_list[i].id = ow_r32(o + 2 + i * (4 + PLAYER_NAME_MAX));
+        memcpy(s->player_list[i].name, o + 6 + i * (4 + PLAYER_NAME_MAX), PLAYER_NAME_MAX);
+        s->player_list[i].name[PLAYER_NAME_MAX - 1] = 0;
+    }
 }
