@@ -415,6 +415,16 @@ static void test_menus12(const Platform *p)
     /* never set: a world made keeps "Player" */
     new_world(0);
     load_world();
+    {   /* 1.3: the line under the held tool on the DSi's bottom screen read "eft: 1561/1561" */
+        Sim *sm = app_sim();
+        Slot keep = sm->inv.s[sm->inv.sel];
+        char line[64];
+        sm->inv.s[sm->inv.sel].item = I_DIAMOND_PICK; sm->inv.s[sm->inv.sel].count = 1; sm->inv.s[sm->inv.sel].used = 0;
+        CHECK(app_uses_line(line, sizeof(line)) && !strcmp(line, "left: 1561/1561"));
+        sm->inv.s[sm->inv.sel].item = B_DIRT;
+        CHECK(!app_uses_line(line, sizeof(line)));
+        sm->inv.s[sm->inv.sel] = keep;
+    }
     strcpy(was, app_sim()->player_list[0].name);
     CHECK(!strcmp(was, "Player"));
     press(K_PAUSE);

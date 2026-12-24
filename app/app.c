@@ -1998,6 +1998,16 @@ static void uses_text(char *buf, size_t n)
     if (t && t->uses) snprintf(buf, n, "Uses left: %d/%d", t->uses - k->used, t->uses);
 }
 
+/* 1.3: the DSi's shorter line beside the small map, "left: 120/250" (it cut "Uses left" one letter too far in) */
+int app_uses_line(char *buf, size_t n)
+{
+    const char *at;
+    uses_text(buf, n);
+    if (!buf[0] || !(at = strstr(buf, "left"))) return 0;
+    memmove(buf, at, strlen(at) + 1);
+    return 1;
+}
+
 /* worn armor, one short bar a piece: what is left of each */
 static void draw_wear(Canvas *c, int x, int y)
 {
@@ -2292,8 +2302,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
                 if (map_mode() == 0) {                       /* beside the small map: what you hold and what you wear */
                     snprintf(buf, sizeof(buf), "%.21s", item_name(sim_held(&A.sim)));
                     text(bot, 124, 36, buf, COL(31, 31, 22), 1);
-                    uses_text(buf, sizeof(buf));
-                    if (buf[0]) text(bot, 124, 48, buf + 6, COL(22, 26, 22), 1);   /* "left: 120/250" */
+                    if (app_uses_line(buf, sizeof(buf))) text(bot, 124, 48, buf, COL(22, 26, 22), 1);   /* "left: 120/250" */
                     if (!A.sim.creative) {
                         snprintf(buf, sizeof(buf), "Armor: %d", sim_armor(&A.sim));
                         if (sim_armor(&A.sim)) text(bot, 124, 66, buf, COL(24, 24, 26), 1);

@@ -12,6 +12,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **New blocks of:** coal (burns as nine coal), raw iron, raw gold, raw copper, copper and emerald, each back to nine of its item.
 - **Amethyst:** amethyst blocks from four shards, budding amethyst that grows a glowing cluster on top in a few minutes, tinted glass (see-through, but no light gets in) and the **spyglass**: hold use with it in your hand to see twice as far as the Zoom button shows.
 - **Where to find them:** worlds made from 1.3 use terrain 7, the Default in the create world list: terrain 6's land with blobs of granite, diorite, andesite and deep tuff, copper veins, emeralds under high ground, nitre in caves and now and then a small amethyst geode in calcite. Terrain 6 now shows as Classic. Shale waits for 1.6's deeper ground; until then it is in Create only.
+- **Fix:** the DSi's bottom screen showed "eft: 1561/1561" under a tool; it says "left: 1561/1561" again.
 - Under the hood: whole cubes can use any texture and still merge into big faces, and the menus' pictures moved out of the DSi program into memory taken at start (about 230 KB).
 - Worlds from before open as they were and keep their land, unexplored parts included. Once a world holds one of the new blocks, older versions open it read-only ("Made by a newer version: NOT saving"); worlds made in 1.3 don't open in older versions. Replays from 1.2.5 don't play in 1.3.
 
