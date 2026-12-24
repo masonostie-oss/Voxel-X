@@ -4,6 +4,15 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.2.5, new item screens (2026-12-24)
+- The inventory, creative and crafting screens are new, on Windows and the DSi, in the look of the new menus. The old small grid with its pages is gone.
+- **Create** (creative): every item in eight groups, a row to a material, so the same shape of thing stands in the same column. Each group fits on one screen; before, 15 of the 237 items showed at a time, in the order they were added.
+- **Craft** (survival): recipes fill the screen in the same order. Ready lists everything you can make right now, and keeps its order while you make things. What a thing needs shows as you point at it; a click makes one (Shift+click makes all). On the DSi the first tap shows it and the second makes it.
+- Things that need a crafting table show without one too, and say so. Click a missing part to see how to make it.
+- **Bag:** your slots have their own tab, with bigger slots and a quick make row. On the DSi's top screen your bag shows under the map while you craft. Chests, dispensers and furnaces share the look.
+- Buttons and levers look like themselves in the inventory; they were drawn as a whole block of their texture.
+- Worlds and replays from before open as they were.
+
 ### 1.2.4, a DSi speed pass (2026-12-24)
 - **Auto view on the DSi:** Settings > Video > View has 24, 32 and now Auto, which draws as far out as holds 30 frames a second, between 24 and 32 blocks. It pulls in quickly when frames run slow and reaches out again slowly, so it doesn't flicker. It changes only what's drawn, never the game or replays. Change it before you open a world.
 - **Less work each frame:** the game's own work in Studio-X's stress test is about 28% less than in 1.2.3 (1,984 thousand instructions a frame, from 2,739 thousand), with exactly the same picture. The DSi checks which faces are on screen with tables instead of sums for each face, sorts each section's faces in one go instead of three, skips whole sets of faces that point away from you, and writes the HUD's letters straight onto the screen.

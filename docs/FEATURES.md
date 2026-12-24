@@ -3,6 +3,20 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.2.5, new item screens
+
+The inventory, creative and crafting screens, drawn new in the look of the 1.2 menus. Nothing in the worlds, the recipes or the saves changed.
+
+- **One order for everything:** the list `ITEM_ROWS` in app/app.c puts every item in a group (Build, Home, Color, Nature, Spark, Tools, Food, Items) and a row, a row to a material or a family. Creative, crafting and search all use it. A new item goes into that list; a test fails if one is left out.
+- **Two tabs:** Create in creative, Craft in survival, and Bag. Your own items open on the tab you left; a crafting table always opens on Craft.
+- **Craft:** Ready (what you can make now, in an order that holds still while you make things) and seven groups, up to 72 things on a screen, scrolling by wheel, swipe or d-pad when there are more. The panel shows what the thing under the pointer needs and how many you have, Make 1, Make all with the number, and Other way (Swap on the DSi) for things with more than one recipe. Click a thing whose needs already show to make one, Shift+click to make all; on the DSi that is a second tap. Recipes that need a table show by hand too, and say so. Click a part to see its own recipe.
+- **Bag:** slots of 22 pixels on a wide PC screen and 24 on the DSi (they were 18), armor, Move (All, Half, One), Sort, Throw, and Quick make: a row of what you can make now.
+- **Chests, dispensers and furnaces** do what they did, in the new look, with your bag under them. Put same is the old Move matching.
+- **The DSi's top screen** keeps the map and the player, and shows your bag under them while the lower screen shows recipes.
+- **PC:** the screens use the width of a wide window (they were always 256 wide). Search is in Create and Craft.
+- Shoulder buttons (the DSi's X and Y) go through the groups, and turn a large chest's page. The "Crafted" message is gone, since the counts beside the recipe change as you make things.
+- Buttons and levers have their own small pictures.
+
 ## Voxel X 1.2.4, a DSi speed pass
 
 - **Auto view (DSi):** the View setting is 24, 32 or Auto (saved as dsview=0; older builds read it as 32). Auto loads Far's columns and draws out to `ViewAuto.reach`, 24 to 32 blocks: two frames in a row longer than 34 ms take it 2 blocks in, 90 frames without one take it 1 block out (core/mesh.c, view_auto_step, tested). The renderer sets its fog for each reach. Drawing only.

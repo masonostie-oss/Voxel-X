@@ -154,6 +154,8 @@ const char *app_toast(void);          /* 0.8: for the tests: the short message s
 int  app_rumble(void);                /* 0.9.2: how hard the controller should shake now, 0..100 (0 off) */
 int  app_focus(void);                 /* 0.9.2: for the tests: the focused widget's number this frame, -1 none */
 int  app_focus_slot(void);            /* 0.9.2: for the tests: the inventory slot that has focus, -1 none */
+int  app_item_listed(item_t it);      /* 1.2.5: for the tests: the item screens' list holds it */
+int  app_item_shown(void);            /* 1.2.5: for the tests: the thing whose needs the Craft tab shows, 0 none */
 int  app_text_clipped(const char **last);   /* 0.9.4: for the tests: text drawn past a screen's edge so far, and the last one */
 
 /* 0.8.3: what the DSi needs to write on signs and draw the fishing line, worked out here so the tests can check it.

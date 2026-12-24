@@ -35,16 +35,6 @@ static void tap(int x, int y)
     in.ptr_down = 0; in.ptr_moved = 0;
     frame(&in);
 }
-/* 0.7.6: keep the pointer down on one spot for some frames, then let go */
-static void hold(int x, int y, int frames)
-{
-    Input in;
-    memset(&in, 0, sizeof(in));
-    in.ptr_down = 1; in.ptr_x = x; in.ptr_y = y; in.ptr_moved = 1;
-    while (frames-- > 0) { frame(&in); in.ptr_moved = 0; }
-    in.ptr_down = 0;
-    frame(&in);
-}
 /* 0.7.6: type text, a character a frame (PC) */
 static void type(const char *t)
 {
@@ -943,6 +933,8 @@ static void test_controls092(const Platform *p)
     s->inv.s[0].item = B_DIRT; s->inv.s[0].count = 10;
     memset(&s->inv.s[1], 0, sizeof(s->inv.s[1]));
     pad_press(PAD_Y);
+    tap(70, 12);                                     /* 1.2.5: the Bag tab, which the screen then opens on */
+    frame(NULL);
     CHECK(!app_wants_mouse() && app_focus_slot() == 0);
     pad_press(PAD_A);
     pad_press(PAD_RIGHT);
@@ -977,20 +969,20 @@ static void test_controls092(const Platform *p)
     press(K_CRAFT);
     for (i = 9; i <= 12; i++) memset(&s->inv.s[i], 0, sizeof(s->inv.s[i]));
     s->inv.s[9].item = B_DIRT; s->inv.s[9].count = 10;
-    drag(10, 107, 29, 107);                          /* slot 9 to slot 10 */
+    drag(16, 37, 40, 37);                           /* slot 9 to slot 10 */
     CHECK(s->inv.s[10].item == B_DIRT && s->inv.s[10].count == 10 && s->inv.s[9].count == 0);
-    tap(33, 183);                                    /* Move: half */
-    drag(29, 107, 47, 107);                          /* slot 10 to 11: half each */
+    tap(88, 138);                                    /* Move: half */
+    drag(40, 37, 64, 37);                           /* slot 10 to 11: half each */
     CHECK(s->inv.s[10].count == 5 && s->inv.s[11].count == 5);
-    tap(33, 183); tap(33, 183);                      /* back to Move: all */
+    tap(52, 138);                                    /* back to Move: all */
     memset(&in, 0, sizeof(in));
-    in.ptr_down = 1; in.ptr_moved = 1; in.ptr_x = 37; in.ptr_y = 107;   /* slot 10's right edge */
+    in.ptr_down = 1; in.ptr_moved = 1; in.ptr_x = 50; in.ptr_y = 37;   /* slot 10's right edge */
     frame(&in);
-    in.ptr_x = 39;                                   /* slips into slot 11 */
+    in.ptr_x = 53;                                   /* slips into slot 11 */
     frame(&in);
     in.ptr_down = 0; in.ptr_moved = 0;
     frame(&in);
-    tap(64, 107);                                    /* slot 12 */
+    tap(88, 37);                                     /* slot 12 */
     CHECK(s->inv.s[12].count == 5 && s->inv.s[10].count == 0 && s->inv.s[11].count == 5);
     tap(246, 8);                                     /* X */
     CHECK(app_wants_mouse());
@@ -2007,19 +1999,19 @@ static void test_stores097(const Platform *p)
     dump("build/t_app/stores097_top.raw", is_ds ? bot_px : top_px);
     ea = sim_ent(app_sim(), bx, y0 + 1, bz + 1); eb = sim_ent(app_sim(), bx + 1, y0 + 1, bz + 1);
     CHECK(app_sim()->open == OPEN_CHEST && app_sim()->open_pair);
-    tap(130, 83);                                    /* Sort */
+    tap(210, 102);                                   /* Sort */
     CHECK(!eb->s[20].count && ea->s[lo == B_DIRT ? 1 : 3].count == 8);
     stores_slot(&eb->s[0], B_GRAVEL, 5, 0);          /* the lower half's first slot */
     found = CHEST_N;
-    tap(22, 58);                                     /* Lower */
+    tap(210, 123);                                   /* the other half */
     frame(NULL);
     dump("build/t_app/stores097_lower.raw", is_ds ? bot_px : top_px);
     CHECK(!app_sim()->inv.s[9].count);
-    tap(47 + ((found - CHEST_N) % 9) * 18 + 9, 18 + ((found - CHEST_N) / 9) * 18 + 9);   /* pick the gravel up */
-    tap(11, 107);                                    /* and put it in the first main row slot */
+    tap(4 + ((found - CHEST_N) % 9) * 19 + 9, 25 + ((found - CHEST_N) / 9) * 19 + 9);   /* pick the gravel up */
+    tap(13, 97);                                     /* and put it in the first main row slot */
     CHECK(app_sim()->inv.s[9].item == B_GRAVEL && app_sim()->inv.s[9].count == 5);
     stores_slot(&eb->s[25], B_GRAVEL, 1, 0);
-    tap(194, 83);                                    /* Move matching */
+    tap(210, 76);                                    /* Put same */
     CHECK(!app_sim()->inv.s[9].count && eb->s[25].count == 6);
     tap(246, 8);                                     /* X: close */
     CHECK(app_sim()->open == OPEN_NONE && app_wants_mouse());
@@ -2121,6 +2113,142 @@ static void test_stores097(const Platform *p)
            (unsigned long)st3.gen[SG_JUMPS]);
 }
 
+static void at_table(World *w, Sim *s)
+{
+    s->open_x = fx_floor(s->pl.x) + 1; s->open_y = fx_floor(s->pl.y) + 2; s->open_z = fx_floor(s->pl.z);
+    world_set(w, s->open_x, s->open_y, s->open_z, B_TABLE);
+    s->open = OPEN_TABLE;
+}
+/* 1.2.5: the item screens. Every creative item and everything a recipe makes is in their list; every group draws with
+ * no text cut off, at the DSi's size and the PC's narrow and wide ones; at a table a tap makes what is shown; without one
+ * it says so and takes nothing; Ready keeps its order while you make things; the Bag's quick row makes; a missing part
+ * leads to its own recipe; Other way changes the recipe; a furnace and a dispenser open and take a stack */
+static uint16_t wide_px[341 * 192];
+static void item_screens(void)
+{
+    Sim *s = app_sim();
+    World *w = sc.w;                                  /* the DSi's scene has none while a menu is open */
+    Inventory bag;
+    uint16_t *px0 = top.px;
+    int i, k, m, wide, clip0 = app_text_clipped(NULL), c0 = s->creative, x;
+    for (i = 0; CREATIVE_ITEMS[i]; i++) CHECK(app_item_listed(CREATIVE_ITEMS[i]));
+    for (i = 0; i < RECIPE_N; i++) CHECK(app_item_listed(RECIPES[i].out));
+    CHECK(app_wants_mouse());
+    memset(s->inv.s, 0, sizeof(s->inv.s));
+    s->inv.s[0].item = B_LOG; s->inv.s[0].count = 5;
+    s->inv.s[1].item = I_IRON_INGOT; s->inv.s[1].count = 7;
+    s->inv.s[2].item = I_STICK; s->inv.s[2].count = 3;
+    s->inv.s[3].item = B_BROWN_CAP; s->inv.s[3].count = 64;   /* the longest name */
+    for (wide = 0; wide < (is_ds ? 1 : 2); wide++) {
+        if (wide) { top.px = wide_px; top.w = 341; }
+        x = wide ? 6 : 2;
+        for (m = 0; m < 3; m++) {                    /* survival, a table, creative */
+            s->creative = m == 2;
+            bag = s->inv;
+            press(K_CRAFT);
+            if (m == 1) at_table(w, s);
+            frame(NULL);
+            for (k = 0; k < 8; k++) {
+                tap(x + 20, 34 + k * 21);
+                for (i = 0; i < 60; i++)
+                    if (i < 50 || i % 10 < 8) tap(x + 58 + i % 10 * 20, 35 + i / 10 * 20);   /* not the map: in the hand it takes a number */
+            }
+            tap(x + 68, 12); frame(NULL);            /* Bag */
+            tap(x + 88, 113); frame(NULL); tap(x + 88, 113);
+            tap(x + 20, 12); frame(NULL);
+            s->open = OPEN_NONE;
+            s->inv = bag;
+            press(K_CRAFT);
+            CHECK(app_wants_mouse());
+        }
+        CHECK(app_text_clipped(NULL) == clip0);
+        top.px = px0; top.w = 256;
+    }
+    printf("1.2.5 item screens: %d recipes listed, every group drawn, no text cut off\n", RECIPE_N);
+
+    /* by hand: an iron pickaxe shows it needs a table, and nothing is taken; at a table two taps make one */
+    s->creative = 0;
+    memset(s->inv.s, 0, sizeof(s->inv.s));
+    s->inv.s[0].item = I_IRON_INGOT; s->inv.s[0].count = 7;
+    s->inv.s[1].item = I_STICK; s->inv.s[1].count = 5;
+    press(K_CRAFT);
+    tap(22, 139);                                    /* Tools */
+    tap(60, 75); tap(60, 75); tap(220, 158);         /* third row: iron pickaxe */
+    CHECK(app_item_shown() == I_IRON_PICK && inv_count(&s->inv, I_IRON_INGOT) == 7 && !inv_count(&s->inv, I_IRON_PICK));
+    at_table(w, s);
+    frame(NULL);
+    tap(80, 75);                                     /* the axe beside it, then back */
+    CHECK(app_item_shown() == I_IRON_AXE && !inv_count(&s->inv, I_IRON_AXE));
+    tap(60, 75);
+    CHECK(!inv_count(&s->inv, I_IRON_PICK));
+    tap(60, 75);
+    CHECK(inv_count(&s->inv, I_IRON_PICK) == 1 && inv_count(&s->inv, I_IRON_INGOT) == 4 && inv_count(&s->inv, I_STICK) == 3);
+    tap(220, 180);                                   /* All: one more */
+    CHECK(inv_count(&s->inv, I_IRON_PICK) == 2 && inv_count(&s->inv, I_IRON_INGOT) == 1);
+    tap(94, 170);                                    /* its second part: how to make sticks */
+    CHECK(app_item_shown() == I_STICK);
+    s->open = OPEN_NONE;
+    press(K_CRAFT);
+
+    /* the d-pad goes down past what shows: Build has more rows here than fit */
+    press(K_CRAFT);
+    tap(22, 55);                                     /* Build */
+    tap(60, 35);
+    for (i = 0; i < 7; i++) press(K_MDOWN);
+    CHECK(app_item_shown() == B_GLOWSTONE);          /* its last row */
+    for (i = 0; i < 7; i++) press(K_MUP);
+    CHECK(app_item_shown() == B_PLANKS);
+    press(K_CRAFT);
+
+    /* Ready: what runs out stays where it was, and can't be made */
+    memset(s->inv.s, 0, sizeof(s->inv.s));
+    s->inv.s[0].item = B_LOG; s->inv.s[0].count = 1;
+    s->inv.s[1].item = B_ROSE; s->inv.s[1].count = 2;
+    press(K_CRAFT);
+    tap(22, 34);                                     /* Ready: oak planks, then red dye */
+    CHECK(app_item_shown() == B_PLANKS);
+    tap(60, 35);
+    CHECK(inv_count(&s->inv, B_PLANKS) == 4 && !inv_count(&s->inv, B_LOG));
+    tap(60, 35);
+    CHECK(app_item_shown() == B_PLANKS && inv_count(&s->inv, B_PLANKS) == 4);
+    tap(80, 35);
+    CHECK(app_item_shown() == I_ROSE_RED && !inv_count(&s->inv, I_ROSE_RED));
+    tap(70, 12);                                     /* the Bag's quick row: a first tap picks, a second makes */
+    frame(NULL);
+    for (i = 0; i < 8 && !inv_count(&s->inv, I_ROSE_RED); i++) { tap(52 + i * 20, 170); if (app_item_shown() == I_ROSE_RED) tap(52 + i * 20, 170); }
+    CHECK(inv_count(&s->inv, I_ROSE_RED) == 2 && inv_count(&s->inv, B_ROSE) == 1);
+    tap(26, 12);
+    press(K_CRAFT);
+
+    /* Other way: torches from charcoal when both are there */
+    memset(s->inv.s, 0, sizeof(s->inv.s));
+    s->inv.s[0].item = I_COAL; s->inv.s[0].count = 1;
+    s->inv.s[1].item = I_CHARCOAL; s->inv.s[1].count = 1;
+    s->inv.s[2].item = I_STICK; s->inv.s[2].count = 2;
+    press(K_CRAFT);
+    tap(22, 76);                                     /* Home: the second row starts with the torch */
+    tap(60, 55);
+    CHECK(app_item_shown() == B_TORCH);
+    tap(170, 175);                                   /* Swap */
+    tap(220, 158);                                   /* Make 1 */
+    CHECK(inv_count(&s->inv, B_TORCH) == 4 && inv_count(&s->inv, I_COAL) == 1 && !inv_count(&s->inv, I_CHARCOAL));
+    press(K_CRAFT);
+
+    /* creative: a tap fills the chosen slot, another slot is chosen with a tap */
+    s->creative = 1;
+    press(K_CRAFT);
+    tap(22, 34);                                     /* Build */
+    tap(48 + 5 + (252 - 48 - 5 + 2 - 180) / 2 + 3 * 20 + 8, 177);
+    CHECK(s->inv.sel == 3);
+    tap(60, 55);
+    CHECK(s->inv.s[3].item == B_BIRCH_LOG);
+    CHECK(app_text_clipped(NULL) == clip0);
+    press(K_CRAFT);
+    CHECK(app_wants_mouse());
+    s->creative = (uint8_t)c0;
+    printf("1.2.5 item screens: craft by tap, needs a table, parts, Ready, quick make, other way, creative slots\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -2151,8 +2279,8 @@ int main(int argc, char **argv)
     in.slot = 1;
     frame(&in);
     press(K_CRAFT);
-    tap(22, 26);                                     /* 0.7.6: Build tab */
-    tap(55, 45);                                     /* lamp: the sixth Build item, second row, first column */
+    tap(22, 55);                                     /* 1.2.5: Create, Home */
+    tap(80, 55);                                     /* lamp: second row, second column */
     CHECK(app_sim()->inv.s[0].item == B_LAMP);
     tap(246, 8);                                     /* X: close */
     CHECK(app_wants_mouse());
@@ -2360,26 +2488,30 @@ int main(int argc, char **argv)
         Sim *s = app_sim();
         CHECK(slots_add(s->inv.s, INV_N, B_LOG, 2) == 0);
         press(K_CRAFT);
-        tap(22, 26);                                 /* 0.7.6: Build tab */
-        tap(55, 27);                                 /* first picture: oak planks */
+        tap(26, 12);                                 /* 1.2.5: the Craft tab */
+        tap(22, 55);                                 /* Build */
+        tap(120, 95);                                /* something else first (a slab), then */
+        tap(60, 35);                                 /* the first picture, oak planks: a first tap only shows what it needs */
+        CHECK(app_item_shown() == B_PLANKS && inv_count(&s->inv, B_LOG) == 2);
         dump("build/t_app/book.raw", is_ds ? bot_px : top_px);   /* a picture of the screen, to look at */
         if (is_ds) dump("build/t_app/sheet.raw", top_px);         /* and the DSi's top screen beside it */
-        hold(168, 71, 40);                           /* hold Craft: make all */
+        tap(220, 180);                               /* All */
         CHECK(inv_count(&s->inv, B_LOG) == 0);
         CHECK(inv_count(&s->inv, B_PLANKS) == 8);
         CHECK(slots_add(s->inv.s, INV_N, B_LOG, 1) == 0);
-        tap(168, 71);                                /* one tap: one craft */
+        tap(60, 35);                                 /* a second tap on it: makes one */
         CHECK(inv_count(&s->inv, B_LOG) == 0);
         CHECK(inv_count(&s->inv, B_PLANKS) == 12);
         if (!is_ds) {                                /* search: finds planks in any tab */
             CHECK(slots_add(s->inv.s, INV_N, B_LOG, 1) == 0);
-            tap(22, 45);                             /* Equip tab: no planks there */
-            tap(145, 8);                             /* the search field */
+            tap(22, 139);                            /* Tools: no planks there */
+            tap(145, 12);                            /* the search field */
             type("planks");
             press(K_PAUSE | K_BACK);                 /* Esc: leaves the field, the screen stays */
             CHECK(!app_wants_mouse());
-            tap(55, 27);                             /* first found: oak planks */
-            tap(168, 71);
+            tap(60, 35);                             /* first found: oak planks */
+            CHECK(app_item_shown() == B_PLANKS);
+            tap(220, 158);                           /* Make 1 */
             CHECK(inv_count(&s->inv, B_PLANKS) == 16);
             dump("build/t_app/search.raw", top_px);
             printf("search ok\n");
@@ -2387,6 +2519,12 @@ int main(int argc, char **argv)
         tap(246, 8);                                 /* X: close */
         CHECK(app_wants_mouse());
         printf("recipe book ok\n");
+        {
+            Inventory keep = s->inv;
+            int mode = s->creative;
+            item_screens();
+            s->inv = keep; s->creative = (uint8_t)mode;
+        }
     }
 
     {                                                /* 0.7.5: the map and readouts, to look at */
