@@ -7096,6 +7096,42 @@ static void test_stones13(void)
     printf("1.3 stones and ores ok\n");
 }
 
+/* 1.3.1: speed, room for textures, plain cubes and walking legs */
+static void test_speed131(void)
+{
+    Mob m;
+    Quad q;
+    const MobBox *a, *b;
+    int sc, n0, n1, k, moved = 0, same = 1, t;
+    for (t = 0; t < 512; t += 37) {                     /* a texture of 9 bits keeps all of them beside any h */
+        memset(&q, 0, sizeof(q));
+        q.h = (uint8_t)(t % 65);
+        quad_tex_set(&q, t);
+        same &= QUAD_TEX(&q) == t && QUAD_H(&q) == t % 65;
+    }
+    CHECK(same, "a quad keeps a 9-bit texture and its height side by side");
+    CHECK(!BLOCKS[B_BIRCH_PLANKS].shape && !BLOCKS[B_IRON_BLOCK].shape && !BLOCKS[B_ORANGE_WOOL].shape && !BLOCKS[B_TNT].shape
+          && BLOCKS[B_PISTON].shape == SHAPE_BLOCK, "the older whole cubes are plain cubes (pistons keep their shape)");
+    memset(&m, 0, sizeof(m));
+    m.kind = MOB_PIG; m.health = 10; m.b.on_ground = 1;
+    n0 = mob_model_still(&m, &a, &sc);
+    n1 = mob_model(&m, &b, &sc);
+    CHECK(n0 == n1 && !memcmp(a, b, sizeof(MobBox) * (size_t)n0), "a pig standing still is drawn as it was");
+    m.b.vz = 800;
+    for (k = 0; k < 16; k++) {
+        m.b.z = k * 512;
+        n1 = mob_model(&m, &b, &sc);
+        moved += b[2].z0 != a[2].z0;
+        same &= n1 == n0 && b[0].z0 == a[0].z0 && b[2].z0 - a[2].z0 == b[5].z0 - a[5].z0 && b[2].z0 - a[2].z0 == a[3].z0 - b[3].z0;
+    }
+    CHECK(moved >= 8 && same, "a walking pig steps its legs in diagonal pairs, its body still");
+    m.kind = MOB_ZOMBIE; m.health = 20; m.b.vz = 0;
+    n0 = mob_model_still(&m, &a, &sc);
+    n1 = mob_model(&m, &b, &sc);
+    CHECK(n1 == n0 + 1 && b[0].x1 == b[1].x0 && b[0].x0 == a[0].x0 && b[1].x1 == a[0].x1, "a zombie has two legs, standing or walking");
+    printf("1.3.1 speed, textures and legs ok\n");
+}
+
 static void test_tall123(void)
 {
     World *w = new_world(2, 6000);
@@ -7291,6 +7327,7 @@ int main(void)
     test_tall123();
     test_speed124();
     test_stones13();
+    test_speed131();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

@@ -693,6 +693,7 @@ enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HU
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;   /* pad: 0 a body part, 1 a detail (eyes, ears...), 2 a wool detail */
 int      mob_model(const Mob *m, const MobBox **out, int *scale);   /* returns the number of boxes; scale: 1, 2 or 4 times */
+int      mob_model_still(const Mob *m, const MobBox **out, int *scale);   /* 1.3.1: the same, standing still (mob_model walks) */
 fx32     mob_width(const Mob *m);                                   /* half width */
 fx32     mob_height(const Mob *m);
 const char *sim_death_text(int cause);                                /* "Slain by a Zombie" and so on */

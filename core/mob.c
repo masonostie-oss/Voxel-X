@@ -1575,7 +1575,68 @@ static const MobBox *sheep_model(int c)
     return b;
 }
 
+/* 1.3.1: legs that walk. While a creature moves, each leg steps forward and back by up to 2 sixteenths, lifted a sixteenth
+ * as it swings forward, diagonal pairs together, about a stride a block. Drawing only: it reads where the creature stands
+ * and how fast it goes, never changes the game, and draws the same number of boxes (a two-legged creature's one leg box is
+ * drawn as two, always, so its count never jumps). */
+static const int8_t LEGS_FOUR[4] = { 2, 3, 4, 5 }, LEGS_WOLF[4] = { 3, 4, 5, 6 }, LEGS_TWO[2] = { 3, 4 }, LEGS_CREEPER[2] = { 2, 3 };
+static int walk_model(const Mob *m, const MobBox **out, int n)
+{
+    static MobBox anim[24];
+    const int8_t *legs = NULL;
+    int nl = 0, two = 0, i, step, lift, moving;
+    fx32 along;
+    switch (m->kind) {
+    case MOB_PIG: case MOB_COW: case MOB_SHEEP: legs = LEGS_FOUR; nl = 4; break;
+    case MOB_WOLF: if (!(m->flags & MF_SIT)) { legs = LEGS_WOLF; nl = 4; } break;
+    case MOB_CHICKEN: legs = LEGS_TWO; nl = 2; break;
+    case MOB_CREEPER: legs = LEGS_CREEPER; nl = 2; break;
+    case MOB_ZOMBIE: case MOB_SKELETON: case MOB_PIGMAN: two = 1; break;
+    default: return n;
+    }
+    if (n + two > (int)(sizeof(anim) / sizeof(anim[0]))) return n;
+    moving = (m->b.vx > 200 || m->b.vx < -200 || m->b.vz > 200 || m->b.vz < -200) && m->b.on_ground;
+    along = fx_mul(m->b.x, fx_sin(m->b.yaw)) + fx_mul(m->b.z, fx_cos(m->b.yaw));   /* how far it has come along its facing */
+    {
+        uint16_t ph = (uint16_t)(along * 16);           /* a stride a block: 4096 a block, 65536 a turn */
+        fx32 sn = fx_sin(ph);
+        step = moving ? (sn * 2 + (sn > 0 ? 2048 : -2048)) / 4096 : 0;   /* -2..2 */
+        lift = moving && fx_cos(ph) > 0;
+    }
+    if (!moving && !two) return n;
+    if (two) {                                          /* one leg box, drawn as a left and a right leg */
+        MobBox l = (*out)[0], r = (*out)[0];
+        int mid = (l.x0 + l.x1) / 2;
+        l.x1 = (int8_t)mid; r.x0 = (int8_t)mid;
+        anim[0] = l; anim[1] = r;
+        memcpy(anim + 2, *out + 1, sizeof(MobBox) * (size_t)(n - 1));
+        n++;
+        if (moving) for (i = 0; i < 2; i++) {
+            int d = i ? -step : step;
+            anim[i].z0 = (int8_t)(anim[i].z0 + d); anim[i].z1 = (int8_t)(anim[i].z1 + d);
+            if ((i ? !lift : lift) && d) anim[i].y0 = (int8_t)(anim[i].y0 + 1);   /* the foot off the ground */
+        }
+        *out = anim;
+        return n;
+    }
+    memcpy(anim, *out, sizeof(MobBox) * (size_t)n);
+    for (i = 0; i < nl && legs[i] < n; i++) {
+        MobBox *b = &anim[legs[i]];
+        int pair = nl == 4 ? (i == 0 || i == 3) : i == 0, d = pair ? step : -step;
+        b->z0 = (int8_t)(b->z0 + d); b->z1 = (int8_t)(b->z1 + d);
+        if ((pair ? lift : !lift) && d) { b->y0 = (int8_t)(b->y0 + 1); b->y1 = (int8_t)(b->y1 + 1); }
+    }
+    *out = anim;
+    return n;
+}
+
 int mob_model(const Mob *m, const MobBox **out, int *scale)
+{
+    int n = mob_model_still(m, out, scale);
+    return n ? walk_model(m, out, n) : 0;
+}
+
+int mob_model_still(const Mob *m, const MobBox **out, int *scale)
 {
     *scale = 1;
     switch (m->kind) {
