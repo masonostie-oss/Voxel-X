@@ -4,6 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.3.1, faster new land and walking legs (2026-12-24)
+- **Faster new land:** making new land takes about 16% less work in worlds made from 1.3 and about 8% less in older worlds, with exactly the same land. Nitre and ore veins skip the places they can't reach, and deep solid rock is checked faster before it's drawn. In Studio-X's stress test the DSi's work a frame is 1,958 thousand instructions, from 1,969 thousand in 1.3.
+- **Walking legs:** pigs, cows, sheep, wolves, chickens and Creepers step their legs as they walk, lifting each foot a little, in diagonal pairs on four legs. Zombies, skeletons and Pigmen now have a left and a right leg that swing in turn. It's only how they're drawn: the game and replays don't change. Standing still they look as before.
+- **Room for more textures:** a block face can now use any of 512 textures (1.3 had used 235 of 256), ready for 1.4's building shapes.
+- **Fewer faces on the DSi:** birch and spruce planks, the iron, gold, diamond and lapis blocks, all the wool colours, TNT, the bookshelf, sponge, farmland, the note block, jukebox, dispenser, jack o'lantern, smooth stone and the big mushroom blocks are drawn as plain cubes, so their faces merge into big ones like stone's do. They look the same.
+- The DSi program is 2,187 KB of 3,584. Worlds and replays from 1.3 work as before.
+
 ### 1.3, new stones and ores (2026-12-24)
 - **Lighter textures on the DSi:** pictures with 16 colours or fewer go to the DSi as 16 colours, so its texture memory holds 74 KB instead of 200, with exactly the same picture. That leaves room for the blocks to come.
 - **New stones:** granite, diorite and andesite (and polished ones), tuff, calcite, and shale with cobbled shale, polished shale, shale bricks, shale tiles and chiseled shale. Four of a stone make four polished; shale goes on to bricks and tiles.
@@ -180,7 +187,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.3.1:** faster land loading on the DSi, for flying and walking into new land (on Mason's DSi before 1.2.4, 22 to 32 frames a second standing and about 13 flying, at 24 blocks).
+- **1.3.2:** the PC's look: menus drawn with every pixel the same size at any screen (1200, 1440 and 4K lines), clearer, less fuzzy textures in the one 16 by 16 set, and a Graphics tab in Settings with Low, Medium, High and Custom. Pictures first, before any of it goes in.
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths; and another look at big paintings on the DSi.
 - **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
 - **1.6:** terrain 8 for new worlds: big caves, high peaks, the deep shale layer with its own ores, bigger geodes and fossils.

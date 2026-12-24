@@ -3,6 +3,13 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.3.1, faster new land and walking legs
+- New land: nitre asks each 4 x 4 x 4 cube's chance once and skips the 19 in 20 that miss; an ore vein that can't reach a section (worked out from its own direction and length) is skipped before its steps; the mesher's check for deep solid rock reads one table (BFL_CUBE). Terrains 1 to 7 give exactly the same blocks (checked by name against 1.3). Work making new land on the PC side: about 16% less for terrain 7 and 8% less for terrain 6.
+- Legs: `mob_model` now adds a walk to `mob_model_still`. Legs step up to 2 sixteenths forward and back, about a stride a block, lifted a sixteenth as they swing; two-legged creatures' one leg box is always drawn as two. It reads only where the creature is and how fast it moves.
+- Textures: `BlockInfo.tex` is 16-bit and a quad keeps a texture's ninth bit in the top bit of its height (`QUAD_TEX`, `quad_tex_set`): 512 textures, meshes unchanged.
+- 19 older whole cubes are SHAPE_CUBE instead of SHAPE_BLOCK, so their faces merge.
+- DSi work a frame in the stress test: 1,958 thousand (1.3: 1,969 thousand). Program 2,187 KB.
+
 ## Voxel X 1.3, new stones and ores
 
 - **16-colour DSi textures:** `tex_upload` (plat/ds/main.c) sends a texture with 16 colours or fewer (colour 0 see-through where it has holes) as GL_RGB16, 4 bits a texel with its own palette in VRAM bank F; one with more stays 16-bit. Texture memory 200 KB to 74 KB, palettes 10 KB; Studio-X's shots of the 3D view are the same pixel for pixel.

@@ -77,6 +77,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.2.4 | DSi speed pass: Auto view (24 to 32 blocks), on-screen test from tables, faces sorted into passes once and skipped by direction, quicker HUD letters, replay and save-reader buffers from malloc; DSi work a frame -28% in the stress test, program 2,376 of 3,584 KB | On main |
 | 1.2.5 | New item screens: Create or Craft and Bag tabs, one order list for every item (`ITEM_ROWS`), recipes that fill the screen, Ready and Quick make, the same look for chests and furnaces; PC width used | On main |
 | 1.3 | New stones and ores: 16-colour DSi textures (200 to 74 KB, the same picture), 27 blocks and 8 items (granite, diorite, andesite, tuff, calcite, the shale family, copper, emerald and nitre ores, raw metals and their blocks, amethyst, tinted glass, the spyglass), terrain 7, a mesh key that holds any texture, the menus' pictures from malloc | On main |
+| 1.3.1 | Faster new land (16% for terrain 7, 8% for older), walking legs, 512 textures (QUAD_TEX), 19 old cubes drawn as plain cubes | On branch speed-1.3.1 |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
@@ -244,7 +245,7 @@ Each version records it the same way, so a version that makes it worse shows: bu
 (`make -C studio test LIBS="vx=voxel_x:/path/to/Voxel-X"`, 32-bit gcc), run its stress test under callgrind
 (`valgrind --tool=callgrind --aspace-minaddr=0x1000000 studio/build/test_studio studio/build/host - 1.2.4`), and add up
 the instructions of the functions Voxel X defines, over the run's 3,793 frames. The count is the same on every run.
-1.2.3: 2,739 thousand a frame. 1.2.4: 1,984 thousand. 1.2.5 with the number list: 1,952 thousand. 1.3: 1,969 thousand (+0.9%: terrain 7's stones and ores in new land). Measure on a host folder that holds only the one version: with two, callgrind stops ("BB Retranslation Mismatch").
+1.2.3: 2,739 thousand a frame. 1.2.4: 1,984 thousand. 1.2.5 with the number list: 1,952 thousand. 1.3: 1,969 thousand (+0.9%: terrain 7's stones and ores in new land). 1.3.1: 1,958 thousand. Measure on a host folder that holds only the one version: with two, callgrind stops ("BB Retranslation Mismatch").
 
 ## 7. Known problems and things that need fixing
 
@@ -479,8 +480,8 @@ Built on branch `world-screens` (merged to main 2026-12-24) from Mason's asks of
 - **settings.txt:** `username=` (only once set) and `movingmenu=`.
 - **Username:** goes into `player_list[0]` when a world opens; never set, the world keeps the name it had.
 - **Terrain names** (`terrain_list` in app/app.c): Default = GEN_VERSION, Beta = 1, Classic = 6, which shows by itself now that GEN_VERSION is 7 (1.3).
-- **Quad textures (1.3):** a quad and the mesh key keep a texture in a byte, and 1.3 uses 235 of 256. 1.4's shapes and terracotta need more: widen `Quad.tex` (or give the DSi texture pages) at the start of 1.4.
-- **Old whole cubes drawn as shapes:** birch and spruce planks, the metal blocks, wool colours, the huge mushroom blocks and a few more are SHAPE_BLOCK from when whole cubes could only use the first 64 textures, so their faces never merge. Since 1.3 they could be plain cubes: fewer quads on the DSi. Worth doing in the 1.3.1 speed pass, with the mesh checks re-pinned.
+- **Quad textures:** done in 1.3.1: 512 textures, the ninth bit in the top bit of `Quad.h` (read with `QUAD_TEX` and `QUAD_H`, set with `quad_tex_set` after h). Past 512, give the DSi texture pages.
+- **Old whole cubes drawn as shapes:** done in 1.3.1 (19 blocks are SHAPE_CUBE now; pistons stay SHAPE_BLOCK).
 - **Checks:** `test_menus12` in tests/test_app.c on both layouts; worlds made by 1.0 and by 1.1 opened before and after with the same blocks, player and items. Up to 1.2.3 the DSi cast the rays itself, 5 ms a frame, and kept the picture in `title.pic`. On Studio-X's stand-in DSi that took 981 title frames (16 seconds; a real DSi is likely slower) and began again whenever a world was opened or the game closed first, so Mason never saw it on their DSi (2026-12-24).
 
 ### The last Beta gaps (0.9.7)
