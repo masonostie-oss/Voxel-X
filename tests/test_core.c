@@ -7084,6 +7084,22 @@ static void test_heights122(void)
     printf("1.2.2 heights ok\n");
 }
 
+/* the list of numbers (core/numbers.h): every value inside its own range, every number named and in a group */
+static void test_numbers(void)
+{
+#define N(name, value, lowest, highest, unit, group, what) { #name, name, value, lowest, highest, group, what },
+    static const struct { const char *name; int now, value, lo, hi; const char *group, *what; } T[] = { GAME_NUMBERS(N) };
+#undef N
+    int i, k, n = (int)(sizeof(T) / sizeof(T[0]));
+    for (i = 0; i < n; i++) {
+        CHECK(T[i].now == T[i].value && T[i].lo <= T[i].value && T[i].value <= T[i].hi, T[i].name);
+        CHECK(T[i].group[0] && T[i].what[0], T[i].name);
+        for (k = 0; k < i; k++) CHECK(strcmp(T[i].what, T[k].what), "two numbers say the same");
+    }
+    CHECK(GRAVITY == 328 && PL_JUMP == 1720 && PL_WALK == 883 && HUNGER_COST == 1000, "the numbers as they were before the list");
+    printf("  numbers: %d in the list, all in range\n", n);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -7139,6 +7155,7 @@ int main(void)
     test_heights122();
     test_tall123();
     test_speed124();
+    test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

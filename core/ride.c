@@ -12,8 +12,6 @@
 #define CART_H   2867
 #define PL_HW    1229                 /* the player's box (player.c) */
 #define PL_H     7373
-#define MAX_V    1638                 /* 0.4 blocks a tick, the most either moves */
-#define FUEL     1200                 /* a powered cart's fuel per coal; it burns one every 4 ticks, as Beta's on average */
 #define IDX(s, m) ((int)((m) - (s)->mob))
 
 /* ---- rails ---- */
@@ -300,7 +298,7 @@ static fx32 hyp(fx32 a, fx32 b)
     }
     return (fx32)r;
 }
-static fx32 clampv(fx32 v) { return v > MAX_V ? MAX_V : v < -MAX_V ? -MAX_V : v; }
+static fx32 clampv(fx32 v) { return v > CART_FASTEST ? CART_FASTEST : v < -CART_FASTEST ? -CART_FASTEST : v; }
 
 fx32 ride_seat(const Mob *m) { return m->kind == MOB_BOAT ? 205 : m->kind == MOB_MINECART ? 410 : 2458; }
 
@@ -392,7 +390,7 @@ int ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev)
     if (m->kind == MOB_MINECART && CART_KIND(m) == CART_POWERED) {   /* Beta: coal keeps it pushing away from the player */
         if (!k->count || (k->item != I_COAL && k->item != I_CHARCOAL)) return 1;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
-        m->timer = (uint16_t)(m->timer > 65535 - FUEL ? 65535 : m->timer + FUEL);
+        m->timer = (uint16_t)(m->timer > 65535 - CART_FUEL ? 65535 : m->timer + CART_FUEL);
         m->wx = m->b.x - s->pl.x; m->wz = m->b.z - s->pl.z;
         s->hash = sim_mix(s->hash, 0xF0E10000u ^ (uint32_t)id);
         *ev |= SIM_EV_PLACED;

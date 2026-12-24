@@ -4,7 +4,6 @@
 #include "sim_int.h"
 #include <string.h>
 
-#define PORTAL_WAIT 80                                  /* 4 seconds standing in it, as in Beta */
 
 static int is_portal(bid_t id) { return state_base(id) == B_PORTAL; }
 

@@ -4,6 +4,10 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### After 1.2.5: the numbers in one list (2026-12-24)
+- Under the hood: walking speed, gravity, hunger, damage, what each creature is like and about 40 more numbers sat in ten files. They're now in one list, `core/numbers.h`, each with a name and a lowest and highest value, so Studio-X can show them and change them while you play. Blocks, items and recipes were one table each already and stay where they are.
+- Nothing changes in play. Every number is what it was, and the game's compiled code is the same byte for byte, on the PC and the DSi.
+
 ### 1.2.5, new item screens (2026-12-24)
 - The inventory, creative and crafting screens are new, on Windows and the DSi, in the look of the new menus. The old small grid with its pages is gone.
 - **Create** (creative): every item in eight groups, a row to a material, so the same shape of thing stands in the same column. Each group fits on one screen; before, 15 of the 237 items showed at a time, in the order they were added.

@@ -239,7 +239,6 @@ static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 }
 
 /* ---- pistons ---- */
-#define PUSH_MAX 12
 static int unmovable(bid_t id)
 {
     int b = kind_of(id);

@@ -64,14 +64,14 @@ void rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls)
         bid_t at = world_get(w, fx_floor(m->b.x), fx_floor(m->b.y + h - (h >> 3)), fx_floor(m->b.z));
         if (BLOCKS[at].liquid != LIQ_WATER) s->mob_air[i] = 0;
         else if (s->mob_air[i] < AIR_MAX) s->mob_air[i]++;
-        else if (m->age % 20 == 0) { mob_hurt_env(s, m, 2); if (!m->health) return; }
+        else if (m->age % 20 == 0) { mob_hurt_env(s, m, DROWN_HURT); if (!m->health) return; }
     }
     if (!falls || m->b.in_water || m->b.flying) { s->mob_fall[i] = 0; return; }
     if (m->b.y < y0) s->mob_fall[i] += y0 - m->b.y;
     if (m->b.on_ground) {
         fx32 d = s->mob_fall[i];
         s->mob_fall[i] = 0;
-        if (d > FXI(3)) mob_hurt_env(s, m, fx_floor(d - FXI(3) + FX_ONE - 1));
+        if (d > FXI(FALL_SAFE)) mob_hurt_env(s, m, fx_floor(d - FXI(FALL_SAFE) + FX_ONE - 1));
     }
 }
 

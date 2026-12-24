@@ -9,41 +9,18 @@
 #define PL_HW 1229                    /* the player's box: half width and height (see player.c) */
 #define PL_H  7373
 
-typedef struct {
-    const char *name;
-    uint8_t health;                   /* half hearts */
-    fx32 hw, h, speed;                /* box half width and height; walking speed */
-    uint8_t hostile, dmg;             /* dmg: a melee hit on the player */
-    item_t drop;
-    uint8_t most;                     /* drops 0..most of it */
-} MobInfo;
-
-static const MobInfo MOBS[MOB_KINDS] = {
-    { "Pig",      10, 1843, 3686, 410, 0, 0, I_PORKCHOP,  2 },
-    { "Cow",      10, 1843, 5325, 410, 0, 0, I_LEATHER,   2 },
-    { "Sheep",     8, 1843, 5325, 410, 0, 0, B_WOOL,      1 },
-    { "Chicken",   4,  819, 2867, 380, 0, 0, I_FEATHER,   2 },
-    { "Zombie",   20, 1229, 7373, 470, 1, 3, I_FEATHER,   2 },
-    { "Skeleton", 20, 1229, 7373, 470, 1, 0, I_ARROW,     2 },
-    { "Creeper",  20, 1229, 6963, 450, 1, 0, I_GUNPOWDER, 2 },
-    { "Spider",   16, 1434, 2048, 650, 1, 2, I_STRING,    2 },   /* 0.7.3: about a bee's size (Beta's was 1.4 wide, 0.9 tall) */
-    { "Squid",    10, 1638, 3891, 330, 0, 0, I_INK_SAC,   3 },   /* 0.6.1 */
-    { "Wolf",      8, 1229, 3482, 520, 0, 2, 0,           0 },
-    { "Slime",    16, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2 },   /* box and health for size 1; see mob_width */
-    { "Ghast",    10, 8192,16384, 260, 1, 0, I_GUNPOWDER, 2 },   /* 0.7: the Nether */
-    { "Zombie Pigman", 20, 1229, 7373, 470, 0, 5, I_COOKED_PORKCHOP, 1 },   /* leaves you be until one is hit */
-    { "Boat",      5, 3072, 2458,   0, 0, 0, I_BOAT,      1 },   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */
-    { "Minecart",  5, 2007, 2867,   0, 0, 0, I_MINECART,  1 },   /* 0.98 x 0.7 */
-};
+#define MOB_ROW(name, health, hw, h, speed, hostile, dmg, drop, most) { name, health, hw, h, speed, hostile, dmg, drop, most },
+#ifdef NUMBERS_LIVE
+#define MOB_HEALTH_TOP 200
+MobInfo MOBS[MOB_KINDS] = { MOB_NUMBERS(MOB_ROW) };
+#else
+#define MOB_HEALTH_TOP 20             /* a creature saved with more than this is damaged data: raise it with the numbers */
+static const MobInfo MOBS[MOB_KINDS] = { MOB_NUMBERS(MOB_ROW) };   /* core/numbers.h */
+#define MOB_FITS(name, health, hw, h, speed, hostile, dmg, drop, most) && (health) <= MOB_HEALTH_TOP
+typedef char mob_health_fits[WOLF_HEALTH <= MOB_HEALTH_TOP MOB_NUMBERS(MOB_FITS) ? 1 : -1];
+#endif
 
 enum { MF_WALK = 16, MF_PANIC = 32 };
-#define FUSE_TICKS 30
-#define ANIMALS_MAX  8                /* how many animals, monsters and squid at once */
-#define MONSTERS_MAX 8
-#define SQUID_MAX    4
-#define GHASTS_MAX   2                /* 0.7 */
-#define FIREBALL_WAIT 60
-#define WOLF_HEALTH  20               /* a tame wolf's */
 #define IDX(s, m) ((int)((m) - (s)->mob))
 
 const char *mob_name(int kind) { return kind >= 0 && kind < MOB_KINDS ? MOBS[kind].name : "?"; }
@@ -670,7 +647,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
                         if (a->from == ARROW_FIREBALL_BACK) {      /* 0.7.2: a fireball sent back hits hard, then bursts */
                             mob_damage(s, m, 20, a->vx / 5, a->vz / 5, 1);
                             ev |= explode(w, s, a->x, a->y, a->z, 1, HURT_MOB + MOB_GHAST);
-                        } else if (a->from == ARROW_PLAYER) mob_damage(s, m, 6, a->vx / 5, a->vz / 5, a->pad != ARROW_DISPENSED);   /* 0.9.1 */
+                        } else if (a->from == ARROW_PLAYER) mob_damage(s, m, BOW_HURT, a->vx / 5, a->vz / 5, a->pad != ARROW_DISPENSED);   /* 0.9.1 */
                         else { m->b.vx += a->vx / 8; m->b.vz += a->vz / 8; if (a->from == ARROW_EGG) egg_hatch(w, s, a); }   /* a snowball only pushes */
                         ev |= SIM_EV_HIT;
                         gone = 1;
@@ -687,7 +664,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
             } else if (a->x > s->pl.x - PL_HW && a->x < s->pl.x + PL_HW && a->z > s->pl.z - PL_HW && a->z < s->pl.z + PL_HW &&
                        a->y > s->pl.y && a->y < s->pl.y + PL_H) {
                 if (a->from == ARROW_FIREBALL) { ev |= explode(w, s, a->x, a->y, a->z, 1, HURT_MOB + MOB_GHAST); gone = 1; break; }
-                ev |= sim_hurt(s, 3, HURT_SHOT);
+                ev |= sim_hurt(s, SKELETON_HURT, HURT_SHOT);
                 s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
                 gone = 1;
             }
@@ -801,12 +778,12 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     Mob *hit;
-    int dmg = 1, weapon = t && (t->tool == TOOL_SWORD || t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL);
+    int dmg = HAND_HURT, weapon = t && (t->tool == TOOL_SWORD || t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL);
     if (fireball_back(w, s, ev)) return 1;
     hit = mob_looked_at(w, s);
     if (!hit) return 0;
-    if (t && t->tool == TOOL_SWORD) dmg = 3 + t->tier;  /* wood and gold 4, stone 5, iron 6, diamond 7 */
-    else if (weapon) dmg = 2;                           /* 0.8.3: held armor, a hoe, a rod or flint and steel hit as a hand does */
+    if (t && t->tool == TOOL_SWORD) dmg = SWORD_HURT + t->tier;   /* wood and gold 4, stone 5, iron 6, diamond 7 */
+    else if (weapon) dmg = TOOL_HURT;                   /* 0.8.3: held armor, a hoe, a rod or flint and steel hit as a hand does */
     wolves_go_for(s, hit);
     if (mob_damage(s, hit, dmg, fx_sin(p->yaw) * 2 / 5, fx_cos(p->yaw) * 2 / 5, 1)) {
         *ev |= SIM_EV_HIT;
@@ -814,7 +791,7 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
             k->used = (uint16_t)(k->used + (t->tool == TOOL_SWORD ? 1 : 2));
             if (k->used >= t->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
         }
-        if (!s->creative) s->tired = (uint16_t)(s->tired + 30);
+        if (!s->creative) s->tired = (uint16_t)(s->tired + ATTACK_TIRED);
     }
     return 1;
 }
@@ -1059,14 +1036,14 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     if (mount && (!mount->health || mount->kind == MOB_SPIDER)) mount = NULL, m->ride = 0;   /* 0.7.3: a jockey from an older world gets off */
     if (foe && !foe->health) foe = NULL, m->foe = 0;
 
-    target = targets_player(m) && !s->creative && s->health && dist < FXI(16);
+    target = targets_player(m) && !s->creative && s->health && dist < FXI(MOB_SIGHT);
 
     if (m->kind == MOB_CREEPER) {
         if (target && dist < FXI(3)) {
             if (!m->fuse) sim_sound_at(s, SND_FUSE, m->b.x, m->b.y, m->b.z, 0);   /* 0.9.1: the hiss */
-            if (++m->fuse >= FUSE_TICKS) {
+            if (++m->fuse >= CREEPER_FUSE) {
                 fx32 x = m->b.x, y = m->b.y + FXI(1), z = m->b.z;
-                int r = (m->extra & MX_CHARGED) ? 6 : 3;  /* 0.9: a charged creeper blows twice as hard */
+                int r = (m->extra & MX_CHARGED) ? CREEPER_POWER * 2 : CREEPER_POWER;  /* 0.9: a charged creeper blows twice as hard */
                 mob_free(s, m);
                 return explode(w, s, x, y, z, r, HURT_BOOM);
             }
@@ -1085,7 +1062,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             m->b.yaw = steer(w, s, m, foe->b.x, foe->b.y, foe->b.z);
             in.fwd = 1;
             if (fd < hw + mob_width(foe) + 2048 && !m->cool) {
-                mob_damage(s, foe, 4, fx_sin(m->b.yaw) * 2 / 5, fx_cos(m->b.yaw) * 2 / 5, 0);
+                mob_damage(s, foe, WOLF_HURT, fx_sin(m->b.yaw) * 2 / 5, fx_cos(m->b.yaw) * 2 / 5, 0);
                 m->cool = 20;
                 if (!foe->health) m->foe = 0;
             }
@@ -1118,7 +1095,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
                 fx32 ax = dx, ay = dy + EYE_H - FXI(2), az = dz, l = len3(ax, ay, az);
                 if (l > 0) arrow_new(s, m->b.x + fx_mul(fx_sin(m->b.yaw), FXI(2) + 1024), m->b.y + FXI(2), m->b.z + fx_mul(fx_cos(m->b.yaw), FXI(2) + 1024),
                                      (fx32)((int64_t)ax * 3277 / l), (fx32)((int64_t)ay * 3277 / l), (fx32)((int64_t)az * 3277 / l), ARROW_FIREBALL);
-                m->cool = (uint8_t)(FIREBALL_WAIT + sim_rand(s) % 40);
+                m->cool = (uint8_t)(GHAST_WAIT + sim_rand(s) % 40);
                 ev |= SIM_EV_SHOT;
                 sim_sound_at(s, SND_FIREBALL, m->b.x, m->b.y + FXI(2), m->b.z, 0);   /* 0.9.1 */
             }
@@ -1429,7 +1406,7 @@ void mob_unpack(Mob *m, const uint8_t *o)
     m->kind = o[29]; m->health = o[30]; m->hurt = o[31]; m->flags = o[32]; m->fuse = o[33];
     m->age = (uint16_t)ow_r16(o + 34); m->wait = (uint16_t)ow_r16(o + 36); m->cool = o[38];
     m->size = 1; m->extra = m->ride = m->foe = 0; m->timer = 0; m->wx = m->wz = 0;   /* the extras follow in their own bytes */
-    if (m->kind >= MOB_KINDS || m->health > WOLF_HEALTH) memset(m, 0, sizeof(*m));
+    if (m->kind >= MOB_KINDS || m->health > MOB_HEALTH_TOP) memset(m, 0, sizeof(*m));
 }
 
 /* the 0.6.1 extras; ride and foe are passed through as they are (callers renumber them) */

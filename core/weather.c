@@ -5,7 +5,6 @@
 
 #define FIRST_WINDOW 180000u          /* the world's first clear spell ends somewhere in each such stretch of time */
 #define BOLT_TICKS   12               /* how long a strike flashes */
-#define BOLT_ODDS    300              /* about one strike in this many ticks of a thunderstorm (15 s): see below */
 
 static uint32_t whash(uint64_t seed, uint32_t a, uint32_t b)
 {

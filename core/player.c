@@ -4,16 +4,7 @@
 
 #define HALF_W   1229      /* 0.3 */
 #define HEIGHT   7373      /* 1.8 */
-#define GRAVITY  328       /* 0.08 */
-#define JUMP_V   1720      /* 0.42 */
-#define WALK     883       /* 4.3 blocks/s */
-#define FLY      2048
-#define SPRINT   1148      /* 0.9.4: 1.3 times walking, as in later Minecraft */
-#define SNEAK    1229      /* 0.9.4: Beta's sneaking: 0.3 of the speed */
 #define EDGE_STEP 205      /* 0.05: Beta pulls a sneaking move back from an edge this much at a time */
-#define TERMINAL 16056
-#define LADDER_V 614       /* 0.15: the most a ladder lets a body move across, or slide down, a tick */
-#define LADDER_UP 819      /* 0.2: climbing */
 
 /* the box being moved: the player's, or a creature's while body_move runs */
 static fx32 box_hw = HALF_W, box_h = HEIGHT;
@@ -100,7 +91,7 @@ int player_tick(World *w, Player *p, const TickInput *in)
 {
     int hit;
     mover_player = 1;
-    hit = move_body(w, p, in, p->flying ? FLY : in->sprint ? SPRINT : WALK);
+    hit = move_body(w, p, in, p->flying ? PL_FLY : in->sprint ? PL_SPRINT : PL_WALK);
     mover_player = 0;
     return hit;
 }
@@ -179,7 +170,7 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
     p->in_water = BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + 2048), fx_floor(p->z))].liquid;   /* 1 water, 2 lava */
     if (p->in_water && !p->flying) speed = p->in_water == LIQ_LAVA ? speed / 4 : speed / 2;
     if (in->fwd && in->strafe) speed = fx_mul(speed, 2896);    /* 1/sqrt(2) */
-    if (mover_player && in->down && !p->flying) speed = fx_mul(speed, SNEAK);   /* 0.9.4 */
+    if (mover_player && in->down && !p->flying) speed = fx_mul(speed, PL_SNEAK);   /* 0.9.4 */
 
     /* forward = (sin, cos), right = (-cos, sin) */
     wx = fx_mul(speed, s * in->fwd - c * in->strafe);
@@ -192,8 +183,8 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
          * after the move. On the ground friction is strong, so speed comes and goes quickly; on ice it is weak, and in
          * the air weaker still with a small push, so a jump keeps the speed it started with. The top speed is the same */
         int ice = p->on_ground && state_base(world_get(w, fx_floor(p->x), fx_floor(p->y - 256), fx_floor(p->z))) == B_ICE;
-        fx32 push = !p->on_ground ? 372 : ice ? 443 : 1860;   /* air 0.091, ice 0.108, ground 0.454 of the top speed */
-        keep = !p->on_ground ? 3727 : ice ? 3653 : 2236;      /* air 0.91, ice 0.98 x 0.91, ground 0.6 x 0.91 */
+        fx32 push = !p->on_ground ? AIR_PUSH : ice ? 443 : 1860;   /* air 0.091, ice 0.108, ground 0.454 of the top speed */
+        keep = !p->on_ground ? 3727 : ice ? ICE_KEEP : 2236;      /* air 0.91, ice 0.98 x 0.91, ground 0.6 x 0.91 */
         p->vx += fx_mul(wx, push);
         p->vz += fx_mul(wz, push);
     }
@@ -203,22 +194,22 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
     }
 
     if (p->flying) {
-        p->vy = in->jump ? 1434 : in->down ? -1434 : 0;
+        p->vy = in->jump ? PL_FLY_UP : in->down ? -PL_FLY_UP : 0;
     } else if (p->in_water) {
-        p->vy = in->jump ? 492 : p->vy / 2 - 123;
+        p->vy = in->jump ? PL_SWIM_UP : p->vy / 2 - 123;
     } else {
-        if (in->jump && p->on_ground) p->vy = JUMP_V;
+        if (in->jump && p->on_ground) p->vy = PL_JUMP;
         else p->vy = fx_mul(p->vy - GRAVITY, 4014);              /* 0.98 */
-        if (p->vy < -TERMINAL) p->vy = -TERMINAL;
+        if (p->vy < -FALL_FASTEST) p->vy = -FALL_FASTEST;
     }
 
     if (!p->flying && !p->in_water && ladder_wall(w, p, &ldx, &ldz)) {
         on_ladder = 1;                                  /* 0.8: Beta's ladder: slow across, a slow slide down, held by sneaking */
-        if (p->vx > LADDER_V) p->vx = LADDER_V;
-        if (p->vx < -LADDER_V) p->vx = -LADDER_V;
-        if (p->vz > LADDER_V) p->vz = LADDER_V;
-        if (p->vz < -LADDER_V) p->vz = -LADDER_V;
-        if (p->vy < -LADDER_V) p->vy = -LADDER_V;
+        if (p->vx > PL_LADDER_SLIDE) p->vx = PL_LADDER_SLIDE;
+        if (p->vx < -PL_LADDER_SLIDE) p->vx = -PL_LADDER_SLIDE;
+        if (p->vz > PL_LADDER_SLIDE) p->vz = PL_LADDER_SLIDE;
+        if (p->vz < -PL_LADDER_SLIDE) p->vz = -PL_LADDER_SLIDE;
+        if (p->vy < -PL_LADDER_SLIDE) p->vy = -PL_LADDER_SLIDE;
         if (in->down && p->vy < 0) p->vy = 0;
     }
     if (!p->flying && in_web(w, p)) {                   /* 0.7.3: a web holds the body: a quarter across, a twentieth up and down */
@@ -243,7 +234,7 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
         p->vy = 0;
     }
     /* 0.8: pushing into the wall, or walking toward it, climbs: the same 0.2 a tick Beta gives */
-    if (on_ladder && (hit_x || hit_z || (in->fwd > 0 && s * ldx + c * ldz > 1229))) p->vy = LADDER_UP;
+    if (on_ladder && (hit_x || hit_z || (in->fwd > 0 && s * ldx + c * ldz > 1229))) p->vy = PL_CLIMB;
     /* climbing out of water onto a ledge */
     if (p->in_water && in->jump && (hit_x || hit_z)) p->vy = 1400;
     if (p->y < FXI(-32)) { p->y = FXI(WORLD_H); p->vy = 0; }

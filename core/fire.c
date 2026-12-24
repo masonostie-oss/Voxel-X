@@ -7,10 +7,7 @@
 #include "sim_int.h"
 #include <string.h>
 
-#define FIRE_TICKS 40                 /* Beta's fire looks at itself every 2 seconds */
 #define FIRE_STEP  8                  /* most fire updates in one tick (the DSi); the rest wait for their next turn */
-#define TNT_FUSE   80                 /* 4 seconds, as in Beta */
-#define TNT_POWER  4
 
 static uint8_t ENC[STATE_MAX], FLAM[STATE_MAX], LAVA_LIGHTS[STATE_MAX];
 static bid_t FIRE_AGE[16];

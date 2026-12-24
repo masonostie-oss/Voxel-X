@@ -834,7 +834,7 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
 /* 0.7.1: armor, as in Beta: helmet 3, chestplate 8, leggings 6, boots 3 points when new, fewer as it wears;
  * 20 points take off 80 % of a hit. 0.9.7: as in Beta it guards against everything but hunger (falls, drowning, lava
  * and fire too; see rules_armor_guards). Each hit wears every piece worn */
-static const uint8_t ARMOR_PTS[ARMOR_N] = { 3, 8, 6, 3 };
+static const uint8_t ARMOR_PTS[ARMOR_N] = ARMOR_NUMBERS;
 int sim_armor(const Sim *s)
 {
     int i, n = 0;
@@ -1797,14 +1797,14 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     if (p->flying || p->in_water || player_in_web(w, p) || player_on_ladder(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
     else if (p->on_ground) {
         fx32 d = s->fall_top - p->y;
-        if (d > FXI(3)) *ev |= hurt(s, fx_floor(d - FXI(3) + FX_ONE - 1), HURT_FALL);
+        if (d > FXI(FALL_SAFE)) *ev |= hurt(s, fx_floor(d - FXI(FALL_SAFE) + FX_ONE - 1), HURT_FALL);
         if (d >= 2048) trample(w, s);                   /* 0.8: a jump or a fall, not a step up */
         s->fall_top = p->y;
     } else if (p->y > s->fall_top) s->fall_top = p->y;
 
     if (BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + EYE_H), fx_floor(p->z))].liquid == LIQ_WATER) {
         if (s->air) s->air--;
-        else if (s->ticks % 20 == 0) *ev |= hurt(s, 2, HURT_DROWN);
+        else if (s->ticks % 20 == 0) *ev |= hurt(s, DROWN_HURT, HURT_DROWN);
     } else {
         s->air = AIR_MAX;
     }
@@ -1829,7 +1829,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
                     if (inside && BLOCKS[id].liquid == LIQ_LAVA) lava = 1;
                     if (id == B_CACTUS) prick = 1;
                 }
-        if (lava) *ev |= hurt(s, 4, HURT_LAVA);
+        if (lava) *ev |= hurt(s, LAVA_HURT, HURT_LAVA);
         else if (prick) *ev |= hurt(s, 1, HURT_CACTUS);
     }
     {                                                   /* 0.9: fire hurts and sets the player alight for 15 seconds (lava 30),
@@ -1849,9 +1849,9 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     }
     rules_player_tick(s);                               /* 0.9.7: Peaceful heals and keeps the food full */
     /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
-    while (s->tired >= TIRED_FOOD) { s->tired = (uint16_t)(s->tired - TIRED_FOOD); if (s->food) s->food--; }
-    if (s->ticks % 80 == 0 && s->health) {
-        if (s->food >= 18 && s->health < HEALTH_MAX) { s->health++; s->tired = (uint16_t)(s->tired + 300); }
+    while (s->tired >= HUNGER_COST) { s->tired = (uint16_t)(s->tired - HUNGER_COST); if (s->food) s->food--; }
+    if (s->ticks % HEAL_EVERY == 0 && s->health) {
+        if (s->food >= HEAL_FOOD && s->health < HEALTH_MAX) { s->health++; s->tired = (uint16_t)(s->tired + HEAL_TIRED); }
         else if (!s->food && s->health > rules_starve_floor(s)) *ev |= hurt(s, 1, HURT_STARVE);   /* 0.9.7: the floor by difficulty */
     }
     if (!s->health) {                                   /* everything carried stays where the player fell */
