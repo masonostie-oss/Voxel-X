@@ -73,7 +73,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.2, second part | New menus: create, pick, rename and delete worlds; a profile with a username; terrain names Default and Beta; a turning place behind the PC menus and a drifting still on the DSi | On main |
 | 1.2.1 | Columns point at their sections (World.slots), ready for a DSi window; a save that can't take a new region says "world size limit" and warns 32 regions before | On main |
 | 1.2.2 | Heights of block entities, block updates, torch burnouts and lightning are 16-bit in memory, packed state and saves (DATA_VERSION 19, REPLAY_VERSION 19) | On main |
-| 1.2.3 | Limited (3,000 x 3,000) or Unlimited worlds and the world's edge (Ashlands at the portal ratio); no fixed limit on a save's regions; sections -4 to 19 in columns and saves; the section window (all 8 played sections for now); four big tables to malloc (DATA_VERSION 20, replays unchanged at 19) | On branch `tall-1.2.3` |
+| 1.2.3 | Limited (3,000 x 3,000) or Unlimited worlds and the world's edge (Ashlands at the portal ratio); no fixed limit on a save's regions; sections -4 to 19 in columns and saves; the section window (all 8 played sections for now); four big tables to malloc (DATA_VERSION 20, replays unchanged at 19) | On main |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
