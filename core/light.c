@@ -29,7 +29,7 @@ static void q_push(World *w, LightQueue *q, int32_t x, int y, int32_t z, int lev
     LightNode *n;
     if (q->tail - q->head >= LIGHT_Q) { w->lost_light++; return; }
     n = &q->n[q->tail++ % LIGHT_Q];
-    n->x = x; n->z = z; n->y = (uint8_t)y; n->level = (uint8_t)level;
+    n->x = x; n->z = z; n->y = (int16_t)y; n->level = (uint8_t)level;
 }
 static int q_pop(LightQueue *q, LightNode *out)
 {

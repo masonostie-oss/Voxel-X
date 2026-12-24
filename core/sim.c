@@ -403,7 +403,7 @@ static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (s->tick[i].x == x && s->tick[i].z == z && s->tick[i].y == y) return;
     if (s->nticks >= TICK_MAX) return;                 /* full: this one is skipped */
     t = &s->tick[s->nticks++];
-    t->x = x; t->z = z; t->y = (uint8_t)y; t->pad = 0;
+    t->x = x; t->z = z; t->y = (int16_t)y;
     t->wait = (uint16_t)d;                              /* 0: look at the block once it is near */
 }
 
@@ -998,7 +998,7 @@ static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t 
     if (i == ENT_MAX) return NULL;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = ENT_CHEST;
-    s->ent[i].x = x; s->ent[i].y = (uint8_t)y; s->ent[i].z = z;
+    s->ent[i].x = x; s->ent[i].y = (int16_t)y; s->ent[i].z = z;
     dungeon_loot(w->seed, x, y, z, s->ent[i].s);
     return &s->ent[i];
 }
@@ -1538,7 +1538,7 @@ static uint32_t place_sign(World *w, Sim *s, const RayHit *r, Slot *k)
     if (!set_block(w, s, r->px, r->py, r->pz, st)) return 0;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = ENT_SIGN;
-    s->ent[i].x = r->px; s->ent[i].y = (uint8_t)r->py; s->ent[i].z = r->pz;
+    s->ent[i].x = r->px; s->ent[i].y = (int16_t)r->py; s->ent[i].z = r->pz;
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     s->open = OPEN_SIGN;
     s->open_x = r->px; s->open_y = r->py; s->open_z = r->pz;
@@ -1661,7 +1661,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (i < ENT_MAX) {
         memset(&s->ent[i], 0, sizeof(s->ent[i]));
         s->ent[i].kind = it == B_CHEST ? ENT_CHEST : ENT_FURNACE;
-        s->ent[i].x = r.px; s->ent[i].y = (uint8_t)r.py; s->ent[i].z = r.pz;
+        s->ent[i].x = r.px; s->ent[i].y = (int16_t)r.py; s->ent[i].z = r.pz;
     }
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     return SIM_EV_PLACED;
@@ -2266,7 +2266,7 @@ uint32_t sim_digest(const Sim *s)
     for (i = 0; i < ENT_MAX; i++) {
         const BlockEnt *e = &s->ent[i];
         if (!e->kind) continue;
-        h = mix32(mix32(mix32(mix32(h, (uint32_t)e->x), e->y | ((uint32_t)e->kind << 8)), (uint32_t)e->z),
+        h = mix32(mix32(mix32(mix32(h, (uint32_t)e->x), ((uint32_t)(uint16_t)e->y & 0xFF) | ((uint32_t)e->kind << 8) | ((uint32_t)(uint16_t)e->y & 0xFF00) << 8), (uint32_t)e->z),
                   e->burn | ((uint32_t)e->cook << 16));
         h = mix_slots(h, e->s, CHEST_N);
     }
@@ -2292,7 +2292,7 @@ uint32_t sim_digest(const Sim *s)
     }
     for (i = 0; i < s->nticks; i++) {                  /* nothing queued: the hash is the same as before 0.5 */
         const BlockTick *t = &s->tick[i];
-        h = mix32(mix32(mix32(h, (uint32_t)t->x), (uint32_t)t->z), t->y | ((uint32_t)t->wait << 16));
+        h = mix32(mix32(mix32(h, (uint32_t)t->x), (uint32_t)t->z), ((uint32_t)(uint16_t)t->y & 0xFF) | ((uint32_t)(uint16_t)t->y & 0xFF00) | ((uint32_t)t->wait << 16));
     }
     return mob_digest(s, h);
 }
@@ -2419,7 +2419,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += 68;
     for (i = 0; i < ENT_MAX; i++) {
         const BlockEnt *e = &s->ent[i];
-        ow_w32(o, (uint32_t)e->x); ow_w32(o + 4, (uint32_t)e->z); o[8] = e->y; o[9] = e->kind;
+        ow_w32(o, (uint32_t)e->x); ow_w32(o + 4, (uint32_t)e->z); o[8] = (uint8_t)e->y; o[9] = e->kind;
         ow_w16(o + 10, e->burn); ow_w16(o + 12, e->burn_max); ow_w16(o + 14, e->cook);
         o = put_slots(o + 16, e->s, CHEST_N);
     }
@@ -2436,7 +2436,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += 2;
     for (i = 0; i < TICK_MAX; i++, o += 11) {
         const BlockTick *t = &s->tick[i];
-        ow_w32(o, (uint32_t)t->x); o[4] = t->y; ow_w32(o + 5, (uint32_t)t->z); ow_w16(o + 9, t->wait);
+        ow_w32(o, (uint32_t)t->x); o[4] = (uint8_t)t->y; ow_w32(o + 5, (uint32_t)t->z); ow_w16(o + 9, t->wait);
     }
     o[0] = s->bow_wait; ow_w16(o + 1, s->spawner_wait);  /* 0.6: creatures and arrows */
     o += 3;
@@ -2458,14 +2458,14 @@ void sim_pack(const Sim *s, uint8_t *o)
     for (i = 0; i < FALL_MAX; i++) o[2 + MOB_MAX * 2 + i] = s->fall[i].fuse;
     o += 2 + MOB_MAX * 2 + FALL_MAX;
     ow_w32(o, s->rain_end); ow_w32(o + 4, s->thunder_end);   /* 0.9: the weather */
-    o[8] = s->raining; o[9] = s->thundering; o[10] = s->bolt; o[11] = s->bolt_y;
+    o[8] = s->raining; o[9] = s->thundering; o[10] = s->bolt; o[11] = (uint8_t)s->bolt_y;
     ow_w32(o + 12, (uint32_t)s->bolt_x); ow_w32(o + 16, (uint32_t)s->bolt_z);
     o += 20;
     for (i = 0; i < FALL_MAX; i++, o += 8) { ow_w32(o, (uint32_t)s->fall[i].vx); ow_w32(o + 4, (uint32_t)s->fall[i].vz); }   /* 0.9.3 */
     o[0] = s->rs_burn_n;                                /* 0.9.3: torch burnout */
     for (i = 0; i < RS_BURN_MAX; i++) {
         const RsBurn *r = &s->rs_burn[i];
-        ow_w32(o + 1 + i * 13, (uint32_t)r->x); o[5 + i * 13] = r->y;
+        ow_w32(o + 1 + i * 13, (uint32_t)r->x); o[5 + i * 13] = (uint8_t)r->y;
         ow_w32(o + 6 + i * 13, (uint32_t)r->z); ow_w32(o + 10 + i * 13, r->t);
     }
     o += 1 + RS_BURN_MAX * 13;
@@ -2483,6 +2483,13 @@ void sim_pack(const Sim *s, uint8_t *o)
         ow_w32(o + 2 + i * (4 + PLAYER_NAME_MAX), s->player_list[i].id);
         memcpy(o + 6 + i * (4 + PLAYER_NAME_MAX), s->player_list[i].name, PLAYER_NAME_MAX);
     }
+    o += 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX);
+    for (i = 0; i < ENT_MAX; i++) o[i] = (uint8_t)(s->ent[i].y >> 8);   /* 1.2.2: heights' high bytes, after the rest */
+    o += ENT_MAX;
+    for (i = 0; i < TICK_MAX; i++) o[i] = (uint8_t)(s->tick[i].y >> 8);
+    o += TICK_MAX;
+    for (i = 0; i < RS_BURN_MAX; i++) o[i] = (uint8_t)(s->rs_burn[i].y >> 8);
+    o[RS_BURN_MAX] = (uint8_t)(s->bolt_y >> 8);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2577,4 +2584,11 @@ void sim_unpack(Sim *s, const uint8_t *o)
         memcpy(s->player_list[i].name, o + 6 + i * (4 + PLAYER_NAME_MAX), PLAYER_NAME_MAX);
         s->player_list[i].name[PLAYER_NAME_MAX - 1] = 0;
     }
+    o += 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX);
+    for (i = 0; i < ENT_MAX; i++) s->ent[i].y = (int16_t)((s->ent[i].y & 0xFF) | (int8_t)o[i] * 256);   /* 1.2.2 */
+    o += ENT_MAX;
+    for (i = 0; i < TICK_MAX; i++) s->tick[i].y = (int16_t)((s->tick[i].y & 0xFF) | (int8_t)o[i] * 256);
+    o += TICK_MAX;
+    for (i = 0; i < RS_BURN_MAX; i++) s->rs_burn[i].y = (int16_t)((s->rs_burn[i].y & 0xFF) | (int8_t)o[i] * 256);
+    s->bolt_y = (int16_t)((s->bolt_y & 0xFF) | (int8_t)o[RS_BURN_MAX] * 256);
 }

@@ -345,7 +345,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         for (i = 0; i < ENT_MAX; i++) {
             const BlockEnt *e = &sim->ent[i];
             if (!e->kind) continue;
-            ow_w32(o + n, (uint32_t)e->x); o[n + 4] = e->y; ow_w32(o + n + 5, (uint32_t)e->z); o[n + 9] = e->kind;
+            ow_w32(o + n, (uint32_t)e->x); o[n + 4] = (uint8_t)e->y; ow_w32(o + n + 5, (uint32_t)e->z); o[n + 9] = e->kind;
             ow_w16(o + n + 10, e->burn); ow_w16(o + n + 12, e->burn_max); ow_w16(o + n + 14, e->cook);
             n = pack_slots(o, n + 16, e->s, CHEST_N, &t, 1);
         }
@@ -368,7 +368,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     n += 2;
     for (i = 0; i < sim->nticks; i++, n += 11) {
         const BlockTick *t = &sim->tick[i];
-        ow_w32(o + n, (uint32_t)t->x); o[n + 4] = t->y; ow_w32(o + n + 5, (uint32_t)t->z); ow_w16(o + n + 9, t->wait);
+        ow_w32(o + n, (uint32_t)t->x); o[n + 4] = (uint8_t)t->y; ow_w32(o + n + 5, (uint32_t)t->z); ow_w16(o + n + 9, t->wait);
     }
     o[n] = sim->bow_wait; ow_w16(o + n + 1, sim->spawner_wait);   /* 0.6: creatures and arrows in flight */
     n += 4;
@@ -425,6 +425,15 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         for (i = 0; i < sim->nplayers; i++) {
             uint32_t k = (uint32_t)strlen(sim->player_list[i].name);
             ow_w32(o + n, sim->player_list[i].id); o[n + 4] = (uint8_t)k; memcpy(o + n + 5, sim->player_list[i].name, k); n += 5 + k;
+        }
+        {                                               /* 1.2.2: the high bytes of the block entities' and updates' heights, */
+            uint32_t ne = 0, at = n;                    /* in the orders written above */
+            n += 2;
+            for (i = 0; i < ENT_MAX; i++) if (sim->ent[i].kind) { o[n++] = (uint8_t)(sim->ent[i].y >> 8); ne++; }
+            ow_w16(o + at, ne);
+            ow_w16(o + n, sim->nticks);
+            n += 2;
+            for (i = 0; i < sim->nticks; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
         }
     }
     return n;
@@ -626,6 +635,16 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                     sim.player_list[i].id = ow_r32(p + q);
                                                                     memcpy(sim.player_list[i].name, p + q + 5, p[q + 4]);
                                                                     q += 5u + p[q + 4];
+                                                                }
+                                                                if (q + 2 <= len) {     /* 1.2.2: heights' high bytes (older worlds: none, all below 256) */
+                                                                    uint32_t ne = ow_r16(p + q), k2, nt2;
+                                                                    if (q + 2 + ne + 2 <= len && (nt2 = ow_r16(p + q + 2 + ne)) == sim.nticks && q + 4 + ne + nt2 <= len) {
+                                                                        const uint8_t *hb = p + q + 2;
+                                                                        for (k2 = 0; k2 < ne && k2 < ENT_MAX; k2++)   /* read into ent[0..] in the same order */
+                                                                            sim.ent[k2].y = (int16_t)((sim.ent[k2].y & 0xFF) | (int8_t)hb[k2] * 256);
+                                                                        for (hb += ne + 2, i = 0; i < nt2; i++)
+                                                                            sim.tick[i].y = (int16_t)((sim.tick[i].y & 0xFF) | (int8_t)hb[i] * 256);
+                                                                    }
                                                                 }
                                                             }
                                                         }

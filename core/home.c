@@ -154,7 +154,7 @@ static int paint_put(World *w, Sim *s, int k, int d, int32_t ax, int32_t ay, int
     if ((i = ent_free(s)) < 0) return 0;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = ENT_PAINTING;
-    s->ent[i].x = ax; s->ent[i].y = (uint8_t)ay; s->ent[i].z = az;
+    s->ent[i].x = ax; s->ent[i].y = (int16_t)ay; s->ent[i].z = az;
     s->ent[i].burn = (uint16_t)k;
     for (v = 0; v < PAINT_H[k]; v++) for (u = 0; u < PAINT_W[k]; u++) {
         snprintf(props, sizeof(props), "facing=%s,art=%d", DIRN[d], 4 + u + 4 * v);

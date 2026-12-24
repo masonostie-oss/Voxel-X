@@ -927,7 +927,7 @@ static void queue(Sim *s, int32_t x, int32_t y, int32_t z)      /* what an edit 
     BlockTick *t;
     if (s->nticks >= TICK_MAX) { printf("  queue full\n"); return; }
     t = &s->tick[s->nticks++];
-    t->x = x; t->y = (uint8_t)y; t->z = z; t->wait = 0; t->pad = 0;
+    t->x = x; t->y = (int16_t)y; t->z = z; t->wait = 0;
 }
 
 static int ds_cull, sky_open;            /* count as plat/ds draws; is the eye under open sky */
@@ -6896,6 +6896,39 @@ static void test_bugs12(void)
     printf("1.2 wall torches and paintings ok\n");
 }
 
+/* 1.2.2: heights of block entities, block updates, torch burnouts and lightning have room below 0 and above 255 */
+static void test_heights122(void)
+{
+    static Sim s, t;
+    static Save sv;
+    static uint8_t buf[SIM_PACK_BYTES];
+    WorldMeta m;
+    sim_init(&s, 0);
+    s.ent[0].kind = ENT_CHEST; s.ent[0].x = 3; s.ent[0].y = -40; s.ent[0].z = 4;
+    s.ent[1].kind = ENT_SIGN; s.ent[1].x = 5; s.ent[1].y = 300; s.ent[1].z = 6;
+    s.ent[2].kind = ENT_FURNACE; s.ent[2].x = 7; s.ent[2].y = 100; s.ent[2].z = 8;
+    s.nticks = 2;
+    s.tick[0].x = 1; s.tick[0].y = -5; s.tick[0].z = 2; s.tick[0].wait = 3;
+    s.tick[1].x = 1; s.tick[1].y = 319; s.tick[1].z = 2; s.tick[1].wait = 4;
+    s.rs_burn_n = 1; s.rs_burn[0].x = 9; s.rs_burn[0].y = -64; s.rs_burn[0].z = 9;
+    s.bolt_y = 260;
+    sim_pack(&s, buf);
+    memset(&t, 0, sizeof(t));
+    sim_unpack(&t, buf);
+    CHECK(t.ent[0].y == -40 && t.ent[1].y == 300 && t.ent[2].y == 100 && t.tick[0].y == -5 && t.tick[1].y == 319
+          && t.rs_burn[0].y == -64 && t.bolt_y == 260, "heights below 0 and above 255 pack and unpack");
+    CHECK(sim_digest(&s) == sim_digest(&t), "and the digest agrees");
+    t.ent[1].y = 300 - 256;
+    CHECK(sim_digest(&s) != sim_digest(&t), "a height 256 lower is a different state");
+    CHECK(system("rm -rf build/t_h122") == 0, "clear");
+    mkdir("build/t_h122", 0777);
+    memset(&m, 0, sizeof(m)); m.seed = 122; strcpy(m.name, "Heights");
+    CHECK(save_create(&sv, "build/t_h122", &m) && save_checkpoint(&sv, NULL, &s), "a world with them saves");
+    CHECK(save_open(&sv, "build/t_h122") && sv.sim.ent[0].y == -40 && sv.sim.ent[1].y == 300 && sv.sim.ent[2].y == 100
+          && sv.sim.tick[0].y == -5 && sv.sim.tick[1].y == 319 && sv.meta.data_version == DATA_VERSION, "and reads them back");
+    printf("1.2.2 heights ok\n");
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -6948,6 +6981,7 @@ int main(void)
     test_fixes11();
     test_names12();
     test_bugs12();
+    test_heights122();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

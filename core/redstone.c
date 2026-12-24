@@ -191,9 +191,10 @@ void rs_changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id) { r
 static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     static int32_t nx[NET_MAX], nz[NET_MAX];
-    static uint8_t ny[NET_MAX], pw[NET_MAX];
+    static int16_t ny[NET_MAX];
+    static uint8_t pw[NET_MAX];
     int n = 1, i, j, k, lvl;
-    nx[0] = x; ny[0] = (uint8_t)y; nz[0] = z;
+    nx[0] = x; ny[0] = (int16_t)y; nz[0] = z;
     for (i = 0; i < n; i++) {                            /* gather the run */
         int open_up = !BLOCKS[world_get(w, nx[i], ny[i] + 1, nz[i])].opaque;
         for (k = 0; k < 4; k++) {
@@ -205,7 +206,7 @@ static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
                 if (dy > 0 && !open_up) continue;                                       /* up a step: room above this one */
                 if (!sim_in_area(s, cx, cz, 1)) continue;
                 for (j = 0; j < n; j++) if (nx[j] == cx && ny[j] == cy && nz[j] == cz) break;
-                if (j == n && n < NET_MAX) { nx[n] = cx; ny[n] = (uint8_t)cy; nz[n] = cz; n++; }
+                if (j == n && n < NET_MAX) { nx[n] = cx; ny[n] = (int16_t)cy; nz[n] = cz; n++; }
             }
         }
     }
@@ -349,7 +350,7 @@ static int burn_count(Sim *s, int32_t x, int32_t y, int32_t z, int add)
     s->rs_burn_n = (uint8_t)k;
     if (add) {
         if (s->rs_burn_n == RS_BURN_MAX) { memmove(s->rs_burn, s->rs_burn + 1, sizeof(s->rs_burn) - sizeof(s->rs_burn[0])); s->rs_burn_n--; }
-        s->rs_burn[s->rs_burn_n].x = x; s->rs_burn[s->rs_burn_n].y = (uint8_t)y; s->rs_burn[s->rs_burn_n].z = z;
+        s->rs_burn[s->rs_burn_n].x = x; s->rs_burn[s->rs_burn_n].y = (int16_t)y; s->rs_burn[s->rs_burn_n].z = z;
         s->rs_burn[s->rs_burn_n++].t = s->ticks;
     }
     for (i = 0; i < s->rs_burn_n; i++) n += s->rs_burn[i].x == x && s->rs_burn[i].y == y && s->rs_burn[i].z == z;

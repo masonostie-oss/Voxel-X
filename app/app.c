@@ -17,7 +17,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.2"
+#define VERSION "1.2.2"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -1226,7 +1226,7 @@ static void note_add(int32_t x, int y, int32_t z, int pitch)
 {
     int i = A.note_next;
     A.note_next = (i + 1) % NOTE_SHOW;
-    A.note_from[i].x = x; A.note_from[i].y = (uint8_t)y; A.note_from[i].z = z; A.note_from[i].pitch = (uint8_t)pitch;
+    A.note_from[i].x = x; A.note_from[i].y = (int16_t)y; A.note_from[i].z = z; A.note_from[i].pitch = (uint8_t)pitch;
     A.note_tick[i] = A.sim.ticks;
 }
 
