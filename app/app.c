@@ -125,6 +125,7 @@ static struct {
     int particles;                      /* 0.9.6 (PC): FX_ALL, FX_FEWER or FX_OFF (setting); the DSi has its own few */
     int clouds;                         /* 0.9.6: 0 off, 1 flat, 2 3D (setting, PC) */
     int smooth;                         /* 0.9.7: smooth lighting (setting, PC; the DSi draws flat) */
+    int mipmaps;                        /* 1.3.2: smooth far textures (setting, PC): mipmaps, so far land doesn't shimmer */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
@@ -227,6 +228,7 @@ static const char *item_name(item_t it)
  * plants, torches, wire, levers and buttons stay flat pictures. Built once per block. */
 static uint16_t (*blk_px)[256];                     /* 1.3: in the same block as tex_px */
 static uint8_t blk_kind[B_COUNT];                  /* 0 not built yet, 1 flat picture, 2 drawn here */
+static uint8_t blk_sharp[B_COUNT];                 /* 1.3.2: the PC can draw it sharp (app_icon_geom gives its shape) */
 
 static uint16_t shade_px(uint16_t p, int k)        /* k in 32nds */
 {
@@ -234,21 +236,55 @@ static uint16_t shade_px(uint16_t p, int k)        /* k in 32nds */
     return (uint16_t)(0x8000 | (b << 10) | (g << 5) | r);
 }
 
+/* 1.3.2: what build_block_icon draws, for the PC's sharp icons too */
+int app_icon_geom(int b, IconGeom *g)
+{
+    const BlockInfo *bi = &BLOCKS[b];
+    int shape = bi->shape;
+    memset(g, 0, sizeof(*g));
+    if (b <= B_AIR || b >= B_COUNT || b == B_REPEATER || bi->liquid) return ICON_FLAT;
+    g->tex_top = bi->tex[2]; g->tex_x = bi->tex[0]; g->tex_z = bi->tex[4];
+    if (IS_DOOR(b)) {                              /* a door: its lower and upper halves, one above the other */
+        int s;
+        g->tex_top = bi->tex[4]; g->tex2 = bi->tex[4];
+        for (s = B_COUNT; s < STATE_COUNT; s++)
+            if (state_base((bid_t)s) == b && BLOCKS[s].tex[4] != bi->tex[4]) { g->tex_top = BLOCKS[s].tex[4]; break; }
+        return g->kind = ICON_DOOR;
+    }
+    if (b == B_SIGN) return g->kind = ICON_SIGN;
+    if (b == B_LEVER) return ICON_FLAT;            /* drawn by hand in build_block_icon: a picture */
+    if (IS_BUTTON(b)) {                            /* a small button, not its whole texture */
+        static const uint8_t SMALL[1][6] = { { 1, 1, 1, 3, 2, 3 } };
+        g->n = 1; g->box = SMALL;
+        return g->kind = ICON_BOXES;
+    }
+    if (shape == SHAPE_FENCE) {                    /* 0.8: a post with its rails running left and right */
+        static const uint8_t FENCE[3][6] = { { 1, 0, 1, 3, 4, 3 }, { 0, 1, 1, 4, 2, 3 }, { 0, 3, 1, 4, 4, 3 } };
+        g->n = 3; g->box = FENCE;
+        return g->kind = ICON_BOXES;
+    }
+    if (shape >= SHAPE_STAIRS_N && shape <= SHAPE_STAIRS_W) shape = SHAPE_STAIRS_N;   /* steps toward the viewer */
+    else if (shape == SHAPE_SLAB_HIGH) shape = SHAPE_SLAB_LOW;
+    else if (shape != SHAPE_CUBE && shape != SHAPE_SLAB_LOW && shape != SHAPE_LAYER
+             && shape != SHAPE_PLATE && shape != SHAPE_BLOCK) return ICON_FLAT;
+    g->n = SHAPES[shape].n; g->box = SHAPES[shape].box;
+    return g->kind = ICON_BOXES;
+}
+
 static void build_block_icon(int b)
 {
     const BlockInfo *bi = &BLOCKS[b];
-    int shape = bi->shape, sx, sy, k, nbox = 0;
+    int sx, sy, k, nbox = 0;
     const uint8_t (*boxes)[6] = NULL;
     uint16_t *out = blk_px[b];
+    IconGeom g;
     blk_kind[b] = 1;
     if (b == B_REPEATER || bi->liquid) return;
     memset(out, 0, sizeof(blk_px[b]));
-    if (IS_DOOR(b)) {                              /* a door: its lower and upper halves, one above the other */
-        int top = bi->tex[4], s;
-        for (s = B_COUNT; s < STATE_COUNT; s++)
-            if (state_base((bid_t)s) == b && BLOCKS[s].tex[4] != bi->tex[4]) { top = BLOCKS[s].tex[4]; break; }
+    blk_sharp[b] = (uint8_t)(app_icon_geom(b, &g) != ICON_FLAT);
+    if (g.kind == ICON_DOOR) {
         for (sy = 0; sy < 16; sy++) for (sx = 0; sx < 8; sx++) {
-            uint16_t p = tex_px[sy < 8 ? top : bi->tex[4]][(sy & 7) * 2 * 16 + sx * 2];
+            uint16_t p = tex_px[sy < 8 ? g.tex_top : g.tex2][(sy & 7) * 2 * 16 + sx * 2];
             out[sy * 16 + 4 + sx] = p;
         }
         blk_kind[b] = 2;
@@ -274,18 +310,8 @@ static void build_block_icon(int b)
         blk_kind[b] = 2;
         return;
     }
-    if (IS_BUTTON(b)) {                            /* a small button, not its whole texture */
-        static const uint8_t SMALL[1][6] = { { 1, 1, 1, 3, 2, 3 } };
-        nbox = 1; boxes = SMALL;
-    } else
-    if (shape == SHAPE_FENCE) {                    /* 0.8: a post with its rails running left and right */
-        static const uint8_t FENCE[3][6] = { { 1, 0, 1, 3, 4, 3 }, { 0, 1, 1, 4, 2, 3 }, { 0, 3, 1, 4, 4, 3 } };
-        nbox = 3; boxes = FENCE;
-    } else if (shape >= SHAPE_STAIRS_N && shape <= SHAPE_STAIRS_W) shape = SHAPE_STAIRS_N;   /* steps toward the viewer */
-    else if (shape == SHAPE_SLAB_HIGH) shape = SHAPE_SLAB_LOW;
-    else if (shape != SHAPE_CUBE && shape != SHAPE_SLAB_LOW && shape != SHAPE_LAYER
-             && shape != SHAPE_PLATE && shape != SHAPE_BLOCK) return;
-    if (!boxes) { nbox = SHAPES[shape].n; boxes = SHAPES[shape].box; }
+    if (g.kind != ICON_BOXES) return;
+    nbox = g.n; boxes = g.box;
     for (sy = 0; sy < 16; sy++) for (sx = 0; sx < 16; sx++) {
         /* where this pixel's ray crosses y = 0, in 1024ths of a block */
         int a = (2 * sx + 1 - 16) * 64, c = (2 * sy + 1 - 16) * 128;
@@ -318,11 +344,41 @@ static void build_block_icon(int b)
     blk_kind[b] = 2;
 }
 
+/* 1.3.2: the sharp icons drawn this frame (PC) */
+#define SHARP_MAX 320
+static AppIcon *sharp;
+static uint16_t (*sharp_under)[256];
+static int n_sharp, sharp_on;
+void app_sharp_icons(int on)
+{
+    if (on && !sharp) {
+        sharp = (AppIcon *)malloc(sizeof(AppIcon) * SHARP_MAX);
+        sharp_under = (uint16_t (*)[256])malloc(sizeof(*sharp_under) * SHARP_MAX);
+        if (!sharp || !sharp_under) { free(sharp); free(sharp_under); sharp = NULL; sharp_under = NULL; on = 0; }
+    }
+    sharp_on = on;
+    n_sharp = 0;
+}
+int app_icons(const AppIcon **list, const uint16_t (**under)[256])
+{
+    *list = sharp;
+    *under = (const uint16_t (*)[256])sharp_under;
+    return sharp_on ? n_sharp : 0;
+}
+
 static void item_icon_at(Canvas *c, int x, int y, item_t it, int dim)
 {
     int t = item_icon_tex(it), i, j;
     if (it > B_AIR && it < B_COUNT) {
         if (!blk_kind[it]) build_block_icon(it);
+        if (blk_kind[it] == 2 && sharp_on && n_sharp < SHARP_MAX && blk_sharp[it]) {   /* 1.3.2: the screen draws it */
+            AppIcon *e = &sharp[n_sharp];
+            uint16_t *u = sharp_under[n_sharp++];
+            e->x = (int16_t)x; e->y = (int16_t)y; e->item = (uint16_t)it; e->dim = (uint8_t)dim;
+            for (j = 0; j < 16; j++) for (i = 0; i < 16; i++)
+                u[j * 16 + i] = x + i < 0 || y + j < 0 || x + i >= c->w || y + j >= c->h ? 0 : c->px[(y + j) * c->w + x + i];
+            return;
+        }
         if (blk_kind[it] == 2) {
             for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
                 uint16_t p = blk_px[it][j * 16 + i];
@@ -854,6 +910,7 @@ static void load_settings(void)
     A.particles = FX_ALL;                               /* 0.9.6 */
     A.clouds = 2;                                       /* 0.9.6 */
     A.smooth = 1;                                       /* 0.9.7 */
+    A.mipmaps = 1;                                      /* 1.3.2 */
     A.moving = 1; A.user[0] = 0;                        /* 1.2 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
@@ -891,6 +948,7 @@ static void load_settings(void)
         if (sscanf(line, "particles=%d", &v) == 1 && v >= FX_OFF && v <= FX_ALL) A.particles = v;   /* 0.9.6 */
         if (sscanf(line, "clouds=%d", &v) == 1 && v >= 0 && v <= 2) A.clouds = v;   /* 0.9.6 */
         if (sscanf(line, "smooth=%d", &v) == 1) A.smooth = !!v;   /* 0.9.7 */
+        if (sscanf(line, "mipmaps=%d", &v) == 1) A.mipmaps = !!v;   /* 1.3.2 */
         if (sscanf(line, "movingmenu=%d", &v) == 1) A.moving = !!v;   /* 1.2 */
         if (!strncmp(line, "username=", 9)) {
             int i;
@@ -943,7 +1001,7 @@ static void store_settings(void)
     fprintf(f, "loadmap=%d\n", A.load_map);          /* 0.9.5 */
     if (!A.p.is_ds) fprintf(f, "particles=%d\n", A.particles);   /* 0.9.6 */
     fprintf(f, "clouds=%d\n", A.clouds);              /* 0.9.6 */
-    if (!A.p.is_ds) fprintf(f, "smooth=%d\n", A.smooth);   /* 0.9.7 */
+    if (!A.p.is_ds) fprintf(f, "smooth=%d\nmipmaps=%d\n", A.smooth, A.mipmaps);   /* 0.9.7; 1.3.2 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
@@ -965,7 +1023,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_PARTICLES,                      /* 0.9.6 (PC): particles all, fewer or off */
        S_CLOUDS,                                    /* 0.9.6: clouds off, flat or 3D (PC) */
        S_SMOOTH,
-       S_MOVING, S_COUNT };                         /* 0.9.7: smooth lighting (PC) */
+       S_MOVING,                                    /* 0.9.7: smooth lighting (PC) */
+       S_MIPMAPS, S_COUNT };                        /* 1.3.2: smooth far textures (PC) */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -994,6 +1053,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC,              /* 0.9.6: clouds (the DSi always draws its few flat ones) */
     ON_PC,              /* 0.9.7: smooth lighting (the DSi draws flat: more quads than it can send, see the guide) */
     ON_PC | ON_DSI,     /* 1.2: the scene behind the menus moves */
+    ON_PC,              /* 1.3.2: smooth far textures (the DSi has no mipmaps) */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -3078,9 +3138,9 @@ static void title_art(Canvas *top)
  * Two-state settings are switches, numbers are sliders, short lists of named values are segmented
  * buttons. Which settings a build shows is still SETTING_ON[] and setting_shown(); a tab with nothing
  * shown is left out. Laid out on 256x192 and centred on a wider PC canvas. */
-enum { CAT_VIDEO, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_PAD, CAT_KEYS, CAT_COUNT };   /* 0.9.1: Audio; 0.9.2: Gamepad;
+enum { CAT_VIDEO, CAT_GRAPHICS, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_PAD, CAT_KEYS, CAT_COUNT };   /* 0.9.1: Audio; 0.9.2: Gamepad;
                                                                                     * 0.9.4: Keys (PC), out of Controls */
-static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Controls", "Map", "World", "Audio", "Gamepad", "Keys" };
+static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Graphics", "Controls", "Map", "World", "Audio", "Gamepad", "Keys" };
 static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_CONTROLS, CAT_CONTROLS,                         /* look speed, invert */
     CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO,   /* view, field of view, brightness, hand, FPS */
@@ -3095,7 +3155,26 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_WORLD,                                          /* 0.9.6: clouds (Video is full) */
     CAT_WORLD,                                          /* 0.9.7: smooth lighting (Video is full) */
     CAT_WORLD,                                          /* 1.2: moving menus (Video is full) */
+    CAT_GRAPHICS,                                       /* 1.3.2: smooth far textures */
 };
+/* 1.3.2: on the PC, Graphics holds the view and how the world is drawn, with Low, Medium and High at its top */
+static int setting_cat(int k)
+{
+    if (!A.p.is_ds && (k == S_VIEW || k == S_PARTICLES || k == S_CLOUDS || k == S_SMOOTH)) return CAT_GRAPHICS;
+    return SETTING_CAT[k];
+}
+enum { PRESET_LOW, PRESET_MEDIUM, PRESET_HIGH, PRESET_CUSTOM };
+static const char *const PRESET_NAME[4] = { "Low", "Medium", "High", "Custom" };
+/* view, particles, clouds, smooth lighting, smooth far textures; Medium is how a new game starts */
+static const uint8_t PRESET[3][5] = { { 4, FX_FEWER, 1, 0, 0 }, { 6, FX_ALL, 2, 1, 1 }, { 10, FX_ALL, 2, 1, 1 } };
+static int preset_now(void)
+{
+    int i;
+    for (i = 0; i < 3; i++)
+        if (A.view == PRESET[i][0] && A.particles == PRESET[i][1] && A.clouds == PRESET[i][2] && A.smooth == PRESET[i][3]
+            && A.mipmaps == PRESET[i][4]) return i;
+    return PRESET_CUSTOM;
+}
 static const char *const DSVIEW_NAME[3] = { "24", "32", "Auto" };   /* 1.2.4: Auto keeps 30 frames a second */
 
 #define SET_TAB_X 2                                     /* from the layout's left edge */
@@ -3180,6 +3259,7 @@ static int setting_value(int k)
     case S_CLOUDS: return A.clouds;                 /* 0.9.6 */
     case S_SMOOTH: return A.smooth;                 /* 0.9.7 */
     case S_MOVING: return A.moving;                 /* 1.2 */
+    case S_MIPMAPS: return A.mipmaps;               /* 1.3.2 */
     default:       return 0;
     }
 }
@@ -3206,6 +3286,7 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_LOADMAP: name = "Map while loading"; break;   /* 0.9.5 */
     case S_SMOOTH: name = "Smooth lighting"; break;  /* 0.9.7 */
     case S_MOVING: name = "Moving menu background"; break;   /* 1.2 */
+    case S_MIPMAPS: name = "Smooth far textures"; break;   /* 1.3.2 */
     default: break;
     }
     if (name) {                                         /* a switch: the whole row is the target */
@@ -3321,7 +3402,7 @@ static void settings_screen(Canvas *bot, int back)
     char buf[64];
     int ox = (bot->w - 256) / 2, has[CAT_COUNT] = { 0 }, k, cat, j = 0, row = 0;
     int pressed = -1, nv = 0;
-    for (k = 0; k < S_COUNT; k++) if (setting_shown(k)) has[SETTING_CAT[k]] = 1;
+    for (k = 0; k < S_COUNT; k++) if (setting_shown(k)) has[setting_cat(k)] = 1;
     has[CAT_KEYS] = !A.p.is_ds;                         /* 0.9.4: the DSi's buttons are fixed */
     if (A.set_tab < 0 || A.set_tab >= CAT_COUNT || !has[A.set_tab])
         for (A.set_tab = 0; A.set_tab < CAT_COUNT - 1 && !has[A.set_tab]; A.set_tab++) {}
@@ -3334,14 +3415,34 @@ static void settings_screen(Canvas *bot, int back)
     }
     if (A.bind_wait) { back = 0; bind_take(A.in->key); }   /* 0.9: Esc while waiting keeps the key, and stays here */
     label(bot, 7, A.bind_note[0] ? A.bind_note : "Settings", A.bind_note[0] ? COL(31, 31, 18) : COL(31, 31, 31));
-    for (cat = 0; cat < CAT_COUNT; cat++) {
-        if (!has[cat]) continue;
-        if (button_lit(bot, ox + SET_TAB_X, 24 + j * 20, SET_TAB_W, 18, CAT_NAME[cat], cat == A.set_tab)) A.set_tab = cat;   /* 0.9.4: 20 apart (was 24): seven fit */
-        j++;
+    {
+        int ntab = 0, step, h;
+        for (cat = 0; cat < CAT_COUNT; cat++) ntab += has[cat];
+        step = ntab > 7 ? 18 : 20; h = ntab > 7 ? 16 : 18;   /* 1.3.2: eight fit 18 apart (the PC's Graphics) */
+        for (cat = 0; cat < CAT_COUNT; cat++) {
+            if (!has[cat]) continue;
+            if (button_lit(bot, ox + SET_TAB_X, 24 + j * step, SET_TAB_W, h, CAT_NAME[cat], cat == A.set_tab)) A.set_tab = cat;   /* 0.9.4: 20 apart (was 24): seven fit */
+            j++;
+        }
+    }
+    if (A.set_tab == CAT_GRAPHICS) {                    /* 1.3.2: Low, Medium, High, or Custom when anything else is picked */
+        int y = SET_ROW_Y(row), was = preset_now(), pick;
+        fill(bot, ox + SET_PX, y, SET_PW, SET_ROW_H, COL(4, 4, 5));
+        text(bot, ox + SET_PX + 3, y + 4, "Preset", COL(30, 30, 30), 1);
+        pick = segments(bot, ox + SET_PX + SET_PW - 2, y, PRESET_NAME, 4, was);
+        if (pick != was && pick != PRESET_CUSTOM) {
+            const uint8_t *p = PRESET[pick];
+            int view = A.view;
+            A.view = p[0]; A.particles = p[1]; A.clouds = p[2]; A.mipmaps = p[4];
+            if (A.smooth != p[3]) { A.smooth = p[3]; smooth_apply(); }
+            if (view != A.view && A.settings_back == ST_PAUSE) toast("View changes when you next open a world");
+            store_settings();
+        }
+        row++;
     }
     for (k = 0; k < S_COUNT; k++) {
         int v;
-        if (!setting_shown(k) || SETTING_CAT[k] != A.set_tab) continue;
+        if (!setting_shown(k) || setting_cat(k) != A.set_tab) continue;
         v = setting_row(bot, ox, k, SET_ROW_Y(row));
         if (k == S_PARITY ? v : v != setting_value(k)) { pressed = k; nv = v; }
         row++;
@@ -3388,6 +3489,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_CLOUDS: A.clouds = nv; break;            /* 0.9.6 */
     case S_SMOOTH: A.smooth = nv; smooth_apply(); break;   /* 0.9.7 */
     case S_MOVING: A.moving = nv; break;            /* 1.2 */
+    case S_MIPMAPS: A.mipmaps = nv; break;          /* 1.3.2 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -3752,6 +3854,7 @@ static int pano_app_scene(Scene *s)
     s->w = &A.w;
     s->pitch = -500;
     s->clouds = A.clouds;
+    s->mipmaps = !A.p.is_ds && A.mipmaps;               /* 1.3.2 */
     s->bright = A.bright;
     s->cloud_add = (uint32_t)A.pano_ms / 50;
     s->tick_part = (A.pano_ms % 50) * FX_ONE / 50;
@@ -4516,6 +4619,7 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     in = &A.min;
     A.in = in;
     A.frame++;
+    n_sharp = 0;                                        /* 1.3.2 */
     if (ms > A.worst_run) A.worst_run = ms;
     if (in->ptr_down) {
         if (!A.was_down) { A.press_x = in->ptr_x; A.press_y = in->ptr_y; A.drag_owned = 0; }
@@ -4607,6 +4711,7 @@ void app_scene(Scene *s)
     s->time = A.sim.time;                               /* 0.9.6: the sky */
     s->tick_part = t > FX_ONE - 1 ? FX_ONE - 1 : t < 0 ? 0 : t;
     s->clouds = A.p.is_ds ? 1 : A.clouds;
+    s->mipmaps = !A.p.is_ds && A.mipmaps;               /* 1.3.2 */
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;

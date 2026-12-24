@@ -9,7 +9,7 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <time.h>
-#define SUM13_PIN 0x1C50D924u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
+#define SUM13_PIN 0x1047D2C1u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
@@ -5845,8 +5845,10 @@ static void test_tex096(void)
     CHECK(m > 200, "the oak door has its own texture (it wore the sponge's)");
     printf("  tex 0.9.6: %d textures, %d icons, checksum %08X (1.3's own: %08X)\n", T_COUNT, I_END - I_STICK, (unsigned)sum, (unsigned)sum13);
     /* 0.9.7: was 11E70927 with 204 textures; the four huge mushroom textures were added at the end.
-     * 1.2: was 22E1A94E; the six wall torch textures stand upright now (the mesh leans them) */
-    CHECK(sum == 0x98134CE9u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+     * 1.2: was 22E1A94E; the six wall torch textures stand upright now (the mesh leans them).
+     * 1.3.2: was 98134CE9 (1.3's own 1C50D924); stone (and the ores on it), dirt, sand, clay, wool, farmland, obsidian
+     * and Ashstone were redrawn clearer */
+    CHECK(sum == 0x88625BCFu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
     CHECK(sum13 == SUM13_PIN, "1.3's textures and icons are the ones pinned");
 }
 

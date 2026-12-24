@@ -13,6 +13,9 @@
 #include "../../app/audio.h"
 #include <mmsystem.h>
 
+#ifndef GL_NEAREST_MIPMAP_LINEAR
+#define GL_NEAREST_MIPMAP_LINEAR 0x2702
+#endif
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
@@ -25,7 +28,9 @@ static OwWin win;
 #define win_w win.w
 #define win_h win.h
 
-static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, font_tex, lists;
+static GLuint tex[T_COUNT], icon_tex[I_END - I_STICK], overlay_tex, overlay_top_tex, font_tex, lists;   /* 1.3.2: overlay_top */
+static uint8_t tex_mip[T_COUNT];                     /* 1.3.2: has its smaller copies (a solid texture) */
+static int mip_on;
 static GLuint crack_gl[CRACK_STAGES], shadow_gl;   /* 0.9.6 */
 static GLuint paint_gl[PAINT_KINDS];                 /* 0.9.7: each painting whole, 16 texels a block (rows past 48 unused) */
 #define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * WORLD_SECS_Y)
@@ -157,10 +162,33 @@ static void gl_setup(void)
         glBindTexture(GL_TEXTURE_2D, t < T_COUNT ? tex[t] : icon_tex[t - T_COUNT]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        if (t < T_COUNT && t != T_WATER) {             /* 1.3.2: a solid texture gets its smaller copies, for far away */
+            uint8_t mip[8 * 8 * 4], *src = rgba;
+            int solid = 1, s = 16, lv, j, c;
+            for (i = 0; i < 256; i++) solid &= rgba[i * 4 + 3] == 255;
+            for (lv = 1; solid && lv <= 4; lv++) {      /* each a quarter the size: the average of each 2 x 2 */
+                static uint8_t keep[8 * 8 * 4];
+                s /= 2;
+                for (j = 0; j < s; j++) for (i = 0; i < s; i++) for (c = 0; c < 4; c++) {
+                    int w2 = s * 2, a = src[((2 * j) * w2 + 2 * i) * 4 + c] + src[((2 * j) * w2 + 2 * i + 1) * 4 + c]
+                           + src[((2 * j + 1) * w2 + 2 * i) * 4 + c] + src[((2 * j + 1) * w2 + 2 * i + 1) * 4 + c];
+                    mip[(j * s + i) * 4 + c] = (uint8_t)((a + 2) / 4);
+                }
+                glTexImage2D(GL_TEXTURE_2D, lv, GL_RGBA, s, s, 0, GL_RGBA, GL_UNSIGNED_BYTE, mip);
+                memcpy(keep, mip, sizeof(uint8_t) * (size_t)(s * s * 4));
+                src = keep;
+            }
+            tex_mip[t] = (uint8_t)solid;
+        }
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);   /* the whole size last */
     }
     glGenTextures(1, &overlay_tex);
     glBindTexture(GL_TEXTURE_2D, overlay_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, CANVAS_MAX, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenTextures(1, &overlay_top_tex);                  /* 1.3.2: what the menus draw over the sharp icons */
+    glBindTexture(GL_TEXTURE_2D, overlay_top_tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, CANVAS_MAX, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
@@ -1071,15 +1099,22 @@ static void draw_veil(int level)
     glColor4f(1, 1, 1, 1);
 }
 
+static void overlay_quad(GLuint t);
 static void draw_overlay(void)
 {
     int i, n = canvas.w * CANVAS_H;
-    float u = (float)canvas.w / CANVAS_MAX, v = (float)CANVAS_H / 256;
     for (i = 0; i < n; i++) {
         uint16_t p = canvas_px[i];
         uint32_t r = (p & 31) * 255 / 31, g = ((p >> 5) & 31) * 255 / 31, b = ((p >> 10) & 31) * 255 / 31;
         canvas_rgba[i] = (p & 0x8000) ? (0xFF000000u | (b << 16) | (g << 8) | r) : 0;
     }
+    overlay_quad(overlay_tex);
+}
+
+/* the canvas (canvas_rgba) on the window, a whole number of window pixels to each of its own */
+static void overlay_quad(GLuint t)
+{
+    float u = (float)canvas.w / CANVAS_MAX, v = (float)CANVAS_H / 256;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glMatrixMode(GL_PROJECTION);
@@ -1087,7 +1122,7 @@ static void draw_overlay(void)
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
     glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, overlay_tex);
+    glBindTexture(GL_TEXTURE_2D, t);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, canvas.w, CANVAS_H, GL_RGBA, GL_UNSIGNED_BYTE, canvas_rgba);
     glEnable(GL_ALPHA_TEST);
     glAlphaFunc(GL_GREATER, 0.5f);
@@ -1102,6 +1137,146 @@ static void draw_overlay(void)
         glTexCoord2f(0, 0); glVertex2f(x0, y1);
         glEnd();
     }
+}
+
+/* 1.3.2: Smooth far textures: far away, the solid textures use their smaller copies, so they don't shimmer */
+static void set_mipmaps(int on)
+{
+    int t;
+    if (on == mip_on) return;
+    mip_on = on;
+    for (t = 0; t < T_COUNT; t++) if (tex_mip[t]) {
+        glBindTexture(GL_TEXTURE_2D, tex[t]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, on ? GL_NEAREST_MIPMAP_LINEAR : GL_NEAREST);
+    }
+}
+
+/* ---------------------------------------------------------------- 1.3.2: sharp block icons
+ * The menus list the 3D block icons (app_icons) instead of drawing them into the canvas. Each is drawn here at the
+ * window's own size, with the same view, the same shading and the same 16 x 16 textures, so every texel shows with clean
+ * edges. A box corner (x, y, z, in blocks) goes to (8 + 8 (x - z), 8 + 4 (x + z - 2 y)) of the icon's 16 x 16, as in
+ * build_block_icon (app/app.c). Then whatever the canvas drew over an icon after it (a count, a wear bar, a tooltip)
+ * goes back on top. */
+static void sharp_at(float wx, float wy, float toward)  /* window pixels, y down; toward: larger is nearer the viewer */
+{
+    glVertex3f(-1.0f + 2.0f * wx / win_w, 1.0f - 2.0f * wy / win_h, -toward / 4096.0f);
+}
+static void sharp_vertex(float ox, float oy, float k, float x, float y, float z, float u, float v, float depth)
+{
+    glTexCoord2f(u, v);
+    sharp_at(ox + (8 + 8 * (x - z)) * k, oy + (8 + 4 * (x + z - 2 * y)) * k, depth + x + y + z);
+}
+static void sharp_flat(float ox, float oy, float k, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, float depth)
+{
+    glTexCoord2f(u0, v0); sharp_at(ox + x0 * k, oy + y0 * k, depth);
+    glTexCoord2f(u1, v0); sharp_at(ox + x1 * k, oy + y0 * k, depth);
+    glTexCoord2f(u1, v1); sharp_at(ox + x1 * k, oy + y1 * k, depth);
+    glTexCoord2f(u0, v1); sharp_at(ox + x0 * k, oy + y1 * k, depth);
+}
+static void sharp_colour(int t, float lit, int dim)
+{
+    float r = lit, g = lit, b = lit;
+    if (tex_tinted(t)) {                                 /* menus show grass and leaves in a plains green */
+        const uint8_t *c = TEX_TINT_PLAINS[tex_tinted(t)];
+        r *= c[0] / 255.0f; g *= c[1] / 255.0f; b *= c[2] / 255.0f;
+    }
+    if (dim) { r *= 0.5f; g *= 0.5f; b *= 0.5f; }
+    glColor3f(r, g, b);
+}
+static void draw_sharp_icons(void)
+{
+    const AppIcon *ic;
+    const uint16_t (*under)[256];
+    int n = app_icons(&ic, &under), i, j, x, y;
+    float k = (float)ui_k;
+    if (!n) return;
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);                             /* the usual GL_LESS: the nearer face of a stair wins */
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glDisable(GL_FOG);
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.5f);
+    for (i = 0; i < n; i++) {
+        IconGeom g;
+        float ox = (float)(ui_x0 + ic[i].x * ui_k), oy = (float)(ui_y0 + ic[i].y * ui_k), d = (float)(i * 8);
+        int dim = ic[i].dim, b;
+        app_icon_geom(ic[i].item, &g);
+        if (g.kind == ICON_DOOR) {                       /* its two halves, one above the other */
+            glBindTexture(GL_TEXTURE_2D, tex[g.tex_top]);
+            sharp_colour(g.tex_top, 1.0f, dim);
+            glBegin(GL_QUADS); sharp_flat(ox, oy, k, 4, 0, 12, 8, 0, 0, 1, 1, d); glEnd();
+            glBindTexture(GL_TEXTURE_2D, tex[g.tex2]);
+            sharp_colour(g.tex2, 1.0f, dim);
+            glBegin(GL_QUADS); sharp_flat(ox, oy, k, 4, 8, 12, 16, 0, 0, 1, 1, d); glEnd();
+            continue;
+        }
+        if (g.kind == ICON_SIGN) {                       /* a board on a post, with its edge darker and a few lines */
+            glBindTexture(GL_TEXTURE_2D, tex[T_LOG_SIDE]);
+            sharp_colour(T_LOG_SIDE, 26 / 32.0f, dim);
+            glBegin(GL_QUADS); sharp_flat(ox, oy, k, 7, 10, 8, 16, 7 / 16.0f, 10 / 16.0f, 8 / 16.0f, 1, d); glEnd();
+            sharp_colour(T_LOG_SIDE, 20 / 32.0f, dim);
+            glBegin(GL_QUADS); sharp_flat(ox, oy, k, 8, 10, 9, 16, 8 / 16.0f, 10 / 16.0f, 9 / 16.0f, 1, d); glEnd();
+            glBindTexture(GL_TEXTURE_2D, tex[T_SIGN]);
+            sharp_colour(T_SIGN, 22 / 32.0f, dim);
+            glBegin(GL_QUADS); sharp_flat(ox, oy, k, 1, 1, 15, 10, 1 / 16.0f, 1 / 16.0f, 15 / 16.0f, 10 / 16.0f, d); glEnd();
+            sharp_colour(T_SIGN, 1.0f, dim);
+            glBegin(GL_QUADS); sharp_flat(ox, oy, k, 2, 2, 14, 9, 2 / 16.0f, 2 / 16.0f, 14 / 16.0f, 9 / 16.0f, d + 1); glEnd();
+            sharp_colour(T_SIGN, 10 / 32.0f, dim);
+            glBegin(GL_QUADS);
+            sharp_flat(ox, oy, k, 4, 4, 7, 5, 4 / 16.0f, 4 / 16.0f, 7 / 16.0f, 5 / 16.0f, d + 2);
+            sharp_flat(ox, oy, k, 8, 4, 11, 5, 8 / 16.0f, 4 / 16.0f, 11 / 16.0f, 5 / 16.0f, d + 2);
+            sharp_flat(ox, oy, k, 4, 6, 7, 7, 4 / 16.0f, 6 / 16.0f, 7 / 16.0f, 7 / 16.0f, d + 2);
+            sharp_flat(ox, oy, k, 8, 6, 10, 7, 8 / 16.0f, 6 / 16.0f, 10 / 16.0f, 7 / 16.0f, d + 2);
+            glEnd();
+            continue;
+        }
+        for (b = 0; b < g.n; b++) {
+            const uint8_t *bx = g.box[b];
+            float x0 = bx[0] / 4.0f, y0 = bx[1] / 4.0f, z0 = bx[2] / 4.0f, x1 = bx[3] / 4.0f, y1 = bx[4] / 4.0f, z1 = bx[5] / 4.0f;
+            glBindTexture(GL_TEXTURE_2D, tex[g.tex_top]);   /* the top, lit fully */
+            sharp_colour(g.tex_top, 1.0f, dim);
+            glBegin(GL_QUADS);
+            sharp_vertex(ox, oy, k, x0, y1, z0, x0, z0, d); sharp_vertex(ox, oy, k, x1, y1, z0, x1, z0, d);
+            sharp_vertex(ox, oy, k, x1, y1, z1, x1, z1, d); sharp_vertex(ox, oy, k, x0, y1, z1, x0, z1, d);
+            glEnd();
+            glBindTexture(GL_TEXTURE_2D, tex[g.tex_z]);     /* +z, the left side */
+            sharp_colour(g.tex_z, 26 / 32.0f, dim);
+            glBegin(GL_QUADS);
+            sharp_vertex(ox, oy, k, x0, y0, z1, x0, 1 - y0, d); sharp_vertex(ox, oy, k, x1, y0, z1, x1, 1 - y0, d);
+            sharp_vertex(ox, oy, k, x1, y1, z1, x1, 1 - y1, d); sharp_vertex(ox, oy, k, x0, y1, z1, x0, 1 - y1, d);
+            glEnd();
+            glBindTexture(GL_TEXTURE_2D, tex[g.tex_x]);     /* +x, the right side */
+            sharp_colour(g.tex_x, 20 / 32.0f, dim);
+            glBegin(GL_QUADS);
+            sharp_vertex(ox, oy, k, x1, y0, z0, 1 - z0, 1 - y0, d); sharp_vertex(ox, oy, k, x1, y0, z1, 1 - z1, 1 - y0, d);
+            sharp_vertex(ox, oy, k, x1, y1, z1, 1 - z1, 1 - y1, d); sharp_vertex(ox, oy, k, x1, y1, z0, 1 - z0, 1 - y1, d);
+            glEnd();
+        }
+    }
+    glDisable(GL_DEPTH_TEST);
+    glColor3f(1, 1, 1);
+    /* what the menus drew over the icons later goes back on top */
+    memset(canvas_rgba, 0, sizeof(uint32_t) * (size_t)canvas.w * CANVAS_H);
+    for (i = 0; i < n; i++) for (j = 0; j < 16; j++) for (x = 0; x < 16; x++) {
+        int cx = ic[i].x + x;
+        y = ic[i].y + j;
+        if (cx < 0 || y < 0 || cx >= canvas.w || y >= CANVAS_H) continue;
+        {
+            uint16_t p = canvas_px[y * canvas.w + cx];
+            if (p != under[i][j * 16 + x] && (p & 0x8000)) {
+                uint32_t r = (p & 31) * 255 / 31, gg = ((p >> 5) & 31) * 255 / 31, bb = ((p >> 10) & 31) * 255 / 31;
+                canvas_rgba[y * canvas.w + cx] = 0xFF000000u | (bb << 16) | (gg << 8) | r;
+            }
+        }
+    }
+    overlay_quad(overlay_top_tex);
 }
 
 /* ---------------------------------------------------------------- 0.9.1: sound through winmm
@@ -1195,6 +1370,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     pad_open();                                     /* 0.9.2 */
     sound_init(AU_RATE);                            /* 0.9.1: before app_init, which sets the volumes from settings */
     app_init(&p);
+    app_sharp_icons(1);                                 /* 1.3.2 */
     audio_open();
 
     ow_win_show(&win, show);
@@ -1257,9 +1433,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 
         glViewport(0, 0, win_w, win_h);
         app_scene(&sc);
+        set_mipmaps(sc.mipmaps);                        /* 1.3.2 */
         if (sc.draw3d) { draw_world(&sc, &quads); draw_veil(sc.veil); }
         else glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         draw_overlay();
+        draw_sharp_icons();                             /* 1.3.2 */
         ow_win_swap(&win);
 
         frames++;

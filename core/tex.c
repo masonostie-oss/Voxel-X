@@ -66,12 +66,14 @@ static int crack_at(int t, int x, int y, int n)  /* 1.3.2 look: n short cracks, 
     }
     return 0;
 }
-static uint16_t stone_px(int x, int y)          /* 1.3.2 look: small soft patches, three thin cracks, a few pebbles */
+static uint16_t stone_px(int x, int y)          /* 1.3.2 look: lighter and darker patches, two thin cracks, a few specks */
 {
-    int t = T_STONE, v = q((vn(t, x, y, 4) - 128) / 8 + (vn(t + 11, x, y, 2) - 128) / 16, 4);
-    if (crack_at(t, x, y, 2)) v = -16;
-    else if (crack_at(t, x, (y + 1) & 15, 2)) v += 5;                         /* lit above a crack */
-    else if (th(t, x, y) % 13 == 0) v -= 8;
+    int t = T_STONE, v = q((vn(t, x, y, 4) - 128) / 6 + (vn(t + 11, x, y, 2) - 128) / 14, 5);
+    uint32_t h = th(t, x, y);
+    if (crack_at(t, x, y, 2)) v = -20;
+    else if (crack_at(t, x, (y + 1) & 15, 2)) v += 6;                         /* lit above a crack */
+    else if (h % 13 == 0) v -= 9;
+    else if (h % 17 == 0) v += 6;
     return tone(126, 126, 130, v);
 }
 
@@ -529,13 +531,11 @@ void tex_generate(int t, uint16_t out[256])
                 c = y == fr ? tone(118, 84, 56, v) : tone(134, 96, 66, q(v, 3));
             }
         } break;
-        case T_DIRT: {                                                    /* 1.3.2 look: crumbly earth and a few small stones */
-            int v = q((vn(t, x, y, 4) - 128) / 9 + (vn(t + 1, x, y, 2) - 128) / 14, 4), cx = x & ~3, cy = y & ~3;
-            uint32_t g = th(t + 3, cx, cy);
-            int px = cx + (int)(g & 3), py = cy + (int)((g >> 2) & 3);
-            if (g % 4 == 0 && x == px && y == py) c = rgb(104, 92, 84);   /* a small stone in some 4 x 4s */
-            else if (g % 4 == 0 && x == px && y == ((py + 15) & 15)) c = rgb(146, 132, 118);   /* its lit top */
-            else c = tone(134, 96, 66, v + ((h % 7 == 0) ? -10 : (h % 11 == 0) ? 6 : 0));
+        case T_DIRT: {                                                    /* 1.3.2 look: crumbly earth, a few small stones */
+            int v = q((vn(t, x, y, 4) - 128) / 7 + (vn(t + 1, x, y, 2) - 128) / 11, 4) - 3;
+            if (h % 37 == 0) c = rgb(108, 98, 90);                        /* a small stone */
+            else if (th(t, x, (y + 1) & 15) % 37 == 0) c = rgb(150, 136, 122);   /* lit above it */
+            else c = tone(134, 96, 66, v + (h % 9 == 0 ? -10 : h % 13 == 0 ? 6 : 0));
         } break;
         case T_COBBLE: { static const uint8_t K[3] = { 130, 130, 134 }; c = cobble_px(t, x, y, K, 0); } break;
         case T_MOSSY_COBBLE: { static const uint8_t K[3] = { 126, 128, 126 }; c = cobble_px(T_COBBLE, x, y, K, 1); } break;
@@ -618,10 +618,7 @@ void tex_generate(int t, uint16_t out[256])
             if ((x + y == 11 || x + y == 13) && x > 4 && x < 11) c = rgb(228, 244, 255);   /* streaks of light */
             if (x - y == 6 && x > 9) c = rgb(204, 228, 255);
         } break;
-        case T_SNOW: {                                                    /* 1.3.2 look: soft drifts and a few sparkles */
-            int v = q((vn(t, x, y, 4) - 128) / 30, 2);
-            c = h % 29 == 0 ? rgb(255, 255, 255) : vn(t + 1, x, y, 4) > 214 ? rgb(222, 232, 244) : tone(238, 244, 250, v);
-        } break;
+        case T_SNOW: c = (h % 9 == 0) ? rgb(214, 224, 236) : tone(238, 244, 250, (int)(h % 3) - 1); break;
         case T_CACTUS_SIDE: {                                             /* ribs with little spines */
             int rib = x % 5, v = rib == 2 ? 8 : rib == 0 ? -14 : 0;
             if (x == 0 || x == 15) c = rgb(28, 74, 30);
@@ -809,10 +806,10 @@ void tex_generate(int t, uint16_t out[256])
             else c = 0;
             break;
         /* 0.7 */
-        case T_NETHERRACK: {                                              /* 1.3.2 look: crusty lumps split by dark cracks */
-            int n = vn(t, x, y, 4), v = q((n - 128) / 5, 6), k = vn(t + 1, x, y, 4);
-            if (k >= 118 && k <= 136) v = -26;                            /* cracks */
-            else if (vn(t + 1, x, (y + 1) & 15, 4) >= 118 && vn(t + 1, x, (y + 1) & 15, 4) <= 136) v += 9;
+        case T_NETHERRACK: {                                              /* 1.3.2 look: crusty lumps and short dark cracks */
+            int v = q((vn(t, x, y, 4) - 128) / 6 + (vn(t + 2, x, y, 2) - 128) / 12, 6);
+            if (crack_at(t, x, y, 4)) v = -26;
+            else if (crack_at(t, x, (y + 1) & 15, 4)) v += 8;
             else if (h % 7 == 0) v -= 6;
             c = tone(118, 44, 42, v);
         } break;
