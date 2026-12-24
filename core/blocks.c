@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* 1.3.1: every face one texture (textures are 16 bits now, so a memset of bytes no longer does it) */
+static void tex_all(BlockInfo *b, int t) { int f; for (f = 0; f < 6; f++) b->tex[f] = (uint16_t)t; }
+
 #define BLK(disp, idn, pr, sol, opq, em, top, side, bot, dr, hd, tl, tr) \
     { disp, idn, pr, sol, opq, em, { side, side, top, bot, side, side }, dr, hd, tl, tr, SHAPE_CUBE, 0, 0, 0 }
 #define SHP(disp, idn, pr, tex, dr, hd, tl, tr, shape) \
@@ -227,7 +230,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_TINTED_GLASS, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },           /* see-through as glass is, but no light passes (LIGHT_COST) */
 #undef CUBE
 };
-typedef char tex_fits_quad[T_COUNT <= 256 ? 1 : -1];   /* 1.3: a quad keeps its texture in a byte, as the mesh key does */
+typedef char tex_fits_quad[T_COUNT <= 512 ? 1 : -1];   /* 1.3.1: a quad and the mesh key keep 9 bits of texture */
 typedef char blocks_fit_below_items[(int)B_COUNT <= (int)I_STICK ? 1 : -1];
 int STATE_COUNT = B_COUNT;
 
@@ -333,7 +336,7 @@ static void shaped_states(void)
         snprintf(door[k], sizeof(door[k]), "facing=%s,half=%s,open=%s", FACING[f], h ? "upper" : "lower", o ? "true" : "false");
         b = add_state(B_DOOR, door[k]);
         b->shape = o ? OPEN[f] : SHUT[f];
-        if (h) memset(b->tex, T_DOOR_TOP, 6);
+        if (h) tex_all(b, T_DOOR_TOP);
     }
     for (f = 0; f < 4; f++) {
         BlockInfo *b;
@@ -409,13 +412,13 @@ static void redstone_states(void)
         if (!k && f == 4) continue;
         snprintf(rtorch[i], sizeof(rtorch[i]), "facing=%s,lit=%s", DIR6[d], k ? "false" : "true");
         b = add_state(B_REDSTONE_TORCH, rtorch[i++]);
-        if (k) { memset(b->tex, T_RTORCH_OFF, 6); b->emit = 0; }
+        if (k) { tex_all(b, T_RTORCH_OFF); b->emit = 0; }
         if (d < 4) wall_torch(b, d, k ? T_RTORCH_OFF_LEAN : T_RTORCH_ON_LEAN);
     }
     for (p = 1; p <= 15; p++) {
         snprintf(wire[p], sizeof(wire[p]), "power=%d", p);
         b = add_state(B_WIRE, wire[p]);
-        memset(b->tex, T_WIRE_ON, 6);
+        tex_all(b, T_WIRE_ON);
         b->level = (uint8_t)p;                     /* the renderer can dim the dust by its power */
     }
     for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 5; f++) {
@@ -424,7 +427,7 @@ static void redstone_states(void)
         snprintf(lever[i], sizeof(lever[i]), "facing=%s,powered=%s", DIR6[d], k ? "true" : "false");
         b = add_state(B_LEVER, lever[i++]);
         b->shape = d < 4 ? KNOB[d] : SHAPE_KNOB_DOWN;
-        if (k) memset(b->tex, T_LEVER_ON, 6);
+        if (k) tex_all(b, T_LEVER_ON);
     }
     for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 4; f++) {
         if (!k && !f) continue;
@@ -448,7 +451,7 @@ static void redstone_states(void)
             if (!k && f == 4) continue;
             snprintf(pist[p][i], sizeof(pist[p][i]), "facing=%s,extended=%s", DIR6[f], k ? "true" : "false");
             b = add_state(base, pist[p][i++]);
-            memset(b->tex, T_PISTON_SIDE, 6);
+            tex_all(b, T_PISTON_SIDE);
             b->tex[FACE[f]] = k ? T_PISTON_INNER : p ? T_STICKY_FACE : T_PISTON_FACE;
             b->tex[FACE[f] ^ 1] = T_PISTON_BACK;
             if (k) { b->shape = PBASE[f]; b->opaque = 0; }
@@ -459,7 +462,7 @@ static void redstone_states(void)
         if (!k && f == 4) continue;
         snprintf(head[i], sizeof(head[i]), "facing=%s,type=%s", DIR6[f], k ? "sticky" : "normal");
         b = add_state(B_PISTON_HEAD, head[i++]);
-        memset(b->tex, T_PISTON_SIDE, 6);
+        tex_all(b, T_PISTON_SIDE);
         b->tex[FACE[f]] = k ? T_STICKY_FACE : T_PISTON_FACE;
         b->shape = PHEAD[f];
     }
@@ -475,7 +478,7 @@ static void redstone_states(void)
             snprintf(door[i], sizeof(door[i]), "facing=%s,half=%s,open=%s,powered=true", DIR6[f], h ? "upper" : "lower", o ? "true" : "false");
             b = add_state(B_DOOR, door[i]);
             b->shape = o ? OPEN[f] : SHUT[f];
-            if (h) memset(b->tex, T_DOOR_TOP, 6);
+            if (h) tex_all(b, T_DOOR_TOP);
         }
     }
 }
@@ -500,7 +503,7 @@ static void gap_states(void)
                      o ? "true" : "false", p ? ",powered=true" : "");
             b = add_state(B_IRON_DOOR, door[p][i]);
             b->shape = o ? OPEN[f] : SHUT[f];
-            if (h) memset(b->tex, T_IRON_DOOR_TOP, 6);
+            if (h) tex_all(b, T_IRON_DOOR_TOP);
         }
     add_state(B_LEAVES, "persistent=true");           /* leaves the player put down never decay */
     add_state(B_BIRCH_LEAVES, "persistent=true");
@@ -540,7 +543,7 @@ static void wood_states(void)
             for (w = 0; w < 2; w++) {
                 BlockInfo *b = add_state(w ? B_SPRUCE_DOOR : B_BIRCH_DOOR, door[p][i]);
                 b->shape = o ? OPEN[f] : SHUT[f];
-                if (h) memset(b->tex, w ? T_SPRUCE_DOOR_TOP : T_BIRCH_DOOR_TOP, 6);
+                if (h) tex_all(b, w ? T_SPRUCE_DOOR_TOP : T_BIRCH_DOOR_TOP);
             }
         }
     for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 4; f++) {
@@ -574,7 +577,7 @@ static void home_states(void)
     for (k = 1; k < 8; k++) {
         snprintf(age[k], sizeof(age[k]), "age=%d", k);
         b = add_state(B_WHEAT, age[k]);
-        memset(b->tex, T_WHEAT + k, 6);
+        tex_all(b, T_WHEAT + k);
         b->level = (uint8_t)k;
         if (k == 7) b->drop = I_WHEAT;
     }
@@ -598,7 +601,7 @@ static void home_states(void)
             if (!f && !k) continue;
             snprintf(art[f * 4 + k], sizeof(art[0]), "facing=%s,art=%d", FACING[f], k);
             b = add_state(B_PAINTING, art[f * 4 + k]);
-            memset(b->tex, T_PAINTING_BACK, 6);
+            tex_all(b, T_PAINTING_BACK);
             b->tex[FRONT[f]] = (uint8_t)(T_PAINTING + k);
             b->shape = SHUT[f];
             b->level = (uint8_t)k;
@@ -629,12 +632,12 @@ static const char *const RAIL_SHAPE[10] = { "north_south", "east_west", "ascendi
                                             "ascending_south", "south_east", "south_west", "north_west", "north_east" };
 static void rail_look(BlockInfo *b, int sh, int on)
 {
-    uint8_t t = b->tex[0];
+    int t = b->tex[0];
     if (t == T_POWERED_RAIL_ON || t == T_DETECTOR_RAIL_ON) t--;
     if (t == T_RAIL_CORNER) t = T_RAIL;
     if (sh >= 6) t = T_RAIL_CORNER;
     else if (on) t++;
-    memset(b->tex, t, 6);
+    tex_all(b, t);
     b->level = (uint8_t)sh;
     b->shape = sh >= 2 && sh <= 5 ? SHAPE_RAIL_UP : SHAPE_FLAT;
 }
@@ -718,7 +721,7 @@ static void looks_states(void)
         BlockInfo *b;
         snprintf(art[f][k], sizeof(art[f][k]), "facing=%s,art=%d", FACING[f], 4 + k);
         b = add_state(B_PAINTING, art[f][k]);
-        memset(b->tex, T_PAINTING_BACK, 6);
+        tex_all(b, T_PAINTING_BACK);
         b->shape = (uint8_t)(SHAPE_ART_S + f);
         b->level = (uint8_t)(4 + k);
     }
@@ -727,7 +730,7 @@ static void looks_states(void)
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
-    static const struct { bid_t base; const char *props; uint8_t tex[6]; } X[] = {
+    static const struct { bid_t base; const char *props; uint16_t tex[6]; } X[] = {
         { B_LOG, "axis=x", { T_LOG_TOP, T_LOG_TOP, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE } },
         { B_LOG, "axis=z", { T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_TOP, T_LOG_TOP } },
         { B_BIRCH_LOG,  "axis=x", { T_LOG_TOP, T_LOG_TOP, T_BIRCH_SIDE, T_BIRCH_SIDE, T_BIRCH_SIDE, T_BIRCH_SIDE } },
@@ -743,7 +746,7 @@ void registry_init(void)
         { B_CHEST,   "facing=west",  { C, K, V, V, C, C } },
     };
     /* 0.9.3: after every older state, so none of them moves */
-    static const struct { const char *props; uint8_t tex[6]; } LOCKED[] = {
+    static const struct { const char *props; uint16_t tex[6]; } LOCKED[] = {
         { "facing=north", { C, C, V, V, C, K } }, { "facing=east", { K, C, V, V, C, C } }, { "facing=west", { C, K, V, V, C, C } },
     };
     unsigned i;
@@ -754,7 +757,7 @@ void registry_init(void)
         BlockInfo *b = &BLOCKS[STATE_COUNT++];
         *b = BLOCKS[X[i].base];
         b->props = X[i].props;
-        memcpy(b->tex, X[i].tex, 6);
+        memcpy(b->tex, X[i].tex, sizeof(b->tex));
     }
     shaped_states();
     world_states();

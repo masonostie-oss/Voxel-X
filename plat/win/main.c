@@ -273,7 +273,7 @@ static void compile(const World *w, const Column *col, int sy, const SecSlot *s,
     int t, i, k, n = 0;
     memset(start, 0, sizeof(start));
     for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
-        t = c->q[i].tex;
+        t = QUAD_TEX(&c->q[i]);                         /* 1.3.1: 9 bits */
         if (t < T_COUNT && (t == T_WATER) == water) { start[t + 1]++; n++; }
     }
     if (n > order_cap) {
@@ -283,7 +283,7 @@ static void compile(const World *w, const Column *col, int sy, const SecSlot *s,
     }
     for (t = 0; t < T_COUNT; t++) { start[t + 1] += start[t]; fill[t] = start[t]; }
     if (n) for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
-        t = c->q[i].tex;
+        t = QUAD_TEX(&c->q[i]);
         if (t < T_COUNT && (t == T_WATER) == water) order[fill[t]++] = &c->q[i];
     }
     glNewList(list, GL_COMPILE);

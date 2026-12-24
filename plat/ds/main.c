@@ -308,11 +308,11 @@ static void sort_quads(int n, int dark, int most)
                 if (hi > b1) hi = b1;
             for (j = lo; j < hi; j++) {
                 const Quad *q = &c->q[j - b0];
-                p = q->tex == T_WATER ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
+                p = QUAD_TEX(q) == T_WATER ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
                 if (p == PASS_DARK && !dark) continue;
                 if (npick[p] >= (p == PASS_WATER ? MAX_SUBMIT : most)) continue;
                 if (!faces_eye(q, v)) continue;
-                if (IS_NEAR_PLANT_TEX(q->tex) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */
+                if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */
                 if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
                 if (!quad_view_in(&qview, &v->qb, q)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
                 picks[p][npick[p]].q = q;
@@ -340,8 +340,8 @@ static void draw_pass(int pass, int *budget)
             glPushMatrix();
             glTranslatef32(v->x / 4, v->y / 4, v->z / 4);
         }
-        if (q->tex != last) {
-            last = q->tex;
+        if (QUAD_TEX(q) != last) {
+            last = QUAD_TEX(q);
             glBindTexture(GL_TEXTURE_2D, tex_of(last));
             tk = tint_kind(last);
         }
@@ -350,7 +350,7 @@ static void draw_pass(int pass, int *budget)
         col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
         /* 0.9.6: biome colours from the column. A face a block or less across (leaves, mostly) takes one; a wider
          * one (merged grass) one at each corner, so borders blend */
-        if (tk && ((q->face & QUAD_FINE) ? q->w > 4 || q->h > 4 : q->w > 1 || q->h > 1)) {
+        if (tk && ((q->face & QUAD_FINE) ? q->w > 4 || QUAD_H(q) > 4 : q->w > 1 || QUAD_H(q) > 1)) {
             const uint8_t *m = lv_mul[col & 31];
             const uint16_t *tt = v->col->tint[tk - 1];
             for (k = 0; k < 4; k++) {

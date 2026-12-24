@@ -114,7 +114,7 @@ typedef struct {
     uint8_t solid;        /* collides */
     uint8_t opaque;       /* hides faces behind it, blocks light */
     uint8_t emit;         /* block light 0..15 */
-    uint8_t tex[6];       /* per face: +x -x +y -y +z -z */
+    uint16_t tex[6];      /* per face: +x -x +y -y +z -z (1.3.1: 16 bits; a quad keeps 9, see Quad) */
     uint16_t drop;        /* item given when broken in survival (an item id, see items) */
     uint8_t hard;         /* hardness in tenths; 255 = cannot be broken */
     uint8_t tool;         /* TOOL_* that digs it fastest */
@@ -202,6 +202,11 @@ typedef struct {
  * a FINE quad (a face of a slab, stair or door) has them in quarter blocks instead. */
 /* light: high 4 bits sky light, low 4 bits block light; the renderer dims sky light at night */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
+/* 1.3.1: a texture number has 9 bits. tex holds the low 8 and h's top bit the 9th (h is at most 64): read them with
+ * QUAD_TEX and QUAD_H, never q->tex or q->h alone, and set both with quad_tex_set once h is in place */
+#define QUAD_H(q)   ((q)->h & 127)
+#define QUAD_TEX(q) ((int)(q)->tex | ((q)->h & 128) << 1)
+static inline void quad_tex_set(Quad *q, int t) { q->tex = (uint8_t)t; q->h = (uint8_t)((q->h & 127) | (t >> 8 & 1) << 7); }
 /* the light a quad shows with the sky dimmed by dark (0 day .. 11 night) */
 #define QUAD_LIGHT_(l, dark) ((((l) >> 4) - (dark)) > ((l) & 15) ? (((l) >> 4) - (dark)) : ((l) & 15))
 #define QUAD_LIGHT(l, dark) (QUAD_LIGHT_(l, dark) > 15 ? 15 : QUAD_LIGHT_(l, dark))   /* dark < 0 (the Nether) lifts it, up to 15 */

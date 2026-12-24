@@ -982,7 +982,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
                 if (front && ds_cull) {                /* what plat/ds skips: unlit faces under open sky, far plants */
                     int32_t dx = fx_floor(vx) + 8, dy = fx_floor(vy) + 8, dz = fx_floor(vz) + 8;
                     if (q->light == 0 && sky_open) front = 0;
-                    if (IS_NEAR_PLANT_TEX(q->tex) && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
+                    if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
                     if (front && !quad_within(q, vx, vy, vz, DS_REACH(w))) front = 0;   /* 0.7.6: the round view */
                 }
                 if (front) { ds_tests++; front = quad_in_view(&view, q, vx, vy, vz); }   /* only what is inside the view (plat/ds tests it too); 0.9.1: counted */
@@ -1830,7 +1830,7 @@ static int wire_tex(World *w, int32_t x, int32_t y, int32_t z)
     c = world_column(w, x >> 4, z >> 4);
     for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
         const Quad *q = &m->q[i];
-        if ((q->face & QUAD_FINE) && QUAD_FACE(q) == 2 && q->x == (x & 15) * 4 && q->y == (y & 15) * 4 && q->z == (z & 15) * 4) return q->tex;
+        if ((q->face & QUAD_FINE) && QUAD_FACE(q) == 2 && q->x == (x & 15) * 4 && q->y == (y & 15) * 4 && q->z == (z & 15) * 4) return QUAD_TEX(q);
     }
     return -1;
 }
@@ -4260,7 +4260,7 @@ static void test_ride09(void)
         uint8_t pos[4][3], uv[4][2];
         int lo = 255, hi = 0;
         for (mc = c ? c->sec[101 >> 4]->mesh : NULL; mc; mc = mc->next) for (i = 0; i < mc->n; i++) {
-            if (mc->q[i].tex != T_RAIL || !(mc->q[i].face & QUAD_SLOPE)) continue;
+            if (QUAD_TEX(&mc->q[i]) != T_RAIL || !(mc->q[i].face & QUAD_SLOPE)) continue;
             quad_corners(&mc->q[i], pos, uv);
             for (k = 0; k < 4; k++) { if (pos[k][1] < lo) lo = pos[k][1]; if (pos[k][1] > hi) hi = pos[k][1]; }
         }
@@ -6842,7 +6842,7 @@ static void test_bugs12(void)
             const Quad *q = &m->q[i];
             uint8_t pos[4][3], uv[4][2];
             int j, ax = OUTZ[d] ? 2 : 0, sg = OUTZ[d] + OUTX[d], tlo = 999, thi = -1, blo = 999, bhi = -1;
-            if (q->tex != T_TORCH && q->tex != T_TORCH_LEAN && q->tex != T_TORCH_LEAN_R) continue;
+            if (QUAD_TEX(q) != T_TORCH && QUAD_TEX(q) != T_TORCH_LEAN && QUAD_TEX(q) != T_TORCH_LEAN_R) continue;
             n++;
             quad_corners(q, pos, uv);
             for (j = 0; j < 4; j++) {
