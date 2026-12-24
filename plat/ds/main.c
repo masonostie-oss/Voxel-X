@@ -132,10 +132,11 @@ static void gfx_setup(void)
 
 #define MAX_R 3                         /* largest radius the DS front end supports */
 
-typedef struct { const SecSlot *s; fx32 x, y, z; int32_t dist; const Column *col; } Visible;   /* 0.9.6: col */
+typedef struct { const SecSlot *s; QuadBase qb; fx32 x, y, z; int32_t dist; const Column *col; } Visible;   /* 0.9.6: col */
 static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
 static ViewAuto view_auto;             /* 1.2.4: the Auto view */
 static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
+static QuadView qview;                    /* 1.2.4: the same, as tables (quad_view_in) */
 #define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y)
 static Visible vis[MAX_VIS];
 
@@ -165,6 +166,7 @@ static int gather(const Scene *sc)
             dz = fx_floor(v.z) + 8;
             v.dist = dx * dx + dy * dy + dz * dz;
             if (v.dist > (reach + 14) * (reach + 14)) continue;    /* 0.7.6: wholly past the round view */
+            quad_base_set(&qview, &v.qb, v.x, v.y, v.z);   /* 1.2.4 */
             for (j = n++; j > 0 && vis[j - 1].dist > v.dist; j--) vis[j] = vis[j - 1];
             vis[j] = v;
         }
@@ -278,7 +280,7 @@ static void sort_quads(int n, int dark, int most)
                 if (!faces_eye(q, v)) continue;
                 if (IS_NEAR_PLANT_TEX(q->tex) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */
                 if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
-                if (!quad_in_view(&view, q, v->x, v->y, v->z)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
+                if (!quad_view_in(&qview, &v->qb, q)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
                 picks[p][npick[p]].q = q;
                 picks[p][npick[p]].vi = (uint16_t)i;
                 npick[p]++;
@@ -920,6 +922,7 @@ static int draw_world(const Scene *sc)
 
     if (sc->has_target) draw_outline(sc);
     view_set(&view, sc->yaw, sc->pitch, sc->fov < 70 ? 963 : 3824, sc->fov < 70 ? 722 : 2868);
+    quad_view_set(&qview, &view);              /* 1.2.4 */
     n = gather(sc);
     budget -= KEEP_FOR_THINGS;                  /* 0.7.6: the ground never crowds out creatures, drops and the hand */
     /* Unlit faces only matter away from open sky (caves, sealed rooms). */

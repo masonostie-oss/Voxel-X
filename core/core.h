@@ -387,6 +387,16 @@ typedef struct { fx32 sy, cy, sp, cp, tx, ty; } Frustum;
 void view_set(Frustum *v, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
 int  view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R);
 int  quad_in_view(const Frustum *v, const Quad *q, fx32 rx, fx32 ry, fx32 rz);   /* rel = section corner minus eye */
+/* 1.2.4: quad_in_view's answer, quicker for many quads of one section. The view's depth, side and up are linear, so a
+ * quad's are its section corner's plus a table entry for each axis: no multiplying per quad but two. Where that sum is
+ * within QV_EPS of the edge (well over its rounding), quad_in_view itself decides, so the answer is always the same */
+#define QV_STEPS 131                  /* offsets of 512 (an eighth of a block): a fine quad's 2x + 1, a block's 8x + 4 */
+#define QV_EPS 512
+typedef struct { const Frustum *v; int32_t t[3][3][QV_STEPS]; } QuadView;   /* [depth, side, up][x, y, z][step] */
+typedef struct { fx32 rx, ry, rz, d, s, u; } QuadBase;                          /* a section corner, minus the eye */
+void quad_view_set(QuadView *qv, const Frustum *v);
+void quad_base_set(const QuadView *qv, QuadBase *b, fx32 rx, fx32 ry, fx32 rz);
+int  quad_view_in(const QuadView *qv, const QuadBase *b, const Quad *q);
 #define DS_REACH(w) ((w)->dim >= 7 ? 32 : 24)   /* DSi view, blocks: Far loads 3 columns out, Near 2 */
 /* 1.2.4: the DSi's Auto view: drawn out to 24 to 32 blocks (with Far's columns loaded), whatever holds 30 frames a second.
  * Two frames in a row slower than that take it 2 blocks in; 3 seconds with none take it 1 block out. Drawing only */
