@@ -485,7 +485,7 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
     if (plant == B_DEAD_BUSH) return b == B_SAND;
     if (plant == B_WHEAT) return b == B_FARMLAND;       /* 0.8 */
     if (plant == B_SNOW_LAYER) return sim_snow_holds(below);   /* 0.9.4: as in Beta, leaves hold it too */
-    if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM)
+    if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM || plant == B_AMETHYST_CLUSTER)   /* 1.3: a cluster too */
         return BLOCKS[below].solid && BLOCKS[below].opaque;
     if (plant == B_SUGAR_CANE) {                        /* on cane, or on ground that touches water */
         static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
@@ -1254,6 +1254,9 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (id == B_CLAY || id == B_SNOW) k.count = 4;
         if (id == B_SMOOTH_STONE) k.count = 2;
         if (id == B_BOOKSHELF) k.count = 3;             /* 0.8: three books, as in Beta */
+        if (id == B_COPPER_ORE) k.count = (uint8_t)(2 + rand_next(s) % (COPPER_DROP_MOST - 1));   /* 1.3 */
+        if (id == B_NITRE_ORE) k.count = (uint8_t)(1 + rand_next(s) % NITRE_DROP_MOST);
+        if (id == B_AMETHYST_CLUSTER) k.count = (uint8_t)(tool && tool->tool == TOOL_PICK ? 4 : 2);
         if (id == B_BROWN_CAP || id == B_RED_CAP) {     /* 0.9.7: 0 to 2 small mushrooms, mostly none (Beta 1.8) */
             int n = (int)(rand_next(s) % 10) - 7;
             k.count = (uint8_t)(n > 0 ? n : 0);
@@ -1958,6 +1961,8 @@ static void grow_tick(World *w, Sim *s)
         else if (BLOCKS[id].liquid == LIQ_WATER && BLOCKS[id].level) sim_sound(s, SND_WATER, x, y, z, 1);   /* running water */
         else if (state_base(id) == B_FIRE) schedule(w, s, x, y, z);   /* 0.9.1: a fire left out of a full update list gets its turn back */
         else if (base == B_LOCKED_CHEST) set_block(w, s, x, y, z, B_AIR);   /* 0.9.3: as in Beta, its first random tick takes it */
+        else if (id == B_BUDDING_AMETHYST && y + 1 < WORLD_H && (h >> 12) % AMETHYST_GROW == 0
+                 && world_get(w, x, y + 1, z) == B_AIR) set_block(w, s, x, y + 1, z, B_AMETHYST_CLUSTER);   /* 1.3: a cluster on top */
         {                                               /* 0.8: crops and farmland get turns of their own. The pick above is a
                                                          * CRC, so the same cell often comes up three times in a few ticks; a
                                                          * multiplying hash spreads these turns out, one roll each */

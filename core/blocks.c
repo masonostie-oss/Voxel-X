@@ -31,7 +31,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLK("Glass",       "glass",          NULL,          1, 0,  0, T_GLASS,       T_GLASS,       T_GLASS,      B_AIR,        3, TOOL_NONE,   0),
     BLK("Bedrock",     "bedrock",        NULL,          1, 1,  0, T_BEDROCK,     T_BEDROCK,     T_BEDROCK,    B_AIR,      255, TOOL_NONE,   0),
     BLK("Coal ore",    "coal_ore",       NULL,          1, 1,  0, T_COAL_ORE,    T_COAL_ORE,    T_COAL_ORE,   I_COAL,      30, TOOL_PICK,   1),
-    BLK("Iron ore",    "iron_ore",       NULL,          1, 1,  0, T_IRON_ORE,    T_IRON_ORE,    T_IRON_ORE,   B_IRON_ORE,  30, TOOL_PICK,   2),
+    BLK("Iron ore",    "iron_ore",       NULL,          1, 1,  0, T_IRON_ORE,    T_IRON_ORE,    T_IRON_ORE,   I_RAW_IRON,  30, TOOL_PICK,   2),
     BLK("Lamp",        "lamp",           NULL,          1, 1, 14, T_LAMP,        T_LAMP,        T_LAMP,       B_LAMP,       3, TOOL_NONE,   0),
     BLK("Brick",       "bricks",         NULL,          1, 1,  0, T_BRICK,       T_BRICK,       T_BRICK,      B_BRICK,     20, TOOL_PICK,   1),
     BLK("Crafting table", "crafting_table", NULL,       1, 1,  0, T_TABLE_TOP,   T_TABLE_SIDE,  T_PLANKS,     B_TABLE,     25, TOOL_AXE,    0),
@@ -45,7 +45,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     /*  display        file name         solid opaque top              side              bottom           drop          hard tool        tier flags */
     BLF("Gravel",      "gravel",         1, 1, T_GRAVEL,        T_GRAVEL,         T_GRAVEL,        B_GRAVEL,       6, TOOL_SHOVEL, 0, BF_FALLS),
     BLF("Sandstone",   "sandstone",      1, 1, T_SANDSTONE_TOP, T_SANDSTONE_SIDE, T_SANDSTONE_TOP, B_SANDSTONE,    8, TOOL_PICK,   1, 0),
-    BLF("Gold ore",    "gold_ore",       1, 1, T_GOLD_ORE,      T_GOLD_ORE,       T_GOLD_ORE,      B_GOLD_ORE,    30, TOOL_PICK,   3, 0),
+    BLF("Gold ore",    "gold_ore",       1, 1, T_GOLD_ORE,      T_GOLD_ORE,       T_GOLD_ORE,      I_RAW_GOLD,    30, TOOL_PICK,   3, 0),
     BLF("Diamond ore", "diamond_ore",    1, 1, T_DIAMOND_ORE,   T_DIAMOND_ORE,    T_DIAMOND_ORE,   I_DIAMOND,     30, TOOL_PICK,   3, 0),
     { "Lava", "lava", NULL, 0, 1, 15, { T_LAVA, T_LAVA, T_LAVA, T_LAVA, T_LAVA, T_LAVA }, B_AIR, 255, TOOL_NONE, 0, SHAPE_CUBE, LIQ_LAVA, 0, 0 },
     BLF("Obsidian",    "obsidian",       1, 1, T_OBSIDIAN,      T_OBSIDIAN,       T_OBSIDIAN,      B_OBSIDIAN,   250, TOOL_PICK,   4, 0),
@@ -192,9 +192,43 @@ BlockInfo BLOCKS[STATE_MAX] = {
     { "Red mushroom block", "red_mushroom_block", NULL, 1, 1, 0, { T_RED_CAP, T_RED_CAP, T_RED_CAP, T_MUSH_PORES, T_RED_CAP, T_RED_CAP },
       B_RED_MUSHROOM, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
     { "Mushroom stem", "mushroom_stem", NULL, 1, 1, 0, { T_MUSH_STEM, T_MUSH_STEM, T_MUSH_PORES, T_MUSH_PORES, T_MUSH_STEM, T_MUSH_STEM },
-      B_AIR, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_AIR, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },    /* 1.3: new stones and ores. The mesh key now holds any texture, so these are plain cubes that merge into big quads.
+     * Deepslate is shown as shale (Minecraft's own word stays only in the saved name, for later conversion) */
+#define CUBE(disp, idn, tex, dr, hd, tl, tr) \
+    { disp, idn, NULL, 1, 1, 0, { tex, tex, tex, tex, tex, tex }, dr, hd, tl, tr, SHAPE_CUBE, 0, 0, 0 }
+    CUBE("Granite",            "granite",            T_GRANITE,            B_GRANITE,            15, TOOL_PICK, 1),
+    CUBE("Polished granite",   "polished_granite",   T_POLISHED_GRANITE,   B_POLISHED_GRANITE,   15, TOOL_PICK, 1),
+    CUBE("Diorite",            "diorite",            T_DIORITE,            B_DIORITE,            15, TOOL_PICK, 1),
+    CUBE("Polished diorite",   "polished_diorite",   T_POLISHED_DIORITE,   B_POLISHED_DIORITE,   15, TOOL_PICK, 1),
+    CUBE("Andesite",           "andesite",           T_ANDESITE,           B_ANDESITE,           15, TOOL_PICK, 1),
+    CUBE("Polished andesite",  "polished_andesite",  T_POLISHED_ANDESITE,  B_POLISHED_ANDESITE,  15, TOOL_PICK, 1),
+    CUBE("Tuff",               "tuff",               T_TUFF,               B_TUFF,               15, TOOL_PICK, 1),
+    CUBE("Calcite",            "calcite",            T_CALCITE,            B_CALCITE,             8, TOOL_PICK, 1),
+    CUBE("Shale",              "deepslate",          T_SHALE,              B_COBBLED_DEEPSLATE,  30, TOOL_PICK, 1),
+    CUBE("Cobbled shale",      "cobbled_deepslate",  T_COBBLED_SHALE,      B_COBBLED_DEEPSLATE,  35, TOOL_PICK, 1),
+    CUBE("Polished shale",     "polished_deepslate", T_POLISHED_SHALE,     B_POLISHED_DEEPSLATE, 35, TOOL_PICK, 1),
+    CUBE("Shale bricks",       "deepslate_bricks",   T_SHALE_BRICKS,       B_DEEPSLATE_BRICKS,   35, TOOL_PICK, 1),
+    CUBE("Shale tiles",        "deepslate_tiles",    T_SHALE_TILES,        B_DEEPSLATE_TILES,    35, TOOL_PICK, 1),
+    CUBE("Chiseled shale",     "chiseled_deepslate", T_CHISELED_SHALE,     B_CHISELED_DEEPSLATE, 35, TOOL_PICK, 1),
+    CUBE("Copper ore",         "copper_ore",         T_COPPER_ORE,         I_RAW_COPPER,         30, TOOL_PICK, 2),
+    CUBE("Emerald ore",        "emerald_ore",        T_EMERALD_ORE,        I_EMERALD,            30, TOOL_PICK, 3),
+    CUBE("Nitre vein",         "nitre_ore",          T_NITRE_ORE,          I_NITRE,              20, TOOL_PICK, 1),   /* our own: gunpowder's saltpetre */
+    CUBE("Coal block",         "coal_block",         T_COAL_BLOCK,         B_COAL_BLOCK,         50, TOOL_PICK, 1),
+    CUBE("Raw iron block",     "raw_iron_block",     T_RAW_IRON_BLOCK,     B_RAW_IRON_BLOCK,     50, TOOL_PICK, 2),
+    CUBE("Raw gold block",     "raw_gold_block",     T_RAW_GOLD_BLOCK,     B_RAW_GOLD_BLOCK,     50, TOOL_PICK, 3),
+    CUBE("Raw copper block",   "raw_copper_block",   T_RAW_COPPER_BLOCK,   B_RAW_COPPER_BLOCK,   50, TOOL_PICK, 2),
+    CUBE("Copper block",       "copper_block",       T_COPPER_BLOCK,       B_COPPER_BLOCK,       30, TOOL_PICK, 2),
+    CUBE("Emerald block",      "emerald_block",      T_EMERALD_BLOCK,      B_EMERALD_BLOCK,      50, TOOL_PICK, 3),
+    CUBE("Amethyst block",     "amethyst_block",     T_AMETHYST_BLOCK,     B_AMETHYST_BLOCK,     15, TOOL_PICK, 1),
+    CUBE("Budding amethyst",   "budding_amethyst",   T_BUDDING_AMETHYST,   B_AIR,                15, TOOL_PICK, 1),   /* grows clusters; never an item in survival */
+    { "Amethyst cluster", "amethyst_cluster", NULL, 0, 0, 5, { T_AMETHYST_CLUSTER, T_AMETHYST_CLUSTER, T_AMETHYST_CLUSTER, T_AMETHYST_CLUSTER,
+      T_AMETHYST_CLUSTER, T_AMETHYST_CLUSTER }, I_AMETHYST_SHARD, 15, TOOL_PICK, 0, SHAPE_CROSS, 0, 0, BF_PLANT },   /* sits on a block, as a plant does */
+    { "Tinted glass", "tinted_glass", NULL, 1, 0, 0, { T_TINTED_GLASS, T_TINTED_GLASS, T_TINTED_GLASS, T_TINTED_GLASS, T_TINTED_GLASS, T_TINTED_GLASS },
+      B_TINTED_GLASS, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },           /* see-through as glass is, but no light passes (LIGHT_COST) */
+#undef CUBE
 };
-typedef char whole_cube_tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* whole cubes: see mesh.c */
+typedef char tex_fits_quad[T_COUNT <= 256 ? 1 : -1];   /* 1.3: a quad keeps its texture in a byte, as the mesh key does */
+typedef char blocks_fit_below_items[(int)B_COUNT <= (int)I_STICK ? 1 : -1];
 int STATE_COUNT = B_COUNT;
 
 /* extra states: a copy of the default state with different properties and faces */
@@ -646,7 +680,7 @@ static void block_tables(void)
         BLOCK_FL[i] = (uint8_t)((i == B_AIR ? BFL_AIR : 0) | (b->opaque ? BFL_OPAQUE : 0) | (b->shape ? BFL_SHAPE : 0)
                                 | (b->shape == SHAPE_LAYER ? BFL_LAYER : 0) | (b->shape == SHAPE_FLAT ? BFL_FLAT : 0)
                                 | (b->opaque && !b->shape && !leaves ? BFL_CUBE : 0) | (leaves ? BFL_LEAVES : 0) | (b->emit ? BFL_EMIT : 0));
-        LIGHT_COST[i] = (uint8_t)(b->opaque ? 15 : (b->liquid == LIQ_WATER || leaves || i == B_ICE) ? 2 : 1);
+        LIGHT_COST[i] = (uint8_t)(b->opaque || i == B_TINTED_GLASS ? 15 : (b->liquid == LIQ_WATER || leaves || i == B_ICE) ? 2 : 1);   /* 1.3: tinted glass */
     }
     tables_ready = 1;
 }

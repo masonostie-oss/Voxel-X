@@ -114,6 +114,7 @@ static struct {
     int pad_look, pad_invert, pad_rumble;   /* 0.9.2 (PC): stick look speed 1..5, invert it, vibration */
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
+    int spy;                            /* 1.3: looking through a spyglass this frame (use held with one in hand) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
     char wfolder[64];                   /* 0.9: the world picked in the worlds list */
     WorldInfo winfo;
@@ -2189,6 +2190,8 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 
     A.ms_total = (int)(((unsigned)A.ms_total + (unsigned)ms) & 0x3FFFFFFFu);   /* 0.9: the falling rain's clock */
     A.zoomed = A.p.is_ds ? A.zoom_on : (in->held & K_ZOOM) != 0;   /* 0.7.5: hold C on the PC; a button on the DSi */
+    A.spy = A.sim.inv.s[A.sim.inv.sel].item == I_SPYGLASS && (in->held & K_PLACE) != 0;   /* 1.3: twice the Zoom button's reach */
+    if (A.spy) A.zoomed = 1;
     if (A.p.is_ds) {                                    /* bottom screen */
         /* stylus: tap a slot, or drag anywhere above the hotbar to look */
         if (in->ptr_down) {
@@ -2502,7 +2505,11 @@ static const item_t ITEM_ROWS[] = {
     B_SPRUCE_LOG, B_SPRUCE_PLANKS, B_SPRUCE_SLAB, B_SPRUCE_STAIRS, B_SPRUCE_DOOR, B_SPRUCE_PLATE, B_SPRUCE_BUTTON, ROW,
     B_COBBLE, B_MOSSY_COBBLE, B_COBBLE_SLAB, B_COBBLE_STAIRS, B_STONE, B_STONE_PLATE, B_BUTTON, B_STONE_SLAB, B_SMOOTH_STONE, ROW,
     B_SANDSTONE, B_SANDSTONE_SLAB, B_BRICK, B_GLASS, B_BOOKSHELF, B_IRON_DOOR, ROW,
-    B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK,
+    B_GRANITE, B_POLISHED_GRANITE, B_DIORITE, B_POLISHED_DIORITE, B_ANDESITE, B_POLISHED_ANDESITE, B_TUFF, B_CALCITE, ROW,   /* 1.3 */
+    B_DEEPSLATE, B_COBBLED_DEEPSLATE, B_POLISHED_DEEPSLATE, B_DEEPSLATE_BRICKS, B_DEEPSLATE_TILES, B_CHISELED_DEEPSLATE, ROW,
+    B_TINTED_GLASS, B_AMETHYST_BLOCK, ROW,
+    B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK, B_COPPER_BLOCK, B_EMERALD_BLOCK, B_COAL_BLOCK, ROW,
+    B_RAW_IRON_BLOCK, B_RAW_GOLD_BLOCK, B_RAW_COPPER_BLOCK,
     GROUP(G_HOME),
     B_TABLE, B_FURNACE, B_CHEST, B_BED, B_JUKEBOX, B_NOTE_BLOCK, ROW,
     B_TORCH, B_LAMP, B_JACK_O_LANTERN, ROW,
@@ -2517,7 +2524,8 @@ static const item_t ITEM_ROWS[] = {
     B_GRASS, B_DIRT, B_SAND, B_GRAVEL, B_CLAY, B_SNOW, B_SNOW_LAYER, B_ICE, B_OBSIDIAN, B_BEDROCK, ROW,
     B_LEAVES, B_BIRCH_LEAVES, B_SPRUCE_LEAVES, B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, ROW,
     B_TALL_GRASS, B_FERN, B_DEAD_BUSH, B_DANDELION, B_ROSE, B_SUGAR_CANE, B_CACTUS, B_PUMPKIN, B_BROWN_MUSHROOM, B_RED_MUSHROOM, ROW,
-    B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, ROW,
+    B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, ROW,
+    B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_AMETHYST_CLUSTER, ROW,   /* 1.3 */
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,
     B_WATER, I_WATER_BUCKET, I_LAVA_BUCKET, B_SPONGE, B_COBWEB, B_SPAWNER, B_LOCKED_CHEST,
     GROUP(G_SPARK),
@@ -2531,14 +2539,15 @@ static const item_t ITEM_ROWS[] = {
     I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD, I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, ROW,
     I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS, ROW,
     I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
-    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP,
+    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP, I_SPYGLASS,
     GROUP(G_FOOD),
     I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, ROW,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_RAW_FISH, I_COOKED_FISH, ROW,
     I_SEEDS, I_WHEAT, I_SUGAR, I_EGG, I_MILK_BUCKET, I_BOWL,
     GROUP(G_ITEMS),
     I_STICK, I_COAL, I_CHARCOAL, I_FLINT, I_BRICK, I_CLAY_BALL, I_SNOWBALL, ROW,
-    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, ROW,
+    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, I_COPPER_INGOT, I_EMERALD, ROW,
+    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_NITRE, I_AMETHYST_SHARD, ROW,                                              /* 1.3 */
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_GUNPOWDER, ROW,
     I_PAPER, I_BOOK,
     ROWS_END
@@ -3690,7 +3699,7 @@ static void pano_frame(int ms)
         A.w.checkpoint = NULL;
         init_world_mem();
         world_reset(&A.w, PANO_SEED, NULL);
-        A.w.gen = GEN_VERSION;
+        A.w.gen = PANO_GEN;
         world_set_center(&A.w, floor_shift(PANO_X, 4), floor_shift(PANO_Z, 4));
         A.pano = PANO_LOAD;
     }
@@ -4593,7 +4602,8 @@ void app_scene(Scene *s)
     }
     s->held = sim_held(&A.sim);
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
-    s->fov = A.p.is_ds ? (A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
+    s->fov = A.p.is_ds ? (A.spy ? 10 : A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
+    if (A.spy && !A.p.is_ds) s->fov = 10;              /* 1.3: a spyglass (the Zoom key gives a quarter of the view) */
     if (!A.p.is_ds && !A.zoomed) s->fov += s->fov * A.fov_kick / 1000;   /* 0.9.4: up to a tenth wider while sprinting */
     if (A.sneak_now) s->ey -= 328;   /* 0.9.4: the eye dips 0.08 while sneaking, as in Beta */
     if (A.bobbing && A.bob_amp) {                       /* 0.9.4: view bobbing, Beta's: a step's dip and a sway side to side */

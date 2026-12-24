@@ -796,3 +796,104 @@ void g6_nether(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
         }
     }
 }
+
+/* ---- 1.3: terrain 7, what it adds to terrain 6 (gen_section calls it after gen6_section, before dungeons) ----
+ * Blobs of granite, diorite and andesite through the stone, tuff deep down, copper veins, emeralds under high ground,
+ * nitre crusting cave walls and, now and then, a small amethyst geode in a shell of calcite. Everything replaces
+ * stone only (a geode, any solid rock), so terrain 6's caves, water, ores and springs stay where they were. */
+#define SALT_G7     0x6A79u
+#define SALT_NITRE  0x6A83u
+#define SALT_GEODE  0x6A97u
+static const OreKind ORES7[7] = {
+    { 10, 33, 80 }, { 10, 33, 80 }, { 10, 33, 80 }, { 4, 33, 20 },   /* granite, diorite, andesite, tuff */
+    { 10, 10, 96 }, { 3, 2, 32 },                                     /* copper, emerald (high ground only) */
+    { 0, 0, 0 } };
+static const bid_t ORE7_ID[6] = { B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_COPPER_ORE, B_EMERALD_ORE };
+#define ORE7_TRIES 47
+typedef struct { uint64_t seed; int32_t cx, cz; int ok; uint8_t xz[ORE7_TRIES], y[ORE7_TRIES]; uint32_t vs[ORE7_TRIES]; } Ore7Chunk;
+static Ore7Chunk ore7_cache[16];
+
+static const Ore7Chunk *ore7_get(uint64_t seed, int32_t cx, int32_t cz)
+{
+    Ore7Chunk *e = &ore7_cache[(cx & 3) | ((cz & 3) << 2)];
+    uint32_t rs;
+    int k, t, n = 0;
+    if (e->ok && e->seed == seed && e->cx == cx && e->cz == cz) return e;
+    rs = gen_hash(seed, cx, 0x0E, cz, SALT_G7) | 1u;
+    for (k = 0; k < 6; k++) for (t = 0; t < ORES7[k].tries; t++, n++) {
+        e->xz[n] = (uint8_t)(rnd(&rs, 16) | (rnd(&rs, 16) << 4));
+        e->y[n] = (uint8_t)rnd(&rs, ORES7[k].top);
+        e->vs[n] = xs(&rs);
+    }
+    e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1;
+    return e;
+}
+
+/* a geode's middle in this chunk, if it has one: about one chunk in 24, wholly inside the chunk, y 8 to 39 */
+static int geode_at(uint64_t seed, int32_t cx, int32_t cz, int *gx, int *gy, int *gz)
+{
+    uint32_t r = gen_hash(seed, cx, 0x0F, cz, SALT_GEODE) | 1u;
+    if (rnd(&r, 24)) return 0;
+    *gx = 5 + rnd(&r, 6); *gz = 5 + rnd(&r, 6); *gy = 8 + rnd(&r, 32);
+    return 1;
+}
+#define GEODE_AIR 9                                     /* squared distances: hollow inside, amethyst, then calcite */
+#define GEODE_AMETHYST 16
+#define GEODE_CALCITE 25
+static int geode_budding(uint64_t seed, int32_t x, int y, int32_t z) { return (gen_hash(seed, x, y, z, SALT_GEODE + 1) & 7) == 0; }
+
+int g7_extras(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    const G6Col *col = g6_col(seed, cx, cz);
+    int32_t i, j;
+    int oy = sy * 16, k, t, n, x, y, z, lamps = 0, high = col->maxh >= 88, gx, gy, gz;
+    OreCtx o;
+    if (oy <= col->maxh) {
+        o.seed = seed; o.cx = cx; o.cz = cz; o.sy = sy; o.m[0] = o.m[1] = NULL;
+        for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+            const Ore7Chunk *e = ore7_get(seed, cx + i, cz + j);
+            int hi = i || j ? g6_col(seed, cx + i, cz + j)->maxh >= 88 : high;
+            col = g6_col(seed, cx, cz);                 /* the cache holds one column: ask for this one again */
+            for (n = k = 0; k < 6; k++) {
+                const OreKind *ok = &ORES7[k];
+                int reach = (ok->n >> 3) + 2;
+                for (t = 0; t < ok->tries; t++, n++) {
+                    int vx = i * 16 + (e->xz[n] & 15), vz = j * 16 + (e->xz[n] >> 4), vy = e->y[n];
+                    if (k == 5 && !hi) continue;
+                    if (vy + reach < oy || vy - reach > oy + 15 || vx + reach < 0 || vx - reach > 15 || vz + reach < 0 || vz - reach > 15) continue;
+                    vein(&o, cx * 16 + vx, vy, cz * 16 + vz, ok->n, e->vs[n], ORE7_ID[k], cx * 16, oy, cz * 16, out);
+                }
+            }
+        }
+        /* nitre: in patches (about one 4 x 4 x 4 cube in 20), on stone that touches the open air of a cave, under y 64 */
+        if (oy < 64) for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+            int32_t wx = cx * 16 + x, wz = cz * 16 + z;
+            int wy = oy + y;
+            bid_t *p = &out[CIDX(x, y, z)];
+            if (*p != B_STONE || wy >= 64 || wy < 4) continue;
+            if (!((x > 0 && out[CIDX(x - 1, y, z)] == B_AIR) || (x < 15 && out[CIDX(x + 1, y, z)] == B_AIR)
+                  || (z > 0 && out[CIDX(x, y, z - 1)] == B_AIR) || (z < 15 && out[CIDX(x, y, z + 1)] == B_AIR)
+                  || (y > 0 && out[CIDX(x, y - 1, z)] == B_AIR) || (y < 15 && out[CIDX(x, y + 1, z)] == B_AIR))) continue;
+            if (gen_hash(seed, wx >> 2, wy >> 2, wz >> 2, SALT_NITRE) % 20u) continue;
+            if (gen_hash(seed, wx, wy, wz, SALT_NITRE + 1) & 1) *p = B_NITRE_ORE;
+        }
+    }
+    /* a geode wholly inside this chunk: hollow, lined with amethyst (some of it budding, with a cluster on top), in calcite */
+    if (geode_at(seed, cx, cz, &gx, &gy, &gz) && gy + 5 >= oy && gy - 5 <= oy + 15)
+        for (y = 0; y < 16; y++) for (z = gz - 5; z <= gz + 5; z++) for (x = gx - 5; x <= gx + 5; x++) {
+            int wy = oy + y, d = (x - gx) * (x - gx) + (wy - gy) * (wy - gy) + (z - gz) * (z - gz);
+            bid_t *p = &out[CIDX(x, y, z)], was = *p;
+            if (d > GEODE_CALCITE || !BLOCKS[was].solid || BLOCKS[was].liquid || was == B_BEDROCK) continue;
+            if (d > GEODE_AMETHYST) *p = B_CALCITE;
+            else if (d > GEODE_AIR) *p = geode_budding(seed, cx * 16 + x, wy, cz * 16 + z) ? B_BUDDING_AMETHYST : B_AMETHYST_BLOCK;
+            else {
+                int db = (x - gx) * (x - gx) + (wy - 1 - gy) * (wy - 1 - gy) + (z - gz) * (z - gz);   /* the cell under it */
+                *p = B_AIR;
+                if (db > GEODE_AIR && db <= GEODE_AMETHYST && geode_budding(seed, cx * 16 + x, wy - 1, cz * 16 + z)) {
+                    *p = B_AMETHYST_CLUSTER;
+                    lamps = 1;
+                }
+            }
+        }
+    return lamps;
+}

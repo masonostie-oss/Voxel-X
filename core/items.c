@@ -119,7 +119,15 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Storage minecart","chest_minecart", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Powered minecart","furnace_minecart",1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Music disc Dusk", "music_disc_13",   1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Music disc Lantern", "music_disc_cat",  1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Music disc Lantern", "music_disc_cat",  1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },    /* 1.3: new stones and ores */
+    { "Raw iron",       "raw_iron",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, I_IRON_INGOT, 0 },
+    { "Raw gold",       "raw_gold",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, I_GOLD_INGOT, 0 },
+    { "Raw copper",     "raw_copper",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, I_COPPER_INGOT, 0 },
+    { "Copper ingot",   "copper_ingot",   64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Emerald",        "emerald",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Nitre",          "nitre",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },     /* our own: gunpowder's saltpetre */
+    { "Amethyst shard", "amethyst_shard", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Spyglass",       "spyglass",        1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -168,6 +176,11 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_BIRCH_SAPLING].burn = 100;
     BLOCK_ITEMS[B_SPRUCE_SAPLING].burn = 100;
     BLOCK_ITEMS[B_NOTE_BLOCK].burn = BLOCK_ITEMS[B_JUKEBOX].burn = BLOCK_ITEMS[B_LOCKED_CHEST].burn = 300;   /* 0.9.3: wooden, as in Beta */
+    BLOCK_ITEMS[B_COAL_BLOCK].burn = 16000;             /* 1.3: nine coal's worth */
+    BLOCK_ITEMS[B_COBBLED_DEEPSLATE].smelt = B_DEEPSLATE;
+    BLOCK_ITEMS[B_COPPER_ORE].smelt = I_COPPER_INGOT;
+    BLOCK_ITEMS[B_EMERALD_ORE].smelt = I_EMERALD;
+    BLOCK_ITEMS[B_NITRE_ORE].smelt = I_NITRE;
 }
 
 const ItemInfo *item_info(item_t it)
@@ -420,7 +433,30 @@ NUM_TABLE Recipe RECIPES[] = {
     R1(I_BOAT,           1, 1, B_PLANKS, 5),
     R2(B_NOTE_BLOCK,    1, 1, B_PLANKS, 8, I_REDSTONE, 1),      /* 0.9: music */
     R2(B_JUKEBOX,       1, 1, B_PLANKS, 8, I_DIAMOND, 1),
-    R3(B_DISPENSER,     1, 1, B_COBBLE, 7, I_BOW, 1, I_REDSTONE, 1),
+    R3(B_DISPENSER,     1, 1, B_COBBLE, 7, I_BOW, 1, I_REDSTONE, 1),    /* 1.3: new stones and ores. Four of a stone polish it; shale goes on to bricks and tiles, as stone goes to bricks */
+    R1(B_POLISHED_GRANITE,   4, 0, B_GRANITE, 4),
+    R1(B_POLISHED_DIORITE,   4, 0, B_DIORITE, 4),
+    R1(B_POLISHED_ANDESITE,  4, 0, B_ANDESITE, 4),
+    R1(B_POLISHED_DEEPSLATE, 4, 0, B_COBBLED_DEEPSLATE, 4),
+    R1(B_DEEPSLATE_BRICKS,   4, 0, B_POLISHED_DEEPSLATE, 4),
+    R1(B_DEEPSLATE_TILES,    4, 0, B_DEEPSLATE_BRICKS, 4),
+    R1(B_CHISELED_DEEPSLATE, 1, 0, B_POLISHED_DEEPSLATE, 1),
+    R1(B_COAL_BLOCK,     1, 1, I_COAL, 9),
+    R1(I_COAL,           9, 0, B_COAL_BLOCK, 1),
+    R1(B_RAW_IRON_BLOCK, 1, 1, I_RAW_IRON, 9),
+    R1(I_RAW_IRON,       9, 0, B_RAW_IRON_BLOCK, 1),
+    R1(B_RAW_GOLD_BLOCK, 1, 1, I_RAW_GOLD, 9),
+    R1(I_RAW_GOLD,       9, 0, B_RAW_GOLD_BLOCK, 1),
+    R1(B_RAW_COPPER_BLOCK, 1, 1, I_RAW_COPPER, 9),
+    R1(I_RAW_COPPER,     9, 0, B_RAW_COPPER_BLOCK, 1),
+    R1(B_COPPER_BLOCK,   1, 1, I_COPPER_INGOT, 9),
+    R1(I_COPPER_INGOT,   9, 0, B_COPPER_BLOCK, 1),
+    R1(B_EMERALD_BLOCK,  1, 1, I_EMERALD, 9),
+    R1(I_EMERALD,        9, 0, B_EMERALD_BLOCK, 1),
+    R2(I_GUNPOWDER,      2, 0, I_NITRE, 2, I_CHARCOAL, 1),     /* the night's monsters no longer carry it: see the plan */
+    R1(B_AMETHYST_BLOCK, 1, 0, I_AMETHYST_SHARD, 4),
+    R2(B_TINTED_GLASS,   2, 1, I_AMETHYST_SHARD, 4, B_GLASS, 1),
+    R2(I_SPYGLASS,       1, 1, I_COPPER_INGOT, 2, I_AMETHYST_SHARD, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -516,6 +552,11 @@ const item_t CREATIVE_ITEMS[] = {
     B_FERN, B_TNT, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
     I_COOKIE, I_BOAT, I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_DISC_13, I_DISC_CAT,
     B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM,             /* 0.9.7 */
+    B_GRANITE, B_POLISHED_GRANITE, B_DIORITE, B_POLISHED_DIORITE, B_ANDESITE, B_POLISHED_ANDESITE, B_TUFF, B_CALCITE,   /* 1.3 */
+    B_DEEPSLATE, B_COBBLED_DEEPSLATE, B_POLISHED_DEEPSLATE, B_DEEPSLATE_BRICKS, B_DEEPSLATE_TILES, B_CHISELED_DEEPSLATE,
+    B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, B_COAL_BLOCK, B_RAW_IRON_BLOCK, B_RAW_GOLD_BLOCK, B_RAW_COPPER_BLOCK,
+    B_COPPER_BLOCK, B_EMERALD_BLOCK, B_AMETHYST_BLOCK, B_BUDDING_AMETHYST, B_AMETHYST_CLUSTER, B_TINTED_GLASS,
+    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_COPPER_INGOT, I_EMERALD, I_NITRE, I_AMETHYST_SHARD, I_SPYGLASS,
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,

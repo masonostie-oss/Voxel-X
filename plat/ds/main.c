@@ -948,14 +948,15 @@ static int draw_world(const Scene *sc)
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    gluPerspectivef32(degreesToAngle(sc->fov < 70 ? 20 : 70), inttof32(4) / 3, 154, inttof32(20));   /* 0.7.5: Zoom button */
+    gluPerspectivef32(degreesToAngle(sc->fov <= 10 ? 10 : sc->fov < 70 ? 20 : 70), inttof32(4) / 3, 154, inttof32(20));   /* 0.7.5: Zoom
+                                                 * button; 1.3: a spyglass */
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
     glRotateXi(-sc->pitch / 2);                 /* libnds: 32768 = one turn */
     glRotateYi(16384 - sc->yaw / 2);
 
     if (sc->has_target) draw_outline(sc);
-    view_set(&view, sc->yaw, sc->pitch, sc->fov < 70 ? 963 : 3824, sc->fov < 70 ? 722 : 2868);
+    view_set(&view, sc->yaw, sc->pitch, sc->fov <= 10 ? 478 : sc->fov < 70 ? 963 : 3824, sc->fov <= 10 ? 358 : sc->fov < 70 ? 722 : 2868);
     quad_view_set(&qview, &view);              /* 1.2.4 */
     n = gather(sc);
     budget -= KEEP_FOR_THINGS;                  /* 0.7.6: the ground never crowds out creatures, drops and the hand */

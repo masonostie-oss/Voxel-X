@@ -5,6 +5,7 @@
 /* the place: a river between reeds and flowers under a snowy mountain, a beach and the sea behind, late in the day.
  * After a change here: make title-pic, for the DSi's picture of it */
 #define PANO_SEED 1565
+#define PANO_GEN  6                    /* 1.3: the menu scene stays terrain 6's land, so its picture is the same */
 #define PANO_X (-1280)
 #define PANO_Y 74
 #define PANO_Z 1088

@@ -73,7 +73,8 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
 }
 
 /* fewer light levels merge into bigger quads (lean mesh, for the DS) */
-typedef char tex_fits_mesh_key[T_GLOWSTONE < 64 ? 1 : -1];   /* the mesh key keeps 6 bits of texture: whole cubes use only the first 64 (0.7) */
+typedef char tex_fits_mesh_key[T_COUNT <= 256 ? 1 : -1];   /* 1.3: the mesh key keeps 8 bits of texture (6 to 1.2.5), so a
+                                                             * whole cube may use any texture and still merge */
 
 static uint8_t lean_level(int l)
 {
@@ -566,8 +567,8 @@ void mesh_section(World *w, Column *c, int sy)
 
     /* 0.9.1: the mask is cleared once here, not once a slice: an entry is set only with its bit in rows, and the merge
      * below clears every entry it takes, so each slice leaves it all clear again */
-    uint16_t mask[16][16];
-    zero_u16(&mask[0][0], 16 * 16);                     /* 0.9.4: see zero_words */
+    uint32_t mask[16][16];                              /* 1.3: a key is present << 17 | snow << 16 | light << 8 | texture */
+    zero_words(&mask[0][0], 16 * 16);                   /* 0.9.4: see zero_words */
     for (f = 0; f < 6; f++) {
         const uint8_t *a = AXES[f];
         s->face_at[f] = s->quads;                        /* 1.2.4 */
@@ -611,7 +612,7 @@ void mesh_section(World *w, Column *c, int sy)
                         /* thin snow: its top is drawn here, a quarter up (flat on small screens), so a snowfield merges into few quads */
                         l = lit[p + sn];
                         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
-                        mask[v][u] = (uint16_t)(0xC000 | (l << 6) | BLOCKS[n].tex[2]);
+                        mask[v][u] = 0x30000u | (uint32_t)l << 8 | BLOCKS[n].tex[2];
                         rows[v] |= (uint16_t)(1u << u);
                         any = 1;
                         continue;
@@ -628,7 +629,7 @@ void mesh_section(World *w, Column *c, int sy)
                     l = lit[p + sn];              /* sky << 4 | block: the renderer dims the sky part at night */
                     if (bi->emit) l |= 15;
                     if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
-                    mask[v][u] = (uint16_t)(0x8000 | (l << 6) | tex);
+                    mask[v][u] = 0x20000u | (uint32_t)l << 8 | tex;
                     rows[v] |= (uint16_t)(1u << u);
                     any = 1;
                     if (smooth && !bi->liquid && !bi->emit && !smooth_even(fl, lit, p + sn, su, sv)) solo[v] |= (uint16_t)(1u << u);
@@ -637,7 +638,7 @@ void mesh_section(World *w, Column *c, int sy)
             if (!any) continue;
             /* 0.8.2: the merge visits only set entries (lowest u first in each row, as the full scan did) */
             for (v = 0; v < 16; v++) while (rows[v]) {
-                uint16_t key;
+                uint32_t key;
                 int qw = 1, qh = 1, i, j;
                 uint8_t pos[3];
                 Quad q;
@@ -659,17 +660,17 @@ void mesh_section(World *w, Column *c, int sy)
                     }
                 }
                 for (j = 0; j < qh; j++) {
-                    zero_u16(&mask[v + j][u], qw);
+                    zero_words(&mask[v + j][u], qw);
                     rows[v + j] &= (uint16_t)~(((1u << qw) - 1) << u);
                 }
                 pos[a[0]] = (uint8_t)slice; pos[a[1]] = (uint8_t)u; pos[a[2]] = (uint8_t)v;
                 q.x = pos[0]; q.y = pos[1]; q.z = pos[2];
                 q.w = (uint8_t)qw; q.h = (uint8_t)qh; q.face = (uint8_t)f;
-                if (key & 0x4000) {                        /* the top of thin snow, in quarter blocks */
+                if (key & 0x10000u) {                      /* the top of thin snow, in quarter blocks */
                     q.x = (uint8_t)(q.x * 4); q.y = (uint8_t)(q.y * 4 + (w->lean_mesh ? 4 : 5)); q.z = (uint8_t)(q.z * 4);
                     q.w = (uint8_t)(qw * 4); q.h = (uint8_t)(qh * 4); q.face = (uint8_t)(f | QUAD_FINE);
                 }
-                q.tex = (uint8_t)(key & 63); q.light = (uint8_t)((key >> 6) & 0xFF);
+                q.tex = (uint8_t)(key & 0xFF); q.light = (uint8_t)((key >> 8) & 0xFF);
                 emit(w, s, q);
             }
         }

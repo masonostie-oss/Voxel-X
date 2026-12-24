@@ -20,9 +20,9 @@
 #define TALL_H       (SECS_TALL * SEC_N)
 #define SEC_BIT(sy)  (1u << ((sy) + SEC_BELOW))   /* 1.2.3: a section's bit in Column.unsaved */
 #define SEA_LEVEL    63
-#define GEN_VERSION  6                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6.
-                                       * 1.6 (terrain 7): the menu scene (app/pano.c) is drawn from GEN_VERSION, so hold it at
-                                       * terrain 6 or pick a new place, and raise PANO_VER so the DSi draws its picture again */
+#define GEN_VERSION  7                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+                                       * 1.3: 7 (terrain 6 with the new stones and ores). 1.6 (terrain 8): the menu scene
+                                       * (app/pano.h) is drawn from PANO_GEN: raise it, pick a place and make title-pic again */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
 
 /* ---- blocks: IDs are permanent, never renumber ---- */
@@ -53,6 +53,12 @@ enum {
     B_FERN, B_FIRE, B_TNT, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
     B_LOCKED_CHEST,                                           /* 0.9.3: Beta's locked chest (glows, vanishes on a random tick) */
     B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM,                  /* 0.9.7: a huge mushroom's blocks (bone meal on a mushroom) */
+    B_GRANITE, B_POLISHED_GRANITE, B_DIORITE, B_POLISHED_DIORITE, B_ANDESITE, B_POLISHED_ANDESITE,   /* 1.3: new stones and ores */
+    B_TUFF, B_CALCITE,
+    B_DEEPSLATE, B_COBBLED_DEEPSLATE, B_POLISHED_DEEPSLATE, B_DEEPSLATE_BRICKS, B_DEEPSLATE_TILES, B_CHISELED_DEEPSLATE,   /* shown as shale */
+    B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE,
+    B_COAL_BLOCK, B_RAW_IRON_BLOCK, B_RAW_GOLD_BLOCK, B_RAW_COPPER_BLOCK, B_COPPER_BLOCK, B_EMERALD_BLOCK,
+    B_AMETHYST_BLOCK, B_BUDDING_AMETHYST, B_AMETHYST_CLUSTER, B_TINTED_GLASS,
     B_COUNT
 };
 enum {
@@ -88,6 +94,12 @@ enum {
     T_RAIL, T_RAIL_CORNER, T_POWERED_RAIL, T_POWERED_RAIL_ON, T_DETECTOR_RAIL, T_DETECTOR_RAIL_ON,
     T_NOTE_BLOCK, T_JUKEBOX_TOP, T_JUKEBOX_SIDE, T_DISPENSER_FRONT,
     T_BROWN_CAP, T_RED_CAP, T_MUSH_STEM, T_MUSH_PORES,      /* 0.9.7: huge mushrooms (drawn as shapes: past 64) */
+    T_GRANITE, T_POLISHED_GRANITE, T_DIORITE, T_POLISHED_DIORITE, T_ANDESITE, T_POLISHED_ANDESITE,   /* 1.3, in the order of the blocks */
+    T_TUFF, T_CALCITE,
+    T_SHALE, T_COBBLED_SHALE, T_POLISHED_SHALE, T_SHALE_BRICKS, T_SHALE_TILES, T_CHISELED_SHALE,
+    T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE,
+    T_COAL_BLOCK, T_RAW_IRON_BLOCK, T_RAW_GOLD_BLOCK, T_RAW_COPPER_BLOCK, T_COPPER_BLOCK, T_EMERALD_BLOCK,
+    T_AMETHYST_BLOCK, T_BUDDING_AMETHYST, T_AMETHYST_CLUSTER, T_TINTED_GLASS,
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -461,6 +473,7 @@ enum {
     I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL,
     I_COCOA_BEANS,                                                      /* 0.8.1: Beta's brown dye, found in dungeon chests */
     I_COOKIE, I_BOAT, I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_DISC_13, I_DISC_CAT,   /* 0.9 */
+    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_COPPER_INGOT, I_EMERALD, I_NITRE, I_AMETHYST_SHARD, I_SPYGLASS,   /* 1.3 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
