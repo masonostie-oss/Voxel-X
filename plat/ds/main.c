@@ -9,6 +9,7 @@
 #include "../../app/app.h"
 #include "../../app/audio.h"
 #include "../../app/pano.h"
+#include "title_pic.h"
 
 #define PLANT_DIST (20 * 20)            /* plants are drawn in sections nearer than this (blocks, squared) */
 #define MAX_SUBMIT 1500                 /* quads sent per frame: each takes 4 of the hardware's 6,144 vertices (0.7.6: only
@@ -944,56 +945,53 @@ static void read_input(Input *in)
 /* ---------------------------------------------------------------- 1.2: the still scene behind the menus
  * A 256-colour picture on each engine's layer 3, under the canvas: 64 KB in bank E for the top screen, and 32 KB for the
  * bottom one in the end of bank C, past the 192 lines its canvas uses (its rows are drawn two pixels tall, and never read
- * past row 127). The hardware moves and scales it, so it costs the menus nothing; its colours fade it in, and keep the
- * bottom one darker under the buttons */
+ * past row 127). It is part of the program (title_pic.h) and copied in once, before anything else is loaded, so it is on
+ * both screens from the first moment. The hardware moves and scales it, so it costs the menus nothing; the bottom one's
+ * colours are darker, under the buttons */
 static int bg_still, bg_still_sub;
+static void still_move(const StillView *v)
+{
+    REG_BG3PA = REG_BG3PD = (int16_t)v->step;
+    REG_BG3PB = REG_BG3PC = 0;
+    REG_BG3X = v->x; REG_BG3Y = v->top_y;
+    REG_BG3PA_SUB = (int16_t)v->step; REG_BG3PD_SUB = (int16_t)(v->step / 2);
+    REG_BG3PB_SUB = REG_BG3PC_SUB = 0;
+    REG_BG3X_SUB = v->x; REG_BG3Y_SUB = v->bot_y;
+}
+
 static void still_setup(void)
 {
+    StillView v;
+    int i;
     vramSetBankE(VRAM_E_MAIN_BG);
     bg_still = bgInit(3, BgType_Bmp8, BgSize_B8_256x256, 0, 0);
     bg_still_sub = bgInitSub(3, BgType_Bmp8, BgSize_B8_256x256, 6, 0);
     if (bg_still < 0 || bg_still_sub < 0) ow_nds_fatal("Voxel X", "Could not set up the menu scene.");
     bgSetPriority(bg_still, 2);
     bgSetPriority(bg_still_sub, 2);
-    bgHide(bg_still);
-    bgHide(bg_still_sub);
+    videoBgDisable(0);                              /* the 3D layer lies over it, and has nothing to show yet */
+    DC_FlushRange(TITLE_PIC, sizeof(TITLE_PIC));
+    dmaCopyHalfWords(3, TITLE_PIC, bgGetGfxPtr(bg_still), STILL_W * STILL_TOP);
+    dmaCopyHalfWords(3, TITLE_PIC + STILL_W * STILL_TOP / 4, bgGetGfxPtr(bg_still_sub), STILL_W * STILL_BOT);
     BG_PALETTE[0] = BG_PALETTE_SUB[0] = MENU_SLATE & 0x7FFF;
+    for (i = 1; i < 256; i++) {
+        BG_PALETTE[i] = still_tone(TITLE_PAL[i], STILL_LIT_TOP);
+        BG_PALETTE_SUB[i] = still_tone(TITLE_PAL[i], STILL_LIT_BOT);
+    }
+    still_view(0, &v);
+    still_move(&v);
 }
 
 static void still_show(void)                        /* in the blank between frames */
 {
-    static uint16_t pal[256];
-    static int level = -1, on;
+    static int on = 1;
     StillView v;
-    const uint8_t *pic = app_still(pal);
-    int i;
-    if (pic) {
-        DC_FlushRange(pic, STILL_W * (STILL_TOP + STILL_BOT));
-        dmaCopyHalfWords(3, pic, bgGetGfxPtr(bg_still), STILL_W * STILL_TOP);
-        dmaCopyHalfWords(3, pic + STILL_W * STILL_TOP, bgGetGfxPtr(bg_still_sub), STILL_W * STILL_BOT);
-        level = -1;
-    }
     app_still_view(&v);
-    if (v.level && v.level != level) {
-        for (i = 1; i < 256; i++) {
-            BG_PALETTE[i] = still_tone(pal[i], v.level * STILL_LIT_TOP / 32);
-            BG_PALETTE_SUB[i] = still_tone(pal[i], v.level * STILL_LIT_BOT / 32);
-        }
-        level = v.level;
-    }
-    if (v.level) {
-        REG_BG3PA = REG_BG3PD = (int16_t)v.step;
-        REG_BG3PB = REG_BG3PC = 0;
-        REG_BG3X = v.x; REG_BG3Y = v.top_y;
-        REG_BG3PA_SUB = (int16_t)v.step; REG_BG3PD_SUB = (int16_t)(v.step / 2);
-        REG_BG3PB_SUB = REG_BG3PC_SUB = 0;
-        REG_BG3X_SUB = v.x; REG_BG3Y_SUB = v.bot_y;
-    }
-    if (!!v.level != on) {
-        on = !!v.level;
-        if (on) { bgShow(bg_still); bgShow(bg_still_sub); }
-        else { bgHide(bg_still); bgHide(bg_still_sub); }
-    }
+    if (v.on) still_move(&v);
+    if (v.on == on) return;
+    on = v.on;
+    if (on) { bgShow(bg_still); bgShow(bg_still_sub); }
+    else { bgHide(bg_still); bgHide(bg_still_sub); }
 }
 
 static void fatal(const char *msg) { ow_nds_fatal("Voxel X", msg); }

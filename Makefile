@@ -8,11 +8,12 @@ WINCC  ?= x86_64-w64-mingw32-gcc
 
 all: test windows
 
-test: build/test_ow build/test_core build/test_app float-guard
+test: build/test_ow build/test_core build/test_app build/title_pic float-guard
 	./build/test_ow
 	./build/test_core
 	./build/test_app
 	./build/test_app ds
+	./build/title_pic check
 
 build/test_app: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/font.h app/audio.h tests/test_app.c
 	@mkdir -p build
@@ -21,6 +22,15 @@ build/test_app: $(CORE) $(APP) core/core.h core/sim_int.h $(OWH) app/app.h app/f
 build/test_core: $(CORE) core/core.h core/sim_int.h $(OWH) tests/test_core.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) tests/test_core.c -o $@
+
+# 1.2.3: the DSi's picture behind the menus, plat/ds/title_pic.h: make title-pic makes it again, make test checks that it
+# is still what the game draws
+build/title_pic: tools/title_pic.c plat/ds/title_pic.h $(CORE) $(APP) core/core.h $(OWH) app/app.h app/pano.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) $(APP) tools/title_pic.c -o $@
+title-pic: build/title_pic
+	./build/title_pic
+.PHONY: title-pic
 
 # ow-core on its own: its own tests, nothing from Voxel-X
 build/test_ow: $(OW) $(OWH) ow-core/tests/test_ow.c
