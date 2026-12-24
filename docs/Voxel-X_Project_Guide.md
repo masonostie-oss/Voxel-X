@@ -74,6 +74,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.2.1 | Columns point at their sections (World.slots), ready for a DSi window; a save that can't take a new region says "world size limit" and warns 32 regions before | On main |
 | 1.2.2 | Heights of block entities, block updates, torch burnouts and lightning are 16-bit in memory, packed state and saves (DATA_VERSION 19, REPLAY_VERSION 19) | On main |
 | 1.2.3 | Limited (3,000 x 3,000) or Unlimited worlds and the world's edge (Ashlands at the portal ratio); no fixed limit on a save's regions; sections -4 to 19 in columns and saves; the section window (all 8 played sections for now); four big tables to malloc (DATA_VERSION 20, replays unchanged at 19) | On main |
+| New item screens | Create or Craft and Bag tabs, one order list for every item (`ITEM_ROWS`), recipes that fill the screen, Ready and Quick make, the same look for chests and furnaces; PC width used | On branch item-screens, waiting for Mason's yes |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
@@ -589,7 +590,7 @@ Built on branch `home-farming-0.8` (the paused work-in-progress rebased onto 0.7
 
 ### New screens and a lighter DSi view (0.7.6)
 Built on branch `screens-0.7.6`. Mason's answers: no classic layout setting; the DSi top screen shows the map and the player while the inventory is open; drop the 32-block view only if nothing else fits (it wasn't needed).
-- Inventory (app.c `inv_screen`): tabs Build, Equip, Items, Nature; a 5 x 3 grid with pages; a details pane with Craft (tap one, hold 30 frames for all) and Other way; PC search with typed focus. Inventory, armor column, player picture (`draw_player`), Move, Throw and the Can make filter below. Chest Take all / Put all; furnace bars.
+- Inventory (app.c `inv_screen`): tabs Build, Equip, Items, Nature; a 5 x 3 grid with pages; a details pane with Craft (tap one, hold 30 frames for all) and Other way; PC search with typed focus. Inventory, armor column, player picture (`draw_player`), Move, Throw and the Can make filter below. Chest Take all / Put all; furnace bars. (Replaced by the new item screens: `ITEM_ROWS`, `item_grid`, `craft_panel`, `bag_slot`.)
 - DSi top screen during the inventory: 120 x 120 map, the player at 4x, health, food, armor, position and facing.
 - Settings: tabs Video, Controls, Map, World; switches, sliders that stop at their ends, segmented buttons. Record replay only from pause, the parity check only from the title. Zoom stays a key or button.
 - PC HUD: hearts above the hotbar's left end, food at the right, armor and air above.

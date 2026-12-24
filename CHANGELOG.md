@@ -4,6 +4,15 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### New item screens (2026-12-24, waiting for its merge)
+- The inventory, creative and crafting screens are new, on Windows and the DSi, in the look of the new menus. The old small grid with its pages is gone.
+- **Create** (creative): every item in eight groups, a row to a material, so the same shape of thing stands in the same column. Each group fits on one screen; before, 15 of the 237 items showed at a time, in the order they were added.
+- **Craft** (survival): recipes fill the screen in the same order. Ready lists everything you can make right now, and keeps its order while you make things. What a thing needs shows as you point at it; a click makes one (Shift+click makes all). On the DSi the first tap shows it and the second makes it.
+- Things that need a crafting table show without one too, and say so. Click a missing part to see how to make it.
+- **Bag:** your slots have their own tab, with bigger slots and a quick make row. On the DSi's top screen your bag shows under the map while you craft. Chests, dispensers and furnaces share the look.
+- Buttons and levers look like themselves in the inventory; they were drawn as a whole block of their texture.
+- Worlds and replays from before open as they were.
+
 ### 1.2.3 fix: the DSi's menu background (2026-12-24)
 - The scene behind the menus now shows on the DSi from the first moment. Before, the DSi drew it itself, a bit each frame, and started over whenever a world was opened or the game was closed before it was finished, so it often never showed.
 - The picture is part of the game now (about 97 KB), and `title.pic` on the card is no longer used; the game removes it.

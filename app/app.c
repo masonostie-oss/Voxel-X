@@ -95,11 +95,10 @@ static struct {
     char toast[48];
     int toast_ms, fps, quads;
     int pick, mode;                   /* items screen: slot picked up (-1 none), move mode */
-    int rb_tab, rb_sel, rb_only;      /* 0.7.6: category tab, chosen recipe (-1 none), only what can be made */
+    int rb_sel;                       /* the recipe picked with Other way, -1 none */
 #define SEARCH_MAX 15
     char search[SEARCH_MAX + 1];      /* 0.7.6 (PC): search text, lower case; typing = the field has focus */
     int typing;
-    int press_frame, hold_done;       /* 0.7.6: the frame the pointer went down; a hold on Craft made them all */
 
     /* settings */
     int look, invert, show_fps, view;
@@ -251,6 +250,17 @@ static void build_block_icon(int b)
         blk_kind[b] = 2;
         return;
     }
+    if (b == B_LEVER) {                            /* a stick leaning out of a cobble foot */
+        for (sy = 2; sy < 12; sy++) for (sx = 0; sx < 2; sx++)
+            out[sy * 16 + 12 - (sy + 1) / 2 + sx] = shade_px(tex_px[T_LOG_SIDE][sy * 16 + 4 + sx], sy < 4 ? 32 : sx ? 22 : 28);
+        for (sy = 11; sy < 15; sy++) for (sx = 3; sx < 12; sx++) out[sy * 16 + sx] = shade_px(tex_px[BLOCKS[B_COBBLE].tex[0]][sy * 16 + sx], sy == 11 ? 32 : sy == 14 ? 18 : 25);
+        blk_kind[b] = 2;
+        return;
+    }
+    if (IS_BUTTON(b)) {                            /* a small button, not its whole texture */
+        static const uint8_t SMALL[1][6] = { { 1, 1, 1, 3, 2, 3 } };
+        nbox = 1; boxes = SMALL;
+    } else
     if (shape == SHAPE_FENCE) {                    /* 0.8: a post with its rails running left and right */
         static const uint8_t FENCE[3][6] = { { 1, 0, 1, 3, 4, 3 }, { 0, 1, 1, 4, 2, 3 }, { 0, 3, 1, 4, 4, 3 } };
         nbox = 3; boxes = FENCE;
@@ -1384,7 +1394,6 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_NO_ITEM) toast(sim_held(&A.sim) == I_BOW ? "No arrows" : "Nothing to place");
     if (ev & SIM_EV_FLY_ON) toast("Flying");
     if (ev & SIM_EV_FLY_OFF) toast("Walking");
-    if (ev & SIM_EV_CRAFTED) toast("Crafted");
     if (ev & SIM_EV_CRAFT_FAIL) toast(A.sim.creative ? "Creative: take items instead" : "Not enough materials");
     if (ev & SIM_EV_FULL) toast("Too many chests, furnaces and signs");
     if (ev & SIM_EV_CAUGHT) toast("Caught a fish");   /* 0.8 */
@@ -2322,98 +2331,27 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 /* ---------------------------------------------------------------- items screen
  * Tap a stack to pick it up, then tap where it goes. The move mode says how much goes:
  * all (different things swap), half, or one. Each move is one paused tick, so it replays. */
-#define SL 18
-#define GRID_COLS 5
-#define GRID_ROWS 3
-#define HOLD_FRAMES 30                    /* holding Craft this long makes as many as possible */
 #define YELLOW COL(31, 31, 22)
 #define GREY COL(19, 20, 22)
 
-static void outline(Canvas *c, int x, int y, int w, int h, uint16_t col);
+static int page_w(const Canvas *c);
+static int field(Canvas *c, int x, int y, int w, int h, const char *t, int lit);
+static int choose(Canvas *c, int x, int x2, int y, int h, const char *const *names, int n, int cur);
 
-/* 0.9.2: a slot is a focusable area too, so the d-pad and a controller reach it; focus draws a yellow ring */
-static int slot_hit(Canvas *c, int x, int y)
-{
-    int on, hit = hit_area(x, y, SL, SL, &on);
-    if (on) { outline(c, x, y, SL, SL, YELLOW); outline(c, x + 1, y + 1, SL - 2, SL - 2, YELLOW); }
-    return hit;
-}
-
+static int slot_size = 20;                 /* the slots' size on this screen */
 /* 0.9.2: the slot under a point this frame, for drags; -1 none */
 static int slot_at(int px, int py)
 {
     int i;
     for (i = 0; i < A.slot_n; i++)
-        if (inside(px, py, A.slot_rec[i].x, A.slot_rec[i].y, SL, SL)) return A.slot_rec[i].n;
+        if (inside(px, py, A.slot_rec[i].x, A.slot_rec[i].y, slot_size, slot_size)) return A.slot_rec[i].n;
     return -1;
 }
 
 static const uint8_t MODE_OP[3] = { OP_MOVE, OP_HALF, OP_MOVE1 };   /* the move mode's screen action */
 
-static void slot_box(Canvas *c, int x, int y, int n)
-{
-    Slot *k = sim_slot(&A.sim, n);
-    draw_slot(c, x, y, SL, k, A.pick == n, !A.sim.creative);
-    if (A.slot_n < SLOT_RECS) {                         /* 0.9.2 */
-        A.slot_rec[A.slot_n].x = (int16_t)x; A.slot_rec[A.slot_n].y = (int16_t)y; A.slot_rec[A.slot_n].n = (uint8_t)n;
-        A.slot_n++;
-    }
-    if (A.focus_want == n) { A.focus = A.nbtn; A.focus_want = -1; }   /* 0.9.2: focus starts on the hotbar's slot */
-    if (A.focus == A.nbtn) A.focus_slot = n;
-    if (!slot_hit(c, x, y) || !k) return;
-    if (A.pick < 0) { if (k->count) A.pick = n; return; }
-    if (A.pick != n) screen_tick(MODE_OP[A.mode], A.pick, n, 0);
-    A.pick = -1;
-}
-
 /* can this recipe be used here: by hand, or anything at a table */
 static int rb_here(int r) { return A.sim.open == OPEN_TABLE || !RECIPES[r].table; }
-
-/* the recipe to show for an output: the first that can be made now, else the first */
-static int rb_best(item_t out)
-{
-    int r, first = -1;
-    for (r = 0; r < RECIPE_N; r++) {
-        if (RECIPES[r].out != out || !rb_here(r)) continue;
-        if (can_craft(&A.sim.inv, r)) return r;
-        if (first < 0) first = r;
-    }
-    return first;
-}
-
-/* ---- 0.7.6: one screen for the inventory, crafting, creative items, chests and furnaces, laid out like
- * Bedrock's: category tabs down the left, a grid of pictures, the chosen recipe on the right, then the
- * inventory, the armor and the player below. The same 256x192 layout on the DSi's bottom screen and,
- * centred, on the PC. Every change to a slot is still one paused tick, so it replays. */
-enum { CAT_BUILD, CAT_EQUIP, CAT_ITEMS, CAT_NATURE, CATS };
-static const char *const INV_TAB_NAME[CATS] = { "Build", "Equip", "Items", "Nature" };
-
-static int cat_of(item_t it)
-{
-    const ItemInfo *t = item_info(it);
-    if ((t && t->tool) || it == I_ARROW || it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET
-        || it == I_MILK_BUCKET || it == I_FLINT_STEEL || it == I_SADDLE
-        || it == I_FISHING_ROD || it == I_COMPASS || it == I_CLOCK || it == I_MAP) return CAT_EQUIP;   /* 0.8 */
-    if (it >= I_STICK) return CAT_ITEMS;
-    switch (it) {
-    case B_GRASS: case B_DIRT: case B_LOG: case B_BIRCH_LOG: case B_SPRUCE_LOG:
-    case B_LEAVES: case B_BIRCH_LEAVES: case B_SPRUCE_LEAVES: case B_SAND: case B_GRAVEL:
-    case B_ICE: case B_SNOW: case B_SNOW_LAYER: case B_CACTUS: case B_TALL_GRASS: case B_DANDELION:
-    case B_ROSE: case B_DEAD_BUSH: case B_SUGAR_CANE: case B_PUMPKIN: case B_JACK_O_LANTERN:
-    case B_BROWN_MUSHROOM: case B_RED_MUSHROOM: case B_CLAY: case B_FERN:   /* 0.9: the fern */
-    case B_COAL_ORE: case B_IRON_ORE: case B_GOLD_ORE: case B_DIAMOND_ORE: case B_LAPIS_ORE: case B_REDSTONE_ORE:
-    case B_OBSIDIAN: case B_NETHERRACK: case B_SOUL_SAND: case B_GLOWSTONE:
-    case B_OAK_SAPLING: case B_BIRCH_SAPLING: case B_SPRUCE_SAPLING:
-    case B_BEDROCK: case B_WATER: case B_LAVA: case B_COBWEB:
-        return CAT_NATURE;
-    case B_TORCH: case B_REDSTONE_TORCH: case B_LEVER: case B_REPEATER: case B_PISTON: case B_STICKY_PISTON:
-    case B_CAKE:                                        /* 0.8: food, with bread and the golden apple */
-        return CAT_ITEMS;
-    default: break;
-    }
-    if (IS_BUTTON(it) || IS_PLATE(it)) return CAT_ITEMS;
-    return CAT_BUILD;
-}
 
 /* does the item's name hold the search text (already lower case)? */
 static int name_has(item_t it, const char *q)
@@ -2426,9 +2364,6 @@ static int name_has(item_t it, const char *q)
     }
     return !ql;
 }
-
-/* in the grid: a search looks across every tab */
-static int cat_shown(item_t it) { return A.search[0] ? name_has(it, A.search) : cat_of(it) == A.rb_tab; }
 
 static void outline(Canvas *c, int x, int y, int w, int h, uint16_t col)
 {
@@ -2536,266 +2471,486 @@ static void move_all(const int *from, int nfrom, const int *to, int nto)
     A.pick = -1;
 }
 
-/* what is picked up, or the latest toast, in the title bar (chests and furnaces) */
-static void title_status(Canvas *bot, int x, int right)
+/* ---- 1.2.5: the item screens. Two tabs: Craft (creative: Items) and Bag. One list, ITEM_ROWS, gives the order of
+ * everything everywhere: groups down the left, and in each group a row to a material or a family, so the same shape
+ * of thing stands in the same column. Laid out from 252 wide (the DSi, a 4:3 window) to 332 on a wide PC canvas.
+ * Every change to a slot is still one paused tick, so it replays. */
+enum { G_READY, G_BUILD, G_HOME, G_COLOR, G_NATURE, G_SPARK, G_TOOLS, G_FOOD, G_ITEMS, G_COUNT };
+static const char *const G_NAME[G_COUNT] = { "Ready", "Build", "Home", "Color", "Nature", "Spark", "Tools", "Food", "Items" };
+#define ROW 0
+#define GROUP(g) (0xF000 + (g))
+#define ROWS_END 0xFFFF
+static const item_t ITEM_ROWS[] = {
+    GROUP(G_BUILD),
+    B_LOG, B_PLANKS, B_PLANK_SLAB, B_PLANK_STAIRS, B_DOOR, B_WOOD_PLATE, B_FENCE, B_TRAPDOOR, ROW,
+    B_BIRCH_LOG, B_BIRCH_PLANKS, B_BIRCH_SLAB, B_BIRCH_STAIRS, B_BIRCH_DOOR, B_BIRCH_PLATE, B_BIRCH_BUTTON, ROW,
+    B_SPRUCE_LOG, B_SPRUCE_PLANKS, B_SPRUCE_SLAB, B_SPRUCE_STAIRS, B_SPRUCE_DOOR, B_SPRUCE_PLATE, B_SPRUCE_BUTTON, ROW,
+    B_COBBLE, B_MOSSY_COBBLE, B_COBBLE_SLAB, B_COBBLE_STAIRS, B_STONE, B_STONE_PLATE, B_BUTTON, B_STONE_SLAB, B_SMOOTH_STONE, ROW,
+    B_SANDSTONE, B_SANDSTONE_SLAB, B_BRICK, B_GLASS, B_BOOKSHELF, B_IRON_DOOR, ROW,
+    B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK,
+    GROUP(G_HOME),
+    B_TABLE, B_FURNACE, B_CHEST, B_BED, B_JUKEBOX, B_NOTE_BLOCK, ROW,
+    B_TORCH, B_LAMP, B_JACK_O_LANTERN, ROW,
+    B_LADDER, B_SIGN, B_PAINTING, ROW,
+    I_DISC_13, I_DISC_CAT,
+    GROUP(G_COLOR),
+    B_WOOL, B_LIGHT_GRAY_WOOL, B_GRAY_WOOL, B_BLACK_WOOL, B_BROWN_WOOL, B_RED_WOOL, B_ORANGE_WOOL, B_YELLOW_WOOL, ROW,
+    I_BONE_MEAL, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_INK_SAC, I_COCOA_BEANS, I_ROSE_RED, I_ORANGE_DYE, I_DANDELION_YELLOW, ROW,
+    B_LIME_WOOL, B_GREEN_WOOL, B_CYAN_WOOL, B_LIGHT_BLUE_WOOL, B_BLUE_WOOL, B_PURPLE_WOOL, B_MAGENTA_WOOL, B_PINK_WOOL, ROW,
+    I_LIME_DYE, I_CACTUS_GREEN, I_CYAN_DYE, I_LIGHT_BLUE_DYE, I_LAPIS, I_PURPLE_DYE, I_MAGENTA_DYE, I_PINK_DYE,
+    GROUP(G_NATURE),
+    B_GRASS, B_DIRT, B_SAND, B_GRAVEL, B_CLAY, B_SNOW, B_SNOW_LAYER, B_ICE, B_OBSIDIAN, B_BEDROCK, ROW,
+    B_LEAVES, B_BIRCH_LEAVES, B_SPRUCE_LEAVES, B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, ROW,
+    B_TALL_GRASS, B_FERN, B_DEAD_BUSH, B_DANDELION, B_ROSE, B_SUGAR_CANE, B_CACTUS, B_PUMPKIN, B_BROWN_MUSHROOM, B_RED_MUSHROOM, ROW,
+    B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, ROW,
+    B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,
+    B_WATER, I_WATER_BUCKET, I_LAVA_BUCKET, B_SPONGE, B_COBWEB, B_SPAWNER, B_LOCKED_CHEST,
+    GROUP(G_SPARK),
+    I_REDSTONE, B_REDSTONE_TORCH, B_REPEATER, B_LEVER, B_BUTTON, B_STONE_PLATE, B_WOOD_PLATE, ROW,
+    B_PISTON, B_STICKY_PISTON, B_DISPENSER, B_NOTE_BLOCK, B_TNT, ROW,
+    B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, ROW,
+    I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_BOAT, I_SADDLE,
+    GROUP(G_TOOLS),
+    I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_HOE, I_WOOD_SWORD, I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, ROW,
+    I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_HOE, I_STONE_SWORD, I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS, ROW,
+    I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD, I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, ROW,
+    I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS, ROW,
+    I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
+    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP,
+    GROUP(G_FOOD),
+    I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, ROW,
+    I_PORKCHOP, I_COOKED_PORKCHOP, I_RAW_FISH, I_COOKED_FISH, ROW,
+    I_SEEDS, I_WHEAT, I_SUGAR, I_EGG, I_MILK_BUCKET, I_BOWL,
+    GROUP(G_ITEMS),
+    I_STICK, I_COAL, I_CHARCOAL, I_FLINT, I_BRICK, I_CLAY_BALL, I_SNOWBALL, ROW,
+    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, ROW,
+    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_GUNPOWDER, ROW,
+    I_PAPER, I_BOOK,
+    ROWS_END
+};
+
+static struct { int bag, bag_table, grp, scroll, fresh, at; item_t shown, at_press; int over; } V;   /* the item screens' own state */
+#define PANEL COL(4, 4, 5)
+#define TILE  COL(9, 9, 11)
+#define TILE_OFF COL(6, 6, 7)
+#define INK   COL(30, 30, 30)
+#define SOFT  COL(20, 22, 24)
+#define GOOD  COL(14, 28, 12)
+#define BAD   COL(31, 12, 9)
+
+/* the recipe to show for each thing: one that can be made now, else one that could be made here (by hand, or anything at
+ * a table), else any; worked out again only when what you carry changes. Things to make now are also kept in the order
+ * they turned up, so nothing moves under the pointer while you make things; opening the screen or a tab starts it again */
+static struct { uint32_t sig; uint8_t best[I_END], can[I_END]; } rcp;     /* best: recipe + 1, 0 none; can: 2 make it, 1 here, 0 needs a table */
+static struct { item_t it[256]; int n; } ready;
+
+static void recipes_look(void)
 {
-    char buf[64];
-    Slot *k = A.pick >= 0 ? sim_slot(&A.sim, A.pick) : NULL;
-    int per = (right - x) / 6;
-    if (per < 1) return;
-    if (per > 60) per = 60;
-    buf[0] = 0;
-    if (k && k->count) snprintf(buf, sizeof(buf), "%.*s", per, item_name(k->item));
-    else if (A.toast_ms > 0) snprintf(buf, sizeof(buf), "%.*s", per, A.toast);
-    text(bot, right - text_w(buf, 1), 3, buf, YELLOW, 1);
+    uint32_t h = 2166136261u ^ (uint32_t)(A.sim.open == OPEN_TABLE);
+    int i, k, r;
+    for (i = 0; i < INV_N; i++) h = (h ^ (A.sim.inv.s[i].count ? (uint32_t)A.sim.inv.s[i].item << 8 | A.sim.inv.s[i].count : 0)) * 16777619u;
+    if (!h) h = 1;
+    if (h != rcp.sig) {
+        memset(&rcp, 0, sizeof(rcp));
+        rcp.sig = h;
+        for (r = 0; r < RECIPE_N; r++) {
+            item_t o = RECIPES[r].out;
+            int can = !rb_here(r) ? 0 : can_craft(&A.sim.inv, r) ? 2 : 1;
+            if (RECIPES[r].in[0] == B_FIRE) continue;    /* chain armor: fire can't be held */
+            if (!rcp.best[o] || can > rcp.can[o]) { rcp.best[o] = (uint8_t)(r + 1); rcp.can[o] = (uint8_t)can; }
+        }
+    } else if (ready.n) return;
+    for (i = 0; ITEM_ROWS[i] != ROWS_END; i++) {
+        item_t it = ITEM_ROWS[i];
+        if (it >= GROUP(0) || it == ROW || rcp.can[it] != 2) continue;
+        for (k = 0; k < ready.n && ready.it[k] != it; k++) ;
+        if (k == ready.n && k < 256) ready.it[ready.n++] = it;
+    }
+}
+static void ready_again(void) { ready.n = 0; recipes_look(); }
+static int recipe_for(item_t out) { return (int)rcp.best[out] - 1; }
+/* the same, unless Other way picked another */
+static int shown_recipe(item_t out)
+{
+    return A.rb_sel >= 0 && A.rb_sel < RECIPE_N && RECIPES[A.rb_sel].out == out ? A.rb_sel : recipe_for(out);
+}
+static int makeable(item_t out) { return rcp.can[out] == 2; }
+
+/* the cells of a group (or of a search), cols to a row: an item, or 0 for an empty cell; returns the rows */
+#define CELLS 512
+static item_t cell[CELLS + 16];
+static int cells_of(item_t *out, int most, int cols)
+{
+    int i, n = 0, g = 0, craft = !A.sim.creative, flow = A.search[0] != 0, k;
+    if (V.grp == G_READY && !flow) {
+        for (; n < ready.n; n++) out[n] = ready.it[n];
+        while (n % cols) out[n++] = 0;
+        return n / cols;
+    }
+    for (i = 0; ITEM_ROWS[i] != ROWS_END; i++) {
+        item_t it = ITEM_ROWS[i];
+        if (it >= GROUP(0) || it == ROW) {
+            if (!flow) while (n % cols && n < most) out[n++] = 0;
+            if (it) g = it - GROUP(0);
+            continue;
+        }
+        if (A.search[0]) { if (!name_has(it, A.search)) continue; }
+        else if (g != V.grp && !(craft && V.grp == G_BUILD && g == G_NATURE)) continue;
+        if (craft) {
+            if (recipe_for(it) < 0) {                       /* nothing makes it: left out, but the colors keep their columns */
+                if (V.grp == G_COLOR && !flow && n < most) out[n++] = 0;
+                continue;
+            }
+        }
+        if (flow) { for (k = 0; k < n && out[k] != it; k++) ; if (k < n) continue; }
+        if (n < most) out[n++] = it;
+    }
+    while (n % cols && n < most) out[n++] = 0;
+    return n / cols;
+}
+
+static void tile(Canvas *c, int x, int y, int sz, uint16_t col, int ring)
+{
+    if (ring) { fill(c, x - 1, y - 1, sz + 1, sz + 1, COL(31, 31, 31)); }
+    fill(c, x, y, sz - 1, sz - 1, col);
+    fill(c, x, y + sz - 2, sz - 1, 1, shade_px(col, 22));
+}
+
+static void slot_look(Canvas *c, int x, int y, int sz, const Slot *k, uint16_t col, int ring, int counts)
+{
+    tile(c, x, y, sz, col, ring);
+    if (!k || !k->count) return;
+    item_icon_at(c, x + (sz - 17) / 2, y + (sz - 17) / 2, k->item, 0);
+    if (counts && k->count > 1) {
+        char n[8];
+        snprintf(n, sizeof(n), "%d", k->count);
+        text(c, x + sz - 1 - text_w(n, 1), y + sz - 11, n, COL(31, 31, 31), 1);
+    }
+    if (k->used) {
+        const ItemInfo *t = item_info(k->item);
+        if (t && t->uses) {
+            int left = (t->uses - k->used) * (sz - 5) / t->uses;
+            fill(c, x + 2, y + sz - 4, sz - 5, 2, COL(2, 2, 2));
+            fill(c, x + 2, y + sz - 4, left, 2, left * 3 > sz ? COL(8, 28, 8) : COL(30, 8, 4));
+        }
+    }
+}
+
+/* one of your slots: tap a stack, then where it goes; or drag it */
+static void bag_slot(Canvas *c, int x, int y, int sz, int n)
+{
+    Slot *k = sim_slot(&A.sim, n);
+    int on, hit;
+    slot_size = sz;
+    if (A.slot_n < SLOT_RECS) {
+        A.slot_rec[A.slot_n].x = (int16_t)x; A.slot_rec[A.slot_n].y = (int16_t)y; A.slot_rec[A.slot_n].n = (uint8_t)n;
+        A.slot_n++;
+    }
+    if (A.focus_want == n) { A.focus = A.nbtn; A.focus_want = -1; }
+    if (A.focus == A.nbtn) { A.focus_slot = n; if (k && k->count) V.over = k->item; }
+    hit = hit_area(x, y, sz, sz, &on);
+    slot_look(c, x, y, sz, k, A.pick == n ? COL(9, 20, 8) : on ? COL(14, 14, 16) : TILE, on || A.pick == n, !A.sim.creative);
+    if (!k || !k->count) {                              /* an empty armor slot says what it takes */
+        static const char *const P[4] = { "Head", "Body", "Legs", "Feet" };
+        if (n >= SLOT_ARMOR && n < SLOT_ARMOR + ARMOR_N) text(c, x + (sz - 6) / 2, y + (sz - 11) / 2, (char[2]){ P[n - SLOT_ARMOR][0], 0 }, COL(14, 14, 16), 1);
+    }
+    if (!hit || !k) return;
+    if (A.pick < 0) { if (k->count) A.pick = n; return; }
+    if (A.pick != n) screen_tick(MODE_OP[A.mode], A.pick, n, 0);
+    A.pick = -1;
+}
+
+/* the next recipe for the same thing */
+static int other_way(int r)
+{
+    int k = r;
+    do k = (k + 1) % RECIPE_N; while (RECIPES[k].out != RECIPES[r].out);
+    return k;
+}
+
+/* what the shown thing needs. In the wide layout a column with names, else a strip: then the buttons that make it */
+static void craft_panel(Canvas *c, int x, int y, int w, int h)
+{
+    int r = V.shown ? shown_recipe(V.shown) : -1, i, nin = 0, ok, most, alts = 0, here, wide = h > 100;
+    const Recipe *k;
+    char b[40];
+    fill(c, x, y, w, h, PANEL);
+    if (r < 0) {
+        para(c, x + 6, y + 6, w - 10, V.grp == G_READY ? "What you can make with what you carry. Pick one." : "Pick something to see what it needs.", SOFT);
+        return;
+    }
+    k = &RECIPES[r];
+    here = rb_here(r); ok = here && can_craft(&A.sim.inv, r);
+    for (i = 0; i < RECIPE_N; i++) alts += RECIPES[i].out == k->out && RECIPES[i].in[0] != B_FIRE;
+    while (nin < RECIPE_IN && k->n[nin]) nin++;
+    for (most = 99, i = 0; i < nin; i++) { int m = craft_count(&A.sim.inv, r, i) / k->n[i]; if (m < most) most = m; }
+    if (wide) {
+        int yy, bh = 20;
+        slot_look(c, x + 5, y + 5, 21, &(Slot){ .item = k->out, .count = 1 }, TILE, 0, 0);
+        yy = para(c, x + 29, y + 4, w - 31, item_name(k->out), INK);
+        if (k->nout > 1) { snprintf(b, sizeof(b), "Makes %d", k->nout); text(c, x + 29, yy, b, SOFT, 1); }
+        for (i = 0; i < nin; i++) {
+            int have = craft_count(&A.sim.inv, r, i), on, iy = y + 36 + i * 22;
+            if (hit_area(x + 4, iy, w - 8, 21, &on) && recipe_for(k->in[i]) >= 0) V.shown = k->in[i];
+            fill(c, x + 4, iy, w - 8, 21, on ? COL(12, 12, 14) : COL(7, 7, 9));
+            item_icon_at(c, x + 6, iy + 2, k->in[i], 0);
+            snprintf(b, sizeof(b), "%.11s", item_name(k->in[i]));
+            text(c, x + 25, iy, b, INK, 1);
+            snprintf(b, sizeof(b), "%d (have %d)", k->n[i], have > 99 ? 99 : have);
+            text(c, x + 25, iy + 10, b, have >= k->n[i] ? GOOD : BAD, 1);
+        }
+        if (alts > 1 && nin < 4 && button(c, x + 4, y + h - 2 * bh - 24, w - 8, 18, "Other way")) A.rb_sel = other_way(r);
+        if (!here) para(c, x + 6, y + h - 26, w - 8, "Needs a crafting table", COL(31, 24, 10));
+        else {
+            if (button_lit(c, x + 4, y + h - 2 * bh - 4, w - 8, bh, ok ? "Make 1" : "Need more", ok) && ok) screen_tick(0, 0, 0, r + 1);
+            snprintf(b, sizeof(b), most > 1 ? "Make all %d" : "Make all", most * k->nout);
+            if (button(c, x + 4, y + h - bh - 2, w - 8, bh, b) && ok) craft_all(r);
+        }
+    } else {
+        int bx = x + w - 66;
+        snprintf(b, sizeof(b), k->nout > 1 ? "%s x%d" : "%s", item_name(k->out), k->nout);
+        text(c, x + 5, y + 3, b, INK, 1);
+        for (i = 0; i < nin; i++) {
+            int have = craft_count(&A.sim.inv, r, i), on, ix = x + 5 + i * 34;
+            if (hit_area(ix - 1, y + 14, 33, h - 14, &on) && recipe_for(k->in[i]) >= 0) V.shown = k->in[i];
+            if (on) fill(c, ix - 1, y + 14, 33, h - 15, COL(9, 9, 11));
+            item_icon_at(c, ix + 7, y + 15, k->in[i], 0);
+            snprintf(b, sizeof(b), "%d/%d", have > 99 ? 99 : have, k->n[i]);
+            text(c, ix + 15 - text_w(b, 1) / 2, y + 32, b, have >= k->n[i] ? GOOD : BAD, 1);
+        }
+        if (alts > 1 && nin < 4 && button(c, x + 108, y + 18, 30, 20, "Swap")) A.rb_sel = other_way(r);
+        if (!here) para(c, bx + 2, y + 6, 64, "Needs a crafting table", COL(31, 24, 10));
+        else {
+            if (button_lit(c, bx, y + 2, 64, 20, ok ? "Make 1" : "Need more", ok) && ok) screen_tick(0, 0, 0, r + 1);
+            snprintf(b, sizeof(b), most > 1 ? "All %d" : "All", most * k->nout);
+            if (button(c, bx, y + 23, 64, 20, b) && ok) craft_all(r);
+        }
+    }
+}
+
+/* the big grid of a group: tiles sz across, cols by vis rows, scrolled a row at a time */
+static void item_grid(const Input *in, Canvas *c, int x, int y, int cols, int vis, int sz)
+{
+    int rows = cells_of(cell, CELLS, cols), i, k, on, hit, top_most = rows > vis ? rows - vis : 0, creative = A.sim.creative, sw;
+    item_t was = V.shown;
+    int keep = -1;                                      /* the d-pad at the edge of what shows scrolls a row and stays in its column */
+    if ((in->pressed & K_MDOWN) && V.at / cols == vis - 1 && V.scroll < top_most) { V.scroll++; keep = V.at; }
+    else if ((in->pressed & K_MUP) && V.at >= 0 && V.at < cols && V.scroll > 0) { V.scroll--; keep = V.at; }
+    V.at = -1;
+    if (in->wheel) V.scroll -= in->wheel > 0 ? 1 : -1;
+    if (V.scroll > top_most) V.scroll = top_most;
+    if (V.scroll < 0) V.scroll = 0;
+    fill(c, x - 2, y - 2, cols * sz + 3, vis * sz + 3, PANEL);
+    if (!creative && !V.shown && rows) V.shown = cell[0];
+    for (k = 0; k < 2; k++) for (i = 0; i < cols * vis; i++) {      /* the taps first, so what is drawn is what is picked now */
+        int tx = x + i % cols * sz, ty = y + i / cols * sz, r, ok, at = V.scroll * cols + i;
+        item_t it = at < rows * cols ? cell[at] : 0;
+        if (!it) continue;
+        r = creative ? -1 : shown_recipe(it);
+        if (k) {
+            on = V.over == it;
+            ok = creative || makeable(it);
+            tile(c, tx, ty, sz, V.shown == it && !creative ? COL(9, 20, 8) : on ? COL(14, 14, 16) : ok ? TILE : TILE_OFF, on);
+            item_icon_at(c, tx + (sz - 17) / 2, ty + (sz - 17) / 2, it, !ok);
+            continue;
+        }
+        if (V.fresh) { A.focus = A.nbtn; V.fresh = 0; }      /* a new screen starts on the first thing */
+        if (keep >= 0 && i <= keep && i / cols == keep / cols) A.focus = A.nbtn;   /* the last thing in the row up to that column */
+        hit = hit_area(tx, ty, sz, sz, &on);
+        if (on) { V.at = i; V.over = it; if (!creative) V.shown = it; }
+        if (!hit) continue;
+        sound_click();
+        if (creative) { screen_tick(OP_PICK, it & 255, it >> 8, 0); A.pick = -1; }
+        else if ((A.in->pressed & K_OK ? was : V.at_press) == it && rb_here(r) && can_craft(&A.sim.inv, r)) {
+            if (A.in->held & K_SNEAK) craft_all(r); else screen_tick(0, 0, 0, r + 1);   /* its needs were showing: make one, or all with Shift */
+        }
+    }
+    if (!rows) para(c, x + 6, y + 6, cols * sz - 12, A.search[0] ? "Nothing by that name." : "Nothing yet. The other groups show what each thing needs.", SOFT);
+    sw = swipe(x, y, cols * sz, vis * sz, 0);
+    if (sw) V.scroll += sw * (vis - 1);
+    if (top_most) {
+        int h = vis * sz, bh = h * vis / rows;
+        fill(c, x + cols * sz + 1, y, 3, h - 1, PANEL);
+        fill(c, x + cols * sz + 1, y + (h - bh) * V.scroll / top_most, 3, bh - 1, COL(16, 16, 18));
+    }
+}
+
+static void bag_rows(Canvas *c, int x, int y, int sz)
+{
+    int i;
+    for (i = HOTBAR_N; i < INV_N; i++) bag_slot(c, x + i % 9 * sz, y + (i / 9 - 1) * sz, sz, i);
+    for (i = 0; i < HOTBAR_N; i++) bag_slot(c, x + i * sz, y + 3 * sz + 4, sz, i);
 }
 
 /* 0 = close the screen */
 static int inv_screen(const Input *in, Canvas *bot)
 {
-    static const char *const MODES[3] = { "Move: all", "Move: half", "Move: one" };
-    static int list[256];
+    static const char *const MODES[3] = { "All", "Half", "One" };
     char buf[96];
-    int ox = (bot->w - 256) / 2, i, r, n = 0, pages, per = GRID_COLS * GRID_ROWS, close = 0;
-    int creative = A.sim.creative, chest = A.sim.open == OPEN_CHEST, furnace = A.sim.open == OPEN_FURNACE;
-    int disp = A.sim.open == OPEN_DISPENSER;              /* 0.9 */
-    int at_table = A.sim.open == OPEN_TABLE, crafting = !chest && !furnace && !disp;
-    int has_search = !A.p.is_ds && crafting, px = ox + 140, pw = 114;
-    int cart = chest && A.sim.open_y == CART_ENT_Y && A.sim.open_z == CART_ENT_Z;   /* 0.9.3: a storage minecart's slots */
-    const char *title = cart ? "Minecart with Chest" : chest && A.sim.open_pair ? (A.page ? "Large chest 2/2" : "Large chest 1/2") : chest ? "Chest" : furnace ? "Furnace" : disp ? "Dispenser" : creative ? (has_search ? "Creative" : "Inventory (creative)")
-                      : at_table ? "Crafting table" : "Inventory";
-
-    /* keys: while the search field has focus, letters go there (E too); Esc leaves it, Backspace deletes */
+    int w = page_w(bot), x, i, close = 0, creative = A.sim.creative, y = 25, wide, r;
+    int chest = A.sim.open == OPEN_CHEST, furnace = A.sim.open == OPEN_FURNACE, disp = A.sim.open == OPEN_DISPENSER;
+    int box = chest || furnace || disp, has_search;
+    int cart = chest && A.sim.open_y == CART_ENT_Y && A.sim.open_z == CART_ENT_Z;
+    int *tab = A.sim.open == OPEN_TABLE ? &V.bag_table : &V.bag;   /* a table opens on Craft; your own items on the tab you left */
+    if (box) w = 252;
+    x = (bot->w - w) / 2; r = x + w; wide = w >= 320;
+    if (!A.prev_nbtn) { V.at = -1; V.bag_table = 0; V.fresh = 1; ready.n = 0; V.shown = V.at_press = 0; }   /* just opened */
+    recipes_look();
+    if (in->ptr_down && !A.was_down) V.at_press = V.shown;
+    if (creative && V.grp == G_READY) V.grp = G_BUILD;
+    if (!creative && V.grp == G_NATURE) V.grp = G_BUILD;
+    if (V.shown && !creative && recipe_for(V.shown) < 0) V.shown = 0;
+    has_search = !A.p.is_ds && !box && !*tab;
     if (!has_search) A.typing = 0;
-    A.slot_n = 0;                                         /* 0.9.2 */
-    if (crafting && !A.typing && (in->pressed & (K_NEXT | K_PREV))) {   /* 0.9.2: shoulder buttons (DSi X, Y): the next tab */
-        A.rb_tab = (A.rb_tab + ((in->pressed & K_NEXT) ? 1 : CATS - 1)) % CATS;
-        A.page = 0; A.search[0] = 0;
+    A.slot_n = 0; V.over = 0;
+    if (!box && *tab && (in->pressed & (K_NEXT | K_PREV))) { *tab = 0; V.fresh = 1; }   /* shoulder buttons (DSi X, Y): back to the groups, */
+    else if (!box && !A.typing && (in->pressed & (K_NEXT | K_PREV))) {              /* and on to the next one */
+        do V.grp = (V.grp + ((in->pressed & K_NEXT) ? 1 : G_COUNT - 1)) % G_COUNT; while (V.grp == (creative ? G_READY : G_NATURE));
+        V.scroll = 0; A.search[0] = 0; V.shown = 0; V.fresh = 1;
+        if (V.grp == G_READY) ready_again();
     }
+    if (chest && A.sim.open_pair && (in->pressed & (K_NEXT | K_PREV))) A.page = !A.page;
     if (A.typing) {
         size_t len = strlen(A.search);
         if (in->pressed & K_PAUSE) A.typing = 0;
-        else if (in->pressed & K_BACK) { if (len) A.search[len - 1] = 0; A.page = 0; }
+        else if (in->pressed & K_BACK) { if (len) A.search[len - 1] = 0; V.scroll = 0; }
         else if (in->ch >= 32 && in->ch < 127 && len < SEARCH_MAX) {
             A.search[len] = (char)tolower((unsigned char)in->ch);
             A.search[len + 1] = 0;
-            A.page = 0;
+            V.scroll = 0;
         }
     } else if (in->pressed & (K_BACK | K_CRAFT)) close = 1;
-    if (A.toast_ms > 0) A.toast_ms -= 16;
 
-    fill(bot, ox, 0, 256, bot->h, COL(7, 7, 8));
-    fill(bot, ox, 0, 256, 16, COL(3, 3, 4));
-    text(bot, ox + 3, 3, title, COL(31, 31, 31), 1);
-    if (has_search) {
-        const char *s = buf;
-        if (A.typing || A.search[0]) snprintf(buf, sizeof(buf), "Find: %s%s", A.search, A.typing ? "_" : "");
-        else snprintf(buf, sizeof(buf), "Search");
-        if (strlen(s) > 17) s += strlen(s) - 17;
-        if (small_button(bot, ox + 90, 1, 110, 14, ox + 90, 0, 110, 16, s)) A.typing = 1;   /* 0.9.2: taps the bar's height */
-        if (A.typing) outline(bot, ox + 90, 1, 110, 14, YELLOW);
-    } else if (!crafting) title_status(bot, ox + 3 + text_w(title, 1) + 12, ox + 234);
-    if (small_button(bot, ox + 238, 1, 17, 14, ox + 237, 0, 19, 16, "X")) close = 1;
+    /* the top line: the two tabs, the search field, close */
+    if (!box) {
+        if (button_lit(bot, x, 3, 48, 18, creative ? "Create" : "Craft", !*tab)) { *tab = 0; ready_again(); V.fresh = 1; }
+        if (button_lit(bot, x + 50, 3, 36, 18, "Bag", *tab)) { *tab = 1; ready_again(); A.focus_want = A.sim.inv.sel; }
+        if (has_search && !*tab && field(bot, x + 90, 3, w - 114, 18, A.typing || A.search[0] ? A.search : "Search", A.typing)) A.typing = 1;
+        if (A.toast_ms > 0 && !A.p.is_ds && !A.typing) {  /* a message (an achievement) lies over the field for a moment */
+            snprintf(buf, sizeof(buf), "%.*s", (w - 124) / 6, A.toast);
+            label_at(bot, x + 96, 7, buf, COL(31, 31, 22));
+        }
+    } else label_at(bot, x + 5, 7, cart ? "Minecart with Chest" : chest && A.sim.open_pair ? "Large chest" : chest ? "Chest" : furnace ? "Furnace" : "Dispenser", INK);
+    if (button(bot, r - 22, 3, 22, 18, "X")) close = 1;
 
-    if (chest) {                                          /* the chest's 27 slots and moving everything at once */
-        int inv[INV_N], box[2 * CHEST_N], nbox = A.sim.open_pair ? 2 * CHEST_N : CHEST_N, half;
-        for (i = 0; i < INV_N; i++) inv[i] = i < INV_N - HOTBAR_N ? HOTBAR_N + i : i - (INV_N - HOTBAR_N);   /* main rows, then the hotbar */
-        if (nbox > CHEST_N) {                             /* 0.9.7: a large chest, one half at a time (both screens are 192 high) */
-            if (in->pressed & (K_NEXT | K_PREV)) A.page = !A.page;   /* shoulder buttons (DSi X, Y) too */
-            if (A.page > 1) A.page = 0;
-            if (button(bot, ox + 2, 18, 42, 26, "Top")) A.page = 0;
-            if (button(bot, ox + 2, 46, 42, 26, "Lower")) A.page = 1;
-            outline(bot, ox + 2, A.page ? 46 : 18, 42, 26, YELLOW);
-            fill(bot, ox + 44, A.page ? 48 : 20, 2, 22, YELLOW);
-        } else A.page = 0;
-        half = A.page * CHEST_N;
-        for (i = 0; i < nbox; i++) box[i] = SLOT_C + i;
-        for (i = 0; i < CHEST_N; i++) slot_box(bot, ox + 47 + (i % 9) * SL, 18 + (i / 9) * SL, SLOT_C + half + i);
-        if (button(bot, ox + 4, 75, 52, 16, "Take all")) move_all(box, nbox, inv, INV_N);
-        if (button(bot, ox + 60, 75, 48, 16, "Put all")) move_all(inv, INV_N - HOTBAR_N, box, nbox);   /* the hotbar stays */
-        if (button(bot, ox + 112, 75, 36, 16, "Sort")) { screen_tick(OP_SORT, 0, 0, 0); A.pick = -1; }   /* 0.9.7 */
-        if (button(bot, ox + 152, 75, 84, 16, "Move matching")) { screen_tick(OP_MATCH, 0, 0, 0); A.pick = -1; }
-    } else if (disp) {                                    /* 0.9: a dispenser's 3 x 3, as the chest's screen does it */
-        int inv[INV_N], box[DISPENSER_N];
-        for (i = 0; i < INV_N; i++) inv[i] = i < INV_N - HOTBAR_N ? HOTBAR_N + i : i - (INV_N - HOTBAR_N);
-        for (i = 0; i < DISPENSER_N; i++) {
-            box[i] = SLOT_C + i;
-            slot_box(bot, ox + 101 + (i % 3) * SL, 18 + (i / 3) * SL, SLOT_C + i);
+    if (!box && !*tab) {
+        int gx = x + 48, sz = 20, cols, vis, n = 0;
+        for (i = 0; i < G_COUNT; i++) {
+            if (i == (creative ? G_READY : G_NATURE)) continue;
+            if (button_lit(bot, x, y - 1 + n * 21, 44, 20, G_NAME[i], V.grp == i && !A.search[0])) { V.grp = i; V.scroll = 0; V.shown = 0; A.search[0] = 0; A.typing = 0; if (i == G_READY) ready_again(); }
+            n++;
         }
-        if (button(bot, ox + 30, 74, 66, 16, "Take all")) move_all(box, DISPENSER_N, inv, INV_N);
-        if (button(bot, ox + 160, 74, 66, 16, "Put all")) move_all(inv, INV_N - HOTBAR_N, box, DISPENSER_N);
-    } else if (furnace) {                                 /* what to cook over the fuel, an arrow, what comes out */
-        BlockEnt *e = sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z);
-        text(bot, ox + 58, 26, "Item", GREY, 1);
-        text(bot, ox + 58, 66, "Fuel", GREY, 1);
-        slot_box(bot, ox + 88, 22, SLOT_C + FURN_IN);
-        slot_box(bot, ox + 88, 62, SLOT_C + FURN_FUEL);
-        slot_box(bot, ox + 168, 42, SLOT_C + FURN_OUT);
-        fill(bot, ox + 92, 43, 10, 16, COL(4, 4, 4));      /* the flame: fuel left */
-        fill(bot, ox + 116, 48, 40, 6, COL(4, 4, 4));      /* the arrow: cooking done */
-        fill(bot, ox + 156, 45, 4, 12, COL(4, 4, 4));
-        if (e) {
-            int f = e->burn_max ? 16 * e->burn / e->burn_max : 0, a = 44 * e->cook / COOK_TICKS;
-            if (f) fill(bot, ox + 92, 43 + 16 - f, 10, f, COL(31, 16, 2));
-            if (a) fill(bot, ox + 116, 48, a > 40 ? 40 : a, 6, COL(31, 31, 31));
-            if (a > 40) fill(bot, ox + 156, 45, a - 40, 12, COL(31, 31, 31));
-        }
-    } else {
-        /* tabs down the left */
-        for (i = 0; i < CATS; i++) {
-            int ty = 17 + i * 19;
-            if (button(bot, ox + 2, ty, 40, 18, INV_TAB_NAME[i])) { A.rb_tab = i; A.page = 0; A.search[0] = 0; A.typing = 0; }
-            if (A.rb_tab == i && !A.search[0]) {
-                outline(bot, ox + 2, ty, 40, 18, YELLOW);
-                fill(bot, ox + 42, ty + 2, 2, 14, YELLOW);
-            }
-        }
-        /* the grid: creative, everything offered; survival, one picture per thing that can be made here */
         if (creative) {
-            for (i = 0; CREATIVE_ITEMS[i] && n < 256; i++) if (cat_shown(CREATIVE_ITEMS[i])) list[n++] = CREATIVE_ITEMS[i];
+            const char *nm;
+            int hx, hs = 20, sy = wide ? 160 : 148, hy = wide ? 171 : 167;
+            if (wide) { sz = 22; cols = 12; } else cols = 10;
+            vis = 6;
+            fill(bot, gx - 2, y - 2, r - gx + 2, vis * sz + 3, PANEL);
+            item_grid(in, bot, gx, y, cols, vis, sz);
+            fill(bot, gx - 2, sy, r - gx + 2, 192 - sy, PANEL);
+            nm = V.over ? item_name((item_t)V.over) : item_name(sim_held(&A.sim));
+            text(bot, gx + 3, sy + (wide ? 0 : 4), nm, V.over ? INK : SOFT, 1);
+            hx = gx + 3 + (r - gx - 5 - 9 * hs) / 2;
+            for (i = 0; i < HOTBAR_N; i++) {
+                int on, hit = hit_area(hx + i * hs, hy - 1, hs, 21, &on), sel = i == A.sim.inv.sel;
+                if (hit) A.sim.inv.sel = (uint8_t)i;
+                slot_look(bot, hx + i * hs, hy, hs, &A.sim.inv.s[i], sel ? COL(9, 20, 8) : on ? COL(14, 14, 16) : TILE, sel, 0);
+            }
+        } else if (wide) {
+            item_grid(in, bot, gx, y, 9, 8, sz);
+            craft_panel(bot, gx + 9 * sz + 6, y - 2, r - gx - 9 * sz - 6, 163 + 5);
         } else {
-            for (r = 0; r < RECIPE_N && n < 256; r++) {
-                int j, seen = 0;
-                if (!rb_here(r) || !cat_shown(RECIPES[r].out)) continue;
-                for (j = 0; j < n && !seen; j++) seen = RECIPES[list[j]].out == RECIPES[r].out;
-                if (seen) continue;
-                if (A.rb_only && !can_craft(&A.sim.inv, rb_best(RECIPES[r].out))) continue;
-                list[n++] = r;
+            item_grid(in, bot, gx, y, 10, 6, sz);
+            craft_panel(bot, gx - 2, 147, r - gx + 2, 44);
+        }
+    } else if (!box) {
+        int sz = wide ? 22 : 24, sx = x + 2, ax = sx + 9 * sz + 4, by = y + 4 * sz + 8, k, cols;
+        fill(bot, x, y - 2, 9 * sz + (creative ? 4 : sz + 8), 4 * sz + 8, PANEL);
+        bag_rows(bot, sx, y, sz);
+        if (!creative) for (i = 0; i < ARMOR_N; i++) bag_slot(bot, ax, y + i * sz + (i == 3 ? 4 : 0), sz, SLOT_ARMOR + i);
+        if (wide) {
+            int px = ax + sz + 6;
+            fill(bot, px, y - 2, r - px, 4 * sz + 8, PANEL);
+            draw_player(bot, px + (r - px) / 2 - 16, y + 4, 2);
+            if (!creative) { snprintf(buf, sizeof(buf), "Armor %d", sim_armor(&A.sim)); text(bot, px + (r - px - text_w(buf, 1)) / 2, y + 76, buf, SOFT, 1); }
+        }
+        label_at(bot, x + 4, by + 4, "Move", SOFT);
+        A.mode = choose(bot, x + 36, x + 36 + (wide ? 120 : 102), by, 18, MODES, 3, A.mode);
+        if (button(bot, r - 92, by, 44, 18, "Sort")) { screen_tick(OP_SORT, 1, 0, 0); A.pick = -1; }
+        if (button(bot, r - 46, by, 46, 18, "Throw") && A.pick >= 0) { screen_tick(OP_DROP, A.pick, 0, 0); A.pick = -1; }
+        if (!creative) {                                  /* a row of what can be made right now */
+            int ry = by + 21, ts = 20, room = 191 - ry;
+            cols = (w - 52) / ts;
+            fill(bot, x, ry, w, room, PANEL);
+            text(bot, x + 5, ry + (room - 21) / 2, "Quick", SOFT, 1);
+            text(bot, x + 5, ry + (room - 21) / 2 + 11, "make", SOFT, 1);
+            for (k = 0; k < cols; k++) {
+                int on, tx = x + 40 + k * ts, ty = ry + (room - ts) / 2 + 1, hit;
+                if (k >= ready.n) break;
+                if (k == cols - 1 && ready.n > cols) {
+                    if (button(bot, tx, ty - 1, 32 < r - tx ? 32 : r - tx, 20, "...")) { *tab = 0; V.grp = G_READY; V.scroll = 0; }
+                    break;
+                }
+                if (A.focus == A.nbtn) V.over = V.shown = ready.it[k];
+                hit = hit_area(tx, ty, ts, ts, &on);
+                tile(bot, tx, ty, ts, on ? COL(14, 14, 16) : makeable(ready.it[k]) ? TILE : TILE_OFF, on);
+                item_icon_at(bot, tx + 1, ty + 1, ready.it[k], !makeable(ready.it[k]));
+                if (hit) { sound_click(); if (((in->pressed & K_OK) || V.at_press == ready.it[k]) && makeable(ready.it[k])) screen_tick(0, 0, 0, recipe_for(ready.it[k]) + 1); }
             }
         }
-        pages = (n + per - 1) / per;
-        if (pages < 1) pages = 1;
-        if (A.page >= pages) A.page = pages - 1;
-        fill(bot, ox + 45, 17, GRID_COLS * SL + 2, GRID_ROWS * SL + 2, COL(4, 4, 5));
-        for (i = 0; i < per; i++) {
-            int x = ox + 46 + (i % GRID_COLS) * SL, y = 18 + (i / GRID_COLS) * SL, v;
-            if (A.page * per + i >= n) { fill(bot, x + 1, y + 1, SL - 2, SL - 2, COL(6, 6, 7)); continue; }
-            v = list[A.page * per + i];
-            if (creative) {
-                Slot k;
-                memset(&k, 0, sizeof(k));
-                k.item = (item_t)v; k.count = 1;
-                draw_slot(bot, x, y, SL, &k, 0, 0);
-                if (slot_hit(bot, x, y)) { screen_tick(OP_PICK, v & 255, v >> 8, 0); A.pick = -1; }
-            } else {
-                int best = rb_best(RECIPES[v].out), ok = can_craft(&A.sim.inv, best);
-                int hi = A.rb_sel >= 0 && A.rb_sel < RECIPE_N && RECIPES[A.rb_sel].out == RECIPES[best].out;
-                fill(bot, x, y, SL, SL, hi ? COL(31, 31, 31) : COL(4, 4, 4));
-                fill(bot, x + 1 + hi, y + 1 + hi, SL - 2 - 2 * hi, SL - 2 - 2 * hi, ok ? COL(9, 14, 9) : COL(8, 8, 9));
-                item_icon_at(bot, x + 1, y + 1, RECIPES[best].out, !ok);
-                if (slot_hit(bot, x, y)) { A.rb_sel = best; A.pick = -1; }
-            }
-        }
-        {                                                 /* 0.9.2: a swipe across the grid turns the page */
-            int sw = swipe(ox + 45, 17, GRID_COLS * SL + 2, GRID_ROWS * SL + 2, 1);
-            if (sw > 0 && A.page + 1 < pages) A.page++;
-            if (sw < 0 && A.page > 0) A.page--;
-        }
-        if (!n) para(bot, ox + 48, 24, 86, A.search[0] ? "Nothing found" : A.rb_only ? "Nothing here can be made yet"
-                     : "Nothing in this tab", COL(26, 26, 28));
-        if (button(bot, ox + 46, 74, 20, 16, "<") && A.page > 0) A.page--;
-        snprintf(buf, sizeof(buf), "%d/%d", A.page + 1, pages);
-        text(bot, ox + 91 - text_w(buf, 1) / 2, 77, buf, COL(24, 24, 24), 1);
-        if (button(bot, ox + 116, 74, 20, 16, ">") && A.page + 1 < pages) A.page++;
-
-        /* the details on the right */
-        fill(bot, px - 2, 16, pw + 4, 78, COL(5, 5, 6));
+        /* the name of what the pointer or the stylus is on */
         {
             Slot *pk = A.pick >= 0 ? sim_slot(&A.sim, A.pick) : NULL;
-            int hint = 0;
-            if (A.rb_sel >= 0 && (A.rb_sel >= RECIPE_N || !rb_here(A.rb_sel))) A.rb_sel = -1;
-            if (pk && pk->count) {                        /* a stack picked up: what it is */
-                const ItemInfo *t = item_info(pk->item);
-                snprintf(buf, sizeof(buf), "%.19s", item_name(pk->item));
-                text(bot, px, 18, buf, YELLOW, 1);
-                draw_slot(bot, px, 30, SL, pk, 0, !creative);
-                if (t && t->uses) {
-                    snprintf(buf, sizeof(buf), "%d uses left", t->uses - pk->used);
-                    text(bot, px, 52, buf, COL(22, 28, 22), 1);
-                }
-                para(bot, px, 66, pw, "Now tap where it goes", GREY);
-            } else if (creative) {
-                int y = para(bot, px, 18, pw, "Tap an item to put it in the selected slot", GREY);
-                snprintf(buf, sizeof(buf), "%.19s", item_name(sim_held(&A.sim)));
-                text(bot, px, y + 4, buf, YELLOW, 1);
-            } else if (A.rb_sel >= 0) {                   /* the chosen recipe: what it needs and what you have */
-                const Recipe *k = &RECIPES[A.rb_sel];
-                int nin = 0, ok = can_craft(&A.sim.inv, A.rb_sel), alts = 0, sp, held;
-                char suf[8] = "";
-                for (r = 0; r < RECIPE_N; r++) alts += RECIPES[r].out == k->out && rb_here(r);
-                if (k->nout > 1) snprintf(suf, sizeof(suf), " x%d", k->nout);
-                snprintf(buf, sizeof(buf), "%.*s%s", 19 - (int)strlen(suf), item_name(k->out), suf);
-                text(bot, px, 18, buf, YELLOW, 1);
-                while (nin < RECIPE_IN && k->n[nin]) nin++;
-                sp = nin ? pw / nin : pw;
-                if (sp > 38) sp = 38;
-                for (i = 0; i < nin; i++) {
-                    Slot s;
-                    int x = px + i * sp + (sp - SL) / 2, have = craft_count(&A.sim.inv, A.rb_sel, i);
-                    memset(&s, 0, sizeof(s));
-                    s.item = k->in[i]; s.count = 1;
-                    draw_slot(bot, x, 30, SL, &s, 0, 0);
-                    snprintf(buf, sizeof(buf), "%d/%d", have > 99 ? 99 : have, k->n[i]);
-                    text(bot, x + SL / 2 - text_w(buf, 1) / 2, 50, buf, have >= k->n[i] ? COL(12, 30, 12) : COL(31, 10, 8), 1);
-                }
-                held = in->ptr_down && inside(A.press_x, A.press_y, px, 62, 56, 18) && inside(in->ptr_x, in->ptr_y, px, 62, 56, 18);
-                if (button(bot, px, 62, 56, 18, ok ? "Craft" : "Need more")) {
-                    if (A.hold_done) A.hold_done = 0;     /* the hold already made them all */
-                    else if (ok) screen_tick(0, 0, 0, A.rb_sel + 1);
-                }
-                if (held && ok && !A.hold_done) {         /* held: fill a bar, then make them all */
-                    int h = A.frame - A.press_frame;
-                    fill(bot, px + 2, 62 + 14, 52 * (h > HOLD_FRAMES ? HOLD_FRAMES : h) / HOLD_FRAMES, 2, YELLOW);
-                    if (h >= HOLD_FRAMES) { craft_all(A.rb_sel); A.hold_done = 1; }
-                }
-                if (alts > 1 && button(bot, px + 58, 62, 56, 18, "Other way")) {
-                    r = A.rb_sel;
-                    do r = (r + 1) % RECIPE_N; while (RECIPES[r].out != k->out || !rb_here(r));
-                    A.rb_sel = r;
-                }
-                hint = 1;
-            } else {
-                int y = para(bot, px, 18, pw, "Tap a recipe to see what it needs", GREY);
-                if (!at_table) para(bot, px, y + 4, pw, "Tools, doors and stairs need a table", GREY);
-            }
-            if (A.toast_ms > 0) {
-                snprintf(buf, sizeof(buf), "%.19s", A.toast);
-                text(bot, px, 83, buf, YELLOW, 1);
-            } else if (hint) text(bot, px, 83, "Hold to make all", COL(16, 17, 19), 1);
+            const char *nm = pk && pk->count ? item_name(pk->item) : V.over ? item_name((item_t)V.over) : "";
+            if (A.toast_ms <= 0 || A.p.is_ds) label_at(bot, x + 96, 7, nm, INK);
         }
+    } else {                                              /* a chest, a furnace or a dispenser over your bag */
+        int sz = 19, bw = w - 9 * sz - 8, bx = x + 9 * sz + 8, inv[INV_N], in_box[2 * CHEST_N], nbox = 0, h = chest ? 3 * sz + 3 : 61, half = 0;
+        for (i = 0; i < INV_N; i++) inv[i] = i < INV_N - HOTBAR_N ? HOTBAR_N + i : i - (INV_N - HOTBAR_N);
+        fill(bot, x, y - 2, 9 * sz + 4, h, PANEL);
+        if (chest) {
+            nbox = A.sim.open_pair ? 2 * CHEST_N : CHEST_N;
+            if (nbox == CHEST_N || A.page > 1) A.page = 0;
+            half = A.page * CHEST_N;
+            for (i = 0; i < CHEST_N; i++) bag_slot(bot, x + 2 + i % 9 * sz, y + i / 9 * sz, sz, SLOT_C + half + i);
+        } else if (disp) {
+            nbox = DISPENSER_N;
+            for (i = 0; i < nbox; i++) bag_slot(bot, x + 62 + i % 3 * sz, y + i / 3 * sz, sz, SLOT_C + i);
+        } else {
+            BlockEnt *e = sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z);
+            int f = e && e->burn_max ? 14 * e->burn / e->burn_max : 0, a = e ? 48 * e->cook / COOK_TICKS : 0, k;
+            text(bot, x + 14, y + 5, "Cook", SOFT, 1); text(bot, x + 14, y + 44, "Fuel", SOFT, 1);
+            bag_slot(bot, x + 44, y, sz, SLOT_C + FURN_IN);
+            bag_slot(bot, x + 44, y + 39, sz, SLOT_C + FURN_FUEL);
+            bag_slot(bot, x + 134, y + 19, sz, SLOT_C + FURN_OUT);
+            fill(bot, x + 48, y + 22, 11, 14, TILE_OFF);
+            if (f) fill(bot, x + 48, y + 36 - f, 11, f, COL(31, 16, 2));
+            for (k = 0; k < 48; k++) { int hh = k < 38 ? 3 : 48 - k; fill(bot, x + 76 + k, y + 28 - hh, 1, 2 * hh, k < a ? COL(9, 20, 8) : TILE_OFF); }
+        }
+        for (i = 0; i < nbox; i++) in_box[i] = SLOT_C + i;
+        fill(bot, x, y + h + 1, 9 * sz + 4, 4 * sz + 8, PANEL);
+        bag_rows(bot, x + 2, y + h + 3, sz);
+        if (nbox) {
+            if (button_lit(bot, bx, y - 2, bw, 20, "Take all", 1)) move_all(in_box, nbox, inv, INV_N);
+            if (button(bot, bx, y + 20, bw, 20, "Put all")) move_all(inv, INV_N - HOTBAR_N, in_box, nbox);
+            if (chest && button(bot, bx, y + 42, bw, 20, "Put same")) { screen_tick(OP_MATCH, 0, 0, 0); A.pick = -1; }
+            if (chest && button(bot, bx, y + 68, bw, 20, "Sort")) { screen_tick(OP_SORT, 0, 0, 0); A.pick = -1; }
+        }
+        A.mode = choose(bot, bx, r, y + 112, 18, MODES, 3, A.mode);
+        if (button(bot, bx, y + 132, bw, 18, "Throw") && A.pick >= 0) { screen_tick(OP_DROP, A.pick, 0, 0); A.pick = -1; }
+        if (nbox > CHEST_N && button(bot, bx, y + 90, bw, 18, A.page ? "2 of 2" : "1 of 2")) A.page = !A.page;
+        { Slot *pk = A.pick >= 0 ? sim_slot(&A.sim, A.pick) : NULL;
+          const char *nm = pk && pk->count ? item_name(pk->item) : V.over ? item_name((item_t)V.over) : "";
+          label_at(bot, x + 132, 7, nm, INK); }
     }
 
-    /* the inventory: main rows, the hotbar, armor and the player */
-    fill(bot, ox, 95, 256, 1, COL(3, 3, 4));
-    for (i = HOTBAR_N; i < INV_N; i++) slot_box(bot, ox + 2 + (i % 9) * SL, 98 + (i / 9 - 1) * SL, i);
-    for (i = 0; i < HOTBAR_N; i++) {
-        int x = ox + 2 + i * SL;
-        if (creative && A.released && inside(A.press_x, A.press_y, x, 154, SL, SL) && inside(A.last_x, A.last_y, x, 154, SL, SL))
-            A.sim.inv.sel = (uint8_t)i;               /* creative: a tap also chooses the slot new items go in */
-        slot_box(bot, x, 154, i);
-    }
-    if (creative) fill(bot, ox + 4 + A.sim.inv.sel * SL, 172, SL - 4, 2, YELLOW);
-    if (!creative) for (i = 0; i < ARMOR_N; i++) slot_box(bot, ox + 170, 98 + i * SL, SLOT_ARMOR + i);
-    fill(bot, ox + 199, 98, 48, 72, COL(5, 5, 6));
-    draw_player(bot, ox + 207, 102, 2);
-
-    if (button(bot, ox + 2, 175, 62, 16, MODES[A.mode])) A.mode = (A.mode + 1) % 3;
-    if (button(bot, ox + 66, 175, 44, 16, "Throw") && A.pick >= 0) { screen_tick(OP_DROP, A.pick, 0, 0); A.pick = -1; }
-    if (crafting && !creative && button(bot, ox + 112, 175, 64, 16, A.rb_only ? "Can make" : "Show all")) { A.rb_only = !A.rb_only; A.page = 0; }
-    if (button(bot, ox + 178, 175, 36, 16, "Sort")) { screen_tick(OP_SORT, 1, 0, 0); A.pick = -1; }   /* 1.1: the pockets */
-    if (!creative) {                                      /* 1.1: under the player, to make room for Sort */
-        snprintf(buf, sizeof(buf), "Armor %d", sim_armor(&A.sim));
-        text(bot, ox + 199 + (48 - text_w(buf, 1)) / 2, 162, buf, COL(22, 22, 22), 1);
-    }
-
-    {   /* 0.9.2: a stack dragged from one slot to another moves as the move mode says (half splits it); a
-         * controller's X (K_DROP) throws what is picked up, or the stack with focus */
+    if (*tab || box) {   /* a stack dragged from one slot to another; X throws */
         int from = A.pick < 0 ? slot_at(A.press_x, A.press_y) : -1, mx = A.last_x - A.press_x, my = A.last_y - A.press_y;
         Slot *k = from >= 0 ? sim_slot(&A.sim, from) : NULL;
         if (k && k->count && mx * mx + my * my > 25) {
             int to = slot_at(A.last_x, A.last_y);
             if (A.released && to >= 0 && to != from) { screen_tick(MODE_OP[A.mode], from, to, 0); A.released = 0; }
-            else if (in->ptr_down) item_icon_at(bot, A.last_x - 8, A.last_y - 8, k->item, 0);   /* the stack under the stylus */
+            else if (in->ptr_down) item_icon_at(bot, A.last_x - 8, A.last_y - 8, k->item, 0);
         }
         if (in->pressed & K_DROP) {
             int s = A.pick >= 0 ? A.pick : A.focus_slot;
@@ -2803,6 +2958,7 @@ static int inv_screen(const Input *in, Canvas *bot)
             if (d && d->count) { screen_tick(OP_DROP, s, 0, 0); A.pick = -1; }
         }
     }
+    if (A.toast_ms > 0) A.toast_ms -= 16;
     if (close) {
         if (A.sim.open != OPEN_NONE) screen_tick(OP_CLOSE, 0, 0, 0);
         A.pick = -1;
@@ -2810,33 +2966,68 @@ static int inv_screen(const Input *in, Canvas *bot)
         A.search[0] = 0;
         return 0;
     }
-    if (!in->ptr_down) A.hold_done = 0;
     if (A.sim.open != OPEN_NONE && A.sim.open != OPEN_TABLE && !sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z)) return 0;
     return 1;
 }
 
-/* the DSi's top screen while the inventory is open: the map, the player and how they are doing */
+/* the DSi's top screen while the items are open: the map, the player and how they are doing; and, while the lower
+ * screen shows the grid, what you carry */
 static void draw_sheet(Canvas *top)
 {
-    static const char *const FACE[8] = { "south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west" };
     char buf[64];
-    fill(top, 0, 0, top->w, top->h, COL(4, 5, 6));
-    draw_map(top, 6, 6, 120, 120, 1);
-    fill(top, 140, 8, 84, 144, COL(6, 7, 8));
-    draw_player(top, 150, 16, 4);
-    if (!A.sim.creative) {
+    int bag = A.sim.open == OPEN_NONE || A.sim.open == OPEN_TABLE ? !(A.sim.open == OPEN_TABLE ? V.bag_table : V.bag) && !A.sim.creative : 0, m = bag ? 100 : 124, i, tx, ty = 8;
+    fill(top, 0, 0, top->w, top->h, MENU_SLATE);
+    fill(top, 2, 2, m + 4, m + 4, PANEL);
+    draw_map(top, 4, 4, m, m, 1);
+    tx = m + 8;
+    fill(top, tx, 2, 254 - tx, m + 4, PANEL);
+    if (bag) {
+        draw_player(top, tx + 6, 24, 2);
+        tx += 48;
+    } else { draw_player(top, tx + 37, 14, 3); tx += 6; ty = 0; }
+    if (!A.sim.creative && bag) {
         snprintf(buf, sizeof(buf), "Health %d/%d", A.sim.health, HEALTH_MAX);
-        text(top, 6, 132, buf, COL(31, 16, 14), 1);
+        text(top, tx, ty, buf, COL(31, 16, 14), 1);
         snprintf(buf, sizeof(buf), "Food %d/%d", A.sim.food, FOOD_MAX);
-        text(top, 6, 144, buf, COL(30, 22, 10), 1);
+        text(top, tx, ty + 12, buf, COL(30, 22, 10), 1);
         snprintf(buf, sizeof(buf), "Armor %d/20", sim_armor(&A.sim));
-        text(top, 6, 156, buf, COL(24, 24, 26), 1);
-    } else text(top, 6, 132, "Creative", COL(24, 24, 26), 1);
-    snprintf(buf, sizeof(buf), "At %d %d %d", (int)fx_floor(A.sim.pl.x), (int)fx_floor(A.sim.pl.y), (int)fx_floor(A.sim.pl.z));
-    text(top, 6, 168, buf, COL(26, 28, 30), 1);
-    snprintf(buf, sizeof(buf), "Facing %s", FACE[((A.sim.pl.yaw + 4096) >> 13) & 7]);
-    text(top, 6, 180, buf, COL(26, 28, 30), 1);
+        text(top, tx, ty + 24, buf, COL(24, 24, 26), 1);
+    }
+    if (bag) {
+        snprintf(buf, sizeof(buf), "X %d", (int)fx_floor(A.sim.pl.x)); text(top, tx, ty + 44, buf, SOFT, 1);
+        snprintf(buf, sizeof(buf), "Y %d", (int)fx_floor(A.sim.pl.y)); text(top, tx, ty + 56, buf, SOFT, 1);
+        snprintf(buf, sizeof(buf), "Z %d", (int)fx_floor(A.sim.pl.z)); text(top, tx, ty + 68, buf, SOFT, 1);
+        fill(top, 2, 108, 252, 82, PANEL);
+        for (i = 0; i < INV_N; i++) {
+            int row = i < HOTBAR_N ? 3 : i / 9 - 1;
+            slot_look(top, 4 + i % 9 * 20, 110 + row * 20 - (row == 3 ? 0 : 0), 20, &A.sim.inv.s[i], TILE, 0, 1);
+        }
+        for (i = 0; i < ARMOR_N; i++) slot_look(top, 192, 110 + i * 20, 20, &A.sim.armor[i], TILE, 0, 1);
+        text(top, 219, 114, "Your", SOFT, 1); text(top, 219, 126, "bag", SOFT, 1);
+    } else {
+        fill(top, 2, 134, 252, 56, PANEL);
+        snprintf(buf, sizeof(buf), "At %d %d %d", (int)fx_floor(A.sim.pl.x), (int)fx_floor(A.sim.pl.y), (int)fx_floor(A.sim.pl.z));
+        text(top, 8, 139, buf, INK, 1);
+        snprintf(buf, sizeof(buf), "Facing %s", facing()); text(top, 8, 151, buf, SOFT, 1);
+        if (!A.sim.creative) {
+            snprintf(buf, sizeof(buf), "Health %d/%d", A.sim.health, HEALTH_MAX); text(top, 144, 139, buf, COL(31, 16, 14), 1);
+            snprintf(buf, sizeof(buf), "Food %d/%d", A.sim.food, FOOD_MAX); text(top, 144, 151, buf, COL(30, 22, 10), 1);
+            snprintf(buf, sizeof(buf), "Armor %d/20", sim_armor(&A.sim)); text(top, 144, 163, buf, COL(24, 24, 26), 1);
+        } else text(top, 144, 139, "Creative", SOFT, 1);
+    }
+    if (A.toast_ms > 0) {
+        snprintf(buf, sizeof(buf), "%.40s", A.toast);
+        if (bag) label_at(top, 250 - text_w(buf, 1), 93, buf, COL(31, 31, 22)); else text(top, 8, 178, buf, COL(31, 31, 22), 1);
+    }
 }
+
+int app_item_listed(item_t it)
+{
+    int i;
+    for (i = 0; ITEM_ROWS[i] != ROWS_END; i++) if (ITEM_ROWS[i] == it) return 1;
+    return 0;
+}
+int app_item_shown(void) { return A.state == ST_CRAFT ? V.shown : 0; }
 
 /* ---------------------------------------------------------------- menus */
 static void title_art(Canvas *top)
@@ -4282,7 +4473,7 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     A.frame++;
     if (ms > A.worst_run) A.worst_run = ms;
     if (in->ptr_down) {
-        if (!A.was_down) { A.press_x = in->ptr_x; A.press_y = in->ptr_y; A.press_frame = A.frame; A.drag_owned = 0; }
+        if (!A.was_down) { A.press_x = in->ptr_x; A.press_y = in->ptr_y; A.drag_owned = 0; }
         A.last_x = in->ptr_x;
         A.last_y = in->ptr_y;
     }
