@@ -4,6 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.2.3, Limited or Unlimited worlds (2026-12-24)
+- New worlds can be **Limited**, 3,000 by 3,000 blocks, or **Unlimited**, on a new World row of the create world screen. A Limited world's own screen says so, and offers to make it Unlimited (it asks first, and it can't be undone).
+- Every world now has an edge: 1,500 blocks out each way in a Limited world, 250,000 in an Unlimited one, short of where the numbers stop working. You're held inside it, with a message the first time you reach it. The Ashlands get a matching edge at the world's portal ratio, so a portal always lands inside it on either side. Worlds from before are Unlimited.
+- Saves no longer stop at 1,024 regions (about 16,000 by 16,000 blocks explored): the list of regions grows as you explore.
+- Under the hood: worlds can be 384 tall (y -64 to 319) in memory and in saves; they still play 128 tall until 2.0. The section window is in place and holds the whole 128 blocks on the DSi and the PC, so nothing is dropped yet; it starts following you when worlds grow taller. Four big tables moved from the program to memory taken as the game runs, so the DSi program is about 590 KB smaller.
+- Worlds from 1.0 to 1.2.2 open unchanged; once 1.2.3 opens a world, 1.2.2 opens it read-only. Replays from 1.2.2 still play.
+
 ### 1.2.2, room for taller worlds (2026-12-24)
 - Under the hood: the heights of chests, signs and other block entities, block updates, torch burnouts and lightning are saved with room for below 0 and above 255, ready for 384-tall worlds.
 - Nothing changes in play. Worlds from 1.0 to 1.2 open unchanged; once 1.2.2 opens a world, 1.2 opens it read-only; 1.2 replays don't play.
@@ -137,7 +144,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.2.3:** the engine part three: worlds can be 384 tall in memory and in saves (they still play 128 tall until 2.0), the DSi keeps only the sections near you, and saves no longer stop at 1,024 regions. New worlds can be Limited (3,000 by 3,000) or Unlimited, and a limited world can be made unlimited later. Unlimited worlds get an edge about 250,000 blocks out, and the Ashlands a matching one; worlds from before open as Unlimited.
 - **1.2.4:** a speed pass on the DSi, then making its program smaller, with the useful ideas of the well-known PC speed mods (such as skipping creatures you can't see); from here on each version checks the DSi's frame time; and, if it works out, an automatic DSi view distance between 24 and 32 blocks that holds the frame rate.
 - **1.3:** 16-colour textures on the DSi, then new stones and ores, including nitre for gunpowder.
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths; and another look at big paintings on the DSi.
@@ -145,7 +151,7 @@ Everything below is planned and can change.
 - **1.6:** terrain 7 for new worlds: big caves, high peaks, geodes and fossils.
 - **1.7:** every land biome and its plants.
 - **1.8:** Vampires in place of Creepers, new desert and snow monsters, the campfire spawn, safe sleep with the bed ambush, a quick night, and world settings.
-- **1.9:** a DSi speed pass on tall worlds and trial conversions of old worlds.
+- **1.9:** a DSi speed pass on tall worlds, the DSi's section window following you up and down a tall world, and trial conversions of old worlds.
 - **2.0 Tall Lands:** the release. Old worlds convert to 384 tall, with a backup first.
 
 ### The big releases

@@ -3,6 +3,16 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.2.3, Limited or Unlimited worlds
+
+- **World size:** the create world screen has a sixth row, World: Unlimited or Limited. A Limited world is 3,000 by 3,000 blocks around 0, 0. It's saved in world.meta (byte 48), so the world's own screen shows it; a Limited world's screen has an Unlimited button, which asks first. On the DSi the six rows are 21 tall at 23, the same as the PC's; the PC's line under the rows ("The land around your start") went to make room.
+- **The edge:** the player, and what they ride, is held inside 1,500 blocks of 0 on x and z in a Limited world, 250,000 in an Unlimited one (short of x 262,144, where the Ashlands begin). The first tick at the edge shows "The edge of this Limited world" or "The edge of the world". In the Ashlands the edge is that divided by the portal ratio, around its middle, so portals land inside it both ways: 375 blocks in a new Limited world, 62,500 or 31,250 in an Unlimited one. Worlds from before 1.2.3 are Unlimited. Limited rides in the top bit of the packed portal ratio and is hashed only when set, so the check numbers are unchanged and replays from 1.2.2 still play.
+- **Regions:** a save's list of regions, the commit that names them, the record buffer and the regions' section tables come from malloc and grow, so a save no longer stops at 1,024 regions. Only running out of memory stops a save ("SAVE FAILED: world size limit"); the early warning went. Tests save and reopen a world naming 25,001 regions, a 300 KB commit.
+- **Tall storage:** a column holds 24 section pointers, y -64 to 319, filled for the 128 blocks played. A save indexes the sections its world.meta height says (0 to 127 for every world until 2.0, up to -64 to 319) and keeps a section's y as a signed byte. Tests save and read back sections at y -64 and 304 in a 384-tall world.
+- **The section window:** each column takes its sections from the world's slots for the window's sections (World.win_lo, win_n). In 1.2.3 that's all 8 played, on the DSi and the PC, so the menu scene and the game have everything they had; the window follows the player only once worlds are taller than it.
+- **Program size:** the regions' tables, the record buffer, the compaction table and the list of regions moved out of the program: the DSi program's own part is 2,694 KB, from 3,281 KB (the whole program was 3,443 KB of 3,584 in 1.2.2). The memory used while playing is about the same.
+- DATA_VERSION 20: once 1.2.3 opens a world, 1.2.2 opens it read-only, since 1.2.2 would stop reading a list of more than 1,024 regions. Worlds from 1.0 to 1.2.2 read the same in 1.2.3.
+
 ## Voxel X 1.2.2, room for taller worlds
 
 - The heights of chests, signs and other block entities, block updates, torch burnouts and lightning are kept and saved 16-bit, with room below 0 and above 255, for the 384-tall worlds of 1.2.3.
