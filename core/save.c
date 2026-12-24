@@ -17,6 +17,7 @@
 #include "core.h"
 #include "sim_int.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define REC_MAGIC 0x3252564Fu          /* "OVR2" */
@@ -26,7 +27,7 @@
 #define META_LEN  64
 enum { R_SECTION = 1, R_COMMIT = 3, R_COMMIT2 = 4 };   /* COMMIT: format 2 (0.3), COMMIT2: format 3 (0.4) */  /* 16..254 are for records of other kinds */
 
-static uint8_t recbuf[HDR_LEN + PAY_MAX + 4];
+static uint8_t *recbuf;                /* 1.2.3: from malloc, PAY_MAX at first and more for a commit naming many regions */
 static int stash_find(const Save *s, int32_t cx, int sy, int32_t cz);
 
 uint32_t ov_crc32_blocks(uint32_t crc, const bid_t b[SEC_CELLS])
@@ -50,7 +51,74 @@ static void region_path(char *out, const Save *s, int32_t rx, int32_t rz, const 
 
 /* every file of a world is a log of ow-core records with this magic; the payload sits at
  * recbuf + HDR_LEN, and the header's sub byte holds the section y, keys a and b the column */
-static const OwLog LOG = { REC_MAGIC, recbuf, PAY_MAX };
+static OwLog LOG = { REC_MAGIC, NULL, 0 };
+int save_test_region_cap;
+
+/* 1.2.3: room in recbuf for a payload of pay bytes; 0 = out of memory */
+static int rec_room(uint32_t pay)
+{
+    uint8_t *b;
+    if (pay <= LOG.pay_max && recbuf) return 1;
+    if (pay < PAY_MAX) pay = PAY_MAX;
+    if (pay > 0x4000000u || !(b = (uint8_t *)realloc(recbuf, (size_t)HDR_LEN + pay + 4))) return 0;
+    recbuf = LOG.buf = b;
+    LOG.pay_max = pay;
+    return 1;
+}
+
+/* 1.2.3: the world's list of regions holds n */
+static int lv_room(Save *s, int n)
+{
+    LevelRegion *l;
+    int cap;
+    if (n <= s->lv_cap && s->lv) return 1;
+    if (save_test_region_cap && n > save_test_region_cap) return 0;
+    cap = n < 64 ? 64 : n + n / 2;
+    if (!(l = (LevelRegion *)realloc(s->lv, sizeof(LevelRegion) * (size_t)cap))) return 0;
+    s->lv = l; s->lv_cap = cap;
+    return 1;
+}
+
+/* 1.2.3: a working copy of a list of regions (one at a time) */
+static LevelRegion *scratch_lv(int n)
+{
+    static LevelRegion *b;
+    static int cap;
+    LevelRegion *l;
+    if (n <= cap && b) return b;
+    if (!(l = (LevelRegion *)realloc(b, sizeof(LevelRegion) * (size_t)(n + 64)))) return NULL;
+    b = l; cap = n + 64;
+    return b;
+}
+
+/* 1.2.3: memset a Save but keep what it has taken from malloc */
+static void save_clear(Save *s)
+{
+    LevelRegion *lv = s->lv;
+    SecLoc *secs = s->secs;
+    int cap = s->lv_cap, rows = s->secs_rows;
+    memset(s, 0, sizeof(*s));
+    s->lv = lv; s->lv_cap = cap; s->secs = secs; s->secs_rows = rows;
+}
+
+/* 1.2.3: the regions' section tables, sized by the world's height in world.meta (-64 to 319 at most; 0 to 127 for every
+ * world until 2.0). Sections outside it are kept as other records, as before */
+static int secs_setup(Save *s)
+{
+    int lo = 0, rows = WORLD_SECS_Y, i;
+    const WorldMeta *m = &s->meta;
+    if (m->height && !(m->height & 15) && !(m->min_y & 15) && m->min_y >= TALL_MIN_Y && m->min_y + m->height <= TALL_MIN_Y + TALL_H) {
+        lo = m->min_y / SEC_N; rows = m->height / SEC_N;
+    }
+    if (rows > s->secs_rows || !s->secs) {
+        SecLoc *t = (SecLoc *)realloc(s->secs, sizeof(SecLoc) * (size_t)REGION_CACHE * REGION_COLS * rows);
+        if (!t) return 0;
+        s->secs = t; s->secs_rows = rows;
+    }
+    s->sec_lo = lo; s->sec_rows = rows;
+    for (i = 0; i < REGION_CACHE; i++) s->reg[i].sec = s->secs + (size_t)i * REGION_COLS * rows;
+    return rec_room(PAY_MAX);
+}
 
 static int put_record(FILE *f, int type, int32_t cx, int sy, int32_t cz, uint32_t len, uint32_t *off)
 {
@@ -177,6 +245,7 @@ int save_read_meta(const char *dir, WorldMeta *m)
     m->name[23] = 0;
     m->min_y = (int16_t)ow_r16(b + 44);
     m->height = (uint16_t)ow_r16(b + 46);
+    m->limited = b[48] == 1;                            /* 1.2.3 */
     return 1;
 }
 
@@ -211,8 +280,9 @@ static int write_meta(const char *dir, const WorldMeta *m)
     ow_w32(b + 16, (uint32_t)(m->seed >> 32));
     b[20] = m->creative;
     { int i; for (i = 0; i < 23 && m->name[i]; i++) b[21 + i] = (uint8_t)m->name[i]; }
-    ow_w16(b + 44, 0);
-    ow_w16(b + 46, WORLD_H);
+    if (m->height) { ow_w16(b + 44, (uint16_t)m->min_y); ow_w16(b + 46, m->height); }   /* 1.2.3: kept as found */
+    else { ow_w16(b + 44, 0); ow_w16(b + 46, WORLD_H); }
+    b[48] = m->limited ? 1 : 0;                         /* 1.2.3 */
     return write_meta_bytes(dir, b);
 }
 
@@ -224,6 +294,15 @@ int save_set_name(const char *dir, const char *name)
     if (!read_meta_bytes(dir, b) || ow_r16(b + 6) > SAVE_FORMAT) return 0;
     memset(b + 21, 0, 23);
     for (i = 0; i < 23 && name[i]; i++) b[21 + i] = (uint8_t)name[i];
+    return write_meta_bytes(dir, b);
+}
+
+/* 1.2.3: a Limited world becomes Unlimited (its world screen); its other bytes kept */
+int save_set_unlimited(const char *dir)
+{
+    uint8_t b[META_LEN];
+    if (!read_meta_bytes(dir, b) || ow_r16(b + 6) > SAVE_FORMAT || ow_r16(b + 10) > DATA_VERSION) return 0;
+    b[48] = 0;
     return write_meta_bytes(dir, b);
 }
 
@@ -252,10 +331,10 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
     join(path, dir, "level.oww");
     remove(path);
     if (!write_meta(dir, m)) return 0;
-    memset(s, 0, sizeof(*s));
+    save_clear(s);
     snprintf(s->dir, sizeof(s->dir), "%s", dir);
     if (!save_read_meta(dir, &s->meta)) return 0;
-    return 1;
+    return secs_setup(s);
 }
 
 /* ---- level.oww ----
@@ -303,11 +382,13 @@ static uint32_t pack_slots(uint8_t *o, uint32_t n, const Slot *k, int count, Nam
 
 static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const Sim *sim)
 {
-    uint8_t *o = recbuf + HDR_LEN;
+    uint8_t *o;
     uint32_t n, body;
     const Player *p = &sim->pl;
     NameTab t;
     int i, pass, nent = 0;
+    if (!rec_room(12u * (uint32_t)nlv + PAY_MAX)) return 0;   /* 1.2.3: 0 = no room, and no commit */
+    o = recbuf + HDR_LEN;
     ow_w32(o, s->seq);
     ow_w32(o + 4, (uint32_t)nlv);
     n = 8;
@@ -464,7 +545,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
     if (len < 8) return 0;
     seq = ow_r32(p);
     n = ow_r32(p + 4);
-    if (n > SAVE_REGION_MAX || 8 + 12 * n + 16 + (v2 ? 30 : 3) > len) return 0;
+    if (n > len / 12 || 8 + 12 * n + 16 + (v2 ? 30 : 3) > len || !lv_room(s, (int)n)) return 0;   /* 1.2.3: no fixed most */
     sim_init(&sim, s->meta.creative);
     o = 8 + 12 * n;
     sim.pl.x = (fx32)ow_r32(p + o); sim.pl.y = (fx32)ow_r32(p + o + 4); sim.pl.z = (fx32)ow_r32(p + o + 8);
@@ -673,13 +754,22 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
     return 1;
 }
 
+/* 1.2.3: a level record, with recbuf grown first for a commit longer than it */
+static int level_get(FILE *f, uint32_t off, uint32_t *total)
+{
+    uint8_t h[HDR_LEN];
+    if (!fseek(f, (long)off, SEEK_SET) && fread(h, 1, HDR_LEN, f) == HDR_LEN && ow_r32(h) == REC_MAGIC && ow_r32(h + 16) > LOG.pay_max)
+        if (!rec_room(ow_r32(h + 16))) return -1;
+    return get_record(f, off, MAX_POS, total);
+}
+
 static int level_has_commit(const char *path)
 {
     FILE *f = fopen(path, "rb");
     uint32_t off = 0, n;
     int ok = 0;
     if (!f) return 0;
-    while (get_record(f, off, MAX_POS, &n) == 1) {
+    while (level_get(f, off, &n) == 1) {
         off += n;
         if (ow_rec_type(&LOG) == R_COMMIT || ow_rec_type(&LOG) == R_COMMIT2) ok = 1;
     }
@@ -693,7 +783,7 @@ static void level_scan(Save *s, FILE *f)
     s->nlv = 0;
     s->has_player = 0;
     s->level_end = 0;
-    while (get_record(f, off, MAX_POS, &n) == 1) {
+    while (level_get(f, off, &n) == 1) {
         if (ow_rec_type(&LOG) == R_COMMIT || ow_rec_type(&LOG) == R_COMMIT2) {
             if (!parse_commit(s, recbuf + HDR_LEN, ow_rec_len(&LOG), ow_rec_type(&LOG) == R_COMMIT2)) break;
             s->level_end = off + n;
@@ -707,9 +797,9 @@ int save_open(Save *s, const char *dir)
     char level[SAVE_PATH_MAX + 32], tmp[SAVE_PATH_MAX + 32], bak[SAVE_PATH_MAX + 32];
     FILE *f;
     WorldMeta *m;
-    memset(s, 0, sizeof(*s));
+    save_clear(s);
     snprintf(s->dir, sizeof(s->dir), "%s", dir);
-    if (!save_read_meta(dir, &s->meta)) return 0;
+    if (!save_read_meta(dir, &s->meta) || !secs_setup(s)) return 0;
     m = &s->meta;
     if (m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION) { s->too_new = 1; return 0; }
     if (m->gen_version < 1) return 0;
@@ -740,10 +830,11 @@ int save_open(Save *s, const char *dir)
 }
 
 /* ---- regions ---- */
-static uint32_t sec_slot(int32_t cx, int32_t cz, int sy)
+static uint32_t sec_slot(const Save *s, int32_t cx, int32_t cz, int sy)   /* 1.2.3: by the world's height */
 {
-    return ((((uint32_t)cz & 31u) << REGION_SHIFT) | ((uint32_t)cx & 31u)) * WORLD_SECS_Y + (uint32_t)sy;
+    return ((((uint32_t)cz & 31u) << REGION_SHIFT) | ((uint32_t)cx & 31u)) * (uint32_t)s->sec_rows + (uint32_t)(sy - s->sec_lo);
 }
+static int sec_held(const Save *s, int sy) { return sy >= s->sec_lo && sy < s->sec_lo + s->sec_rows; }
 
 static uint32_t committed_end(const Save *s, int32_t rx, int32_t rz)
 {
@@ -770,11 +861,11 @@ static int extra_put(Save *s, Region *r, int type, int sy, int32_t cx, int32_t c
 /* index the record that get_record just read into recbuf */
 static void index_record(Save *s, Region *r, uint32_t off, uint32_t total)
 {
-    int type = ow_rec_type(&LOG), sy = ow_rec_sub(&LOG);
+    int type = ow_rec_type(&LOG), sy = (int8_t)ow_rec_sub(&LOG);   /* 1.2.3: the section's y as a signed byte, -4 to 19 */
     int32_t cx = ow_rec_a(&LOG), cz = ow_rec_b(&LOG);
     if (floor_shift(cx, REGION_SHIFT) != r->rx || floor_shift(cz, REGION_SHIFT) != r->rz) return;
-    if (type == R_SECTION && sy < WORLD_SECS_Y) {
-        SecLoc *l = &r->sec[sec_slot(cx, cz, sy)];
+    if (type == R_SECTION && sec_held(s, sy)) {
+        SecLoc *l = &r->sec[sec_slot(s, cx, cz, sy)];
         l->off = off; l->len = total;
     } else if (type >= 16 || type == R_SECTION) {
         extra_put(s, r, type, sy, cx, cz, off, total);
@@ -824,7 +915,8 @@ static Region *region_get(Save *s, int32_t rx, int32_t rz)
         if (!s->reg[i].used) { pick = &s->reg[i]; break; }
         if (!pick || s->reg[i].stamp < pick->stamp) pick = &s->reg[i];
     }
-    memset(pick, 0, sizeof(*pick));
+    { SecLoc *t = pick->sec; memset(pick, 0, sizeof(*pick)); pick->sec = t; }   /* 1.2.3: the table is in Save.secs */
+    memset(pick->sec, 0, sizeof(SecLoc) * REGION_COLS * (size_t)s->sec_rows);
     pick->used = 1;
     pick->rx = rx; pick->rz = rz;
     touch(s, pick);
@@ -840,7 +932,7 @@ int save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_
     FILE *f;
     uint32_t total = 0;
     int ok = SAVE_DAMAGED;
-    if (sy < 0 || sy >= WORLD_SECS_Y) return SAVE_ABSENT;
+    if (!sec_held(s, sy)) return SAVE_ABSENT;
     {                                                   /* 0.7.4: edits waiting in memory are newer than the files */
         int k = stash_find(s, cx, sy, cz);
         if (k >= 0) {
@@ -849,7 +941,7 @@ int save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_
         }
     }
     r = region_get(s, floor_shift(cx, REGION_SHIFT), floor_shift(cz, REGION_SHIFT));
-    loc = &r->sec[sec_slot(cx, cz, sy)];
+    loc = &r->sec[sec_slot(s, cx, cz, sy)];
     if (!loc->len) return r->truncated ? SAVE_DAMAGED : SAVE_ABSENT;   /* a cut-short region may have lost it */
     region_path(path, s, r->rx, r->rz, "orr");
     f = fopen(path, "rb");
@@ -932,6 +1024,7 @@ static int write_commit(Save *s, const LevelRegion *nlv, int n, const Sim *sim)
     char path[SAVE_PATH_MAX + 32];
     uint32_t len = pack_commit(s, nlv, n, sim), lvoff = s->level_end;
     FILE *f;
+    if (!len || !lv_room(s, n)) { s->full = 1; return 0; }   /* 1.2.3: out of memory for the list */
     join(path, s->dir, "level.oww");
     f = fopen(path, "r+b");
     if (!f) f = fopen(path, "w+b");
@@ -951,8 +1044,9 @@ static int write_commit(Save *s, const LevelRegion *nlv, int n, const Sim *sim)
  * length and count as committed before their checkpoint's commit, so first commit the true lengths. */
 static int settle_lengths(Save *s, const int32_t *rx, const int32_t *rz, int n)
 {
-    static LevelRegion nlv[SAVE_REGION_MAX];
+    LevelRegion *nlv = scratch_lv(s->nlv);
     int i, k, stale = 0;
+    if (!nlv) return 0;
     memcpy(nlv, s->lv, sizeof(LevelRegion) * (size_t)s->nlv);
     for (k = 0; k < n; k++) {
         const Region *r = region_find(s, rx[k], rz[k]);
@@ -991,9 +1085,9 @@ int save_stash_column(Save *s, const Column *c)
     if (s->readonly) return 1;
     if (s->unsafe) return 0;
     if (region_count(s, floor_shift(c->cx, REGION_SHIFT), floor_shift(c->cz, REGION_SHIFT)) > 2) return 0;   /* the checkpoint can hold 4 */
-    for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+    for (sy = s->sec_lo; sy < s->sec_lo + s->sec_rows; sy++) {   /* 1.2.3: every section the world's height holds */
         uint32_t len;
-        if (!(c->unsaved & (1u << sy))) continue;
+        if (!(c->unsaved & SEC_BIT(sy)) || !c->sec[sy]) continue;
         len = pack_section(c->sec[sy]->s.blocks, recbuf + HDR_LEN);
         if (s->nstash >= SAVE_STASH_MAX || s->stash_used + len > SAVE_STASH_BYTES) { s->nstash = n0; s->stash_used = u0; return 0; }
         memcpy(s->stash_data + s->stash_used, recbuf + HDR_LEN, len);
@@ -1034,7 +1128,7 @@ int save_checkpoint(Save *s, World *w, const Sim *sim)
 
 static int checkpoint_once(Save *s, World *w, const Sim *sim)
 {
-    static LevelRegion nlv[SAVE_REGION_MAX];
+    LevelRegion *nlv;
     char path[SAVE_PATH_MAX + 32];
     int32_t nrx[REGION_CACHE], nrz[REGION_CACHE];
     int nneed = 0, i, k, sy, ncol = w ? w->dim * w->dim : 0, n_new;
@@ -1059,6 +1153,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
     for (k = 0; k < nneed; k++) if (!region_get(s, nrx[k], nrz[k])) return 0;
     if (!settle_lengths(s, nrx, nrz, nneed)) goto fail;
 
+    if (!(nlv = scratch_lv(s->nlv + REGION_CACHE))) { s->full = 1; goto fail; }   /* 1.2.3: room for this checkpoint's new ones */
     memcpy(nlv, s->lv, sizeof(LevelRegion) * (size_t)s->nlv);
     n_new = s->nlv;
 
@@ -1077,20 +1172,20 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
             if (floor_shift(cx, REGION_SHIFT) != r->rx || floor_shift(cz, REGION_SHIFT) != r->rz) continue;
             memcpy(recbuf + HDR_LEN, s->stash_data + s->stash[i].off, s->stash[i].len);
             if (!put_record(f, R_SECTION, cx, s->stash[i].sy, cz, s->stash[i].len, &off)) { fclose(f); goto fail; }
-            r->sec[sec_slot(cx, cz, s->stash[i].sy)].off = start;
-            r->sec[sec_slot(cx, cz, s->stash[i].sy)].len = off - start;
+            r->sec[sec_slot(s, cx, cz, s->stash[i].sy)].off = start;
+            r->sec[sec_slot(s, cx, cz, s->stash[i].sy)].len = off - start;
         }
         for (i = 0; i < ncol; i++) {
             Column *c = &w->cols[i];
             if (!c->loaded || !c->unsaved) continue;
             if (floor_shift(c->cx, REGION_SHIFT) != r->rx || floor_shift(c->cz, REGION_SHIFT) != r->rz) continue;
-            for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            for (sy = s->sec_lo; sy < s->sec_lo + s->sec_rows; sy++) {   /* 1.2.3 */
                 uint32_t start = off, len;
-                if (!(c->unsaved & (1u << sy))) continue;
+                if (!(c->unsaved & SEC_BIT(sy)) || !c->sec[sy]) continue;
                 len = pack_section(c->sec[sy]->s.blocks, recbuf + HDR_LEN);
                 if (!put_record(f, R_SECTION, c->cx, sy, c->cz, len, &off)) { fclose(f); goto fail; }
-                r->sec[sec_slot(c->cx, c->cz, sy)].off = start;
-                r->sec[sec_slot(c->cx, c->cz, sy)].len = off - start;
+                r->sec[sec_slot(s, c->cx, c->cz, sy)].off = start;
+                r->sec[sec_slot(s, c->cx, c->cz, sy)].len = off - start;
             }
         }
         for (i = 0; i < s->nxtra; i++) {
@@ -1108,7 +1203,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
         r->end = off;
         for (i = 0; i < n_new && !(nlv[i].rx == r->rx && nlv[i].rz == r->rz); i++) { }
         if (i == n_new) {
-            if (n_new >= SAVE_REGION_MAX) { s->full = 1; goto fail; }   /* 1.2.1: say so, not "card full" */
+            if (save_test_region_cap && n_new >= save_test_region_cap) { s->full = 1; goto fail; }   /* 1.2.1: say so */
             nlv[n_new].rx = r->rx; nlv[n_new].rz = r->rz;
             n_new++;
         }
@@ -1130,11 +1225,11 @@ fail:
 }
 
 /* ---- compaction: drop superseded records. The old file stays on disk until the new one is in place ---- */
-static uint32_t live_bytes(const Region *r)
+static uint32_t live_bytes(const Save *s, const Region *r)
 {
     uint32_t live = 0;
     int i;
-    for (i = 0; i < REGION_COLS * WORLD_SECS_Y; i++) live += r->sec[i].len;
+    for (i = 0; i < REGION_COLS * s->sec_rows; i++) live += r->sec[i].len;
     for (i = 0; i < r->nextra; i++) live += r->extra[i].len;
     return live;
 }
@@ -1142,11 +1237,17 @@ static uint32_t live_bytes(const Region *r)
 static int compact_region(Save *s, Region *r)
 {
     char log[SAVE_PATH_MAX + 32], tmp[SAVE_PATH_MAX + 32], bak[SAVE_PATH_MAX + 32];
-    static SecLoc newsec[REGION_COLS * WORLD_SECS_Y];
+    static SecLoc *newsec;                              /* 1.2.3: from malloc, by the world's height */
+    static int newrows;
     static uint32_t newextra[REGION_EXTRA_MAX];
     uint32_t off = 0;
     FILE *in, *out;
-    int i;
+    int i, nsec = REGION_COLS * s->sec_rows;
+    if (s->sec_rows > newrows || !newsec) {
+        SecLoc *t = (SecLoc *)realloc(newsec, sizeof(SecLoc) * (size_t)nsec);
+        if (!t) return 0;
+        newsec = t; newrows = s->sec_rows;
+    }
     region_path(log, s, r->rx, r->rz, "orr");
     region_path(tmp, s, r->rx, r->rz, "tmp");
     region_path(bak, s, r->rx, r->rz, "bak");
@@ -1154,7 +1255,7 @@ static int compact_region(Save *s, Region *r)
     if (!in) return 0;
     out = fopen(tmp, "wb");
     if (!out) { fclose(in); return 0; }
-    for (i = 0; i < REGION_COLS * WORLD_SECS_Y; i++) {
+    for (i = 0; i < nsec; i++) {
         uint32_t total;
         newsec[i].len = 0;
         if (!r->sec[i].len) continue;
@@ -1174,7 +1275,7 @@ static int compact_region(Save *s, Region *r)
     if (rename(log, bak)) return 0;
     if (rename(tmp, log)) { rename(bak, log); return 0; }
     remove(bak);
-    memcpy(r->sec, newsec, sizeof(newsec));
+    memcpy(r->sec, newsec, sizeof(SecLoc) * (size_t)nsec);
     for (i = 0; i < r->nextra; i++) r->extra[i].off = newextra[i];
     r->end = off;
     return 1;
@@ -1196,6 +1297,7 @@ static int level_rewrite(Save *s)
     f = fopen(tmp, "wb");
     if (!f) return 0;
     len = pack_commit(s, s->lv, s->nlv, &s->sim);
+    if (!len) { fclose(f); return 0; }
     if (!put_record(f, R_COMMIT2, 0, 0, 0, len, &off)) { fclose(f); return 0; }
     if (!ow_flush_close(f)) return 0;
     remove(bak);
@@ -1216,7 +1318,7 @@ int save_compact(Save *s, int force)
         uint32_t live;
         int j;
         if (!r->used || r->truncated || !r->end) continue;
-        live = live_bytes(r);
+        live = live_bytes(s, r);
         if (!(force ? r->end > live : (r->end >= 65536 && r->end >= 2 * live))) continue;
         if (!compact_region(s, r)) return 0;
         for (j = 0; j < s->nlv; j++) if (s->lv[j].rx == r->rx && s->lv[j].rz == r->rz) s->lv[j].end = r->end;

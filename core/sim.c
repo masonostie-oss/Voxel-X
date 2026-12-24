@@ -2105,6 +2105,33 @@ static int auto_jump(const World *w, const Sim *s, const TickInput *t)
         && player_box_free(w, ax, p->y + FX_ONE, az) && player_box_free(w, p->x, p->y + FX_ONE, p->z);
 }
 
+/* 1.2.3: the world's edge (see EDGE_*) */
+int32_t sim_edge(const Sim *s, int ashlands)
+{
+    int32_t e = s->limited ? EDGE_LIMITED : EDGE_UNLIMITED;
+    return ashlands ? e / (s->port_ratio == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD) : e;
+}
+
+/* holds the player (and what they ride) inside it: a step past is taken back, and the speed that way stopped */
+static fx32 edge_axis(fx32 v, int32_t mid, int32_t e, fx32 *speed, int *held)
+{
+    fx32 lo = FXI(mid - e) + 1024, hi = FXI(mid + e) - 1024;   /* a quarter block inside the last block */
+    if (v < lo) { *held = 1; if (*speed < 0) *speed = 0; return lo; }
+    if (v > hi) { *held = 1; if (*speed > 0) *speed = 0; return hi; }
+    return v;
+}
+
+static uint32_t edge_hold(Sim *s)
+{
+    int ash = IN_NETHER(fx_floor(s->pl.x)), held = 0;
+    int32_t e = sim_edge(s, ash), mx = ash ? NETHER_MID : 0;
+    fx32 nx = edge_axis(s->pl.x, mx, e, &s->pl.vx, &held), nz = edge_axis(s->pl.z, 0, e, &s->pl.vz, &held);
+    if (!held) return 0;
+    if (s->riding) { Mob *m = &s->mob[s->riding - 1]; m->b.x += nx - s->pl.x; m->b.z += nz - s->pl.z; m->b.vx = m->b.vz = 0; }
+    s->pl.x = nx; s->pl.z = nz;
+    return SIM_EV_EDGE;
+}
+
 uint32_t sim_step(World *w, Sim *s, const SimIn *in)
 {
     uint32_t ev = 0;
@@ -2214,6 +2241,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         s->pl.on_ground = 1; s->pl.in_water = 0;
         s->fall_top = s->pl.y;
     }
+    ev |= edge_hold(s);                                 /* 1.2.3 */
     if (rode && !s->riding) ride_unstick(w, s, rbx, rby, rbz);   /* 0.9.3: got off (or the vehicle went) under a low roof */
     ach_ride_tick(s);                                   /* 0.9.3 */
     body_tick(w, s, &ev);
@@ -2279,6 +2307,7 @@ uint32_t sim_digest(const Sim *s)
         h = mix32(mix32(mix32(h, s->rain_end), s->thunder_end), s->raining | ((uint32_t)s->thundering << 8) | ((uint32_t)s->bolt << 16));
     if (s->difficulty != DIFF_NORMAL) h = mix32(h, 0xD1F00000u | s->difficulty);   /* 0.9.7: likewise only off Normal */
     if (s->port_ratio != PORT_RATIO_OLD) h = mix32(h, 0x9A7E0000u | s->port_ratio);   /* 1.2: likewise only at 4:1 */
+    if (s->limited) h = mix32(h, 0xED6E0001u);         /* 1.2.3: likewise only in a Limited world */
     for (i = 0; i < s->port_links; i++)                 /* 1.1: likewise only once a portal pair is known */
         h = mix32(mix32(mix32(h, 0x9A1E0000u | (uint32_t)i), (uint32_t)s->port_link[i][0] ^ (uint32_t)s->port_link[i][2] << 8),
                   (uint32_t)s->port_link[i][3] ^ (uint32_t)s->port_link[i][5] << 8 ^ (uint32_t)s->port_link[i][4] << 24);
@@ -2478,7 +2507,9 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[0] = s->port_has_from;
     for (i = 0; i < 3; i++) ow_w32(o + 1 + i * 4, (uint32_t)s->port_from[i]);
     o += 13;
-    o[0] = s->port_ratio; o[1] = s->nplayers;           /* 1.2: portal ratio, players list */
+    o[0] = (uint8_t)(s->port_ratio | (s->limited ? 0x80 : 0)); o[1] = s->nplayers;   /* 1.2: portal ratio, players list.
+                                                         * 1.2.3: the top bit Limited, so the packed state keeps its size and
+                                                         * replays from 1.2.2 still play */
     for (i = 0; i < PLAYERS_MAX; i++) {
         ow_w32(o + 2 + i * (4 + PLAYER_NAME_MAX), s->player_list[i].id);
         memcpy(o + 6 + i * (4 + PLAYER_NAME_MAX), s->player_list[i].name, PLAYER_NAME_MAX);
@@ -2577,7 +2608,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->port_has_from = o[0] ? 1 : 0;
     for (i = 0; i < 3; i++) s->port_from[i] = (int32_t)ow_r32(o + 1 + i * 4);
     o += 13;
-    s->port_ratio = o[0] == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2 */
+    s->port_ratio = (o[0] & 0x7F) == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2 */
+    s->limited = o[0] >> 7;                             /* 1.2.3 */
     s->nplayers = o[1] >= 1 && o[1] <= PLAYERS_MAX ? o[1] : 1;
     for (i = 0; i < PLAYERS_MAX; i++) {
         s->player_list[i].id = ow_r32(o + 2 + i * (4 + PLAYER_NAME_MAX));

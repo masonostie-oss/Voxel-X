@@ -124,18 +124,23 @@ uint32_t portal_tick(World *w, Sim *s)
         s->pl.z = FXI(s->port_link[link][5]) + 2048;
     } else if (IN_NETHER(px)) {
         int r = s->port_ratio == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2: saved with the world */
-        int32_t ox = (px - NETHER_MID) * r, oz = pz;   /* 0.9.3: kept inside the overworld (and the numbers), not past
-                                                         * its edge into the Nether or wrapped round */
-        if (ox < -NETHER_X0) ox = -NETHER_X0;
-        if (ox > NETHER_X0 - 64) ox = NETHER_X0 - 64;
-        if (oz < -NETHER_X0 / r) oz = -NETHER_X0 / r;
-        if (oz > NETHER_X0 / r) oz = NETHER_X0 / r;
+        int32_t ox = (px - NETHER_MID) * r, oz = pz, e = sim_edge(s, 0) - 8;   /* 0.9.3: kept inside the overworld;
+                                                         * 1.2.3: inside its edge, with room for a frame */
+        if (ox < -e) ox = -e;
+        if (ox > e) ox = e;
+        if (oz < -e / r) oz = -e / r;
+        if (oz > e / r) oz = e / r;
         s->pl.x = FXI(ox) + 2048;
         s->pl.z = FXI(oz * r) + 2048;
     } else {
         int sh = s->port_ratio == PORT_RATIO_NEW ? 2 : 3;   /* 1.2: a quarter or an eighth of the distance */
-        s->pl.x = FXI(NETHER_MID + (px >> sh)) + 2048;
-        s->pl.z = FXI(pz >> sh) + 2048;
+        int32_t ax = px >> sh, az = pz >> sh, e = sim_edge(s, 1) - 8;   /* 1.2.3: inside the Ashlands' edge */
+        if (ax < -e) ax = -e;
+        if (ax > e) ax = e;
+        if (az < -e) az = -e;
+        if (az > e) az = e;
+        s->pl.x = FXI(NETHER_MID + ax) + 2048;
+        s->pl.z = FXI(az) + 2048;
     }
     s->pl.vx = s->pl.vy = s->pl.vz = 0;
     s->digging = 0;

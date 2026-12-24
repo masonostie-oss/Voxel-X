@@ -10,7 +10,14 @@
 #define SEC_N        16
 #define SEC_CELLS    4096
 #define WORLD_SECS_Y 8
-#define WORLD_H      128
+#define WORLD_H      128            /* the height worlds play in (y 0 to 127) */
+/* 1.2.3: the engine holds and saves worlds up to 384 tall, y -64 to 319: sections -4 to 19. Worlds still play in
+ * y 0 to WORLD_H - 1 (sections 0 to WORLD_SECS_Y - 1) until 2.0; a column's sections outside that are absent (NULL) */
+#define SEC_BELOW    4              /* engine sections below y 0 */
+#define SECS_TALL    24             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
+#define TALL_MIN_Y   (-SEC_BELOW * SEC_N)
+#define TALL_H       (SECS_TALL * SEC_N)
+#define SEC_BIT(sy)  (1u << ((sy) + SEC_BELOW))   /* 1.2.3: a section's bit in Column.unsaved */
 #define SEA_LEVEL    63
 #define GEN_VERSION  6                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6.
                                        * 1.6 (terrain 7): the menu scene (app/pano.c) is drawn from GEN_VERSION, so hold it at
@@ -217,11 +224,12 @@ typedef struct {
 typedef struct {
     int32_t cx, cz;
     uint8_t loaded;
-    uint8_t unsaved;                  /* bit per section: edited since last checkpoint */
+    uint32_t unsaved;                 /* SEC_BIT per section: edited since last checkpoint (1.2.3: 32-bit, for all 24) */
     uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
     uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
     uint8_t  lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded */
-    SecSlot *sec[WORLD_SECS_Y];           /* 1.2.1: held in World.slots, not inline, so the DSi can keep a window of them */
+    SecSlot *sec_tab[SECS_TALL];      /* 1.2.1: held in World.slots, not inline, so the DSi can keep a window of them */
+    SecSlot **sec;                    /* 1.2.3: sec_tab + SEC_BELOW, so sec[sy] for sy -SEC_BELOW..; NULL = absent (air) */
     uint16_t tint[2][17 * 17];        /* 0.9.6: grass and leaf colours (RGB555) at each corner of its blocks, x fastest */
 } Column;
 
@@ -258,6 +266,10 @@ typedef struct World {
     uint8_t  smooth;                  /* 0.9.7: smooth lighting (PC): faces whose corners differ are not merged */
     SecSlot *slots;                   /* 1.2.1: the sections the columns point at (for now one per section of every column) */
     int      nslots;
+    /* 1.2.3: the section window. Each column holds sections win_lo to win_lo + win_n - 1 in slots; the rest are
+     * absent (NULL). While worlds play 128 tall the window is all of it (0 to 7) on the PC and the DSi, the menu
+     * scene's heights included; from 2.0 the DSi's window follows the player through the taller world */
+    int      win_lo, win_n;
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -571,7 +583,8 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_TAMED = 4194304, SIM_EV_RIDE = 8388608,                       /* 0.6.1: tamed a wolf, got on a pig */
        SIM_EV_CLICK = 16777216, SIM_EV_PORTAL = 33554432, SIM_EV_LIT = 67108864,
        SIM_EV_SLEPT = 134217728, SIM_EV_NO_SLEEP = 268435456,              /* 0.8: slept the night through, could not sleep */
-       SIM_EV_OPEN_SIGN = 536870912, SIM_EV_CAUGHT = 1073741824 };           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
+       SIM_EV_OPEN_SIGN = 536870912, SIM_EV_CAUGHT = 1073741824 };
+#define SIM_EV_EDGE 0x80000000u                       /* 1.2.3: held at the edge of the world */           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER };   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 20
 #define AIR_MAX    300
@@ -597,6 +610,11 @@ typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2
 #define PORT_LINK_MAX 64             /* 1.1: portal pairs remembered (the oldest goes when full); 1.2: was 16 */
 #define PORT_RATIO_OLD 8             /* 1.2: blocks outside for one in the Ashlands, in worlds made before 1.2 */
 #define PORT_RATIO_NEW 4             /* 1.2: and in worlds made from 1.2 on (saved with each world) */
+/* 1.2.3: the world's edge. The player is held within EDGE_* blocks of 0 on x and z in the overworld, and within that
+ * divided by the portal ratio of NETHER_MID and 0 in the Ashlands, so portals always lead inside it. A Limited world
+ * is 3,000 x 3,000; Unlimited (and every world from before 1.2.3) stops short of where the Ashlands begin */
+#define EDGE_LIMITED   1500
+#define EDGE_UNLIMITED 250000
 #define PLAYERS_MAX 4                /* 1.2: the players list (one player for now; groundwork for co-op) */
 #define PLAYER_NAME_MAX 16
 #define CREATURE_MAX 24
@@ -752,8 +770,10 @@ typedef struct {
     int32_t   port_from[3];
     uint8_t   port_ratio;             /* 1.2: PORT_RATIO_OLD or PORT_RATIO_NEW; hashed only when not the old one */
     uint8_t   nplayers;               /* 1.2: entries in player_list; entry 0 is pl (not hashed) */
+    uint8_t   limited;                /* 1.2.3: a Limited world (EDGE_LIMITED); 0 = Unlimited. Hashed only when set */
     struct { uint32_t id; char name[PLAYER_NAME_MAX]; } player_list[PLAYERS_MAX];
 } Sim;
+int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
 /* 0.9.7: difficulty, as in Beta: Peaceful (no monsters, slow healing, no hunger), Easy (monsters hit softer, starving
  * stops at 5 hearts), Normal (as before 0.9.7), Hard (monsters hit harder, starving can kill). core/rules.c */
 enum { DIFF_PEACEFUL, DIFF_EASY, DIFF_NORMAL, DIFF_HARD, DIFF_COUNT };
@@ -815,12 +835,13 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    19            /* the block/item set this build knows (19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    20            /* the block/item set this build knows (20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))
 #define REGION_EXTRA_MAX 1024         /* records this build does not interpret, per region */
-#define SAVE_REGION_MAX 1024          /* regions per world */
+/* 1.2.3: a world's regions have no fixed limit (1.2.2 stopped at 1,024): the list of them, and the commit naming
+ * them, grow in memory as you explore. Only running out of memory stops a save (Save.full) */
 #define SAVE_XTRA_MAX   8             /* extra records waiting for the next checkpoint */
 #define SAVE_XTRA_LEN   256
 #define SAVE_STASH_MAX  512           /* 0.7.4: edited sections of columns that left the view, waiting for the next checkpoint */
@@ -832,6 +853,7 @@ typedef struct {
     char     name[24];
     uint16_t format, min_reader, data_version, height;   /* as found in world.meta */
     int16_t  min_y;
+    uint8_t  limited;                 /* 1.2.3: a Limited world (byte 48); older worlds read 0, Unlimited */
 } WorldMeta;
 typedef struct { uint32_t off, len; } SecLoc;                 /* len 0 = not saved */
 typedef struct { int32_t cx, cz; uint8_t type, sy; uint32_t off, len; } ExtraLoc;
@@ -842,7 +864,7 @@ typedef struct {
     uint32_t  end;                    /* where the next record is appended */
     int       truncated;              /* a damaged record cut the scan short */
     int       nextra;
-    SecLoc    sec[REGION_COLS * WORLD_SECS_Y];
+    SecLoc   *sec;                    /* 1.2.3: REGION_COLS x Save.sec_rows, in Save.secs (one table for each world height) */
     ExtraLoc  extra[REGION_EXTRA_MAX];
 } Region;
 typedef struct { int32_t rx, rz; uint32_t end; } LevelRegion;  /* committed length of one region file */
@@ -851,12 +873,15 @@ struct Save {
     WorldMeta meta;
     int       readonly;               /* made by a newer build: never write */
     int       too_new;                /* set when save_open refused for that reason */
-    int       full;                   /* 1.2.1: the last checkpoint failed because the world holds SAVE_REGION_MAX regions */
+    int       full;                   /* 1.2.1: the last checkpoint failed for lack of room (1.2.3: memory) for its regions */
     int       unsafe;                 /* a compaction could not be committed: reopen before saving */
     uint32_t  seq;                    /* id of the next checkpoint */
     uint32_t  level_end;              /* offset just past the last valid commit in level.oww */
-    int       nlv;
-    LevelRegion lv[SAVE_REGION_MAX];  /* the committed state of every region */
+    int       nlv, lv_cap;
+    LevelRegion *lv;                  /* the committed state of every region (1.2.3: grows, kept across save_open) */
+    int       sec_lo, sec_rows;       /* 1.2.3: the sections the world's height holds: sec_lo to sec_lo + sec_rows - 1 */
+    SecLoc   *secs;                   /* 1.2.3: the regions' tables, REGION_CACHE x REGION_COLS x sec_rows (kept across opens) */
+    int       secs_rows;
     Region    reg[REGION_CACHE];
     uint32_t  stamp;
     Sim       sim;                    /* player, inventory, health, time, chests and furnaces as last committed */
@@ -873,6 +898,8 @@ int  save_create(Save *s, const char *dir, const WorldMeta *m);
 int  save_open(Save *s, const char *dir);             /* 0 = cannot open; s->too_new says if a newer build is needed */
 int  save_is_world_file(const char *name);            /* files that belong to a world folder (for copying) */
 int  save_set_name(const char *dir, const char *name);   /* 0.9: renames a world in its world.meta; 1 = done */
+int  save_set_unlimited(const char *dir);             /* 1.2.3: a Limited world becomes Unlimited; 1 = done */
+extern int save_test_region_cap;                       /* 1.2.3: tests only: 0, or the regions a save may name */
 enum { SAVE_ABSENT = 0, SAVE_OK = 1, SAVE_DAMAGED = -1, SAVE_NEWER = -2 };
 int  save_load_section(Save *s, int32_t cx, int sy, int32_t cz, bid_t blocks[SEC_CELLS]);
 int  save_checkpoint(Save *s, World *w, const Sim *sim);
