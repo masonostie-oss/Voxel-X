@@ -4,6 +4,14 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.2, our own names (2026-12-24)
+- Our own names on screen: the Ashlands (was the Nether), Ashstone, Lanternstone, Wailing sand, and Spark dust with Spark ore, torch and wire.
+- The two music discs are now Dusk and Lantern.
+- New worlds travel 4:1 to the Ashlands; worlds made before 1.2 keep 8:1.
+- Up to 64 portal pairs remembered (was 16).
+- A players list in each world, with your player in it, ready for co-op later.
+- Worlds from 1.0 and 1.1 open unchanged; once 1.2 opens a world, 1.1 opens it read-only; 1.1 replays don't play.
+
 ### 1.1, fixes (2026-12-24)
 - Portals remember their partner, so going back through comes out at the portal you came from and no second portal is built.
 - Getting off a boat, minecart or pig: on top of it if there is room, else into an open spot beside it; boxed in, you stay on.
@@ -111,7 +119,9 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.2:** the engine for 384-tall worlds (worlds still play 128 tall); our own names on screen (the Ashlands, Ashstone, Lanternstone, Wailing Sand, Spark Dust, and the two music discs named after their songs); new worlds travel 4:1 to the Ashlands, older worlds keep 8:1; more portal pairs remembered; a players list in each world, groundwork for two-player co-op.
+- **1.2.1:** the engine part one: the DSi holds the sections near you, ready for taller worlds.
+- **1.2.2:** the engine part two: heights saved with room for below 0 and above 255.
+- **1.2.3:** the engine part three: worlds can be 384 tall in memory and in saves (they still play 128 tall until 2.0).
 - **1.3:** 16-colour textures on the DSi, then new stones and ores, including nitre for gunpowder.
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths.
 - **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
