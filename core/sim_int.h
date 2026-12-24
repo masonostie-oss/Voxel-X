@@ -3,6 +3,19 @@
 #define OV_SIM_INT_H
 #include "core.h"
 
+/* what a kind of creature is like: MOB_NUMBERS in numbers.h, a row each */
+typedef struct {
+    const char *name;
+    uint8_t health;                   /* half hearts */
+    fx32 hw, h, speed;                /* box half width and height; walking speed */
+    uint8_t hostile, dmg;             /* dmg: a melee hit on the player */
+    item_t drop;
+    uint8_t most;                     /* drops 0..most of it */
+} MobInfo;
+#ifdef NUMBERS_LIVE
+extern MobInfo MOBS[MOB_KINDS];
+#endif
+
 /* 0.9.1: core/sfx.c: queue a sound for this tick (nothing else changes) */
 void     sim_sound(Sim *s, int id, int32_t x, int32_t y, int32_t z, int arg);
 void     sim_sound_at(Sim *s, int id, fx32 x, fx32 y, fx32 z, int arg);       /* at a point, e.g. a creature's feet */

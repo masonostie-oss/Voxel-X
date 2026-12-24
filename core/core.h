@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stddef.h>
 #include "ow.h"                       /* fx32 math, CRC, byte order, record logs, replays */
+#include "numbers.h"                  /* walking speed, hunger, damage, creatures: every number of the rules in one list */
 
 #define SEC_N        16
 #define SEC_CELLS    4096
@@ -496,7 +497,7 @@ void inv_take(Inventory *inv, item_t it, int count);
 
 #define RECIPE_IN 4                   /* 0.7: four kinds of input (the piston) */
 typedef struct { item_t out; uint8_t nout; uint8_t table; item_t in[RECIPE_IN]; uint8_t n[RECIPE_IN]; } Recipe;
-extern const Recipe RECIPES[];
+extern NUM_TABLE Recipe RECIPES[];
 extern const int RECIPE_N;
 int  can_craft(const Inventory *inv, int recipe);
 /* 0.7.3: what a recipe counts and takes. Planks of any wood do, unless the recipe makes something of one wood (a slab, stairs) */
@@ -559,7 +560,6 @@ uint16_t paint_px(int kind, int x, int y);        /* x 0..16 w - 1, y 0..16 h - 
 /* an ENT_PAINTING entry's picture: corners (1/4096 blocks, the world's) top left, top right, bottom right, bottom
  * left, lift in front of the wall; *kind; mid: the cell its light is read from. 0 if its cells are not there */
 int  painting_quad(const World *w, const BlockEnt *e, fx32 lift, fx32 q[4][3], int *kind, int32_t mid[3]);
-#define COOK_TICKS 200
 #define DAY_TICKS  24000
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
 int  bed_time(uint32_t time);                     /* 0.8: late enough in the evening to sleep */
@@ -608,15 +608,8 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
 #define SIM_EV_EDGE 0x80000000u                       /* 1.2.3: held at the edge of the world */           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER };   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 20
-#define AIR_MAX    300
 #define FOOD_MAX   20
-#define TIRED_FOOD 1000                 /* tiredness that costs one point of food */
-#define WALK_TIRED 2                    /* tiredness a tick of walking adds (a point of food in 25 s) */
-#define SPRINT_TIRED 8                  /* 1.1: a tick of sprinting (was 7 in 0.9.4): a point of food in about 6 s */
-#define JUMP_TIRED 50                   /* a jump; a sprinting jump costs SPRINT_JUMP_TIRED */
-#define SPRINT_JUMP_TIRED 200
 #define DROP_MAX   64
-#define DROP_AGE   6000                 /* items on the ground vanish after 5 minutes */
 /* an item stack lying in the world */
 typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Drop;
 /* blocks waiting to update: flowing liquids, falling sand, plants losing their ground */

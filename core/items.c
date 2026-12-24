@@ -3,7 +3,7 @@
 #include <string.h>
 
 #define T(n, id, tool, tier, speed, uses) { n, id, 1, tool, tier, speed, uses, 0, 0, 0, 0, 0 }
-static const ItemInfo PLAIN[I_END - I_STICK] = {
+static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     /*  name               file name         stack tool  tier speed uses food pad burn smelt */
     { "Stick",          "stick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 100, 0, 0 },
     { "Coal",           "coal",           64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0, 0 },
@@ -245,7 +245,7 @@ void inv_take(Inventory *inv, item_t it, int count)
 #define R2(o, n, t, a, na, b, nb)          { o, n, t, { a, b, 0, 0 }, { na, nb, 0, 0 } }
 #define R3(o, n, t, a, na, b, nb, c, nc)   { o, n, t, { a, b, c, 0 }, { na, nb, nc, 0 } }
 #define R4(o, n, t, a, na, b, nb, c, nc, d, nd) { o, n, t, { a, b, c, d }, { na, nb, nc, nd } }
-const Recipe RECIPES[] = {
+NUM_TABLE Recipe RECIPES[] = {
     R1(B_PLANKS,       4, 0, B_LOG, 1),
     R1(I_STICK,        4, 0, B_PLANKS, 2),
     R1(B_TABLE,        1, 0, B_PLANKS, 4),

@@ -229,6 +229,15 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 
 ---
 
+### The numbers of the rules (after 1.2.5)
+A number a player would feel (a speed, a cost, a time, damage, how many) goes in `core/numbers.h`: a line in `GAME_NUMBERS`
+with its name, value, lowest, highest, unit, group and what it is, or a row in `MOB_NUMBERS` for a creature. Blocks go in
+`BLOCKS` (blocks.c), items and recipes in `PLAIN` and `RECIPES` (items.c). In the game each is a constant, so it takes no
+room and no time. Studio-X compiles its own copy with `NUMBERS_LIVE`, where they are variables, and shows them by
+themselves; `make test` checks that both ways compile and that every value is inside its range. Names never change once
+they are out, since saved lists of changes go by them. A creature with more than 20 health needs `MOB_HEALTH_TOP` in mob.c
+raised too, or the build stops: a save drops creatures above it as damaged.
+
 ### The DSi's work a frame (from 1.2.4)
 Each version records it the same way, so a version that makes it worse shows: build Studio-X's test with the version
 (`make -C studio test LIBS="vx=voxel_x:/path/to/Voxel-X"`, 32-bit gcc), run its stress test under callgrind
