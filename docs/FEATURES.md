@@ -3,7 +3,7 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
-## New item screens
+## Voxel X 1.2.5, new item screens
 
 The inventory, creative and crafting screens, drawn new in the look of the 1.2 menus. Nothing in the worlds, the recipes or the saves changed.
 
@@ -16,6 +16,16 @@ The inventory, creative and crafting screens, drawn new in the look of the 1.2 m
 - **PC:** the screens use the width of a wide window (they were always 256 wide). Search is in Create and Craft.
 - Shoulder buttons (the DSi's X and Y) go through the groups, and turn a large chest's page. The "Crafted" message is gone, since the counts beside the recipe change as you make things.
 - Buttons and levers have their own small pictures.
+
+## Voxel X 1.2.4, a DSi speed pass
+
+- **Auto view (DSi):** the View setting is 24, 32 or Auto (saved as dsview=0; older builds read it as 32). Auto loads Far's columns and draws out to `ViewAuto.reach`, 24 to 32 blocks: two frames in a row longer than 34 ms take it 2 blocks in, 90 frames without one take it 1 block out (core/mesh.c, view_auto_step, tested). The renderer sets its fog for each reach. Drawing only.
+- **On-screen test from tables:** a quad's depth, side and up are linear, so they are its section corner's (QuadBase, once a section) plus a table entry per axis (QuadView, 3 x 3 x 131, once a frame), with two multiplies per quad instead of eight. Within an eighth of a block of the edge, quad_in_view decides, so the answers never differ (test: 200,000 random quads and views).
+- **Faces sorted once:** the DSi renderer walks each visible section's quads once, sorting them into the lit, dark and water passes (it walked them once for each pass), in the order the passes drew them before, so a frame over the budget keeps the same faces. Each section records where each face direction's quads begin (SecSlot.face_at); a direction whose every quad points away from the eye is skipped without reading it (the +y set, which also holds thin snow tops, only when the eye is below the section). The per-section mesh summaries went.
+- **HUD text:** a letter at size 1 is written straight into the canvas instead of a fill() for each pixel.
+- **Program size:** the replay header, Check replay's and replay_run's state and the save reader's Sim come from malloc when used: the DSi program is 2,376 KB of 3,584 (GitHub's DSi build prints it), from 2,861 in 1.2.3, with the built-in menu scene (about 97 KB) counted.
+- **The DSi's work a frame**, measured from now on for each version: the game's own instructions in Studio-X's stress test under callgrind (see the project guide), 1,984 thousand a frame, from 2,739 thousand in 1.2.3 (-28%); the same vertices and polygons in every scene. Studio-X's own clock shows the game's code 7 to 19% quicker.
+- **The PC speed mods' ideas**, from their public descriptions: Sodium's cave culling, section frustum culling and compact quads were in (0.7.5, 0.7.6); its sorting of faces by direction, and skipping those that face away, is new here. Entity Culling's skipping of creatures and items behind walls was in (0.7.5). ImmediatelyFast's quicker HUD drawing: the HUD redrew only on change already; its letters are quicker now. Starlight's light that is spread over frames and skips changes that light nothing: in (0.9.4). Lithium's lighter creature and block updates: the game's rules take under 1% of the DSi's work in the stress test, so nothing to gain yet. FerriteCore's leaner memory: memory peaks at 9.6 MB of 16 in the stress test, so nothing needed now; the DSi section window for tall worlds (1.9) is the big one. C2ME's chunk building on several cores: the DSi has one; new land already loads a little each frame (0.8.1).
 
 ## Voxel X 1.2.3, Limited or Unlimited worlds
 

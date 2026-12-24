@@ -74,7 +74,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.2.1 | Columns point at their sections (World.slots), ready for a DSi window; a save that can't take a new region says "world size limit" and warns 32 regions before | On main |
 | 1.2.2 | Heights of block entities, block updates, torch burnouts and lightning are 16-bit in memory, packed state and saves (DATA_VERSION 19, REPLAY_VERSION 19) | On main |
 | 1.2.3 | Limited (3,000 x 3,000) or Unlimited worlds and the world's edge (Ashlands at the portal ratio); no fixed limit on a save's regions; sections -4 to 19 in columns and saves; the section window (all 8 played sections for now); four big tables to malloc (DATA_VERSION 20, replays unchanged at 19) | On main |
-| New item screens | Create or Craft and Bag tabs, one order list for every item (`ITEM_ROWS`), recipes that fill the screen, Ready and Quick make, the same look for chests and furnaces; PC width used | On branch item-screens, waiting for Mason's yes |
+| 1.2.4 | DSi speed pass: Auto view (24 to 32 blocks), on-screen test from tables, faces sorted into passes once and skipped by direction, quicker HUD letters, replay and save-reader buffers from malloc; DSi work a frame -28% in the stress test, program 2,376 of 3,584 KB | On main |
+| 1.2.5 | New item screens: Create or Craft and Bag tabs, one order list for every item (`ITEM_ROWS`), recipes that fill the screen, Ready and Quick make, the same look for chests and furnaces; PC width used | On branch item-screens, waiting for Mason's yes |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
@@ -228,6 +229,13 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 
 ---
 
+### The DSi's work a frame (from 1.2.4)
+Each version records it the same way, so a version that makes it worse shows: build Studio-X's test with the version
+(`make -C studio test LIBS="vx=voxel_x:/path/to/Voxel-X"`, 32-bit gcc), run its stress test under callgrind
+(`valgrind --tool=callgrind --aspace-minaddr=0x1000000 studio/build/test_studio studio/build/host - 1.2.4`), and add up
+the instructions of the functions Voxel X defines, over the run's 3,793 frames. The count is the same on every run.
+1.2.3: 2,739 thousand a frame. 1.2.4: 1,984 thousand.
+
 ## 7. Known problems and things that need fixing
 
 ### Open
@@ -235,10 +243,10 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 2. **Click latency** up to 50 ms (see 5.3). If it feels bad on hardware, the sim could be ticked from the input path.
 3. **Replay limits**: a recording only verifies if started on a world with no earlier edits (it replays from the seed). Since 0.5.1 the in-game toggle warns ("Recording: edited world, may not replay").
 4. `core_check()` and `sim_selftest()` are two separate checks; the old one still has its own copy of the movement script rather than going through `sim_step`. Harmless.
-5. **Original DS**: not a target (Mason, 2026-12-16). DSi memory is about 7 MB of 16 MB; an original DS (4 MB) may refuse to start a world, and that is accepted.
+5. **Original DS**: not a target (Mason, 2026-12-16). DSi memory peaks at about 10 MB of 16 MB in Studio-X's stress test (1.2.3); an original DS (4 MB) may refuse to start a world, and that is accepted.
 6. **DSi polygons** (solved in 0.7.6): the real limit is vertex memory, 6,144 vertices or about 1,536 squares a frame (the 2,048 polygon count is not the one that binds). The view is now drawn round, 32 blocks on Far and 24 on Near, with fog at its edge, and only on-screen squares are sent. The busiest spot measured went from about 2,830 squares to about 1,400, and 150 are kept back for creatures, items and the hand.
 
-7. **Far edge**: the column-slot test loads columns about 2^27 out, where a few block and light sums overflow a 32-bit int (UBSan reports it). Players can't get within millions of blocks of it; left alone (0.8.3).
+7. **Far edge**: the column-slot test loads columns about 2^27 out, where a few block and light sums overflow a 32-bit int (UBSan reports it). Since 1.2.3 every world has an edge 250,000 blocks out at most, so no one can get near it.
 
 ### Fixed since this list was first written
 - The 4,096-section save cap (save v2, 0.3); the 16-bit block memory re-measure (0.3: about 7 MB on DSi); `build/` in git.

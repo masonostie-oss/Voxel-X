@@ -13,6 +13,7 @@ void mesh_free(World *w, SecSlot *s)
         w->chunks_free++;
     }
     s->quads = 0;
+    memset(s->face_at, 0, sizeof(s->face_at));          /* 1.2.4 */
 }
 
 static void emit(World *w, SecSlot *s, Quad q)
@@ -569,6 +570,7 @@ void mesh_section(World *w, Column *c, int sy)
     zero_u16(&mask[0][0], 16 * 16);                     /* 0.9.4: see zero_words */
     for (f = 0; f < 6; f++) {
         const uint8_t *a = AXES[f];
+        s->face_at[f] = s->quads;                        /* 1.2.4 */
         int sn = STRIDE[a[0]] * SIGN[f], su = STRIDE[a[1]], sv = STRIDE[a[2]];
         int slice;
         for (slice = 0; slice < 16; slice++) {
@@ -672,6 +674,7 @@ void mesh_section(World *w, Column *c, int sy)
             }
         }
     }
+    s->face_at[6] = s->quads;
     shaped_pass(w, s, blk, lit, shp);
 }
 
@@ -729,6 +732,68 @@ int view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
     return view_test(v, rx, ry, rz, R, 0);
 }
 #undef VIEW_NEAR
+
+void view_auto_init(ViewAuto *a) { a->reach = VIEW_AUTO_MAX; a->over = a->calm = 0; }
+
+int view_auto_step(ViewAuto *a, int frame_ms)
+{
+    if (frame_ms > VIEW_AUTO_SLOW_MS) {
+        a->calm = 0;
+        if (++a->over >= 2) {                   /* one slow frame is often a column loading, which the view can't help */
+            a->over = 0;
+            a->reach = a->reach - 2 < VIEW_AUTO_MIN ? VIEW_AUTO_MIN : a->reach - 2;
+        }
+    } else {
+        a->over = 0;
+        if (++a->calm >= VIEW_AUTO_CALM) {
+            a->calm = 0;
+            if (a->reach < VIEW_AUTO_MAX) a->reach++;
+        }
+    }
+    return a->reach;
+}
+
+void quad_view_set(QuadView *qv, const Frustum *v)
+{
+    /* depth = (x sy + z cy) cp + y sp, side = z sy - x cy, up = y cp - (x sy + z cy) sp */
+    const fx32 k[3][3] = { { fx_mul(v->sy, v->cp), v->sp, fx_mul(v->cy, v->cp) },
+                           { -v->cy, 0, v->sy },
+                           { -fx_mul(v->sy, v->sp), v->cp, -fx_mul(v->cy, v->sp) } };
+    int f, a, i;
+    qv->v = v;
+    for (f = 0; f < 3; f++) for (a = 0; a < 3; a++) for (i = 0; i < QV_STEPS; i++)
+        qv->t[f][a][i] = (int32_t)k[f][a] * (i * 512) / FX_ONE;   /* as fx_mul gives: under 2^31 (|k| <= 1.0) */
+}
+
+void quad_base_set(const QuadView *qv, QuadBase *b, fx32 rx, fx32 ry, fx32 rz)
+{
+    const Frustum *v = qv->v;
+    fx32 flat = fx_mul(rx, v->sy) + fx_mul(rz, v->cy);
+    b->rx = rx; b->ry = ry; b->rz = rz;
+    b->d = fx_mul(flat, v->cp) + fx_mul(ry, v->sp);
+    b->s = fx_mul(rz, v->sy) - fx_mul(rx, v->cy);
+    b->u = fx_mul(ry, v->cp) - fx_mul(flat, v->sp);
+}
+
+int quad_view_in(const QuadView *qv, const QuadBase *b, const Quad *q)
+{
+    int fine = q->face & QUAD_FINE, kx = fine ? 2 * q->x + 1 : 8 * q->x + 4, ky = fine ? 2 * q->y + 1 : 8 * q->y + 4,
+        kz = fine ? 2 * q->z + 1 : 8 * q->z + 4;
+    fx32 r = (q->w > q->h ? q->w : q->h) * (fine ? 1024 : 4096) + 4096;
+    fx32 d = b->d + qv->t[0][0][kx] + qv->t[0][1][ky] + qv->t[0][2][kz];
+    fx32 s = b->s + qv->t[1][0][kx] + qv->t[1][1][ky] + qv->t[1][2][kz];
+    fx32 u = b->u + qv->t[2][0][kx] + qv->t[2][1][ky] + qv->t[2][2][kz];
+    fx32 m0, m1, m2;
+    if (kx >= QV_STEPS || ky >= QV_STEPS || kz >= QV_STEPS || d > 262143 || d < -262143) return quad_in_view(qv->v, q, b->rx, b->ry, b->rz);
+    if (s < 0) s = -s;
+    if (u < 0) u = -u;
+    m0 = d + r;
+    m1 = d * qv->v->tx / FX_ONE + r + r * qv->v->tx / FX_ONE - s;   /* |d|, r < 2^18 and tx, ty <= 1.0: no overflow */
+    m2 = d * qv->v->ty / FX_ONE + r + r * qv->v->ty / FX_ONE - u;
+    if (m0 > QV_EPS && m1 > QV_EPS && m2 > QV_EPS) return 1;
+    if (m0 < -QV_EPS || m1 < -QV_EPS || m2 < -QV_EPS) return 0;
+    return quad_in_view(qv->v, q, b->rx, b->ry, b->rz);    /* near the edge: the test itself */
+}
 
 int view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)
 {
