@@ -19,7 +19,7 @@ int main(void)
         char path[96], name[32];
         const char *p = song_name(song);
         FILE *f;
-        for (k = 0; *p && k < 31; p++)      /* "Disc: cat" -> disc_cat */
+        for (k = 0; *p && k < 31; p++)      /* "Disc: Dusk" -> disc_dusk */
             if (*p >= 'A' && *p <= 'Z') name[k++] = (char)(*p + 32);
             else if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9')) name[k++] = *p;
             else if (*p == ' ' && k && name[k - 1] != '_') name[k++] = '_';

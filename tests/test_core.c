@@ -4315,7 +4315,7 @@ static void test_music09(void)
         for (n = 0, r = 0; n < 256; n++) r += (px16[n] & 0x8000) != 0;
         if (r < 100) ok = 0;
     }
-    CHECK(ok && strcmp(disc_title(I_DISC_CAT), "Disc cat") == 0 && !disc_title(I_APPLE), "discs have pictures and titles");
+    CHECK(ok && strcmp(disc_title(I_DISC_CAT), "Disc Lantern") == 0 && !disc_title(I_APPLE), "discs have pictures and titles");
     world_set(w, 0, 101, 0, B_GLASS); world_set(w, 1, 101, 0, B_SAND); world_set(w, 2, 101, 0, B_SPRUCE_PLANKS);
     world_set(w, 3, 101, 0, B_WOOL);
     CHECK(note_instrument(w, 0, 102, 0) == INSTR_CLICKS && note_instrument(w, 1, 102, 0) == INSTR_SNARE
@@ -4373,7 +4373,7 @@ static void test_music09(void)
     CLICK(1);
     e = sim_ent(&s, 11, 101, 6);
     CHECK((ev & SIM_EV_CLICK) && !s.inv.s[1].count && e && e->kind == ENT_JUKEBOX && e->s[0].item == I_DISC_13, "a disc goes in");
-    CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Now playing: Disc 13"), "the jukebox says what it plays");
+    CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Now playing: Disc Dusk"), "the jukebox says what it plays");
     CLICK(1);
     CHECK((ev & SIM_EV_CLICK) && drops_of(&s, I_DISC_13) == 1 && !sim_ent(&s, 11, 101, 6), "using it again throws the disc out");
     CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Jukebox: empty"), "then it is empty");
@@ -5821,8 +5821,9 @@ static void test_tex096(void)
     for (k = 0, m = 0; k < 256; k++) m += a[k] != b[k];
     CHECK(m > 200, "the oak door has its own texture (it wore the sponge's)");
     printf("  tex 0.9.6: %d textures, %d icons, checksum %08X\n", T_COUNT, I_END - I_STICK, (unsigned)sum);
-    /* 0.9.7: was 11E70927 with 204 textures; the four huge mushroom textures were added at the end */
-    CHECK(sum == 0x22E1A94Eu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+    /* 0.9.7: was 11E70927 with 204 textures; the four huge mushroom textures were added at the end.
+     * 1.2: was 22E1A94E; the six wall torch textures stand upright now (the mesh leans them) */
+    CHECK(sum == 0x98134CE9u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
 }
 
 /* 0.9.7: difficulty, armour on every hurt, creatures' falls and drowning, mushrooms that spread, pop off and grow huge */
@@ -6710,6 +6711,172 @@ static void test_fixes11(void)
     printf("1.1 fixes ok\n");
 }
 
+/* 1.2: names on screen, the portal ratio saved per world, more portal pairs, the players list */
+static void test_names12(void)
+{
+    World *w = new_world(2, 6000);
+    static Sim s, t;
+    static Save sv;
+    static uint8_t buf[SIM_PACK_BYTES];
+    WorldMeta m;
+    int i, k, ok;
+    uint32_t ev;
+    static const char *old[] = { "nether", "redstone", "glowstone", "soul sand" };
+    char low[64];
+    for (i = 0, ok = 1; i < STATE_COUNT; i++) {
+        int j;
+        for (j = 0; BLOCKS[i].name && BLOCKS[i].name[j] && j < 63; j++) low[j] = (char)(BLOCKS[i].name[j] | 32);
+        low[j] = 0;
+        for (k = 0; k < 4; k++) if (BLOCKS[i].name && strstr(low, old[k])) ok = 0;
+    }
+    for (i = 0; i < 65536; i++) {
+        const ItemInfo *it = item_info((item_t)i);
+        int j;
+        if (!it || !it->name) continue;
+        for (j = 0; it->name[j] && j < 63; j++) low[j] = (char)(it->name[j] | 32);
+        low[j] = 0;
+        for (k = 0; k < 4; k++) if (strstr(low, old[k])) ok = 0;
+        if (strstr(low, "disc 13") || strstr(low, "disc cat")) ok = 0;
+    }
+    CHECK(ok, "no block or item shows the old names");
+    CHECK(!strcmp(BLOCKS[B_NETHERRACK].name, "Ashstone") && !strcmp(BLOCKS[B_NETHERRACK].id_name, "netherrack")
+          && !strcmp(BLOCKS[B_SOUL_SAND].name, "Wailing sand") && !strcmp(BLOCKS[B_SOUL_SAND].id_name, "soul_sand")
+          && !strcmp(BLOCKS[B_GLOWSTONE].name, "Lanternstone") && !strcmp(item_info(I_REDSTONE)->name, "Spark dust")
+          && !strcmp(item_info(I_REDSTONE)->id_name, "redstone") && !strcmp(disc_title(I_DISC_13), "Disc Dusk"),
+          "new names on screen, the saved names unchanged");
+
+    /* the portal ratio: 8:1 unless the world was made from 1.2 on */
+    sim_init(&s, 0);
+    CHECK(s.port_ratio == PORT_RATIO_OLD && s.nplayers == 1 && !strcmp(s.player_list[0].name, "Player"),
+          "a world starts at 8:1 with one player in the list");
+    t = s;
+    world_set_center(w, 0, 0);
+    fill(w);
+    for (i = 0; i < 2; i++) for (k = 0; k < 3; k++) world_set(w, 24 + i, 101 + k, 8, B_PORTAL);
+    s.port_ratio = PORT_RATIO_NEW;
+    s.pl.x = FXI(24) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    s.portal = 200; s.port_cool = s.port_build = 0;
+    ev = portal_tick(w, &s);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.pl.x) == NETHER_MID + 6 && fx_floor(s.pl.z) == 2, "at 4:1, x 24 z 8 leads to a quarter");
+    t.pl = s.pl; t.pl.x = FXI(24) + 2048; t.pl.z = FXI(8) + 2048;
+    t.portal = 200; t.port_cool = t.port_build = 0;
+    ev = portal_tick(w, &t);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(t.pl.x) == NETHER_MID + 3 && fx_floor(t.pl.z) == 1, "an older world keeps its eighth");
+    s.port_has_from = 0; s.port_link_next = 0;
+    s.pl.x = FXI(NETHER_MID + 6) + 2048; s.pl.z = FXI(2) + 2048; s.pl.y = FXI(101);
+    world_set_center(w, (NETHER_MID + 6) >> 4, 0);
+    fill(w);
+    for (i = 0; i < 2; i++) for (k = 0; k < 3; k++) world_set(w, NETHER_MID + 6 + i, 101 + k, 2, B_PORTAL);
+    s.port_links = 0;
+    s.portal = 200; s.port_cool = s.port_build = 0;
+    ev = portal_tick(w, &s);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.pl.x) == 24 && fx_floor(s.pl.z) == 8, "and back at 4:1 to four times as far");
+
+    /* more than 16 portal pairs, the ratio and the players list: kept in the packed state and the save */
+    s.port_links = 40; s.port_link_next = 0;
+    for (i = 0; i < 40; i++) for (k = 0; k < 6; k++) s.port_link[i][k] = i * 10 + k;
+    s.nplayers = 1;
+    sim_pack(&s, buf);
+    memset(&t, 0, sizeof(t));
+    sim_unpack(&t, buf);
+    CHECK(t.port_links == 40 && t.port_link[39][5] == 395 && t.port_ratio == PORT_RATIO_NEW && t.nplayers == 1
+          && !strcmp(t.player_list[0].name, "Player") && t.player_list[0].id == 1, "40 pairs, 4:1 and the players list pack");
+    CHECK(system("rm -rf build/t_save12") == 0, "clear");
+    mkdir("build/t_save12", 0777);
+    memset(&m, 0, sizeof(m)); m.seed = 12; strcpy(m.name, "Twelve");
+    CHECK(save_create(&sv, "build/t_save12", &m) && save_checkpoint(&sv, NULL, &s), "a 1.2 world saves");
+    CHECK(save_open(&sv, "build/t_save12") && sv.sim.port_ratio == PORT_RATIO_NEW && sv.sim.port_links == 40
+          && sv.sim.port_link[39][5] == 395 && sv.sim.nplayers == 1 && !strcmp(sv.sim.player_list[0].name, "Player")
+          && sv.meta.data_version == DATA_VERSION, "and reads back at 4:1 with its 40 pairs and its player");
+    free(w);
+    printf("1.2 names and portals ok\n");
+}
+
+/* 1.2: Mason's 1.1 reports. A torch on a wall showed two sticks (an upright one on the plane along the wall, a leaning one
+ * on the plane across it); now both planes show the same stick and lean together. Paintings: placed by a real click
+ * facing each way, the largest that fits goes up whole and stays up */
+static void test_bugs12(void)
+{
+    World *w = new_world(2, 6000);
+    static Sim s;
+    SimIn in;
+    int d, i, k, y, ok;
+    static const int8_t OUTX[4] = { 0, 0, 1, -1 }, OUTZ[4] = { 1, -1, 0, 0 };
+    static const char *const F[4] = { "south", "north", "east", "west" };
+    world_set_center(w, 0, 0);
+    fill(w);
+    for (d = 0, ok = 1; d < 4; d++) {
+        char nm[48];
+        int n = 0, lean_ok = 1, in_cell = 1;
+        int32_t cx = 5, cy = 101, cz = 5;
+        MeshChunk *m;
+        Column *c;
+        for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) for (y = 0; y < 3; y++) world_set(w, cx - 1 + i, cy - 1 + y, cz - 1 + k, B_AIR);
+        world_set(w, cx - OUTX[d], cy, cz - OUTZ[d], B_STONE);
+        snprintf(nm, sizeof(nm), "torch[facing=%s]", F[d]);
+        world_set(w, cx, cy, cz, (bid_t)state_from_name(nm));
+        while (world_mesh_step(w, 64)) { }
+        c = world_column(w, 0, 0);
+        for (m = c->sec[cy >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+            const Quad *q = &m->q[i];
+            uint8_t pos[4][3], uv[4][2];
+            int j, ax = OUTZ[d] ? 2 : 0, sg = OUTZ[d] + OUTX[d], tlo = 999, thi = -1, blo = 999, bhi = -1;
+            if (q->tex != T_TORCH && q->tex != T_TORCH_LEAN && q->tex != T_TORCH_LEAN_R) continue;
+            n++;
+            quad_corners(q, pos, uv);
+            for (j = 0; j < 4; j++) {
+                int v = pos[j][ax], top = pos[j][1] == (cy & 15) * 4 + 4;
+                if (pos[j][0] < cx * 4 || pos[j][0] > cx * 4 + 4 || pos[j][2] < cz * 4 || pos[j][2] > cz * 4 + 4) in_cell = 0;
+                if (top) { if (v < tlo) tlo = v; if (v > thi) thi = v; } else { if (v < blo) blo = v; if (v > bhi) bhi = v; }
+            }
+            if (tlo != blo + sg * QUAD_LEAN_Q || thi != bhi + sg * QUAD_LEAN_Q) lean_ok = 0;   /* the top QUAD_LEAN_Q further out */
+        }
+        if (n != 4 || !lean_ok || !in_cell) { ok = 0; printf("  wall torch facing %s: %d planes, lean %d, in its cell %d\n", F[d], n, lean_ok, in_cell); }
+        world_set(w, cx, cy, cz, B_AIR);
+        world_set(w, cx - OUTX[d], cy, cz - OUTZ[d], B_AIR);
+    }
+    CHECK(ok, "a wall torch: both planes lean out together, each way, inside its cell");
+    {   /* the stick on the plane across sits where the plane along the wall stands */
+        uint16_t a[256], b[256];
+        int ca = -1, cb = -1;
+        tex_generate(T_TORCH_LEAN, a); tex_generate(T_TORCH_LEAN_R, b);
+        for (i = 0; i < 16; i++) { if (a[12 * 16 + i] & 0x8000) { if (ca < 0) ca = i; } if (b[12 * 16 + i] & 0x8000) { if (cb < 0) cb = i; } }
+        CHECK(ca == 3 && cb == 11, "the stick stands a quarter block from either end, where the other plane crosses it");
+    }
+
+    /* paintings: a real click on a 6 x 6 wall facing each way puts up a 4 x 4 whole, and it stays */
+    for (d = 0, ok = 1; d < 4; d++) {
+        int32_t wx = d < 2 ? 0 : -3 * OUTX[d] + 20, wz = d < 2 ? -3 * OUTZ[d] + 20 : 20, px = 20, pz = 20;
+        int cells = 0, ents = 0, yaw, pitch, aimed = 0;
+        uint32_t ev;
+        RayHit r;
+        for (i = -4; i <= 4; i++) for (k = -4; k <= 4; k++) { for (y = 100; y < 108; y++) world_set(w, px + i, y, pz + k, B_AIR); world_set(w, px + i, 99, pz + k, B_STONE); }
+        for (i = -3; i <= 3; i++) for (y = 100; y < 106; y++) world_set(w, d < 2 ? px + i : wx, y, d < 2 ? wz : pz + i, B_PLANKS);
+        sim_init(&s, 0);
+        s.pl.x = FXI(px) + 2048; s.pl.y = FXI(100); s.pl.z = FXI(pz) + 2048; s.fall_top = s.pl.y;
+        s.inv.s[0].item = B_PAINTING; s.inv.s[0].count = 1;
+        memset(&in, 0, sizeof(in));
+        for (pitch = -15000; pitch <= 15000 && !aimed; pitch += 250) for (yaw = 0; yaw < 65536 && !aimed; yaw += 256) {
+            s.pl.yaw = (uint16_t)yaw; s.pl.pitch = (int16_t)pitch;
+            r = player_raycast(w, &s.pl);
+            if (r.hit && r.y == 102 && r.x == (d < 2 ? px : wx) && r.z == (d < 2 ? wz : pz)) { in.yaw = (uint16_t)yaw; in.pitch = (int16_t)pitch; aimed = 1; }
+        }
+        in.press = SIM_PLACE; in.held = SIM_PLACE;
+        ev = sim_step(w, &s, &in);
+        in.press = in.held = 0;
+        for (i = 0; i < 40; i++) sim_step(w, &s, &in);
+        for (i = -4; i <= 4; i++) for (k = -4; k <= 4; k++) for (y = 100; y < 106; y++) cells += state_base(world_get(w, px + i, y, pz + k)) == B_PAINTING;
+        for (i = 0; i < ENT_MAX; i++) ents += s.ent[i].kind == ENT_PAINTING && PAINT_W[s.ent[i].burn] == 4 && PAINT_H[s.ent[i].burn] == 4;
+        if (!aimed || !(ev & SIM_EV_PLACED) || cells != 16 || ents != 1 || s.inv.s[0].count) {
+            ok = 0; printf("  painting facing %s: aimed %d, placed %d, %d cells, %d entries\n", F[d], aimed, !!(ev & SIM_EV_PLACED), cells, ents);
+        }
+        for (i = -4; i <= 4; i++) for (k = -4; k <= 4; k++) for (y = 100; y < 108; y++) world_set(w, px + i, y, pz + k, B_AIR);
+    }
+    CHECK(ok, "a painting placed by a click, facing each way, goes up 4 x 4 and stays");
+    free(w);
+    printf("1.2 wall torches and paintings ok\n");
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -6760,6 +6927,8 @@ int main(void)
     test_tex096();
     test_rules097();
     test_fixes11();
+    test_names12();
+    test_bugs12();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

@@ -3,6 +3,19 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.2, our own names
+
+The second point version on the way to 2.0. The names on screen are now Voxel X's own; the names saved in world files stay the same, so every world opens as before.
+
+- The Nether is now the Ashlands, Netherrack is Ashstone, Glowstone is Lanternstone (and Lanternstone dust), Soul sand is Wailing sand.
+- Redstone is Spark dust, with Spark ore, the Spark torch and Spark wire.
+- The two music discs are Dusk and Lantern; their songs were always our own.
+- New worlds travel 4:1 to the Ashlands (10 blocks there are 40 outside). Worlds made before 1.2 keep 8:1. The ratio is saved with each world.
+- Up to 64 portal pairs are kept with the world (was 16).
+- Each world keeps a players list, with the one player in it: groundwork for two-player co-op in 5.0.
+- Torches and spark torches on walls show one stick leaning out. Before, the plane along the wall showed an upright stick and the plane across it a leaning one, so from an angle there were two.
+- Worlds from 1.0 and 1.1 open unchanged and keep 8:1. Once 1.2 has opened a world, 1.1 and 1.0 open it read-only. Replays from 1.1 don't play in 1.2.
+
 ## Voxel X 1.1, fixes
 
 The first point version on the way to 2.0 (see the plan for the road to 10.0).

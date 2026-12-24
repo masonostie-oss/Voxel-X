@@ -123,17 +123,19 @@ uint32_t portal_tick(World *w, Sim *s)
         s->pl.x = FXI(s->port_link[link][3]) + 2048;
         s->pl.z = FXI(s->port_link[link][5]) + 2048;
     } else if (IN_NETHER(px)) {
-        int32_t ox = (px - NETHER_MID) * 8, oz = pz;   /* 0.9.3: kept inside the overworld (and the numbers), not past
+        int r = s->port_ratio == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2: saved with the world */
+        int32_t ox = (px - NETHER_MID) * r, oz = pz;   /* 0.9.3: kept inside the overworld (and the numbers), not past
                                                          * its edge into the Nether or wrapped round */
         if (ox < -NETHER_X0) ox = -NETHER_X0;
         if (ox > NETHER_X0 - 64) ox = NETHER_X0 - 64;
-        if (oz < -NETHER_X0 / 8) oz = -NETHER_X0 / 8;
-        if (oz > NETHER_X0 / 8) oz = NETHER_X0 / 8;
+        if (oz < -NETHER_X0 / r) oz = -NETHER_X0 / r;
+        if (oz > NETHER_X0 / r) oz = NETHER_X0 / r;
         s->pl.x = FXI(ox) + 2048;
-        s->pl.z = FXI(oz * 8) + 2048;
+        s->pl.z = FXI(oz * r) + 2048;
     } else {
-        s->pl.x = FXI(NETHER_MID + (px >> 3)) + 2048;
-        s->pl.z = FXI(pz >> 3) + 2048;
+        int sh = s->port_ratio == PORT_RATIO_NEW ? 2 : 3;   /* 1.2: a quarter or an eighth of the distance */
+        s->pl.x = FXI(NETHER_MID + (px >> sh)) + 2048;
+        s->pl.z = FXI(pz >> sh) + 2048;
     }
     s->pl.vx = s->pl.vy = s->pl.vz = 0;
     s->digging = 0;

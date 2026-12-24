@@ -256,7 +256,7 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
     static const uint8_t PLANT_BOX[6] = { 1, 0, 1, 3, 3, 3 };   /* plants are flat planes; aim at their middle */
     const Shape *sh = &SHAPES[b->shape];
     int n;
-    static const uint8_t WALL_TORCH[4][6] = { { 1, 0, 0, 3, 3, 2 }, { 1, 0, 2, 3, 3, 4 }, { 0, 0, 1, 2, 3, 3 }, { 2, 0, 1, 4, 3, 3 } };
+    static const uint8_t WALL_TORCH[4][6] = { { 1, 0, 0, 3, 4, 3 }, { 1, 0, 1, 3, 4, 4 }, { 0, 0, 1, 3, 4, 3 }, { 1, 0, 1, 4, 4, 3 } };   /* 1.2: as it leans */
     static const uint8_t FLAT_BOX[6] = { 0, 0, 0, 4, 1, 4 };   /* 0.8.1: wire lies flat; aim at it as a thin plate */
     if (b->shape == SHAPE_CROSS)
         return x >= 1024 && x < 3072 && y >= 0 && y < 3072 && z >= 1024 && z < 3072 ? PLANT_BOX : NULL;

@@ -28,7 +28,7 @@ void song_start(SongState *s, int song, int rate, uint32_t seed);
 /* writes up to `frames` mono samples (signed 16-bit, about -12000..12000 so the mixer has headroom)
  * and returns how many it wrote; 0 once the song has ended */
 int song_render(SongState *s, int16_t *out, int frames);
-const char *song_name(int song);              /* e.g. "Day 1", "Disc: 13" */
+const char *song_name(int song);              /* e.g. "Day 1", "Disc: Dusk" */
 /* which song plays next in the world: nether 0/1, night 0/1, creative 0/1; never a disc or the title */
 int song_pick(uint32_t seed, int nether, int night, int creative);
 

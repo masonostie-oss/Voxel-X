@@ -613,8 +613,8 @@ static void test_song091(void)
         seen[p]++;
     }
     for (i = SONG_DAY_1; i < SONG_DISC_13; i++) CHECK(seen[i] > 0);
-    CHECK(!strcmp(song_name(SONG_DAY_1), "Day 1") && !strcmp(song_name(SONG_DISC_CAT), "Disc: cat"));
-    CHECK(!strcmp(song_name(SONG_DISC_13), "Disc: 13") && !strcmp(song_name(SONG_NONE), ""));
+    CHECK(!strcmp(song_name(SONG_DAY_1), "Day 1") && !strcmp(song_name(SONG_DISC_CAT), "Disc: Lantern"));
+    CHECK(!strcmp(song_name(SONG_DISC_13), "Disc: Dusk") && !strcmp(song_name(SONG_NONE), ""));
     song_start(&s, SONG_NONE, 16384, 1);
     CHECK(song_render(&s, buf, 10) == 0);
     printf("song 0.9.1 soundtrack ok\n");

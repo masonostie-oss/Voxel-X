@@ -420,6 +420,12 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         for (i = 0; i < sim->port_links * 6; i++, n += 4) ow_w32(o + n, (uint32_t)sim->port_link[i / 6][i % 6]);
         o[n++] = sim->port_has_from;
         for (i = 0; i < 3; i++, n += 4) ow_w32(o + n, (uint32_t)sim->port_from[i]);
+        o[n++] = sim->port_ratio;                       /* 1.2: the portal ratio, then the players list (id, name length, name) */
+        o[n++] = sim->nplayers;
+        for (i = 0; i < sim->nplayers; i++) {
+            uint32_t k = (uint32_t)strlen(sim->player_list[i].name);
+            ow_w32(o + n, sim->player_list[i].id); o[n + 4] = (uint8_t)k; memcpy(o + n + 5, sim->player_list[i].name, k); n += 5 + k;
+        }
     }
     return n;
 }
@@ -606,6 +612,23 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                             sim.port_link[i / 6][i % 6] = (int32_t)ow_r32(p + o);
                                                         sim.port_has_from = p[o] ? 1 : 0;
                                                         for (o++, i = 0; i < 3; i++, o += 4) sim.port_from[i] = (int32_t)ow_r32(p + o);
+                                                        if (o + 2 <= len && p[o + 1] >= 1 && p[o + 1] <= PLAYERS_MAX) {   /* 1.2: ratio, players (older worlds: 8:1, one player) */
+                                                            uint32_t np = p[o + 1], q = o + 2, ok = 1;
+                                                            for (i = 0; i < np && ok; i++) {
+                                                                if (q + 5 > len || p[q + 4] >= PLAYER_NAME_MAX || q + 5 + p[q + 4] > len) ok = 0;
+                                                                else q += 5u + p[q + 4];
+                                                            }
+                                                            if (ok) {
+                                                                sim.port_ratio = p[o] == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;
+                                                                sim.nplayers = (uint8_t)np;
+                                                                memset(sim.player_list, 0, sizeof(sim.player_list));
+                                                                for (q = o + 2, i = 0; i < np; i++) {
+                                                                    sim.player_list[i].id = ow_r32(p + q);
+                                                                    memcpy(sim.player_list[i].name, p + q + 5, p[q + 4]);
+                                                                    q += 5u + p[q + 4];
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

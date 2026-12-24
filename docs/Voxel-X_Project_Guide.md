@@ -69,6 +69,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.9.7 | The 8 Beta 1.7.3 gaps, each past Beta: difficulty per world, smooth lighting, double chests with Sort, statistics and records, about 25 original paintings in many sizes, 16-way signs with colour and glow, armour and creature damage, mushrooms that spread and grow huge | On main |
 | 1.0 | The first release: version 1.0, the docs, and Windows and DSi downloads on GitHub. No new features over 0.9.7 | On main, release v1.0 |
 | 1.1 | Fixes: portals remember their partner, getting off a vehicle with no room, safe wolf catch-up, stews and saddles stack to 16, Sort for your own pockets, toggle sprint, sprint food cost | On main |
+| 1.2 | Our own names on screen (the Ashlands, Ashstone, Lanternstone, Wailing sand, Spark dust, discs Dusk and Lantern; saved names unchanged), portal ratio per world (4:1 new, 8:1 older), 64 portal pairs, a players list. The tall engine moved to 1.2.1 to 1.2.3 | On branch `names-1.2` |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---

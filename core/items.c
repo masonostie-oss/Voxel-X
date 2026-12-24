@@ -54,9 +54,9 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     { "Slimeball",      "slime_ball",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Ink sac",        "ink_sac",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     /* 0.7 */
-    { "Redstone",       "redstone",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Spark dust",     "redstone",       64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     T("Flint and steel","flint_and_steel",TOOL_NONE,   0, 1, 64),
-    { "Glowstone dust", "glowstone_dust", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Lanternstone dust", "glowstone_dust", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     /* 0.7.1 */
     { "Paper",          "paper",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Sugar",          "sugar",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
@@ -118,8 +118,8 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     { "Minecart",       "minecart",        1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Storage minecart","chest_minecart", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Powered minecart","furnace_minecart",1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Music disc 13",  "music_disc_13",   1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Music disc cat", "music_disc_cat",  1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Music disc Dusk", "music_disc_13",   1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Music disc Lantern", "music_disc_cat",  1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
