@@ -244,7 +244,7 @@ Each version records it the same way, so a version that makes it worse shows: bu
 (`make -C studio test LIBS="vx=voxel_x:/path/to/Voxel-X"`, 32-bit gcc), run its stress test under callgrind
 (`valgrind --tool=callgrind --aspace-minaddr=0x1000000 studio/build/test_studio studio/build/host - 1.2.4`), and add up
 the instructions of the functions Voxel X defines, over the run's 3,793 frames. The count is the same on every run.
-1.2.3: 2,739 thousand a frame. 1.2.4: 1,984 thousand. 1.3: CG13 thousand.
+1.2.3: 2,739 thousand a frame. 1.2.4: 1,984 thousand. 1.2.5 with the number list: 1,952 thousand. 1.3: 1,969 thousand (+0.9%: terrain 7's stones and ores in new land). Measure on a host folder that holds only the one version: with two, callgrind stops ("BB Retranslation Mismatch").
 
 ## 7. Known problems and things that need fixing
 
