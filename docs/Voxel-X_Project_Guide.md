@@ -76,7 +76,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.2.3 | Limited (3,000 x 3,000) or Unlimited worlds and the world's edge (Ashlands at the portal ratio); no fixed limit on a save's regions; sections -4 to 19 in columns and saves; the section window (all 8 played sections for now); four big tables to malloc (DATA_VERSION 20, replays unchanged at 19) | On main |
 | 1.2.4 | DSi speed pass: Auto view (24 to 32 blocks), on-screen test from tables, faces sorted into passes once and skipped by direction, quicker HUD letters, replay and save-reader buffers from malloc; DSi work a frame -28% in the stress test, program 2,376 of 3,584 KB | On main |
 | 1.2.5 | New item screens: Create or Craft and Bag tabs, one order list for every item (`ITEM_ROWS`), recipes that fill the screen, Ready and Quick make, the same look for chests and furnaces; PC width used | On main |
-| 1.3 | New stones and ores: 16-colour DSi textures (200 to 74 KB, the same picture), 27 blocks and 8 items (granite, diorite, andesite, tuff, calcite, the shale family, copper, emerald and nitre ores, raw metals and their blocks, amethyst, tinted glass, the spyglass), terrain 7, a mesh key that holds any texture, the menus' pictures from malloc | On branch dsi-1.3, waits for Mason's yes |
+| 1.3 | New stones and ores: 16-colour DSi textures (200 to 74 KB, the same picture), 27 blocks and 8 items (granite, diorite, andesite, tuff, calcite, the shale family, copper, emerald and nitre ores, raw metals and their blocks, amethyst, tinted glass, the spyglass), terrain 7, a mesh key that holds any texture, the menus' pictures from malloc | On main |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---

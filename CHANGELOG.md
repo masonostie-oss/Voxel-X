@@ -4,7 +4,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### 1.3, new stones and ores (on a branch, not yet merged)
+### 1.3, new stones and ores (2026-12-24)
 - **Lighter textures on the DSi:** pictures with 16 colours or fewer go to the DSi as 16 colours, so its texture memory holds 74 KB instead of 200, with exactly the same picture. That leaves room for the blocks to come.
 - **New stones:** granite, diorite and andesite (and polished ones), tuff, calcite, and shale with cobbled shale, polished shale, shale bricks, shale tiles and chiseled shale. Four of a stone make four polished; shale goes on to bricks and tiles.
 - **New ores:** copper ore (2 or 3 raw copper), emerald ore, and nitre veins that crust cave walls. Iron and gold ore now give raw iron and raw gold, which smelt to ingots as the ore did.
