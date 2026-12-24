@@ -504,12 +504,14 @@ void mesh_section(World *w, Column *c, int sy)
     /* 0.7.4: a section packed with whole opaque blocks (and the sides of the next sections too) has no face to
      * draw: deep stone with no cave is the common case, so skip the face search there */
     {
+        /* 1.3.1: a whole opaque cube is BFL_CUBE (not air, opaque, not shaped, not leaves), read from one table; a row
+         * inside the section takes its two shell cells, a row of the top or bottom shell only its 16 */
         int open = 0;
-        for (y = -1; y <= 16 && !open; y++) for (z = -1; z <= 16 && !open; z++) for (x = -1; x <= 16; x++) {
-            bid_t b;
-            if ((x < 0 || x > 15) + (y < 0 || y > 15) + (z < 0 || z > 15) > 1) continue;   /* edges touch no face */
-            b = blk[(y + 1) * 324 + (z + 1) * 18 + x + 1];
-            if (b == B_AIR || !BLOCKS[b].opaque || BLOCKS[b].shape || IS_LEAVES(b)) { open = 1; break; }
+        for (y = -1; y <= 16 && !open; y++) for (z = -1; z <= 16 && !open; z++) {
+            int out_y = y < 0 || y > 15, out_z = z < 0 || z > 15, x0 = out_y || out_z ? 0 : -1, x1 = out_y || out_z ? 15 : 16;
+            const bid_t *row = &blk[(y + 1) * 324 + (z + 1) * 18 + 1];
+            if (out_y && out_z) continue;               /* edges touch no face */
+            for (x = x0; x <= x1; x++) if (!(BLOCK_FL[row[x]] & BFL_CUBE)) { open = 1; break; }
         }
         if (!open) return;
     }
