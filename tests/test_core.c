@@ -3099,7 +3099,9 @@ static void test_speed082(void)
      * with their light set back to 0 the faster code still gives 7FCBCB10. */
     /* 0.9.4: 52461166 (was 96E08983): thin snow no longer hangs where a cave opened the ground under it; with
      * 0.9.3's terrain code the same meshes and light still give 96E08983, so only those snow cells moved */
-    CHECK(all == 0x52461166u, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
+    /* 1.3.1: F823C3CA (was 52461166): spruce planks are a plain cube now, so their faces merge; with spruce planks drawn as a
+     * shape again the same meshes and light give 52461166, so only their quads changed */
+    CHECK(all == 0xF823C3CAu, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
     CHECK(cull == 0x6740A5BFu, "the cave walk sees the same sections as in 0.8.1");
 
     {   /* the tables say what BLOCKS says, and state_base gives what its old search gave */
@@ -5427,7 +5429,8 @@ static void test_dsi094(void)
     printf("  dsi 0.9.4: meshes %08X, cave links %08X, blasts and busy tick %08X\n", (unsigned)mesh, (unsigned)conn, (unsigned)blast);
     /* 0.9.3 gave 67A2995A and FB1A34F4; the 0.9.4 quality-of-life part (no floating snow, snow on leaves, sneaking) alone
      * gives FF52968E and 1FDA7426, and the speed changes on top of it give the same, so they still change nothing */
-    CHECK(mesh == 0xFF52968Eu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
+    /* 1.3.1: DEECE3CC (was FF52968E): the TNT, note blocks and dispensers there are plain cubes now (see 0.8.2's check) */
+    CHECK(mesh == 0xDEECE3CCu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
     CHECK(blast == 0x8DD2B0F8u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
@@ -6110,11 +6113,11 @@ static void test_fixes081(void)
         c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
         for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
             const Quad *q = &m->q[i];
-            if (!(q->face & QUAD_FINE) || q->tex != BLOCKS[IDS[k]].tex[0]) continue;
+            if (QUAD_TEX(q) != BLOCKS[IDS[k]].tex[0]) continue;   /* 1.3.1: plain cubes now, no longer fine quads */
             n++;
             lit += (q->light >> 4) > 0;
         }
-        CHECK(n == 6 && lit == 6, "a whole cube drawn as a shape is lit on every side, not black");
+        CHECK(n == 6 && lit == 6, "a whole cube (drawn as a shape until 1.3.1) is lit on every side, not black");
         world_set(w, x, y, z, B_AIR);
     }
     free(w);
