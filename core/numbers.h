@@ -18,8 +18,8 @@
     N(PL_WALK,            883,  100,  8000, SPEED,  "Moving", "Walking speed")               /* 4.3 blocks a second */ \
     N(PL_SPRINT,         1148,  100, 10000, SPEED,  "Moving", "Sprinting speed")             /* 0.9.4: 1.3 times walking, as in later Minecraft */ \
     N(PL_SNEAK,          1229,  200,  4096, SHARE,  "Moving", "Sneaking, of walking speed")  /* 0.9.4: Beta's: 0.3 */ \
-    N(PL_JUMP,           1720,  400,  6000, SPEED,  "Moving", "Jump: speed up")              /* 0.42 a tick */ \
-    N(GRAVITY,            328,   20,  1200, SPEED,  "Moving", "Gravity: speed added a tick") /* 0.08 */ \
+    N(PL_JUMP,           1720,  400,  6000, SPEED,  "Moving", "Jump strength")               /* 0.42 a tick */ \
+    N(GRAVITY,            328,   20,  1200, SPEED,  "Moving", "Gravity")                     /* 0.08 */ \
     N(FALL_FASTEST,     16056, 1000, 16056, SPEED,  "Moving", "Fastest fall") \
     N(AIR_PUSH,           372,    0,  1860, SHARE,  "Moving", "Steering in the air") \
     N(ICE_KEEP,          3653, 2236,  4090, SHARE,  "Moving", "How slippery ice is") \

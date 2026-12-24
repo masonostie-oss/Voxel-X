@@ -229,7 +229,10 @@ struct LightJob {
     uint32_t seed[LJ_SEEDS];                /* a border cell: its index in the column it is in << 4 | its list */
 };
 static const int NB[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
-static uint8_t EMIT_LV[STATE_MAX];          /* each block's own light, for the lamps' walk (filled once) */
+#ifndef NUMBERS_LIVE                         /* core/numbers.h */
+static
+#endif
+uint8_t EMIT_LV[STATE_MAX];          /* each block's own light, for the lamps' walk (filled once) */
 size_t light_job_size(void) { return sizeof(LightJob); }
 int light_busy(const World *w) { return w->lj && w->lj->stage != LJ_IDLE; }
 void light_cancel(World *w) { if (w->lj) w->lj->stage = LJ_IDLE; }
