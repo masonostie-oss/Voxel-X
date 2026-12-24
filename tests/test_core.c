@@ -6913,6 +6913,98 @@ static void test_bugs12(void)
     printf("1.2 wall torches and paintings ok\n");
 }
 
+/* 1.2.3: sections -4 to 19 saved and read back by a world whose height says so; a world naming far more than 1,024
+ * regions (in a commit bigger than the old record buffer) saves and opens; Limited and Unlimited edges */
+static void test_tall123(void)
+{
+    World *w = new_world(2, 6000);
+    static Sim s, t;
+    static Save sv;
+    static SecSlot lo, hi;
+    static bid_t got[SEC_CELLS];
+    static uint8_t buf[SIM_PACK_BYTES];
+    WorldMeta m, mm;
+    SimIn in;
+    Column *c;
+    int i, ok, n;
+    uint32_t ev;
+    CHECK(system("rm -rf build/t_t123 build/t_r123") == 0, "clear");
+    mkdir("build/t_t123", 0777);
+    mkdir("build/t_r123", 0777);
+    /* tall storage */
+    memset(&m, 0, sizeof(m)); m.seed = 9; m.height = 384; m.min_y = -64; strcpy(m.name, "Tall");
+    CHECK(save_create(&sv, "build/t_t123", &m) && sv.sec_lo == -4 && sv.sec_rows == 24, "a 384-tall world's save holds sections -4 to 19");
+    world_set_center(w, 0, 0);
+    world_reset(w, 9, &sv);
+    fill(w);
+    c = world_column(w, 0, 0);
+    CHECK(c && !c->sec[-4] && !c->sec[19] && c->sec[0] && c->sec[7], "a column holds the 128 blocks played; the rest are absent");
+    for (i = 0; i < SEC_CELLS; i++) { lo.s.blocks[i] = (bid_t)(i % 7 ? B_COBBLE : B_STONE); hi.s.blocks[i] = (bid_t)(i % 5 ? B_AIR : B_GLASS); }
+    c->sec[-4] = &lo; c->sec[19] = &hi;
+    c->unsaved |= SEC_BIT(-4) | SEC_BIT(19) | SEC_BIT(3);
+    CHECK(save_checkpoint(&sv, w, &s), "sections at y -64 and y 304 saved");
+    c->sec[-4] = c->sec[19] = NULL;
+    CHECK(save_open(&sv, "build/t_t123") && sv.readonly && sv.meta.height == 384 && sv.meta.min_y == -64, "reopened (read-only: worlds play 128 tall until 2.0)");
+    ok = save_load_section(&sv, 0, -4, 0, got) == SAVE_OK && !memcmp(got, lo.s.blocks, sizeof(got));
+    ok &= save_load_section(&sv, 0, 19, 0, got) == SAVE_OK && !memcmp(got, hi.s.blocks, sizeof(got));
+    ok &= save_load_section(&sv, 0, 3, 0, got) == SAVE_OK && !memcmp(got, c->sec[3]->s.blocks, sizeof(got));
+    CHECK(ok, "and read back the same, with a section in between");
+    /* a world's regions: no fixed most */
+    memset(&m, 0, sizeof(m)); m.seed = 9; strcpy(m.name, "Wide");
+    CHECK(save_create(&sv, "build/t_r123", &m) && sv.sec_lo == 0 && sv.sec_rows == WORLD_SECS_Y, "a 128-tall world's save as before");
+    world_reset(w, 9, &sv);
+    fill(w);
+    world_set(w, 3, 100, 3, B_GLASS);
+    CHECK(save_checkpoint(&sv, w, &s) && sv.nlv == 1, "one region");
+    n = 25000;                                          /* 300 KB of regions: past 1,024 and past the 240 KB record buffer */
+    sv.lv = (LevelRegion *)realloc(sv.lv, sizeof(LevelRegion) * (size_t)(n + 8)); sv.lv_cap = n + 8;
+    for (i = 1; i < n; i++) { sv.lv[i].rx = 1000 + i % 500; sv.lv[i].rz = 1000 + i / 500; sv.lv[i].end = 0; }
+    sv.nlv = n;
+    world_set(w, -3, 100, 3, B_GLASS);
+    CHECK(save_checkpoint(&sv, w, &s) && !sv.full && sv.nlv == n + 1, "a world naming 25,001 regions saves");
+    CHECK(save_open(&sv, "build/t_r123") && sv.nlv == n + 1 && !sv.readonly, "and opens with all of them");
+    world_reset(w, 9, &sv);
+    fill(w);
+    CHECK(world_get(w, 3, 100, 3) == B_GLASS && world_get(w, -3, 100, 3) == B_GLASS, "its edits are there");
+    CHECK(save_compact(&sv, 1) && save_open(&sv, "build/t_r123") && sv.nlv == n + 1, "compacted, still all of them");
+    /* Limited or Unlimited, kept in world.meta; a Limited world can be opened up */
+    memset(&m, 0, sizeof(m)); m.seed = 9; m.limited = 1; strcpy(m.name, "Small");
+    CHECK(save_create(&sv, "build/t_r123", &m) && sv.meta.limited, "a Limited world says so");
+    CHECK(save_set_unlimited("build/t_r123") && save_read_meta("build/t_r123", &mm) && !mm.limited && !strcmp(mm.name, "Small"), "and becomes Unlimited, its name kept");
+    /* the edge */
+    sim_init(&s, 0);
+    CHECK(sim_edge(&s, 0) == EDGE_UNLIMITED && sim_edge(&s, 1) == EDGE_UNLIMITED / 8, "a world from before: Unlimited, 8:1");
+    s.limited = 1; s.port_ratio = PORT_RATIO_NEW;
+    CHECK(sim_edge(&s, 0) == 1500 && sim_edge(&s, 1) == 375, "a new Limited world: 3,000 across, its Ashlands 750");
+    t = s; t.limited = 0;
+    CHECK(sim_digest(&s) != sim_digest(&t), "Limited changes the game state's hash; Unlimited leaves it as it was");
+    sim_pack(&s, buf); sim_unpack(&t, buf);
+    CHECK(t.limited == 1, "and is kept in packed state");
+    memset(&in, 0, sizeof(in));
+    world_reset(w, 9, NULL);
+    world_set_center(w, 100, 0);
+    fill(w);
+    s.pl.x = FXI(1600); s.pl.y = FXI(110); s.pl.z = FXI(8); s.pl.vx = FXI(1);
+    ev = sim_step(w, &s, &in);
+    CHECK((ev & SIM_EV_EDGE) && fx_floor(s.pl.x) == 1499 && s.pl.vx <= 0, "past a Limited world's edge, the player is held inside it");
+    s.pl.x = FXI(1400);
+    CHECK(!(sim_step(w, &s, &in) & SIM_EV_EDGE), "and inside it, free");
+    world_set_center(w, (NETHER_MID + 500) >> 4, 0);
+    fill(w);
+    for (i = 360; i <= 510; i++) { int y; world_set(w, NETHER_MID + i, 59, -8, B_STONE); for (y = 60; y < 63; y++) world_set(w, NETHER_MID + i, y, -8, B_AIR); }
+    s.health = 20;
+    s.pl.x = FXI(NETHER_MID + 500); s.pl.y = FXI(60); s.pl.z = FXI(-8) + 2048;
+    s.fall_top = s.pl.y;
+    ev = sim_step(w, &s, &in);
+    if (!(ev & SIM_EV_EDGE) || fx_floor(s.pl.x) != NETHER_MID + 374) printf("  ashlands: ev %08X x %d\n", (unsigned)ev, (int)(fx_floor(s.pl.x) - NETHER_MID));
+    CHECK((ev & SIM_EV_EDGE) && fx_floor(s.pl.x) == NETHER_MID + 374, "in its Ashlands, at a quarter of it");
+    s.limited = 0;
+    s.pl.x = FXI(NETHER_MID + 500);
+    CHECK(!(sim_step(w, &s, &in) & SIM_EV_EDGE), "an Unlimited world's Ashlands go on");
+    free(w);
+    printf("1.2.3 tall storage, regions and edges ok\n");
+}
+
 /* 1.2.2: heights of block entities, block updates, torch burnouts and lightning have room below 0 and above 255 */
 static void test_heights122(void)
 {
@@ -6999,6 +7091,7 @@ int main(void)
     test_names12();
     test_bugs12();
     test_heights122();
+    test_tall123();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

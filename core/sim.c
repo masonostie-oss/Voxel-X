@@ -2507,7 +2507,9 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[0] = s->port_has_from;
     for (i = 0; i < 3; i++) ow_w32(o + 1 + i * 4, (uint32_t)s->port_from[i]);
     o += 13;
-    o[0] = s->port_ratio; o[1] = s->nplayers;           /* 1.2: portal ratio, players list */
+    o[0] = (uint8_t)(s->port_ratio | (s->limited ? 0x80 : 0)); o[1] = s->nplayers;   /* 1.2: portal ratio, players list.
+                                                         * 1.2.3: the top bit Limited, so the packed state keeps its size and
+                                                         * replays from 1.2.2 still play */
     for (i = 0; i < PLAYERS_MAX; i++) {
         ow_w32(o + 2 + i * (4 + PLAYER_NAME_MAX), s->player_list[i].id);
         memcpy(o + 6 + i * (4 + PLAYER_NAME_MAX), s->player_list[i].name, PLAYER_NAME_MAX);
@@ -2519,7 +2521,6 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += TICK_MAX;
     for (i = 0; i < RS_BURN_MAX; i++) o[i] = (uint8_t)(s->rs_burn[i].y >> 8);
     o[RS_BURN_MAX] = (uint8_t)(s->bolt_y >> 8);
-    o[RS_BURN_MAX + 1] = s->limited;                    /* 1.2.3 */
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2607,7 +2608,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->port_has_from = o[0] ? 1 : 0;
     for (i = 0; i < 3; i++) s->port_from[i] = (int32_t)ow_r32(o + 1 + i * 4);
     o += 13;
-    s->port_ratio = o[0] == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2 */
+    s->port_ratio = (o[0] & 0x7F) == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2 */
+    s->limited = o[0] >> 7;                             /* 1.2.3 */
     s->nplayers = o[1] >= 1 && o[1] <= PLAYERS_MAX ? o[1] : 1;
     for (i = 0; i < PLAYERS_MAX; i++) {
         s->player_list[i].id = ow_r32(o + 2 + i * (4 + PLAYER_NAME_MAX));
@@ -2621,5 +2623,4 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += TICK_MAX;
     for (i = 0; i < RS_BURN_MAX; i++) s->rs_burn[i].y = (int16_t)((s->rs_burn[i].y & 0xFF) | (int8_t)o[i] * 256);
     s->bolt_y = (int16_t)((s->bolt_y & 0xFF) | (int8_t)o[RS_BURN_MAX] * 256);
-    s->limited = o[RS_BURN_MAX + 1] ? 1 : 0;           /* 1.2.3 */
 }

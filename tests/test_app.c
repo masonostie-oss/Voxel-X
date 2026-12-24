@@ -120,7 +120,7 @@ static void create_go(void) { tap(160, 177); }
 static void new_world(int creative)
 {
     create_open();
-    if (creative) tap(210, is_ds ? 63 : 57);
+    if (creative) tap(210, 57);
     create_go();
 }
 
@@ -465,7 +465,7 @@ static void test_menus12(const Platform *p)
         tap(150, 36);                                /* Name */
         for (i = 0; i < 8; i++) tap(172, 154);
         type_ds("lake 7"); tap(222, 17);
-        tap(120, 144);                               /* Seed: the number pad */
+        tap(120, 126);                               /* Seed: the number pad */
         for (i = 0; i < 9; i++) tap(60, 38 + 3 * 36 + 16);   /* Del */
         tap(128, 54); tap(195, 54); tap(61, 90);     /* 2 3 4 */
         tap(222, 17);
@@ -495,7 +495,7 @@ static void test_menus12(const Platform *p)
     tap(128, 158);
     /* Terrain: Default is the newest (above), Beta the first */
     create_open();
-    tap(is_ds ? 217 : 161, is_ds ? 116 : 103);
+    tap(is_ds ? 217 : 161, 103);
     create_go();
     load_world();
     CHECK(app_world_info("build/t_app/saves", "world3", &wi) && wi.m.gen_version == 1 && sc.w->gen == 1);

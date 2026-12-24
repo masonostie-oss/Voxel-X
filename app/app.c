@@ -19,14 +19,15 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.2.2"
+#define VERSION "1.2.3"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
        ST_WORLD, ST_RENAME, ST_DELETE, ST_WINFO,        /* 0.9: the world picker */
        ST_ACH,                                           /* 0.9.3: achievements */
        ST_STATS,
-       ST_PROFILE, ST_TYPE };                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
+       ST_PROFILE, ST_TYPE,
+       ST_UNLIMIT };                                     /* 1.2.3: make a Limited world Unlimited */                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
 
 #define MAX_ENTRIES 96
 #define FOCUS_MAX 160                   /* 0.9.2: focusable areas a screen keeps for the d-pad */
@@ -76,6 +77,8 @@ static struct {
     char msg[3][64];
     uint32_t new_seed;
     int new_creative, new_terrain, typing_seed;     /* new_terrain: 0 = the newest, then as in terrain_list */
+    int new_limited;                                /* 1.2.3: the new world is Limited (3,000 x 3,000) */
+    int at_edge;                                    /* 1.2.3: held at the world's edge last tick (one toast per visit) */
     char new_name[24], new_seed_txt[12]; /* the new world's name, and its seed as typed */
     int new_field;                    /* PC: the field that takes the keys: 1 name, 2 seed, 0 none */
     char user[PLAYER_NAME_MAX];       /* the username, kept in settings.txt; "" = never set, shown as Player */
@@ -1127,6 +1130,8 @@ static void start_game(void)
     A.pick = -1;
     if (A.save.has_player) A.sim = A.save.sim;
     else spawn(A.save.meta.seed, A.w.gen, &A.sim.pl);
+    A.sim.limited = A.save.meta.limited;                /* 1.2.3: world.meta says; older worlds are Unlimited */
+    A.at_edge = 0;
     {                                                   /* 0.9.7: this world's statistics; a world from before has none yet */
         char sp[SAVE_PATH_MAX];
         stats_paths(sp, NULL, sizeof(sp));
@@ -1230,6 +1235,7 @@ static void create_world(void)
     m.seed = A.new_seed;
     m.creative = (uint8_t)A.new_creative;
     m.gen_version = (uint16_t)new_gen();
+    m.limited = (uint8_t)A.new_limited;                 /* 1.2.3 */
     snprintf(m.name, sizeof(m.name), "%s", A.new_name);
     if (MKDIR(dir) || !save_create(&A.save, dir, &m)) {
         message(ST_PLAY, "Could not create the world.",
@@ -1396,6 +1402,8 @@ static int step_sim(const SimIn *in)
     if ((ev & SIM_EV_RIDE) && A.sim.riding) toast("Riding - sneak to get off");   /* 0.9.1: not on getting out */
     if (ev & SIM_EV_LIT) toast("The portal is lit");
     if (ev & SIM_EV_PORTAL) toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "The Ashlands" : "Back home");
+    if ((ev & SIM_EV_EDGE) && !A.at_edge) toast(A.sim.limited ? "The edge of this Limited world" : "The edge of the world");   /* 1.2.3 */
+    A.at_edge = (ev & SIM_EV_EDGE) != 0;
     if (ev & SIM_EV_SLEPT) toast("Good morning! Your bed is your home now");   /* 0.8 */
     if (ev & SIM_EV_NO_SLEEP)
         toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "You can't sleep here"
@@ -3800,7 +3808,7 @@ static void new_world_begin(void)
     n = free_folder(dir, sizeof(dir), root);
     snprintf(A.new_name, sizeof(A.new_name), "World %d", n);
     seed_random();
-    A.new_creative = A.new_terrain = 0;
+    A.new_creative = A.new_terrain = A.new_limited = 0;
     A.new_diff = DIFF_NORMAL;
     A.new_field = A.p.is_ds ? 0 : 1;
     set_state(ST_NEW);
@@ -3963,9 +3971,10 @@ static void type_screen(const Input *in, Canvas *top, Canvas *bot)
 static void new_screen(const Input *in, Canvas *top, Canvas *bot, int back)
 {
     static const char *const MODES2[2] = { "Survival", "Creative" };
+    static const char *const SIZES[2] = { "Unlimited", "Limited" };   /* 1.2.3 */
     const char *terr[3];
     const char *diff[4];
-    int ds = A.p.is_ds, w = page_w(bot), x = (bot->w - w) / 2, r = x + w, cx = x + 70, i, v, h = ds ? 24 : 21, p = ds ? 27 : 23, y = 24;
+    int ds = A.p.is_ds, w = page_w(bot), x = (bot->w - w) / 2, r = x + w, cx = x + 70, i, v, h = 21, p = 23, y = 24;   /* 1.2.3: six rows (the DSi's were 24 at 27) */
     int full = r - 3, mapx = r - SMAP_N - 1, side = ds ? full : mapx - 5;
     for (i = 0; i < 4; i++) diff[i] = difficulty_name(i);
     smap_step(ds ? 1 : 8);
@@ -3998,13 +4007,16 @@ static void new_screen(const Input *in, Canvas *top, Canvas *bot, int back)
     if (field(bot, cx, y + 1, side - cx - 30, h - 2, A.new_seed_txt, A.new_field == 2)) { if (ds) { type_open(TYPE_SEED, A.new_seed_txt); return; } A.new_field = 2; }
     if (button(bot, side - 28, y + 1, 28, h - 2, "New")) seed_random();
     y += p;
+    row_bg(bot, x, y, ds ? w : side - x + 2, h);          /* 1.2.3: Limited is 3,000 x 3,000; Unlimited goes on */
+    text(bot, x + 5, y + (h - 10) / 2, "World", COL(30, 30, 30), 1);
+    A.new_limited = choose(bot, side - cx < 130 ? x + 50 : cx, side, y + 1, h - 2, SIZES, 2, A.new_limited);
+    y += p;
     if (!ds) smap_draw(bot, mapx, 94, 1);
     else {
         label(top, 8, A.new_name, COL(31, 31, 31));
         smap_draw(top, (256 - SMAP_N * 2) / 2, 26, 2);
         label(top, 166, "The land around your start", COL(20, 22, 24));
     }
-    if (!ds) label_at(bot, x + 5, y + 5, "The land around your start", COL(24, 26, 28));
     if (button(bot, x, 166, 72, 22, "Back") || (back && !in->ch)) { open_worlds(); return; }
     if (button_lit(bot, x + 76, 166, w - 76, 22, "Create world", 1)) {
         if (!name_ok(A.new_name)) snprintf(A.new_name, sizeof(A.new_name), "New world");
@@ -4069,7 +4081,7 @@ static void world_screen(Canvas *bot, int back)
 {
     const WorldMeta *m = &A.winfo.m;
     int w = page_w(bot), x = (bot->w - w) / 2, lw = w - 92, bx = x + lw + 4, i;
-    char seed[24], row[6][2][40];
+    char seed[24], row[7][2][40];
     uint32_t b = A.winfo.bytes;
     const char *note = m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION ? "Made by a newer version: can't open"
         : m->format > SAVE_FORMAT || m->data_version > DATA_VERSION ? "Saved by a newer version: read-only" : NULL;
@@ -4083,16 +4095,35 @@ static void world_screen(Canvas *bot, int back)
     else snprintf(row[3][1], 40, "%u.%u MB", (unsigned)(b >> 20), (unsigned)(((b & 0xFFFFFu) * 10u) >> 20));
     snprintf(row[4][0], 40, "Folder"); snprintf(row[4][1], 40, "%.16s", A.wfolder);
     snprintf(row[5][0], 40, "Replay"); snprintf(row[5][1], 40, "%s", A.winfo.replay ? "Recorded" : "None");
-    for (i = 0; i < 6; i++) {
-        row_bg(bot, x, 24 + i * 21, lw, 19);
-        text(bot, x + 5, 28 + i * 21, row[i][0], COL(20, 22, 24), 1);
-        text(bot, x + lw - 5 - text_w(row[i][1], 1), 28 + i * 21, row[i][1], COL(30, 30, 30), 1);
+    snprintf(row[6][0], 40, "World"); snprintf(row[6][1], 40, "%s", m->limited ? "Limited" : "Unlimited");   /* 1.2.3 */
+    for (i = 0; i < 7; i++) {                           /* 1.2.3: seven rows of 17 at 19 (were six of 19 at 21) */
+        row_bg(bot, x, 24 + i * 19, lw, 17);
+        text(bot, x + 5, 27 + i * 19, row[i][0], COL(20, 22, 24), 1);
+        text(bot, x + lw - 5 - text_w(row[i][1], 1), 27 + i * 19, row[i][1], COL(30, 30, 30), 1);
     }
-    if (note) label(bot, 152, note, COL(31, 28, 12));
+    if (note) label(bot, 156, note, COL(31, 28, 12));
     if (button_lit(bot, bx, 24, 88, 40, "Play", 1)) { open_world(A.wfolder); return; }
     if (button(bot, bx, 68, 88, 28, "Rename")) { type_open(TYPE_RENAME, m->name); return; }
     if (button(bot, bx, 100, 88, 28, "Delete")) { set_state(ST_DELETE); return; }
+    if (m->limited && !note && button(bot, bx, 132, 88, 22, "Unlimited")) { set_state(ST_UNLIMIT); return; }   /* 1.2.3 */
     if (button(bot, x, 166, 72, 22, "Back") || back) worlds_again(ST_WORLDS);
+}
+
+/* 1.2.3: a Limited world opened up to Unlimited, for good */
+static void unlimit_screen(Canvas *bot, int back)
+{
+    char full[SAVE_PATH_MAX], dir[SAVE_PATH_MAX + 32];
+    int w = 212, x = (bot->w - w) / 2;
+    row_bg(bot, x, 34, w, 116);
+    label(bot, 44, "Make this world Unlimited?", COL(31, 31, 31));
+    label(bot, 64, A.winfo.m.name[0] ? A.winfo.m.name : A.wfolder, COL(31, 28, 12));
+    label(bot, 84, "Its edge moves out 250,000 blocks.", COL(22, 24, 26));
+    if (button(bot, x + 8, 112, 96, 28, "Keep it") || back) { set_state(ST_WORLD); return; }
+    if (!button_lit(bot, x + 108, 112, 96, 28, "Unlimited", 1)) return;
+    saves_dir(full, sizeof(full));
+    snprintf(dir, sizeof(dir), "%s/%s", full, A.wfolder);
+    if (save_set_unlimited(dir)) { A.winfo.m.limited = 0; set_state(ST_WORLD); }
+    else message(ST_WORLD, "Could not change that world.", A.p.is_ds ? "Is the card locked?" : "Is the folder writable?", "");
 }
 
 static void delete_screen(Canvas *bot, int back)
@@ -4239,6 +4270,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     case ST_WORLD: world_screen(bot, back); break;
 
     case ST_DELETE: delete_screen(bot, back); break;
+    case ST_UNLIMIT: unlimit_screen(bot, back); break;
 
     case ST_MESSAGE:
         for (i = 0; i < 3; i++) label(bot, 70 + i * 16, A.msg[i], COL(31, 31, 31));
