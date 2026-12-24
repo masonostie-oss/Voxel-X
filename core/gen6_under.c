@@ -852,14 +852,13 @@ int g7_extras(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS
         o.seed = seed; o.cx = cx; o.cz = cz; o.sy = sy; o.m[0] = o.m[1] = NULL;
         for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
             const Ore7Chunk *e = ore7_get(seed, cx + i, cz + j);
-            int hi = i || j ? g6_col(seed, cx + i, cz + j)->maxh >= 88 : high;
-            col = g6_col(seed, cx, cz);                 /* the cache holds one column: ask for this one again */
             for (n = k = 0; k < 6; k++) {
                 const OreKind *ok = &ORES7[k];
                 int reach = (ok->n >> 3) + 2;
                 for (t = 0; t < ok->tries; t++, n++) {
                     int vx = i * 16 + (e->xz[n] & 15), vz = j * 16 + (e->xz[n] >> 4), vy = e->y[n];
-                    if (k == 5 && !hi) continue;
+                    if (k == 5 && !high) continue;      /* emeralds: this column's own ground decides (asking the columns
+                                                         * around would push this one out of the column cache) */
                     if (vy + reach < oy || vy - reach > oy + 15 || vx + reach < 0 || vx - reach > 15 || vz + reach < 0 || vz - reach > 15) continue;
                     vein(&o, cx * 16 + vx, vy, cz * 16 + vz, ok->n, e->vs[n], ORE7_ID[k], cx * 16, oy, cz * 16, out);
                 }
