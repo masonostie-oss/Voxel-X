@@ -6,7 +6,7 @@
 size_t world_mem_size(int radius, int chunks)
 {
     int dim = 2 * radius + 1;
-    return (size_t)dim * dim * sizeof(Column) + (size_t)chunks * sizeof(MeshChunk)
+    return (size_t)dim * dim * sizeof(Column) + (size_t)dim * dim * WORLD_SECS_Y * sizeof(SecSlot) + (size_t)chunks * sizeof(MeshChunk)
            + 2 * sizeof(LightQueue) + light_job_size() + 64;   /* 0.9.4: the stepped light's queue */
 }
 
@@ -21,6 +21,8 @@ void world_init(World *w, void *mem, int radius, int chunks)
     w->dim = 2 * radius + 1;
     ow_arena_init(&a, mem, world_mem_size(radius, chunks));
     w->cols = (Column *)ow_arena_take(&a, (size_t)w->dim * w->dim * sizeof(Column), 8);
+    w->nslots = w->dim * w->dim * WORLD_SECS_Y;        /* 1.2.1 */
+    w->slots = (SecSlot *)ow_arena_take(&a, (size_t)w->nslots * sizeof(SecSlot), 8);
     c = (MeshChunk *)ow_arena_take(&a, (size_t)chunks * sizeof(MeshChunk), 8);
     w->q_add = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
     w->q_del = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
@@ -29,14 +31,19 @@ void world_init(World *w, void *mem, int radius, int chunks)
     for (i = 0; i < chunks; i++) c[i].next = (i + 1 < chunks) ? &c[i + 1] : NULL;
     w->free_chunks = c;
     w->chunks_total = w->chunks_free = chunks;
-    for (i = 0; i < w->dim * w->dim; i++) memset(&w->cols[i], 0, sizeof(Column));
+    memset(w->slots, 0, (size_t)w->nslots * sizeof(SecSlot));
+    for (i = 0; i < w->dim * w->dim; i++) {
+        int s;
+        memset(&w->cols[i], 0, sizeof(Column));
+        for (s = 0; s < WORLD_SECS_Y; s++) w->cols[i].sec[s] = &w->slots[i * WORLD_SECS_Y + s];
+    }
 }
 
 void world_reset(World *w, uint64_t seed, Save *save)
 {
     int i, s;
     for (i = 0; i < w->dim * w->dim; i++) {
-        for (s = 0; s < WORLD_SECS_Y; s++) mesh_free(w, &w->cols[i].sec[s]);
+        for (s = 0; s < WORLD_SECS_Y; s++) mesh_free(w, w->cols[i].sec[s]);
         w->cols[i].loaded = 0;
         w->cols[i].unsaved = 0;
     }
@@ -121,7 +128,7 @@ static void col_start(World *w, Column *c, int32_t cx, int32_t cz)
 
 static void col_section(World *w, Column *c, int sy)
 {
-    SecSlot *s = &c->sec[sy];
+    SecSlot *s = c->sec[sy];
     int n = 0, i;
     int r;
     mesh_free(w, s);
@@ -149,7 +156,7 @@ static void col_lit(World *w, Column *c)
     for (i = 0; i < 4; i++) {
         static const int d[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
         Column *n = world_column(w, cx + d[i][0], cz + d[i][1]);
-        if (n) for (sy = 0; sy < WORLD_SECS_Y; sy++) n->sec[sy].dirty = 1;
+        if (n) for (sy = 0; sy < WORLD_SECS_Y; sy++) n->sec[sy]->dirty = 1;
     }
 }
 
@@ -229,7 +236,7 @@ static int section_units(const World *w, int32_t cx, int sy, int32_t cz)
     const Column *n = world_column(w, nx, nz);
     if (IN_NETHER(cx * 16)) return SECTION_UNITS_MAX - 600;
     if (!n || (nx == cx && nz == cz)) return SECTION_UNITS_MAX;
-    return SECTION_UNITS(n->sec[sy].s.nonair);
+    return SECTION_UNITS(n->sec[sy]->s.nonair);
 }
 
 /* the units the next part takes; 0 when nothing is left to load */
@@ -262,7 +269,7 @@ static int part_run(World *w, int units)
     if (w->part_sy < WORLD_SECS_Y) {
         int sy = w->part_sy++, u;
         col_section(w, c, sy);
-        u = IN_NETHER(c->cx * 16) ? SECTION_UNITS_MAX - 600 : SECTION_UNITS(c->sec[sy].s.nonair);
+        u = IN_NETHER(c->cx * 16) ? SECTION_UNITS_MAX - 600 : SECTION_UNITS(c->sec[sy]->s.nonair);
         return u + start;
     }
     if (w->part_sy == WORLD_SECS_Y) { w->part_sy++; return light_begin(w, c, c->lamps | LIGHT_FRESH); }
@@ -298,7 +305,7 @@ bid_t world_get(const World *w, int32_t x, int32_t y, int32_t z)
     if (y >= WORLD_H) return B_AIR;
     c = col_at(w, floor_shift(x, 4), floor_shift(z, 4));
     if (!c) return B_BEDROCK;           /* unloaded counts as solid */
-    return c->sec[y >> 4].s.blocks[CIDX(x & 15, y & 15, z & 15)];
+    return c->sec[y >> 4]->s.blocks[CIDX(x & 15, y & 15, z & 15)];
 }
 
 uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z)
@@ -308,7 +315,7 @@ uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z)
     if (y < 0) return 0;
     c = col_at(w, floor_shift(x, 4), floor_shift(z, 4));
     if (!c) return 0xF0;
-    return c->sec[y >> 4].s.light[CIDX(x & 15, y & 15, z & 15)];
+    return c->sec[y >> 4]->s.light[CIDX(x & 15, y & 15, z & 15)];
 }
 
 /* 0.9.4: the sections of the 27 cells around: each column looked up once (not once per cell), and only the
@@ -320,7 +327,7 @@ static void dirty_around(World *w, Column *home, int32_t x, int32_t y, int32_t z
     for (dz = lz == 0 ? -1 : 0; dz <= (lz == 15 ? 1 : 0); dz++)
         for (dx = lx == 0 ? -1 : 0; dx <= (lx == 15 ? 1 : 0); dx++) {
             Column *c = dx || dz ? world_column(w, floor_shift(x + dx, 4), floor_shift(z + dz, 4)) : home;
-            if (c) { c->sec[y0].dirty = 1; c->sec[y1].dirty = 1; }
+            if (c) { c->sec[y0]->dirty = 1; c->sec[y1]->dirty = 1; }
         }
 }
 
@@ -330,10 +337,10 @@ static void dirty_around(World *w, Column *home, int32_t x, int32_t y, int32_t z
 static int light_unchanged(const World *w, const Column *c, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     int lx = x & 15, lz = z & 15, i = CIDX(lx, y & 15, lz);
-    const uint8_t *l = c->sec[y >> 4].s.light;
+    const uint8_t *l = c->sec[y >> 4]->s.light;
     if (l[i] || BLOCKS[id].emit || y == WORLD_H - 1) return 0;
-    if (y > 0 && c->sec[(y - 1) >> 4].s.light[CIDX(lx, (y - 1) & 15, lz)]) return 0;
-    if (y + 1 < WORLD_H && c->sec[(y + 1) >> 4].s.light[CIDX(lx, (y + 1) & 15, lz)]) return 0;
+    if (y > 0 && c->sec[(y - 1) >> 4]->s.light[CIDX(lx, (y - 1) & 15, lz)]) return 0;
+    if (y + 1 < WORLD_H && c->sec[(y + 1) >> 4]->s.light[CIDX(lx, (y + 1) & 15, lz)]) return 0;
     if (lx > 0 ? l[i - 1] : world_light(w, x - 1, y, z)) return 0;
     if (lx < 15 ? l[i + 1] : world_light(w, x + 1, y, z)) return 0;
     if (lz > 0 ? l[i - 16] : world_light(w, x, y, z - 1)) return 0;
@@ -350,7 +357,7 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
     if (y < 0 || y >= WORLD_H || id >= STATE_COUNT) return 0;
     c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
     if (!c) return 0;
-    s = &c->sec[y >> 4];
+    s = c->sec[y >> 4];
     i = CIDX(x & 15, y & 15, z & 15);
     if (s->s.blocks[i] == id) return 0;
     was = s->s.blocks[i];
@@ -381,7 +388,7 @@ int world_mesh_step(World *w, int max_sections)
             c = world_column(w, w->ccx + dx, w->ccz + dz);
             if (!c || !meshable(w, c)) continue;
             for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
-                SecSlot *s = &c->sec[sy];
+                SecSlot *s = c->sec[sy];
                 if (!s->dirty) continue;
                 if (!s->s.nonair) { mesh_free(w, s); memset(s->conn, 0x3F, 6); s->dirty = 0; s->rev++; continue; }
                 if (max_sections > 0) { mesh_section(w, c, sy); max_sections--; }
@@ -400,7 +407,7 @@ int world_mesh_near(World *w, int max_sections)
         Column *c = world_column(w, w->ccx + dx, w->ccz + dz);
         if (!c || !meshable(w, c)) continue;
         for (sy = WORLD_SECS_Y - 1; sy >= 0 && done < max_sections; sy--) {
-            SecSlot *s = &c->sec[sy];
+            SecSlot *s = c->sec[sy];
             if (!s->dirty) continue;
             if (!s->s.nonair) { mesh_free(w, s); memset(s->conn, 0x3F, 6); s->dirty = 0; s->rev++; continue; }
             mesh_section(w, c, sy);
@@ -427,7 +434,7 @@ void world_cull(World *w, int32_t ex, int32_t ey, int32_t ez)
     if (sy >= WORLD_SECS_Y) sy = WORLD_SECS_Y - 1;
     w->cull_off = 0;
     if (ey >= 0 && ey < WORLD_H) reach = column_reach(c, sy, CIDX(ex & 15, ey & 15, ez & 15));   /* only out the eye's own open region */
-    c->sec[sy].seen = w->vis_frame;
+    c->sec[sy]->seen = w->vis_frame;
     q[tail].c = c; q[tail].sy = (uint8_t)sy; q[tail].from = 6; q[tail].dirs = 0; tail++;
     while (head < tail) {
         Column *k = q[head].c;
@@ -439,11 +446,11 @@ void world_cull(World *w, int32_t ex, int32_t ey, int32_t ez)
             SecSlot *s;
             if (dirs & (1 << opp)) continue;
             if (from == 6 && !(reach & (1 << d))) continue;
-            if (from < 6 && !(k->sec[ksy].conn[from] & (1 << d))) continue;
+            if (from < 6 && !(k->sec[ksy]->conn[from] & (1 << d))) continue;
             if (nsy < 0 || nsy >= WORLD_SECS_Y) continue;
             n = D[d][1] ? k : world_column(w, k->cx + D[d][0], k->cz + D[d][2]);
             if (!n) continue;
-            s = &n->sec[nsy];
+            s = n->sec[nsy];
             if (s->seen == w->vis_frame) continue;
             s->seen = w->vis_frame;
             if (tail >= VIS_Q) continue;
@@ -460,5 +467,5 @@ int world_point_seen(const World *w, int32_t x, int32_t y, int32_t z)
     if (y < 0) y = 0;
     if (y >= WORLD_H) y = WORLD_H - 1;
     c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
-    return !c || c->sec[y >> 4].seen == w->vis_frame;
+    return !c || c->sec[y >> 4]->seen == w->vis_frame;
 }

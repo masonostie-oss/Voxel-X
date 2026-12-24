@@ -21,7 +21,7 @@ static BlockEnt *ent_new(Sim *s, int32_t x, int32_t y, int32_t z, int kind)
     if (i == ENT_MAX) return NULL;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = (uint8_t)kind;
-    s->ent[i].x = x; s->ent[i].y = (uint8_t)y; s->ent[i].z = z;
+    s->ent[i].x = x; s->ent[i].y = (int16_t)y; s->ent[i].z = z;
     return &s->ent[i];
 }
 
@@ -72,7 +72,7 @@ void music_play(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (y + 1 < WORLD_H && world_get(w, x, y + 1, z) != B_AIR) return;
     if (s->note_n >= NOTE_FX_MAX) return;
     n = &s->note_fx[s->note_n++];
-    n->x = x; n->y = (uint8_t)y; n->z = z;
+    n->x = x; n->y = (int16_t)y; n->z = z;
     n->pitch = (uint8_t)note_pitch(s, x, y, z);
     sim_sound(s, SND_NOTE, x, y, z, n->pitch | note_instrument(w, x, y, z) << 5);   /* 0.9.1 */
 }

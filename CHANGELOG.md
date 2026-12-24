@@ -4,6 +4,14 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.2.2, room for taller worlds (2026-12-24)
+- Under the hood: the heights of chests, signs and other block entities, block updates, torch burnouts and lightning are saved with room for below 0 and above 255, ready for 384-tall worlds.
+- Nothing changes in play. Worlds from 1.0 to 1.2 open unchanged; once 1.2.2 opens a world, 1.2 opens it read-only; 1.2 replays don't play.
+
+### 1.2.1, the engine's first step (2026-12-24)
+- Under the hood: each column points at its sections instead of holding them, ready for the DSi to keep only the sections near you.
+- When a world's save can't take any more land, the game now says "SAVE FAILED: world size limit" (it blamed the card), and warns "World near its size limit" a little before.
+
 ### 1.2, second part: new menus and your profile (2026-12-24)
 - New screens for creating, picking, renaming and deleting worlds, on Windows and the DSi. Create a world is one screen: name, mode, difficulty, terrain and seed, with a map of the land around your start.
 - Worlds are listed newest first, with when each was last played.
@@ -129,9 +137,8 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.2.1:** the engine part one: the DSi holds the sections near you, ready for taller worlds.
-- **1.2.2:** the engine part two: heights saved with room for below 0 and above 255.
-- **1.2.3:** the engine part three: worlds can be 384 tall in memory and in saves (they still play 128 tall until 2.0).
+- **1.2.3:** the engine part three: worlds can be 384 tall in memory and in saves (they still play 128 tall until 2.0), the DSi keeps only the sections near you, and saves no longer stop at 1,024 regions. New worlds can be Limited (3,000 by 3,000) or Unlimited, and a limited world can be made unlimited later. Unlimited worlds get an edge about 250,000 blocks out, and the Ashlands a matching one; worlds from before open as Unlimited.
+- **1.2.4:** a speed pass on the DSi, then making its program smaller, with the useful ideas of the well-known PC speed mods (such as skipping creatures you can't see); from here on each version checks the DSi's frame time; and, if it works out, an automatic DSi view distance between 24 and 32 blocks that holds the frame rate.
 - **1.3:** 16-colour textures on the DSi, then new stones and ores, including nitre for gunpowder.
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths; and another look at big paintings on the DSi.
 - **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
@@ -143,6 +150,7 @@ Everything below is planned and can change.
 
 ### The big releases
 - **3.0 Open Water:** advancements and accessibility options, added in the 2.x versions on the way to 3.0; swimming and crawling, oceans, reefs, sea creatures, monuments.
+- **After 3.0:** a locked 30 frames a second on the DSi at the full 32-block view.
 - **4.0 Far Realms:** the rebuilt Ashlands, strongholds, the End, the Graven, the Bone Wyrm, the Three-Faced Lich.
 - **5.0 Signal:** every redstone part, copper, game modes, and two-player co-op.
 - **6.0 Long Road:** experience, enchanting, fair anvils, brewing, beacons.

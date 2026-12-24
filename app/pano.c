@@ -59,7 +59,8 @@ static bid_t at(int x, int y, int z, const Column **col)
     if (y < 0 || y >= WORLD_H) return B_AIR;
     if (!c || c->cx != (x >> 4) || c->cz != (z >> 4)) c = *col = world_column(R.w, x >> 4, z >> 4);
     if (!c) return B_AIR;
-    s = &c->sec[y >> 4].s;
+    if (!c->sec[y >> 4]) return B_AIR;             /* 1.2.1: sections are pointers (a window may leave some out) */
+    s = &c->sec[y >> 4]->s;
     return s->nonair ? s->blocks[CIDX(x & 15, y & 15, z & 15)] : B_AIR;
 }
 

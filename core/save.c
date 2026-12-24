@@ -345,7 +345,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         for (i = 0; i < ENT_MAX; i++) {
             const BlockEnt *e = &sim->ent[i];
             if (!e->kind) continue;
-            ow_w32(o + n, (uint32_t)e->x); o[n + 4] = e->y; ow_w32(o + n + 5, (uint32_t)e->z); o[n + 9] = e->kind;
+            ow_w32(o + n, (uint32_t)e->x); o[n + 4] = (uint8_t)e->y; ow_w32(o + n + 5, (uint32_t)e->z); o[n + 9] = e->kind;
             ow_w16(o + n + 10, e->burn); ow_w16(o + n + 12, e->burn_max); ow_w16(o + n + 14, e->cook);
             n = pack_slots(o, n + 16, e->s, CHEST_N, &t, 1);
         }
@@ -368,7 +368,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     n += 2;
     for (i = 0; i < sim->nticks; i++, n += 11) {
         const BlockTick *t = &sim->tick[i];
-        ow_w32(o + n, (uint32_t)t->x); o[n + 4] = t->y; ow_w32(o + n + 5, (uint32_t)t->z); ow_w16(o + n + 9, t->wait);
+        ow_w32(o + n, (uint32_t)t->x); o[n + 4] = (uint8_t)t->y; ow_w32(o + n + 5, (uint32_t)t->z); ow_w16(o + n + 9, t->wait);
     }
     o[n] = sim->bow_wait; ow_w16(o + n + 1, sim->spawner_wait);   /* 0.6: creatures and arrows in flight */
     n += 4;
@@ -425,6 +425,15 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         for (i = 0; i < sim->nplayers; i++) {
             uint32_t k = (uint32_t)strlen(sim->player_list[i].name);
             ow_w32(o + n, sim->player_list[i].id); o[n + 4] = (uint8_t)k; memcpy(o + n + 5, sim->player_list[i].name, k); n += 5 + k;
+        }
+        {                                               /* 1.2.2: the high bytes of the block entities' and updates' heights, */
+            uint32_t ne = 0, at = n;                    /* in the orders written above */
+            n += 2;
+            for (i = 0; i < ENT_MAX; i++) if (sim->ent[i].kind) { o[n++] = (uint8_t)(sim->ent[i].y >> 8); ne++; }
+            ow_w16(o + at, ne);
+            ow_w16(o + n, sim->nticks);
+            n += 2;
+            for (i = 0; i < sim->nticks; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
         }
     }
     return n;
@@ -626,6 +635,16 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                     sim.player_list[i].id = ow_r32(p + q);
                                                                     memcpy(sim.player_list[i].name, p + q + 5, p[q + 4]);
                                                                     q += 5u + p[q + 4];
+                                                                }
+                                                                if (q + 2 <= len) {     /* 1.2.2: heights' high bytes (older worlds: none, all below 256) */
+                                                                    uint32_t ne = ow_r16(p + q), k2, nt2;
+                                                                    if (q + 2 + ne + 2 <= len && (nt2 = ow_r16(p + q + 2 + ne)) == sim.nticks && q + 4 + ne + nt2 <= len) {
+                                                                        const uint8_t *hb = p + q + 2;
+                                                                        for (k2 = 0; k2 < ne && k2 < ENT_MAX; k2++)   /* read into ent[0..] in the same order */
+                                                                            sim.ent[k2].y = (int16_t)((sim.ent[k2].y & 0xFF) | (int8_t)hb[k2] * 256);
+                                                                        for (hb += ne + 2, i = 0; i < nt2; i++)
+                                                                            sim.tick[i].y = (int16_t)((sim.tick[i].y & 0xFF) | (int8_t)hb[i] * 256);
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -975,7 +994,7 @@ int save_stash_column(Save *s, const Column *c)
     for (sy = 0; sy < WORLD_SECS_Y; sy++) {
         uint32_t len;
         if (!(c->unsaved & (1u << sy))) continue;
-        len = pack_section(c->sec[sy].s.blocks, recbuf + HDR_LEN);
+        len = pack_section(c->sec[sy]->s.blocks, recbuf + HDR_LEN);
         if (s->nstash >= SAVE_STASH_MAX || s->stash_used + len > SAVE_STASH_BYTES) { s->nstash = n0; s->stash_used = u0; return 0; }
         memcpy(s->stash_data + s->stash_used, recbuf + HDR_LEN, len);
         s->stash[s->nstash].cx = c->cx; s->stash[s->nstash].cz = c->cz; s->stash[s->nstash].sy = sy;
@@ -989,6 +1008,7 @@ int save_stash_column(Save *s, const Column *c)
 static int checkpoint_once(Save *s, World *w, const Sim *sim);
 int save_checkpoint(Save *s, World *w, const Sim *sim)
 {
+    s->full = 0;
     /* 0.7.4: with stashed sections the regions to write can outnumber the cache. Then the stash goes
      * first, under the last committed player state (an older, whole state), then the rest */
     if (s->nstash && !s->readonly && !s->unsafe) {
@@ -1067,7 +1087,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
             for (sy = 0; sy < WORLD_SECS_Y; sy++) {
                 uint32_t start = off, len;
                 if (!(c->unsaved & (1u << sy))) continue;
-                len = pack_section(c->sec[sy].s.blocks, recbuf + HDR_LEN);
+                len = pack_section(c->sec[sy]->s.blocks, recbuf + HDR_LEN);
                 if (!put_record(f, R_SECTION, c->cx, sy, c->cz, len, &off)) { fclose(f); goto fail; }
                 r->sec[sec_slot(c->cx, c->cz, sy)].off = start;
                 r->sec[sec_slot(c->cx, c->cz, sy)].len = off - start;
@@ -1088,7 +1108,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
         r->end = off;
         for (i = 0; i < n_new && !(nlv[i].rx == r->rx && nlv[i].rz == r->rz); i++) { }
         if (i == n_new) {
-            if (n_new >= SAVE_REGION_MAX) goto fail;
+            if (n_new >= SAVE_REGION_MAX) { s->full = 1; goto fail; }   /* 1.2.1: say so, not "card full" */
             nlv[n_new].rx = r->rx; nlv[n_new].rz = r->rz;
             n_new++;
         }
@@ -1097,6 +1117,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
 
     /* the commit: only now do the new records become part of the world */
     if (!write_commit(s, nlv, n_new, sim)) goto fail;
+    s->full = 0;
     for (i = 0; i < ncol; i++) w->cols[i].unsaved = 0;
     s->nxtra = 0;
     s->nstash = 0; s->stash_used = 0;

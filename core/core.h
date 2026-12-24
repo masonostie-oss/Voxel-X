@@ -12,7 +12,9 @@
 #define WORLD_SECS_Y 8
 #define WORLD_H      128
 #define SEA_LEVEL    63
-#define GEN_VERSION  6                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6 */
+#define GEN_VERSION  6                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6.
+                                       * 1.6 (terrain 7): the menu scene (app/pano.c) is drawn from GEN_VERSION, so hold it at
+                                       * terrain 6 or pick a new place, and raise PANO_VER so the DSi draws its picture again */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
 
 /* ---- blocks: IDs are permanent, never renumber ---- */
@@ -219,11 +221,11 @@ typedef struct {
     uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
     uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
     uint8_t  lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded */
-    SecSlot sec[WORLD_SECS_Y];
+    SecSlot *sec[WORLD_SECS_Y];           /* 1.2.1: held in World.slots, not inline, so the DSi can keep a window of them */
     uint16_t tint[2][17 * 17];        /* 0.9.6: grass and leaf colours (RGB555) at each corner of its blocks, x fastest */
 } Column;
 
-typedef struct { int32_t x, z; uint8_t y, level; } LightNode;
+typedef struct { int32_t x, z; int16_t y; uint8_t level; } LightNode;   /* 1.2.2: y 16-bit */
 #ifndef LIGHT_Q
 #define LIGHT_Q 16384
 #endif
@@ -254,6 +256,8 @@ typedef struct World {
     LightJob *lj;                     /* 0.9.4: the light of the column being loaded in parts */
     Column  *hint;                    /* 0.9.4: the column world_column found last (a guess, checked on every use) */
     uint8_t  smooth;                  /* 0.9.7: smooth lighting (PC): faces whose corners differ are not merged */
+    SecSlot *slots;                   /* 1.2.1: the sections the columns point at (for now one per section of every column) */
+    int      nslots;
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -487,7 +491,8 @@ enum { FURN_IN, FURN_FUEL, FURN_OUT };
 #define SIGN_CHARS (SIGN_LINES * SIGN_COLS)
 typedef struct {
     int32_t x, z;
-    uint8_t y, kind;
+    int16_t y;                        /* 1.2.2: was 8-bit; room for heights below 0 and above 255 */
+    uint8_t kind;
     uint16_t burn, burn_max, cook;    /* furnace: fuel left, fuel at start, smelt progress */
     Slot s[CHEST_N];
 } BlockEnt;
@@ -583,7 +588,7 @@ typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Dr
 /* blocks waiting to update: flowing liquids, falling sand, plants losing their ground */
 #define TICK_MAX  512
 #define TICK_STEP 64                    /* most updates done in one tick */
-typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* wait 0 = free */
+typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2: y 16-bit */   /* wait 0 = free */
 /* 0.6: creatures. A creature moves like the player, with its own box; only those in the 3 x 3 columns
  * around the player move, like drops, so a run is the same at any view distance */
 /* 0.9.3: 32 entries: up to 24 creatures, as before, and up to 8 boats and minecarts, which never despawn, so vehicles
@@ -659,13 +664,13 @@ typedef struct { int32_t x, z; int16_t y; uint8_t id, arg; } SoundEv;
 int  sound_material(bid_t id);                    /* the MAT_* a block sounds like */
 /* 0.9: a note played this tick, for the screen to show (a jukebox's notes are drawn from its block entity) */
 #define NOTE_FX_MAX 8
-typedef struct { int32_t x, z; uint8_t y, pitch; } NotePlay;
+typedef struct { int32_t x, z; int16_t y; uint8_t pitch; } NotePlay;   /* 1.2.2: y 16-bit */
 /* 0.9.3: Beta's redstone torch burnout. Each time a torch is turned off it is written down; a torch with 8 turn-offs in
  * the last 100 ticks fizzes and will not light again until they are older (Beta keeps no more, and saves none of it) */
 #define RS_BURN_MAX 24
 #define RS_BURN_N   8
 #define RS_BURN_TICKS 100
-typedef struct { int32_t x, z; uint8_t y; uint32_t t; } RsBurn;     /* t: Sim.ticks when it went off */
+typedef struct { int32_t x, z; int16_t y; uint32_t t; } RsBurn;   /* 1.2.2: y 16-bit */     /* t: Sim.ticks when it went off */
 /* 0.9.3: Beta's 16 achievements, in Beta's order (core/achieve.c). The Sim only reports one as it happens (Sim.ach, this
  * tick's, never saved, packed or hashed); the app keeps the earned ones for every world, as Beta does */
 enum { ACH_INVENTORY, ACH_WOOD, ACH_TABLE, ACH_PICKAXE, ACH_FURNACE, ACH_IRON, ACH_HOE, ACH_BREAD, ACH_CAKE,
@@ -719,7 +724,8 @@ typedef struct {
     uint16_t  mob_burn[MOB_MAX];      /* 0.9: the same for each creature */
     uint32_t  rain_end, thunder_end;  /* 0.9: world time the rain (or clear) and the thunder spells end; 0 = still the world's first clear spell (core/weather.c) */
     uint8_t   raining, thundering;    /* 0.9: a thunderstorm is both */
-    uint8_t   bolt, bolt_y;           /* 0.9: ticks left of the last lightning strike's flash, and where it struck */
+    uint8_t   bolt;                   /* 0.9: ticks left of the last lightning strike's flash, and where it struck */
+    int16_t   bolt_y;                 /* 1.2.2: 16-bit (was 8-bit, beside bolt) */
     int32_t   bolt_x, bolt_z;
     uint8_t   note_n;                 /* 0.9: notes played this tick (cleared each tick; only for the screen: not saved or hashed) */
     NotePlay  note_fx[NOTE_FX_MAX];
@@ -784,7 +790,8 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 1 + RS_BURN_MAX * 13 \
                         + 1 + MOB_MAX * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
-                        + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX))   /* 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
+                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1)   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -808,7 +815,7 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    18            /* the block/item set this build knows (18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    19            /* the block/item set this build knows (19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))
@@ -844,6 +851,7 @@ struct Save {
     WorldMeta meta;
     int       readonly;               /* made by a newer build: never write */
     int       too_new;                /* set when save_open refused for that reason */
+    int       full;                   /* 1.2.1: the last checkpoint failed because the world holds SAVE_REGION_MAX regions */
     int       unsafe;                 /* a compaction could not be committed: reopen before saving */
     uint32_t  seq;                    /* id of the next checkpoint */
     uint32_t  level_end;              /* offset just past the last valid commit in level.oww */

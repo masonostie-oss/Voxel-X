@@ -3,6 +3,16 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.2.2, room for taller worlds
+
+- The heights of chests, signs and other block entities, block updates, torch burnouts and lightning are kept and saved 16-bit, with room below 0 and above 255, for the 384-tall worlds of 1.2.3.
+- Nothing changes in play; the check numbers are the same. Worlds from 1.0 to 1.2 open unchanged. Once 1.2.2 has opened a world, 1.2 opens it read-only. Replays from 1.2 don't play.
+
+## Voxel X 1.2.1, the engine's first step
+
+- Each column points at its sections instead of holding them, so the DSi can later keep only the sections near the player.
+- A save that can't take any more land says "SAVE FAILED: world size limit" instead of blaming the card, and the game warns "World near its size limit" 32 regions before.
+
 ## Voxel X 1.2, second part: new menus and your profile
 
 New screens around the game, drawn in one look on both machines. Nothing in the worlds, their rules or their saves changed.

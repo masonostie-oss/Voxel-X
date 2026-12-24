@@ -29,7 +29,7 @@ static uint32_t area_hash(World *w, int r, int light)
         Column *c = world_column(w, dx, dz);
         if (!c) return 0;
         for (sy = 0; sy < WORLD_SECS_Y; sy++)
-            h = light ? ow_crc32(h, c->sec[sy].s.light, SEC_CELLS) : ov_crc32_blocks(h, c->sec[sy].s.blocks);
+            h = light ? ow_crc32(h, c->sec[sy]->s.light, SEC_CELLS) : ov_crc32_blocks(h, c->sec[sy]->s.blocks);
     }
     return h;
 }
@@ -88,11 +88,11 @@ static void test_light(World *a)
         fill(a);
         random_edits(a, 250, (uint32_t)round * 99 + 1);
         c = world_column(a, 0, 0);
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], c->sec[sy].s.light, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], c->sec[sy]->s.light, SEC_CELLS);
         {
             int dx, dz, i;
             for (i = 0; i < a->dim * a->dim; i++)
-                for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(a->cols[i].sec[sy].s.light, 0, SEC_CELLS);
+                for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(a->cols[i].sec[sy]->s.light, 0, SEC_CELLS);
             for (dz = -2; dz <= 2; dz++) for (dx = -2; dx <= 2; dx++) {
                 Column *n = world_column(a, dx, dz);
                 if (n) light_column(a, n);
@@ -100,7 +100,7 @@ static void test_light(World *a)
         }
         bad = 0;
         for (sy = 0; sy < WORLD_SECS_Y; sy++)
-            for (k = 0; k < SEC_CELLS; k++) bad += want[sy][k] != c->sec[sy].s.light[k];
+            for (k = 0; k < SEC_CELLS; k++) bad += want[sy][k] != c->sec[sy]->s.light[k];
         if (bad) printf("  round %d: %d cells differ\n", round, bad);
         CHECK(!bad, "incremental light");
         CHECK(a->lost_light == 0, "light queue overflow");
@@ -116,7 +116,7 @@ static void test_mesh(World *a)
     while (world_mesh_step(a, 64)) { }
     CHECK(a->lost_quads == 0, "quad pool overflow");
     for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-        SecSlot *s = &world_column(a, 0, 0)->sec[sy];
+        SecSlot *s = world_column(a, 0, 0)->sec[sy];
         MeshChunk *m;
         long area = 0, naive = 0;
         int k, f, i;
@@ -828,7 +828,7 @@ static int fine_quads(World *w, int32_t x, int32_t y, int32_t z)
     int i, n = 0;
     world_mesh_step(w, 100000);
     c = world_column(w, x >> 4, z >> 4);
-    for (m = c->sec[y >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) if (m->q[i].face & QUAD_FINE) n++;
+    for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) if (m->q[i].face & QUAD_FINE) n++;
     return n;
 }
 
@@ -927,7 +927,7 @@ static void queue(Sim *s, int32_t x, int32_t y, int32_t z)      /* what an edit 
     BlockTick *t;
     if (s->nticks >= TICK_MAX) { printf("  queue full\n"); return; }
     t = &s->tick[s->nticks++];
-    t->x = x; t->y = (uint8_t)y; t->z = z; t->wait = 0; t->pad = 0;
+    t->x = x; t->y = (int16_t)y; t->z = z; t->wait = 0;
 }
 
 static int ds_cull, sky_open;            /* count as plat/ds draws; is the eye under open sky */
@@ -949,8 +949,8 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
             fx32 vx = FXI(c->cx * 16) - ex, vy = FXI(sy * 16) - ey, vz = FXI(c->cz * 16) - ez;
             int k;
             if (!view_visible(vx + FXI(8), vy + FXI(8), vz + FXI(8), yaw, 0, 3824, 2868)) continue;
-            if (ds_vis && !WORLD_SEEN(w, &c->sec[sy])) continue;
-            for (m = c->sec[sy].mesh; m; m = m->next) for (k = 0; k < m->n; k++) {
+            if (ds_vis && !WORLD_SEEN(w, c->sec[sy])) continue;
+            for (m = c->sec[sy]->mesh; m; m = m->next) for (k = 0; k < m->n; k++) {
                 const Quad *q = &m->q[k];
                 int front;
                 switch (q->face) {
@@ -1067,13 +1067,13 @@ static void test_cull_counts(World *w)
     for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
         if (!w->cols[i].loaded) continue;
         n++;
-        seen += WORLD_SEEN(w, &w->cols[i].sec[sy]);
+        seen += WORLD_SEEN(w, w->cols[i].sec[sy]);
     }
     CHECK(!w->cull_off && seen <= 8, "a sealed room sees only the sections around it");
     printf("  sealed room deep down: %d of %d sections seen\n", seen, n);
     /* up in the open air everything around is seen */
     world_cull(w, 4, 120, 4);
-    for (i = 0, seen = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) seen += WORLD_SEEN(w, &w->cols[i].sec[WORLD_SECS_Y - 1]);
+    for (i = 0, seen = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) seen += WORLD_SEEN(w, w->cols[i].sec[WORLD_SECS_Y - 1]);
     CHECK(seen == w->dim * w->dim, "open sky sees every top section");
 }
 
@@ -1811,7 +1811,7 @@ static int wire_tex(World *w, int32_t x, int32_t y, int32_t z)
     int i;
     world_mesh_step(w, 100000);
     c = world_column(w, x >> 4, z >> 4);
-    for (m = c->sec[y >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+    for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
         const Quad *q = &m->q[i];
         if ((q->face & QUAD_FINE) && QUAD_FACE(q) == 2 && q->x == (x & 15) * 4 && q->y == (y & 15) * 4 && q->z == (z & 15) * 4) return q->tex;
     }
@@ -2997,12 +2997,12 @@ static uint32_t mesh_area_hash(World *w, int r)
         Column *c = world_column(w, w->ccx + dx, w->ccz + dz);
         if (!c) return 0;
         for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-            const SecSlot *s = &c->sec[sy];
+            const SecSlot *s = c->sec[sy];
             const MeshChunk *m;
             h = ow_crc32(h, s->conn, 6);
             h = ow_crc32(h, &s->quads, sizeof(s->quads));
             for (m = s->mesh; m; m = m->next) h = ow_crc32(h, m->q, (size_t)m->n * sizeof(Quad));
-            h = ow_crc32(h, c->sec[sy].s.light, SEC_CELLS);
+            h = ow_crc32(h, c->sec[sy]->s.light, SEC_CELLS);
         }
     }
     return h;
@@ -3034,7 +3034,7 @@ static uint32_t cull_hash(World *w, int32_t ex, int32_t ey, int32_t ez)
     world_cull(w, ex, ey, ez);
     h = ow_crc32(h, &w->cull_off, 1);
     for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-        uint8_t v = (uint8_t)(w->cols[i].loaded && WORLD_SEEN(w, &w->cols[i].sec[sy]));
+        uint8_t v = (uint8_t)(w->cols[i].loaded && WORLD_SEEN(w, w->cols[i].sec[sy]));
         h = ow_crc32(h, &v, 1);
     }
     return h;
@@ -4241,7 +4241,7 @@ static void test_ride09(void)
         MeshChunk *mc;
         uint8_t pos[4][3], uv[4][2];
         int lo = 255, hi = 0;
-        for (mc = c ? c->sec[101 >> 4].mesh : NULL; mc; mc = mc->next) for (i = 0; i < mc->n; i++) {
+        for (mc = c ? c->sec[101 >> 4]->mesh : NULL; mc; mc = mc->next) for (i = 0; i < mc->n; i++) {
             if (mc->q[i].tex != T_RAIL || !(mc->q[i].face & QUAD_SLOPE)) continue;
             quad_corners(&mc->q[i], pos, uv);
             for (k = 0; k < 4; k++) { if (pos[k][1] < lo) lo = pos[k][1]; if (pos[k][1] > hi) hi = pos[k][1]; }
@@ -4622,13 +4622,13 @@ static void test_speed091(void)
         while (world_mesh_step(w, 1000)) { }
         for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
             Column *c = &w->cols[i];
-            if (abs(c->cx - w->ccx) > 2 || abs(c->cz - w->ccz) > 2 || !c->sec[sy].s.nonair) continue;
+            if (abs(c->cx - w->ccx) > 2 || abs(c->cz - w->ccz) > 2 || !c->sec[sy]->s.nonair) continue;
             t0 = now_ns();
             mesh_section(w, c, sy);
             d = now_ns() - t0;
-            mesh_ns[k] += d; n_mesh[k]++; quads[k] += c->sec[sy].quads;
+            mesh_ns[k] += d; n_mesh[k]++; quads[k] += c->sec[sy]->quads;
             if (k && d > mesh_max) mesh_max = d;
-            if (k && c->sec[sy].quads > most_q) most_q = c->sec[sy].quads;
+            if (k && c->sec[sy]->quads > most_q) most_q = c->sec[sy]->quads;
         }
         if (!k) continue;
         for (f = 0; f < 60 * 150; f++) {                /* the DSi's loop: a part and a section a frame, walking 4.3 blocks a second */
@@ -5143,7 +5143,7 @@ static int once_part(World *w)
     if (w->part_on && w->part_sy == WORLD_SECS_Y) {
         Column *c = find_col(w, w->part_cx, w->part_cz);
         int sy;
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy].s.light, 0, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy]->s.light, 0, SEC_CELLS);
         c->loaded = 1;
         light_column_once(w, c);
         w->part_on = 0;
@@ -5173,8 +5173,8 @@ static long light_diff(World *a, World *b, long *cells)
         if (!c->loaded) continue;
         if (!d) { bad += 1000; continue; }
         for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-            for (k = 0; k < SEC_CELLS; k++) bad += c->sec[sy].s.light[k] != d->sec[sy].s.light[k];
-            bad += memcmp(c->sec[sy].s.blocks, d->sec[sy].s.blocks, sizeof(c->sec[sy].s.blocks)) != 0;
+            for (k = 0; k < SEC_CELLS; k++) bad += c->sec[sy]->s.light[k] != d->sec[sy]->s.light[k];
+            bad += memcmp(c->sec[sy]->s.blocks, d->sec[sy]->s.blocks, sizeof(c->sec[sy]->s.blocks)) != 0;
             *cells += SEC_CELLS;
         }
     }
@@ -5216,7 +5216,7 @@ static void test_light094(void)
         }
         if (mode) continue;
         for (i = 0; i < a->dim * a->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-            const Section *s = &a->cols[i].sec[sy].s;
+            const Section *s = &a->cols[i].sec[sy]->s;
             int k;
             for (k = 0; k < SEC_CELLS; k++) {
                 int base = state_base(s->blocks[k]);
@@ -5296,12 +5296,12 @@ static void test_light094(void)
         fill(a);
         random_edits(a, 300, 5);
         c = world_column(a, 0, 0);
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy].s.light, 0, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy]->s.light, 0, SEC_CELLS);
         light_column_once(a, c);
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], c->sec[sy].s.light, SEC_CELLS);
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy].s.light, 0, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], c->sec[sy]->s.light, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy]->s.light, 0, SEC_CELLS);
         light_column(a, c);
-        for (sy = 0, bad = 0; sy < WORLD_SECS_Y; sy++) bad += memcmp(want[sy], c->sec[sy].s.light, SEC_CELLS) != 0;
+        for (sy = 0, bad = 0; sy < WORLD_SECS_Y; sy++) bad += memcmp(want[sy], c->sec[sy]->s.light, SEC_CELLS) != 0;
         CHECK(!bad, "0.9.4 light_column after edits is the old pass's light");
     }
     free(a);
@@ -5379,7 +5379,7 @@ static void test_dsi094(void)
             if (k % 8 == 7) for (i = 0; i < 16; i++) world_set(w, i, by + 8, i, B_AIR);   /* a thin open diagonal */
             sy = by >> 4;
             mesh_section(w, c, sy);
-            conn = ow_crc32(conn, c->sec[sy].conn, 6);
+            conn = ow_crc32(conn, c->sec[sy]->conn, 6);
         }
         h = cull_hash(w, 5, 40, 5); conn = ow_crc32(conn, &h, 4);
     }
@@ -5841,12 +5841,12 @@ static long rules097_quads(World *w, int lean)       /* every section meshed aga
     w->lean_mesh = (uint8_t)lean;
     for (dz = -2; dz <= 2; dz++) for (dx = -2; dx <= 2; dx++) {
         Column *c = world_column(w, dx, dz);
-        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) c->sec[sy].dirty = 1;
+        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) c->sec[sy]->dirty = 1;
     }
     while (world_mesh_step(w, 1000)) { }
     for (dz = -2; dz <= 2; dz++) for (dx = -2; dx <= 2; dx++) {
         Column *c = world_column(w, dx, dz);
-        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) n += c->sec[sy].quads;
+        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) n += c->sec[sy]->quads;
     }
     w->lean_mesh = 0;
     return n;
@@ -6087,7 +6087,7 @@ static void test_fixes081(void)
         world_set(w, x, y, z, IDS[k]);
         while (world_mesh_near(w, 100)) { }
         c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
-        for (m = c->sec[y >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+        for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
             const Quad *q = &m->q[i];
             if (!(q->face & QUAD_FINE) || q->tex != BLOCKS[IDS[k]].tex[0]) continue;
             n++;
@@ -6817,7 +6817,7 @@ static void test_bugs12(void)
         world_set(w, cx, cy, cz, (bid_t)state_from_name(nm));
         while (world_mesh_step(w, 64)) { }
         c = world_column(w, 0, 0);
-        for (m = c->sec[cy >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+        for (m = c->sec[cy >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
             const Quad *q = &m->q[i];
             uint8_t pos[4][3], uv[4][2];
             int j, ax = OUTZ[d] ? 2 : 0, sg = OUTZ[d] + OUTX[d], tlo = 999, thi = -1, blo = 999, bhi = -1;
@@ -6873,8 +6873,60 @@ static void test_bugs12(void)
         for (i = -4; i <= 4; i++) for (k = -4; k <= 4; k++) for (y = 100; y < 108; y++) world_set(w, px + i, y, pz + k, B_AIR);
     }
     CHECK(ok, "a painting placed by a click, facing each way, goes up 4 x 4 and stays");
+
+    /* 1.2.1: a world whose save holds SAVE_REGION_MAX regions says so when a new region can't be saved */
+    {
+        static Save sv;
+        WorldMeta m;
+        CHECK(system("rm -rf build/t_full121") == 0, "clear");
+        mkdir("build/t_full121", 0777);
+        memset(&m, 0, sizeof(m)); m.seed = 7; strcpy(m.name, "Full");
+        CHECK(save_create(&sv, "build/t_full121", &m), "a world to fill");
+        world_reset(w, 7, &sv);
+        fill(w);
+        for (i = 0; i < SAVE_REGION_MAX; i++) { sv.lv[i].rx = 100000 + i; sv.lv[i].rz = 100000; sv.lv[i].end = 0; }
+        sv.nlv = SAVE_REGION_MAX;
+        world_set(w, 1, 100, 1, B_STONE);
+        CHECK(!save_checkpoint(&sv, w, &s) && sv.full, "a new region past the limit fails the save, and says why");
+        sv.nlv = 0;
+        world_set(w, 2, 100, 1, B_STONE);
+        CHECK(save_checkpoint(&sv, w, &s) && !sv.full, "with room, it saves again");
+    }
     free(w);
     printf("1.2 wall torches and paintings ok\n");
+}
+
+/* 1.2.2: heights of block entities, block updates, torch burnouts and lightning have room below 0 and above 255 */
+static void test_heights122(void)
+{
+    static Sim s, t;
+    static Save sv;
+    static uint8_t buf[SIM_PACK_BYTES];
+    WorldMeta m;
+    sim_init(&s, 0);
+    s.ent[0].kind = ENT_CHEST; s.ent[0].x = 3; s.ent[0].y = -40; s.ent[0].z = 4;
+    s.ent[1].kind = ENT_SIGN; s.ent[1].x = 5; s.ent[1].y = 300; s.ent[1].z = 6;
+    s.ent[2].kind = ENT_FURNACE; s.ent[2].x = 7; s.ent[2].y = 100; s.ent[2].z = 8;
+    s.nticks = 2;
+    s.tick[0].x = 1; s.tick[0].y = -5; s.tick[0].z = 2; s.tick[0].wait = 3;
+    s.tick[1].x = 1; s.tick[1].y = 319; s.tick[1].z = 2; s.tick[1].wait = 4;
+    s.rs_burn_n = 1; s.rs_burn[0].x = 9; s.rs_burn[0].y = -64; s.rs_burn[0].z = 9;
+    s.bolt_y = 260;
+    sim_pack(&s, buf);
+    memset(&t, 0, sizeof(t));
+    sim_unpack(&t, buf);
+    CHECK(t.ent[0].y == -40 && t.ent[1].y == 300 && t.ent[2].y == 100 && t.tick[0].y == -5 && t.tick[1].y == 319
+          && t.rs_burn[0].y == -64 && t.bolt_y == 260, "heights below 0 and above 255 pack and unpack");
+    CHECK(sim_digest(&s) == sim_digest(&t), "and the digest agrees");
+    t.ent[1].y = 300 - 256;
+    CHECK(sim_digest(&s) != sim_digest(&t), "a height 256 lower is a different state");
+    CHECK(system("rm -rf build/t_h122") == 0, "clear");
+    mkdir("build/t_h122", 0777);
+    memset(&m, 0, sizeof(m)); m.seed = 122; strcpy(m.name, "Heights");
+    CHECK(save_create(&sv, "build/t_h122", &m) && save_checkpoint(&sv, NULL, &s), "a world with them saves");
+    CHECK(save_open(&sv, "build/t_h122") && sv.sim.ent[0].y == -40 && sv.sim.ent[1].y == 300 && sv.sim.ent[2].y == 100
+          && sv.sim.tick[0].y == -5 && sv.sim.tick[1].y == 319 && sv.meta.data_version == DATA_VERSION, "and reads them back");
+    printf("1.2.2 heights ok\n");
 }
 
 int main(void)
@@ -6929,6 +6981,7 @@ int main(void)
     test_fixes11();
     test_names12();
     test_bugs12();
+    test_heights122();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

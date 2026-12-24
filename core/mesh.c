@@ -251,8 +251,8 @@ static void shell_cell(Column *nb[3][3], int x, int wy, int z, bid_t *b, uint8_t
     k = nb[z < 0 ? 0 : z > 15 ? 2 : 1][x < 0 ? 0 : x > 15 ? 2 : 1];
     if (!k) { *b = B_BEDROCK; *l = 0xF0; return; }   /* unloaded counts as solid, lit by the sky */
     i = CIDX(x & 15, wy & 15, z & 15);
-    *b = k->sec[wy >> 4].s.blocks[i];
-    *l = k->sec[wy >> 4].s.light[i];
+    *b = k->sec[wy >> 4]->s.blocks[i];
+    *l = k->sec[wy >> 4]->s.light[i];
 }
 
 /* 0.8.2: a whole shell row (x from -1 to 16) at once: the 16 middle cells all come from one column, so they are
@@ -270,7 +270,7 @@ static void shell_row(Column *nb[3][3], int wy, int z, bid_t *b, uint8_t *l)
         for (i = 1; i <= 16; i++) { b[i] = fb; l[i] = fl; }
         return;
     }
-    copy_row(&b[1], &l[1], &k->sec[wy >> 4].s.blocks[CIDX(0, wy & 15, z & 15)], &k->sec[wy >> 4].s.light[CIDX(0, wy & 15, z & 15)]);
+    copy_row(&b[1], &l[1], &k->sec[wy >> 4]->s.blocks[CIDX(0, wy & 15, z & 15)], &k->sec[wy >> 4]->s.light[CIDX(0, wy & 15, z & 15)]);
 }
 
 /* 0.7.5: the cave-culling graph. Cells that are not whole opaque cubes are open; a flood fill over them finds
@@ -391,12 +391,12 @@ int section_reach(const SecSlot *s, int cell)
 int column_reach(const Column *c, int sy, int cell)
 {
     static struct { const Column *c; uint32_t serial, edits; int sy, faces; uint8_t in[SEC_CELLS / 8]; } memo;
-    const bid_t *b = c->sec[sy].s.blocks;
+    const bid_t *b = c->sec[sy]->s.blocks;
     int i;
     if (memo.c == c && memo.serial == c->serial && memo.edits == c->edits && memo.sy == sy
         && (memo.in[cell >> 3] & (1 << (cell & 7))))
         return memo.faces;
-    memo.faces = section_reach(&c->sec[sy], cell);
+    memo.faces = section_reach(c->sec[sy], cell);
     memo.c = c; memo.serial = c->serial; memo.edits = c->edits; memo.sy = sy;
     memset(memo.in, 0, sizeof(memo.in));
     if (BLOCK_FL[b[cell]] & BFL_CUBE) memo.in[cell >> 3] |= (uint8_t)(1 << (cell & 7));   /* inside a block: that cell alone */
@@ -469,7 +469,7 @@ void mesh_section(World *w, Column *c, int sy)
     static int mfl_ready, liq_t_used;
     enum { FL_AIR = 1, FL_OPAQUE = 2, FL_SHAPE = 4, FL_LAYER = 8, FL_FLAT = 16 };
     static const int STRIDE[3] = { 1, 18 * 18, 18 };   /* x, y, z */
-    SecSlot *s = &c->sec[sy];
+    SecSlot *s = c->sec[sy];
     int x, y, z, f, smooth = w->smooth && !w->lean_mesh;   /* 0.9.7 */
 
     mesh_free(w, s);
