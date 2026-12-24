@@ -4,6 +4,17 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.3, new stones and ores (on a branch, not yet merged)
+- **Lighter textures on the DSi:** pictures with 16 colours or fewer go to the DSi as 16 colours, so its texture memory holds 74 KB instead of 200, with exactly the same picture. That leaves room for the blocks to come.
+- **New stones:** granite, diorite and andesite (and polished ones), tuff, calcite, and shale with cobbled shale, polished shale, shale bricks, shale tiles and chiseled shale. Four of a stone make four polished; shale goes on to bricks and tiles.
+- **New ores:** copper ore (2 or 3 raw copper), emerald ore, and nitre veins that crust cave walls. Iron and gold ore now give raw iron and raw gold, which smelt to ingots as the ore did.
+- **Gunpowder from nitre:** two nitre and a charcoal make two gunpowder, by hand, so TNT no longer waits on dungeon chests.
+- **New blocks of:** coal (burns as nine coal), raw iron, raw gold, raw copper, copper and emerald, each back to nine of its item.
+- **Amethyst:** amethyst blocks from four shards, budding amethyst that grows a glowing cluster on top in a few minutes, tinted glass (see-through, but no light gets in) and the **spyglass**: hold use with it in your hand to see twice as far as the Zoom button shows.
+- **Where to find them:** worlds made from 1.3 use terrain 7, the Default in the create world list: terrain 6's land with blobs of granite, diorite, andesite and deep tuff, copper veins, emeralds under high ground, nitre in caves and now and then a small amethyst geode in calcite. Terrain 6 now shows as Classic. Shale waits for 1.6's deeper ground; until then it is in Create only.
+- Under the hood: whole cubes can use any texture and still merge into big faces, and the menus' pictures moved out of the DSi program into memory taken at start (about 230 KB).
+- Worlds from before open as they were and keep their land, unexplored parts included. Once a world holds one of the new blocks, older versions open it read-only ("Made by a newer version: NOT saving"); worlds made in 1.3 don't open in older versions. Replays from 1.2.5 don't play in 1.3.
+
 ### After 1.2.5: the numbers in one list (2026-12-24)
 - Under the hood: walking speed, gravity, hunger, damage, what each creature is like and about 40 more numbers sat in ten files. They're now in one list, `core/numbers.h`, each with a name and a lowest and highest value, so Studio-X can show them and change them while you play. Blocks, items and recipes were one table each already and stay where they are.
 - Nothing changes in play. Every number is what it was, and the game's compiled code is the same byte for byte, on the PC and the DSi.
@@ -168,10 +179,10 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.3:** 16-colour textures on the DSi, then new stones and ores, including nitre for gunpowder.
+- **1.3.1:** faster land loading on the DSi, for flying and walking into new land (on Mason's DSi before 1.2.4, 22 to 32 frames a second standing and about 13 flying, at 24 blocks).
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths; and another look at big paintings on the DSi.
 - **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
-- **1.6:** terrain 7 for new worlds: big caves, high peaks, geodes and fossils.
+- **1.6:** terrain 8 for new worlds: big caves, high peaks, the deep shale layer with its own ores, bigger geodes and fossils.
 - **1.7:** every land biome and its plants.
 - **1.8:** Vampires in place of Creepers, new desert and snow monsters, the campfire spawn, safe sleep with the bed ambush, a quick night, and world settings.
 - **1.9:** a DSi speed pass on tall worlds, the DSi's section window following you up and down a tall world, and trial conversions of old worlds.
