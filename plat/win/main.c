@@ -37,6 +37,7 @@ static uint8_t cache_ok[SLOTS];
 static uint16_t canvas_px[CANVAS_MAX * CANVAS_H];
 static uint32_t canvas_rgba[CANVAS_MAX * CANVAS_H];
 static Canvas canvas = { canvas_px, 256, CANVAS_H };
+static int ui_k = 1, ui_x0, ui_y0;   /* 1.3.2: screen pixels to a menu pixel, and where the menus begin */
 
 /* ---------------------------------------------------------------- input */
 /* 0.9: what each key does comes from app_key_bits (app/app.c), which follows the player's key bindings */
@@ -1091,12 +1092,16 @@ static void draw_overlay(void)
     glEnable(GL_ALPHA_TEST);
     glAlphaFunc(GL_GREATER, 0.5f);
     glColor3f(1, 1, 1);
-    glBegin(GL_QUADS);
-    glTexCoord2f(0, v); glVertex2f(-1, -1);
-    glTexCoord2f(u, v); glVertex2f(1, -1);
-    glTexCoord2f(u, 0); glVertex2f(1, 1);
-    glTexCoord2f(0, 0); glVertex2f(-1, 1);
-    glEnd();
+    {
+        float x0 = -1.0f + 2.0f * ui_x0 / win_w, x1 = x0 + 2.0f * canvas.w * ui_k / win_w;
+        float y1 = 1.0f - 2.0f * ui_y0 / win_h, y0 = y1 - 2.0f * CANVAS_H * ui_k / win_h;
+        glBegin(GL_QUADS);
+        glTexCoord2f(0, v); glVertex2f(x0, y0);
+        glTexCoord2f(u, v); glVertex2f(x1, y0);
+        glTexCoord2f(u, 0); glVertex2f(x1, y1);
+        glTexCoord2f(0, 0); glVertex2f(x0, y1);
+        glEnd();
+    }
 }
 
 /* ---------------------------------------------------------------- 0.9.1: sound through winmm
@@ -1205,10 +1210,15 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         ms = ow_win_elapsed(&win, 8);
         if (!ms) continue;
 
-        canvas.w = CANVAS_H * win_w / win_h;
+        /* 1.3.2: the menus and HUD are drawn a whole number of screen pixels to each of theirs, so every pixel is the same
+         * size (at 1200 lines: 6 to 1, and a strip of 24 lines above and below where the world still shows) */
+        ui_k = win_h / CANVAS_H > 1 ? win_h / CANVAS_H : 1;
+        canvas.w = win_w / ui_k;
         if (canvas.w < 256) canvas.w = 256;
         if (canvas.w > CANVAS_MAX) canvas.w = CANVAS_MAX;
-        scale = (float)canvas.w / (float)win_w;
+        ui_x0 = (win_w - canvas.w * ui_k) / 2;
+        ui_y0 = (win_h - CANVAS_H * ui_k) / 2;
+        scale = 1.0f / (float)ui_k;
 
         memset(&in, 0, sizeof(in));
         for (k = 0; k < 256; k++) {
@@ -1230,8 +1240,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         in.ch = win.typed;
         /* a click shorter than one frame still counts */
         in.ptr_down = win.mouse_down || win.mouse_click;
-        in.ptr_x = (int)(win.mouse_x * scale);
-        in.ptr_y = win.mouse_y * CANVAS_H / win_h;
+        in.ptr_x = (int)((win.mouse_x - ui_x0) * scale);
+        in.ptr_y = (int)((win.mouse_y - ui_y0) * scale);
         in.ptr_moved = win.mouse_moved;
         in.dropped = win.dropped[0] ? win.dropped : NULL;
 

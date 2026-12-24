@@ -52,7 +52,28 @@ static int stone_v(int t, int x, int y)
     if (vn(t + 23, x, y, 4) > 196 && (th(t + 5, x, y) & 3)) v -= 12;   /* a darker smudge */
     return q(v, 4);
 }
-static uint16_t stone_px(int x, int y) { return tone(126, 126, 130, stone_v(T_STONE, x, y)); }
+static int crack_at(int t, int x, int y, int n)  /* 1.3.2 look: n short cracks, each a walk of a few texels */
+{
+    int k, i;
+    for (k = 0; k < n; k++) {
+        uint32_t r = th(t + 40 + k, 0, 0);
+        int cx = (int)(r & 15), cy = (int)((r >> 4) & 15), len = 5 + (int)((r >> 8) % 3);
+        for (i = 0; i < len; i++) {
+            if (cx == x && cy == y) return 1;
+            cx = (cx + 1) & 15;
+            if ((r >> (12 + i * 2)) & 1) cy = (cy + (((r >> (13 + i * 2)) & 1) ? 1 : 15)) & 15;
+        }
+    }
+    return 0;
+}
+static uint16_t stone_px(int x, int y)          /* 1.3.2 look: small soft patches, three thin cracks, a few pebbles */
+{
+    int t = T_STONE, v = q((vn(t, x, y, 4) - 128) / 8 + (vn(t + 11, x, y, 2) - 128) / 16, 4);
+    if (crack_at(t, x, y, 2)) v = -16;
+    else if (crack_at(t, x, (y + 1) & 15, 2)) v += 5;                         /* lit above a crack */
+    else if (th(t, x, y) % 13 == 0) v -= 8;
+    return tone(126, 126, 130, v);
+}
 
 static int isq(int v) { int r = 0; while ((r + 1) * (r + 1) <= v) r++; return r; }   /* start-up only */
 
@@ -464,11 +485,12 @@ static uint16_t rail_px(int t, int x, int y)
     return c;
 }
 
-static uint16_t wool_px(int t, const uint8_t *k, int x, int y)
+static uint16_t wool_px(int t, const uint8_t *k, int x, int y)   /* 1.3.2 look: columns of knitted stitches, each a V */
 {
-    int v = ((x + y) & 1) ? 3 : -3;                                    /* a fine knit */
-    if ((x + 2 * y) % 8 == 0) v -= 8;                                   /* and its rows of stitches */
-    v += (vn(t, x, y, 4) - 128) / 14;
+    int c = x & 3, d = c < 2 ? (y + c) & 3 : (y + 3 - c) & 3;
+    int v = c == 0 || c == 3 ? 0 : 0;
+    v = d == 0 ? 8 : d == 1 ? 3 : d == 2 ? -1 : -9;
+    v += (vn(t, x, y, 4) - 128) / 24;
     return tonek(k, q(v, 3));
 }
 
@@ -507,11 +529,13 @@ void tex_generate(int t, uint16_t out[256])
                 c = y == fr ? tone(118, 84, 56, v) : tone(134, 96, 66, q(v, 3));
             }
         } break;
-        case T_DIRT: {
-            int v = (vn(t, x, y, 4) - 128) / 8 + ((int)(h % 7) - 3) * 2;
-            if (h % 11 == 0) v -= 16;                                     /* little stones */
-            else if (h % 13 == 0) v += 10;
-            c = tone(134, 96, 66, q(v, 3));
+        case T_DIRT: {                                                    /* 1.3.2 look: crumbly earth and a few small stones */
+            int v = q((vn(t, x, y, 4) - 128) / 9 + (vn(t + 1, x, y, 2) - 128) / 14, 4), cx = x & ~3, cy = y & ~3;
+            uint32_t g = th(t + 3, cx, cy);
+            int px = cx + (int)(g & 3), py = cy + (int)((g >> 2) & 3);
+            if (g % 4 == 0 && x == px && y == py) c = rgb(104, 92, 84);   /* a small stone in some 4 x 4s */
+            else if (g % 4 == 0 && x == px && y == ((py + 15) & 15)) c = rgb(146, 132, 118);   /* its lit top */
+            else c = tone(134, 96, 66, v + ((h % 7 == 0) ? -10 : (h % 11 == 0) ? 6 : 0));
         } break;
         case T_COBBLE: { static const uint8_t K[3] = { 130, 130, 134 }; c = cobble_px(t, x, y, K, 0); } break;
         case T_MOSSY_COBBLE: { static const uint8_t K[3] = { 126, 128, 126 }; c = cobble_px(T_COBBLE, x, y, K, 1); } break;
@@ -534,11 +558,12 @@ void tex_generate(int t, uint16_t out[256])
         case T_LEAVES: c = leaf_px(t, x, y, LEAF_R, LEAF_G, LEAF_B, 7); break;   /* tinted */
         case T_BIRCH_LEAVES: c = leaf_px(t, x, y, 118, 156, 78, 7); break;
         case T_SPRUCE_LEAVES: c = leaf_px(t, x, y, 62, 98, 68, 8); break;
-        case T_SAND: {
-            int v = (vn(t, x, y, 2) - 128) / 16 + (int)(h % 5) - 2;
-            if (h % 11 == 0) v -= 12;                                     /* darker grains */
-            else if (h % 17 == 0) v += 6;
-            c = tone(220, 208, 160, q(v, 2));
+        case T_SAND: {                                                    /* 1.3.2 look: smooth, with fine grains and faint ripples */
+            int v = q((vn(t, x, y, 4) - 128) / 14, 3);
+            if (((y * 2 + vn(t + 1, x, y, 4) / 48) % 7) == 0) v -= 4;      /* ripples the wind left */
+            if (h % 13 == 0) v -= 9;
+            else if ((x * 3 + y * 5) % 11 == 0) v += 5;
+            c = tone(220, 208, 160, v);
         } break;
         case T_SANDSTONE_TOP: {
             int v = (vn(t, x, y, 4) - 128) / 12 + (int)(h % 3) - 1;
@@ -576,10 +601,16 @@ void tex_generate(int t, uint16_t out[256])
             int n = vn(t, x, y, 2) / 2 + (int)(h & 127);
             c = n > 200 ? rgb(144, 144, 148) : n > 150 ? rgb(104, 104, 108) : n > 100 ? rgb(70, 70, 74) : rgb(36, 36, 40);
         } break;
-        case T_OBSIDIAN: {
-            int n = vn(t, x, y, 8) / 2 + vn(t + 1, x, y, 2) / 2 + (int)(h % 31) - 15;
-            c = n > 186 ? rgb(84, 62, 122) : n > 150 ? rgb(52, 34, 80) : n > 120 ? rgb(34, 24, 52) : speck(t, x, y, 20, 14, 30, 3);
-            if (h % 29 == 0) c = rgb(120, 100, 160);
+        case T_OBSIDIAN: {                                                /* 1.3.2 look: flat dark glassy faces, a sheen on their edges */
+            int k, best = 1 << 20, second = 1 << 20, cell = 0;
+            for (k = 0; k < 10; k++) {
+                int ddx = (x - COBS[k][0] + 24) % 16 - 8, ddy = (y - COBS[k][1] + 24) % 16 - 8, d = ddx * ddx + ddy * ddy;
+                if (d < best) { second = best; best = d; cell = k; } else if (d < second) second = d;
+            }
+            k = (int)(th(t, cell, 0) % 4);
+            c = k == 0 ? rgb(26, 18, 40) : k == 1 ? rgb(32, 22, 50) : k == 2 ? rgb(22, 16, 36) : rgb(36, 26, 56);
+            if (second - best <= 2) c = rgb(52, 38, 80);                  /* where two faces meet */
+            if (second - best <= 2 && th(t + 1, x, y) % 6 == 0) c = rgb(112, 90, 156);
         } break;
         case T_ICE: {
             int v = (vn(t, x, y, 4) - 128) / 16;
@@ -587,7 +618,10 @@ void tex_generate(int t, uint16_t out[256])
             if ((x + y == 11 || x + y == 13) && x > 4 && x < 11) c = rgb(228, 244, 255);   /* streaks of light */
             if (x - y == 6 && x > 9) c = rgb(204, 228, 255);
         } break;
-        case T_SNOW: c = (h % 9 == 0) ? rgb(214, 224, 236) : tone(238, 244, 250, (int)(h % 3) - 1); break;
+        case T_SNOW: {                                                    /* 1.3.2 look: soft drifts and a few sparkles */
+            int v = q((vn(t, x, y, 4) - 128) / 30, 2);
+            c = h % 29 == 0 ? rgb(255, 255, 255) : vn(t + 1, x, y, 4) > 214 ? rgb(222, 232, 244) : tone(238, 244, 250, v);
+        } break;
         case T_CACTUS_SIDE: {                                             /* ribs with little spines */
             int rib = x % 5, v = rib == 2 ? 8 : rib == 0 ? -14 : 0;
             if (x == 0 || x == 15) c = rgb(28, 74, 30);
@@ -602,9 +636,10 @@ void tex_generate(int t, uint16_t out[256])
             if ((x == 1 || x == 14 || y == 1 || y == 14) && (x + y) % 4 == 0) c = rgb(220, 220, 180);   /* spines round the rim */
             if (x >= 7 && x <= 8 && y >= 7 && y <= 8) c = rgb(150, 196, 110);
         } break;
-        case T_CLAY: {
-            int v = (vn(t, x, y, 4) - 128) / 12 + (int)(h % 3) - 1;
-            if (h % 23 == 0) v -= 10;
+        case T_CLAY: {                                                    /* 1.3.2 look: smooth, in soft layers, so it isn't stone */
+            int band = (y + vn(t, x, y, 4) / 96) % 5, v = band == 0 ? -7 : band == 1 ? 4 : 0;
+            v += (vn(t + 1, x, y, 4) - 128) / 18;
+            if (h % 37 == 0) v -= 10;
             c = tone(160, 166, 180, q(v, 2));
         } break;
         case T_GRAVEL: {                                                  /* pebbles on two grids, lit at their tops */
@@ -774,10 +809,12 @@ void tex_generate(int t, uint16_t out[256])
             else c = 0;
             break;
         /* 0.7 */
-        case T_NETHERRACK: {
-            int n = vn(t, x, y, 4), v = (n - 128) / 6 + (int)(h % 7) - 3;
-            if (vn(t + 1, x, y, 2) < 50) v -= 16;                         /* cracks */
-            c = tone(118, 44, 42, q(v, 4));
+        case T_NETHERRACK: {                                              /* 1.3.2 look: crusty lumps split by dark cracks */
+            int n = vn(t, x, y, 4), v = q((n - 128) / 5, 6), k = vn(t + 1, x, y, 4);
+            if (k >= 118 && k <= 136) v = -26;                            /* cracks */
+            else if (vn(t + 1, x, (y + 1) & 15, 4) >= 118 && vn(t + 1, x, (y + 1) & 15, 4) <= 136) v += 9;
+            else if (h % 7 == 0) v -= 6;
+            c = tone(118, 44, 42, v);
         } break;
         case T_SOUL_SAND:
             c = tone(86, 66, 52, (vn(t, x, y, 2) - 128) / 10 + (int)(h % 5) - 2);
@@ -871,10 +908,14 @@ void tex_generate(int t, uint16_t out[256])
             else c = (x <= 2 || x >= 13) ? tone(140, 104, 62, x == 0 || x == 13 ? 6 : -8) : 0;   /* the legs */
             break;
         case T_FARMLAND_DRY:
-        case T_FARMLAND_WET: {                                            /* furrows across tilled earth */
-            int wet = t == T_FARMLAND_WET, row = y % 4;
-            int v = row == 0 ? -20 : row == 1 ? 6 : 0;
-            c = tone(wet ? 92 : 140, wet ? 60 : 100, wet ? 38 : 66, v + ((int)(h % 7) - 3) * 2);
+        case T_FARMLAND_WET: {                                            /* 1.3.2 look: furrows with lit ridges, crumbs and clods */
+            int wet = t == T_FARMLAND_WET, row = y & 3;
+            int v = row == 0 ? -22 : row == 1 ? 9 : row == 2 ? 2 : -6;
+            uint32_t g = th(T_FARMLAND_DRY, x / 2, y);
+            if (row && g % 6 == 0) v -= 12;                               /* clods two texels wide */
+            else if (!row && g % 5 == 0) v = -6;                          /* crumbs in the furrow */
+            v += (vn(T_FARMLAND_DRY + 1, x, y, 4) - 128) / 14;
+            c = tone(wet ? 92 : 140, wet ? 60 : 100, wet ? 38 : 66, q(v, 3));
         } break;
         case T_CAKE_TOP:                                                  /* icing with red berries */
             if (x == 0 || y == 0) c = rgb(250, 246, 240);
