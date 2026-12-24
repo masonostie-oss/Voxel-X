@@ -1,0 +1,132 @@
+# Voxel X change log
+
+Every version so far, newest first, then what is planned. Planned versions are a plan, not a promise: what goes in them and their order can change, and they have no dates. The full plan lives in the Voxel X plan doc; the reasons behind it are in the Voxel X game design document. Fuller notes for each finished version are in [`docs/FEATURES.md`](docs/FEATURES.md).
+
+## Done
+
+### 1.1, fixes (2026-12-24)
+- Portals remember their partner, so going back through comes out at the portal you came from and no second portal is built.
+- Getting off a boat, minecart or pig: on top of it if there is room, else into an open spot beside it; boxed in, you stay on.
+- A tame wolf that falls behind catches up only onto safe ground, never into fire, lava, water or cactus.
+- Mushroom stew and saddles stack to 16. Eating a stew from a stack puts the bowl in your pockets.
+- A Sort button for your own inventory (the three main rows).
+- Toggle sprint in Settings, Controls. Sprinting costs a little more food.
+- Worlds from 1.0 open unchanged; worlds saved in 1.1 open read-only in 1.0; 1.0 replays don't play.
+
+### 1.0, the first release (2026-12-23, published 2026-12-24)
+- Beta 1.7.3-style survival on Windows and the Nintendo DSi, one world file for both.
+- Downloads for Windows and DSi on GitHub. No new features over 0.9.7.
+
+### 0.9.7, the last Beta gaps (2026-12-23)
+- Difficulty per world, smooth lighting (PC), large chests with Sort and Move matching, statistics and records.
+- About 25 original paintings in many sizes, 16-way signs with coloured and glowing writing.
+- Armour on every kind of hurt, creatures that fall and drown, mushrooms that spread and grow huge.
+
+### 0.9.6, a visual pass (2026-12-23)
+- Sky with sun, moon, stars, clouds and sunsets; digging cracks; particles; creature shadows.
+- Redrawn textures and icons, biome colours for grass and leaves, animals with faces and shapes.
+
+### 0.9.5, new terrain (2026-12-18)
+- Terrain 6 for new worlds: continents, rivers, cliffs, Beta's 11 biomes, worm caves, lakes, springs.
+- A map of the world filling in while it loads.
+
+### 0.9.4, smoother DSi and sprinting (2026-12-17)
+- A DSi speed pass, no more floating snow.
+- Sprinting, auto-jump, toggle sneak, view bobbing, pick block.
+
+### 0.9.3, finishing everything before 1.0 (2026-12-17)
+- Beta parity check: locked chest, suffocation, sword speed, torch burnout, the 16 achievements.
+- Liquids and rain put fire out, TNT hops and pushes, storms bring monsters, five older bugs fixed.
+
+### 0.9.2, controller and touch (2026-12-17)
+- Controller support with menu focus and rumble, touch drags and swipes, bigger tap areas.
+
+### 0.9.1, sound and music (2026-12-17)
+- Sound effects and an original soundtrack, all made in code, with volume settings.
+- A DSi speed pass and five bug fixes.
+
+### 0.9, fire, weather and vehicles (2026-12-17)
+- World picker and PC key rebinding.
+- Fire, TNT, rain, snow and lightning, boats, minecarts and rails, jukebox, note block, dispenser.
+
+### 0.8.3, maps and more chests (2026-12-17)
+- Explored maps, up to 1,024 chests, furnaces and signs, sign writing on the DSi, a look over everything before 0.9.
+
+### 0.8.2, more fixes and a speed pass (2026-12-17)
+- A second bug hunt, and walking frames about half the cost.
+
+### 0.8.1, fixes and smoother loading (2026-12-17)
+- Spruce planks no longer black, new ground loads a section at a time, 0.8 leftovers and seven bug fixes.
+
+### 0.8, home and farming (2026-12-17)
+- Farming, bone meal, cake, golden apple, dyes and coloured wool, beds, ladders, fences, trapdoors, paintings, bookshelves, signs, fishing, compass, clock and map.
+
+### 0.7.6, new screens (2026-12-17)
+- A new inventory screen, the DSi top screen showing the map and player, settings in tabs, a round DSi view with fog.
+
+### 0.7.5, map, zoom and replays (2026-12-17)
+- Minimap, coordinates, zoom, tool wear readout, Check replay, faster drawing in caves.
+
+### 0.7.4, speed and settings (2026-12-17)
+- Faster loading, no pause when edited ground leaves the view, frame time, fuller settings.
+
+### 0.7.3, polish pass (2026-12-17)
+- Recipe book, 3D icons, birch and spruce wood, Beta's walking and jumping, a hand, smoother loading, sponge and cobweb, bee-sized spiders that leave you be.
+
+### 0.7.2, small fixes (2026-12-17)
+- Wall torches, joined wire, fireballs you can hit back, water in the Nether.
+
+### 0.7.1, filling the gaps (2026-12-17)
+- Saplings, armour, ore blocks and the other gaps from 0.3 to 0.7.
+
+### 0.7, redstone and the Nether (2026-12-17)
+- Redstone, pistons, levers, buttons and pressure plates; the Nether and its portal.
+
+### 0.6.1, finishing 0.6 (2026-12-16)
+- Path finding, squid, wolves, slimes, shears, eggs, milk, saddles.
+
+### 0.6, creatures and dungeons (2026-12-16)
+- Animals and monsters, combat, the bow, dungeons.
+
+### 0.5.1, more of Beta's world (2026-12-16)
+- The missing Beta blocks, water and lava that run toward drops, a replay warning.
+
+### 0.5, the world (2026-12-16)
+- Biomes, caves, ores, flowing water and lava, falling sand, plants, buckets.
+
+### 0.4.1 (2026-12-16)
+- Items on the ground, hunger, death drops, slabs, stairs and doors.
+
+### 0.4, survival (2026-12-16)
+- Inventory, tools, recipes, health, day and night, chests and furnaces.
+
+### 0.3 and 0.3.1, Voxel X (2026-12-16)
+- Renamed from OstieCraft; a new save format with no size cap; GitHub builds and tests every change; the shared engine pieces moved out.
+
+### 0.2, OstieCraft (2026-12-15)
+- The first build: a block world that runs on Windows and the DSi.
+
+## Planned
+
+Everything below is planned and can change.
+
+### On the way to 2.0
+- **1.2:** the engine for 384-tall worlds (worlds still play 128 tall); our own names on screen (the Ashlands, Ashstone, Lanternstone, Wailing Sand, Spark Dust, and the two music discs named after their songs); new worlds travel 4:1 to the Ashlands, older worlds keep 8:1; more portal pairs remembered.
+- **1.3:** 16-colour textures on the DSi, then new stones and ores, including nitre for gunpowder.
+- **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths.
+- **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
+- **1.6:** terrain 7 for new worlds: big caves, high peaks, geodes and fossils.
+- **1.7:** every land biome and its plants.
+- **1.8:** Vampires in place of Creepers, new desert and snow monsters, the campfire spawn, safe sleep with the bed ambush, a quick night, and world settings.
+- **1.9:** a DSi speed pass on tall worlds and trial conversions of old worlds.
+- **2.0 Tall Lands:** the release. Old worlds convert to 384 tall, with a backup first.
+
+### The big releases
+- **3.0 Open Water:** advancements and accessibility, swimming and crawling, oceans, reefs, sea creatures, monuments.
+- **4.0 Far Realms:** the rebuilt Ashlands, strongholds, the End, the Graven, the Bone Wyrm, the Three-Faced Lich.
+- **5.0 Signal:** every redstone part, copper, game modes, and two-player co-op.
+- **6.0 Long Road:** experience, enchanting, fair anvils, brewing, beacons.
+- **7.0 Steel and Shield:** shields, crossbows, trial chambers, the mace, armour trims.
+- **8.0 Market Towns:** townsfolk with fair trades, villages, raids, the traveling merchant.
+- **9.0 Wild Kin:** wild, penned and tamed animals, horses, foxes, bees and many more.
+- **10.0 Below and Every Season:** lush and deep caves, the Hush, new woods and gardens, and the 2026 additions.

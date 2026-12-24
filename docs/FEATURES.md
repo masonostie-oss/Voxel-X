@@ -1,6 +1,6 @@
 # What is in each version
 
-The full feature notes for every Voxel X version, newest ideas last in the list where they were added.
+The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
 ## Voxel X 1.1, fixes
@@ -19,139 +19,7 @@ The first point version on the way to 2.0 (see the plan for the road to 10.0).
 ## Voxel X 1.0, the first release
 - Beta 1.7.3-style survival on Windows and the Nintendo DSi, with one world format that opens on both.
 - Everything from 0.3 to 0.9.7 below. No new features over 0.9.7: 1.0 is the version number, the docs and the first downloads.
-- Next: multiplayer, then ten bigger updates toward today's Minecraft (see the project guide).
-
-## Better-looking animals (0.9.6)
-- **Animals have faces and shapes now.** Pigs have a snout with nostrils, eyes, ears and a tail; cows have white patches, a muzzle, horns, an udder and a tail;
-  sheep have eyes, ears, a woolly head and a tail (dyed sheep dye all of their wool); chickens have wings, tail feathers, a comb, a wattle and eyes;
-  wolves have ears, a nose, eyes, a darker back and a pale tail tip, with a wider collar when tame; squid have eyes and four tentacles.
-  Every animal's legs are four separate legs now.
-- **On the DSi** the small extras (eyes, ears, spots) are drawn only within 8 blocks and while the frame has polygons to spare; the bodies and legs are always drawn.
-- `make modelsheet` draws every creature model on one picture (`build/models.ppm`) so changes to them can be looked at without starting the game.
-  The save format, the simulation digest and the self-check hash are unchanged.
-
-![The animals](img/animals.png)
-
-## Survival (0.4, 0.4.1)
-- **Digging** takes time; the right tool is faster (wood, stone, iron) and wears out. Stone and ores need a pickaxe to drop anything.
-  Broken blocks drop as small items on the ground; walk over them to pick them up. Leaves sometimes drop an apple.
-  Items on the ground are saved with the world and vanish after 5 minutes. Breaking a chest or furnace spills what was in it.
-- **Inventory:** 36 slots, the bottom row is the hotbar. Tap a stack, then tap where it goes; the middle button
-  switches between moving all, half or one. Throw tosses the stack you picked up a block ahead of you.
-  Crafting with a full inventory drops the result at your feet.
-- **Crafting:** planks, sticks, a crafting table and lamps by hand. Place the table and use it (L or right click)
-  for tools, the furnace, the chest, bricks, slabs, stairs and doors.
-- **Slabs, stairs and doors** (0.4.1): slabs go on the bottom or top half (aim at the top of a block, or the underside);
-  a slab on a matching slab makes a full block. Stairs face the way you look. Doors are two blocks tall: use one to
-  open or close it (sneak to place a block against it instead). You step up slabs and stairs without jumping.
-- **Furnace:** put the item in the top slot and fuel (coal, charcoal or wood) below. It smelts cobblestone to stone,
-  sand to glass, iron ore to ingots and logs to charcoal, and glows while it burns. **Chest:** 27 slots.
-- **Health:** 10 hearts. Falls of more than 3 blocks hurt, and you drown after 15 seconds under water.
-- **Hunger** (0.4.1): 10 food icons under the hearts. Walking, jumping and digging use it up; apples fill 2 icons.
-  While it is nearly full your health comes back slowly; when it is empty you lose health, down to half a heart.
-  If you die you go back to spawn with full health and food, and your items stay on the ground where you fell.
-- **Day and night:** a day is 20 minutes; the sky light dims at night (no monsters yet).
-- Creative mode keeps instant digging; the Items screen gives any block.
-
-## World (0.5)
-- **New worlds have biomes:** plains, forest, desert, snowy land (ice on the water, snow on the ground), mountains and ocean,
-  with caves, lava deep down, gravel, and gold and diamond ore (an iron pickaxe or better). Tall grass, flowers,
-  cactus and dead bushes grow on top. The New World screen has a Terrain button: **Biomes**, or **Classic** for the 0.4 terrain.
-  Old worlds keep the terrain they were made with.
-- **Water and lava flow:** water spreads 7 blocks from a spring, lava 3 (slower), both fall down drops. Two water springs
-  side by side fill the gap between them. Lava touching water turns to obsidian (a lava spring) or cobblestone.
-  Lava burns (4 damage a second) and slows you; water washes away grass and flowers.
-- **Sand and gravel fall** when there is nothing under them. Plants pop off when the block under them goes. Cactus hurts.
-- **Buckets** (3 iron ingots): scoop up a water or lava spring, pour it out again. A lava bucket is a long-burning furnace fuel.
-- **Gold and diamond tools**; sandstone (4 sand). Ice melts to water when broken.
-- Water, lava, sand and plants only move in the 3 x 3 columns around you; farther away they wait until you come back.
-
-## More of Beta's world (0.5.1)
-- **New blocks in new worlds:** birch trees in forests, spruce trees in snowy land and mountains, sugar cane beside water,
-  pumpkins, brown and red mushrooms in caves, clay under shallow water, lapis ore (below y 32, stone pickaxe or better),
-  redstone ore (below y 16, iron pickaxe or better), and a thin layer of snow on snowy ground. Birch and spruce logs make planks.
-  Sugar cane needs water next to the block it stands on; mushrooms need a solid block under them.
-- **Water and lava run toward the nearest drop** within 4 blocks instead of spreading evenly.
-- Worlds made by 0.5 keep their 0.5 terrain; the new blocks appear in worlds made with 0.5.1 (Terrain: Biomes).
-- Recording a replay on a world that already has edits now warns that it may not replay.
-- The FPS line shows lost lighting updates and lost quads when the DSi runs out of room for them.
-
-## Creatures and dungeons (0.6)
-- **Animals:** pigs, cows, sheep and chickens appear on grass in daylight and wander. Pigs give porkchops (cook them in a furnace),
-  cows leather, chickens feathers; since 0.6.1 sheep give wool only to shears.
-- **Monsters** come out in the dark (at night, in caves, under roofs) away from light: zombies and spiders bite,
-  skeletons shoot arrows, creepers hiss and explode, breaking blocks around them. Zombies and skeletons burn in sunlight.
-  Spiders (0.7.3) are about the size of a bee and leave you be until you hit them. Monsters leave you alone in creative mode.
-- **Fighting:** click a creature to hit it (left click on PC, R on the DSi). Swords hit hardest (wood 4 to diamond 7), other tools 2,
-  a bare hand 1. Hit creatures flash red and are knocked back.
-- **Bow and arrows:** a bow (3 sticks, 3 string) shoots with the use button (right click, L) and needs arrows
-  (flint, stick and feather make 4). Arrows that miss can be picked up again. Gravel sometimes drops flint.
-- New items: porkchop, cooked porkchop, leather, feather, string, bone, gunpowder, flint, bow, arrow; wool (4 string), mossy cobblestone.
-- **Dungeons:** in worlds made with 0.6 (Terrain: Biomes), about one in eight places has a cobblestone room deep underground with a
-  monster spawner (zombie, skeleton or spider) and one or two chests of loot. Worlds made before 0.6 keep their terrain and have none.
-- Creatures only move in the 3 x 3 columns around you, like water; farther away they wait. They are saved with the world.
-  At most 24 creatures and 16 arrows at a time; on the DSi only creatures within about 20 blocks are drawn.
-
-## Finishing 0.6 (0.6.1)
-- **Finding a way:** creatures that chase you now walk round walls, climb single steps, drop down short ledges and come
-  through open doors, instead of walking straight at you. Spiders, slimes and squid still go straight.
-- **Squid** swim in water and drop ink sacs. **Wolves** live in forests and snowy places: hit one and its pack turns on you;
-  feed one a bone (about one in three) to tame it. A tame wolf wears a collar, follows you, fights what you hit, and sits or stands when you use it.
-- **Slimes** live deep underground (below y 40) in about one place in ten, in any light. Big ones split into smaller ones;
-  the smallest only push and drop slimeballs.
-- **Shears** (2 iron ingots) shear sheep for 1 to 3 wool and cut leaves and wool quickly; leaves cut with shears drop as leaves.
-- **Eggs:** chickens lay eggs; throw one with the use button and now and then a chick hatches. **Milk:** use a bucket on a cow
-  (milk has no use until cake comes with farming). **Saddles** come from dungeon chests: put one on a pig, use the pig to ride it, sneak to get off.
-- **Spider jockeys:** about one spider in a hundred came with a skeleton on its back (taken out in 0.7.3, when spiders became bee sized).
-- **Death message:** the screen says what got you ("A Zombie got you", "You fell too far" and so on).
-- **Falling sand and gravel** now fall as a moving block you can see, and land where they stop.
-
-## Redstone and the Nether (0.7)
-- **Torches** light the dark. **Redstone torches**, **wire** (from redstone ore), **levers**, **buttons**, **pressure plates**,
-  **repeaters** (use one to set its delay) and **pistons** and **sticky pistons** work much as in Beta: wire loses power along
-  its length, a redstone torch goes out when its block is powered, pistons push up to 12 blocks, and powered doors open.
-- **The Nether:** build an obsidian frame 4 wide and 5 tall, light it with **flint and steel**, and stand in it for 4 seconds.
-  One block there is eight back home. Netherrack caves, a lava sea, soul sand, gravel and glowstone, with **ghasts** that
-  shoot fireballs and **zombie pigmen** that leave you alone until you hit one.
-- The recipe list now shows every recipe, and long recipes take two lines.
-
-## Filling the gaps (0.7.1)
-- **Saplings:** leaves now and then drop a sapling (oak leaves also an apple). Plant one on grass or dirt in good light and it
-  grows into a tree of its kind. **Leaves wither** a little while after the last log near them is gone; leaves you place stay.
-- **Iron door:** opens only with redstone (lever, button, plate), not by hand. **Stone and sandstone slabs**; two stone slabs
-  on top of each other make smooth stone, which breaks back into two slabs.
-- **Uses for old blocks:** sugar cane makes paper and sugar, a pumpkin and a torch make a **jack o'lantern** (light 15),
-  mushrooms and a bowl make **mushroom stew** (6 food, the bowl comes back), clay drops clay balls that fire into bricks
-  (4 bricks make a brick block), lapis ore drops 4 to 8 lapis, snow drops snowballs you can throw.
-- **Ore blocks:** iron, gold, diamond and lapis blocks from 9 of each, and back again.
-- **Armor:** leather, iron, gold and diamond helmets, chestplates, leggings and boots (chain mail in creative). Put them in the
-  4 armor slots on the items screen. Armor takes off part of the damage from creatures, arrows, explosions and cactus
-  (a full diamond or iron set up to 80%) and wears out; falls, lava, fire and drowning go straight through. The hearts row
-  shows an armor row above it when you wear any.
-- The creative item grid now has pages (there are more items than fit one screen).
-
-## Small fixes (0.7.2)
-- Torches on a wall lean out from it instead of showing as a plain cross.
-- Redstone wire joins up with the wire and redstone parts beside it: a line runs straight, a corner turns.
-- Hit a ghast's fireball to send it back the way you look; it hits hard and bursts where it lands.
-- Water poured in the Nether dries up at once (the bucket comes back empty), and ice broken there leaves no water.
-
-## Polish pass (0.7.3)
-- Crafting is a recipe book: tabs (All, Build, Tools, Redstone, Other), one tile per thing you can make (green when you have what it needs), the ingredients with how many you have, and Make 1 or Make all. "Other way" switches between recipes for the same thing; "Can make" hides what you can't make yet.
-- Blocks in the inventory and hotbar are drawn as small 3D shapes (stairs, slabs and plates keep their shape; doors show both halves).
-- Birch and spruce logs make their own planks, and those make birch and spruce slabs, stairs, doors, buttons and pressure plates. Tools, sticks and tables take any planks.
-- Cactus can't be placed beside a block and grows up to three tall; sugar cane grows too. Ice is slippery.
-- Walking, jumping and falling work as in Beta: speed builds up and dies away, a jump keeps its speed in the air and goes about 1.25 blocks up.
-- You can see your hand, holding the block or tool you picked, and it swings when you dig or place.
-- Chunk loading no longer stalls: loading and meshing new ground is spread over frames by time, and on PC the nearest parts are rebuilt first.
-- Sponge and cobweb, from Beta's block list. A cobweb slows anything that walks into it to a crawl, breaks a fall and gives string; a sword or shears cut it quickly. A sponge is a plain block, as in Beta. Both are in the creative list only.
-- Spiders are about the size of a bee (Mason's change from Beta) and stay calm until you hit them, day or night. Spider jockeys are gone, since a skeleton can't ride one.
-
-## Speed and settings (0.7.4)
-- Walking away from ground you changed no longer pauses the game to save. The changes wait in memory and go to disk with the next save (every minute, when you pause, or when you leave).
-- New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
-- With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
-- A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
+- Next: 2.0 through 10.0, built through point versions, with two-player co-op in 5.0 (see [`CHANGELOG.md`](../CHANGELOG.md)).
 
 ## The last Beta gaps, past Beta (0.9.7)
 - **Difficulty:** Peaceful, Easy, Normal and Hard for each world, picked on the New World screen and changeable any time from the pause menu. Peaceful has no monsters, heals you slowly and keeps you fed. Easy softens monster hits and starving stops at 5 hearts; Hard hits harder and starving can kill. Normal plays as before. Old worlds open on Normal.
@@ -174,6 +42,17 @@ The first point version on the way to 2.0 (see the plan for the road to 10.0).
 - **Textures and icons:** every block texture and item icon is redrawn in code, all original: ores, stone, cobble, sand, gravel, water, lava, metal and gem blocks, wool, wood, doors (the oak door wore the sponge texture before), bed, cake and the rest. Tools have five clear shapes, and coal and charcoal now look different.
 - **DSi fixes from the BlocksDS 2.0.2 audit:** the game's clock no longer wraps after about 20 hours of play, texture, screen and sound setup are checked instead of failing silently, a bad texture number is caught, the DSi build file shows the real version, and GitHub builds use a fixed BlocksDS release.
 - Nothing here changes the world, saves or replays.
+
+## Better-looking animals (0.9.6)
+- **Animals have faces and shapes now.** Pigs have a snout with nostrils, eyes, ears and a tail; cows have white patches, a muzzle, horns, an udder and a tail;
+  sheep have eyes, ears, a woolly head and a tail (dyed sheep dye all of their wool); chickens have wings, tail feathers, a comb, a wattle and eyes;
+  wolves have ears, a nose, eyes, a darker back and a pale tail tip, with a wider collar when tame; squid have eyes and four tentacles.
+  Every animal's legs are four separate legs now.
+- **On the DSi** the small extras (eyes, ears, spots) are drawn only within 8 blocks and while the frame has polygons to spare; the bodies and legs are always drawn.
+- `make modelsheet` draws every creature model on one picture (`build/models.ppm`) so changes to them can be looked at without starting the game.
+  The save format, the simulation digest and the self-check hash are unchanged.
+
+![The animals](img/animals.png)
 
 ## New terrain and a loading map (0.9.5)
 - **New worlds get terrain 6:** continents and oceans, coasts and beaches, flat plains and rugged hills, mountain peaks up to about y 122 with cliffs and small overhangs, and rivers that run to the sea. Worlds made before 0.9.5 keep their own terrain, so nothing in them changes.
@@ -200,6 +79,7 @@ The first point version on the way to 2.0 (see the plan for the road to 10.0).
 - **Bug fixes:** a portal built over a chest on the far side spills it instead of losing it; a new chest always starts empty; armor guards against dispenser arrows; going back from far out in the Nether lands you in the overworld.
 - The creative list now has every plain item.
 - Worlds saved by 0.9.3 open read-only in 0.9.1. Replays from before 0.9.3 don't play.
+
 ## Controller and touch (0.9.2)
 - **Controller (PC):** an Xbox-style controller works as soon as it is plugged in. Left stick moves, right stick looks, right trigger digs and attacks, left trigger places and uses, bumpers change the hotbar slot, A jumps, B sneaks, X throws the held stack, Y opens your items, Start pauses, View flies in creative, clicking the left stick zooms. In menus the stick or d-pad moves a yellow highlight between buttons and slots, A picks and B goes back. Keyboard and mouse still work alongside it.
 - **Settings > Gamepad (PC):** stick look speed, invert stick Y, and vibration (a short shake when hurt or near a blast).
@@ -275,3 +155,124 @@ The first point version on the way to 2.0 (see the plan for the road to 10.0).
 - **Check replay** on the home screen lists worlds that have a recorded `replay.orp`, plays the chosen one again tick by tick, and says whether it ends exactly as it did when recorded: *matches*, *does NOT match*, *cut off* (no ending was saved) or *can't play* (made by another version). To record one: in a world, Pause > Settings > Record replay, play, then Save and Quit.
 - **Hidden ground is skipped**: the game works out which chunks you could see through open space and does not draw the rest, or creatures and items behind solid ground. In caves that is about half as much to draw; out in the open it saves little (about 1 percent where the DSi has the most to draw).
 - **Settings** are now kept the moment you change them, not only when you press Back, and the PC says when a new view distance waits for the next time you open a world, as the DSi did.
+
+## Speed and settings (0.7.4)
+- Walking away from ground you changed no longer pauses the game to save. The changes wait in memory and go to disk with the next save (every minute, when you pause, or when you leave).
+- New ground loads faster: building the terrain takes about half the time it did, and lighting and drawing a new chunk less too. The world itself is unchanged.
+- With "FPS and frame time" on, the corner shows frames per second, the average frame time in milliseconds, and the slowest frame of the last second (a hitch shows there even when the average looks fine).
+- A fuller Settings screen, in pages. Both builds: look speed, invert Y, view distance, brightness (moody, normal, bright), show hand, FPS and frame time. PC also: field of view (50 to 110), full screen (F11 still works) and vsync. The DSi keeps a 70 field of view, since a wider view has more to draw.
+
+## Polish pass (0.7.3)
+- Crafting is a recipe book: tabs (All, Build, Tools, Redstone, Other), one tile per thing you can make (green when you have what it needs), the ingredients with how many you have, and Make 1 or Make all. "Other way" switches between recipes for the same thing; "Can make" hides what you can't make yet.
+- Blocks in the inventory and hotbar are drawn as small 3D shapes (stairs, slabs and plates keep their shape; doors show both halves).
+- Birch and spruce logs make their own planks, and those make birch and spruce slabs, stairs, doors, buttons and pressure plates. Tools, sticks and tables take any planks.
+- Cactus can't be placed beside a block and grows up to three tall; sugar cane grows too. Ice is slippery.
+- Walking, jumping and falling work as in Beta: speed builds up and dies away, a jump keeps its speed in the air and goes about 1.25 blocks up.
+- You can see your hand, holding the block or tool you picked, and it swings when you dig or place.
+- Chunk loading no longer stalls: loading and meshing new ground is spread over frames by time, and on PC the nearest parts are rebuilt first.
+- Sponge and cobweb, from Beta's block list. A cobweb slows anything that walks into it to a crawl, breaks a fall and gives string; a sword or shears cut it quickly. A sponge is a plain block, as in Beta. Both are in the creative list only.
+- Spiders are about the size of a bee (Mason's change from Beta) and stay calm until you hit them, day or night. Spider jockeys are gone, since a skeleton can't ride one.
+
+## Small fixes (0.7.2)
+- Torches on a wall lean out from it instead of showing as a plain cross.
+- Redstone wire joins up with the wire and redstone parts beside it: a line runs straight, a corner turns.
+- Hit a ghast's fireball to send it back the way you look; it hits hard and bursts where it lands.
+- Water poured in the Nether dries up at once (the bucket comes back empty), and ice broken there leaves no water.
+
+## Filling the gaps (0.7.1)
+- **Saplings:** leaves now and then drop a sapling (oak leaves also an apple). Plant one on grass or dirt in good light and it
+  grows into a tree of its kind. **Leaves wither** a little while after the last log near them is gone; leaves you place stay.
+- **Iron door:** opens only with redstone (lever, button, plate), not by hand. **Stone and sandstone slabs**; two stone slabs
+  on top of each other make smooth stone, which breaks back into two slabs.
+- **Uses for old blocks:** sugar cane makes paper and sugar, a pumpkin and a torch make a **jack o'lantern** (light 15),
+  mushrooms and a bowl make **mushroom stew** (6 food, the bowl comes back), clay drops clay balls that fire into bricks
+  (4 bricks make a brick block), lapis ore drops 4 to 8 lapis, snow drops snowballs you can throw.
+- **Ore blocks:** iron, gold, diamond and lapis blocks from 9 of each, and back again.
+- **Armor:** leather, iron, gold and diamond helmets, chestplates, leggings and boots (chain mail in creative). Put them in the
+  4 armor slots on the items screen. Armor takes off part of the damage from creatures, arrows, explosions and cactus
+  (a full diamond or iron set up to 80%) and wears out; falls, lava, fire and drowning go straight through. The hearts row
+  shows an armor row above it when you wear any.
+- The creative item grid now has pages (there are more items than fit one screen).
+
+## Redstone and the Nether (0.7)
+- **Torches** light the dark. **Redstone torches**, **wire** (from redstone ore), **levers**, **buttons**, **pressure plates**,
+  **repeaters** (use one to set its delay) and **pistons** and **sticky pistons** work much as in Beta: wire loses power along
+  its length, a redstone torch goes out when its block is powered, pistons push up to 12 blocks, and powered doors open.
+- **The Nether:** build an obsidian frame 4 wide and 5 tall, light it with **flint and steel**, and stand in it for 4 seconds.
+  One block there is eight back home. Netherrack caves, a lava sea, soul sand, gravel and glowstone, with **ghasts** that
+  shoot fireballs and **zombie pigmen** that leave you alone until you hit one.
+- The recipe list now shows every recipe, and long recipes take two lines.
+
+## Finishing 0.6 (0.6.1)
+- **Finding a way:** creatures that chase you now walk round walls, climb single steps, drop down short ledges and come
+  through open doors, instead of walking straight at you. Spiders, slimes and squid still go straight.
+- **Squid** swim in water and drop ink sacs. **Wolves** live in forests and snowy places: hit one and its pack turns on you;
+  feed one a bone (about one in three) to tame it. A tame wolf wears a collar, follows you, fights what you hit, and sits or stands when you use it.
+- **Slimes** live deep underground (below y 40) in about one place in ten, in any light. Big ones split into smaller ones;
+  the smallest only push and drop slimeballs.
+- **Shears** (2 iron ingots) shear sheep for 1 to 3 wool and cut leaves and wool quickly; leaves cut with shears drop as leaves.
+- **Eggs:** chickens lay eggs; throw one with the use button and now and then a chick hatches. **Milk:** use a bucket on a cow
+  (milk has no use until cake comes with farming). **Saddles** come from dungeon chests: put one on a pig, use the pig to ride it, sneak to get off.
+- **Spider jockeys:** about one spider in a hundred came with a skeleton on its back (taken out in 0.7.3, when spiders became bee sized).
+- **Death message:** the screen says what got you ("A Zombie got you", "You fell too far" and so on).
+- **Falling sand and gravel** now fall as a moving block you can see, and land where they stop.
+
+## Creatures and dungeons (0.6)
+- **Animals:** pigs, cows, sheep and chickens appear on grass in daylight and wander. Pigs give porkchops (cook them in a furnace),
+  cows leather, chickens feathers; since 0.6.1 sheep give wool only to shears.
+- **Monsters** come out in the dark (at night, in caves, under roofs) away from light: zombies and spiders bite,
+  skeletons shoot arrows, creepers hiss and explode, breaking blocks around them. Zombies and skeletons burn in sunlight.
+  Spiders (0.7.3) are about the size of a bee and leave you be until you hit them. Monsters leave you alone in creative mode.
+- **Fighting:** click a creature to hit it (left click on PC, R on the DSi). Swords hit hardest (wood 4 to diamond 7), other tools 2,
+  a bare hand 1. Hit creatures flash red and are knocked back.
+- **Bow and arrows:** a bow (3 sticks, 3 string) shoots with the use button (right click, L) and needs arrows
+  (flint, stick and feather make 4). Arrows that miss can be picked up again. Gravel sometimes drops flint.
+- New items: porkchop, cooked porkchop, leather, feather, string, bone, gunpowder, flint, bow, arrow; wool (4 string), mossy cobblestone.
+- **Dungeons:** in worlds made with 0.6 (Terrain: Biomes), about one in eight places has a cobblestone room deep underground with a
+  monster spawner (zombie, skeleton or spider) and one or two chests of loot. Worlds made before 0.6 keep their terrain and have none.
+- Creatures only move in the 3 x 3 columns around you, like water; farther away they wait. They are saved with the world.
+  At most 24 creatures and 16 arrows at a time; on the DSi only creatures within about 20 blocks are drawn.
+
+## More of Beta's world (0.5.1)
+- **New blocks in new worlds:** birch trees in forests, spruce trees in snowy land and mountains, sugar cane beside water,
+  pumpkins, brown and red mushrooms in caves, clay under shallow water, lapis ore (below y 32, stone pickaxe or better),
+  redstone ore (below y 16, iron pickaxe or better), and a thin layer of snow on snowy ground. Birch and spruce logs make planks.
+  Sugar cane needs water next to the block it stands on; mushrooms need a solid block under them.
+- **Water and lava run toward the nearest drop** within 4 blocks instead of spreading evenly.
+- Worlds made by 0.5 keep their 0.5 terrain; the new blocks appear in worlds made with 0.5.1 (Terrain: Biomes).
+- Recording a replay on a world that already has edits now warns that it may not replay.
+- The FPS line shows lost lighting updates and lost quads when the DSi runs out of room for them.
+
+## World (0.5)
+- **New worlds have biomes:** plains, forest, desert, snowy land (ice on the water, snow on the ground), mountains and ocean,
+  with caves, lava deep down, gravel, and gold and diamond ore (an iron pickaxe or better). Tall grass, flowers,
+  cactus and dead bushes grow on top. The New World screen has a Terrain button: **Biomes**, or **Classic** for the 0.4 terrain.
+  Old worlds keep the terrain they were made with.
+- **Water and lava flow:** water spreads 7 blocks from a spring, lava 3 (slower), both fall down drops. Two water springs
+  side by side fill the gap between them. Lava touching water turns to obsidian (a lava spring) or cobblestone.
+  Lava burns (4 damage a second) and slows you; water washes away grass and flowers.
+- **Sand and gravel fall** when there is nothing under them. Plants pop off when the block under them goes. Cactus hurts.
+- **Buckets** (3 iron ingots): scoop up a water or lava spring, pour it out again. A lava bucket is a long-burning furnace fuel.
+- **Gold and diamond tools**; sandstone (4 sand). Ice melts to water when broken.
+- Water, lava, sand and plants only move in the 3 x 3 columns around you; farther away they wait until you come back.
+
+## Survival (0.4, 0.4.1)
+- **Digging** takes time; the right tool is faster (wood, stone, iron) and wears out. Stone and ores need a pickaxe to drop anything.
+  Broken blocks drop as small items on the ground; walk over them to pick them up. Leaves sometimes drop an apple.
+  Items on the ground are saved with the world and vanish after 5 minutes. Breaking a chest or furnace spills what was in it.
+- **Inventory:** 36 slots, the bottom row is the hotbar. Tap a stack, then tap where it goes; the middle button
+  switches between moving all, half or one. Throw tosses the stack you picked up a block ahead of you.
+  Crafting with a full inventory drops the result at your feet.
+- **Crafting:** planks, sticks, a crafting table and lamps by hand. Place the table and use it (L or right click)
+  for tools, the furnace, the chest, bricks, slabs, stairs and doors.
+- **Slabs, stairs and doors** (0.4.1): slabs go on the bottom or top half (aim at the top of a block, or the underside);
+  a slab on a matching slab makes a full block. Stairs face the way you look. Doors are two blocks tall: use one to
+  open or close it (sneak to place a block against it instead). You step up slabs and stairs without jumping.
+- **Furnace:** put the item in the top slot and fuel (coal, charcoal or wood) below. It smelts cobblestone to stone,
+  sand to glass, iron ore to ingots and logs to charcoal, and glows while it burns. **Chest:** 27 slots.
+- **Health:** 10 hearts. Falls of more than 3 blocks hurt, and you drown after 15 seconds under water.
+- **Hunger** (0.4.1): 10 food icons under the hearts. Walking, jumping and digging use it up; apples fill 2 icons.
+  While it is nearly full your health comes back slowly; when it is empty you lose health, down to half a heart.
+  If you die you go back to spawn with full health and food, and your items stay on the ground where you fell.
+- **Day and night:** a day is 20 minutes; the sky light dims at night (no monsters yet).
+- Creative mode keeps instant digging; the Items screen gives any block.

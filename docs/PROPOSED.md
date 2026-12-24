@@ -18,28 +18,26 @@ Mason settled these on Dec 24, 2026. They are planned, not built: the plan has P
 
 Still open: whether the newest spawn point used wins; whether a campfire put out by water keeps your spawn until the block is broken; whether the wake-up hit can ever kill (suggested: never).
 
-## Proposed
+## Where each proposal stands
 
-| # | System | Today (1.0) | Proposed direction | Still open |
+| # | System | Today (1.1) | Status | Still open |
 |---|---|---|---|---|
-| P1 | **Spawn point** | A bed sets where you return after dying; if it is gone or walled in you go to world spawn | A campfire (or a new dedicated block) sets spawn, so beds no longer reset it | Campfire or new block; does rain put out an ordinary campfire; does a Soul Campfire cover the Nether |
-| P2 | **Beds and night risk** | A bed skips the night when no monsters are near. Beds explode in the Nether | Beds are craftable and placeable anywhere. Sleeping outside a closed room rolls for a mob ambush whose first hit does half a heart | What counts as a closed room; are creepers excluded from the roll; do beds still explode in the Nether and End |
-| P3 | **Overnight fast-forward** | Sleeping jumps the clock to morning | Time runs forward through the night instead of being cut, so a safe bedroom pays off in overnight smelting | Full tick speed or timers only for furnaces, crops and ageing |
-| P4 | **Phantoms** | None | Not an Overworld insomnia punishment. They live in the End, neutral, in groups of about three, and swoop only if attacked | Spawn rate in the outer End; do Phantom Membranes keep their role |
-| P5 | **Hunger and sprinting** | Hunger bar, health regrows while it is nearly full, sprinting spends food through `tired` | Keep the loop. Add a short (about 1 second) sprint-recovery icon beside the cooldown, and about half a shank per full sprint burst | Show saturation (for example a gold outline); slower regen tuning; does sprint-jumping cost extra |
-| P6 | **Animal tiers** | Pigs, cows, sheep and chickens spawn on grass in daylight and wander. Wolves can be tamed | Three tiers: Wild, Captured (including fenced pens) and Tamed, so roaming herds keep coming back instead of stalling at world-gen and spawn-chunk caps | Pen size cap (about 256 to 400 blocks); player-placed fences only or natural pits too; grace period when a fence is broken |
+| P1 | **Spawn point** | A bed sets where you return after dying | **Decided** (above), planned for 1.8: campfires and beds both set spawn | Whether the newest spawn used wins; whether a campfire put out by water keeps your spawn until it is broken |
+| P2 | **Beds and night risk** | A bed skips the night when no monsters are near | **Decided** (above), 1.8: shelter and some light to sleep; outside at night, a 1 in 10 Vampire ambush | Whether the wake-up hit can ever kill (suggested: never); bed explosions in the Ashlands and End |
+| P3 | **Nights** | Sleeping jumps the clock to morning | **Decided** (above), 1.8: normal-length nights, about 5 seconds of sleep, furnaces and crops catch up | None |
+| P4 | **End flyers** (Minecraft's Phantom) | None | **Decided direction**, 4.0: they live in the End, neutral, in groups of about three, swoop only if attacked | Their name (the plan doc says End Shade, since Phantom is Minecraft's name); spawn rate; whether their membranes keep a use |
+| P5 | **Hunger and sprinting** | Sprinting costs 8 tiredness a tick (1.1) | **Built in 1.1** | A recovery icon, if wanted |
+| P6 | **Animal tiers** | Animals spawn on grass and wander; wolves can be tamed | **Planned**, 9.0: wild, penned and tamed | Pen size cap (about 256 to 400 blocks); natural pits or fences only; a grace period when a fence breaks |
 
-## Edge cases to settle first
+## Edge cases
 
-These come from reading the proposals against each other. Suggested answers are marked *(suggest)* and are not decisions.
-
-1. **Half-heart ambush at half a heart.** A capped hit can still kill a player who goes to sleep on half a heart, which is worst in Hardcore. *(suggest)* the wake-up hit can never be lethal, and creepers are left out of the roll.
-2. **Beds in the Nether and End.** The proposal moves spawn onto campfires, but does not say whether bed explosions stay. *(suggest)* keep them as a hazard for anyone who tries, since they no longer matter for spawn.
-3. **Respawn Anchor versus Soul Campfire.** Decide whether the Soul Campfire replaces the Respawn Anchor or both exist.
-4. **A campfire that goes out.** Rain or a misclick must not silently clear your spawn mid-expedition. *(suggest)* spawn stays set while the block exists; only breaking it clears it, and an unlit one still works.
-5. **Fast-forward cost.** *(suggest)* run furnaces, crops and block ageing by elapsed time, not by ticking every loaded chunk at high speed, so redstone clocks, mob farms and AI do not spike or become exploits.
-6. **Sprint recovery feel.** Does running dry lock you to walking speed for the second? Does the half shank drain gradually across the burst, so short hops are not taxed?
-7. **Multiplayer sleep.** Sleeping together speeds time up in proportion. A player who is ambushed wakes alone, or halts the skip.
+1. **The wake-up hit.** *(suggested)* it can never be the one that kills you. Open.
+2. **Beds in the Ashlands and End.** *(suggested)* they still explode, as a hazard, since they no longer matter for spawn. Open.
+3. **A soul campfire versus Minecraft's respawn anchor.** Open, for 4.0.
+4. **A campfire that goes out.** Decided: only flowing water puts it out; rain never does. Open: whether your spawn stays until the block is broken.
+5. **Catching up overnight.** Decided: furnaces, crops and ageing catch up by the time that passed; redstone and creatures are not sped up.
+6. **Sprint feel.** Settled for now in 1.1 by a slightly higher cost, with no lockout.
+7. **Co-op sleep.** Decided: the night skips once every player is in bed.
 
 ## Engine notes (for when we build these)
 
@@ -48,11 +46,10 @@ These come from reading the proposals against each other. Suggested answers are 
 - P3 needs a split between "world time" and "tick work". Furnace, crop and ageing logic should take an elapsed-ticks argument.
 - P4 and P6 need new mob kinds or mob flags (`MF_*`) and a pen-detection pass; pens should be found by flood-fill with a hard size cap, run rarely, never every tick (the DSi budget).
 - P5 is mostly HUD plus a small change to `tired` accounting. It should be the cheapest of the six.
-- Suggested build order: P5, P1, P2, P3, P6, P4.
+- Build order in the plan: P5 (1.1, built), P1, P2 and P3 (1.8), P4 (4.0), P6 (9.0).
 
 ## Parked
 
 Mason's Dec 24 "fix, don't copy" list put the anvil rules back on the plan (a flat repair cost with no cap, and anvils that never break, in 6.0), and elytra and fireworks are part of 4.0 for parity.
-
 
 Not adopted, and not on the list unless asked for: villager trading halls, inventory slot expansion, minecart cost and speed, escalating siege and weather threats on bases.

@@ -1,3 +1,5 @@
+> **History (noted 2026-12-24):** this is the Dec 14 blueprint the project started from. The code, [the project guide](Voxel-X_Project_Guide.md) and [the change log](../CHANGELOG.md) have moved on (for example, worlds are 128 tall in columns, not cubic chunks); read this for where the design came from, not for how it works now.
+
 # Ostie Works — Portable Java-Style Voxel Engine Blueprint
 
 **Date:** Dec 14, 2026 (rev 2)
