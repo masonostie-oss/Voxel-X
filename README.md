@@ -1,10 +1,10 @@
 # Voxel X
 
 **A block-building game that runs the same world on a Windows PC and a Nintendo DSi.**
-Version 0.9.5 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
+Version 1.1 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
 
 [![build](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml/badge.svg)](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml)
-![version](https://img.shields.io/badge/version-0.9.5-green)
+![version](https://img.shields.io/badge/version-1.1-green)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Nintendo%20DSi-lightgrey)
 

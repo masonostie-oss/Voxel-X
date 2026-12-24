@@ -3,6 +3,19 @@
 The full feature notes for every Voxel X version, newest ideas last in the list where they were added.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.1, fixes
+
+The first point version on the way to 2.0 (see the plan for the road to 10.0).
+
+- Portals remember their partner: a trip back through a portal comes out at the one you came from, so a second portal is never built for the same trip. Up to 16 pairs are kept with the world.
+- Getting off a boat, minecart or pig: on top of it if there is room, else into the nearest open cell beside it (one with ground first, never lava). With no room anywhere you stay on, instead of ending up inside a block.
+- A tame wolf left behind catches up only onto safe ground near you: solid ground, room for it, and no fire, lava, water or cactus. With none, it walks.
+- Mushroom stew and saddles stack to 16. Eating a stew from a stack puts its bowl in your pockets (or at your feet when they are full).
+- A Sort button in your own inventory sorts and merges the three main rows; the hotbar and armor stay as they are. The armor value moved under the player picture to make room.
+- Toggle sprint (Settings, Controls): the Sprint key, or SELECT with up on the DSi, turns sprinting on and off.
+- Sprinting costs a little more food: 8 tiredness a tick (was 7), about a point of food every 6 seconds.
+- Worlds from 1.0 open unchanged. A world saved by 1.1 opens read-only in 1.0. Replays from 1.0 don't play in 1.1.
+
 ## Voxel X 1.0, the first release
 - Beta 1.7.3-style survival on Windows and the Nintendo DSi, with one world format that opens on both.
 - Everything from 0.3 to 0.9.7 below. No new features over 0.9.7: 1.0 is the version number, the docs and the first downloads.

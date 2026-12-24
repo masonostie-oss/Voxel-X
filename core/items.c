@@ -50,7 +50,7 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     T("Shears",         "shears",         TOOL_SHEARS, 0, 5, 238),
     { "Egg",            "egg",            16, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Milk bucket",    "milk_bucket",     1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, I_BUCKET },
-    { "Saddle",         "saddle",          1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Saddle",         "saddle",         16, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Slimeball",      "slime_ball",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Ink sac",        "ink_sac",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     /* 0.7 */
@@ -61,7 +61,7 @@ static const ItemInfo PLAIN[I_END - I_STICK] = {
     { "Paper",          "paper",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Sugar",          "sugar",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Bowl",           "bowl",           64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Mushroom stew",  "mushroom_stew",   1, TOOL_NONE, 0, 1, 0, 6, 0, 0, 0, I_BOWL },
+    { "Mushroom stew",  "mushroom_stew",  16, TOOL_NONE, 0, 1, 0, 6, 0, 0, 0, I_BOWL },
     { "Clay ball",      "clay_ball",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, I_BRICK, 0 },
     { "Brick",          "brick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Lapis lazuli",   "lapis_lazuli",   64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },

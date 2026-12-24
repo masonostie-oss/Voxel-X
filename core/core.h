@@ -567,6 +567,10 @@ enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSE
 #define AIR_MAX    300
 #define FOOD_MAX   20
 #define TIRED_FOOD 1000                 /* tiredness that costs one point of food */
+#define WALK_TIRED 2                    /* tiredness a tick of walking adds (a point of food in 25 s) */
+#define SPRINT_TIRED 8                  /* 1.1: a tick of sprinting (was 7 in 0.9.4): a point of food in about 6 s */
+#define JUMP_TIRED 50                   /* a jump; a sprinting jump costs SPRINT_JUMP_TIRED */
+#define SPRINT_JUMP_TIRED 200
 #define DROP_MAX   64
 #define DROP_AGE   6000                 /* items on the ground vanish after 5 minutes */
 /* an item stack lying in the world */
@@ -580,6 +584,7 @@ typedef struct { int32_t x, z; uint8_t y, pad; uint16_t wait; } BlockTick;   /* 
 /* 0.9.3: 32 entries: up to 24 creatures, as before, and up to 8 boats and minecarts, which never despawn, so vehicles
  * left about the world no longer use up the creatures' room and stop spawning */
 #define MOB_MAX   32
+#define PORT_LINK_MAX 16             /* 1.1: portal pairs remembered (the oldest goes when full) */
 #define CREATURE_MAX 24
 #define VEHICLE_MAX  8
 #define ARROW_MAX 16
@@ -724,6 +729,12 @@ typedef struct {
     fx32      mob_fall[MOB_MAX];      /* 0.9.7: how far each creature has fallen since it last stood or swam */
     uint8_t   open_pair;              /* 0.9.7: the open chest's other half (CHEST_PAIR_*, 0 none), found again each tick from the
                                        * world: not saved, packed or hashed. With one, SLOT_C + 0..53 run top half, then bottom */
+    int32_t   port_link[PORT_LINK_MAX][6];   /* 1.1: portals that took the player somewhere: a portal's lowest, most negative
+                                       * cell, then the cell of the portal it led to. A trip through a linked portal goes
+                                       * straight to its partner, so a portal is never built twice for one trip */
+    uint8_t   port_links, port_link_next;    /* 1.1: entries in use, and the one the next new link overwrites when full */
+    uint8_t   port_has_from;          /* 1.1: port_from holds the portal the player just went through */
+    int32_t   port_from[3];
 } Sim;
 /* 0.9.7: difficulty, as in Beta: Peaceful (no monsters, slow healing, no hunger), Easy (monsters hit softer, starving
  * stops at 5 hearts), Normal (as before 0.9.7), Hard (monsters hit harder, starving can kill). core/rules.c */
@@ -759,7 +770,8 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2 \
                         + 2 + MOB_MAX * 2 + FALL_MAX + 20 + FALL_MAX * 8 \
                         + 1 + RS_BURN_MAX * 13 \
-                        + 1 + MOB_MAX * 6)   /* 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + 1 + MOB_MAX * 6 \
+                        + 2 + PORT_LINK_MAX * 24 + 13)   /* 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -783,7 +795,7 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    16            /* the block/item set this build knows (16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    17            /* the block/item set this build knows (17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

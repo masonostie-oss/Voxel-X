@@ -1,6 +1,6 @@
 # Proposed updates
 
-Design changes we are considering for Voxel X after the Beta 1.7.3 target. **Nothing here is built yet.**
+Design changes we are considering for Voxel X after the Beta 1.7.3 target. **Nothing here is built yet**, apart from the 1.1 sprint cost.
 Each item says what the game does today, what is proposed, and what is still open.
 When something is decided it moves to "Decided" and into the roadmap in the project guide.
 
@@ -8,11 +8,19 @@ Status words: **Proposed** (direction agreed, details open), **Open** (a questio
 
 ## Decided
 
-Nothing yet. This page starts as the first draft of the list.
+Mason settled these on Dec 24, 2026. They are planned, not built: the plan has P1, P2 and P3 in 1.8, P5 in 1.1, P4 in 4.0 and P6 in 9.0.
+
+- **P1 Campfire spawn.** Using a campfire shows "Spawn point set!". The spawn is each player's own, so many people can use the same campfire. Beds still set spawn too (this replaces the first idea, where beds stopped doing so). Campfires stay lit in rain; only water flowing over one puts it out. Ordinary fire keeps behaving as it does now.
+- **P2 Beds and the ambush.** The first right-click on a bed says "Spawn point set!" if it wasn't already, and if the bed is outside at night it also warns of the risk of an enemy encounter. Right-clicking again tries to sleep, with a 1 in 10 chance of an attack; the first hit that gets you out of bed does only half a heart. Sleeping needs shelter and some light; creatures being nearby outside does not stop it.
+- **P3 Nights.** Nights keep their normal length. Sleeping takes about 5 seconds in bed, then it is morning. Furnaces, crops and ageing catch up by the time that passed.
+- **Co-op sleep.** The 5 seconds start once every player is in bed.
+- **P5 Sprint and hunger (1.1).** No new meter: sprinting costs a little more food, 8 tiredness a tick (it was 7; walking is 2), about one point of food every 6 seconds of sprinting. The number is `SPRINT_TIRED` in `core/core.h`.
+
+Still open: whether the newest spawn point used wins; whether a campfire put out by water keeps your spawn until the block is broken; whether the wake-up hit can ever kill (suggested: never).
 
 ## Proposed
 
-| # | System | Today (0.9.5) | Proposed direction | Still open |
+| # | System | Today (1.0) | Proposed direction | Still open |
 |---|---|---|---|---|
 | P1 | **Spawn point** | A bed sets where you return after dying; if it is gone or walled in you go to world spawn | A campfire (or a new dedicated block) sets spawn, so beds no longer reset it | Campfire or new block; does rain put out an ordinary campfire; does a Soul Campfire cover the Nether |
 | P2 | **Beds and night risk** | A bed skips the night when no monsters are near. Beds explode in the Nether | Beds are craftable and placeable anywhere. Sleeping outside a closed room rolls for a mob ambush whose first hit does half a heart | What counts as a closed room; are creepers excluded from the roll; do beds still explode in the Nether and End |
@@ -44,4 +52,7 @@ These come from reading the proposals against each other. Suggested answers are 
 
 ## Parked
 
-Not adopted, and not on the list unless asked for: Elytra and fireworks, villager trading halls, enchanting and anvil "Too Expensive" caps, inventory slot expansion, minecart cost and speed, escalating siege and weather threats on bases.
+Mason's Dec 24 "fix, don't copy" list put the anvil rules back on the plan (a flat repair cost with no cap, and anvils that never break, in 6.0), and elytra and fireworks are part of 4.0 for parity.
+
+
+Not adopted, and not on the list unless asked for: villager trading halls, inventory slot expansion, minecart cost and speed, escalating siege and weather threats on bases.

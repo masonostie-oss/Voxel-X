@@ -71,11 +71,45 @@ void portal_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
     }
 }
 
+/* 1.1: a portal's own cell: from any cell of its sheet, down to the lowest, then along its axis to the most negative.
+ * 0 if x,y,z is not portal */
+static int portal_key(const World *w, int32_t x, int32_t y, int32_t z, int32_t k[3])
+{
+    bid_t id = world_get(w, x, y, z);
+    int ax, n;
+    if (!is_portal(id)) return 0;
+    ax = strstr(BLOCKS[id].props, "axis=x") != NULL;
+    for (n = 0; n < 8 && is_portal(world_get(w, x, y - 1, z)); n++) y--;
+    for (n = 0; n < 8 && is_portal(world_get(w, x - ax, y, z - !ax)); n++) { x -= ax; z -= !ax; }
+    k[0] = x; k[1] = y; k[2] = z;
+    return 1;
+}
+
+static int link_find(const Sim *s, const int32_t k[3])
+{
+    int i;
+    for (i = 0; i < s->port_links; i++)
+        if (s->port_link[i][0] == k[0] && s->port_link[i][1] == k[1] && s->port_link[i][2] == k[2]) return i;
+    return -1;
+}
+
+/* 1.1: remembers that portal a leads to portal b, in place of what a led to before */
+static void link_set(Sim *s, const int32_t a[3], const int32_t b[3])
+{
+    int i = link_find(s, a);
+    if (i < 0) {
+        if (s->port_links < PORT_LINK_MAX) i = s->port_links++;
+        else { i = s->port_link_next; s->port_link_next = (uint8_t)((s->port_link_next + 1) % PORT_LINK_MAX); }
+    }
+    s->port_link[i][0] = a[0]; s->port_link[i][1] = a[1]; s->port_link[i][2] = a[2];
+    s->port_link[i][3] = b[0]; s->port_link[i][4] = b[1]; s->port_link[i][5] = b[2];
+}
+
 /* once a tick: count the time spent standing in a portal, and go through */
 uint32_t portal_tick(World *w, Sim *s)
 {
     int32_t px = fx_floor(s->pl.x), py = fx_floor(s->pl.y), pz = fx_floor(s->pl.z);
-    int in = is_portal(world_get(w, px, py, pz)) || is_portal(world_get(w, px, py + 1, pz));
+    int in = is_portal(world_get(w, px, py, pz)) || is_portal(world_get(w, px, py + 1, pz)), link;
     if (!in) { s->portal = 0; s->port_cool = 0; return 0; }
     if (s->port_cool || s->port_build) return 0;        /* step out first */
     if (!s->portal) sim_sound(s, SND_PORTAL, px, py, pz, 1);   /* 0.9.1: stepping in, the hum rises */
@@ -84,7 +118,11 @@ uint32_t portal_tick(World *w, Sim *s)
     s->port_cool = 1;
     s->port_build = 1;
     s->riding = 0;
-    if (IN_NETHER(px)) {
+    s->port_has_from = (uint8_t)(portal_key(w, px, py, pz, s->port_from) || portal_key(w, px, py + 1, pz, s->port_from));
+    if (s->port_has_from && (link = link_find(s, s->port_from)) >= 0) {   /* 1.1: been through it before: to its partner */
+        s->pl.x = FXI(s->port_link[link][3]) + 2048;
+        s->pl.z = FXI(s->port_link[link][5]) + 2048;
+    } else if (IN_NETHER(px)) {
         int32_t ox = (px - NETHER_MID) * 8, oz = pz;   /* 0.9.3: kept inside the overworld (and the numbers), not past
                                                          * its edge into the Nether or wrapped round */
         if (ox < -NETHER_X0) ox = -NETHER_X0;
@@ -138,6 +176,11 @@ void portal_arrive(World *w, Sim *s)
         }
         fill(w, s, x, y, z, 1);
         bx = x; by = y; bz = z;
+    }
+    if (s->port_has_from) {                             /* 1.1: the two portals now lead to each other */
+        int32_t k[3];
+        if (portal_key(w, bx, by, bz, k)) { link_set(s, s->port_from, k); link_set(s, k, s->port_from); }
+        s->port_has_from = 0;
     }
     {                                                   /* step out in front of it: the side across its sheet */
         int ax = strstr(BLOCKS[world_get(w, bx, by, bz)].props, "axis=x") != NULL;

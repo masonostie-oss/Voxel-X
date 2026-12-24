@@ -65,6 +65,31 @@ static int targets_player(const Mob *m)
     return MOBS[m->kind].hostile;
 }
 
+static int free_cell(const World *w, int32_t x, int32_t y, int32_t z);
+
+/* 1.1: a tame wolf left behind lands on a safe cell by the player: its own cell or one of the 24 round it, with
+ * solid ground under it, room for its body, and no fire, lava or water. Returns 0 (it stays) if there is none */
+static int wolf_safe(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    bid_t a = world_get(w, x, y, z), b = world_get(w, x, y + 1, z), g = world_get(w, x, y - 1, z);
+    if (!free_cell(w, x, y, z)) return 0;
+    if (state_base(a) == B_FIRE || state_base(b) == B_FIRE || BLOCKS[g].liquid || state_base(g) == B_CACTUS) return 0;
+    return 1;
+}
+
+static int wolf_catch_up(const World *w, const Sim *s, Mob *m)
+{
+    int32_t px = fx_floor(s->pl.x), py = fx_floor(s->pl.y), pz = fx_floor(s->pl.z), r, i, k;
+    if (wolf_safe(w, px, py, pz)) { m->b.x = s->pl.x; m->b.y = s->pl.y; m->b.z = s->pl.z; return 1; }
+    for (r = 1; r <= 2; r++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
+        if (i > -r && i < r && k > -r && k < r) continue;   /* the ring at distance r only */
+        if (!wolf_safe(w, px + i, py, pz + k)) continue;
+        m->b.x = FXI(px + i) + 2048; m->b.y = FXI(py); m->b.z = FXI(pz + k) + 2048;
+        return 1;
+    }
+    return 0;
+}
+
 /* 0.8: a creature that would attack the player, within r blocks each way (a bed will not let anyone sleep then) */
 int mob_monster_near(const Sim *s, fx32 x, fx32 y, fx32 z, int r)
 {
@@ -832,7 +857,7 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
         if (!(m->extra & MX_SADDLE)) {
             if (it != I_SADDLE) return 0;
             m->extra |= MX_SADDLE;
-            if (!s->creative) memset(k, 0, sizeof(*k));
+            if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));   /* 1.1: saddles stack, so one is used */
             *ev |= SIM_EV_PLACED;
         } else if (!s->riding) {
             s->riding = (uint8_t)(IDX(s, m) + 1);
@@ -1066,8 +1091,8 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             }
         } else {
             m->foe = 0;
-            if (len3(dx, 0, dz) > FXI(12) && s->pl.on_ground) {   /* left behind: it catches up at once */
-                m->b.x = p->x; m->b.y = p->y; m->b.z = p->z; m->b.vx = m->b.vy = m->b.vz = 0;
+            if (len3(dx, 0, dz) > FXI(12) && s->pl.on_ground && wolf_catch_up(w, s, m)) {   /* left behind: it catches up at once */
+                m->b.vx = m->b.vy = m->b.vz = 0;                    /* 1.1: only onto safe ground; else it walks on */
                 m->extra &= (uint8_t)~MX_PATH;
             } else if (len3(dx, 0, dz) > FXI(3)) { m->b.yaw = steer(w, s, m, p->x, p->y, p->z); in.fwd = 1; }
         }
