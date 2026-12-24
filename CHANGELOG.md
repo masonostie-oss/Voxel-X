@@ -138,7 +138,7 @@ Everything below is planned and can change.
 
 ### On the way to 2.0
 - **1.2.3:** the engine part three: worlds can be 384 tall in memory and in saves (they still play 128 tall until 2.0), the DSi keeps only the sections near you, and saves no longer stop at 1,024 regions. New worlds can be Limited (3,000 by 3,000) or Unlimited, and a limited world can be made unlimited later. Unlimited worlds get an edge about 250,000 blocks out, and the Ashlands a matching one; worlds from before open as Unlimited.
-- **1.2.4:** a speed pass on the DSi, then making its program smaller.
+- **1.2.4:** a speed pass on the DSi, then making its program smaller, with the useful ideas of the well-known PC speed mods (such as skipping creatures you can't see).
 - **1.3:** 16-colour textures on the DSi, then new stones and ores, including nitre for gunpowder.
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths; and another look at big paintings on the DSi.
 - **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
