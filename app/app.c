@@ -19,7 +19,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.2.5"
+#define VERSION "1.3"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -114,6 +114,7 @@ static struct {
     int pad_look, pad_invert, pad_rumble;   /* 0.9.2 (PC): stick look speed 1..5, invert it, vibration */
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
+    int spy;                            /* 1.3: looking through a spyglass this frame (use held with one in hand) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
     char wfolder[64];                   /* 0.9: the world picked in the worlds list */
     WorldInfo winfo;
@@ -144,8 +145,9 @@ static ReplayRun *rp_run;               /* 0.7.5: Check replay, a few ticks a fr
 static MapStore maps;                   /* 0.8.3: held maps, about 66 KB: MAP_CACHE in memory, the rest on the card */
 static void held_map_tick(void);
 
-static uint16_t tex_px[T_COUNT][256];
-static uint16_t item_px[I_END - I_STICK][256];
+/* 1.3: the pictures the menus draw from, in one block from malloc (about 270 KB, and more with every block): as fixed
+ * arrays they sat in the DSi program, which has a size limit (see the guide) */
+static uint16_t (*tex_px)[256], (*item_px)[256];
 
 /* ---------------------------------------------------------------- drawing */
 static void fill(Canvas *c, int x, int y, int w, int h, uint16_t col)
@@ -223,7 +225,7 @@ static const char *item_name(item_t it)
  * view (1,1,1) into the block's boxes; the first face it meets gives the texel, shaded per side.
  * Slabs and stairs keep their shape; a door is both halves side by side in a door's outline;
  * plants, torches, wire, levers and buttons stay flat pictures. Built once per block. */
-static uint16_t blk_px[B_COUNT][256];
+static uint16_t (*blk_px)[256];                     /* 1.3: in the same block as tex_px */
 static uint8_t blk_kind[B_COUNT];                  /* 0 not built yet, 1 flat picture, 2 drawn here */
 
 static uint16_t shade_px(uint16_t p, int k)        /* k in 32nds */
@@ -1996,6 +1998,16 @@ static void uses_text(char *buf, size_t n)
     if (t && t->uses) snprintf(buf, n, "Uses left: %d/%d", t->uses - k->used, t->uses);
 }
 
+/* 1.3: the DSi's shorter line beside the small map, "left: 120/250" (it cut "Uses left" one letter too far in) */
+int app_uses_line(char *buf, size_t n)
+{
+    const char *at;
+    uses_text(buf, n);
+    if (!buf[0] || !(at = strstr(buf, "left"))) return 0;
+    memmove(buf, at, strlen(at) + 1);
+    return 1;
+}
+
 /* worn armor, one short bar a piece: what is left of each */
 static void draw_wear(Canvas *c, int x, int y)
 {
@@ -2189,6 +2201,8 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 
     A.ms_total = (int)(((unsigned)A.ms_total + (unsigned)ms) & 0x3FFFFFFFu);   /* 0.9: the falling rain's clock */
     A.zoomed = A.p.is_ds ? A.zoom_on : (in->held & K_ZOOM) != 0;   /* 0.7.5: hold C on the PC; a button on the DSi */
+    A.spy = A.sim.inv.s[A.sim.inv.sel].item == I_SPYGLASS && (in->held & K_PLACE) != 0;   /* 1.3: twice the Zoom button's reach */
+    if (A.spy) A.zoomed = 1;
     if (A.p.is_ds) {                                    /* bottom screen */
         /* stylus: tap a slot, or drag anywhere above the hotbar to look */
         if (in->ptr_down) {
@@ -2288,8 +2302,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
                 if (map_mode() == 0) {                       /* beside the small map: what you hold and what you wear */
                     snprintf(buf, sizeof(buf), "%.21s", item_name(sim_held(&A.sim)));
                     text(bot, 124, 36, buf, COL(31, 31, 22), 1);
-                    uses_text(buf, sizeof(buf));
-                    if (buf[0]) text(bot, 124, 48, buf + 6, COL(22, 26, 22), 1);   /* "left: 120/250" */
+                    if (app_uses_line(buf, sizeof(buf))) text(bot, 124, 48, buf, COL(22, 26, 22), 1);   /* "left: 120/250" */
                     if (!A.sim.creative) {
                         snprintf(buf, sizeof(buf), "Armor: %d", sim_armor(&A.sim));
                         if (sim_armor(&A.sim)) text(bot, 124, 66, buf, COL(24, 24, 26), 1);
@@ -2502,7 +2515,11 @@ static const item_t ITEM_ROWS[] = {
     B_SPRUCE_LOG, B_SPRUCE_PLANKS, B_SPRUCE_SLAB, B_SPRUCE_STAIRS, B_SPRUCE_DOOR, B_SPRUCE_PLATE, B_SPRUCE_BUTTON, ROW,
     B_COBBLE, B_MOSSY_COBBLE, B_COBBLE_SLAB, B_COBBLE_STAIRS, B_STONE, B_STONE_PLATE, B_BUTTON, B_STONE_SLAB, B_SMOOTH_STONE, ROW,
     B_SANDSTONE, B_SANDSTONE_SLAB, B_BRICK, B_GLASS, B_BOOKSHELF, B_IRON_DOOR, ROW,
-    B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK,
+    B_GRANITE, B_POLISHED_GRANITE, B_DIORITE, B_POLISHED_DIORITE, B_ANDESITE, B_POLISHED_ANDESITE, B_TUFF, B_CALCITE, ROW,   /* 1.3 */
+    B_DEEPSLATE, B_COBBLED_DEEPSLATE, B_POLISHED_DEEPSLATE, B_DEEPSLATE_BRICKS, B_DEEPSLATE_TILES, B_CHISELED_DEEPSLATE, ROW,
+    B_TINTED_GLASS, B_AMETHYST_BLOCK, ROW,
+    B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK, B_COPPER_BLOCK, B_EMERALD_BLOCK, B_COAL_BLOCK, ROW,
+    B_RAW_IRON_BLOCK, B_RAW_GOLD_BLOCK, B_RAW_COPPER_BLOCK,
     GROUP(G_HOME),
     B_TABLE, B_FURNACE, B_CHEST, B_BED, B_JUKEBOX, B_NOTE_BLOCK, ROW,
     B_TORCH, B_LAMP, B_JACK_O_LANTERN, ROW,
@@ -2517,7 +2534,8 @@ static const item_t ITEM_ROWS[] = {
     B_GRASS, B_DIRT, B_SAND, B_GRAVEL, B_CLAY, B_SNOW, B_SNOW_LAYER, B_ICE, B_OBSIDIAN, B_BEDROCK, ROW,
     B_LEAVES, B_BIRCH_LEAVES, B_SPRUCE_LEAVES, B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, ROW,
     B_TALL_GRASS, B_FERN, B_DEAD_BUSH, B_DANDELION, B_ROSE, B_SUGAR_CANE, B_CACTUS, B_PUMPKIN, B_BROWN_MUSHROOM, B_RED_MUSHROOM, ROW,
-    B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, ROW,
+    B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, ROW,
+    B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_AMETHYST_CLUSTER, ROW,   /* 1.3 */
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,
     B_WATER, I_WATER_BUCKET, I_LAVA_BUCKET, B_SPONGE, B_COBWEB, B_SPAWNER, B_LOCKED_CHEST,
     GROUP(G_SPARK),
@@ -2531,14 +2549,15 @@ static const item_t ITEM_ROWS[] = {
     I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD, I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, ROW,
     I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS, ROW,
     I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
-    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP,
+    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP, I_SPYGLASS,
     GROUP(G_FOOD),
     I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, ROW,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_RAW_FISH, I_COOKED_FISH, ROW,
     I_SEEDS, I_WHEAT, I_SUGAR, I_EGG, I_MILK_BUCKET, I_BOWL,
     GROUP(G_ITEMS),
     I_STICK, I_COAL, I_CHARCOAL, I_FLINT, I_BRICK, I_CLAY_BALL, I_SNOWBALL, ROW,
-    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, ROW,
+    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, I_COPPER_INGOT, I_EMERALD, ROW,
+    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_NITRE, I_AMETHYST_SHARD, ROW,                                              /* 1.3 */
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_GUNPOWDER, ROW,
     I_PAPER, I_BOOK,
     ROWS_END
@@ -3690,7 +3709,7 @@ static void pano_frame(int ms)
         A.w.checkpoint = NULL;
         init_world_mem();
         world_reset(&A.w, PANO_SEED, NULL);
-        A.w.gen = GEN_VERSION;
+        A.w.gen = PANO_GEN;
         world_set_center(&A.w, floor_shift(PANO_X, 4), floor_shift(PANO_Z, 4));
         A.pano = PANO_LOAD;
     }
@@ -4439,6 +4458,13 @@ void app_init(const Platform *p)
     char root[SAVE_PATH_MAX];
     memset(&A, 0, sizeof(A));
     A.p = *p;
+    if (!tex_px) {                                      /* 1.3: made once, kept for good; the first thing the game asks for */
+        uint16_t (*all)[256] = (uint16_t (*)[256])calloc((size_t)(T_COUNT + (I_END - I_STICK) + B_COUNT), sizeof(*all));
+        if (!all) exit(1);                              /* no memory at all before the game has begun: nothing to show */
+        tex_px = all;
+        item_px = all + T_COUNT;
+        blk_px = all + T_COUNT + (I_END - I_STICK);
+    }
     for (i = 0; i < T_COUNT; i++) tex_generate(i, tex_px[i]);
     for (i = 0; i < T_COUNT; i++)                       /* 0.9.6: grass and oak leaves are drawn pale for the biome tint; */
         if (tex_tinted(i)) {                            /* menus and the map show them in a plains green */
@@ -4593,7 +4619,8 @@ void app_scene(Scene *s)
     }
     s->held = sim_held(&A.sim);
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
-    s->fov = A.p.is_ds ? (A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
+    s->fov = A.p.is_ds ? (A.spy ? 10 : A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
+    if (A.spy && !A.p.is_ds) s->fov = 10;              /* 1.3: a spyglass (the Zoom key gives a quarter of the view) */
     if (!A.p.is_ds && !A.zoomed) s->fov += s->fov * A.fov_kick / 1000;   /* 0.9.4: up to a tenth wider while sprinting */
     if (A.sneak_now) s->ey -= 328;   /* 0.9.4: the eye dips 0.08 while sneaking, as in Beta */
     if (A.bobbing && A.bob_amp) {                       /* 0.9.4: view bobbing, Beta's: a step's dip and a sway side to side */

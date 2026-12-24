@@ -83,25 +83,32 @@ static uint16_t cobble_px(int t, int x, int y, const uint8_t *k, int moss)
 }
 
 /* ---- ores: stone with lumps of the ore, each lit at its top left and shadowed at its lower right ---- */
-static const int8_t ORE_AT[6][6][3] = {                                 /* x, y and shape of each lump */
+static const int8_t ORE_AT[9][6][3] = {                                 /* x, y and shape of each lump */
     { { 1, 1, 0 }, { 9, 0, 1 }, { 5, 6, 2 }, { 12, 7, 0 }, { 0, 11, 1 }, { 8, 12, 2 } },   /* coal */
     { { 2, 1, 1 }, { 10, 3, 3 }, { 6, 7, 2 }, { 0, 9, 3 }, { 11, 11, 1 }, { 0, 0, 9 } },   /* iron */
     { { 1, 2, 3 }, { 9, 1, 1 }, { 5, 8, 3 }, { 12, 8, 2 }, { 1, 12, 1 }, { 0, 0, 9 } },   /* gold */
     { { 2, 2, 4 }, { 10, 4, 3 }, { 5, 9, 3 }, { 12, 11, 4 }, { 0, 0, 9 }, { 0, 0, 9 } },  /* diamond */
     { { 1, 1, 2 }, { 8, 0, 4 }, { 12, 5, 1 }, { 4, 7, 3 }, { 10, 11, 2 }, { 1, 12, 4 } },  /* lapis */
-    { { 2, 1, 4 }, { 9, 2, 1 }, { 13, 8, 4 }, { 5, 7, 2 }, { 0, 12, 3 }, { 8, 12, 4 } } }; /* redstone */
-static const uint8_t ORE_COL[6][3][3] = {                              /* light, body, dark */
+    { { 2, 1, 4 }, { 9, 2, 1 }, { 13, 8, 4 }, { 5, 7, 2 }, { 0, 12, 3 }, { 8, 12, 4 } },   /* redstone */
+    { { 1, 0, 2 }, { 9, 1, 0 }, { 4, 6, 1 }, { 12, 7, 3 }, { 1, 11, 0 }, { 8, 12, 2 } },  /* 1.3: copper */
+    { { 3, 1, 4 }, { 11, 3, 3 }, { 6, 9, 4 }, { 0, 0, 9 }, { 0, 0, 9 }, { 0, 0, 9 } },    /* emerald: three small crystals */
+    { { 0, 1, 1 }, { 7, 0, 0 }, { 12, 4, 2 }, { 3, 6, 0 }, { 9, 9, 1 }, { 2, 12, 2 } } }; /* nitre: a pale crust */
+static const uint8_t ORE_COL[9][3][3] = {                              /* light, body, dark */
     { { 100, 100, 108 }, { 46, 46, 50 }, { 18, 18, 20 } },
     { { 242, 216, 192 }, { 214, 172, 140 }, { 150, 104, 80 } },
     { { 255, 250, 170 }, { 248, 210, 52 }, { 184, 130, 14 } },
     { { 226, 255, 252 }, { 92, 230, 222 }, { 26, 144, 146 } },
     { { 100, 140, 238 }, { 36, 74, 190 }, { 16, 32, 112 } },
-    { { 255, 124, 112 }, { 216, 24, 20 }, { 126, 8, 8 } } };
+    { { 255, 124, 112 }, { 216, 24, 20 }, { 126, 8, 8 } },
+    { { 240, 160, 110 }, { 196, 104, 66 }, { 82, 150, 120 } },           /* 1.3: copper, its dark edge gone green */
+    { { 170, 255, 190 }, { 40, 200, 90 }, { 10, 110, 50 } },
+    { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } } };
 /* lump shapes, as bits of a 4x3 box (bit = row * 4 + col): a round lump, two crooked ones, a small one, a cross */
 static const uint16_t LUMP[5] = { 0x6F6, 0x673, 0xE72, 0x073, 0x272 };
 static void ore_tex(int t, uint16_t out[256])
 {
-    static const uint8_t OF[] = { T_COAL_ORE, T_IRON_ORE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAPIS_ORE, T_REDSTONE_ORE };
+    static const uint8_t OF[] = { T_COAL_ORE, T_IRON_ORE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAPIS_ORE, T_REDSTONE_ORE,
+                                  T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE };
     uint8_t m[256];
     int o = 0, i, x, y;
     while (OF[o] != t) o++;
@@ -122,7 +129,7 @@ static void ore_tex(int t, uint16_t out[256])
         else if (!up || !lf) c = (!dn || !rt) ? tonek(k[1], 0) : speck(t, x, y, k[0][0], k[0][1], k[0][2], 4);
         else if (!dn || !rt) c = tonek(k[2], 0);
         else c = speck(t, x, y, k[1][0], k[1][1], k[1][2], 6);
-        if (o == 3 && m[y * 16 + x] && up && lf && dn && rt) c = rgb(250, 255, 255);   /* a diamond's sparkle */
+        if ((o == 3 || o == 7) && m[y * 16 + x] && up && lf && dn && rt) c = o == 3 ? rgb(250, 255, 255) : rgb(220, 255, 230);   /* a sparkle */
         out[y * 16 + x] = c;
     }
 }
@@ -210,6 +217,115 @@ static uint16_t metal_px(int t, int x, int y)
     default:                                                             /* lapis: deep blue with flecks of gold */
         if (th(t, x, y) % 19 == 0) return rgb(226, 196, 80);
         return tonek(k, q((vn(t, x, y, 4) - 128) / 6, 4));
+    }
+}
+
+/* ---- 1.3: new stones, shale and its family, metal and gem blocks, amethyst and tinted glass. Each keeps to a few
+ * colours, so the DSi holds it in 16 (see tex_upload) ---- */
+static const uint8_t STONE13[8][3] = { { 150, 100, 82 }, { 150, 100, 82 }, { 196, 194, 190 }, { 196, 194, 190 },
+                                       { 132, 132, 134 }, { 132, 132, 134 }, { 108, 110, 100 }, { 222, 222, 214 } };
+static uint16_t speckled(int t, int x, int y, const uint8_t *k, const uint8_t *fleck, int often)
+{
+    uint32_t h = th(t, x, y);
+    int v = q((vn(t, x, y, 4) - 128) / 8 + (vn(t + 7, x, y, 2) - 128) / 14, 6);
+    if (fleck && h % (uint32_t)often == 0) return tonek(fleck, (int)((h >> 8) % 3) * 6 - 6);
+    return tonek(k, v < -12 ? -12 : v > 12 ? 12 : v);
+}
+static uint16_t polished(int t, int x, int y, const uint8_t *k)    /* a smooth face with a bevel and a little grain */
+{
+    int v = (vn(t, x, y, 4) - 128) / 20;
+    if (x == 0 || y == 0) return tonek(k, 12);
+    if (x == 15 || y == 15) return tonek(k, -18);
+    if (x == 1 || y == 1) return tonek(k, 6);
+    if (x == 14 || y == 14) return tonek(k, -8);
+    return tonek(k, q(v, 4) < -4 ? -4 : q(v, 4) > 4 ? 4 : q(v, 4));
+}
+static const uint8_t SHALE[3] = { 74, 74, 82 };
+static uint16_t new_stone_px(int t, int x, int y)
+{
+    static const uint8_t GRANITE_FL[3] = { 196, 140, 120 }, DIORITE_FL[3] = { 96, 96, 100 }, ANDESITE_FL[3] = { 160, 160, 162 };
+    static const uint8_t COPPER[3] = { 200, 112, 78 }, EMERALD[3] = { 44, 190, 96 }, AMETHYST[3] = { 150, 96, 206 };
+    uint32_t h = th(t, x, y);
+    int v;
+    switch (t) {
+    case T_GRANITE:   return speckled(t, x, y, STONE13[0], GRANITE_FL, 7);
+    case T_DIORITE:   return speckled(t, x, y, STONE13[2], DIORITE_FL, 5);
+    case T_ANDESITE:  return speckled(t, x, y, STONE13[4], ANDESITE_FL, 9);
+    case T_POLISHED_GRANITE: case T_POLISHED_DIORITE: case T_POLISHED_ANDESITE:
+        return polished(t, x, y, STONE13[t - T_GRANITE]);
+    case T_TUFF:                                        /* grey-green ash, with small dark pits */
+        if (h % 13 == 0 || (vn(t + 3, x, y, 2) > 214)) return tone(66, 68, 60, 0);
+        return speckled(t, x, y, STONE13[6], NULL, 1);
+    case T_CALCITE:                                     /* chalk white, with faint grey seams */
+        v = vn(t + 5, x, y, 4);
+        if (v > 120 && v < 130) return tone(186, 186, 180, 0);
+        return tonek(STONE13[7], (int)(h % 3) * 3 - 3);
+    case T_SHALE:                                       /* dark rock in thin flat layers */
+        v = (int)(th(t, 0, y) % 3) * 6 - 6 + ((y & 3) == 3 ? -10 : 0) + q((vn(t, x, y, 4) - 128) / 16, 4);
+        return tonek(SHALE, v);
+    case T_COBBLED_SHALE: { static const uint8_t K[3] = { 84, 84, 92 }; return cobble_px(t, x, y, K, 0); }
+    case T_POLISHED_SHALE: return polished(t, x, y, SHALE);
+    case T_SHALE_BRICKS: {                              /* small bricks, four rows */
+        int row = y / 4, yy = y % 4, off = (row & 1) * 4;
+        if (yy == 3 || (x + off) % 8 == 7) return tone(40, 40, 46, 0);
+        return tonek(SHALE, (int)(th(t, ((x + off) & 15) / 8, row) % 3) * 5 - 5 + (yy == 0 ? 8 : 0));
+    }
+    case T_SHALE_TILES:                                 /* square tiles, four a side */
+        if ((x & 3) == 3 || (y & 3) == 3) return tone(38, 38, 44, 0);
+        return tonek(SHALE, (int)(th(t, x / 4, y / 4) % 3) * 5 - 5 + (((x & 3) == 0 || (y & 3) == 0) ? 7 : 0));
+    case T_CHISELED_SHALE: {                            /* a carved square inside a square */
+        int e = x < y ? (x < 15 - y ? x : 15 - y) : (y < 15 - x ? y : 15 - x);   /* steps in from the nearest edge */
+        if (e == 0) return tonek(SHALE, 10);
+        if (e == 1 || e == 5) return tone(40, 40, 46, 0);
+        if (e == 2 || e == 6) return tonek(SHALE, 12);
+        return tonek(SHALE, e > 6 ? -4 : 0);
+    }
+    case T_COAL_BLOCK:                                  /* packed black coal with grey glints */
+        if (x == 0 || y == 0) return tone(52, 52, 56, 0);
+        if (x == 15 || y == 15) return tone(14, 14, 16, 0);
+        if (h % 11 == 0) return tone(104, 104, 112, 0);
+        return tone(30, 30, 34, (int)(th(t, x / 3, y / 3) % 3) * 6 - 6);
+    case T_RAW_IRON_BLOCK: case T_RAW_GOLD_BLOCK: case T_RAW_COPPER_BLOCK: {   /* rough lumps pressed together */
+        static const uint8_t RAW[3][3] = { { 196, 166, 140 }, { 226, 170, 50 }, { 184, 100, 66 } };
+        const uint8_t *k = RAW[t - T_RAW_IRON_BLOCK];
+        return cobble_px(t, x, y, k, 0);
+    }
+    case T_COPPER_BLOCK:                                /* a bright sheet with four plates and the odd green fleck */
+        if (x == 0 || y == 0) return tonek(COPPER, 14);
+        if (x == 15 || y == 15) return tonek(COPPER, -24);
+        if (x == 7 || y == 7) return tonek(COPPER, -16);
+        if (x == 8 || y == 8) return tonek(COPPER, 8);
+        if (h % 37 == 0) return tone(90, 160, 130, 0);
+        return tonek(COPPER, (int)(th(t, x / 4, y) % 3) * 4 - 4);
+    case T_EMERALD_BLOCK:                               /* cut green stone, diamond-shaped facets */
+        if (x == 0 || y == 0) return tonek(EMERALD, 14);
+        if (x == 15 || y == 15) return tonek(EMERALD, -26);
+        v = ((x + y) & 7) == 0 || ((x - y + 16) & 7) == 0;
+        return tonek(EMERALD, v ? -18 : (((x + y) >> 3) + ((x - y + 16) >> 3)) & 1 ? 10 : 0);
+    case T_AMETHYST_BLOCK: case T_BUDDING_AMETHYST: {   /* purple crystal grain, lit from the top left */
+        int g = (x * 2 + y) / 5 + (x - y * 2 + 32) / 6;
+        v = (int)(th(t, g, 0) % 4) * 6 - 9;
+        if ((x * 2 + y) % 5 == 0) v -= 12;
+        if (t == T_BUDDING_AMETHYST && th(t + 1, x / 3, y / 3) % 5 == 0 && (x % 3) && (y % 3)) return tone(232, 200, 255, 0);   /* buds */
+        return tonek(AMETHYST, v);
+    }
+    case T_AMETHYST_CLUSTER: {                          /* three crystals standing up, seen from the side */
+        static const int8_t C[3][3] = { { 4, 9, 2 }, { 8, 2, 3 }, { 12, 7, 2 } };   /* x, top row, half width */
+        int i;
+        for (i = 0; i < 3; i++) {
+            int dx = x - C[i][0], w = C[i][2] - (y < C[i][1] + 2 ? (C[i][1] + 2 - y) / 1 : 0);
+            if (y < C[i][1] || dx < -w || dx > w || w < 0) continue;
+            return dx < 0 ? tone(214, 168, 255, y < C[i][1] + 3 ? 10 : 0) : dx == 0 ? tone(250, 230, 255, 0) : tonek(AMETHYST, -10);
+        }
+        return 0;
+    }
+    case T_TINTED_GLASS:                                /* a dark frame; inside, see-through with a smoky haze */
+        if (x == 0 || y == 0) return rgb(96, 82, 116);
+        if (x == 15 || y == 15) return rgb(30, 24, 40);
+        if (x == 1 || y == 1) return rgb(58, 48, 74);
+        if (((x + y) & 1) && ((x ^ y) & 2)) return rgb(44, 36, 58);   /* the haze: a quarter of the texels */
+        return 0;
+    default: return rgb(255, 0, 255);
     }
 }
 
@@ -359,8 +475,13 @@ static uint16_t wool_px(int t, const uint8_t *k, int x, int y)
 void tex_generate(int t, uint16_t out[256])
 {
     int x, y;
-    if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE) {
+    if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE
+        || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE) {
         ore_tex(t, out);
+        return;
+    }
+    if (t >= T_GRANITE) {                               /* 1.3 */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) out[y * 16 + x] = new_stone_px(t, x, y);
         return;
     }
     for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
@@ -1074,6 +1195,49 @@ void item_icon(item_t it, uint16_t out[256])
     case I_DIAMOND: {
         uint16_t P[6] = { px(250, 255, 255), px(180, 255, 250), px(100, 232, 224), px(70, 206, 200), px(40, 160, 160), px(20, 110, 116) };
         art(out, GEM, "SLMmDd", P);
+        return;
+    }
+    case I_RAW_IRON: case I_RAW_GOLD: case I_RAW_COPPER: case I_NITRE: {   /* 1.3: rough lumps, and a crumbly white crust */
+        static const uint8_t K[4][3][3] = { { { 236, 214, 196 }, { 196, 166, 140 }, { 120, 98, 84 } },
+                                            { { 255, 230, 130 }, { 226, 170, 50 }, { 150, 100, 20 } },
+                                            { { 236, 150, 110 }, { 184, 98, 64 }, { 90, 120, 96 } },
+                                            { { 255, 255, 250 }, { 230, 226, 212 }, { 160, 156, 144 } } };
+        int k = it == I_NITRE ? 3 : it - I_RAW_IRON;
+        uint16_t P[3];
+        P[0] = px(K[k][0][0], K[k][0][1], K[k][0][2]); P[1] = px(K[k][1][0], K[k][1][1], K[k][1][2]); P[2] = px(K[k][2][0], K[k][2][1], K[k][2][2]);
+        art(out, LUMP16, "Lmd", P);
+        for (y = 4; y < 14; y++) for (x = 1; x < 15; x++)       /* pits and glints */
+            if (out[y * 16 + x] == P[1] && h16(x, y) % 7 == 0) out[y * 16 + x] = h16(y, x) & 1 ? P[0] : P[2];
+        return;
+    }
+    case I_COPPER_INGOT: {
+        uint16_t P[5] = { px(255, 214, 180), px(236, 156, 112), px(204, 110, 74), px(160, 76, 50), px(104, 48, 30) };
+        art(out, INGOT, "SLMDd", P);
+        return;
+    }
+    case I_EMERALD: {
+        uint16_t P[6] = { px(230, 255, 236), px(150, 250, 180), px(60, 214, 110), px(40, 184, 90), px(20, 130, 60), px(10, 86, 40) };
+        art(out, GEM, "SLMmDd", P);
+        return;
+    }
+    case I_AMETHYST_SHARD: {                            /* a long crystal, lit along one side */
+        static const char *const SHARD[16] = {
+            "................", "..........dd....", ".........dLmd...", "........dLmmd...",
+            ".......dLmmd....", "......dLmmd.....", ".....dLmmd......", "....dLmmMd......",
+            "...dLmmMd.......", "...dSmMd........", "..dLmMd.........", "..dmMd..........",
+            "..dMd...........", "...d............", "................", "................" };
+        uint16_t P[5] = { px(255, 240, 255), px(222, 180, 255), px(170, 116, 226), px(120, 72, 180), px(70, 36, 110) };
+        art(out, SHARD, "SLmMd", P);
+        return;
+    }
+    case I_SPYGLASS: {                                  /* a copper tube with a purple lens at its wide end */
+        static const char *const SPY[16] = {
+            "................", "...........aaa..", "..........aLLa..", ".........cLLMa..",
+            "........cLMMa...", ".......cLMMc....", "......cLMMc.....", ".....cLMDc......",
+            "....cLMDc.......", "...cLMDc........", "..cLMDc.........", "..cMDc..........",
+            "..cDc...........", "...c............", "................", "................" };
+        uint16_t P[5] = { px(170, 116, 226), px(244, 180, 140), px(204, 110, 74), px(150, 70, 44), px(96, 44, 26) };
+        art(out, SPY, "aLMDc", P);
         return;
     }
     case I_COAL: case I_CHARCOAL: {                     /* coal: grey glints on black; charcoal: brown, with the wood's grain */

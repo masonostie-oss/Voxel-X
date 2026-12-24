@@ -32,7 +32,8 @@ static int colour_of_base(int b)
     if (b == B_SAND || b == B_GRAVEL || b == B_SOUL_SAND) return MC_SAND;
     if (IS_WOOL(b) || b == B_BED || b == B_COBWEB || b == B_SPONGE) return MC_CLOTH;
     if (b == B_ICE) return MC_ICE;
-    if (b == B_IRON_BLOCK || b == B_GOLD_BLOCK || b == B_DIAMOND_BLOCK || b == B_IRON_DOOR) return MC_IRON;
+    if (b == B_IRON_BLOCK || b == B_GOLD_BLOCK || b == B_DIAMOND_BLOCK || b == B_IRON_DOOR || b == B_COPPER_BLOCK
+        || b == B_EMERALD_BLOCK) return MC_IRON;                 /* 1.3: copper and emerald blocks too */
     if (IS_LEAVES(b) || b == B_CACTUS || b == B_PUMPKIN || b == B_JACK_O_LANTERN || b == B_WHEAT) return MC_FOLIAGE;
     if (b == B_SNOW || b == B_SNOW_LAYER) return MC_SNOW;
     if (b == B_CLAY) return MC_CLAY;
@@ -46,7 +47,7 @@ static int colour_of_base(int b)
         return MC_WOOD;
     /* Beta draws nothing for glass, glowstone, cake, portals, ladders and the little redstone parts */
     if (b == B_AIR || b == B_GLASS || b == B_GLOWSTONE || b == B_CAKE || b == B_PORTAL || b == B_LADDER
-        || b == B_PAINTING) return MC_NONE;
+        || b == B_PAINTING || b == B_TINTED_GLASS || b == B_AMETHYST_CLUSTER) return MC_NONE;   /* 1.3: glass and crystal */
     if (bi->flags & BF_PLANT) return MC_FOLIAGE;        /* flowers, grass, saplings, mushrooms, sugar cane */
     if (bi->solid || bi->opaque) return MC_STONE;       /* stone, ores, bricks, furnaces, pistons, the Nether ... */
     return MC_NONE;                                     /* torches, wire, levers, buttons, repeaters */

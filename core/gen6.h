@@ -36,5 +36,6 @@ int  g6_open(uint64_t seed, int32_t x, int y, int32_t z);   /* would caves or la
 int  g6_springs(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* nonzero if lava */
 int  g6_dungeon(uint64_t seed, int32_t cx, int32_t cz, Dungeon *d);   /* gen_dungeon for terrain 6 */
 void g6_nether(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);  /* after nether_section */
+int  g7_extras(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);  /* 1.3: terrain 7's stones and ores */
 
 #endif

@@ -3,6 +3,20 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.3, new stones and ores
+
+- **16-colour DSi textures:** `tex_upload` (plat/ds/main.c) sends a texture with 16 colours or fewer (colour 0 see-through where it has holes) as GL_RGB16, 4 bits a texel with its own palette in VRAM bank F; one with more stays 16-bit. Texture memory 200 KB to 74 KB, palettes 10 KB; Studio-X's shots of the 3D view are the same pixel for pixel.
+- **Blocks** (ids appended): granite, polished granite, diorite, polished diorite, andesite, polished andesite, tuff, calcite; shale (saved as deepslate; Minecraft's word stays only in the saved name), cobbled, polished, bricks, tiles, chiseled; copper ore, emerald ore, nitre vein (our own); coal block, raw iron, raw gold and raw copper blocks, copper block, emerald block; amethyst block, budding amethyst, amethyst cluster (a cross that glows 5 and sits on a solid block), tinted glass (see-through, `LIGHT_COST` 15).
+- **Items:** raw iron, raw gold, raw copper, copper ingot, emerald, nitre, amethyst shard, spyglass.
+- **Drops and the furnace:** iron and gold ore give raw metal (they gave the ore block); copper ore 2 to `COPPER_DROP_MOST` (3), nitre 1 to `NITRE_DROP_MOST` (3), a cluster 4 shards with a pickaxe, else 2; budding amethyst gives nothing. Raw metal, the new ores and cobbled shale smelt; a coal block burns 16,000 ticks.
+- **Recipes:** four of a stone make four polished; shale: cobbled to polished to bricks to tiles, polished to chiseled; the metal and gem blocks both ways; amethyst block from 4 shards; tinted glass from 4 shards and a glass (2); spyglass from 2 copper ingots and a shard; **gunpowder from 2 nitre and a charcoal (2), by hand**.
+- **Budding amethyst** grows a cluster on the air above it on a random turn, 1 in `AMETHYST_GROW` (4): about 5 minutes.
+- **The spyglass:** hold use (right click, LT, the DSi's L) with it in your hand: a 10-degree view (the Zoom button gives 20 on the DSi and a quarter of the view on the PC), with the slower turning of Zoom.
+- **Terrain 7** (`GEN_VERSION` 7, `g7_extras` in core/gen6_under.c, after terrain 6's section and before dungeons): veins of 33 of granite, diorite and andesite (10 a chunk each, y under 80), tuff (4, under 20), copper (10 of 10, under 96), emerald (3 of 2, under 32, only in columns whose ground reaches 88); nitre on stone touching a cave's air, in patches, under y 64; a geode in about one chunk in 24 (y 8 to 39, wholly in its chunk): hollow 3 blocks out, amethyst to 4 (an eighth budding, a cluster on each budding floor block), calcite to 5. It replaces stone only (a geode, any solid rock), so terrain 6's caves, water, ores, springs and dungeons stay. The menu scene stays terrain 6 (`PANO_GEN`), so its picture is the same.
+- **The mesh key** is 32 bits (texture 8, light 8, thin snow, present): whole cubes may use any of 256 textures and merge as stone does (tested: a world's stone swapped for granite gives the same quads). Meshes of old blocks are byte for byte the same.
+- **The menus' pictures** (textures, icons and block icons, about 270 KB) come from one calloc at start instead of the DSi program.
+- **Checks:** self-check 9D79E90B; sim digest 722D02C0 (was 85BD1238: the new blocks moved non-default state ids, which alone gives it); the old textures and icons keep checksum 98134CE9, the new ones have their own (1C50D924); terrains 1 to 6 and the Ashlands are the same as in 1.2.5 compared by block name, so their id hashes were re-pinned. Studio-X's stress test: the same vertices and polygons in every scene; the DSi's work a frame 1,969 thousand instructions against 1,952 thousand on main before 1.3 (+0.9%, terrain 7's new stones and ores as new land loads); textures 80 KB; DSi program 2,174 KB of 3,584 (GitHub's build).
+
 ## Voxel X 1.2.5, new item screens
 
 The inventory, creative and crafting screens, drawn new in the look of the 1.2 menus. Nothing in the worlds, the recipes or the saves changed.

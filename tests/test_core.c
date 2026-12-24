@@ -9,6 +9,7 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <time.h>
+#define SUM13_PIN 0x1C50D924u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
@@ -3115,7 +3116,7 @@ static void test_speed082(void)
                 bad += !!(BLOCK_FL[id] & BFL_OPAQUE) != !!b->opaque || !!(BLOCK_FL[id] & BFL_SHAPE) != !!b->shape
                      || !!(BLOCK_FL[id] & BFL_AIR) != (id == B_AIR) || !!(BLOCK_FL[id] & BFL_LEAVES) != leaves
                      || !!(BLOCK_FL[id] & BFL_CUBE) != (b->opaque && !b->shape && !leaves);
-                bad += LIGHT_COST[id] != (b->opaque ? 15 : (b->liquid == LIQ_WATER || leaves || id == B_ICE) ? 2 : 1);
+                bad += LIGHT_COST[id] != (b->opaque || id == B_TINTED_GLASS ? 15 : (b->liquid == LIQ_WATER || leaves || id == B_ICE) ? 2 : 1);   /* 1.3 */
             }
         }
         CHECK(!bad, "block tables and state_base match the block list");
@@ -3518,7 +3519,8 @@ static void test_gen09(void)
         gen_section(4242, 4, x * 3, sy, z * 3 - 1, s4);
         h = ov_crc32_blocks(h, s4);
     }
-    CHECK(h == 0x9C7DF586u, "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
+    CHECK(h == 0x078B6D87u, "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4623,7 +4625,8 @@ static void test_speed091(void)
     }
     /* 0.9.4: 3 and 5 were A75ADFB8 and 81E004BF; thin snow over cave openings went, every other cell is the same */
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xC77FB33Au && gh[3] == 0x67D9B806u && gh[4] == 0xCA17E9B5u,   /* 0.9.3: 3 and 5 were
+    /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x60719DE7u && gh[3] == 0x67D9B806u && gh[4] == 0xD5ED94BCu,   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5298,7 +5301,8 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-        CHECK(nh == 0xACA7F84Fu, "0.9.4 the Nether's terrain is unchanged");   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
+        CHECK(nh == 0x4FCDABDEu, "0.9.4 the Nether's terrain is unchanged");   /* 1.3: was ACA7F84F; 27 new blocks moved the
+                                                 * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
 
@@ -5425,7 +5429,7 @@ static void test_dsi094(void)
      * gives FF52968E and 1FDA7426, and the speed changes on top of it give the same, so they still change nothing */
     CHECK(mesh == 0xFF52968Eu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x6CC73A23u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 0.9.7: was 1FDA7426;
+    CHECK(blast == 0x8DD2B0F8u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
 
@@ -5769,12 +5773,12 @@ static void test_tex096(void)
         { I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_HOE, I_WOOD_SWORD }, { I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_HOE, I_STONE_SWORD },
         { I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD }, { I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD },
         { I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD } };
-    uint32_t sum = 0;
+    uint32_t sum = 0, sum13 = 0;                         /* 1.3: the textures and icons from 1.3 on have a checksum of their own */
     int t, i, j, k, m, flat = 0, magenta = 0, clear_ok = 1, solid_ok = 1, empty = 0, alike = 0, tint_ok = 1;
     for (t = 0; t < T_COUNT; t++) {                     /* some variety in every texture: at least 4 colours (3 for thin ones) */
         int n = 0;
         tex_generate(t, px);
-        sum = ow_crc32(sum, px, sizeof(px));
+        if (t < T_GRANITE) sum = ow_crc32(sum, px, sizeof(px)); else sum13 = ow_crc32(sum13, px, sizeof(px));
         for (i = 0; i < 256; i++) {
             magenta += px[i] == (uint16_t)(0x8000 | (31 << 10) | 31);
             if (!(px[i] & 0x8000)) continue;
@@ -5798,7 +5802,7 @@ static void test_tex096(void)
     for (t = I_STICK; t < I_END; t++) {                 /* every icon draws something with some shading */
         int n = 0, on = 0;
         item_icon((item_t)t, px);
-        sum = ow_crc32(sum, px, sizeof(px));
+        if (t < I_RAW_IRON) sum = ow_crc32(sum, px, sizeof(px)); else sum13 = ow_crc32(sum13, px, sizeof(px));
         for (i = 0; i < 256; i++) {
             if (!(px[i] & 0x8000)) continue;
             on++;
@@ -5836,10 +5840,11 @@ static void test_tex096(void)
     tex_generate(T_SPONGE, b);
     for (k = 0, m = 0; k < 256; k++) m += a[k] != b[k];
     CHECK(m > 200, "the oak door has its own texture (it wore the sponge's)");
-    printf("  tex 0.9.6: %d textures, %d icons, checksum %08X\n", T_COUNT, I_END - I_STICK, (unsigned)sum);
+    printf("  tex 0.9.6: %d textures, %d icons, checksum %08X (1.3's own: %08X)\n", T_COUNT, I_END - I_STICK, (unsigned)sum, (unsigned)sum13);
     /* 0.9.7: was 11E70927 with 204 textures; the four huge mushroom textures were added at the end.
      * 1.2: was 22E1A94E; the six wall torch textures stand upright now (the mesh leans them) */
     CHECK(sum == 0x98134CE9u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+    CHECK(sum13 == SUM13_PIN, "1.3's textures and icons are the ones pinned");
 }
 
 /* 0.9.7: difficulty, armour on every hurt, creatures' falls and drowning, mushrooms that spread, pop off and grow huge */
@@ -6961,6 +6966,133 @@ static void test_speed124(void)
 
 /* 1.2.3: sections -4 to 19 saved and read back by a world whose height says so; a world naming far more than 1,024
  * regions (in a commit bigger than the old record buffer) saves and opens; Limited and Unlimited edges */
+/* 1.3: new stones and ores. Terrain 7 is terrain 6 with stone swapped for the new stones and ores, and geodes cut
+ * from rock; the new blocks dig, drop, smelt and craft as planned; whole cubes past texture 63 still merge */
+static int quads_with(World *w, bid_t from, bid_t to)
+{
+    int i, sy, n = 0, k;
+    for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        Column *c = &w->cols[i];
+        if (abs(c->cx - w->ccx) > 1 || abs(c->cz - w->ccz) > 1 || !c->sec[sy]->s.nonair) continue;
+        for (k = 0; k < SEC_CELLS; k++) if (c->sec[sy]->s.blocks[k] == from) c->sec[sy]->s.blocks[k] = to;
+        mesh_section(w, c, sy);
+        n += c->sec[sy]->quads;
+    }
+    return n;
+}
+
+static void test_stones13(void)
+{
+    enum { N = 8 };
+    static bid_t a[SEC_CELLS], b[SEC_CELLS], c[SEC_CELLS];
+    static const bid_t NEW[] = { B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE,
+                                 B_CALCITE, B_AMETHYST_BLOCK, B_BUDDING_AMETHYST, B_AMETHYST_CLUSTER };
+    static Sim s;
+    long cnt[B_COUNT] = { 0 };
+    const uint64_t seed = 12345;
+    int cx, cz, sy, i, k, bad = 0, lonely = 0, unlit = 0, other = 0, geodes = 0, n_new = 0;
+    World *w;
+    SimIn in;
+
+    for (cz = 0; cz < N; cz++) for (cx = 0; cx < N; cx++) {
+        int X = cx * 3 - 20, Z = cz * 3 - 7, gl = 0;
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+            int l6 = gen_section(seed, 6, X, sy, Z, a), l7 = gen_section(seed, 7, X, sy, Z, b), cl = 0;
+            for (i = 0; i < SEC_CELLS; i++) {
+                int x = i & 15, z = (i >> 4) & 15, y = i >> 8;
+                if (a[i] == b[i]) continue;
+                for (k = 0; k < (int)(sizeof(NEW) / sizeof(NEW[0])) && NEW[k] != b[i]; k++) {}
+                if (k == (int)(sizeof(NEW) / sizeof(NEW[0])) && b[i] != B_AIR) other++;
+                if (k < 7 ? a[i] != B_STONE : (!BLOCKS[a[i]].solid || BLOCKS[a[i]].liquid)) bad++;   /* only rock is replaced */
+                cnt[b[i]]++;
+                if (b[i] == B_AIR || b[i] == B_AMETHYST_CLUSTER) gl = 1;
+                if (b[i] == B_NITRE_ORE && !((x > 0 && b[i - 1] == B_AIR) || (x < 15 && b[i + 1] == B_AIR) || (z > 0 && b[i - 16] == B_AIR)
+                    || (z < 15 && b[i + 16] == B_AIR) || (y > 0 && b[i - 256] == B_AIR) || (y < 15 && b[i + 256] == B_AIR))) lonely++;
+                if (b[i] == B_AMETHYST_CLUSTER) { cl = 1; if (y > 0 && b[i - 256] != B_BUDDING_AMETHYST) lonely++; }
+            }
+            if (cl && !l7) unlit++;
+            (void)l6;
+        }
+        geodes += gl;
+    }
+    for (k = 0; k < (int)(sizeof(NEW) / sizeof(NEW[0])); k++) n_new += cnt[NEW[k]] > 0;
+    printf("  stones 1.3: terrain 7 over %d chunks: granite %ld, diorite %ld, andesite %ld, tuff %ld, copper %ld, emerald %ld,"
+           " nitre %ld, %d geodes (calcite %ld, amethyst %ld, budding %ld, clusters %ld)\n", N * N, cnt[B_GRANITE], cnt[B_DIORITE],
+           cnt[B_ANDESITE], cnt[B_TUFF], cnt[B_COPPER_ORE], cnt[B_EMERALD_ORE], cnt[B_NITRE_ORE], geodes, cnt[B_CALCITE],
+           cnt[B_AMETHYST_BLOCK], cnt[B_BUDDING_AMETHYST], cnt[B_AMETHYST_CLUSTER]);
+    CHECK(!bad && !other, "terrain 7 changes only rock, and only into the new stones, ores and geodes");
+    CHECK(n_new == (int)(sizeof(NEW) / sizeof(NEW[0])) && cnt[B_GRANITE] > cnt[B_COPPER_ORE] && cnt[B_COPPER_ORE] > cnt[B_EMERALD_ORE],
+          "terrain 7 holds every new stone and ore, granite most, emerald least");
+    CHECK(!lonely && !unlit, "nitre crusts cave walls, clusters sit on budding amethyst, and their sections say they hold light");
+    for (k = 0, i = 0; k < 3; k++) {                    /* the same section whatever was made before it */
+        gen_section(seed, 7, 4, 2, -3, a);
+        gen_section(seed + (uint64_t)k, 7, 40 - k * 9, 3, 11, c);
+        gen_section(seed, 7, 3, 2, -3, c);
+        gen_section(seed, 7, 4, 2, -3, b);
+        i += memcmp(a, b, sizeof(a)) != 0;
+    }
+    CHECK(!i, "terrain 7 is the same in any order");
+
+    /* digging, drops, the furnace and recipes */
+    w = new_world(2, 6000);
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    memset(&in, 0, sizeof(in));
+    s.inv.s[0].item = I_IRON_PICK; s.inv.s[0].count = 1; s.inv.sel = 0;
+    step_n(w, &s, &in, 2);
+    {
+        static const bid_t DIG[6] = { B_IRON_ORE, B_GOLD_ORE, B_COPPER_ORE, B_NITRE_ORE, B_DEEPSLATE, B_EMERALD_ORE };
+        static const item_t GOT[6] = { I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_NITRE, B_COBBLED_DEEPSLATE, I_EMERALD };
+        int lo[6] = { 1, 1, 2, 1, 1, 1 }, hi[6] = { 1, 1, 3, 3, 1, 1 }, ok = 1;
+        for (k = 0; k < 6; k++) {
+            int before = count_item(&s, GOT[k]), got;
+            sim_set_block(w, &s, 8, 101, 4, DIG[k]);
+            ok &= dig_out(w, &s, &in, 8, 101, 4);
+            got = count_item(&s, GOT[k]) - before;
+            if (got < lo[k] || got > hi[k]) { ok = 0; printf("  block %d gave %d of item %d\n", DIG[k], got, GOT[k]); }
+        }
+        CHECK(ok, "iron and gold ore give raw metal, copper 2 or 3, nitre 1 to 3, shale its cobbles, emerald ore an emerald");
+    }
+    CHECK(item_info(I_RAW_IRON)->smelt == I_IRON_INGOT && item_info(I_RAW_GOLD)->smelt == I_GOLD_INGOT
+          && item_info(I_RAW_COPPER)->smelt == I_COPPER_INGOT && item_info(B_IRON_ORE)->smelt == I_IRON_INGOT
+          && item_info(B_COBBLED_DEEPSLATE)->smelt == B_DEEPSLATE && item_info(B_COAL_BLOCK)->burn == 16000,
+          "raw metal smelts to ingots, cobbled shale to shale, and a coal block burns as nine coal");
+    {
+        int r = recipe_for(I_GUNPOWDER, 2);
+        CHECK(r >= 0 && RECIPES[r].in[0] == I_NITRE && RECIPES[r].in[1] == I_CHARCOAL && !RECIPES[r].table,
+              "gunpowder from nitre and charcoal, by hand");
+        CHECK(recipe_for(I_SPYGLASS, 1) >= 0 && recipe_for(B_TINTED_GLASS, 2) >= 0 && recipe_for(B_DEEPSLATE_TILES, 4) >= 0
+              && recipe_for(B_POLISHED_GRANITE, 4) >= 0 && recipe_for(B_COPPER_BLOCK, 1) >= 0 && recipe_for(I_EMERALD, 9) >= 0,
+              "spyglass, tinted glass, shale tiles, polished granite and the metal blocks have recipes");
+    }
+    CHECK(LIGHT_COST[B_TINTED_GLASS] == 15 && !BLOCKS[B_TINTED_GLASS].opaque && BLOCKS[B_AMETHYST_CLUSTER].emit == 5,
+          "tinted glass is see-through but shuts out light; a cluster glows a little");
+    for (i = 0; i < 200000 && world_get(w, 8, 102, 6) != B_AMETHYST_CLUSTER; i++) {   /* budding amethyst grows a cluster */
+        if (!i) sim_set_block(w, &s, 8, 101, 6, B_BUDDING_AMETHYST);
+        sim_step(w, &s, &in);
+    }
+    CHECK(world_get(w, 8, 102, 6) == B_AMETHYST_CLUSTER, "budding amethyst grows a cluster on top in time");
+    printf("  stones 1.3: a cluster grew in %d ticks\n", i);
+
+    /* the mesh: granite (texture 208 on) merges into quads exactly as stone does */
+    world_reset(w, 4242, NULL);
+    w->gen = 5;
+    world_set_center(w, 0, 0);
+    fill(w);
+    while (world_mesh_step(w, 1000)) { }
+    k = quads_with(w, B_STONE, B_STONE);
+    i = quads_with(w, B_STONE, B_GRANITE);
+    printf("  stones 1.3: quads near the middle, stone %d, all of it granite %d\n", k, i);
+    CHECK(k > 1000 && i == k, "whole cubes with any texture merge as stone does");
+    free(w);
+    printf("1.3 stones and ores ok\n");
+}
+
 static void test_tall123(void)
 {
     World *w = new_world(2, 6000);
@@ -7155,6 +7287,7 @@ int main(void)
     test_heights122();
     test_tall123();
     test_speed124();
+    test_stones13();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

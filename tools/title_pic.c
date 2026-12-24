@@ -313,7 +313,7 @@ int main(int argc, char **argv)
     world_init(&w, malloc(world_mem_size(RADIUS, CHUNKS)), RADIUS, CHUNKS);
     w.lean_mesh = 1;
     world_reset(&w, PANO_SEED, NULL);
-    w.gen = GEN_VERSION;
+    w.gen = PANO_GEN;
     world_set_center(&w, (PANO_X >> 4) + (fx_sin(PANO_STILL_YAW) > 0 ? RADIUS : -RADIUS),
                      (PANO_Z >> 4) + (fx_cos(PANO_STILL_YAW) > 0 ? RADIUS : -RADIUS));
     while (world_stream_units(&w, 100000)) ;

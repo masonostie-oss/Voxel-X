@@ -69,7 +69,11 @@
     N(FIRE_TICKS,          40,    5,   600, TICKS,  "World", "Fire spreads every")                     /* Beta's fire looks at itself every 2 seconds */ \
     N(BOLT_ODDS,          300,   10,  5000, ONE_IN, "World", "Lightning in a storm, a tick")           /* a strike about every 15 s: see weather.c */ \
     N(CART_FASTEST,      1638,  200,  4000, SPEED,  "World", "Fastest boat and minecart")              /* 0.4 blocks a tick */ \
-    N(CART_FUEL,         1200,   20, 12000, PLAIN,  "World", "Powered cart: fuel in a coal")           /* it burns one every 4 ticks, as Beta's on average */
+    N(CART_FUEL,         1200,   20, 12000, PLAIN,  "World", "Powered cart: fuel in a coal")           /* it burns one every 4 ticks, as Beta's on average */ \
+    /* ---- 1.3: mining (sim.c) */ \
+    N(COPPER_DROP_MOST,     3,    2,     9, PLAIN,  "Mining", "Raw copper from an ore, most")           /* at least 2 */ \
+    N(NITRE_DROP_MOST,      3,    1,     9, PLAIN,  "Mining", "Nitre from a vein, most")                /* at least 1 */ \
+    N(AMETHYST_GROW,        4,    1,   100, ONE_IN, "Mining", "Budding amethyst grows, a random turn")  /* a cluster in about 5 minutes */
 
 #ifdef NUMBERS_LIVE
 #define N_(name, value, lowest, highest, unit, group, what) extern int name;

@@ -54,6 +54,39 @@ static void make_shade(int bright)
     shade_bright = bright;
 }
 
+/* 1.3: a texture of 16 colours or fewer (one of them see-through, if any pixel is) goes up as 4-bit colour numbers and a
+ * palette of its own: a quarter of the texture memory, and exactly the same colours. A texture with more stays 16-bit */
+static uint32_t tex_bytes16, tex_bytes4;    /* what went up each way, for the stress test's notes */
+static int tex_upload(int ss, int st, int param, const uint16_t *px)
+{
+    static uint8_t nib[128 * 64 / 2];
+    uint16_t pal[16];
+    int w = 8 << ss, h = 8 << st, n = w * h, i, k, np = 0, clear = 0;
+    for (i = 0; i < n; i++) if (!(px[i] & 0x8000)) { clear = 1; break; }
+    np = clear;                               /* colour 0 is see-through */
+    if (clear) pal[0] = 0;
+    for (i = 0; i < n && np <= 16; i++) {
+        if (!(px[i] & 0x8000)) continue;
+        for (k = clear; k < np && pal[k] != (px[i] & 0x7FFF); k++) { }
+        if (k == np) { if (np == 16) { np = 17; break; } pal[np++] = (uint16_t)(px[i] & 0x7FFF); }
+    }
+    if (np > 16 || n / 2 > (int)sizeof(nib)) {
+        tex_bytes16 += (uint32_t)n * 2;
+        return glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ss, st, 0, param, px);
+    }
+    memset(nib, 0, (size_t)n / 2);
+    for (i = 0; i < n; i++) {
+        int c = 0;
+        if (px[i] & 0x8000) for (c = clear; pal[c] != (px[i] & 0x7FFF); c++) { }
+        nib[i / 2] |= (uint8_t)(c << (i % 2 * 4));
+    }
+    for (k = np; k < 16; k++) pal[k] = 0;
+    DC_FlushRange(nib, (size_t)n / 2);
+    tex_bytes4 += (uint32_t)n / 2;
+    if (!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16, ss, st, 0, param | (clear ? GL_TEXTURE_COLOR0_TRANSPARENT : 0), nib)) return 0;
+    return glColorTableEXT(GL_TEXTURE_2D, 0, 16, 0, 0, pal);
+}
+
 static void gfx_setup(void)
 {
     static uint16_t px[256];
@@ -68,21 +101,21 @@ static void gfx_setup(void)
     glClearDepth(GL_MAX_DEPTH);
     glViewport(0, 0, 255, 191);
     vramSetBankA(VRAM_A_TEXTURE);
-    vramSetBankD(VRAM_D_TEXTURE_SLOT1);    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
+    vramSetBankD(VRAM_D_TEXTURE_SLOT1);
+    vramSetBankF(VRAM_F_TEX_PALETTE);          /* 1.3: the 16-colour textures' palettes (32 bytes each, 16 KB) */    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
     ok &= !!glGenTextures(T_COUNT, tex_id);
     for (t = 0; t < T_COUNT; t++) {
         tex_generate(t, px);
         DC_FlushRange(px, sizeof(px));
         glBindTexture(GL_TEXTURE_2D, tex_id[t]);
-        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0,
-                     TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, px);
+        ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, px);
     }
     ok &= !!glGenTextures(I_END - I_STICK, icon_id);           /* icons for plain items lying on the ground */
     for (t = 0; t < I_END - I_STICK; t++) {
         item_icon((item_t)(I_STICK + t), px);
         DC_FlushRange(px, sizeof(px));
         glBindTexture(GL_TEXTURE_2D, icon_id[t]);
-        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+        ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px);
     }
     {   /* 0.8.3: the 6x10 font for writing on signs: 16 KB more in banks A and D, which had about 104 KB free */
         static uint16_t fpx[SIGN_FONT_W * SIGN_FONT_H];
@@ -90,7 +123,7 @@ static void gfx_setup(void)
         DC_FlushRange(fpx, sizeof(fpx));
         ok &= !!glGenTextures(1, &font_id);
         glBindTexture(GL_TEXTURE_2D, font_id);
-        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_128, TEXTURE_SIZE_64, 0, TEXGEN_TEXCOORD, fpx);
+        ok &= !!tex_upload(TEXTURE_SIZE_128, TEXTURE_SIZE_64, TEXGEN_TEXCOORD, fpx);
     }
     {   /* 0.9.6: the digging cracks and the round shadow, one-bit see-through like the block textures */
         static uint8_t al[256];
@@ -99,20 +132,20 @@ static void gfx_setup(void)
             crack_tex(t, px);
             DC_FlushRange(px, sizeof(px));
             glBindTexture(GL_TEXTURE_2D, crack_id[t]);
-            ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+            ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px);
         }
         shadow_tex(px, al);
         DC_FlushRange(px, sizeof(px));
         ok &= !!glGenTextures(1, &shadow_id);
         glBindTexture(GL_TEXTURE_2D, shadow_id);
-        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+        ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px);
     }
     ok &= !!glGenTextures(2, sky_id);                          /* 0.9.6: the sun and moon, 1 KB more */
     for (t = 0; t < 2; t++) {
         sky_texture(t, px);
         DC_FlushRange(px, sizeof(px));
         glBindTexture(GL_TEXTURE_2D, sky_id[t]);
-        ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0, TEXGEN_TEXCOORD, px);
+        ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px);
     }
     {   /* 0.9.7: the paintings, half size (8 texels a block, 32 x 32 at most: a 4 x 3 picture leaves 8 rows empty).
          * 22 textures, 16.5 KB in banks A and D, which had about 70 KB free */
@@ -124,8 +157,8 @@ static void gfx_setup(void)
             paint_small(t, ppx, &w, &h);
             DC_FlushRange(ppx, sizeof(ppx));
             glBindTexture(GL_TEXTURE_2D, paint_id[t]);
-            ok &= !!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w <= 8 ? TEXTURE_SIZE_8 : w <= 16 ? TEXTURE_SIZE_16 : TEXTURE_SIZE_32,
-                                 h <= 8 ? TEXTURE_SIZE_8 : h <= 16 ? TEXTURE_SIZE_16 : TEXTURE_SIZE_32, 0, TEXGEN_TEXCOORD, ppx);
+            ok &= !!tex_upload(w <= 8 ? TEXTURE_SIZE_8 : w <= 16 ? TEXTURE_SIZE_16 : TEXTURE_SIZE_32,
+                                 h <= 8 ? TEXTURE_SIZE_8 : h <= 16 ? TEXTURE_SIZE_16 : TEXTURE_SIZE_32, TEXGEN_TEXCOORD, ppx);
         }
     }
     if (!ok) ow_nds_fatal("Voxel X", "Not enough texture memory.");
@@ -915,14 +948,15 @@ static int draw_world(const Scene *sc)
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    gluPerspectivef32(degreesToAngle(sc->fov < 70 ? 20 : 70), inttof32(4) / 3, 154, inttof32(20));   /* 0.7.5: Zoom button */
+    gluPerspectivef32(degreesToAngle(sc->fov <= 10 ? 10 : sc->fov < 70 ? 20 : 70), inttof32(4) / 3, 154, inttof32(20));   /* 0.7.5: Zoom
+                                                 * button; 1.3: a spyglass */
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
     glRotateXi(-sc->pitch / 2);                 /* libnds: 32768 = one turn */
     glRotateYi(16384 - sc->yaw / 2);
 
     if (sc->has_target) draw_outline(sc);
-    view_set(&view, sc->yaw, sc->pitch, sc->fov < 70 ? 963 : 3824, sc->fov < 70 ? 722 : 2868);
+    view_set(&view, sc->yaw, sc->pitch, sc->fov <= 10 ? 478 : sc->fov < 70 ? 963 : 3824, sc->fov <= 10 ? 358 : sc->fov < 70 ? 722 : 2868);
     quad_view_set(&qview, &view);              /* 1.2.4 */
     n = gather(sc);
     budget -= KEEP_FOR_THINGS;                  /* 0.7.6: the ground never crowds out creatures, drops and the hand */
