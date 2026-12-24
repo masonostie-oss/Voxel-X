@@ -45,11 +45,11 @@ uint32_t core_check(World *w)
     }
     for (dz = -1; dz <= 1; dz++) for (dx = -1; dx <= 1; dx++) {
         Column *c = world_column(w, dx, dz);
-        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) h = ov_crc32_blocks(h, c->sec[sy].s.blocks);
+        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) h = ov_crc32_blocks(h, c->sec[sy]->s.blocks);
     }
     {
         Column *c = world_column(w, 0, 0);
-        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) h = ow_crc32(h, c->sec[sy].s.light, SEC_CELLS);
+        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) h = ow_crc32(h, c->sec[sy]->s.light, SEC_CELLS);
     }
     return h;
 }

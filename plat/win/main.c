@@ -956,7 +956,7 @@ static void draw_world(const Scene *sc, int *quads)
         Column *c = &w->cols[i];
         if (!c->loaded) continue;
         for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-            SecSlot *s = &c->sec[sy];
+            SecSlot *s = c->sec[sy];
             int id = i * WORLD_SECS_Y + sy, mine;
             fx32 vx = FXI(c->cx * 16 + 8) - sc->ex, vy = FXI(sy * 16 + 8) - sc->ey, vz = FXI(c->cz * 16 + 8) - sc->ez;
             if (!s->quads || !WORLD_SEEN(w, s)) continue;     /* 0.7.5: hidden behind solid ground */
@@ -977,7 +977,7 @@ static void draw_world(const Scene *sc, int *quads)
     for (i = 0; i < nstale; i++) {
         int id = stale[i], fresh;
         Column *c = &w->cols[id / WORLD_SECS_Y];
-        SecSlot *s = &c->sec[id % WORLD_SECS_Y];
+        SecSlot *s = c->sec[id % WORLD_SECS_Y];
         /* the sections around the eye are always rebuilt at once: they hold the player's own edits */
         if (i && stale_d[i] > 24 * 24 && usec_now() - t0 > 5000) break;
         fresh = !(cache_ok[id] && cache_col[id] == c->serial);

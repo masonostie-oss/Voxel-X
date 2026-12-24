@@ -11,9 +11,9 @@ static uint8_t *cell(World *w, int32_t x, int y, int32_t z, bid_t *block, Column
     Column *c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
     int i = CIDX(x & 15, y & 15, z & 15);
     if (!c) return NULL;
-    if (block) *block = c->sec[y >> 4].s.blocks[i];
+    if (block) *block = c->sec[y >> 4]->s.blocks[i];
     if (col) *col = c;
-    return &c->sec[y >> 4].s.light[i];
+    return &c->sec[y >> 4]->s.light[i];
 }
 static int get(const uint8_t *l, int ch) { return ch == CH_SKY ? *l >> 4 : *l & 15; }
 static void set(uint8_t *l, int ch, int v)
@@ -38,7 +38,7 @@ static int q_pop(LightQueue *q, LightNode *out)
     return 1;
 }
 
-static void touch(Column *c, int y) { c->sec[y >> 4].dirty = 1; }
+static void touch(Column *c, int y) { c->sec[y >> 4]->dirty = 1; }
 
 /* 0.8.2: the channel as a shift (sky in the high 4 bits), so the inner loops need no branch on it */
 #define GET_SH(l, sh) ((*(l) >> (sh)) & 15)
@@ -59,7 +59,7 @@ static void spread(World *w, int ch)
         Column *c = (c_);                                                                                     \
         if (c) {                                                                                              \
             int ii = (i_), yy = (ny_), k;                                                                     \
-            SecSlot *s = &c->sec[yy >> 4];                                                                    \
+            SecSlot *s = c->sec[yy >> 4];                                                                    \
             bid_t b = s->s.blocks[ii];                                                                        \
             k = cost(b);                                                                                      \
             if (k < 15) {                                                                                     \
@@ -83,7 +83,7 @@ static void spread(World *w, int ch)
         }
         if (!home) continue;
         i = (y & 15) << 8 | lz << 4 | lx;
-        level = GET_SH(&home->sec[y >> 4].s.light[i], sh);
+        level = GET_SH(&home->sec[y >> 4]->s.light[i], sh);
         if (level <= 1) continue;                  /* every block costs at least 1: nothing could change */
         if (lx < 15) SP_TRY(0, home, i + 1, y, n.x + 1, n.z) else SP_TRY(0, SIDE(0, 1, 0), i - 15, y, n.x + 1, n.z)
         if (lx > 0) SP_TRY(1, home, i - 1, y, n.x - 1, n.z) else SP_TRY(1, SIDE(1, -1, 0), i + 15, y, n.x - 1, n.z)
@@ -128,9 +128,9 @@ static void seed_border(World *w, int ch, const Column *from, const Column *to, 
     int fx = dx > 0 ? 15 : 0, fz = dz > 0 ? 15 : 0, tx = dx < 0 ? 15 : 0, tz = dz < 0 ? 15 : 0;
     int step = dx ? 16 : 1, sh = ch == CH_SKY ? 4 : 0, i, y;
     for (y = 0; y < WORLD_H; y++) {
-        const uint8_t *fl = &from->sec[y >> 4].s.light[CIDX(fx, y & 15, fz)];
-        const uint8_t *tl = &to->sec[y >> 4].s.light[CIDX(tx, y & 15, tz)];
-        const bid_t *tb = &to->sec[y >> 4].s.blocks[CIDX(tx, y & 15, tz)];
+        const uint8_t *fl = &from->sec[y >> 4]->s.light[CIDX(fx, y & 15, fz)];
+        const uint8_t *tl = &to->sec[y >> 4]->s.light[CIDX(tx, y & 15, tz)];
+        const bid_t *tb = &to->sec[y >> 4]->s.blocks[CIDX(tx, y & 15, tz)];
         for (i = 0; i < 16; i++) {
             int v = GET_SH(&fl[i * step], sh), k;
             if (v <= 1) continue;                 /* every block costs at least 1, so nothing could cross */
@@ -151,15 +151,15 @@ void light_column_once(World *w, Column *c)
 
     /* 0.9.1: sections of open air above all the ground get full sunlight whole, and the walk down each x, z starts
      * under them: the same light, without a step per block through the empty sky */
-    for (; hi >= 0 && !c->sec[hi].s.nonair; hi--) {
-        uint8_t *l = c->sec[hi].s.light;
+    for (; hi >= 0 && !c->sec[hi]->s.nonair; hi--) {
+        uint8_t *l = c->sec[hi]->s.light;
         for (i = 0; i < SEC_CELLS; i++) l[i] = (uint8_t)((l[i] & 0x0F) | 0xF0);
     }
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         for (y = hi * 16 + 15; y >= 0; y--) {
-            bid_t b = c->sec[y >> 4].s.blocks[CIDX(x, y & 15, z)];
+            bid_t b = c->sec[y >> 4]->s.blocks[CIDX(x, y & 15, z)];
             if (b != B_AIR && b != B_GLASS) break;
-            set(&c->sec[y >> 4].s.light[CIDX(x, y & 15, z)], CH_SKY, 15);
+            set(&c->sec[y >> 4]->s.light[CIDX(x, y & 15, z)], CH_SKY, 15);
         }
         top[z][x] = (uint8_t)(y + 1);
     }
@@ -180,12 +180,12 @@ void light_column_once(World *w, Column *c)
         } else {
             for (i = 0; i < WORLD_SECS_Y; i++) {
                 int k;
-                if (!c->sec[i].s.nonair) continue;    /* 0.8.2: open air holds no lamps */
+                if (!c->sec[i]->s.nonair) continue;    /* 0.8.2: open air holds no lamps */
                 for (k = 0; k < SEC_CELLS; k++) {
                     int e;
-                    if (!(BLOCK_FL[c->sec[i].s.blocks[k]] & BFL_EMIT)) continue;   /* 0.9.1: a byte table, not the block list */
-                    e = BLOCKS[c->sec[i].s.blocks[k]].emit;
-                    set(&c->sec[i].s.light[k], CH_BLOCK, e);
+                    if (!(BLOCK_FL[c->sec[i]->s.blocks[k]] & BFL_EMIT)) continue;   /* 0.9.1: a byte table, not the block list */
+                    e = BLOCKS[c->sec[i]->s.blocks[k]].emit;
+                    set(&c->sec[i]->s.light[k], CH_BLOCK, e);
                     q_push(w, w->q_add, c->cx * 16 + (k & 15), i * 16 + (k >> 8),
                            c->cz * 16 + ((k >> 4) & 15), e);
                 }
@@ -241,8 +241,8 @@ static inline void lj_push(LightJob *j, int i)
     *b |= m;
     j->q[j->tail++ & (LJ_N - 1)] = (uint16_t)i;
 }
-#define LJ_L(c, i) (&(c)->sec[(i) >> 12].s.light[(i) & 4095])
-#define LJ_B(c, i) ((c)->sec[(i) >> 12].s.blocks[(i) & 4095])
+#define LJ_L(c, i) (&(c)->sec[(i) >> 12]->s.light[(i) & 4095])
+#define LJ_B(c, i) ((c)->sec[(i) >> 12]->s.blocks[(i) & 4095])
 
 /* the column's own flood fill on one channel, up to units cells; the same rule as spread() */
 static int lj_spread(LightJob *j, int units)
@@ -251,7 +251,7 @@ static int lj_spread(LightJob *j, int units)
     uint8_t *L[WORLD_SECS_Y];
     const bid_t *B[WORLD_SECS_Y];
     int sh = j->sh, sky = sh == 4, s, most = units - units / 5, done = 0;   /* a cell is about 1.25 units */
-    for (s = 0; s < WORLD_SECS_Y; s++) { L[s] = c->sec[s].s.light; B[s] = c->sec[s].s.blocks; }
+    for (s = 0; s < WORLD_SECS_Y; s++) { L[s] = c->sec[s]->s.light; B[s] = c->sec[s]->s.blocks; }
 #define LJ_TRY(ok, at, down) if (ok) {                                                                   \
         int n_ = (at), k_;                                                                                \
         bid_t b_ = B[n_ >> 12][n_ & 4095];                                                                \
@@ -315,12 +315,12 @@ static int lj_begin(World *w, Column *c, int lamps)
     j->head = j->tail = 0;
     memset(j->inq, 0, sizeof(j->inq));
     /* sections of open air above all the ground get full sunlight whole, and the walk down each x, z starts under them */
-    for (; hi >= 0 && !c->sec[hi].s.nonair; hi--) {
-        uint8_t *l = c->sec[hi].s.light;
+    for (; hi >= 0 && !c->sec[hi]->s.nonair; hi--) {
+        uint8_t *l = c->sec[hi]->s.light;
         if (lamps & LIGHT_FRESH) memset(l, 0xF0, SEC_CELLS);
         else for (i = 0; i < SEC_CELLS; i++) l[i] = (uint8_t)((l[i] & 0x0F) | 0xF0);
     }
-    if (lamps & LIGHT_FRESH) for (i = 0; i <= hi; i++) memset(c->sec[i].s.light, 0, SEC_CELLS);
+    if (lamps & LIGHT_FRESH) for (i = 0; i <= hi; i++) memset(c->sec[i]->s.light, 0, SEC_CELLS);
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         for (y = hi * 16 + 15; y >= 0; y--) {
             int k = y << 8 | z << 4 | x;
@@ -375,9 +375,9 @@ static int lj_lamps(LightJob *j, int units)
     Column *c = j->c;
     while (j->scan < WORLD_SECS_Y && units > 0) {
         int s = j->scan++, k;
-        const bid_t *b = c->sec[s].s.blocks;
-        uint8_t *l = c->sec[s].s.light;
-        if (!(j->lamps & (1 << s)) || !c->sec[s].s.nonair) continue;
+        const bid_t *b = c->sec[s]->s.blocks;
+        uint8_t *l = c->sec[s]->s.light;
+        if (!(j->lamps & (1 << s)) || !c->sec[s]->s.nonair) continue;
         units -= 300;
         for (k = 0; k < SEC_CELLS; k++) {
             int e;
@@ -408,10 +408,10 @@ static void lj_scan(World *w, LightJob *j, int g)
         int y1 = WORLD_H;
         if (ch == CH_SKY && !out) y1 = j->top[o >> 4][o & 15];
         for (y = 0; y < y1; y++) {
-            const uint8_t fl = from->sec[y >> 4].s.light[(y & 15) << 8 | f], tl = to->sec[y >> 4].s.light[(y & 15) << 8 | o];
+            const uint8_t fl = from->sec[y >> 4]->s.light[(y & 15) << 8 | f], tl = to->sec[y >> 4]->s.light[(y & 15) << 8 | o];
             int v = (fl >> sh) & 15, have = (tl >> sh) & 15, k;
             if (v <= 1 || v <= have) continue;     /* every block costs at least 1 */
-            k = LIGHT_COST[to->sec[y >> 4].s.blocks[(y & 15) << 8 | o]];
+            k = LIGHT_COST[to->sec[y >> 4]->s.blocks[(y & 15) << 8 | o]];
             if (k >= 15 || v - k <= have) continue;
             if (j->nseed >= LJ_SEEDS) { j->over = 1; continue; }
             j->seed[j->nseed++] = (uint32_t)(y << 8 | f) << 4 | (uint32_t)g;

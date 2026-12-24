@@ -1440,7 +1440,7 @@ static int looks_quads(World *w, int smooth, int lean, int32_t ex, int32_t ey, i
     int i, sy, n = 0;
     w->smooth = (uint8_t)smooth; w->lean_mesh = (uint8_t)lean;
     w->lost_quads = 0;
-    for (i = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) for (sy = 0; sy < WORLD_SECS_Y; sy++) w->cols[i].sec[sy].dirty = 1;
+    for (i = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) for (sy = 0; sy < WORLD_SECS_Y; sy++) w->cols[i].sec[sy]->dirty = 1;
     world_mesh_step(w, 1 << 30);
     *near = 0;
     for (i = 0; i < w->dim * w->dim; i++) {
@@ -1448,8 +1448,8 @@ static int looks_quads(World *w, int smooth, int lean, int32_t ex, int32_t ey, i
         if (!c->loaded) continue;
         for (sy = 0; sy < WORLD_SECS_Y; sy++) {
             int32_t dx = c->cx * 16 + 8 - ex, dy = sy * 16 + 8 - ey, dz = c->cz * 16 + 8 - ez;
-            n += c->sec[sy].quads;
-            if (dx * dx + dy * dy + dz * dz <= 24 * 24) *near += c->sec[sy].quads;   /* sections with a part within 16 blocks */
+            n += c->sec[sy]->quads;
+            if (dx * dx + dy * dy + dz * dz <= 24 * 24) *near += c->sec[sy]->quads;   /* sections with a part within 16 blocks */
         }
     }
     *lost = w->lost_quads;
@@ -1462,7 +1462,7 @@ static const Quad *looks_quad_at(const World *w, int32_t x, int32_t y, int32_t z
     const MeshChunk *m;
     int i;
     if (!c) return NULL;
-    for (m = c->sec[y >> 4].mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+    for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
         const Quad *q = &m->q[i];
         if (QUAD_FACE(q) == face && !(q->face & QUAD_FINE) && q->x == (x & 15) && q->y == (y & 15) && q->z == (z & 15)) return q;
     }

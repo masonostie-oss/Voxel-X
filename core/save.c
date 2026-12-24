@@ -975,7 +975,7 @@ int save_stash_column(Save *s, const Column *c)
     for (sy = 0; sy < WORLD_SECS_Y; sy++) {
         uint32_t len;
         if (!(c->unsaved & (1u << sy))) continue;
-        len = pack_section(c->sec[sy].s.blocks, recbuf + HDR_LEN);
+        len = pack_section(c->sec[sy]->s.blocks, recbuf + HDR_LEN);
         if (s->nstash >= SAVE_STASH_MAX || s->stash_used + len > SAVE_STASH_BYTES) { s->nstash = n0; s->stash_used = u0; return 0; }
         memcpy(s->stash_data + s->stash_used, recbuf + HDR_LEN, len);
         s->stash[s->nstash].cx = c->cx; s->stash[s->nstash].cz = c->cz; s->stash[s->nstash].sy = sy;
@@ -989,6 +989,7 @@ int save_stash_column(Save *s, const Column *c)
 static int checkpoint_once(Save *s, World *w, const Sim *sim);
 int save_checkpoint(Save *s, World *w, const Sim *sim)
 {
+    s->full = 0;
     /* 0.7.4: with stashed sections the regions to write can outnumber the cache. Then the stash goes
      * first, under the last committed player state (an older, whole state), then the rest */
     if (s->nstash && !s->readonly && !s->unsafe) {
@@ -1067,7 +1068,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
             for (sy = 0; sy < WORLD_SECS_Y; sy++) {
                 uint32_t start = off, len;
                 if (!(c->unsaved & (1u << sy))) continue;
-                len = pack_section(c->sec[sy].s.blocks, recbuf + HDR_LEN);
+                len = pack_section(c->sec[sy]->s.blocks, recbuf + HDR_LEN);
                 if (!put_record(f, R_SECTION, c->cx, sy, c->cz, len, &off)) { fclose(f); goto fail; }
                 r->sec[sec_slot(c->cx, c->cz, sy)].off = start;
                 r->sec[sec_slot(c->cx, c->cz, sy)].len = off - start;
@@ -1088,7 +1089,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
         r->end = off;
         for (i = 0; i < n_new && !(nlv[i].rx == r->rx && nlv[i].rz == r->rz); i++) { }
         if (i == n_new) {
-            if (n_new >= SAVE_REGION_MAX) goto fail;
+            if (n_new >= SAVE_REGION_MAX) { s->full = 1; goto fail; }   /* 1.2.1: say so, not "card full" */
             nlv[n_new].rx = r->rx; nlv[n_new].rz = r->rz;
             n_new++;
         }
@@ -1097,6 +1098,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
 
     /* the commit: only now do the new records become part of the world */
     if (!write_commit(s, nlv, n_new, sim)) goto fail;
+    s->full = 0;
     for (i = 0; i < ncol; i++) w->cols[i].unsaved = 0;
     s->nxtra = 0;
     s->nstash = 0; s->stash_used = 0;

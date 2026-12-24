@@ -219,7 +219,7 @@ typedef struct {
     uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
     uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
     uint8_t  lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded */
-    SecSlot sec[WORLD_SECS_Y];
+    SecSlot *sec[WORLD_SECS_Y];           /* 1.2.1: held in World.slots, not inline, so the DSi can keep a window of them */
     uint16_t tint[2][17 * 17];        /* 0.9.6: grass and leaf colours (RGB555) at each corner of its blocks, x fastest */
 } Column;
 
@@ -254,6 +254,8 @@ typedef struct World {
     LightJob *lj;                     /* 0.9.4: the light of the column being loaded in parts */
     Column  *hint;                    /* 0.9.4: the column world_column found last (a guess, checked on every use) */
     uint8_t  smooth;                  /* 0.9.7: smooth lighting (PC): faces whose corners differ are not merged */
+    SecSlot *slots;                   /* 1.2.1: the sections the columns point at (for now one per section of every column) */
+    int      nslots;
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -844,6 +846,7 @@ struct Save {
     WorldMeta meta;
     int       readonly;               /* made by a newer build: never write */
     int       too_new;                /* set when save_open refused for that reason */
+    int       full;                   /* 1.2.1: the last checkpoint failed because the world holds SAVE_REGION_MAX regions */
     int       unsafe;                 /* a compaction could not be committed: reopen before saving */
     uint32_t  seq;                    /* id of the next checkpoint */
     uint32_t  level_end;              /* offset just past the last valid commit in level.oww */

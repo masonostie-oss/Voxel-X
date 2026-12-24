@@ -164,7 +164,7 @@ static int gather(const Scene *sc)
         const Column *c = &w->cols[i];
         if (!c->loaded) continue;
         for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-            const SecSlot *s = &c->sec[sy];
+            const SecSlot *s = c->sec[sy];
             Visible v;
             int32_t dx, dy, dz;
             if (!s->quads || n >= MAX_VIS || !WORLD_SEEN(w, s)) continue;   /* 0.7.5: hidden behind solid ground */

@@ -984,9 +984,12 @@ static int checkpoint(void)
     if (save_checkpoint(&A.save, &A.w, &A.sim)) {
         if (!map_flush(&maps)) toast("A map was not saved");   /* 0.8.3: after the save, so a map never runs ahead of it */
         stats_store();                                  /* 0.9.7 */
+        if (A.save.nlv >= SAVE_REGION_MAX - 32)         /* 1.2.1: near the most this world's save can hold */
+            toast("World near its size limit");
         return 1;
     }
-    if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
+    if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
+    else if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
     else toast("SAVE FAILED: card full or locked?");
     return 0;
 }
@@ -1073,7 +1076,7 @@ static void smooth_apply(void)
     A.w.smooth = (uint8_t)(!A.p.is_ds && A.smooth);
     if (!A.w.cols) return;
     for (i = 0; i < A.w.dim * A.w.dim; i++) if (A.w.cols[i].loaded)
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) A.w.cols[i].sec[sy].dirty = 1;
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) A.w.cols[i].sec[sy]->dirty = 1;
 }
 
 static void spawn(uint64_t seed, int gen, Player *p)
@@ -1670,9 +1673,9 @@ static void map_build(MapCol *m, const Column *c)
         int sy, y = -1;
         bid_t id = B_AIR;
         for (sy = WORLD_SECS_Y - 1; sy >= 0 && y < 0; sy--) {
-            const bid_t *blk = c->sec[sy].s.blocks;
+            const bid_t *blk = c->sec[sy]->s.blocks;
             int k;
-            if (!c->sec[sy].s.nonair) continue;
+            if (!c->sec[sy]->s.nonair) continue;
             for (k = 15; k >= 0; k--) {             /* 0.8.1: read the section straight, not a world lookup a cell */
                 id = blk[CIDX(i & 15, k, i >> 4)];
                 if (id != B_AIR) { y = sy * 16 + k; break; }
@@ -1803,8 +1806,8 @@ static int col_top(const Column *c, int lx, int lz, bid_t *id)
 {
     int sy, k;
     for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
-        const bid_t *blk = c->sec[sy].s.blocks;
-        if (!c->sec[sy].s.nonair) continue;
+        const bid_t *blk = c->sec[sy]->s.blocks;
+        if (!c->sec[sy]->s.nonair) continue;
         for (k = 15; k >= 0; k--) {
             bid_t b = blk[CIDX(lx, k, lz)];
             if (b != B_AIR) { *id = b; return sy * 16 + k; }
