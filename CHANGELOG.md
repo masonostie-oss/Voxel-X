@@ -4,6 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.2.4, a DSi speed pass (2026-12-24)
+- **Auto view on the DSi:** Settings > Video > View has 24, 32 and now Auto, which draws as far out as holds 30 frames a second, between 24 and 32 blocks. It pulls in quickly when frames run slow and reaches out again slowly, so it doesn't flicker. It changes only what's drawn, never the game or replays. Change it before you open a world.
+- **Less work each frame:** the game's own work in Studio-X's stress test is about 28% less than in 1.2.3 (1,984 thousand instructions a frame, from 2,739 thousand), with exactly the same picture. The DSi checks which faces are on screen with tables instead of sums for each face, sorts each section's faces in one go instead of three, skips whole sets of faces that point away from you, and writes the HUD's letters straight onto the screen.
+- **A smaller DSi program:** 2,376 of the 3,584 KB a program may take, from 2,861 in 1.2.3, even with the menu scene now built in. Replays' and the save reader's big buffers are taken from memory only when they're used.
+- From now on each version records the DSi's work a frame in the same stress test, so a version that makes it worse shows.
+- Nothing changes in play; the check numbers are the same, worlds and replays from 1.2.3 work as before.
+
 ### 1.2.3 fix: the DSi's menu background (2026-12-24)
 - The scene behind the menus now shows on the DSi from the first moment. Before, the DSi drew it itself, a bit each frame, and started over whenever a world was opened or the game was closed before it was finished, so it often never showed.
 - The picture is part of the game now (about 97 KB), and `title.pic` on the card is no longer used; the game removes it.
@@ -148,7 +155,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.2.4:** a speed pass on the DSi, then making its program smaller, with the useful ideas of the well-known PC speed mods (such as skipping creatures you can't see); from here on each version checks the DSi's frame time; and, if it works out, an automatic DSi view distance between 24 and 32 blocks that holds the frame rate.
 - **1.3:** 16-colour textures on the DSi, then new stones and ores, including nitre for gunpowder.
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths; and another look at big paintings on the DSi.
 - **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.

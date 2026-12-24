@@ -74,6 +74,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.2.1 | Columns point at their sections (World.slots), ready for a DSi window; a save that can't take a new region says "world size limit" and warns 32 regions before | On main |
 | 1.2.2 | Heights of block entities, block updates, torch burnouts and lightning are 16-bit in memory, packed state and saves (DATA_VERSION 19, REPLAY_VERSION 19) | On main |
 | 1.2.3 | Limited (3,000 x 3,000) or Unlimited worlds and the world's edge (Ashlands at the portal ratio); no fixed limit on a save's regions; sections -4 to 19 in columns and saves; the section window (all 8 played sections for now); four big tables to malloc (DATA_VERSION 20, replays unchanged at 19) | On main |
+| 1.2.4 | DSi speed pass: Auto view (24 to 32 blocks), on-screen test from tables, faces sorted into passes once and skipped by direction, quicker HUD letters, replay and save-reader buffers from malloc; DSi work a frame -28% in the stress test, program 2,376 of 3,584 KB | On branch `speed-1.2.4` |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
@@ -226,6 +227,13 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 - Section lookup opens the region file each time (same as v1). A cached file handle would speed up world load on the DSi.
 
 ---
+
+### The DSi's work a frame (from 1.2.4)
+Each version records it the same way, so a version that makes it worse shows: build Studio-X's test with the version
+(`make -C studio test LIBS="vx=voxel_x:/path/to/Voxel-X"`, 32-bit gcc), run its stress test under callgrind
+(`valgrind --tool=callgrind --aspace-minaddr=0x1000000 studio/build/test_studio studio/build/host - 1.2.4`), and add up
+the instructions of the functions Voxel X defines, over the run's 3,793 frames. The count is the same on every run.
+1.2.3: 2,739 thousand a frame. 1.2.4: 1,984 thousand.
 
 ## 7. Known problems and things that need fixing
 
