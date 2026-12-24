@@ -145,8 +145,9 @@ static ReplayRun *rp_run;               /* 0.7.5: Check replay, a few ticks a fr
 static MapStore maps;                   /* 0.8.3: held maps, about 66 KB: MAP_CACHE in memory, the rest on the card */
 static void held_map_tick(void);
 
-static uint16_t tex_px[T_COUNT][256];
-static uint16_t item_px[I_END - I_STICK][256];
+/* 1.3: the pictures the menus draw from, in one block from malloc (about 270 KB, and more with every block): as fixed
+ * arrays they sat in the DSi program, which has a size limit (see the guide) */
+static uint16_t (*tex_px)[256], (*item_px)[256];
 
 /* ---------------------------------------------------------------- drawing */
 static void fill(Canvas *c, int x, int y, int w, int h, uint16_t col)
@@ -224,7 +225,7 @@ static const char *item_name(item_t it)
  * view (1,1,1) into the block's boxes; the first face it meets gives the texel, shaded per side.
  * Slabs and stairs keep their shape; a door is both halves side by side in a door's outline;
  * plants, torches, wire, levers and buttons stay flat pictures. Built once per block. */
-static uint16_t blk_px[B_COUNT][256];
+static uint16_t (*blk_px)[256];                     /* 1.3: in the same block as tex_px */
 static uint8_t blk_kind[B_COUNT];                  /* 0 not built yet, 1 flat picture, 2 drawn here */
 
 static uint16_t shade_px(uint16_t p, int k)        /* k in 32nds */
@@ -4448,6 +4449,13 @@ void app_init(const Platform *p)
     char root[SAVE_PATH_MAX];
     memset(&A, 0, sizeof(A));
     A.p = *p;
+    if (!tex_px) {                                      /* 1.3: made once, kept for good; the first thing the game asks for */
+        uint16_t (*all)[256] = (uint16_t (*)[256])calloc((size_t)(T_COUNT + (I_END - I_STICK) + B_COUNT), sizeof(*all));
+        if (!all) exit(1);                              /* no memory at all before the game has begun: nothing to show */
+        tex_px = all;
+        item_px = all + T_COUNT;
+        blk_px = all + T_COUNT + (I_END - I_STICK);
+    }
     for (i = 0; i < T_COUNT; i++) tex_generate(i, tex_px[i]);
     for (i = 0; i < T_COUNT; i++)                       /* 0.9.6: grass and oak leaves are drawn pale for the biome tint; */
         if (tex_tinted(i)) {                            /* menus and the map show them in a plains green */
