@@ -24,7 +24,7 @@ Voxel-X/
   .github/workflows/build.yml  tests, Windows and DSi builds on every push
   core/                      the game engine: pure C99, integer-only, no OS or GPU headers
   ow-core/                   pinned copy of the shared engine pieces (main copy in Studio-X)
-  app/                       menus, HUD, game loop, bitmap font (shared by both platforms)
+  app/                       menus, HUD, game loop, bitmap font (shared by both platforms); pano.c draws the DSi's menu scene
   plat/win/main.c            Windows front end (Win32 + OpenGL 1.1, no SDL)
   plat/ds/                   DSi front end (libnds) + icon
   tests/                     test_core.c, test_app.c
@@ -70,6 +70,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.0 | The first release: version 1.0, the docs, and Windows and DSi downloads on GitHub. No new features over 0.9.7 | On main, release v1.0 |
 | 1.1 | Fixes: portals remember their partner, getting off a vehicle with no room, safe wolf catch-up, stews and saddles stack to 16, Sort for your own pockets, toggle sprint, sprint food cost | On main |
 | 1.2 | Our own names on screen (the Ashlands, Ashstone, Lanternstone, Wailing sand, Spark dust, discs Dusk and Lantern; saved names unchanged), portal ratio per world (4:1 new, 8:1 older), 64 portal pairs, a players list. The tall engine moved to 1.2.1 to 1.2.3. Wall torches show one stick | On main |
+| 1.2, second part | New menus: create, pick, rename and delete worlds; a profile with a username; terrain names Default and Beta; a turning place behind the PC menus and a drifting still on the DSi | On main |
 | 1.2.1 | Columns point at their sections (World.slots), ready for a DSi window; a save that can't take a new region says "world size limit" and warns 32 regions before | On branch `tall-1.2.1` |
 | 1.2.2 | Heights of block entities, block updates, torch burnouts and lightning are 16-bit in memory, packed state and saves (DATA_VERSION 19, REPLAY_VERSION 19) | On branch `tall-1.2.1` |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
@@ -448,6 +449,17 @@ Built on branch `082-speed`, joined into `fixes-0.8.2`. Aimed at the DSi's frame
 - Looked at and left: terrain generation (about 40 microseconds a section on the host, already split into parts and worked over in 0.7.4; the cave lattices are exact integer blends that cannot be reordered), the sim with 24 creatures (13 microseconds a tick on the host, mostly path finding and block reads, which the two changes above help), splitting a column's light over frames (the column would show half-lit for a frame and creatures could spawn by that light), drawing the DSi buttons only when the lower screen changes.
 - Check numbers unchanged: self-check `9D79E90B`, sim `BC917A5F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
 - Tests: test_speed082 compares meshes and light (lean and full, terrain 1 and 4, after 400 mixed edits) and the cave walk from 15 heights against 0.8.1's numbers (`7FCBCB10` for meshes and light, `6740A5BF` for the cave walk). With the bug hunt's brown mushroom light the joined build gives `96E08983`; with that light set back to 0 the faster code still gives `7FCBCB10`, checks the tables against the block list and column lookups far from the start. Not play-tested on PC or DSi.
+
+### New menus and the username (1.2, second part)
+Built on branch `world-screens` (merged to main 2026-12-24) from Mason's asks of the same day. Nothing in core/ changed, so the parity numbers stay as they are.
+- **Code:** app/app.c (new screens, username, the scene's state machine `pano_*`), app/pano.c and app/pano.h (the place, seed 1565, and the DSi's picture and its path), plat/win/main.c (`draw_veil`), plat/ds/main.c (`still_setup`, `still_show`).
+- **PC:** after the menus are up the place loads in up to 6 ms a frame into the world memory a game would use, and is let go before a world opens. The scene is an ordinary one with no creatures, no hand and a dark veil.
+- **DSi:** app/pano.c casts a ray per pixel through the same place (256 x 384, 256 colours) within 5 ms a frame, then keeps the picture in `title.pic` (98,824 bytes, with a checksum) in the data folder. Later starts read it back. It lies on layer 3 of each engine: 64 KB in VRAM bank E for the top screen and the last 32 KB of bank C for the bottom one; the hardware does the zoom and drift. The top canvas moved to 0x06020000 to make room.
+- **DSi, menus in a world:** the last 3D picture stays on the top screen (`Scene.hold`), since nothing new is sent.
+- **settings.txt:** `username=` (only once set) and `movingmenu=`.
+- **Username:** goes into `player_list[0]` when a world opens; never set, the world keeps the name it had.
+- **Terrain names** (`terrain_list` in app/app.c): Default = GEN_VERSION, Beta = 1. Classic = 6 shows by itself once GEN_VERSION goes past 6 (planned for 1.6); until then terrain 6 reads Default.
+- **Checks:** `test_menus12` in tests/test_app.c on both layouts; worlds made by 1.0 and by 1.1 opened before and after with the same blocks, player and items. Not measured: how long the first picture takes on a real DSi (about 20 seconds by estimate).
 
 ### The last Beta gaps (0.9.7)
 

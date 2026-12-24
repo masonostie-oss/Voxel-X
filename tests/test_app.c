@@ -2,6 +2,7 @@
  * Usage: test_app [ds]     SPDX-License-Identifier: MIT */
 #include "../app/app.h"
 #include "../app/font.h"
+#include "../app/pano.h"
 #include "../app/audio.h"
 #include "../core/sim_int.h"
 #include <stdio.h>
@@ -107,6 +108,21 @@ static void tap_row(int row) { tap(140, row_y(row)); }
 static void row_minus(int row) { tap(182, row_y(row)); }
 static void row_plus(int row) { tap(246, row_y(row)); }
 static void settings_back(void) { tap(29, 178); }
+
+/* 1.2: the menus. Title: Play, Settings, Check replay down the middle. Play opens the worlds: Create at the top left,
+ * Import beside it, then the worlds, 29 apart. Create: Mode's second row, Create at the bottom right */
+static void tap_play(void) { tap(128, is_ds ? 51 : 67); }
+static void tap_settings(void) { tap(128, is_ds ? 81 : 97); }
+static void tap_replays(void) { tap(128, is_ds ? 111 : 125); }
+static void tap_world(int row) { tap(100, 61 + row * 29); }
+static void create_open(void) { tap_play(); tap(80, 33); }
+static void create_go(void) { tap(160, 177); }
+static void new_world(int creative)
+{
+    create_open();
+    if (creative) tap(210, is_ds ? 63 : 57);
+    create_go();
+}
 
 /* a pretend clock: every reading is 0.7 ms after the last, so the per-frame budgets are exercised */
 static uint32_t fake_us;
@@ -291,14 +307,15 @@ static void test_app09(const Platform *p)
     CHECK(app_world_delete(w9, "a") == 1 && system("test ! -e build/t_app/w09/a") == 0);
     CHECK(system("test -f build/t_app/saves/world1/world.meta") == 0);
 
-    /* from the title: Play, My Worlds, the first world's "..." (the folder "moved"): Rename, Info, Delete */
-    tap(128, 83);                                    /* Play */
-    tap(128, 102);                                   /* My Worlds */
-    tap(231, 62);                                    /* ... on the first world */
-    tap(128, 97);                                    /* Rename */
+    /* from the title: Play, the "..." of the world played last (the folder "moved"): Rename, Delete */
+    CHECK(system("touch -d '1 hour' build/t_app/saves/moved/level.oww") == 0);
+    tap_play();
+    tap(236, 61);                                    /* ... on the first world */
+    dump("build/t_app/world_info.raw", is_ds ? bot_px : top_px);
+    tap(210, 82);                                    /* Rename */
     if (is_ds) {
-        for (i = 0; i < 10; i++) tap(172, 152);      /* Del */
-        tap(139, 100); tap(211, 74); tap(163, 126); tap(67, 74);   /* h o m e */
+        for (i = 0; i < 10; i++) tap(172, 154);      /* Del */
+        tap(139, 102); tap(211, 76); tap(163, 128); tap(67, 76);   /* h o m e */
         dump("build/t_app/rename.raw", top_px);      /* the name up top, the keyboard below */
         tap(222, 17);                                /* Save */
     } else {
@@ -309,24 +326,19 @@ static void test_app09(const Platform *p)
     }
     CHECK(app_world_info("build/t_app/saves", "moved", &wa)
           && (!strcmp(wa.m.name, "home") || !strcmp(wa.m.name, "HOME")));   /* the DSi keeps the sign's Caps */
-    tap(128, 123);                                   /* Info */
-    frame(NULL);
-    dump("build/t_app/world_info.raw", is_ds ? bot_px : top_px);
-    tap(128, 177);                                   /* Back */
     CHECK(system("cd build/t_app/saves/moved && echo m > map_7.dat && echo m > map_8.tmp && echo r > r.0.0.bak") == 0);
-    tap(128, 149);                                   /* Delete */
-    tap(128, 122);                                   /* Cancel */
+    tap(210, 114);                                   /* Delete */
+    tap(70, 126);                                    /* Keep it */
     CHECK(system("test -f build/t_app/saves/moved/world.meta") == 0);
-    tap(128, 149);                                   /* Delete */
-    tap(128, 152);                                   /* Delete, for good */
+    tap(210, 114);                                   /* Delete */
+    tap(180, 126);                                   /* Delete, for good */
     CHECK(system("test ! -e build/t_app/saves/moved && test -f build/t_app/saves/world1/world.meta") == 0);
-    tap(35, 176);                                    /* Back */
-    tap(128, 161);                                   /* Back to the title */
+    tap(38, 177);                                    /* Back to the title */
     printf("world picker ok\n");
 
     /* key bindings: Settings, Controls; the keys sit in two columns of six under look speed and invert.
      * 0.9.4: on their own Keys tab (the last, PC only), two columns of seven */
-    tap(128, 110);                                   /* Settings */
+    tap_settings();                                   /* Settings */
     tab(is_ds ? 1 : 6);
     memset(&in, 0, sizeof(in));
     if (is_ds) {                                     /* the DSi's buttons stay fixed: no keys there */
@@ -365,7 +377,7 @@ static void test_app09(const Platform *p)
     CHECK(app_key_of(KA_PLACE) == 1 && app_key_of(KA_BREAK) == 2 && app_key_of(KA_FLY) == 'J');
     CHECK((app_key_bits(1) & K_PLACE) && (app_key_bits(2) & K_BREAK) && (app_key_bits(0x1B) & K_BACK));
     frame(NULL);
-    tap(128, 110);                                   /* Settings, Keys, Reset keys */
+    tap_settings();                                   /* Settings, Keys, Reset keys */
     tab(6);
     tap(206, 133);
     CHECK(setting("key_jump") == 0x20 && setting("key_place") == 2 && setting("key_fly") == 'F');
@@ -381,6 +393,171 @@ static void test_app09(const Platform *p)
     CHECK(app_key_of(KA_JUMP) == 'J' && app_key_of(KA_FLY) == 'F' && app_key_of(KA_FORWARD) == 'W');
     frame(NULL);
     printf("key bindings ok\n");
+}
+
+/* 1.2: the new menus: the username (typed, kept, in every world opened, and left alone when never set), a named world
+ * with a typed seed, the worlds newest first, and the scene behind the menus on each layout */
+static void type_ds(const char *t)                   /* on the touch keyboard, small letters and digits */
+{
+    static const char *const ROWS[4] = { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?" };
+    int j;
+    for (; *t; t++) for (j = 0; j < 4; j++) {
+        const char *k = strchr(ROWS[j], *t);
+        if (k) tap(8 + (int)(k - ROWS[j]) * 24 + 11, 38 + j * 26 + 12);
+    }
+}
+static void wait_scene(void)
+{
+    int i;
+    for (i = 0; i < 20000 && app_backdrop() != 2; i++) frame(NULL);
+    CHECK(app_backdrop() == 2);
+}
+static void test_menus12(const Platform *p)
+{
+    WorldInfo wi;
+    const char *last;
+    int i, before = app_text_clipped(&last), diff = 0;
+    char was[PLAYER_NAME_MAX];
+    CHECK(system("rm -rf build/t_app && mkdir -p build/t_app") == 0);
+    app_init(p);
+    frame(NULL);
+    CHECK(!strcmp(app_username(), "Player") && app_backdrop() == 1);   /* the menus are up before the scene is */
+    /* never set: a world made keeps "Player" */
+    new_world(0);
+    load_world();
+    strcpy(was, app_sim()->player_list[0].name);
+    CHECK(!strcmp(was, "Player"));
+    press(K_PAUSE);
+    CHECK(is_ds ? sc.hold && !sc.draw3d : sc.draw3d && sc.w && sc.veil > 0 && !sc.show_hand && !sc.has_target);   /* the world stays up behind */
+    tap(128, 158);                                   /* Save and Quit */
+    /* the profile: a name of more than 15 letters is cut, Cancel keeps the old one */
+    tap(20, 177);
+    if (is_ds) { type_ds("mason1"); tap(222, 154); } else { type("mason1"); press(K_PAUSE | K_BACK); }
+    CHECK(!strcmp(app_username(), "Player"));
+    tap(20, 177);
+    if (is_ds) { type_ds("mason12345678901234"); dump("build/t_app/profile.raw", bot_px); tap(222, 17); }
+    else { type("mason12345678901234"); dump("build/t_app/profile.raw", top_px); press(K_OK); }
+    CHECK(!strcmp(app_username(), is_ds && strcmp(app_username(), "mason1234567890") ? "MASON1234567890" : "mason1234567890"));
+    strcpy(was, app_username());
+    app_init(p);                                     /* kept in settings.txt */
+    frame(NULL);
+    CHECK(!strcmp(app_username(), was));
+    /* the world from before takes it when opened, and saves it */
+    tap_play();
+    tap_world(0);
+    load_world();
+    CHECK(!strcmp(app_sim()->player_list[0].name, was) && app_sim()->player_list[0].id == 1 && app_sim()->nplayers == 1);
+    press(K_PAUSE);
+    tap(128, 158);
+    CHECK(system("sed -i /username/d build/t_app/settings.txt") == 0);
+    app_init(p);
+    frame(NULL);
+    CHECK(!strcmp(app_username(), "Player"));
+    tap_play();
+    tap_world(0);
+    load_world();
+    CHECK(!strcmp(app_sim()->player_list[0].name, was));   /* no username here: the world's own name stays */
+    press(K_PAUSE);
+    tap(128, 158);
+    /* a world with a name and a seed of our own */
+    create_open();
+    if (is_ds) {
+        tap(150, 36);                                /* Name */
+        for (i = 0; i < 8; i++) tap(172, 154);
+        type_ds("lake 7"); tap(222, 17);
+        tap(120, 144);                               /* Seed: the number pad */
+        for (i = 0; i < 9; i++) tap(60, 38 + 3 * 36 + 16);   /* Del */
+        tap(128, 54); tap(195, 54); tap(61, 90);     /* 2 3 4 */
+        tap(222, 17);
+    } else {
+        for (i = 0; i < 8; i++) press(K_BACK);
+        type("lake7");
+        tap(100, 126);                               /* Seed */
+        for (i = 0; i < 9; i++) press(K_BACK);
+        type("2x34");                                /* numbers only */
+    }
+    for (i = 0; i < 80; i++) frame(NULL);          /* the seed's map fills in */
+    dump("build/t_app/create.raw", is_ds ? bot_px : top_px);
+    create_go();
+    load_world();
+    CHECK(app_world_info("build/t_app/saves", "world2", &wi) && wi.m.seed == 234 && wi.m.gen_version == GEN_VERSION && !wi.m.creative);
+    CHECK(!strcmp(wi.m.name, "lake7") || !strcmp(wi.m.name, "LAKE7"));
+    press(K_PAUSE);
+    tap(128, 158);
+    /* newest first: the older one goes on top once it was played last */
+    CHECK(system("touch -d '1 hour' build/t_app/saves/world1/level.oww") == 0);
+    tap_play();
+    tap(236, 61);
+    tap(210, 44);                                    /* Play */
+    load_world();
+    CHECK(sc.w->seed != 234);
+    press(K_PAUSE);
+    tap(128, 158);
+    /* Terrain: Default is the newest (above), Beta the first */
+    create_open();
+    tap(is_ds ? 217 : 161, is_ds ? 116 : 103);
+    create_go();
+    load_world();
+    CHECK(app_world_info("build/t_app/saves", "world3", &wi) && wi.m.gen_version == 1 && sc.w->gen == 1);
+    press(K_PAUSE);
+    tap(128, 158);
+    /* the scene behind the menus. DSi: a picture made once and kept in title.pic; PC: the camera turns, unless the
+     * setting holds it still */
+    wait_scene();
+    for (i = 0; i < 80; i++) frame(NULL);
+    if (is_ds) {
+        uint16_t pal[256];
+        StillView v, v2;
+        static uint8_t first[STILL_W * (STILL_TOP + STILL_BOT)];
+        const uint8_t *pic = app_still(pal);
+        CHECK(pic && !sc.draw3d && !sc.hold);
+        memcpy(first, pic, sizeof(first));
+        for (i = 0; i < (int)sizeof(first); i++) CHECK(first[i]);   /* 0 is the plain backdrop's */
+        for (i = 1; i < 256; i++) diff += pal[i] != pal[i - 1];
+        CHECK(diff > 100 && !app_still(pal));        /* handed over once */
+        for (i = 0; i < 5000; i++) {                 /* never past the picture's edges */
+            still_view((uint32_t)i * 17, &v);
+            CHECK(v.x >= 0 && v.x + 255 * v.step < STILL_W * 256 && v.top_y >= 0 && v.top_y + 191 * v.step < STILL_TOP * 256);
+            CHECK(v.bot_y >= 0 && v.bot_y + 191 * (v.step / 2) < STILL_BOT * 256);
+        }
+        still_view(STILL_LOOP, &v); still_view(0, &v2);
+        CHECK(v.x == v2.x && v.step == v2.step && v.top_y == v2.top_y && v.bot_y == v2.bot_y);   /* comes round without a jump */
+        app_still_view(&v);
+        CHECK(v.level == 32);
+        for (i = 0; i < 100; i++) frame(NULL);
+        app_still_view(&v2);
+        CHECK(v2.x != v.x || v2.step != v.step);
+        app_init(p);                                 /* the next start reads it back */
+        for (i = 0; i < 20 && app_backdrop() != 2; i++) frame(NULL);
+        pic = app_still(pal);
+        CHECK(app_backdrop() == 2 && pic && !memcmp(pic, first, sizeof(first)));
+        CHECK(system("printf x | dd of=build/t_app/title.pic bs=1 seek=5000 conv=notrunc 2>/dev/null") == 0);
+        app_init(p);                                 /* a damaged one is made again */
+        wait_scene();
+        pic = app_still(pal);
+        CHECK(pic && !memcmp(pic, first, sizeof(first)));
+        printf("still scene ok: picture %08X\n", (unsigned)ow_crc32(0, first, sizeof(first)));
+    } else {
+        uint16_t yaw;
+        CHECK(sc.draw3d && sc.w && sc.veil > 0 && sc.veil < 128 && !sc.mobs && !sc.show_hand);
+        yaw = sc.yaw;
+        for (i = 0; i < 100; i++) frame(NULL);
+        CHECK(sc.yaw != yaw);
+        tap_settings(); tab(3); tap_row(5);          /* World: Moving menu background, off */
+        CHECK(setting("movingmenu") == 0);
+        yaw = sc.yaw;
+        for (i = 0; i < 100; i++) frame(NULL);
+        CHECK(sc.yaw == yaw);
+        tap_row(5);
+        CHECK(setting("movingmenu") == 1);
+        settings_back();
+        for (i = 0; i < 256 * 192; i++) diff += !(top_px[i] & 0x8000);
+        CHECK(diff > 20000);                         /* the canvas lets it through */
+    }
+    i = app_text_clipped(&last) - before;
+    if (i) printf("clipped text: %d, last \"%s\"\n", i, last ? last : "");
+    CHECK(i == 0);
+    printf("1.2 menus ok: username, named world with its seed, newest first, the scene behind\n");
 }
 
 /* 0.9.1: sound. Every effect is made and is neither silent nor clipped; a scripted run gives the events the
@@ -659,14 +836,14 @@ static void test_controls092(const Platform *p)
 {
     Input in;
     Sim *s;
-    int i, last = is_ds ? 2 : 3, sel;
+    int i, last = is_ds ? 3 : 4, sel;
     fx32 x0, z0;
     uint16_t yaw0;
     int16_t pitch0;
 
-    /* the title's buttons with the d-pad: up from Play goes round to the last, down comes back */
+    /* the title's buttons with the d-pad: up from Play goes round to the last (the profile), down comes back */
     memset(&in, 0, sizeof(in));
-    in.ptr_moved = 1; in.ptr_x = 128; in.ptr_y = 80;  /* the mouse over Play */
+    in.ptr_moved = 1; in.ptr_x = 128; in.ptr_y = is_ds ? 60 : 76;  /* the mouse over Play */
     frame(&in);
     CHECK(app_focus() == 0);
     pad_press(PAD_UP);
@@ -690,7 +867,7 @@ static void test_controls092(const Platform *p)
         pad_press(PAD_B);
         app_init(p);                                 /* read back: each changes from what was kept */
         frame(NULL);
-        tap(128, 110);
+        tap_settings();
         tab(5);
         row_minus(0); tap_row(1); tap_row(2);
         CHECK(setting("pad_look") == 3 && setting("pad_invert") == 0 && setting("rumble") == 1);
@@ -718,14 +895,14 @@ static void test_controls092(const Platform *p)
         CHECK(app_key_of(KA_SNEAK) == 0x10 && app_key_of(KA_PLACE) == 0x04 && app_key_of(KA_ZOOM) == 0x12);
         app_keys_default();
         frame(NULL);
-        tap(128, 110);                               /* Settings and back: the defaults kept */
+        tap_settings();                               /* Settings and back: the defaults kept */
         settings_back();
         CHECK(setting("key_jump") == 0x20 && setting("key_zoom") == 'C');
     }
     printf("controller menus, wrapping and gamepad settings ok\n");
 
     /* a new survival world, played with the controller */
-    tap(128, 83); tap(128, 74); tap(128, 152);       /* Play, New World, Create */
+    new_world(0);       /* Play, New World, Create */
     load_world();
     s = app_sim();
     x0 = s->pl.x; z0 = s->pl.z;
@@ -832,9 +1009,7 @@ static void test_dsi094_app(void)
     World *w;
     const char *last = NULL;
     int i, before;
-    tap(128, 83);                                    /* Play */
-    tap(128, 74);                                    /* New World */
-    tap(128, 152);                                   /* Create (survival) */
+    new_world(0);                                   /* Create (survival) */
     load_world();
     s = app_sim();
     if (is_ds) {                                     /* look down, as above */
@@ -909,7 +1084,7 @@ static void test_qol094_app(void)
     int i, bob = 0, aj = is_ds;
     fx32 y0;
 
-    tap(128, 110);                                   /* Settings */
+    tap_settings();                                   /* Settings */
     tab(1);                                          /* Controls: look, invert, auto-jump, toggle sneak */
     tap_row(2); CHECK(setting("autojump") == !aj);
     tap_row(2); CHECK(setting("autojump") == aj);
@@ -929,10 +1104,7 @@ static void test_qol094_app(void)
     }
     settings_back();
 
-    tap(128, 83);                                    /* Play */
-    tap(128, 74);                                    /* New World */
-    tap(128, 78);                                    /* Mode: Creative */
-    tap(128, 152);                                   /* Create */
+    new_world(1);                                   /* Create */
     load_world();
     s = app_sim();
     w = sc.w;
@@ -1026,7 +1198,7 @@ static void test_qol094_app(void)
 
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
-    tap(128, 110);                                   /* Settings: back to the defaults for any later test */
+    tap_settings();                                   /* Settings: back to the defaults for any later test */
     tab(1);
     if (!is_ds) tap_row(2);
     tap_row(3);
@@ -1048,9 +1220,7 @@ static void load095_world(int on, int dim)
     int cs = 120 / dim, side, x0, y0, i, j, n, last = 0, frames = 0, part = 0, first = 1, k;
     if (cs * dim > 128) cs = 128 / dim;
     side = cs * dim; x0 = (256 - side) / 2; y0 = (192 - side - 34) / 2;
-    tap(128, 83);                                    /* Play */
-    tap(128, 74);                                    /* New World */
-    tap(128, 152);                                   /* Create */
+    new_world(0);                                   /* Create */
     for (k = 0; k < 3000 && !app_wants_mouse(); k++) {
         frame(NULL);
         if (!k) was = *app_sim();
@@ -1100,11 +1270,11 @@ static void test_load095(const Platform *p)
     CHECK(setting("loadmap") == -99);
     app_init(p);
     frame(NULL);
-    tap(128, 110);                                   /* Settings, Map: the map, then the loading map */
+    tap_settings();                                   /* Settings, Map: the map, then the loading map */
     tab(2);
     settings_back();
     CHECK(setting("loadmap") == 1);                  /* on by default */
-    tap(128, 110);
+    tap_settings();
     tab(2);
     tap_row(1);
     CHECK(setting("loadmap") == 0);
@@ -1112,14 +1282,14 @@ static void test_load095(const Platform *p)
     settings_back();
     app_init(p);                                     /* read back */
     frame(NULL);
-    tap(128, 110);
+    tap_settings();
     tab(2);
     settings_back();
     CHECK(setting("loadmap") == 0);
     dim = is_ds ? 2 * (setting("dsview") / 16 + 1) + 1 : 2 * (setting("view") + 1) + 1;
     if (is_ds && dim > 2 * p->max_radius + 1) dim = 2 * p->max_radius + 1;
     load095_world(0, dim);
-    tap(128, 110);                                   /* on again, the default */
+    tap_settings();                                   /* on again, the default */
     tab(2);
     tap_row(1);
     CHECK(setting("loadmap") == 1);
@@ -1164,7 +1334,7 @@ static void test_fx096(const Platform *p)
     CHECK(al[8 * 16 + 8] > 150 && al[0] == 0 && (px[8 * 16 + 8] & 0x8000) && !(px[0] & 0x8000));
 
     if (!is_ds) {                                    /* the PC's setting: World tab, under the parity check */
-        tap(128, 110);
+        tap_settings();
         tab(3);
         tap(208, row_y(2));
         CHECK(setting("particles") == FX_FEWER);
@@ -1174,16 +1344,14 @@ static void test_fx096(const Platform *p)
         settings_back();
         app_init(p);                                 /* read back */
         frame(NULL);
-        tap(128, 110);
+        tap_settings();
         tab(3);
         tap(176, row_y(2));
         CHECK(setting("particles") == FX_ALL);
         settings_back();
     } else CHECK(setting("particles") == -99);       /* the DSi has none: always its few */
 
-    tap(128, 83);                                    /* Play, New World (survival), Create */
-    tap(128, 74);
-    tap(128, 152);
+    new_world(0);
     load_world();
     CHECK(!app_sim()->creative && sc.fx == level);
     if (is_ds) {                                     /* look down at the ground */
@@ -1488,7 +1656,7 @@ static void test_looks097(const Platform *p)
     (void)p;
 
     if (!is_ds) {                                    /* the PC's setting: World tab, on by default, saved */
-        tap(128, 110);
+        tap_settings();
         tab(3);
         CHECK(setting("smooth") == 1);
         tap_row(4);
@@ -1497,9 +1665,7 @@ static void test_looks097(const Platform *p)
         CHECK(setting("smooth") == 1);
         settings_back();
     } else CHECK(setting("smooth") == -99);          /* the DSi draws flat */
-    tap(128, 83);                                    /* Play, New World (survival), Create */
-    tap(128, 74);
-    tap(128, 152);
+    new_world(0);
     load_world();
     w = sc.w;
     CHECK(w->smooth == !is_ds);
@@ -1755,7 +1921,7 @@ static void test_stores097(const Platform *p)
     uint32_t ev, day;
     (void)p;
 
-    tap(128, 83); tap(128, 74); tap(128, 152);       /* Play, New World, Create: survival */
+    new_world(0);       /* Play, New World, Create: survival */
     load_world();
     w = sc.w;
     s = *app_sim();
@@ -1978,10 +2144,7 @@ int main(int argc, char **argv)
     app_init(&p);
     frame(NULL);
 
-    tap(128, 83);                                    /* Play */
-    tap(128, 74);                                    /* New World */
-    tap(128, 78);                                    /* Mode: Creative */
-    tap(128, 152);                                   /* Create */
+    new_world(1);                                   /* Create */
     load_world();
 
     /* creative: put a lamp in the first hotbar slot from the items screen */
@@ -2062,9 +2225,8 @@ int main(int argc, char **argv)
     press(K_PAUSE);
     CHECK(!app_wants_mouse());
     tap(128, 158);                                   /* Save and Quit */
-    tap(128, 83);                                    /* Play */
-    tap(128, 102);                                   /* My Worlds */
-    tap(128, 62);                                    /* first world */
+    tap_play();                                      /* Play: the worlds */
+    tap_world(0);
     load_world();
     CHECK(world_get(sc.w, tx, ty, tz) == B_LAMP);
     printf("reload ok\n");
@@ -2076,13 +2238,12 @@ int main(int argc, char **argv)
                  " && rm -rf build/t_app/saves/world1"
                  " && echo not-a-world-file > build/t_app/card/moved/notes.txt") == 0);
     CHECK(system("ls build/t_app/card/moved/r.*.orr > /dev/null && test -f build/t_app/card/moved/level.oww") == 0);
-    tap(128, 83);                                    /* Play */
-    tap(128, 130);                                   /* Import Save */
+    tap_play();
+    tap(216, 33);                                    /* Import */
     tap(128, 58);                                    /* card/ (first entry, sorted) */
     tap(128, 58);                                    /* [WORLD] moved */
-    tap(128, 152);                                   /* OK */
-    tap(128, 102);                                   /* My Worlds */
-    tap(128, 62);
+    tap(128, 152);                                   /* OK: the worlds */
+    tap_world(0);
     load_world();
     CHECK(world_get(sc.w, tx, ty, tz) == B_LAMP);
     CHECK(system("ls build/t_app/saves/moved/r.*.orr > /dev/null && test -f build/t_app/saves/moved/world.meta"
@@ -2094,7 +2255,7 @@ int main(int argc, char **argv)
      * brightness, hand, FPS. Controls: look speed, invert. Map: map. World: parity check (from the title) */
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
-    tap(128, 110);                                   /* Settings */
+    tap_settings();                                   /* Settings */
     tab(1);                                          /* Controls */
     row_plus(0); CHECK(setting("look") == 4);
     tap(191, row_y(0)); CHECK(setting("look") == 1); /* the slider's left end */
@@ -2155,9 +2316,7 @@ int main(int argc, char **argv)
     /* survival: holding break digs the block under the player after a while */
     tap(128, 152);                                   /* OK */
     settings_back();                                 /* Back to the title */
-    tap(128, 83);                                    /* Play */
-    tap(128, 74);                                    /* New World (survival) */
-    tap(128, 152);                                   /* Create */
+    new_world(0);                                   /* Create */
     load_world();
     if (is_ds) {                                     /* the DSi view setting was kept and used */
         FILE *f = fopen("build/t_app/settings.txt", "r");
@@ -2335,9 +2494,7 @@ int main(int argc, char **argv)
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
     CHECK(system("ls build/t_app/saves/*/map_0.dat > /dev/null") == 0);   /* 0.8.3: the held map was saved with its world */
-    tap(128, 83);                                    /* Play */
-    tap(128, 74);                                    /* New World */
-    tap(128, 152);                                   /* Create */
+    new_world(0);                                   /* Create */
     load_world();
     press(K_PAUSE);
     tap(128, 130);                                   /* Settings */
@@ -2351,7 +2508,7 @@ int main(int argc, char **argv)
     for (i = 0; i < 120; i++) frame(&in);
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit: the replay is finished */
-    tap(128, 138);                                   /* Check replay */
+    tap_replays();                                   /* Check replay */
     tap(128, 62);                                    /* the one world with a replay */
     for (i = 0; i < 20000 && !app_message(); i++) frame(NULL);
     CHECK(app_message());
@@ -2370,6 +2527,7 @@ int main(int argc, char **argv)
     test_sky096();                                   /* 0.9.6 */
     test_looks097(&p);                               /* 0.9.7 */
     test_stores097(&p);                              /* 0.9.7 */
+    test_menus12(&p);                                /* 1.2, the new menus */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
