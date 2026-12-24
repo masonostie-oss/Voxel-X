@@ -341,6 +341,34 @@ int ride_cart_near(const Sim *s, int32_t id)
     return 0;
 }
 
+/* 1.1: where the player gets off a boat, cart or pig. On top of it if the player's box fits there (as before), else
+ * the nearest open cell beside it, one with ground under it first, never in lava. With no room anywhere the player
+ * stays on, unless must (the mount is gone), when it is on top as before. Returns 1 if the player got off */
+static int open_spot(const World *w, fx32 x, fx32 y, fx32 z)
+{
+    int32_t bx = fx_floor(x), by = fx_floor(y), bz = fx_floor(z);
+    return player_box_free(w, x, y, z) && BLOCKS[world_get(w, bx, by, bz)].liquid != LIQ_LAVA
+        && BLOCKS[world_get(w, bx, by + 1, bz)].liquid != LIQ_LAVA;
+}
+
+int ride_get_off(World *w, Sim *s, const Mob *m, int must)
+{
+    static const int8_t SIDE[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+    fx32 x = m->b.x, y = m->b.y + mob_height(m), z = m->b.z;
+    int32_t bx = fx_floor(m->b.x), by = fx_floor(m->b.y), bz = fx_floor(m->b.z);
+    int pass, dy, i, found = open_spot(w, x, y, z);
+    for (pass = 0; pass < 2 && !found; pass++) for (dy = 0; dy < 2 && !found; dy++) for (i = 0; i < 8 && !found; i++) {
+        int32_t cx = bx + SIDE[i][0], cy = by + dy, cz = bz + SIDE[i][1];
+        if (pass == 0 && !BLOCKS[world_get(w, cx, cy - 1, cz)].solid) continue;
+        if (open_spot(w, FXI(cx) + 2048, FXI(cy), FXI(cz) + 2048)) { x = FXI(cx) + 2048; y = FXI(cy); z = FXI(cz) + 2048; found = 1; }
+    }
+    if (!found && !must) return 0;
+    s->riding = 0;
+    s->pl.x = x; s->pl.y = y; s->pl.z = z;
+    s->fall_top = s->pl.y;
+    return 1;
+}
+
 /* the use button on a vehicle: in, out, open a storage cart, or feed a powered one coal */
 int ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev)
 {
@@ -350,11 +378,8 @@ int ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev)
     if (!m || !IS_VEHICLE(m->kind)) return 0;
     if (!(in->press & SIM_PLACE)) return 1;            /* a held button does nothing more */
     id = IDX(s, m) + 1;
-    if (s->riding == id) {                              /* out again, on top of it */
-        s->riding = 0;
-        s->pl.y = m->b.y + mob_height(m);
-        s->fall_top = s->pl.y;
-        *ev |= SIM_EV_RIDE;
+    if (s->riding == id) {                              /* out again: on top of it, or 1.1 beside it if that has no room */
+        if (ride_get_off(w, s, m, 0)) *ev |= SIM_EV_RIDE;
         return 1;
     }
     if (m->kind == MOB_MINECART && CART_KIND(m) == CART_STORAGE) {

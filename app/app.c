@@ -17,7 +17,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.0"
+#define VERSION "1.1"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -108,6 +108,7 @@ static struct {
     WorldInfo winfo;
     int keys[KA_COUNT];                 /* 0.9 (PC): the key bound to each action */
     int autojump, toggle_sneak, bobbing;   /* 0.9.4: settings */
+    int toggle_sprint, sprint_on;       /* 1.1: toggle sprint (a setting), and whether it is toggled on now */
     int load_map;                       /* 0.9.5: the loading map (setting) */
     int particles;                      /* 0.9.6 (PC): FX_ALL, FX_FEWER or FX_OFF (setting); the DSi has its own few */
     int clouds;                         /* 0.9.6: 0 off, 1 flat, 2 3D (setting, PC) */
@@ -812,7 +813,7 @@ static void load_settings(void)
     A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
     A.vol_master = 100; A.vol_music = 70; A.vol_fx = 100;   /* 0.9.1 */
     A.pad_look = 3; A.pad_invert = 0; A.pad_rumble = 1;     /* 0.9.2 */
-    A.autojump = A.p.is_ds; A.toggle_sneak = 0; A.bobbing = 0;   /* 0.9.4: the DSi's thumb on the d-pad can't reach A */
+    A.autojump = A.p.is_ds; A.toggle_sneak = 0; A.bobbing = 0; A.toggle_sprint = 0;   /* 1.1 */   /* 0.9.4: the DSi's thumb on the d-pad can't reach A */
     A.load_map = 1;                                     /* 0.9.5 */
     A.particles = FX_ALL;                               /* 0.9.6 */
     A.clouds = 2;                                       /* 0.9.6 */
@@ -847,6 +848,7 @@ static void load_settings(void)
         if (sscanf(line, "rumble=%d", &v) == 1) A.pad_rumble = !!v;
         if (sscanf(line, "autojump=%d", &v) == 1) A.autojump = !!v;   /* 0.9.4 */
         if (sscanf(line, "togglesneak=%d", &v) == 1) A.toggle_sneak = !!v;
+        if (sscanf(line, "togglesprint=%d", &v) == 1) A.toggle_sprint = !!v;   /* 1.1 */
         if (sscanf(line, "bobbing=%d", &v) == 1) A.bobbing = !!v;
         if (sscanf(line, "loadmap=%d", &v) == 1) A.load_map = !!v;   /* 0.9.5 */
         if (sscanf(line, "particles=%d", &v) == 1 && v >= FX_OFF && v <= FX_ALL) A.particles = v;   /* 0.9.6 */
@@ -893,6 +895,7 @@ static void store_settings(void)
     fprintf(f, "master=%d\nmusic=%d\neffects=%d\n", A.vol_master, A.vol_music, A.vol_fx);   /* 0.9.1 */
     fprintf(f, "achievements=%x\n", (unsigned)A.ach);  /* 0.9.3 */
     fprintf(f, "autojump=%d\ntogglesneak=%d\nbobbing=%d\n", A.autojump, A.toggle_sneak, A.bobbing);   /* 0.9.4 */
+    fprintf(f, "togglesprint=%d\n", A.toggle_sprint);   /* 1.1 */
     fprintf(f, "loadmap=%d\n", A.load_map);          /* 0.9.5 */
     if (!A.p.is_ds) fprintf(f, "particles=%d\n", A.particles);   /* 0.9.6 */
     fprintf(f, "clouds=%d\n", A.clouds);              /* 0.9.6 */
@@ -911,7 +914,7 @@ enum { ON_PC = 1, ON_DSI = 2 };
 enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, S_VSYNC, S_RECORD, S_PARITY,
        S_MASTER, S_MUSIC, S_EFFECTS,                /* 0.9.1: volumes */
        S_PAD_LOOK, S_PAD_INVERT, S_RUMBLE,          /* 0.9.2: the controller */
-       S_AUTOJUMP, S_TOGGLE_SNEAK, S_BOBBING,       /* 0.9.4 */
+       S_AUTOJUMP, S_TOGGLE_SNEAK, S_TOGGLE_SPRINT, S_BOBBING,   /* 0.9.4; 1.1 toggle sprint */
        S_LOADMAP,                                   /* 0.9.5: the loading map */
        S_PARTICLES,                      /* 0.9.6 (PC): particles all, fewer or off */
        S_CLOUDS,                                    /* 0.9.6: clouds off, flat or 3D (PC) */
@@ -937,6 +940,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC,              /* vibration */
     ON_PC | ON_DSI,     /* 0.9.4: auto-jump */
     ON_PC | ON_DSI,     /* toggle sneak */
+    ON_PC | ON_DSI,     /* 1.1: toggle sprint */
     ON_PC | ON_DSI,     /* view bobbing */
     ON_PC | ON_DSI,     /* 0.9.5: the loading map */
     ON_PC,              /* 0.9.6: particles (the DSi always shows a few) */
@@ -1093,7 +1097,7 @@ static void start_game(void)
     A.w.checkpoint = checkpoint_cb;
     stop_recording();
     A.zoom_on = 0;
-    A.sneak_on = A.sprint_latch = A.sel_was = A.sel_combo = A.fov_kick = A.bob_amp = A.sneak_now = 0;   /* 0.9.4 */
+    A.sneak_on = A.sprint_on = A.sprint_latch = A.sel_was = A.sel_combo = A.fov_kick = A.bob_amp = A.sneak_now = 0;   /* 0.9.4 */
     A.up_ms = 10000; A.pick_item = 0;
     sim_init(&A.sim, A.save.meta.creative);
     fx_reset();                                         /* 0.9.6 */
@@ -1394,7 +1398,10 @@ static void move_extras(const Input *in, int ms)
         if (A.up_ms < 300) A.sprint_latch = 1;
         A.up_ms = 0;
     } else if (A.up_ms < 10000) A.up_ms += ms;
-    if (up && ((in->held & K_SPRINT) || (A.p.is_ds && (in->held & K_FLY)))) A.sprint_latch = 1;
+    if (A.toggle_sprint) {                              /* 1.1: the Sprint key (DSi: SELECT with up) turns it on and off; */
+        if ((in->pressed & K_SPRINT) || (A.p.is_ds && up && (in->pressed & K_FLY))) A.sprint_on = !A.sprint_on;   /* on, */
+        if (A.sprint_on && up) A.sprint_latch = 1;      /* going forward sprints whenever the Sim lets it */
+    } else if (up && ((in->held & K_SPRINT) || (A.p.is_ds && (in->held & K_FLY)))) A.sprint_latch = 1;
     if (!up) A.sprint_latch = 0;
     A.fov_kick += A.sim.sprinting ? ms / 2 : -(ms / 2);
     A.fov_kick = A.fov_kick < 0 ? 0 : A.fov_kick > 100 ? 100 : A.fov_kick;
@@ -2713,9 +2720,10 @@ static int inv_screen(const Input *in, Canvas *bot)
     if (button(bot, ox + 2, 175, 62, 16, MODES[A.mode])) A.mode = (A.mode + 1) % 3;
     if (button(bot, ox + 66, 175, 44, 16, "Throw") && A.pick >= 0) { screen_tick(OP_DROP, A.pick, 0, 0); A.pick = -1; }
     if (crafting && !creative && button(bot, ox + 112, 175, 64, 16, A.rb_only ? "Can make" : "Show all")) { A.rb_only = !A.rb_only; A.page = 0; }
-    if (!creative) {
-        snprintf(buf, sizeof(buf), "Armor %d/20", sim_armor(&A.sim));
-        text(bot, ox + 254 - text_w(buf, 1), 179, buf, COL(22, 22, 22), 1);
+    if (button(bot, ox + 178, 175, 36, 16, "Sort")) { screen_tick(OP_SORT, 1, 0, 0); A.pick = -1; }   /* 1.1: the pockets */
+    if (!creative) {                                      /* 1.1: under the player, to make room for Sort */
+        snprintf(buf, sizeof(buf), "Armor %d", sim_armor(&A.sim));
+        text(bot, ox + 199 + (48 - text_w(buf, 1)) / 2, 162, buf, COL(22, 22, 22), 1);
     }
 
     {   /* 0.9.2: a stack dragged from one slot to another moves as the move mode says (half splits it); a
@@ -2791,7 +2799,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_WORLD, CAT_WORLD,                               /* record a replay, parity check */
     CAT_AUDIO, CAT_AUDIO, CAT_AUDIO,                    /* 0.9.1: master, music, effects */
     CAT_PAD, CAT_PAD, CAT_PAD,                          /* 0.9.2: stick look, invert, vibration */
-    CAT_CONTROLS, CAT_CONTROLS, CAT_VIDEO,              /* 0.9.4: auto-jump, toggle sneak; view bobbing */
+    CAT_CONTROLS, CAT_CONTROLS, CAT_CONTROLS, CAT_VIDEO,   /* 0.9.4: auto-jump, toggle sneak; 1.1 toggle sprint; view bobbing */
     CAT_MAP,                                            /* 0.9.5: the loading map */
     CAT_WORLD,                                          /* 0.9.6: particles (Video is full on PC: eight rows) */
     CAT_WORLD,                                          /* 0.9.6: clouds (Video is full) */
@@ -2874,6 +2882,7 @@ static int setting_value(int k)
     case S_RUMBLE: return A.pad_rumble;
     case S_AUTOJUMP: return A.autojump;             /* 0.9.4 */
     case S_TOGGLE_SNEAK: return A.toggle_sneak;
+    case S_TOGGLE_SPRINT: return A.toggle_sprint;   /* 1.1 */
     case S_BOBBING: return A.bobbing;
     case S_LOADMAP: return A.load_map;              /* 0.9.5 */
     case S_PARTICLES: return A.particles;           /* 0.9.6 */
@@ -2900,6 +2909,7 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_RUMBLE: name = "Vibration"; break;
     case S_AUTOJUMP: name = "Auto-jump"; break;     /* 0.9.4 */
     case S_TOGGLE_SNEAK: name = "Toggle sneak"; break;
+    case S_TOGGLE_SPRINT: name = "Toggle sprint"; break;   /* 1.1 */
     case S_BOBBING: name = "View bobbing"; break;
     case S_LOADMAP: name = "Map while loading"; break;   /* 0.9.5 */
     case S_SMOOTH: name = "Smooth lighting"; break;  /* 0.9.7 */
@@ -3075,6 +3085,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_RUMBLE: A.pad_rumble = nv; break;
     case S_AUTOJUMP: A.autojump = nv; break;        /* 0.9.4 */
     case S_TOGGLE_SNEAK: A.toggle_sneak = nv; A.sneak_on = 0; break;
+    case S_TOGGLE_SPRINT: A.toggle_sprint = nv; A.sprint_on = 0; break;   /* 1.1 */
     case S_BOBBING: A.bobbing = nv; break;
     case S_LOADMAP: A.load_map = nv; break;         /* 0.9.5 */
     case S_PARTICLES: A.particles = nv; break;      /* 0.9.6 */

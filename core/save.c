@@ -415,6 +415,11 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         o[n++] = sim->difficulty;                       /* 0.9.7: the difficulty, then the kept creatures' breath and falls */
         for (i = 0; i < MOB_MAX; i++)
             if (sim->mob[i].health) { ow_w16(o + n, sim->mob_air[i]); ow_w32(o + n + 2, (uint32_t)sim->mob_fall[i]); n += 6; }
+        o[n] = sim->port_links; o[n + 1] = sim->port_link_next;   /* 1.1: portal pairs, then a trip under way */
+        n += 2;
+        for (i = 0; i < sim->port_links * 6; i++, n += 4) ow_w32(o + n, (uint32_t)sim->port_link[i / 6][i % 6]);
+        o[n++] = sim->port_has_from;
+        for (i = 0; i < 3; i++, n += 4) ow_w32(o + n, (uint32_t)sim->port_from[i]);
     }
     return n;
 }
@@ -594,6 +599,13 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                     sim.difficulty = p[o] < DIFF_COUNT ? p[o] : DIFF_NORMAL;
                                                     for (o++, i = 0; i < nm; i++, o += 6) {
                                                         sim.mob_air[i] = (uint16_t)ow_r16(p + o); sim.mob_fall[i] = (fx32)ow_r32(p + o + 2);
+                                                    }
+                                                    if (o + 2 <= len && p[o] <= PORT_LINK_MAX && o + 2 + 24u * p[o] + 13 <= len) {   /* 1.1: portal pairs */
+                                                        sim.port_links = p[o]; sim.port_link_next = (uint8_t)(p[o + 1] % PORT_LINK_MAX);
+                                                        for (o += 2, i = 0; i < sim.port_links * 6u; i++, o += 4)
+                                                            sim.port_link[i / 6][i % 6] = (int32_t)ow_r32(p + o);
+                                                        sim.port_has_from = p[o] ? 1 : 0;
+                                                        for (o++, i = 0; i < 3; i++, o += 4) sim.port_from[i] = (int32_t)ow_r32(p + o);
                                                     }
                                                 }
                                             }

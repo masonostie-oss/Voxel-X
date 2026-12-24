@@ -6596,6 +6596,120 @@ static void test_farm08(void)
     free(w);
 }
 
+/* 1.1: getting off with no room stays on; portals remember their partner; a tame wolf catches up only onto safe
+ * ground; stews and saddles stack, and eating one stew of a stack keeps the rest; Sort for the player's own pockets */
+static void test_fixes11(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, k, ok;
+    uint32_t ev;
+    int32_t wx, wz;
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    for (i = 3; i < 14; i++) for (k = 101; k < 104; k++) world_set(w, i, k, 11, B_AIR);   /* no wall */
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(18) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    calm_n(w, &s, &in, 2);
+
+    /* stacks of 16, and a stew eaten from a stack */
+    CHECK(item_info(I_MUSHROOM_STEW)->stack == 16 && item_info(I_SADDLE)->stack == 16, "stews and saddles stack to 16");
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    s.inv.s[0].item = I_MUSHROOM_STEW; s.inv.s[0].count = 3; s.food = 4;
+    in.sel = 0; in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
+    for (i = 0, k = 0; i < INV_N; i++) k += s.inv.s[i].item == I_BOWL ? s.inv.s[i].count : 0;
+    CHECK(s.inv.s[0].item == I_MUSHROOM_STEW && s.inv.s[0].count == 2 && k == 1 && s.food == 10, "one stew of 3 eaten: 2 left and a bowl");
+    s.inv.s[0].count = 1; s.food = 4;
+    in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
+    CHECK(s.inv.s[0].item == I_BOWL && s.inv.s[0].count == 1, "the last stew leaves its bowl in the slot");
+
+    /* Sort the pockets: the hotbar stays */
+    memset(s.inv.s, 0, sizeof(s.inv.s));
+    s.inv.s[2].item = B_DIRT; s.inv.s[2].count = 5;
+    s.inv.s[30].item = B_STONE; s.inv.s[30].count = 10;
+    s.inv.s[12].item = B_DIRT; s.inv.s[12].count = 60;
+    s.inv.s[20].item = B_DIRT; s.inv.s[20].count = 7;
+    in.op = OP_SORT; in.a = 1; in.held = SIM_PAUSED; sim_step(w, &s, &in); in.op = in.a = 0; in.held = 0;
+    ok = s.inv.s[2].item == B_DIRT && s.inv.s[2].count == 5;   /* the hotbar's stack stays */
+    ok &= s.inv.s[HOTBAR_N].count && s.inv.s[HOTBAR_N + 1].count && s.inv.s[HOTBAR_N + 2].count && !s.inv.s[HOTBAR_N + 3].count;
+    for (i = HOTBAR_N, k = 0; i < INV_N; i++) k += s.inv.s[i].item == B_DIRT ? s.inv.s[i].count : 0;
+    CHECK(ok && k == 67, "Sort packs the pockets to the front, merged, and leaves the hotbar");
+
+    /* off a pig with no room anywhere: stays on, not in a block */
+    memset(s.mob, 0, sizeof(s.mob));
+    put_mob(&s, 0, MOB_PIG, 10, FXI(4) + 2048, FXI(101), FXI(7) + 2048);
+    s.mob[0].extra = MX_SADDLE;
+    for (i = 3; i <= 5; i++) for (k = 6; k <= 8; k++) {
+        world_set(w, i, 103, k, B_STONE);
+        if (i != 4 || k != 7) { world_set(w, i, 101, k, B_STONE); world_set(w, i, 102, k, B_STONE); }
+    }
+    s.riding = 1;
+    calm_step(w, &s, &in);
+    in.down = 1;
+    calm_step(w, &s, &in);
+    in.down = 0;
+    CHECK(s.riding == 1, "boxed in: sneaking leaves the player on the pig");
+    world_set(w, 5, 101, 7, B_AIR); world_set(w, 5, 102, 7, B_AIR);
+    in.down = 1;
+    calm_step(w, &s, &in);
+    in.down = 0;
+    CHECK(!s.riding && fx_floor(s.pl.x) == 5 && fx_floor(s.pl.z) == 7 && player_box_free(w, s.pl.x, s.pl.y, s.pl.z),
+          "with one open cell beside it, the player steps off into it");
+    for (i = 3; i <= 5; i++) for (k = 6; k <= 8; k++) for (ok = 101; ok <= 103; ok++) world_set(w, i, ok, k, B_AIR);
+    memset(s.mob, 0, sizeof(s.mob));
+
+    /* a tame wolf left behind: never into fire; onto the nearest safe cell */
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(18) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; s.fall_top = s.pl.y;
+    calm_n(w, &s, &in, 4);
+    for (i = -2; i <= 2; i++) for (k = -2; k <= 2; k++) world_set(w, 8 + i, 101, 18 + k, B_FIRE);
+    memset(s.mob, 0, sizeof(s.mob));
+    put_mob(&s, 0, MOB_WOLF, 20, FXI(8) + 2048, FXI(101), FXI(4) + 2048);   /* 14 behind, inside the 3 x 3 columns */
+    s.mob[0].flags = MF_TAMED;
+    sim_step(w, &s, &in);
+    wx = fx_floor(s.mob[0].b.x); wz = fx_floor(s.mob[0].b.z);
+    CHECK(s.mob[0].health && wz < 8, "fire all round the player: the wolf does not jump into it");
+    for (i = -2; i <= 2; i++) for (k = -2; k <= 2; k++) if (i != 2 || k != 2) world_set(w, 8 + i, 101, 18 + k, B_AIR);
+    world_set(w, 8, 101, 18, B_FIRE);
+    put_mob(&s, 0, MOB_WOLF, 20, FXI(8) + 2048, FXI(101), FXI(4) + 2048);
+    s.mob[0].flags = MF_TAMED;
+    sim_step(w, &s, &in);
+    wx = fx_floor(s.mob[0].b.x); wz = fx_floor(s.mob[0].b.z);
+    CHECK(s.mob[0].health && wz >= 16 && wz <= 20 && wx >= 6 && wx <= 10 && (wx != 8 || wz != 18)
+          && state_base(world_get(w, wx, 101, wz)) != B_FIRE, "the wolf lands beside the player, off the fire");
+    for (i = -2; i <= 2; i++) for (k = -2; k <= 2; k++) world_set(w, 8 + i, 101, 18 + k, B_AIR);
+    memset(s.mob, 0, sizeof(s.mob));
+
+    /* portals: a trip links the two, and the way back comes out at the first portal, not where an eighth leads */
+    for (i = 0; i < 2; i++) for (k = 0; k < 3; k++) world_set(w, 13 + i, 101 + k, 4, B_PORTAL);
+    s.pl.x = FXI(14) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    s.portal = 200; s.port_cool = s.port_build = 0;
+    ev = portal_tick(w, &s);
+    CHECK((ev & SIM_EV_PORTAL) && s.port_has_from && s.port_from[0] == 13 && s.port_from[1] == 101 && s.port_from[2] == 4
+          && IN_NETHER(fx_floor(s.pl.x)), "going through: the portal's own cell is kept");
+    world_set_center(w, (NETHER_MID + 1) >> 4, 0);
+    fill(w);
+    portal_arrive(w, &s);
+    CHECK(s.port_links == 2 && !s.port_has_from && s.port_link[0][0] == 13 && s.port_link[0][2] == 4
+          && s.port_link[1][3] == 13 && s.port_link[1][5] == 4 && IN_NETHER(s.port_link[0][3]), "arriving links the two portals both ways");
+    sim_pack(&s, buf);
+    sim_unpack(&t, buf);
+    CHECK(t.port_links == 2 && !memcmp(t.port_link, s.port_link, sizeof(s.port_link)), "the links are kept in the packed state");
+    s.pl.x = FXI(s.port_link[0][3] + 1) + 2048; s.pl.y = FXI(s.port_link[0][4]); s.pl.z = FXI(s.port_link[0][5]) + 2048;
+    s.portal = 200; s.port_cool = s.port_build = 0;
+    ev = portal_tick(w, &s);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.pl.x) == 13 && fx_floor(s.pl.z) == 4,
+          "back through: out at the first portal (an eighth's way would be x 16, z 8)");
+    free(w);
+    printf("1.1 fixes ok\n");
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -6645,6 +6759,7 @@ int main(void)
     test_under095();
     test_tex096();
     test_rules097();
+    test_fixes11();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

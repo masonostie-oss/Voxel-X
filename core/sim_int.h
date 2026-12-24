@@ -57,6 +57,7 @@ void     rs_changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 void     rail_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);
 int      ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev);   /* 1 if the held item was a rail or vehicle */
 int      ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev);   /* 1 if the use button was on a boat or minecart */
+int      ride_get_off(World *w, Sim *s, const Mob *m, int must);  /* 1.1: off a vehicle or pig into open space; 1 if off */
 void     ride_steer(Sim *s, const SimIn *in);          /* the player in a boat paddles the way they look */
 uint32_t ride_tick(World *w, Sim *s, Mob *m);          /* one boat's or minecart's tick */
 void     ride_broken(Sim *s, Mob *m);                  /* what a vehicle leaves when broken */

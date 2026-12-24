@@ -904,8 +904,11 @@ static uint32_t eat(Sim *s)
     if (!t || !t->food || s->creative || (s->food >= FOOD_MAX && !(golden && s->health < HEALTH_MAX))) return 0;
     s->food = (uint8_t)(s->food + t->food > FOOD_MAX ? FOOD_MAX : s->food + t->food);
     if (golden) s->health = HEALTH_MAX;
-    if (!--k->count) memset(k, 0, sizeof(*k));
-    if (t->left) { k->item = t->left; k->count = 1; k->used = 0; }   /* 0.7.1: stew leaves its bowl */
+    if (!--k->count) {
+        memset(k, 0, sizeof(*k));
+        if (t->left) { k->item = t->left; k->count = 1; }   /* 0.7.1: stew leaves its bowl */
+    } else if (t->left && slots_add(s->inv.s, INV_N, t->left, 1))   /* 1.1: stews stack; the bowl goes in the pockets, or */
+        sim_drop_item(s, s->pl.x, s->pl.y + FXI(1), s->pl.z, t->left, 1);   /* drops at the player's feet when they are full */
     return SIM_EV_ATE;
 }
 
@@ -1037,10 +1040,10 @@ static int chest_slots(Sim *s, Slot **out)
 
 /* 0.9.7: Sort: like stacks merged, then everything in order of item, wear (or map number) and count, the same order
  * whatever the chest held where. Past Beta, which has no sort */
-static void chest_sort(Sim *s)
+static void sort_slots(Slot **at, int n)
 {
-    Slot *at[2 * CHEST_N], list[2 * CHEST_N];
-    int n = chest_slots(s, at), m = 0, i, j;
+    Slot list[2 * CHEST_N];
+    int m = 0, i, j;
     for (i = 0; i < n; i++) if (at[i]->count) list[m++] = *at[i];
     for (i = 1; i < m; i++) {                           /* insertion sort: stable, and only 54 at most */
         Slot k = list[i];
@@ -1067,6 +1070,21 @@ static void chest_sort(Sim *s)
         if (i < j) *at[i] = list[i];
         else memset(at[i], 0, sizeof(*at[i]));
     }
+}
+
+static void chest_sort(Sim *s)
+{
+    Slot *at[2 * CHEST_N];
+    sort_slots(at, chest_slots(s, at));
+}
+
+/* 1.1: the same Sort for the player's own pockets: the three main rows, in place; the hotbar and armor stay as they are */
+static void pocket_sort(Sim *s)
+{
+    Slot *at[INV_N];
+    int i, n = 0;
+    for (i = HOTBAR_N; i < INV_N; i++) at[n++] = &s->inv.s[i];
+    sort_slots(at, n);
 }
 
 /* 0.9.7: Move matching: every stack in the inventory (main rows, then the hotbar) whose item the chest already held goes
@@ -1676,7 +1694,7 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     case OP_DIFFICULTY:                                 /* 0.9.7: from the pause menu, so a replay changes it too */
         if (in->a < DIFF_COUNT && in->a != s->difficulty) { s->difficulty = in->a; s->hash = mix32(s->hash, 0xD1F00000u | in->a); }
         return;
-    case OP_SORT: chest_sort(s); return;                /* 0.9.7 */
+    case OP_SORT: if (in->a == 1) pocket_sort(s); else chest_sort(s); return;   /* 0.9.7 the chest; 1.1 a = 1: the pockets */
     case OP_MATCH: chest_match(s); return;
     case OP_EAT: eat(s); return;
     case OP_PICK: {
@@ -2143,12 +2161,13 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     t.sprint = s->sprinting;
     if ((in->held & SIM_AUTOJUMP) && !t.jump && !s->riding && auto_jump(w, s, &t)) t.jump = 1;   /* 0.9.4 */
     if (!s->creative && !s->pl.flying) {                 /* moving and jumping make the player hungry */
-        if (in->fwd || in->strafe) s->tired = (uint16_t)(s->tired + (s->sprinting ? 7 : 2));   /* 0.9.4: sprinting, about 4 times */
-        if (t.jump && s->pl.on_ground && !s->pl.in_water) s->tired = (uint16_t)(s->tired + (s->sprinting ? 200 : 50));
+        if (in->fwd || in->strafe) s->tired = (uint16_t)(s->tired + (s->sprinting ? SPRINT_TIRED : WALK_TIRED));
+        if (t.jump && s->pl.on_ground && !s->pl.in_water) s->tired = (uint16_t)(s->tired + (s->sprinting ? SPRINT_JUMP_TIRED : JUMP_TIRED));
     }
     if (s->riding && (in->down || !s->mob[s->riding - 1].health)) {   /* 0.6.1: sneak to get off the pig */
-        s->riding = 0;
-        s->fall_top = s->pl.y;
+        const Mob *mt = &s->mob[s->riding - 1];
+        if (!mt->health) { s->riding = 0; s->fall_top = s->pl.y; }
+        else ride_get_off(w, s, mt, 0);                 /* 1.1: into open space, not the ceiling; with no room, stays on */
     }
     x0 = s->pl.x; z0 = s->pl.z; was_water = s->pl.in_water;
     if (!s->riding) {
@@ -2255,6 +2274,9 @@ uint32_t sim_digest(const Sim *s)
     if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
         h = mix32(mix32(mix32(h, s->rain_end), s->thunder_end), s->raining | ((uint32_t)s->thundering << 8) | ((uint32_t)s->bolt << 16));
     if (s->difficulty != DIFF_NORMAL) h = mix32(h, 0xD1F00000u | s->difficulty);   /* 0.9.7: likewise only off Normal */
+    for (i = 0; i < s->port_links; i++)                 /* 1.1: likewise only once a portal pair is known */
+        h = mix32(mix32(mix32(h, 0x9A1E0000u | (uint32_t)i), (uint32_t)s->port_link[i][0] ^ (uint32_t)s->port_link[i][2] << 8),
+                  (uint32_t)s->port_link[i][3] ^ (uint32_t)s->port_link[i][5] << 8 ^ (uint32_t)s->port_link[i][4] << 24);
     for (i = 0; i < MOB_MAX; i++)                       /* 0.9.7: and only while a creature falls or holds its breath */
         if (s->mob_air[i] | s->mob_fall[i]) h = mix32(mix32(h, 0xA1000000u | (uint32_t)i << 16 | s->mob_air[i]), (uint32_t)s->mob_fall[i]);
     for (i = 0; i < DROP_MAX; i++) {
@@ -2444,6 +2466,12 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += 1 + RS_BURN_MAX * 13;
     o[0] = s->difficulty;                               /* 0.9.7: difficulty, creatures' breath and falls */
     for (i = 0; i < MOB_MAX; i++) { ow_w16(o + 1 + i * 6, s->mob_air[i]); ow_w32(o + 3 + i * 6, (uint32_t)s->mob_fall[i]); }
+    o += 1 + MOB_MAX * 6;
+    o[0] = s->port_links; o[1] = s->port_link_next;     /* 1.1: portal pairs */
+    for (i = 0; i < PORT_LINK_MAX * 6; i++) ow_w32(o + 2 + i * 4, (uint32_t)s->port_link[i / 6][i % 6]);
+    o += 2 + PORT_LINK_MAX * 24;
+    o[0] = s->port_has_from;
+    for (i = 0; i < 3; i++) ow_w32(o + 1 + i * 4, (uint32_t)s->port_from[i]);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2523,4 +2551,11 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->difficulty = o[0] < DIFF_COUNT ? o[0] : DIFF_NORMAL;   /* 0.9.7 */
     for (i = 0; i < MOB_MAX; i++)
         if (s->mob[i].health) { s->mob_air[i] = (uint16_t)ow_r16(o + 1 + i * 6); s->mob_fall[i] = (fx32)ow_r32(o + 3 + i * 6); }
+    o += 1 + MOB_MAX * 6;
+    s->port_links = o[0] <= PORT_LINK_MAX ? o[0] : 0;   /* 1.1: portal pairs */
+    s->port_link_next = (uint8_t)(o[1] % PORT_LINK_MAX);
+    for (i = 0; i < PORT_LINK_MAX * 6; i++) s->port_link[i / 6][i % 6] = (int32_t)ow_r32(o + 2 + i * 4);
+    o += 2 + PORT_LINK_MAX * 24;
+    s->port_has_from = o[0] ? 1 : 0;
+    for (i = 0; i < 3; i++) s->port_from[i] = (int32_t)ow_r32(o + 1 + i * 4);
 }

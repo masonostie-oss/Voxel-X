@@ -5,7 +5,7 @@
 #include "core.h"
 #include <string.h>
 
-#define REPLAY_VERSION 16                   /* 16: 0.9.7 difficulty and creatures' falls and breath in the packed state, new blocks, large chests, painting picks and 16-way signs; 15: 0.9.3 the locked chest, torch burnout and falls' sideways speed in the packed state, 32 creature slots; 14: 0.9 new blocks and items, burning, fuses and weather in the packed state; 13: 0.8.3 the packed state holds 1024 block entities (was 64) and the map count; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 new wood blocks; 9: 0.7.1 armor in the packed state, new blocks; 8: 0.7 redstone, portals and the Nether; 7: 0.6.1 creature extras, falling blocks; 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
+#define REPLAY_VERSION 17                   /* 17: 1.1 portal pairs in the packed state, stews and saddles stack; 16: 0.9.7 difficulty and creatures' falls and breath in the packed state, new blocks, large chests, painting picks and 16-way signs; 15: 0.9.3 the locked chest, torch burnout and falls' sideways speed in the packed state, 32 creature slots; 14: 0.9 new blocks and items, burning, fuses and weather in the packed state; 13: 0.8.3 the packed state holds 1024 block entities (was 64) and the map count; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 new wood blocks; 9: 0.7.1 armor in the packed state, new blocks; 8: 0.7 redstone, portals and the Nether; 7: 0.6.1 creature extras, falling blocks; 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
 #define HDR_FIXED 20
 #define HDR_BYTES (HDR_FIXED + SIM_PACK_BYTES)
 static uint8_t hdr[HDR_BYTES];
