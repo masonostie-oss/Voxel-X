@@ -21,7 +21,8 @@ void world_init(World *w, void *mem, int radius, int chunks)
     w->dim = 2 * radius + 1;
     ow_arena_init(&a, mem, world_mem_size(radius, chunks));
     w->cols = (Column *)ow_arena_take(&a, (size_t)w->dim * w->dim * sizeof(Column), 8);
-    w->nslots = w->dim * w->dim * WORLD_SECS_Y;        /* 1.2.1 */
+    w->win_lo = 0; w->win_n = WORLD_SECS_Y;            /* 1.2.3: the window is the whole height played (see World) */
+    w->nslots = w->dim * w->dim * w->win_n;            /* 1.2.1 */
     w->slots = (SecSlot *)ow_arena_take(&a, (size_t)w->nslots * sizeof(SecSlot), 8);
     c = (MeshChunk *)ow_arena_take(&a, (size_t)chunks * sizeof(MeshChunk), 8);
     w->q_add = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
@@ -35,7 +36,8 @@ void world_init(World *w, void *mem, int radius, int chunks)
     for (i = 0; i < w->dim * w->dim; i++) {
         int s;
         memset(&w->cols[i], 0, sizeof(Column));
-        for (s = 0; s < WORLD_SECS_Y; s++) w->cols[i].sec[s] = &w->slots[i * WORLD_SECS_Y + s];
+        w->cols[i].sec = w->cols[i].sec_tab + SEC_BELOW;   /* 1.2.3 */
+        for (s = 0; s < w->win_n; s++) w->cols[i].sec[w->win_lo + s] = &w->slots[i * w->win_n + s];
     }
 }
 
@@ -363,7 +365,7 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
     was = s->s.blocks[i];
     s->s.nonair = (uint16_t)(s->s.nonair + (id != B_AIR) - (s->s.blocks[i] != B_AIR));
     s->s.blocks[i] = id;
-    c->unsaved |= (uint8_t)(1u << (y >> 4));
+    c->unsaved |= SEC_BIT(y >> 4);
     c->edits++;
     if (state_base(id) == B_FIRE && state_base(was) == B_FIRE) return 1;   /* 0.9: fire ageing looks and lights the same: no remesh, no relight */
     dirty_around(w, c, x, y, z);

@@ -1002,8 +1002,6 @@ static int checkpoint(void)
     if (save_checkpoint(&A.save, &A.w, &A.sim)) {
         if (!map_flush(&maps)) toast("A map was not saved");   /* 0.8.3: after the save, so a map never runs ahead of it */
         stats_store();                                  /* 0.9.7 */
-        if (A.save.nlv >= SAVE_REGION_MAX - 32)         /* 1.2.1: near the most this world's save can hold */
-            toast("World near its size limit");
         return 1;
     }
     if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */

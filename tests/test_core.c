@@ -242,6 +242,22 @@ static int open_loaded(Save *s, World *w, const char *dir)
     return 1;
 }
 
+/* 1.2.3: a Save's region list and section tables come from malloc, so a copy of one needs its own */
+static void save_dup(Save *d, const Save *src)
+{
+    LevelRegion *lv = d->lv;
+    SecLoc *secs = d->secs;
+    int cap = d->lv_cap, rows = d->secs_rows, i;
+    size_t per = (size_t)REGION_COLS * (size_t)src->sec_rows;
+    if (!lv || cap < src->nlv + 1) { cap = src->nlv + 64; lv = (LevelRegion *)realloc(lv, sizeof(LevelRegion) * (size_t)cap); }
+    if (!secs || rows < src->sec_rows) { rows = src->sec_rows; secs = (SecLoc *)realloc(secs, sizeof(SecLoc) * REGION_CACHE * per); }
+    *d = *src;
+    d->lv = lv; d->lv_cap = cap; d->secs = secs; d->secs_rows = rows;
+    if (src->nlv) memcpy(lv, src->lv, sizeof(LevelRegion) * (size_t)src->nlv);
+    memcpy(secs, src->secs, sizeof(SecLoc) * REGION_CACHE * per);
+    for (i = 0; i < REGION_CACHE; i++) d->reg[i].sec = secs + (size_t)i * per;
+}
+
 /* a checkpoint cut short at every kind of offset must leave the old state or the new, never a mix */
 static void power_cuts(World *a, World *b, Save *s, uint32_t edits, fx32 px, uint16_t stone, int *old_n, int *new_n)
 {
@@ -251,14 +267,14 @@ static void power_cuts(World *a, World *b, Save *s, uint32_t edits, fx32 px, uin
     Player q;
     uint32_t before, after, got;
     long cut;
-    s0 = *s;
+    save_dup(&s0, s);
     snap_take(&keep, TS_DIR);
     before = disk_state(b, TS_DIR, &q);
     sim_init(&sim, 0);
     for (cut = 0; ; cut += (cut < 200 ? 1 : 61)) {
         int ok;
         snap_put(&keep, TS_DIR);
-        *s = s0;
+        save_dup(s, &s0);
         world_reset(a, s->meta.seed, s);
         fill(a);
         random_edits(a, 60, edits);
@@ -468,7 +484,7 @@ static void test_save(World *a, World *b)
             const Region *r = &s.reg[k];
             uint32_t l = 0;
             if (!r->used) continue;
-            for (j = 0; j < REGION_COLS * WORLD_SECS_Y; j++) l += r->sec[j].len;
+            for (j = 0; j < REGION_COLS * s.sec_rows; j++) l += r->sec[j].len;
             for (j = 0; j < r->nextra; j++) l += r->extra[j].len;
             if (r->end > l) live += l;
         }
@@ -606,7 +622,7 @@ static void test_save(World *a, World *b)
         world_reset(big, m.seed, &s);
         fill(big);
         world_set(big, 190, 60, -190, B_GLASS);
-        for (k = 0; k < big->dim * big->dim; k++) big->cols[k].unsaved = 0xFF;
+        for (k = 0; k < big->dim * big->dim; k++) big->cols[k].unsaved = 0xFFu << SEC_BELOW;
         CHECK(save_checkpoint(&s, big, &sim), "checkpoint 5000 sections");
         h = area_hash(big, 12, 0);
         CHECK(save_open(&s, TS_DIR "_big"), "reopen big");
@@ -6874,7 +6890,7 @@ static void test_bugs12(void)
     }
     CHECK(ok, "a painting placed by a click, facing each way, goes up 4 x 4 and stays");
 
-    /* 1.2.1: a world whose save holds SAVE_REGION_MAX regions says so when a new region can't be saved */
+    /* 1.2.1: a world whose save can't hold another region says so (1.2.3: only out of memory; a test cap here) */
     {
         static Save sv;
         WorldMeta m;
@@ -6884,13 +6900,14 @@ static void test_bugs12(void)
         CHECK(save_create(&sv, "build/t_full121", &m), "a world to fill");
         world_reset(w, 7, &sv);
         fill(w);
-        for (i = 0; i < SAVE_REGION_MAX; i++) { sv.lv[i].rx = 100000 + i; sv.lv[i].rz = 100000; sv.lv[i].end = 0; }
-        sv.nlv = SAVE_REGION_MAX;
         world_set(w, 1, 100, 1, B_STONE);
+        CHECK(save_checkpoint(&sv, w, &s) && sv.nlv == 1, "one region saved");
+        save_test_region_cap = 1;
+        world_set(w, -1, 100, 1, B_STONE);
         CHECK(!save_checkpoint(&sv, w, &s) && sv.full, "a new region past the limit fails the save, and says why");
-        sv.nlv = 0;
-        world_set(w, 2, 100, 1, B_STONE);
-        CHECK(save_checkpoint(&sv, w, &s) && !sv.full, "with room, it saves again");
+        save_test_region_cap = 0;
+        world_set(w, -2, 100, 1, B_STONE);
+        CHECK(save_checkpoint(&sv, w, &s) && !sv.full && sv.nlv == 2, "with room, it saves again");
     }
     free(w);
     printf("1.2 wall torches and paintings ok\n");
