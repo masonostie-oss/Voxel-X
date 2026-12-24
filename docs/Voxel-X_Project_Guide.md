@@ -78,6 +78,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.2.5 | New item screens: Create or Craft and Bag tabs, one order list for every item (`ITEM_ROWS`), recipes that fill the screen, Ready and Quick make, the same look for chests and furnaces; PC width used | On main |
 | 1.3 | New stones and ores: 16-colour DSi textures (200 to 74 KB, the same picture), 27 blocks and 8 items (granite, diorite, andesite, tuff, calcite, the shale family, copper, emerald and nitre ores, raw metals and their blocks, amethyst, tinted glass, the spyglass), terrain 7, a mesh key that holds any texture, the menus' pictures from malloc | On main |
 | 1.3.1 | Faster new land (16% for terrain 7, 8% for older), walking legs, 512 textures (QUAD_TEX), 19 old cubes drawn as plain cubes | On branch speed-1.3.1 |
+| 1.3.2 | PC: sharp 3D block icons at the screen's size, even menu pixels, a Graphics tab (presets, smooth far textures); clearer stone, dirt, sand, clay, wool, farmland, obsidian, Ashstone | On branch look-1.3.2 |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---

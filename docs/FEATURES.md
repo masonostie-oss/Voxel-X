@@ -3,6 +3,12 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.3.2, a sharper PC
+- Sharp icons: with `app_sharp_icons(1)` (the PC), `item_icon_at` lists each 3D block icon (`app_icons`) with the 16 x 16 of canvas under it, and draws nothing. plat/win draws them in OpenGL at the window's size from `app_icon_geom` (the boxes build_block_icon traces, or a door's halves, or a sign), then draws back on top every canvas pixel in their squares that changed after them (counts, wear bars, tooltips). Levers, plants, liquids and items stay pictures.
+- Even pixels: the canvas is win_h / 192 window pixels to each of its own, centred (`ui_k`, `ui_x0`, `ui_y0`); its width is win_w / ui_k (256 to 512).
+- Textures: stone (ores are drawn on it), dirt, sand, clay, wool, farmland, obsidian and Ashstone redrawn in core/tex.c; the checksum pins are 88625BCF and 1047D2C1, and the DSi's menu picture was made again.
+- Graphics tab (PC only): CAT_GRAPHICS, with View, Particles, Clouds and Smooth lighting moved there on the PC (`setting_cat`), the preset row on top (PRESET: Low 4/fewer/flat/off/off, Medium 6/all/3D/on/on, High 10/all/3D/on/on) and S_MIPMAPS, Smooth far textures (`mipmaps=` in settings.txt, `Scene.mipmaps`). Solid textures carry four smaller copies (8, 4, 2, 1); on, they draw GL_NEAREST_MIPMAP_LINEAR. With eight tabs, tabs are 18 apart.
+
 ## Voxel X 1.3.1, faster new land and walking legs
 - New land: nitre asks each 4 x 4 x 4 cube's chance once and skips the 19 in 20 that miss; an ore vein that can't reach a section (worked out from its own direction and length) is skipped before its steps; the mesher's check for deep solid rock reads one table (BFL_CUBE). Terrains 1 to 7 give exactly the same blocks (checked by name against 1.3). Work making new land on the PC side: about 16% less for terrain 7 and 8% less for terrain 6.
 - Legs: `mob_model` now adds a walk to `mob_model_still`. Legs step up to 2 sixteenths forward and back, about a stride a block, lifted a sixteenth as they swing; two-legged creatures' one leg box is always drawn as two. It reads only where the creature is and how fast it moves.

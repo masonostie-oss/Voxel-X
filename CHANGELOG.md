@@ -4,6 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.3.2, a sharper PC (2026-12-24)
+- **Sharp block icons on the PC:** the little 3D blocks in the toolbar, the bag, Create, Craft, chests and the one you carry are drawn at your screen's own size, so every texel shows with clean edges, at 1200 lines, 1440 or 4K. Same look as before, and the DSi keeps its own. Counts, wear bars and tooltips still sit on top.
+- **Even menu pixels on the PC:** each menu pixel is a whole number of screen pixels (6 at 1200 lines, 7 at 1440, 11 at 4K), so letters and edges no longer come out uneven. A thin strip of the world shows above and below.
+- **Clearer textures:** stone (and the ores in it), dirt, sand, clay, every wool colour, farmland, obsidian and Ashstone were redrawn so they're easier to tell apart and less fuzzy. The same textures on the DSi.
+- **Graphics tab (PC):** Settings has a Graphics tab with Low, Medium and High at the top (Custom when you've changed one), the view, particles, clouds, smooth lighting and the new **Smooth far textures**, which stops far-off land shimmering. Medium is how the game starts.
+- The DSi program is 2,189 KB of 3,584. Worlds and replays from 1.3.1 work as before.
+
 ### 1.3.1, faster new land and walking legs (2026-12-24)
 - **Faster new land:** making new land takes about 16% less work in worlds made from 1.3 and about 8% less in older worlds, with exactly the same land. Nitre and ore veins skip the places they can't reach, and deep solid rock is checked faster before it's drawn. In Studio-X's stress test the DSi's work a frame is 1,958 thousand instructions, from 1,969 thousand in 1.3.
 - **Walking legs:** pigs, cows, sheep, wolves, chickens and Creepers step their legs as they walk, lifting each foot a little, in diagonal pairs on four legs. Zombies, skeletons and Pigmen now have a left and a right leg that swing in turn. It's only how they're drawn: the game and replays don't change. Standing still they look as before.
@@ -187,7 +194,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.3.2:** the PC's look: menus drawn with every pixel the same size at any screen (1200, 1440 and 4K lines), clearer, less fuzzy textures in the one 16 by 16 set, and a Graphics tab in Settings with Low, Medium, High and Custom. Pictures first, before any of it goes in.
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths; and another look at big paintings on the DSi.
 - **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
 - **1.6:** terrain 8 for new worlds: big caves, high peaks, the deep shale layer with its own ores, bigger geodes and fossils.
