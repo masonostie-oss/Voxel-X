@@ -189,6 +189,11 @@ typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
 #define QUAD_ROT_SHIFT 4
 #define QUAD_SLOPE 64
 #define QUAD_UP    128
+/* 1.2: a wall torch. A fine side face with QUAD_LEAN has its top corners moved QUAD_LEAN_Q quarter blocks out from the
+ * wall, toward (QUAD_LEAN_SHIFT, 2 bits) +z, -z, +x or -x, so both of the torch's planes lean together */
+#define QUAD_LEAN  16
+#define QUAD_LEAN_SHIFT 5
+#define QUAD_LEAN_Q 2
 #define QUAD_FACE(q) ((q)->face & 7)
 #define QUADS_PER_CHUNK 32
 typedef struct MeshChunk {

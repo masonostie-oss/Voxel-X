@@ -240,11 +240,13 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 2, { { 0, 0, 0, 1, 4, 4 }, { 1, 1, 1, 4, 3, 3 } } },
     { 1, { { 0, 0, 1, 4, 4, 3 } } },                         /* portals: a sheet across x */
     { 1, { { 1, 0, 0, 3, 4, 4 } } },                         /* across z */
-    /* 0.7.2: wall torches, two planes: one along the wall, one across it showing the stick leaning out */
-    { 2, { { 0, 0, 1, 4, 4, 1 }, { 2, 0, 0, 2, 4, 4 } } },   /* facing south: on a wall to the north */
-    { 2, { { 0, 0, 3, 4, 4, 3 }, { 2, 0, 0, 2, 4, 4 } } },   /* facing north */
-    { 2, { { 1, 0, 0, 1, 4, 4 }, { 0, 0, 2, 4, 4, 2 } } },   /* facing east: on a wall to the west */
-    { 2, { { 3, 0, 0, 3, 4, 4 }, { 0, 0, 2, 4, 4, 2 } } },   /* facing west */
+    /* 0.7.2: wall torches, two planes: one along the wall, one across it. 1.2: both show the same upright stick and
+     * the mesh leans their tops out from the wall together (QUAD_LEAN), so they cross at the stick and read as one
+     * torch; the plane across covers only the half by the wall, where its stick is */
+    { 2, { { 0, 0, 1, 4, 4, 1 }, { 2, 0, 0, 2, 4, 2 } } },   /* facing south: on a wall to the north */
+    { 2, { { 0, 0, 3, 4, 4, 3 }, { 2, 0, 2, 2, 4, 4 } } },   /* facing north */
+    { 2, { { 1, 0, 0, 1, 4, 4 }, { 0, 0, 2, 2, 4, 2 } } },   /* facing east: on a wall to the west */
+    { 2, { { 3, 0, 0, 3, 4, 4 }, { 2, 0, 2, 4, 4, 2 } } },   /* facing west */
     /* 0.8 */
     { 1, { { 1, 0, 0, 4, 2, 4 } } },                         /* a cake with a quarter, a half, three quarters eaten */
     { 1, { { 2, 0, 0, 4, 2, 4 } } },
@@ -344,7 +346,8 @@ static void world_states(void)
 static const char *const DIR6[6] = { "south", "north", "east", "west", "up", "down" };
 
 /* 0.7.2: a torch on a wall (d: 0 south, 1 north, 2 east, 3 west, the way it faces) leans out from it. The plane across
- * the wall shows the leaning stick (lean: the texture with the stick's foot at the small end, lean + 1 the other way) */
+ * the wall shows the stick a quarter block from the wall (lean: by the low end, lean + 1 by the high end); 1.2: upright,
+ * as the mesh leans both planes together */
 static void wall_torch(BlockInfo *b, int d, int lean)
 {
     static const uint8_t SH[4] = { SHAPE_TORCH_S, SHAPE_TORCH_N, SHAPE_TORCH_E, SHAPE_TORCH_W };

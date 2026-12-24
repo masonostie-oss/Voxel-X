@@ -13,6 +13,7 @@ The second point version on the way to 2.0. The names on screen are now Voxel X'
 - New worlds travel 4:1 to the Ashlands (10 blocks there are 40 outside). Worlds made before 1.2 keep 8:1. The ratio is saved with each world.
 - Up to 64 portal pairs are kept with the world (was 16).
 - Each world keeps a players list, with the one player in it: groundwork for two-player co-op in 5.0.
+- Torches and spark torches on walls show one stick leaning out. Before, the plane along the wall showed an upright stick and the plane across it a leaning one, so from an angle there were two.
 - Worlds from 1.0 and 1.1 open unchanged and keep 8:1. Once 1.2 has opened a world, 1.1 and 1.0 open it read-only. Replays from 1.1 don't play in 1.2.
 
 ## Voxel X 1.1, fixes

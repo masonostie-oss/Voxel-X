@@ -674,9 +674,10 @@ void tex_generate(int t, uint16_t out[256])
             c = torch_px(t, x, y);
             break;
         case T_TORCH_LEAN: case T_TORCH_LEAN_R: case T_RTORCH_ON_LEAN: case T_RTORCH_ON_LEAN_R:
-        case T_RTORCH_OFF_LEAN: case T_RTORCH_OFF_LEAN_R: {             /* 0.7.2: the same torch, its foot moved toward the wall */
+        case T_RTORCH_OFF_LEAN: case T_RTORCH_OFF_LEAN_R: {             /* 0.7.2: the same torch, moved toward the wall. 1.2: upright,
+                                                                         * a quarter block from either end (the mesh leans it) */
             static const uint8_t UP[3] = { T_TORCH, T_RTORCH_ON, T_RTORCH_OFF };
-            int k = t - T_TORCH_LEAN, shift = (y > 2 ? y - 2 : 0) * 6 / 13, sx = (k & 1) ? x - shift : x + shift;
+            int k = t - T_TORCH_LEAN, sx = (k & 1) ? x - 4 : x + 4;
             c = sx >= 0 && sx < 16 ? torch_px(UP[k / 2], sx, y) : 0;
         } break;
         case T_WIRE_OFF:

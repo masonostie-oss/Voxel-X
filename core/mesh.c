@@ -64,6 +64,10 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
             if ((q->face & QUAD_SLOPE) && ((((q->face >> QUAD_ROT_SHIFT) & 1) ? u == w : v == h) == !!(q->face & QUAD_UP)))
                 pos[i][1] = (uint8_t)(pos[i][1] + 4);
         }
+        if (fine && f != 2 && f != 3 && (q->face & QUAD_LEAN) && v == h) {   /* 1.2: a wall torch's top leans out */
+            int d = (q->face >> QUAD_LEAN_SHIFT) & 3, ax = d < 2 ? 2 : 0;
+            pos[i][ax] = (uint8_t)(pos[i][ax] + ((d & 1) ? -QUAD_LEAN_Q : QUAD_LEAN_Q));
+        }
     }
 }
 
@@ -209,6 +213,8 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                                                            QUAD_SLOPE | QUAD_UP, 0, 16, 32, 48 };
                     q.face = (uint8_t)(q.face | RAIL_FACE[bi->level % 10]);
                 }
+                if (bi->shape >= SHAPE_TORCH_S && bi->shape <= SHAPE_TORCH_W)   /* 1.2: both planes lean out together */
+                    q.face = (uint8_t)(q.face | QUAD_LEAN | (bi->shape - SHAPE_TORCH_S) << QUAD_LEAN_SHIFT);
                 q.light = l;
                 if (bi->opaque) {
                     /* 0.8.1: a whole cube drawn as a shape (spruce planks, ore blocks) holds no light of its own;

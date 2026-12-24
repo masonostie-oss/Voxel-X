@@ -10,6 +10,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - New worlds travel 4:1 to the Ashlands; worlds made before 1.2 keep 8:1.
 - Up to 64 portal pairs remembered (was 16).
 - A players list in each world, with your player in it, ready for co-op later.
+- A torch on a wall shows one leaning stick (it showed an upright one and a leaning one crossed); spark torches too.
 - Worlds from 1.0 and 1.1 open unchanged; once 1.2 opens a world, 1.1 opens it read-only; 1.1 replays don't play.
 
 ### 1.1, fixes (2026-12-24)
