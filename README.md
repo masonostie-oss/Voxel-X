@@ -59,7 +59,6 @@ Next is 2.0, built through 1.2 to 1.9; the road to 10.0 is in [`CHANGELOG.md`](C
   Your username is under the button at the bottom left of the title screen.
 - **DSi:** copy `Voxel-X.nds` to the SD card and start it from a homebrew launcher
   (TWiLight Menu++, a flashcart menu...). Worlds live in `voxel-x/saves` on the card.
-  The first start draws the scene behind the menus and keeps it as `voxel-x/title.pic`; the menus work while it does.
   D-pad move, A jump, B sink, hold R to dig, L place or use, X/Y pick a slot, Start pause, Select fly (creative),
   stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory,
   the Zoom button zooms in until you tap it again, and a tap on the map makes it bigger or hides it.
