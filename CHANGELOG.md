@@ -111,7 +111,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.2:** the engine for 384-tall worlds (worlds still play 128 tall); our own names on screen (the Ashlands, Ashstone, Lanternstone, Wailing Sand, Spark Dust, and the two music discs named after their songs); new worlds travel 4:1 to the Ashlands, older worlds keep 8:1; more portal pairs remembered.
+- **1.2:** the engine for 384-tall worlds (worlds still play 128 tall); our own names on screen (the Ashlands, Ashstone, Lanternstone, Wailing Sand, Spark Dust, and the two music discs named after their songs); new worlds travel 4:1 to the Ashlands, older worlds keep 8:1; more portal pairs remembered; a players list in each world, groundwork for two-player co-op.
 - **1.3:** 16-colour textures on the DSi, then new stones and ores, including nitre for gunpowder.
 - **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths.
 - **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
@@ -122,7 +122,7 @@ Everything below is planned and can change.
 - **2.0 Tall Lands:** the release. Old worlds convert to 384 tall, with a backup first.
 
 ### The big releases
-- **3.0 Open Water:** advancements and accessibility, swimming and crawling, oceans, reefs, sea creatures, monuments.
+- **3.0 Open Water:** advancements and accessibility options, added in the 2.x versions on the way to 3.0; swimming and crawling, oceans, reefs, sea creatures, monuments.
 - **4.0 Far Realms:** the rebuilt Ashlands, strongholds, the End, the Graven, the Bone Wyrm, the Three-Faced Lich.
 - **5.0 Signal:** every redstone part, copper, game modes, and two-player co-op.
 - **6.0 Long Road:** experience, enchanting, fair anvils, brewing, beacons.
