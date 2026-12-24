@@ -127,6 +127,7 @@ typedef struct {
     uint32_t cloud_add;               /* 1.2: ticks more for the clouds alone, so they drift under a sun that stays put */
     int veil;                         /* 1.2: a dark veil over the scene, 0 none .. 256 nothing else to see: a menu lies on it */
     int hold;                         /* 1.2 (DSi, with draw3d 0): keep showing the last 3D frame, do not draw a new one */
+    int auto_view;                    /* 1.2.4 (DSi): the view's reach is the Auto view's (ViewAuto), not Near's or Far's */
 } Scene;
 
 void app_init(const Platform *p);

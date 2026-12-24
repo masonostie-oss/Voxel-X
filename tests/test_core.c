@@ -6913,6 +6913,52 @@ static void test_bugs12(void)
     printf("1.2 wall torches and paintings ok\n");
 }
 
+/* 1.2.4: the table on-screen test gives quad_in_view's answer for every quad; the Auto view moves as it should */
+static void test_speed124(void)
+{
+    static QuadView qv;
+    Frustum v;
+    QuadBase b;
+    Quad q;
+    ViewAuto va;
+    uint32_t r = 12345;
+    int i, same = 1, in = 0, out = 0, k;
+    for (i = 0; i < 200000; i++) {
+        int fine;
+        r = r * 1103515245u + 12345u;
+        if (i % 500 == 0) {
+            view_set(&v, (uint16_t)(r >> 8), (int16_t)((int)((r >> 4) % 32001) - 16000), (r & 1) ? 3824 : 963, (r & 1) ? 2868 : 722);
+            quad_view_set(&qv, &v);
+        }
+        r = r * 1103515245u + 12345u;
+        quad_base_set(&qv, &b, FXI((int)(r % 80) - 40), FXI((int)((r >> 8) % 80) - 40), FXI((int)((r >> 16) % 80) - 40));
+        r = r * 1103515245u + 12345u;
+        fine = (r & 7) == 0;
+        q.face = (uint8_t)((r >> 3) % 6 | (fine ? QUAD_FINE : 0));
+        q.x = (uint8_t)((r >> 6) % (fine ? 64 : 16)); q.y = (uint8_t)((r >> 12) % (fine ? 64 : 16)); q.z = (uint8_t)((r >> 18) % (fine ? 64 : 16));
+        q.w = (uint8_t)(1 + (r >> 24) % (fine ? 16 : 8)); q.h = (uint8_t)(1 + (r >> 28) % 4);
+        k = quad_in_view(&v, &q, b.rx, b.ry, b.rz);
+        if (quad_view_in(&qv, &b, &q) != k) same = 0;
+        in += k; out += !k;
+    }
+    CHECK(same && in > 10000 && out > 10000, "the table on-screen test agrees with quad_in_view on 200,000 quads");
+    view_auto_init(&va);
+    CHECK(va.reach == 32, "the Auto view starts at 32 blocks");
+    view_auto_step(&va, 50);
+    CHECK(va.reach == 32, "one slow frame is not enough");
+    view_auto_step(&va, 50);
+    CHECK(va.reach == 30, "two in a row take it 2 blocks in");
+    for (i = 0; i < 20; i++) view_auto_step(&va, 60);
+    CHECK(va.reach == 24, "and it stops at 24");
+    for (i = 0; i < VIEW_AUTO_CALM - 1; i++) view_auto_step(&va, 33);
+    CHECK(va.reach == 24, "it waits 3 seconds before it reaches out");
+    view_auto_step(&va, 33);
+    CHECK(va.reach == 25, "then 1 block");
+    for (i = 0; i < VIEW_AUTO_CALM * 20; i++) view_auto_step(&va, 16);
+    CHECK(va.reach == 32, "and stops at 32");
+    printf("1.2.4 on-screen tables and the Auto view ok\n");
+}
+
 /* 1.2.3: sections -4 to 19 saved and read back by a world whose height says so; a world naming far more than 1,024
  * regions (in a commit bigger than the old record buffer) saves and opens; Limited and Unlimited edges */
 static void test_tall123(void)
@@ -7092,6 +7138,7 @@ int main(void)
     test_bugs12();
     test_heights122();
     test_tall123();
+    test_speed124();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

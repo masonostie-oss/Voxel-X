@@ -3,12 +3,14 @@
  * version 2 (0.4): 16-byte frames; the start state is the whole Sim in its fixed byte form. Item and block ids
  * are stored as numbers, so a replay plays only on a build with the same B_COUNT and I_END. */
 #include "core.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define REPLAY_VERSION 19                   /* 19: 1.2.2 high bytes of block entity, update, burnout and lightning heights in the packed state; 18: 1.2 portal ratio, 64 portal pairs and the players list in the packed state; 17: 1.1 portal pairs in the packed state, stews and saddles stack; 16: 0.9.7 difficulty and creatures' falls and breath in the packed state, new blocks, large chests, painting picks and 16-way signs; 15: 0.9.3 the locked chest, torch burnout and falls' sideways speed in the packed state, 32 creature slots; 14: 0.9 new blocks and items, burning, fuses and weather in the packed state; 13: 0.8.3 the packed state holds 1024 block entities (was 64) and the map count; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 new wood blocks; 9: 0.7.1 armor in the packed state, new blocks; 8: 0.7 redstone, portals and the Nether; 7: 0.6.1 creature extras, falling blocks; 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
 #define HDR_FIXED 20
 #define HDR_BYTES (HDR_FIXED + SIM_PACK_BYTES)
-static uint8_t hdr[HDR_BYTES];
+static uint8_t *hdr;                    /* 1.2.4: HDR_BYTES from malloc when a replay is first used (about 200 KB) */
+static int hdr_room(void) { return hdr || (hdr = (uint8_t *)malloc(HDR_BYTES)) != NULL; }
 
 static void put_simin(uint8_t *o, const SimIn *in)
 {
@@ -29,12 +31,13 @@ static void get_simin(const uint8_t *o, SimIn *in)
 
 int rec_start(Recorder *r, const char *path, uint64_t seed, uint16_t gen_version, const Sim *s)
 {
-    memset(hdr, 0, sizeof(hdr));
+    if (!hdr_room()) return 0;
+    memset(hdr, 0, HDR_BYTES);
     memcpy(hdr, "OREP", 4);
     ow_w16(hdr + 4, REPLAY_VERSION); hdr[6] = s->creative; hdr[7] = B_COUNT;
     ow_w64(hdr + 8, seed); ow_w16(hdr + 16, gen_version); ow_w16(hdr + 18, I_END);
     sim_pack(s, hdr + HDR_FIXED);
-    return ow_rec_start(&r->o, path, SIMIN_BYTES, hdr, sizeof(hdr));
+    return ow_rec_start(&r->o, path, SIMIN_BYTES, hdr, HDR_BYTES);
 }
 
 void rec_tick(Recorder *r, const SimIn *in)
@@ -53,7 +56,7 @@ int rec_finish(Recorder *r, const Sim *end)
 int replay_begin(ReplayRun *r, World *w, const char *path)
 {
     memset(r, 0, sizeof(*r));
-    if (!ow_play_open(&r->pl, path, SIMIN_BYTES, hdr, sizeof(hdr))) return 0;
+    if (!hdr_room() || !ow_play_open(&r->pl, path, SIMIN_BYTES, hdr, HDR_BYTES)) return 0;
     if (memcmp(hdr, "OREP", 4) || ow_r16(hdr + 4) != REPLAY_VERSION || hdr[7] != B_COUNT
         || ow_r16(hdr + 16) < 1 || ow_r16(hdr + 16) > GEN_VERSION || ow_r16(hdr + 18) != I_END) {
         ow_play_close(&r->pl); return 0;
@@ -96,9 +99,13 @@ int replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete)
 
 int replay_run(World *w, const char *path, uint32_t *digest, uint32_t *ticks, int *complete)
 {
-    static ReplayRun r;
+    ReplayRun *r = (ReplayRun *)malloc(sizeof(ReplayRun));   /* 1.2.4: from malloc (about 200 KB), not in the program */
+    int ok;
     *complete = 0; *digest = 0; *ticks = 0;
-    if (!replay_begin(&r, w, path)) return 0;
-    while (replay_step(&r, w, 1 << 30)) { }
-    return replay_end(&r, digest, ticks, complete);
+    if (!r) return 0;
+    if (!replay_begin(r, w, path)) { free(r); return 0; }
+    while (replay_step(r, w, 1 << 30)) { }
+    ok = replay_end(r, digest, ticks, complete);
+    free(r);
+    return ok;
 }
