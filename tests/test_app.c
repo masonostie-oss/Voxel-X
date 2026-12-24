@@ -2276,7 +2276,10 @@ int main(int argc, char **argv)
     tap_row(1); CHECK(setting("invert") == 1);
     tap_row(1); CHECK(setting("invert") == 0);
     tab(0);                                          /* Video */
-    if (is_ds) { tap(160, row_y(0)); CHECK(setting("dsview") == 24); }   /* 32 -> 24, kept for the world below */
+    if (is_ds) {                                     /* 1.2.4: 24, 32, Auto */
+        tap(242, row_y(0)); CHECK(setting("dsview") == 0);
+        tap(190, row_y(0)); CHECK(setting("dsview") == 24);   /* 32 -> 24, kept for the world below */
+    }
     else { row_plus(0); CHECK(setting("view") == 7); row_minus(0); CHECK(setting("view") == 6); }
     if (!is_ds) {
         row_plus(1); CHECK(setting("fov") == 80);

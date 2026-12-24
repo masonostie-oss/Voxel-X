@@ -130,32 +130,15 @@ static void gfx_setup(void)
     if (!ok) ow_nds_fatal("Voxel X", "Not enough texture memory.");
 }
 
-/* what each section's mesh contains, so a pass can skip it without walking it */
-typedef struct { uint32_t rev; uint16_t lit, dark, water; } Summary;
 #define MAX_R 3                         /* largest radius the DS front end supports */
-static Summary summary[(2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y];
 
-typedef struct { const SecSlot *s; const Summary *sum; fx32 x, y, z; int32_t dist; const Column *col; } Visible;   /* 0.9.6: col */
+typedef struct { const SecSlot *s; fx32 x, y, z; int32_t dist; const Column *col; } Visible;   /* 0.9.6: col */
 static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
+static ViewAuto view_auto;             /* 1.2.4: the Auto view */
 static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
 #define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y)
 static Visible vis[MAX_VIS];
 
-static const Summary *summarise(const SecSlot *s, int id)
-{
-    Summary *m = &summary[id];
-    const MeshChunk *c;
-    int i;
-    if (m->rev == s->rev) return m;
-    m->rev = s->rev;
-    m->lit = m->dark = m->water = 0;
-    for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
-        if (c->q[i].tex == T_WATER) m->water++;
-        else if (c->q[i].light) m->lit++;
-        else m->dark++;
-    }
-    return m;
-}
 
 static int gather(const Scene *sc)
 {
@@ -171,7 +154,6 @@ static int gather(const Scene *sc)
             if (!s->quads || n >= MAX_VIS || !WORLD_SEEN(w, s)) continue;   /* 0.7.5: hidden behind solid ground */
             v.s = s;
             v.col = c;
-            v.sum = summarise(s, i * WORLD_SECS_Y + sy);
             v.x = FXI(c->cx * 16) - sc->ex;
             v.y = FXI(sy * 16) - sc->ey;
             v.z = FXI(c->cz * 16) - sc->ez;
@@ -201,6 +183,21 @@ static inline int faces_eye(const Quad *q, const Visible *v)
     case 3: return v->y + FXI(q->y) > 0;
     case 4: return v->z + FXI(q->z + 1) < 0;
     default: return v->z + FXI(q->z) > 0;
+    }
+}
+
+/* 1.2.4: every quad of face g in this section looks away from the eye (faces_eye would say so for each full face). Full
+ * faces sit at whole blocks 0 to 15; the +y group also holds thin snow tops, a quarter block up, so it is skipped only
+ * when the eye is below the whole section */
+static inline int face_away(int g, const Visible *v)
+{
+    switch (g) {
+    case 0: return v->x + FXI(1) >= 0;
+    case 1: return v->x + FXI(15) <= 0;
+    case 2: return v->y >= 0;
+    case 3: return v->y + FXI(15) <= 0;
+    case 4: return v->z + FXI(1) >= 0;
+    default: return v->z + FXI(15) <= 0;
     }
 }
 
@@ -244,59 +241,98 @@ static uint16_t item_tint(int t, uint16_t c)
     return tint_kind(t) ? tint_mul(tint_plain(t), lv_mul[c & 31]) : c;
 }
 
-static void draw_pass(int pass, int n, int *budget)
-{
-    int i, j, k, last = -1, tk = 0;
-    const MeshChunk *c;
+/* 1.2.4: the ground's quads are sorted into the three passes in one walk (they were walked once for each pass), with
+ * every test a quad needs to be drawn; each list keeps the order the passes drew in, so what is drawn is the same */
+typedef struct { const Quad *q; uint16_t vi; } Pick;
+static Pick *picks[3];
+static int npick[3];
 
+static void sort_quads(int n, int dark, int most)
+{
+    int i, j, p;
+    const MeshChunk *c;
+    if (!picks[0]) for (p = 0; p < 3; p++) if (!(picks[p] = (Pick *)malloc(sizeof(Pick) * MAX_SUBMIT))) ow_nds_fatal("Voxel X", "Not enough memory.");
+    npick[0] = npick[1] = npick[2] = 0;
+    if (most > MAX_SUBMIT) most = MAX_SUBMIT;
+    for (i = 0; i < n; i++) {
+        const Visible *v = &vis[i];
+        int nch = 0, g, k, away[7];
+        if (npick[PASS_LIT] >= most && (!dark || npick[PASS_DARK] >= most) && npick[PASS_WATER] >= MAX_SUBMIT) break;
+        for (c = v->s->mesh; c; c = c->next) nch++;
+        for (g = 0; g < 7; g++) away[g] = g < 6 && face_away(g, v);
+        /* the section's quads by face, as made (SecSlot.face_at): a face whose every quad looks away from the eye is
+         * skipped whole, without reading its quads; the test per quad (faces_eye) still runs on the rest. The chunks
+         * are walked as before (newest first), so a frame with more quads than the budget keeps the same ones */
+        for (c = v->s->mesh, k = nch - 1; c; c = c->next, k--) {
+            int b0 = k * QUADS_PER_CHUNK, b1 = b0 + c->n;
+            for (g = 0; g < 7; g++) {
+                int lo = v->s->face_at[g], hi = g < 6 ? v->s->face_at[g + 1] : v->s->quads;
+                if (away[g]) continue;
+                if (lo < b0) lo = b0;
+                if (hi > b1) hi = b1;
+            for (j = lo; j < hi; j++) {
+                const Quad *q = &c->q[j - b0];
+                p = q->tex == T_WATER ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
+                if (p == PASS_DARK && !dark) continue;
+                if (npick[p] >= (p == PASS_WATER ? MAX_SUBMIT : most)) continue;
+                if (!faces_eye(q, v)) continue;
+                if (IS_NEAR_PLANT_TEX(q->tex) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */
+                if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
+                if (!quad_in_view(&view, q, v->x, v->y, v->z)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
+                picks[p][npick[p]].q = q;
+                picks[p][npick[p]].vi = (uint16_t)i;
+                npick[p]++;
+            }
+            }
+        }
+    }
+}
+
+static void draw_pass(int pass, int *budget)
+{
+    int i, k, last = -1, tk = 0, at = -1;
     glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2) | POLY_FOG
                                  : POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(1) | POLY_FOG);
-    for (i = 0; i < n && *budget > 0; i++) {
-        const Visible *v = &vis[i];
-        if (!(pass == PASS_LIT ? v->sum->lit : pass == PASS_DARK ? v->sum->dark : v->sum->water))
-            continue;
-        glPushMatrix();
-        glTranslatef32(v->x / 4, v->y / 4, v->z / 4);
-        for (c = v->s->mesh; c && *budget > 0; c = c->next) for (j = 0; j < c->n; j++) {
-            const Quad *q = &c->q[j];
-            uint8_t pos[4][3], uv[4][2];
-            uint16_t col;
-            if ((q->tex == T_WATER) != (pass == PASS_WATER)) continue;
-            if (pass != PASS_WATER && (q->light == 0) != (pass == PASS_DARK)) continue;
-            if (!faces_eye(q, v)) continue;
-            if (IS_NEAR_PLANT_TEX(q->tex) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */
-            if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
-            if (!quad_in_view(&view, q, v->x, v->y, v->z)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
-            if (q->tex != last) {
-                last = q->tex;
-                glBindTexture(GL_TEXTURE_2D, tex_of(last));
-                tk = tint_kind(last);
-            }
-            quad_corners(q, pos, uv);
-            glBegin(GL_QUADS);
-            col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
-            /* 0.9.6: biome colours from the column. A face a block or less across (leaves, mostly) takes one; a wider
-             * one (merged grass) one at each corner, so borders blend */
-            if (tk && ((q->face & QUAD_FINE) ? q->w > 4 || q->h > 4 : q->w > 1 || q->h > 1)) {
-                const uint8_t *m = lv_mul[col & 31];
-                const uint16_t *tt = v->col->tint[tk - 1];
-                for (k = 0; k < 4; k++) {
-                    GFX_COLOR = tint_mul(tt[(pos[k][2] >> 2) * TINT_N + (pos[k][0] >> 2)], m);
-                    glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);
-                    glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
-                }
-            } else {
-                if (tk) col = tint_mul(v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)], lv_mul[col & 31]);
-                GFX_COLOR = col;
-                for (k = 0; k < 4; k++) {
-                    glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */
-                    glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
-                }
-            }
-            if (--*budget <= 0) break;
+    for (i = 0; i < npick[pass] && *budget > 0; i++) {
+        const Quad *q = picks[pass][i].q;
+        const Visible *v = &vis[picks[pass][i].vi];
+        uint8_t pos[4][3], uv[4][2];
+        uint16_t col;
+        if (picks[pass][i].vi != at) {
+            if (at >= 0) glPopMatrix(1);
+            at = picks[pass][i].vi;
+            glPushMatrix();
+            glTranslatef32(v->x / 4, v->y / 4, v->z / 4);
         }
-        glPopMatrix(1);
+        if (q->tex != last) {
+            last = q->tex;
+            glBindTexture(GL_TEXTURE_2D, tex_of(last));
+            tk = tint_kind(last);
+        }
+        quad_corners(q, pos, uv);
+        glBegin(GL_QUADS);
+        col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
+        /* 0.9.6: biome colours from the column. A face a block or less across (leaves, mostly) takes one; a wider
+         * one (merged grass) one at each corner, so borders blend */
+        if (tk && ((q->face & QUAD_FINE) ? q->w > 4 || q->h > 4 : q->w > 1 || q->h > 1)) {
+            const uint8_t *m = lv_mul[col & 31];
+            const uint16_t *tt = v->col->tint[tk - 1];
+            for (k = 0; k < 4; k++) {
+                GFX_COLOR = tint_mul(tt[(pos[k][2] >> 2) * TINT_N + (pos[k][0] >> 2)], m);
+                glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);
+                glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+            }
+        } else {
+            if (tk) col = tint_mul(v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)], lv_mul[col & 31]);
+            GFX_COLOR = col;
+            for (k = 0; k < 4; k++) {
+                glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */
+                glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+            }
+        }
+        --*budget;
     }
+    if (at >= 0) glPopMatrix(1);
 }
 
 /* one thin strip lying in the plane "axis = at" */
@@ -870,7 +906,7 @@ static int draw_world(const Scene *sc)
         if (k.show) for (i = 0; i < 3; i++) sky[i] = k.fog[i] >> 3;   /* 0.9.6: the horizon, smooth through dusk */
     }
     glClearColor(sky[0], sky[1], sky[2], 31);
-    reach = DS_REACH(sc->w);
+    reach = sc->auto_view ? view_auto.reach : DS_REACH(sc->w);   /* 1.2.4 */
     if (reach != fog_reach) fog_setup(reach);
     glFogColor(sky[0], sky[1], sky[2], 31);      /* the far edge fades into whatever is behind it */
 
@@ -886,10 +922,10 @@ static int draw_world(const Scene *sc)
     view_set(&view, sc->yaw, sc->pitch, sc->fov < 70 ? 963 : 3824, sc->fov < 70 ? 722 : 2868);
     n = gather(sc);
     budget -= KEEP_FOR_THINGS;                  /* 0.7.6: the ground never crowds out creatures, drops and the hand */
-    draw_pass(PASS_LIT, n, &budget);
     /* Unlit faces only matter away from open sky (caves, sealed rooms). */
-    if ((world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)) >> 4) < 15)
-        draw_pass(PASS_DARK, n, &budget);
+    sort_quads(n, (world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)) >> 4) < 15, budget);   /* 1.2.4 */
+    draw_pass(PASS_LIT, &budget);
+    draw_pass(PASS_DARK, &budget);
     if (budget < 0) budget = 0;
     budget += KEEP_FOR_THINGS;
     if (sc->crack) draw_cracks(sc, &budget);    /* 0.9.6 */
@@ -900,7 +936,7 @@ static int draw_world(const Scene *sc)
     draw_sign_boards(sc, &budget);
     draw_sign_text(sc, &budget);                /* 0.8.3 */
     if (sc->rain || sc->bolt) draw_weather(sc, &budget);   /* 0.9 */
-    draw_pass(PASS_WATER, n, &budget);
+    draw_pass(PASS_WATER, &budget);
     draw_shadows(sc, &budget);                  /* 0.9.6: after the water, so they never take its quads */
     if (sc->fx != FX_OFF) draw_particles(sc, &budget);
     if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */
@@ -1115,6 +1151,7 @@ int main(int argc, char **argv)
     gfx_setup();
     snd_start();                                    /* 0.9.1: before app_init, which sets the volumes from settings */
     app_init(&p);
+    view_auto_init(&view_auto);
 
     for (;;) {
         Input in;
@@ -1127,6 +1164,7 @@ int main(int argc, char **argv)
         app_frame(&in, ms, &top, &bot);
         app_scene(&sc);
         if (sc.draw3d) quads = draw_world(&sc);
+        if (sc.draw3d && sc.auto_view) view_auto_step(&view_auto, ms);   /* 1.2.4: last frame's length moves the Auto view */
         if (!sc.hold) glFlush(0);                       /* 1.2: a menu in a world: the last picture of it stays up */
         swiWaitForVBlank();
         if (sc.draw3d || sc.hold) videoBgEnable(0);     /* 1.2: no 3D: the still scene, or the plain colour, shows instead */

@@ -19,7 +19,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.2.3"
+#define VERSION "1.2.4"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -103,7 +103,7 @@ static struct {
 
     /* settings */
     int look, invert, show_fps, view;
-    int ds_view;                        /* DSi view distance in blocks: 24 or 32 (0.7.6: drawn round, was 16 or 32) */
+    int ds_view;                        /* DSi view distance in blocks: 24 or 32 (0.7.6: drawn round, was 16 or 32); 1.2.4: 0 Auto */
     int fov, bright, hand, vsync, fullscreen;   /* 0.7.4 */
     int set_tab;                        /* 0.7.6: the settings category shown */
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
@@ -166,6 +166,21 @@ static void glyph(Canvas *c, int x, int y, int ch, uint16_t col, int s)
 {
     int r, b;
     if (ch < 32 || ch > 126) ch = '?';
+    if (s == 1 && x >= 0 && y >= 0 && x + 6 <= c->w && y + 10 <= c->h) {   /* 1.2.4: the usual case, written straight in
+                                                         * (it was a fill() call for each pixel: a third of a HUD redraw) */
+        uint16_t *p = c->px + y * c->w + x;
+        for (r = 0; r < 10; r++, p += c->w) {
+            unsigned m = FONT6X10[ch - 32][r];
+            if (!m) continue;
+            if (m & 0x20) p[0] = col;
+            if (m & 0x10) p[1] = col;
+            if (m & 0x08) p[2] = col;
+            if (m & 0x04) p[3] = col;
+            if (m & 0x02) p[4] = col;
+            if (m & 0x01) p[5] = col;
+        }
+        return;
+    }
     for (r = 0; r < 10; r++) for (b = 0; b < 6; b++)
         if (FONT6X10[ch - 32][r] & (0x20 >> b)) fill(c, x + b * s, y + r * s, s, s, col);
 }
@@ -839,7 +854,7 @@ static void load_settings(void)
         if (sscanf(line, "invert=%d", &v) == 1) A.invert = !!v;
         if (sscanf(line, "fps=%d", &v) == 1) A.show_fps = !!v;
         if (sscanf(line, "view=%d", &v) == 1 && v >= 4 && v <= 10) A.view = v;
-        if (sscanf(line, "dsview=%d", &v) == 1 && (v == 16 || v == 24 || v == 32)) A.ds_view = v == 32 ? 32 : 24;
+        if (sscanf(line, "dsview=%d", &v) == 1 && (v == 0 || v == 16 || v == 24 || v == 32)) A.ds_view = v == 32 ? 32 : v ? 24 : 0;   /* 1.2.4: 0 Auto */
         if (sscanf(line, "fov=%d", &v) == 1 && v >= 50 && v <= 110) A.fov = v / 10 * 10;
         if (sscanf(line, "bright=%d", &v) == 1 && v >= 0 && v <= 2) A.bright = v;
         if (sscanf(line, "hand=%d", &v) == 1) A.hand = !!v;
@@ -1081,7 +1096,7 @@ void app_suspend(void) { if (A.playing && A.state != ST_LOADING) checkpoint(); }
 
 static void init_world_mem(void)
 {
-    int radius = A.p.is_ds ? A.ds_view / 16 + 1 : A.view + 1;   /* DS: 24 blocks is radius 2, 32 is radius 3 */
+    int radius = A.p.is_ds ? (A.ds_view ? A.ds_view / 16 + 1 : 3) : A.view + 1;   /* DS: 24 blocks is radius 2, 32 (and Auto) 3 */
     if (radius > A.p.max_radius) radius = A.p.max_radius;
     world_init(&A.w, A.p.world_mem, radius, A.p.chunks);
     A.w.lean_mesh = (uint8_t)A.p.is_ds;
@@ -2871,7 +2886,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_WORLD,                                          /* 0.9.7: smooth lighting (Video is full) */
     CAT_WORLD,                                          /* 1.2: moving menus (Video is full) */
 };
-static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
+static const char *const DSVIEW_NAME[3] = { "24", "32", "Auto" };   /* 1.2.4: Auto keeps 30 frames a second */
 
 #define SET_TAB_X 2                                     /* from the layout's left edge */
 #define SET_TAB_W 54
@@ -3010,8 +3025,11 @@ static int setting_row(Canvas *c, int ox, int k, int y)
             text(c, px + 3, y + 4, "View: 24 blocks (fixed)", COL(22, 22, 22), 1);
             return v;
         }
-        text(c, px + 3, y + 4, "View", COL(30, 30, 30), 1);
-        return segments(c, r, y, DSVIEW_NAME, 2, v == 32) ? 32 : 24;
+        text(c, px + 3, y + 4, "View (blocks)", COL(30, 30, 30), 1);
+        {
+            int pick = segments(c, r, y, DSVIEW_NAME, 3, v == 32 ? 1 : v ? 0 : 2);
+            return pick == 1 ? 32 : pick == 0 ? 24 : 0;
+        }
     case S_BRIGHT:
         text(c, px + 3, y + 4, "Brightness", COL(30, 30, 30), 1);
         return segments(c, r, y, BRIGHT_NAME, 3, v);
@@ -4448,6 +4466,7 @@ void app_scene(Scene *s)
     t = A.tick_acc * FX_ONE / 50;
     s->draw3d = 1;
     s->w = &A.w;
+    s->auto_view = A.p.is_ds && !A.ds_view && A.p.max_radius >= 3;   /* 1.2.4 */
     s->ex = A.px + fx_mul(A.sim.pl.x - A.px, t);
     s->ey = A.py + fx_mul(A.sim.pl.y - A.py, t) + EYE_H;
     s->ez = A.pz + fx_mul(A.sim.pl.z - A.pz, t);

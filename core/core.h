@@ -219,6 +219,8 @@ typedef struct {
     uint32_t  rev;                    /* unique per remesh, for renderer caches */
     uint8_t   conn[6];                /* 0.7.5: per face, the faces reachable from it through open blocks (bit per face) */
     uint32_t  seen;                   /* 0.7.5: equals World.vis_frame when the eye can see into it */
+    uint16_t  face_at[7];             /* 1.2.4: the first quad of each face (+x, -x, +y, -y, +z, -z), then of the shapes, in the
+                                       * order made; the newest MeshChunk is first and every older one is full (see mesh_at) */
 } SecSlot;
 
 typedef struct {
@@ -386,6 +388,15 @@ void view_set(Frustum *v, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
 int  view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R);
 int  quad_in_view(const Frustum *v, const Quad *q, fx32 rx, fx32 ry, fx32 rz);   /* rel = section corner minus eye */
 #define DS_REACH(w) ((w)->dim >= 7 ? 32 : 24)   /* DSi view, blocks: Far loads 3 columns out, Near 2 */
+/* 1.2.4: the DSi's Auto view: drawn out to 24 to 32 blocks (with Far's columns loaded), whatever holds 30 frames a second.
+ * Two frames in a row slower than that take it 2 blocks in; 3 seconds with none take it 1 block out. Drawing only */
+#define VIEW_AUTO_MIN 24
+#define VIEW_AUTO_MAX 32
+#define VIEW_AUTO_SLOW_MS 34          /* a frame longer than two of the screen's 60 a second */
+#define VIEW_AUTO_CALM 90             /* frames without one before it reaches further */
+typedef struct { int reach, over, calm; } ViewAuto;
+void view_auto_init(ViewAuto *a);
+int  view_auto_step(ViewAuto *a, int frame_ms);  /* returns the reach for the next frame */
 
 /* ---- player ---- */
 typedef struct {

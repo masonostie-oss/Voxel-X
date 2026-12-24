@@ -13,6 +13,7 @@ void mesh_free(World *w, SecSlot *s)
         w->chunks_free++;
     }
     s->quads = 0;
+    memset(s->face_at, 0, sizeof(s->face_at));          /* 1.2.4 */
 }
 
 static void emit(World *w, SecSlot *s, Quad q)
@@ -569,6 +570,7 @@ void mesh_section(World *w, Column *c, int sy)
     zero_u16(&mask[0][0], 16 * 16);                     /* 0.9.4: see zero_words */
     for (f = 0; f < 6; f++) {
         const uint8_t *a = AXES[f];
+        s->face_at[f] = s->quads;                        /* 1.2.4 */
         int sn = STRIDE[a[0]] * SIGN[f], su = STRIDE[a[1]], sv = STRIDE[a[2]];
         int slice;
         for (slice = 0; slice < 16; slice++) {
@@ -672,6 +674,7 @@ void mesh_section(World *w, Column *c, int sy)
             }
         }
     }
+    s->face_at[6] = s->quads;
     shaped_pass(w, s, blk, lit, shp);
 }
 
@@ -729,6 +732,26 @@ int view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
     return view_test(v, rx, ry, rz, R, 0);
 }
 #undef VIEW_NEAR
+
+void view_auto_init(ViewAuto *a) { a->reach = VIEW_AUTO_MAX; a->over = a->calm = 0; }
+
+int view_auto_step(ViewAuto *a, int frame_ms)
+{
+    if (frame_ms > VIEW_AUTO_SLOW_MS) {
+        a->calm = 0;
+        if (++a->over >= 2) {                   /* one slow frame is often a column loading, which the view can't help */
+            a->over = 0;
+            a->reach = a->reach - 2 < VIEW_AUTO_MIN ? VIEW_AUTO_MIN : a->reach - 2;
+        }
+    } else {
+        a->over = 0;
+        if (++a->calm >= VIEW_AUTO_CALM) {
+            a->calm = 0;
+            if (a->reach < VIEW_AUTO_MAX) a->reach++;
+        }
+    }
+    return a->reach;
+}
 
 int view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y)
 {
