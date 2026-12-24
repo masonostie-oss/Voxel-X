@@ -71,8 +71,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.1 | Fixes: portals remember their partner, getting off a vehicle with no room, safe wolf catch-up, stews and saddles stack to 16, Sort for your own pockets, toggle sprint, sprint food cost | On main |
 | 1.2 | Our own names on screen (the Ashlands, Ashstone, Lanternstone, Wailing sand, Spark dust, discs Dusk and Lantern; saved names unchanged), portal ratio per world (4:1 new, 8:1 older), 64 portal pairs, a players list. The tall engine moved to 1.2.1 to 1.2.3. Wall torches show one stick | On main |
 | 1.2, second part | New menus: create, pick, rename and delete worlds; a profile with a username; terrain names Default and Beta; a turning place behind the PC menus and a drifting still on the DSi | On main |
-| 1.2.1 | Columns point at their sections (World.slots), ready for a DSi window; a save that can't take a new region says "world size limit" and warns 32 regions before | On branch `tall-1.2.1` |
-| 1.2.2 | Heights of block entities, block updates, torch burnouts and lightning are 16-bit in memory, packed state and saves (DATA_VERSION 19, REPLAY_VERSION 19) | On branch `tall-1.2.1` |
+| 1.2.1 | Columns point at their sections (World.slots), ready for a DSi window; a save that can't take a new region says "world size limit" and warns 32 regions before | On main |
+| 1.2.2 | Heights of block entities, block updates, torch burnouts and lightning are 16-bit in memory, packed state and saves (DATA_VERSION 19, REPLAY_VERSION 19) | On main |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
