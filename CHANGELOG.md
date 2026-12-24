@@ -4,6 +4,15 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.2, second part: new menus and your profile (2026-12-24)
+- New screens for creating, picking, renaming and deleting worlds, on Windows and the DSi. Create a world is one screen: name, mode, difficulty, terrain and seed, with a map of the land around your start.
+- Worlds are listed newest first, with when each was last played.
+- A profile button on the title screen sets your username, "Player" until you do. It goes with you into every world, old ones too.
+- Behind the menus: a Voxel X place that slowly turns (Windows), or a still view of it that zooms and drifts (DSi). Settings, World, "Moving menu background" holds it still.
+- A world's pause menu and settings show that world behind them.
+- Terrain names for new worlds: Default is the newest and changes with updates, Beta is the first one (it was Classic). Today's terrain comes back as Classic when a newer one arrives.
+- Worlds and settings from before open as they were.
+
 ### 1.2, our own names (2026-12-24)
 - Our own names on screen: the Ashlands (was the Nether), Ashstone, Lanternstone, Wailing sand, and Spark dust with Spark ore, torch and wire.
 - The two music discs are now Dusk and Lantern.

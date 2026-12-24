@@ -56,8 +56,10 @@ Next is 2.0, built through 1.2 to 1.9; the road to 10.0 is in [`CHANGELOG.md`](C
 - **Windows:** put `Voxel-X.exe` in any folder and run it. Worlds are saved in a `saves` folder next to it.
   Keys: WASD move, mouse look, hold left click to dig, right click place or use, 1-9 or wheel pick a slot,
   Space jump, Shift sink, F fly (creative), E items and crafting, hold C to zoom, Esc pause, F11 fullscreen.
+  Your username is under the button at the bottom left of the title screen.
 - **DSi:** copy `Voxel-X.nds` to the SD card and start it from a homebrew launcher
   (TWiLight Menu++, a flashcart menu...). Worlds live in `voxel-x/saves` on the card.
+  The first start draws the scene behind the menus and keeps it as `voxel-x/title.pic`; the menus work while it does.
   D-pad move, A jump, B sink, hold R to dig, L place or use, X/Y pick a slot, Start pause, Select fly (creative),
   stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory,
   the Zoom button zooms in until you tap it again, and a tap on the map makes it bigger or hides it.
@@ -80,7 +82,7 @@ and 0.5.1 worlds open in 0.6 (no dungeons in their terrain) and are then too new
 The same holds from then on: a world opens in any later version, and once saved there the earlier version opens it read-only or asks for a newer one (a world opened in 1.2 opens read-only in 1.1, for example).
 
 ## Import Save
-Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.
+Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied in with your worlds.
 On the DSi it browses the SD card; on Windows it browses drives, and you can also drag a folder onto the window.
 This reads this game's own worlds only, not Minecraft worlds. A world made on one machine opens on the other.
 

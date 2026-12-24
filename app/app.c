@@ -2,6 +2,8 @@
 #include "app.h"
 #include "audio.h"
 #include "font.h"
+#include "pano.h"
+#include <time.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -23,12 +25,13 @@ enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
        ST_WORLD, ST_RENAME, ST_DELETE, ST_WINFO,        /* 0.9: the world picker */
        ST_ACH,                                           /* 0.9.3: achievements */
-       ST_STATS };                                       /* 0.9.7: statistics */
+       ST_STATS,
+       ST_PROFILE, ST_TYPE };                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
 
 #define MAX_ENTRIES 96
 #define FOCUS_MAX 160                   /* 0.9.2: focusable areas a screen keeps for the d-pad */
 #define SLOT_RECS 96                    /* 0.9.2: inventory slots a screen keeps for drags */
-typedef struct { char name[64]; uint8_t is_world, creative; char title[24]; } Entry;   /* 0.9: title, the name in world.meta */
+typedef struct { char name[64]; uint8_t is_world, creative; char title[24]; uint32_t played; } Entry;   /* 0.9: title, the name in world.meta */
 
 static struct {
     Platform p;
@@ -72,7 +75,13 @@ static struct {
     char path[SAVE_PATH_MAX];
     char msg[3][64];
     uint32_t new_seed;
-    int new_creative, new_classic, typing_seed;
+    int new_creative, new_terrain, typing_seed;     /* new_terrain: 0 = the newest, then as in terrain_list */
+    char new_name[24], new_seed_txt[12]; /* the new world's name, and its seed as typed */
+    int new_field;                    /* PC: the field that takes the keys: 1 name, 2 seed, 0 none */
+    char user[PLAYER_NAME_MAX];       /* the username, kept in settings.txt; "" = never set, shown as Player */
+    char tbuf[24]; int type_what;     /* ST_TYPE and the profile: what is being typed */
+    int pano, pano_ms, pano_fade;     /* 1.2: the scene behind the menus: how far it is (PANO_*), its clock, its fade in */
+    int moving;                       /* 1.2: it moves (a setting) */
     int new_diff;                     /* 0.9.7: the New World screen's difficulty (DIFF_*) */
 
     /* game */
@@ -104,7 +113,7 @@ static struct {
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
-    char wfolder[64], wname[24];        /* 0.9: the world picked in My Worlds, and the name being typed for it */
+    char wfolder[64];                   /* 0.9: the world picked in the worlds list */
     WorldInfo winfo;
     int keys[KA_COUNT];                 /* 0.9 (PC): the key bound to each action */
     int autojump, toggle_sneak, bobbing;   /* 0.9.4: settings */
@@ -326,29 +335,19 @@ static void draw_slot(Canvas *c, int x, int y, int sz, const Slot *k, int hi, in
     }
 }
 
-static void backdrop(Canvas *c)
-{
-    int x, y;
-    for (y = 0; y < c->h; y++) {
-        uint16_t *row = c->px + y * c->w;
-        const uint16_t *src = &tex_px[T_DIRT][(y & 15) * 16];
-        for (x = 0; x < c->w; x++) row[x] = (uint16_t)(0x8000 | ((src[x & 15] >> 1) & 0x3DEF));
-    }
-}
+/* 1.2: behind menus with no scene: one quiet colour */
+static void backdrop_plain(Canvas *c) { fill(c, 0, 0, c->w, c->h, MENU_SLATE); }
 
-/* 0.9.5: the same, around a box that is drawn over anyway (the loading map), which pays for the box on the DSi */
-static void backdrop_around(Canvas *c, int hx, int hy, int hw, int hh)
+/* 1.2: words that lie straight on the scene get a dark plate, so they read over anything */
+static void label_at(Canvas *c, int x, int y, const char *t, uint16_t col)
 {
-    int x, y;
-    for (y = 0; y < c->h; y++) {
-        uint16_t *row = c->px + y * c->w;
-        const uint16_t *src = &tex_px[T_DIRT][(y & 15) * 16];
-        int a = c->w, b = c->w;                     /* the box's columns on this row, a to b */
-        if (y >= hy && y < hy + hh) { a = hx < 0 ? 0 : hx; b = hx + hw > c->w ? c->w : hx + hw; }
-        for (x = 0; x < a; x++) row[x] = (uint16_t)(0x8000 | ((src[x & 15] >> 1) & 0x3DEF));
-        for (x = b; x < c->w; x++) row[x] = (uint16_t)(0x8000 | ((src[x & 15] >> 1) & 0x3DEF));
-    }
+    if (!t[0]) return;
+    fill(c, x - 4, y - 2, text_w(t, 1) + 8, 14, COL(4, 4, 5));
+    text(c, x, y, t, col, 1);
 }
+static void label(Canvas *c, int y, const char *t, uint16_t col) { label_at(c, (c->w - text_w(t, 1)) / 2, y, t, col); }
+static void pano_drop(void);
+#define MENU_VEIL 88                    /* how dark the scene behind a PC menu is, of 256 */
 
 /* ---------------------------------------------------------------- widgets */
 static void set_state(int s)
@@ -526,6 +525,7 @@ static int cmp_entry(const void *a, const void *b)
 {
     const Entry *x = (const Entry *)a, *y = (const Entry *)b;
     if (x->is_world != y->is_world) return y->is_world - x->is_world;
+    if (x->played != y->played) return x->played < y->played ? 1 : -1;   /* newest first */
     return strcmp(x->name, y->name);
 }
 
@@ -559,6 +559,12 @@ static void list_dir(const char *dir, int worlds_only)
         memcpy(t->name, e->d_name, strlen(e->d_name));   /* length checked above */
         if (save_read_meta(full, &m)) {
             t->is_world = 1; t->creative = m.creative;
+            {
+                char lv[SAVE_PATH_MAX];
+                struct stat st;
+                path_join(lv, sizeof(lv), full, "level.oww");
+                if (!stat(lv, &st)) t->played = (uint32_t)st.st_mtime;
+            }
             snprintf(t->title, sizeof(t->title), "%s", m.name[0] ? m.name : t->name);   /* 0.9 */
         }
         if (worlds_only && !t->is_world) continue;
@@ -642,7 +648,7 @@ static void import_world(const char *src)
         message(ST_PLAY, "Copy failed.", "Is the card full?", "");
         return;
     }
-    message(ST_PLAY, "World imported:", m.name, "It is now in My Worlds.");
+    message(ST_PLAY, "World imported:", m.name, "It is now in your worlds.");
 }
 
 /* ---- 0.9: the world picker: info, rename and delete, on any saves folder (the tests use their own) */
@@ -818,6 +824,7 @@ static void load_settings(void)
     A.particles = FX_ALL;                               /* 0.9.6 */
     A.clouds = 2;                                       /* 0.9.6 */
     A.smooth = 1;                                       /* 0.9.7 */
+    A.moving = 1; A.user[0] = 0;                        /* 1.2 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     app_keys_default();
     settings_path(path, sizeof(path));
@@ -854,6 +861,13 @@ static void load_settings(void)
         if (sscanf(line, "particles=%d", &v) == 1 && v >= FX_OFF && v <= FX_ALL) A.particles = v;   /* 0.9.6 */
         if (sscanf(line, "clouds=%d", &v) == 1 && v >= 0 && v <= 2) A.clouds = v;   /* 0.9.6 */
         if (sscanf(line, "smooth=%d", &v) == 1) A.smooth = !!v;   /* 0.9.7 */
+        if (sscanf(line, "movingmenu=%d", &v) == 1) A.moving = !!v;   /* 1.2 */
+        if (!strncmp(line, "username=", 9)) {
+            int i;
+            snprintf(A.user, sizeof(A.user), "%.15s", line + 9);
+            A.user[strcspn(A.user, "\r\n")] = 0;
+            for (i = 0; A.user[i]; i++) if (A.user[i] < 32 || A.user[i] > 126) A.user[i] = '?';
+        }
         if (!strncmp(line, "key_", 4)) {                /* 0.9 */
             int a;
             for (a = 0; a < KA_COUNT; a++) {
@@ -905,6 +919,8 @@ static void store_settings(void)
         int a;
         for (a = 0; a < KA_COUNT; a++) fprintf(f, "key_%s=%d\n", KA_FILE[a], A.keys[a]);
     }
+    fprintf(f, "movingmenu=%d\n", A.moving);          /* 1.2 */
+    if (A.user[0]) fprintf(f, "username=%s\n", A.user);   /* 1.2 */
     fclose(f);
 }
 
@@ -918,7 +934,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_LOADMAP,                                   /* 0.9.5: the loading map */
        S_PARTICLES,                      /* 0.9.6 (PC): particles all, fewer or off */
        S_CLOUDS,                                    /* 0.9.6: clouds off, flat or 3D (PC) */
-       S_SMOOTH, S_COUNT };                         /* 0.9.7: smooth lighting (PC) */
+       S_SMOOTH,
+       S_MOVING, S_COUNT };                         /* 0.9.7: smooth lighting (PC) */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -946,6 +963,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC,              /* 0.9.6: particles (the DSi always shows a few) */
     ON_PC,              /* 0.9.6: clouds (the DSi always draws its few flat ones) */
     ON_PC,              /* 0.9.7: smooth lighting (the DSi draws flat: more quads than it can send, see the guide) */
+    ON_PC | ON_DSI,     /* 1.2: the scene behind the menus moves */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -1090,8 +1108,10 @@ static void spawn(uint64_t seed, int gen, Player *p)
 static void stop_recording(void);
 static void lmap_reset(void);                       /* 0.9.5 */
 
+
 static void start_game(void)
 {
+    pano_drop();                                        /* 1.2: the menus' scene used this memory */
     init_world_mem();
     world_reset(&A.w, A.save.meta.seed, &A.save);
     A.w.checkpoint = checkpoint_cb;
@@ -1114,6 +1134,7 @@ static void start_game(void)
         if (!A.save.has_player) stats_count(&A.stats, &A.stats_all, SG_CREATED, 1);
     }
     A.sim.creative = A.save.meta.creative;
+    if (A.user[0]) snprintf(A.sim.player_list[0].name, PLAYER_NAME_MAX, "%s", A.user);   /* 1.2: your username goes with you; never set, the world's stays */
     A.sim.open = OPEN_NONE;
     map_store_init(&maps, A.save.dir);                 /* 0.8.3: this world's maps */
     maps.readonly = (uint8_t)A.save.readonly;
@@ -1158,24 +1179,57 @@ static void leave_game(void)
     set_state(ST_TITLE);
 }
 
+/* the first world folder not in use: its path, and its number */
+static int free_folder(char *dir, size_t n, const char *root)
+{
+    char name[32];
+    int k;
+    for (k = 1; k < 1000; k++) {
+        snprintf(name, sizeof(name), "world%d", k);
+        path_join(dir, n, root, name);
+        if (!is_dir(dir)) break;
+    }
+    return k;
+}
+
+/* the terrains a new world can have. Default is always the newest and changes with updates; Classic is 1.0's (6), held
+ * as it was, and only shows once there is a newer one to tell it from; Beta is the first (1). Names on screen only: a
+ * world keeps the number it was made with. */
+#define TERRAIN_BETA    1
+#define TERRAIN_CLASSIC 6
+static int terrain_list(const char **name, int *gen)
+{
+    int n = 0;
+    if (gen) gen[n] = GEN_VERSION;
+    name[n++] = "Default";
+    if (GEN_VERSION > TERRAIN_CLASSIC) { if (gen) gen[n] = TERRAIN_CLASSIC; name[n++] = "Classic"; }
+    if (gen) gen[n] = TERRAIN_BETA;
+    name[n++] = "Beta";
+    return n;
+}
+
+static int new_gen(void)
+{
+    const char *name[3];
+    int gen[3], n = terrain_list(name, gen);
+    return gen[A.new_terrain < n ? A.new_terrain : 0];
+}
+
+static const char *terrain_name(int gen) { return gen <= TERRAIN_BETA ? "Beta" : gen == GEN_VERSION ? "Default" : "Classic"; }
+
 static void create_world(void)
 {
-    char root[SAVE_PATH_MAX], dir[SAVE_PATH_MAX], name[32];
+    char root[SAVE_PATH_MAX], dir[SAVE_PATH_MAX];
     WorldMeta m;
-    int n;
     saves_dir(root, sizeof(root));
     MKDIR(A.p.data_dir);
     MKDIR(root);
-    for (n = 1; n < 1000; n++) {
-        snprintf(name, sizeof(name), "world%d", n);
-        path_join(dir, sizeof(dir), root, name);
-        if (!is_dir(dir)) break;
-    }
+    free_folder(dir, sizeof(dir), root);
     memset(&m, 0, sizeof(m));
     m.seed = A.new_seed;
     m.creative = (uint8_t)A.new_creative;
-    m.gen_version = (uint16_t)(A.new_classic ? 1 : GEN_VERSION);
-    snprintf(m.name, sizeof(m.name), "World %d", n);
+    m.gen_version = (uint16_t)new_gen();
+    snprintf(m.name, sizeof(m.name), "%s", A.new_name);
     if (MKDIR(dir) || !save_create(&A.save, dir, &m)) {
         message(ST_PLAY, "Could not create the world.",
                 A.p.is_ds ? "Check the SD card." : "Is the folder writable?", "");
@@ -1189,18 +1243,14 @@ static void create_world(void)
 }
 
 static void screen_tick(int op, int a, int b, int craft);
-/* 0.9.7: the difficulty button, which steps Peaceful, Easy, Normal, Hard and round again. On the New World screen it
- * sets the new world's; in the pause menu it changes this world's through the Sim (OP_DIFFICULTY), so a replay that is
- * recording keeps it */
-static void difficulty_button(Canvas *bot, int x, int y, int w, int h, int in_game)
+/* 0.9.7: the pause menu's difficulty button, which steps Peaceful, Easy, Normal, Hard and round again. It goes through
+ * the Sim (OP_DIFFICULTY), so a replay that is recording keeps it */
+static void difficulty_button(Canvas *bot, int x, int y, int w, int h)
 {
     char buf[32];
-    int d = in_game ? sim_difficulty(&A.sim) : A.new_diff;
+    int d = sim_difficulty(&A.sim);
     snprintf(buf, sizeof(buf), "Difficulty: %s", difficulty_name(d));
-    if (!button(bot, x, y, w, h, buf)) return;
-    d = (d + 1) & 3;
-    if (!in_game) A.new_diff = d;
-    else screen_tick(OP_DIFFICULTY, d, 0, 0);
+    if (button(bot, x, y, w, h, buf)) screen_tick(OP_DIFFICULTY, (d + 1) & 3, 0, 0);
 }
 
 static void open_world(const char *folder)
@@ -2782,9 +2832,12 @@ static void draw_sheet(Canvas *top)
 /* ---------------------------------------------------------------- menus */
 static void title_art(Canvas *top)
 {
-    int y = A.p.is_ds ? 66 : 12, x = (top->w - text_w(TITLE, 3)) / 2;
-    text(top, x, y, TITLE, COL(20, 29, 14), 3);
-    centred(top, y + 34, "Ostie Works  v" VERSION, COL(22, 22, 22), 1);
+    static const signed char ROUND[8][2] = { { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 }, { 3, 3 }, { -2, 2 }, { 2, -2 }, { -2, -2 } };
+    int y = A.p.is_ds ? 34 : 12, x = (top->w - text_w(TITLE, 3)) / 2, k, i;
+    for (k = 0; k < 8; k++) for (i = 0; TITLE[i]; i++)      /* 1.2: a dark edge all round, to stand out from the scene */
+        glyph(top, x + i * 18 + ROUND[k][0], y + ROUND[k][1], TITLE[i], COL(2, 3, 3), 3);
+    for (i = 0; TITLE[i]; i++) glyph(top, x + i * 18, y, TITLE[i], COL(20, 29, 14), 3);
+    if (A.p.is_ds) label(top, y + 38, "Ostie Works  v" VERSION, COL(24, 24, 24));
 }
 
 /* ---- 0.7.6 settings: category tabs down the left, the chosen category's settings on the right.
@@ -2807,6 +2860,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_WORLD,                                          /* 0.9.6: particles (Video is full on PC: eight rows) */
     CAT_WORLD,                                          /* 0.9.6: clouds (Video is full) */
     CAT_WORLD,                                          /* 0.9.7: smooth lighting (Video is full) */
+    CAT_WORLD,                                          /* 1.2: moving menus (Video is full) */
 };
 static const char *const DSVIEW_NAME[2] = { "24 blocks", "32 blocks" };
 
@@ -2891,6 +2945,7 @@ static int setting_value(int k)
     case S_PARTICLES: return A.particles;           /* 0.9.6 */
     case S_CLOUDS: return A.clouds;                 /* 0.9.6 */
     case S_SMOOTH: return A.smooth;                 /* 0.9.7 */
+    case S_MOVING: return A.moving;                 /* 1.2 */
     default:       return 0;
     }
 }
@@ -2916,6 +2971,7 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_BOBBING: name = "View bobbing"; break;
     case S_LOADMAP: name = "Map while loading"; break;   /* 0.9.5 */
     case S_SMOOTH: name = "Smooth lighting"; break;  /* 0.9.7 */
+    case S_MOVING: name = "Moving menu background"; break;   /* 1.2 */
     default: break;
     }
     if (name) {                                         /* a switch: the whole row is the target */
@@ -3040,7 +3096,7 @@ static void settings_screen(Canvas *bot, int back)
         snprintf(A.bind_note, sizeof(A.bind_note), "Keys only: the controller is fixed");
     }
     if (A.bind_wait) { back = 0; bind_take(A.in->key); }   /* 0.9: Esc while waiting keeps the key, and stays here */
-    centred(bot, 7, A.bind_note[0] ? A.bind_note : "Settings", A.bind_note[0] ? COL(31, 31, 18) : COL(31, 31, 31), 1);
+    label(bot, 7, A.bind_note[0] ? A.bind_note : "Settings", A.bind_note[0] ? COL(31, 31, 18) : COL(31, 31, 31));
     for (cat = 0; cat < CAT_COUNT; cat++) {
         if (!has[cat]) continue;
         if (button_lit(bot, ox + SET_TAB_X, 24 + j * 20, SET_TAB_W, 18, CAT_NAME[cat], cat == A.set_tab)) A.set_tab = cat;   /* 0.9.4: 20 apart (was 24): seven fit */
@@ -3053,9 +3109,9 @@ static void settings_screen(Canvas *bot, int back)
         if (k == S_PARITY ? v : v != setting_value(k)) { pressed = k; nv = v; }
         row++;
         if (k == S_PARITY || k == S_RECORD) {           /* a line on what it does */
-            text(bot, ox + SET_PX + 3, SET_ROW_Y(row) + 4,
+            label_at(bot, ox + SET_PX + 4, SET_ROW_Y(row) + 4,
                  k == S_PARITY ? "Runs the PC and DSi match check" : "Keeps replay.orp in this world",
-                 COL(20, 20, 21), 1);
+                 COL(22, 22, 23));
             row++;                                      /* 0.9.6: the next row goes below it (Particles) */
         }
     }
@@ -3094,6 +3150,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_PARTICLES: A.particles = nv; break;      /* 0.9.6 */
     case S_CLOUDS: A.clouds = nv; break;            /* 0.9.6 */
     case S_SMOOTH: A.smooth = nv; smooth_apply(); break;   /* 0.9.7 */
+    case S_MOVING: A.moving = nv; break;            /* 1.2 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -3111,6 +3168,7 @@ static void settings_screen(Canvas *bot, int back)
     }
     case S_PARITY: {
         uint32_t h, h2;
+        pano_drop();
         init_world_mem();
         h = core_check(&A.w);
         h2 = sim_selftest(&A.w);
@@ -3190,7 +3248,7 @@ static void sign_screen(const Input *in, Canvas *top, Canvas *bot)
     int done = 0, k;
     if (A.sim.open != OPEN_SIGN) { set_state(ST_GAME); return; }
     A.focus = -1;                                       /* keys here type; they do not move a focus */
-    centred(top, A.p.is_ds ? 10 : 8, "Edit sign message", COL(31, 31, 31), 1);
+    label(top, A.p.is_ds ? 10 : 8, "Edit sign message", COL(31, 31, 31));
     sign_board(top, A.p.is_ds ? 30 : 22, 2);
     if (in->ch >= 32 && in->ch < 127) screen_tick(OP_TEXT, (unsigned char)in->ch, 0, 0);
     if ((in->pressed & K_BACK) && !(in->pressed & K_PAUSE)) screen_tick(OP_TEXT, 8, 0, 0);
@@ -3198,15 +3256,15 @@ static void sign_screen(const Input *in, Canvas *top, Canvas *bot)
     if (in->pressed & K_MUP) screen_tick(OP_TEXT, 11, 0, 0);
     if (in->pressed & K_PAUSE) done = 1;
     if (A.p.is_ds) {
-        centred(top, 156, "B rub out   A next line", COL(20, 22, 24), 1);
-        centred(top, 170, "START or Done when finished", COL(20, 22, 24), 1);
-        text(bot, 8, 12, "Write on the sign", COL(31, 31, 31), 1);
+        label(top, 156, "B rub out   A next line", COL(20, 22, 24));
+        label(top, 170, "START or Done when finished", COL(20, 22, 24));
+        label_at(bot, 8, 12, "Write on the sign", COL(31, 31, 31));
         if (button(bot, 194, 6, 56, 22, "Done")) done = 1;
         if ((k = key_grid(bot, 36, "Line")) >= 0) screen_tick(OP_TEXT, k, 0, 0);
-        text(bot, 8, 172, "Lines hold 15 letters", COL(16, 18, 20), 1);
+        label_at(bot, 8, 172, "Lines hold 15 letters", COL(16, 18, 20));
     } else {
-        centred(top, 142, "Enter: next line   Up: line before", COL(20, 22, 24), 1);
-        centred(top, 153, "Backspace rubs out   Esc: done", COL(20, 22, 24), 1);
+        label(top, 142, "Enter: next line   Up: line before", COL(20, 22, 24));
+        label(top, 153, "Backspace rubs out   Esc: done", COL(20, 22, 24));
         if (button(top, (top->w - 100) / 2, 166, 100, 22, "Done")) done = 1;
     }
     A.focus = -1;
@@ -3321,7 +3379,7 @@ static void stats_screen(Canvas *bot, int back)
         A.stat_tab = (A.stat_tab + ((A.in->pressed & K_NEXT) ? 1 : STAB_N - 1)) % STAB_N;
         A.stat_page = 0;
     }
-    centred(bot, 4, A.stat_all ? "Statistics: all worlds" : "Statistics: this world", COL(31, 31, 31), 1);
+    label(bot, 4, A.stat_all ? "Statistics: all worlds" : "Statistics: this world", COL(31, 31, 31));
     for (i = 0, tx = x0; i < STAB_N; tx += TW[i] + 3, i++) {
         if (button(bot, tx, 16, TW[i], 16, STAB_NAME[i])) { A.stat_tab = i; A.stat_page = 0; }
         if (A.stat_tab == i) outline(bot, tx, 16, TW[i], 16, YELLOW);
@@ -3359,7 +3417,7 @@ static void stats_screen(Canvas *bot, int back)
     }
     if (button(bot, x0, 168, 24, 20, "<") && A.stat_page > 0) A.stat_page--;
     snprintf(buf, sizeof(buf), "%d/%d", A.stat_page + 1, pages);
-    text(bot, x0 + 44 - text_w(buf, 1) / 2, 174, buf, COL(24, 24, 24), 1);
+    label_at(bot, x0 + 44 - text_w(buf, 1) / 2, 173, buf, COL(24, 24, 24));
     if (button(bot, x0 + 64, 168, 24, 20, ">") && A.stat_page + 1 < pages) A.stat_page++;
     if (button(bot, x0 + 94, 168, 84, 20, A.stat_all ? "This world" : "All worlds")) { A.stat_all = !A.stat_all; A.stat_page = 0; }
     if (button(bot, x0 + 184, 168, 68, 20, "Back") || back) set_state(ST_PAUSE);
@@ -3372,16 +3430,8 @@ static void worlds_again(int state)
     int pg = A.page;
     saves_dir(full, sizeof(full));
     list_dir(full, 1);
-    if (pg * 5 < A.n_ent) A.page = pg;
+    if (pg * 4 < A.n_ent) A.page = pg;
     set_state(state);
-}
-
-/* 0.9: a key for the name being typed: a letter, or 8 to rub one out */
-static void name_key(int k)
-{
-    int n = (int)strlen(A.wname);
-    if (k == 8 && n > 0) A.wname[n - 1] = 0;
-    else if (k >= 32 && k < 127 && k != '/' && k != '\\' && n < 23) { A.wname[n] = (char)k; A.wname[n + 1] = 0; }
 }
 
 /* 0.9: the world screen for one folder in saves/ */
@@ -3394,48 +3444,698 @@ static void pick_world(const char *folder)
     else worlds_again(ST_WORLDS);
 }
 
+/* ---------------------------------------------------------------- 1.2: the scene behind the menus (the place itself and
+ * the DSi's picture of it are in pano.c)
+ * PC: the World the menus leave idle holds the place, loaded a little each frame, and app_scene shows it with the
+ * camera turning. DSi: the place is loaded and drawn into a picture once, a little each frame, and kept in title.pic,
+ * so later starts only read it; the platform puts it in video memory and moves it. Whatever needs the World calls
+ * pano_drop first. Until there is a scene, the plain backdrop shows and the menus work as ever */
+enum { PANO_NONE, PANO_LOAD, PANO_RAYS, PANO_TONES, PANO_PACK, PANO_KEEP, PANO_READ, PANO_READY, PANO_OFF };
+#define PIC_BYTES (STILL_W * (STILL_TOP + STILL_BOT))
+#define PIC_HEAD  (8 + 512)                                /* a mark, a check sum, the colours */
+static struct {
+    uint16_t *px, *work;                /* the picture in full colour, and the colour table's work */
+    uint8_t *pic;                       /* head and picture, as in the file */
+    FILE *f;
+    int at, given;                      /* bytes done; 1 the platform has it to copy */
+} still;
+
+static void still_free(void)
+{
+    if (still.f) fclose(still.f);
+    free(still.px); free(still.work); free(still.pic);
+    memset(&still, 0, sizeof(still));
+}
+
+/* the World is wanted: the PC's scene goes, a DSi picture half made is dropped (one that is up stays in video memory) */
+static void pano_drop(void)
+{
+    if (A.p.is_ds && (A.pano == PANO_READY || A.pano == PANO_OFF)) return;
+    still_free();
+    A.pano = PANO_NONE;
+    A.pano_fade = 0;
+}
+
+static void still_file(char *o, size_t n) { path_join(o, n, A.p.data_dir, "title.pic"); }
+static uint32_t still_mark(void)                            /* changes with the place, its look or the game's textures */
+{
+    uint32_t k = 0x31505856u;                               /* VXP1 */
+    int i, t;
+    k = (k ^ PANO_VER) * 16777619u;
+    for (t = 0; t < T_COUNT; t++) for (i = 0; i < 256; i += 7) k = (k ^ tex_px[t][i]) * 16777619u;
+    return (k ^ GEN_VERSION) * 16777619u;
+}
+
+static void pano_world(void)
+{
+    int radius = A.p.max_radius, dx = 0, dz = 0;
+    A.w.checkpoint = NULL;
+    if (A.p.is_ds) {                                        /* the still looks corner to corner of all that fits */
+        world_init(&A.w, A.p.world_mem, radius, A.p.chunks);
+        A.w.lean_mesh = 1;
+        dx = fx_sin(PANO_STILL_YAW) > 0 ? radius : -radius;
+        dz = fx_cos(PANO_STILL_YAW) > 0 ? radius : -radius;
+    } else init_world_mem();
+    world_reset(&A.w, PANO_SEED, NULL);
+    A.w.gen = GEN_VERSION;
+    world_set_center(&A.w, floor_shift(PANO_X, 4) + dx, floor_shift(PANO_Z, 4) + dz);
+}
+
+static uint32_t pano_used(uint32_t t0) { return A.p.usec ? A.p.usec() - t0 : 0; }
+
+static void pano_frame_ds(void)
+{
+    char path[SAVE_PATH_MAX];
+    uint32_t t0 = A.p.usec ? A.p.usec() : 0, head[2];
+    int i, n;
+    switch (A.pano) {
+    case PANO_NONE:                                         /* kept from an earlier start? */
+        still_file(path, sizeof(path));
+        if ((still.f = fopen(path, "rb")) != NULL && (still.pic = (uint8_t *)malloc(PIC_HEAD + PIC_BYTES)) != NULL) { A.pano = PANO_READ; break; }
+        still_free();
+        pano_world();
+        A.pano = PANO_LOAD;
+        break;
+    case PANO_READ:
+        n = PIC_HEAD + PIC_BYTES - still.at;
+        if (n > 16384) n = 16384;
+        if (n > 0 && (int)fread(still.pic + still.at, 1, (size_t)n, still.f) != n) n = -1;
+        if (n > 0) { still.at += n; break; }
+        memcpy(head, still.pic, 8);
+        if (!n && head[0] == still_mark() && head[1] == ow_crc32(0, still.pic + 8, 512 + PIC_BYTES)) { fclose(still.f); still.f = NULL; A.pano = PANO_READY; A.pano_fade = 0; break; }
+        still_free();                                       /* cut short, or an older look: made again */
+        pano_world();
+        A.pano = PANO_LOAD;
+        break;
+    case PANO_LOAD:
+        if (world_stream_units(&A.w, DS_LOAD_UNITS)) break;
+        still.px = (uint16_t *)malloc(PIC_BYTES * 2);
+        if (!still.px) { still_free(); A.pano = PANO_OFF; break; }
+        still_begin(&A.w, (const uint16_t (*)[256])tex_px, still.px);
+        A.pano = PANO_RAYS;
+        break;
+    case PANO_RAYS:
+        do n = still_rays(32); while (n && pano_used(t0) < DS_LOAD_UNITS && A.p.usec);
+        if (!n) A.pano = PANO_TONES;
+        break;
+    case PANO_TONES: {
+        uint16_t pal[256];
+        still.work = (uint16_t *)malloc(65536);
+        still.pic = (uint8_t *)malloc(PIC_HEAD + PIC_BYTES);
+        if (!still.work || !still.pic || !still_palette(still.px, pal, still.work)) { still_free(); A.pano = PANO_OFF; break; }
+        for (i = 0; i < 256; i++) { still.pic[8 + i * 2] = (uint8_t)pal[i]; still.pic[9 + i * 2] = (uint8_t)(pal[i] >> 8); }
+        still.at = 0;
+        A.pano = PANO_PACK;
+        break;
+    }
+    case PANO_PACK:
+        for (i = 0; i < 32 * STILL_W && still.at < PIC_BYTES; i++, still.at++)
+            still.pic[PIC_HEAD + still.at] = (uint8_t)still.work[still.px[still.at] & 0x7FFF];
+        if (still.at < PIC_BYTES) break;
+        free(still.px); free(still.work); still.px = NULL; still.work = NULL;
+        head[0] = still_mark(); head[1] = ow_crc32(0, still.pic + 8, 512 + PIC_BYTES);
+        memcpy(still.pic, head, 8);
+        still_file(path, sizeof(path));
+        still.f = fopen(path, "wb");                        /* a card that can't take it only means making it again */
+        still.at = 0;
+        A.pano = PANO_KEEP;
+        break;
+    case PANO_KEEP:
+        n = PIC_HEAD + PIC_BYTES - still.at;
+        if (n > 16384) n = 16384;
+        if (still.f && n > 0 && (int)fwrite(still.pic + still.at, 1, (size_t)n, still.f) == n) { still.at += n; break; }
+        if (still.f) fclose(still.f);
+        still.f = NULL;
+        A.pano = PANO_READY;
+        A.pano_fade = 0;
+        break;
+    default: break;
+    }
+}
+
+/* a frame of a menu outside a world: on with the scene */
+static void pano_frame(int ms)
+{
+    if (A.pano == PANO_READY) {
+        if (ms > 100) ms = 100;
+        if (A.pano_fade < 1000) A.pano_fade += ms;
+        if (A.moving) A.pano_ms = (int)(((unsigned)A.pano_ms + (unsigned)ms) % 3840000u);   /* the camera, the still and the clouds all come round */
+        return;
+    }
+    if (A.pano == PANO_OFF) return;
+    if (A.p.is_ds) { if (A.state != ST_NEW) pano_frame_ds(); return; }   /* the seed's map has the DSi's time there */
+    if (A.pano == PANO_NONE) { pano_world(); A.pano = PANO_LOAD; }
+    {
+        uint32_t t0 = A.p.usec ? A.p.usec() : 0;
+        int i, left = 1;
+        for (i = 0; left && (A.p.usec ? pano_used(t0) < 6000 : i < 4); i++) {
+            left = world_missing(&A.w) ? (world_stream(&A.w, 1), 1) : world_mesh_step(&A.w, 8);
+        }
+        if (!left) { A.pano = PANO_READY; A.pano_fade = 0; }
+    }
+}
+
+/* what lies behind this frame's menu: 1 a scene (leave the canvas see-through), 0 nothing (fill it) */
+static int menu_scene(void)
+{
+    if (A.p.is_ds) return 1;                               /* a layer of its own under the canvas; its plain colour if empty */
+    if (A.playing) return A.state != ST_LOADING;
+    return A.pano == PANO_READY && A.state != ST_REPLAYING;
+}
+
+const uint8_t *app_still(uint16_t pal[256])
+{
+    int i;
+    if (!A.p.is_ds || A.pano != PANO_READY || !still.pic) return NULL;
+    if (still.given) { still_free(); return NULL; }
+    still.given = 1;
+    for (i = 0; i < 256; i++) pal[i] = (uint16_t)(still.pic[8 + i * 2] | still.pic[9 + i * 2] << 8);
+    return still.pic + PIC_HEAD;
+}
+
+void app_still_view(StillView *v)
+{
+    memset(v, 0, sizeof(*v));
+    if (!A.p.is_ds || A.pano != PANO_READY || (A.playing && A.state != ST_LOADING)) return;
+    still_view((uint32_t)A.pano_ms, v);
+    v->level = A.pano_fade * 32 / 1000;
+    if (v->level > 32) v->level = 32;
+}
+
+int app_backdrop(void) { return A.pano == PANO_READY ? 2 : A.pano != PANO_NONE && A.pano != PANO_OFF; }
+const char *app_username(void) { return A.user[0] ? A.user : "Player"; }
+
+/* the scene behind a PC menu: the place turning by, or, in a world, the world as it stood */
+static int pano_app_scene(Scene *s)
+{
+    if (A.p.is_ds) { s->hold = A.playing && A.state != ST_LOADING; return 1; }
+    if (A.playing || !menu_scene()) return !A.playing || A.state == ST_LOADING;
+    pano_scene(s, (uint16_t)(PANO_STILL_YAW + (uint32_t)((uint64_t)(A.pano_ms % PANO_TURN) * 65536u / PANO_TURN)));
+    s->draw3d = 1;
+    s->w = &A.w;
+    s->pitch = -500;
+    s->clouds = A.clouds;
+    s->bright = A.bright;
+    s->cloud_add = (uint32_t)A.pano_ms / 50;
+    s->tick_part = (A.pano_ms % 50) * FX_ONE / 50;
+    s->veil = 256 - (A.pano_fade > 1000 ? 1000 : A.pano_fade) * (256 - MENU_VEIL) / 1000;
+    world_cull(&A.w, PANO_X, PANO_Y, PANO_Z);
+    return 1;
+}
+
+/* ---- the menus around worlds, in the settings screen's style: a line of title, dark rows with their control on the
+ * right, green for what is chosen, Back at the bottom left. Laid out from 256 wide (the DSi, a 4:3 window) up to
+ * 332 on a wide PC canvas, centred beyond that */
+static int page_w(const Canvas *c) { return c->w < 300 ? 252 : c->w < 344 ? c->w - 12 : 332; }
+static const char *user_name(void) { return A.user[0] ? A.user : "Player"; }
+
+static void row_bg(Canvas *c, int x, int y, int w, int h) { fill(c, x, y, w, h, COL(4, 4, 5)); }
+
+/* the player's face, s pixels to a texel (8 x 8), in the figure's own colours */
+static void draw_face(Canvas *c, int x, int y, int s)
+{
+    const uint16_t hair = COL(11, 6, 3), skin = COL(28, 21, 16), eye = COL(7, 4, 2), white = COL(31, 31, 31);
+#define FX_(ux, uy, uw, uh, col) fill(c, x + (ux) * s, y + (uy) * s, (uw) * s, (uh) * s, col)
+    FX_(0, 0, 8, 8, skin);
+    FX_(0, 0, 8, 2, hair); FX_(0, 2, 1, 2, hair); FX_(7, 2, 1, 2, hair);
+    FX_(1, 4, 1, 1, white); FX_(2, 4, 1, 1, eye); FX_(5, 4, 1, 1, eye); FX_(6, 4, 1, 1, white);
+    FX_(3, 6, 2, 1, COL(20, 12, 10));
+#undef FX_
+}
+
+/* a field that takes typing: lit = it has the keys now, so it shows a cursor */
+static int field(Canvas *c, int x, int y, int w, int h, const char *t, int lit)
+{
+    char b[40];
+    int on, hit = hit_area(x, y, w, h, &on);
+    fill(c, x, y, w, h, on || lit ? COL(31, 31, 31) : COL(1, 1, 1));
+    fill(c, x + 1, y + 1, w - 2, h - 2, COL(7, 7, 9));
+    fill(c, x + 1, y + 1, w - 2, 1, COL(3, 3, 4));
+    snprintf(b, sizeof(b), lit ? "%s_" : "%s", t);
+    text(c, x + 5, y + (h - 10) / 2, b, lit || on ? COL(31, 31, 31) : COL(27, 27, 28), 1);
+    if (hit) sound_click();
+    return hit;
+}
+
+/* one button per value from x to x2, sharing the width by how long their names are; the current one lit */
+static int choose(Canvas *c, int x, int x2, int y, int h, const char *const *names, int n, int cur)
+{
+    int i, sum = 0, room = x2 - x - (n - 1) * 2, used = 0;
+    for (i = 0; i < n; i++) sum += text_w(names[i], 1) + 6;
+    for (i = 0; i < n; i++) {
+        int w = i == n - 1 ? x2 - x : (text_w(names[i], 1) + 6) * room / sum;
+        if (button_lit(c, x, y, w, h, names[i], i == cur)) cur = i;
+        x += w + 2; used += w;
+    }
+    return cur;
+}
+
+static void button_red(Canvas *c, int x, int y, int w, int h, const char *label, int on)
+{
+    fill(c, x, y, w, h, on ? COL(31, 31, 31) : COL(1, 1, 1));
+    fill(c, x + 1, y + 1, w - 2, h - 2, COL(11, 3, 3));
+    fill(c, x + 1, y + 1, w - 2, h - 4, on ? COL(25, 8, 7) : COL(20, 6, 5));
+    text(c, x + (w - text_w(label, 1)) / 2, y + (h - 12) / 2, label, on ? COL(31, 31, 22) : COL(30, 30, 30), 1);
+}
+
+/* a key typed into a name: n most letters */
+static void buf_key(char *b, int most, int k)
+{
+    int n = (int)strlen(b);
+    if (k == 8 && n > 0) b[n - 1] = 0;
+    else if (k >= 32 && k < 127 && k != '/' && k != '\\' && n < most) { b[n] = (char)k; b[n + 1] = 0; }
+}
+static void seed_key(int k)
+{
+    if (k == 8 || (k >= '0' && k <= '9')) buf_key(A.new_seed_txt, 9, k);
+    A.new_seed = (uint32_t)strtoul(A.new_seed_txt, NULL, 10);
+}
+static void seed_random(void)
+{
+    A.new_seed = (uint32_t)(A.p.entropy() % 1000000000u);
+    snprintf(A.new_seed_txt, sizeof(A.new_seed_txt), "%lu", (unsigned long)A.new_seed);
+}
+
+/* ---- the land a seed makes, from above: SMAP_N cells each way, SMAP_STEP blocks a cell, around where you'd start.
+ * Worked out a few rows a frame, so the menu never waits */
+#define SMAP_N 66
+#define SMAP_STEP 8
+typedef struct { uint32_t seed; int gen, row, sx; uint8_t h[SMAP_N]; uint16_t c[SMAP_N * SMAP_N]; } SeedMap;
+static SeedMap *smap;                                   /* about 9 KB, only once the Create screen has been open */
+
+static uint16_t biome_col(int b)
+{
+    switch (b) {
+    case BIOME_DESERT: case BIOME_BEACH: return COL(27, 25, 18);
+    case BIOME_SNOWY: case BIOME_TUNDRA: case BIOME_ICE_DESERT: return COL(28, 29, 30);
+    case BIOME_TAIGA: return COL(14, 20, 16);
+    case BIOME_FOREST: case BIOME_SEASONAL_FOREST: return COL(7, 15, 5);
+    case BIOME_RAINFOREST: return COL(5, 17, 4);
+    case BIOME_SWAMP: return COL(10, 13, 7);
+    case BIOME_SAVANNA: return COL(20, 20, 9);
+    case BIOME_SHRUBLAND: return COL(15, 18, 9);
+    case BIOME_MOUNTAINS: return COL(16, 17, 15);
+    default: return COL(12, 21, 8);
+    }
+}
+
+static void smap_step(int rows)
+{
+    int gen = new_gen(), i, k;
+    if (!smap) {
+        if (!(smap = (SeedMap *)malloc(sizeof(*smap)))) return;
+        smap->gen = -1;
+    }
+    if (smap->gen != gen || smap->seed != A.new_seed) {
+        smap->gen = gen; smap->seed = A.new_seed; smap->row = 0; smap->sx = 8;
+        for (i = 0; i < 200 && gen_surface(A.new_seed, gen, smap->sx, 8) <= SEA_LEVEL; i++) smap->sx += 16;
+    }
+    for (k = 0; k < rows && smap->row < SMAP_N; k++, smap->row++)
+        for (i = 0; i < SMAP_N; i++) {
+            int32_t x = smap->sx + (i - SMAP_N / 2) * SMAP_STEP, z = 8 + (smap->row - SMAP_N / 2) * SMAP_STEP;
+            int h = gen_surface(A.new_seed, gen, x, z), up = smap->row ? smap->h[i] : h;
+            uint16_t c;
+            if (h <= SEA_LEVEL) c = shade(COL(6, 11, 25), h < SEA_LEVEL - 8 ? -3 : h < SEA_LEVEL - 3 ? 0 : 3);
+            else {
+                c = biome_col(gen_biome_at(A.new_seed, gen, x, z));
+                if (h > 96) c = shade(c, 3);
+                c = shade(c, h > up + 1 ? 2 : h < up - 1 ? -3 : 0);     /* lit from the north, as the map is */
+            }
+            smap->h[i] = (uint8_t)h;
+            smap->c[smap->row * SMAP_N + i] = c;
+        }
+}
+
+static void smap_draw(Canvas *c, int x, int y, int s)
+{
+    int i, j, k, m = SMAP_N / 2 * s;
+    if (!smap) return;
+    fill(c, x - 1, y - 1, SMAP_N * s + 2, SMAP_N * s + 2, COL(20, 20, 22));
+    for (j = 0; j < SMAP_N; j++) {
+        uint16_t *o = c->px + (y + j * s) * c->w + x, *q = o;
+        const uint16_t *in = smap->c + j * SMAP_N;
+        for (i = 0; i < SMAP_N; i++) for (k = 0; k < s; k++) *q++ = j < smap->row ? in[i] : COL(4, 4, 5);
+        for (k = 1; k < s; k++) memcpy(o + k * c->w, o, (size_t)(SMAP_N * s) * 2);
+    }
+    fill(c, x + m - 2 * s, y + m - 2 * s, 5 * s, 5 * s, COL(1, 1, 1));   /* where you start */
+    fill(c, x + m - s, y + m - s, 3 * s, 3 * s, COL(31, 31, 31));
+    fill(c, x + m, y + m, s, s, COL(28, 6, 4));
+}
+
+static void open_worlds(void)
+{
+    char full[SAVE_PATH_MAX];
+    saves_dir(full, sizeof(full));
+    list_dir(full, 1);
+    set_state(ST_WORLDS);
+    if (A.n_ent) A.focus = 2;                           /* the world played last, so Play, Play goes on with it */
+}
+
+static void new_world_begin(void)
+{
+    char root[SAVE_PATH_MAX], dir[SAVE_PATH_MAX];
+    int n;
+    saves_dir(root, sizeof(root));
+    n = free_folder(dir, sizeof(dir), root);
+    snprintf(A.new_name, sizeof(A.new_name), "World %d", n);
+    seed_random();
+    A.new_creative = A.new_terrain = 0;
+    A.new_diff = DIFF_NORMAL;
+    A.new_field = A.p.is_ds ? 0 : 1;
+    set_state(ST_NEW);
+}
+
+/* ---- title */
+static int title_screen(Canvas *top, Canvas *bot)
+{
+    int y = A.p.is_ds ? 38 : 54, ds = A.p.is_ds, x, w, on, hit;
+    (void)top;
+    if (button(bot, BX, y, BW, 26, "Play")) { open_worlds(); return 1; }
+    if (button(bot, BX, y + 30, BW, 26, "Settings")) { A.settings_back = ST_TITLE; set_state(ST_SETTINGS); return 1; }
+    if (button(bot, BX, y + 60, BW, ds ? 26 : 22, "Check replay")) {
+        char full[SAVE_PATH_MAX];
+        int j, k = 0;
+        saves_dir(full, sizeof(full));
+        list_dir(full, 1);
+        for (j = 0; j < A.n_ent; j++) {
+            char rp[SAVE_PATH_MAX + 80];
+            FILE *f;
+            snprintf(rp, sizeof(rp), "%s/%s/replay.orp", full, A.ent[j].name);
+            if ((f = fopen(rp, "rb")) != NULL) { fclose(f); A.ent[k++] = A.ent[j]; }
+        }
+        A.n_ent = k;
+        set_state(ST_REPLAYS);
+        return 1;
+    }
+    if (!ds && button(bot, BX, y + 86, BW, 22, "Quit")) return 0;
+    /* the profile: your face and username, bottom left */
+    w = 26 + text_w(user_name(), 1) + 6; x = 4;
+    hit = hit_area(x, 166, w, 22, &on);
+    button_face(bot, x, 166, w, 22, "", on, 0);
+    draw_face(bot, x + 3, 168, 2);
+    text(bot, x + 24, 171, user_name(), on ? COL(31, 31, 22) : COL(30, 30, 30), 1);
+    if (hit) {
+        sound_click();
+        snprintf(A.tbuf, sizeof(A.tbuf), "%s", A.user);
+        set_state(ST_PROFILE);
+        return 1;
+    }
+    if (!ds) label_at(bot, bot->w - 8 - text_w("Ostie Works v" VERSION, 1), 174, "Ostie Works v" VERSION, COL(24, 24, 24));
+    return 1;
+}
+
+/* ---- profile: the username. PC: typed here. DSi: the touch keyboard, with you and the name up top */
+static void figure(Canvas *c, int x, int y, int s)      /* the player without this world's armour, name over the head */
+{
+    Slot keep[4];
+    int w = text_w(A.tbuf[0] ? A.tbuf : "Player", 1) + 8, cx = x + 8 * s;
+    memcpy(keep, A.sim.armor, sizeof(keep));
+    memset(A.sim.armor, 0, sizeof(keep));
+    fill(c, cx - w / 2, y - 18, w, 13, COL(3, 3, 4));
+    text(c, cx - w / 2 + 4, y - 16, A.tbuf[0] ? A.tbuf : "Player", COL(31, 31, 31), 1);
+    draw_player(c, x, y, s);
+    memcpy(A.sim.armor, keep, sizeof(keep));
+}
+
+static void profile_screen(const Input *in, Canvas *top, Canvas *bot)
+{
+    int k, save = 0, cancel = 0, w = page_w(bot), x = (bot->w - w) / 2;
+    A.focus = A.p.is_ds ? -1 : A.focus;
+    if (in->ch >= 32 && in->ch < 127) { buf_key(A.tbuf, PLAYER_NAME_MAX - 1, (unsigned char)in->ch); if (!A.p.is_ds) A.focus = 0; }
+    if ((in->pressed & K_BACK) && !(in->pressed & K_PAUSE)) buf_key(A.tbuf, 15, 8);
+    if (in->pressed & K_PAUSE) { if (A.p.is_ds) save = 1; else cancel = 1; }
+    if (A.p.is_ds) {
+        label(top, 8, "Your profile", COL(31, 31, 31));
+        figure(top, 104, 46, 3);
+        label(top, 150, "Your name in every world you play", COL(20, 22, 24));
+        label(top, 168, "START: save   B: rub out", COL(20, 22, 24));
+        fill(bot, 8, 8, 128, 20, COL(31, 31, 31));
+        fill(bot, 9, 9, 126, 18, COL(7, 7, 9));
+        { char b[32]; snprintf(b, sizeof(b), "%s_", A.tbuf); text(bot, 14, 13, b, COL(31, 31, 31), 1); }
+        if (button_lit(bot, 194, 6, 56, 24, "Save", 1)) save = 1;
+        k = key_grid(bot, 38, "Cancel");
+        if (k == 10) cancel = 1;
+        else buf_key(A.tbuf, PLAYER_NAME_MAX - 1, k);
+        label(bot, 174, "Up to 15 letters", COL(16, 18, 20));
+        A.focus = -1;
+    } else {
+        int fx = x + 106, fw = w - 106;
+        label(bot, 7, "Your profile", COL(31, 31, 31));
+        row_bg(bot, x, 24, 100, 134);
+        figure(bot, x + 26, 50, 3);
+        row_bg(bot, fx, 24, fw, 134);
+        text(bot, fx + 8, 34, "Username", COL(31, 31, 31), 1);
+        field(bot, fx + 8, 48, fw - 16, 20, A.tbuf, 1);
+        text(bot, fx + 8, 76, "Up to 15 letters", COL(20, 22, 24), 1);
+        text(bot, fx + 8, 100, "Your name in every", COL(20, 22, 24), 1);
+        text(bot, fx + 8, 112, "world you play.", COL(20, 22, 24), 1);
+        if (button(bot, x, 166, 72, 22, "Cancel")) cancel = 1;
+        if (button_lit(bot, fx, 166, fw, 22, "Save", 1) || (in->pressed & K_OK)) save = 1;
+    }
+    if (cancel) set_state(ST_TITLE);
+    else if (save) { snprintf(A.user, sizeof(A.user), "%.15s", A.tbuf); store_settings(); set_state(ST_TITLE); }
+}
+
+/* ---- typing a name or a seed on its own screen: the DSi always, the PC to rename a world */
+enum { TYPE_RENAME, TYPE_NAME, TYPE_SEED };
+static void type_open(int what, const char *t)
+{
+    snprintf(A.tbuf, sizeof(A.tbuf), "%s", t);
+    A.type_what = what;
+    set_state(ST_TYPE);
+    A.focus = 1;                                        /* PC: Enter saves, also after the mouse went past Cancel */
+}
+static void type_put(int k)
+{
+    if (A.type_what == TYPE_SEED) { if (k == 8 || (k >= '0' && k <= '9')) buf_key(A.tbuf, 9, k); }
+    else buf_key(A.tbuf, 23, k);
+}
+static void type_screen(const Input *in, Canvas *top, Canvas *bot)
+{
+    static const char *const HEAD[3] = { "Rename world", "World name", "World seed" };
+    int k = -1, save = 0, cancel = 0, back = A.type_what == TYPE_RENAME ? ST_WORLD : ST_NEW, ds = A.p.is_ds;
+    char b[32], full[SAVE_PATH_MAX];
+    int fw = 180, fx = (top->w - fw) / 2, fy = ds ? 86 : 62;
+    A.focus = ds ? -1 : A.focus;
+    if (in->ch >= 32 && in->ch < 127) { type_put((unsigned char)in->ch); if (!ds) A.focus = 1; }
+    if ((in->pressed & K_BACK) && !(in->pressed & K_PAUSE)) type_put(8);
+    if (in->pressed & K_OK) save = 1;
+    if (in->pressed & K_PAUSE) { if (ds) save = 1; else cancel = 1; }
+    label(top, fy - 18, HEAD[A.type_what], COL(31, 31, 31));
+    fill(top, fx, fy, fw, 20, COL(31, 31, 31));
+    fill(top, fx + 1, fy + 1, fw - 2, 18, COL(7, 7, 9));
+    snprintf(b, sizeof(b), "%s_", A.tbuf);
+    text(top, fx + 6, fy + 5, b, COL(31, 31, 31), 1);
+    if (ds) {
+        label(top, fy + 30, A.type_what == TYPE_SEED ? "Up to 9 numbers" : "Up to 23 letters", COL(20, 22, 24));
+        label(top, 168, "A or START: save   B: rub out", COL(20, 22, 24));
+        if (button_lit(bot, 194, 6, 56, 24, "Save", 1)) save = 1;
+        label_at(bot, 12, 13, HEAD[A.type_what], COL(31, 31, 31));
+        if (A.type_what == TYPE_SEED) {                     /* numbers only: a pad of big keys */
+            static const char *const PAD[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "Del", "0", "Cancel" };
+            int i;
+            for (i = 0; i < 12; i++)
+                if (button(bot, 29 + i % 3 * 67, 38 + i / 3 * 36, 64, 33, PAD[i])) k = i == 9 ? 8 : i == 11 ? 10 : PAD[i][0];
+        } else k = key_grid(bot, 38, "Cancel");
+        if (k == 10) cancel = 1; else type_put(k);
+        A.focus = -1;
+    } else {
+        label(top, fy + 26, "Enter: save   Esc: cancel", COL(20, 22, 24));
+        if (button(bot, fx, 108, 72, 22, "Cancel")) cancel = 1;
+        if (button_lit(bot, fx + 76, 108, fw - 76, 22, "Save", 1)) save = 1;
+    }
+    if (cancel) { set_state(back); return; }
+    if (!save) return;
+    if (A.type_what == TYPE_NAME) { if (name_ok(A.tbuf)) snprintf(A.new_name, sizeof(A.new_name), "%s", A.tbuf); set_state(back); }
+    else if (A.type_what == TYPE_SEED) {
+        snprintf(A.new_seed_txt, sizeof(A.new_seed_txt), "%.9s", A.tbuf[0] ? A.tbuf : "0");
+        A.new_seed = (uint32_t)strtoul(A.new_seed_txt, NULL, 10);
+        set_state(back);
+    } else {
+        saves_dir(full, sizeof(full));
+        if (app_world_rename(full, A.wfolder, A.tbuf)) pick_world(A.wfolder);
+        else message(ST_WORLD, "Could not rename that world.", A.tbuf[0] ? "Is the card locked?" : "Type a name first.", "");
+    }
+}
+
+/* ---- create a world */
+static void new_screen(const Input *in, Canvas *top, Canvas *bot, int back)
+{
+    static const char *const MODES2[2] = { "Survival", "Creative" };
+    const char *terr[3];
+    const char *diff[4];
+    int ds = A.p.is_ds, w = page_w(bot), x = (bot->w - w) / 2, r = x + w, cx = x + 70, i, v, h = ds ? 24 : 21, p = ds ? 27 : 23, y = 24;
+    int full = r - 3, mapx = r - SMAP_N - 1, side = ds ? full : mapx - 5;
+    for (i = 0; i < 4; i++) diff[i] = difficulty_name(i);
+    smap_step(ds ? 1 : 8);
+    if (in->ch && A.new_field == 1) buf_key(A.new_name, 23, (unsigned char)in->ch);
+    if (in->ch && A.new_field == 2) seed_key((unsigned char)in->ch);
+    if (A.new_field && (in->pressed & K_BACK) && !(in->pressed & K_PAUSE)) {
+        if (A.new_field == 1) buf_key(A.new_name, 23, 8); else seed_key(8);
+        back = 0;
+    }
+    label(bot, 7, "Create a world", COL(31, 31, 31));
+    row_bg(bot, x, y, w, h);
+    text(bot, x + 5, y + (h - 10) / 2, "Name", COL(30, 30, 30), 1);
+    if (field(bot, cx, y + 1, full - cx, h - 2, A.new_name, A.new_field == 1)) { if (ds) { type_open(TYPE_NAME, A.new_name); return; } A.new_field = 1; }
+    y += p;
+    row_bg(bot, x, y, w, h);
+    text(bot, x + 5, y + (h - 10) / 2, "Mode", COL(30, 30, 30), 1);
+    A.new_creative = choose(bot, cx, full, y + 1, h - 2, MODES2, 2, A.new_creative);
+    y += p;
+    row_bg(bot, x, y, w, h);
+    text(bot, x + 5, y + (h - 10) / 2, "Difficulty", COL(30, 30, 30), 1);
+    A.new_diff = choose(bot, cx, full, y + 1, h - 2, diff, 4, A.new_diff);
+    y += p;
+    row_bg(bot, x, y, ds ? w : side - x + 2, h);
+    text(bot, x + 5, y + (h - 10) / 2, "Terrain", COL(30, 30, 30), 1);
+    v = terrain_list(terr, NULL);                       /* three names need the room beside the map in the narrow window */
+    A.new_terrain = choose(bot, v > 2 && side - cx < 130 ? x + 50 : cx, side, y + 1, h - 2, terr, v, A.new_terrain);
+    y += p;
+    row_bg(bot, x, y, ds ? w : side - x + 2, h);
+    text(bot, x + 5, y + (h - 10) / 2, "Seed", COL(30, 30, 30), 1);
+    if (field(bot, cx, y + 1, side - cx - 30, h - 2, A.new_seed_txt, A.new_field == 2)) { if (ds) { type_open(TYPE_SEED, A.new_seed_txt); return; } A.new_field = 2; }
+    if (button(bot, side - 28, y + 1, 28, h - 2, "New")) seed_random();
+    y += p;
+    if (!ds) smap_draw(bot, mapx, 94, 1);
+    else {
+        label(top, 8, A.new_name, COL(31, 31, 31));
+        smap_draw(top, (256 - SMAP_N * 2) / 2, 26, 2);
+        label(top, 166, "The land around your start", COL(20, 22, 24));
+    }
+    if (!ds) label_at(bot, x + 5, y + 5, "The land around your start", COL(24, 26, 28));
+    if (button(bot, x, 166, 72, 22, "Back") || (back && !in->ch)) { open_worlds(); return; }
+    if (button_lit(bot, x + 76, 166, w - 76, 22, "Create world", 1)) {
+        if (!name_ok(A.new_name)) snprintf(A.new_name, sizeof(A.new_name), "New world");
+        create_world();
+    }
+}
+
+/* ---- your worlds: newest first, four to a page, each with its mode and when it was last played */
+static void played_text(char *o, size_t n, uint32_t t)
+{
+    static const char *const M[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    time_t v = (time_t)t, now = time(NULL);
+    struct tm a, b;
+    o[0] = 0;
+    if (!t) return;
+    a = *localtime(&v); b = *localtime(&now);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(o, n, "played today");
+    else snprintf(o, n, "played %s %d, %d", M[a.tm_mon], a.tm_mday, a.tm_year + 1900);
+}
+
+static void worlds_screen(Canvas *bot, int back)
+{
+    int w = page_w(bot), x = (bot->w - w) / 2, i, per = 4, pages = (A.n_ent + 3) / 4, on;
+    char b[64], d[32];
+    if (pages < 1) pages = 1;
+    label(bot, 7, "Your worlds", COL(31, 31, 31));
+    if (button_lit(bot, x, 22, w - 80, 22, "Create a world", 1)) { new_world_begin(); return; }
+    if (button(bot, x + w - 76, 22, 76, 22, "Import")) {
+        snprintf(A.path, sizeof(A.path), "%s", A.p.browse_start);
+        list_dir(A.path, 0);
+        set_state(ST_IMPORT);
+        return;
+    }
+    if (!A.n_ent) {
+        label(bot, 92, "No worlds yet", COL(26, 26, 26));
+        label(bot, 108, "Create one to start playing.", COL(20, 22, 24));
+    }
+    for (i = 0; i < per && A.page * per + i < A.n_ent; i++) {
+        Entry *e = &A.ent[A.page * per + i];
+        int y = 48 + i * 29, hit = hit_area(x, y, w - 36, 27, &on);
+        button_face(bot, x, y, w - 36, 27, "", on, 0);
+        item_icon_at(bot, x + 5, y + 4, e->creative ? B_BRICK : I_IRON_PICK, 0);
+        text(bot, x + 27, y + 2, e->title, on ? COL(31, 31, 22) : COL(31, 31, 31), 1);
+        played_text(d, sizeof(d), e->played);
+        snprintf(b, sizeof(b), "%s%s%s", e->creative ? "Creative" : "Survival", d[0] ? ", " : "", d);
+        text(bot, x + 27, y + 13, b, on ? COL(28, 28, 28) : COL(24, 25, 26), 1);
+        if (hit) { sound_click(); open_world(e->name); return; }
+        if (button(bot, x + w - 34, y, 34, 27, "...")) { pick_world(e->name); return; }
+    }
+    if ((i = swipe(x, 48, w, 116, 0)) != 0 && A.page + i >= 0 && A.page + i < pages) A.page += i;
+    if (button(bot, x, 166, 72, 22, "Back") || back) { set_state(ST_TITLE); return; }
+    if (pages > 1) {
+        snprintf(b, sizeof(b), "%d of %d", A.page + 1, pages);
+        if (button(bot, x + w - 130, 166, 34, 22, "<") && A.page > 0) A.page--;
+        label_at(bot, x + w - 65 - text_w(b, 1) / 2, 172, b, COL(26, 26, 26));
+        if (button(bot, x + w - 34, 166, 34, 22, ">") && A.page + 1 < pages) A.page++;
+    }
+}
+
+/* ---- one world: its facts on the left, what to do with it on the right */
+static void world_screen(Canvas *bot, int back)
+{
+    const WorldMeta *m = &A.winfo.m;
+    int w = page_w(bot), x = (bot->w - w) / 2, lw = w - 92, bx = x + lw + 4, i;
+    char seed[24], row[6][2][40];
+    uint32_t b = A.winfo.bytes;
+    const char *note = m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION ? "Made by a newer version: can't open"
+        : m->format > SAVE_FORMAT || m->data_version > DATA_VERSION ? "Saved by a newer version: read-only" : NULL;
+    label(bot, 7, m->name[0] ? m->name : A.wfolder, COL(31, 31, 31));
+    u64_text(seed, m->seed);
+    snprintf(row[0][0], 40, "Mode"); snprintf(row[0][1], 40, "%s", m->creative ? "Creative" : "Survival");
+    snprintf(row[1][0], 40, "Terrain"); snprintf(row[1][1], 40, "%s", terrain_name(m->gen_version));
+    snprintf(row[2][0], 40, "Seed"); snprintf(row[2][1], 40, "%.16s", seed);
+    snprintf(row[3][0], 40, "Size");
+    if (b < 1024u * 1024u) snprintf(row[3][1], 40, "%u KB", (unsigned)((b + 1023) / 1024));
+    else snprintf(row[3][1], 40, "%u.%u MB", (unsigned)(b >> 20), (unsigned)(((b & 0xFFFFFu) * 10u) >> 20));
+    snprintf(row[4][0], 40, "Folder"); snprintf(row[4][1], 40, "%.16s", A.wfolder);
+    snprintf(row[5][0], 40, "Replay"); snprintf(row[5][1], 40, "%s", A.winfo.replay ? "Recorded" : "None");
+    for (i = 0; i < 6; i++) {
+        row_bg(bot, x, 24 + i * 21, lw, 19);
+        text(bot, x + 5, 28 + i * 21, row[i][0], COL(20, 22, 24), 1);
+        text(bot, x + lw - 5 - text_w(row[i][1], 1), 28 + i * 21, row[i][1], COL(30, 30, 30), 1);
+    }
+    if (note) label(bot, 152, note, COL(31, 28, 12));
+    if (button_lit(bot, bx, 24, 88, 40, "Play", 1)) { open_world(A.wfolder); return; }
+    if (button(bot, bx, 68, 88, 28, "Rename")) { type_open(TYPE_RENAME, m->name); return; }
+    if (button(bot, bx, 100, 88, 28, "Delete")) { set_state(ST_DELETE); return; }
+    if (button(bot, x, 166, 72, 22, "Back") || back) worlds_again(ST_WORLDS);
+}
+
+static void delete_screen(Canvas *bot, int back)
+{
+    char full[SAVE_PATH_MAX];
+    int r, w = 212, x = (bot->w - w) / 2, on, hit;
+    row_bg(bot, x, 34, w, 116);
+    label(bot, 44, "Delete this world?", COL(31, 31, 31));
+    label(bot, 64, A.winfo.m.name[0] ? A.winfo.m.name : A.wfolder, COL(31, 28, 12));
+    label(bot, 84, "It can't be brought back.", COL(22, 24, 26));
+    if (button(bot, x + 8, 112, 96, 28, "Keep it") || back) { set_state(ST_WORLD); return; }
+    hit = hit_area(x + 108, 112, 96, 28, &on);
+    button_red(bot, x + 108, 112, 96, 28, "Delete", on);
+    if (!hit) return;
+    saves_dir(full, sizeof(full));
+    r = app_world_delete(full, A.wfolder);
+    worlds_again(ST_WORLDS);
+    if (!r) message(ST_WORLDS, "Could not delete that world.", "Is the card locked?", "");
+    else if (r == 2) message(ST_WORLDS, "World deleted. Other files", "in its folder were kept.", "");
+}
+
 static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 {
     char buf[96], full[SAVE_PATH_MAX];
     int i, per = 5, pages, back = (in->pressed & K_BACK) != 0, lcs, lx = 0, ly = 0;
 
+    if (A.state == ST_PLAY) open_worlds();                 /* 1.2: the worlds, listed again */
     lcs = A.state == ST_LOADING ? lmap_box(bot, &lx, &ly) : 0;   /* 0.9.5 */
-    if (lcs && bot == top) backdrop_around(top, lx - 1, ly - 1, lcs * lmap.dim + 2, lcs * lmap.dim + 2);
-    else backdrop(top);
-    if (bot != top) {
-        if (lcs) backdrop_around(bot, lx - 1, ly - 1, lcs * lmap.dim + 2, lcs * lmap.dim + 2);
-        else backdrop(bot);
-    }
-    if ((A.p.is_ds && A.state != ST_SIGN) || A.state == ST_TITLE || A.state == ST_PLAY) title_art(top);
+    if (!menu_scene()) backdrop_plain(top);              /* 1.2: the PC's canvas is both */
+    if ((A.p.is_ds && (!A.playing || A.state == ST_LOADING) && A.state != ST_SIGN && A.state != ST_NEW && A.state != ST_PROFILE && A.state != ST_TYPE) || A.state == ST_TITLE) title_art(top);
 
     switch (A.state) {
     case ST_TITLE:
-        if (button(bot, BX, 70, BW, 24, "Play")) set_state(ST_PLAY);
-        if (button(bot, BX, 98, BW, 24, "Settings")) { A.settings_back = ST_TITLE; set_state(ST_SETTINGS); }
-        if (button(bot, BX, 126, BW, 24, "Check replay")) {   /* 0.7.5: worlds with a recorded replay.orp */
-            int j, k = 0;
-            saves_dir(full, sizeof(full));
-            list_dir(full, 1);
-            for (j = 0; j < A.n_ent; j++) {
-                char rp[SAVE_PATH_MAX + 80];
-                FILE *f;
-                snprintf(rp, sizeof(rp), "%s/%s/replay.orp", full, A.ent[j].name);
-                if ((f = fopen(rp, "rb")) != NULL) { fclose(f); A.ent[k++] = A.ent[j]; }
-            }
-            A.n_ent = k;
-            set_state(ST_REPLAYS);
-        }
-        if (!A.p.is_ds && button(bot, BX, 154, BW, 24, "Quit")) return 0;
+        if (!title_screen(top, bot)) return 0;
         break;
 
     case ST_REPLAYS:                                   /* 0.7.5: pick a world whose replay to check */
-        centred(bot, 32, "Check replay", COL(31, 31, 31), 1);
+        label(bot, 32, "Check replay", COL(31, 31, 31));
         pages = (A.n_ent + per - 1) / per;
         if (pages < 1) pages = 1;
         if (!A.n_ent) {
-            centred(bot, 80, "No replays yet.", COL(22, 22, 22), 1);
-            centred(bot, 96, "In a world: pause, Settings,", COL(18, 18, 18), 1);
-            centred(bot, 108, "Record replay. Play, then quit.", COL(18, 18, 18), 1);
+            label(bot, 80, "No replays yet.", COL(22, 22, 22));
+            label(bot, 96, "In a world: pause, Settings,", COL(18, 18, 18));
+            label(bot, 108, "Record replay. Play, then quit.", COL(18, 18, 18));
         }
         for (i = 0; i < per && A.page * per + i < A.n_ent; i++) {
             Entry *e = &A.ent[A.page * per + i];
@@ -3445,6 +4145,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
                 saves_dir(full, sizeof(full));
                 snprintf(rp, sizeof(rp), "%s/%s/replay.orp", full, e->name);
                 snprintf(A.rp_name, sizeof(A.rp_name), "%s", e->name);
+                pano_drop();
                 init_world_mem();
                 if (replay_begin(&rp_run, &A.w, rp)) set_state(ST_REPLAYING);
                 else {
@@ -3471,11 +4172,11 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             if (!A.p.usec && j >= 3) break;
         }
         snprintf(buf, sizeof(buf), "Checking %.24s", A.rp_name);
-        centred(bot, 60, buf, COL(31, 31, 31), 1);
+        label(bot, 60, buf, COL(31, 31, 31));
         snprintf(buf, sizeof(buf), "%u seconds of play so far", (unsigned)((rp_run.s.ticks - rp_run.t0) / 20));
-        centred(bot, 84, buf, COL(22, 24, 26), 1);
-        centred(bot, 100, "Plays it again, tick by tick,", COL(16, 18, 20), 1);
-        centred(bot, 112, "and checks it ends the same way.", COL(16, 18, 20), 1);
+        label(bot, 84, buf, COL(22, 24, 26));
+        label(bot, 100, "Plays it again, tick by tick,", COL(16, 18, 20));
+        label(bot, 112, "and checks it ends the same way.", COL(16, 18, 20));
         stop = button(bot, BX, 166, BW, 20, "Stop") || back;
         if (going && !stop) break;
         done = replay_end(&rp_run, &dg, &tk, &j);
@@ -3489,84 +4190,34 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         break;
     }
 
-    case ST_PLAY:
-        if (button(bot, BX, 62, BW, 24, "New World")) {
-            A.new_seed = (uint32_t)(A.p.entropy() % 1000000000u);
-            A.new_creative = 0;
-            A.new_classic = 0;
-            A.new_diff = DIFF_NORMAL;                     /* 0.9.7 */
-            A.typing_seed = 0;
-            set_state(ST_NEW);
-        }
-        if (button(bot, BX, 90, BW, 24, "My Worlds")) {
-            saves_dir(full, sizeof(full));
-            list_dir(full, 1);
-            set_state(ST_WORLDS);
-        }
-        if (button(bot, BX, 118, BW, 24, "Import Save")) {
-            snprintf(A.path, sizeof(A.path), "%s", A.p.browse_start);
-            list_dir(A.path, 0);
-            set_state(ST_IMPORT);
-        }
-        if (button(bot, BX, 150, BW, 22, "Back") || back) set_state(ST_TITLE);
-        break;
+    case ST_NEW: new_screen(in, top, bot, back); break;
+    case ST_PROFILE: profile_screen(in, top, bot); break;
+    case ST_TYPE: type_screen(in, top, bot); break;
+    case ST_WORLDS: worlds_screen(bot, back); break;
 
-    case ST_NEW:
-        centred(bot, 26, "New World", COL(31, 31, 31), 1);   /* 0.9.7: rows 2 closer, for the difficulty */
-        difficulty_button(bot, BX, 40, BW, 22, 0);
-        if (button(bot, BX, 64, BW, 22, A.new_creative ? "Mode: Creative" : "Mode: Survival"))
-            A.new_creative = !A.new_creative;
-        if (button(bot, BX, 88, BW, 22, A.new_classic ? "Terrain: Classic" : "Terrain: Biomes"))
-            A.new_classic = !A.new_classic;
-        snprintf(buf, sizeof(buf), "Seed: %u  (change)", (unsigned)A.new_seed);
-        if (button(bot, BX, 112, BW, 22, buf)) {
-            A.new_seed = (uint32_t)(A.p.entropy() % 1000000000u);
-            A.typing_seed = 0;
-        }
-        if (in->ch >= '0' && in->ch <= '9') {             /* type a seed (PC) */
-            if (!A.typing_seed) { A.new_seed = 0; A.typing_seed = 1; }
-            if (A.new_seed < 100000000u) A.new_seed = A.new_seed * 10 + (uint32_t)(in->ch - '0');
-        }
-        if (button(bot, BX, 138, BW, 22, "Create")) create_world();
-        if (button(bot, BX, 164, BW, 22, "Back") || (back && !in->ch)) set_state(ST_PLAY);
-        break;
-
-    case ST_WORLDS:
     case ST_IMPORT: {
-        int imp = A.state == ST_IMPORT, list_top = imp ? 48 : 52;
-        if (imp) {
-            const char *p = A.path[0] ? A.path : "Drives";
-            int max = (bot->w - 8) / 6, len = (int)strlen(p);
-            centred(bot, A.p.is_ds ? 8 : 20, "Pick a world folder", COL(31, 31, 31), 1);
-            text(bot, 4, A.p.is_ds ? 24 : 34, len > max ? p + len - max : p, COL(20, 24, 28), 1);
-        } else {
-            centred(bot, 32, "My Worlds", COL(31, 31, 31), 1);
-        }
+        const char *p = A.path[0] ? A.path : "Drives";
+        int max = (bot->w - 16) / 6, len = (int)strlen(p);
+        label(bot, 7, "Pick a world folder", COL(31, 31, 31));
+        label_at(bot, 8, 26, len > max ? p + len - max : p, COL(20, 24, 28));
         pages = (A.n_ent + per - 1) / per;
         if (pages < 1) pages = 1;
-        if (!A.n_ent) centred(bot, 90, imp ? "No folders here" : "No worlds yet", COL(22, 22, 22), 1);
+        if (!A.n_ent) label(bot, 90, "No folders here", COL(22, 22, 22));
         for (i = 0; i < per && A.page * per + i < A.n_ent; i++) {
             Entry *e = &A.ent[A.page * per + i];
-            if (!imp) snprintf(buf, sizeof(buf), "%.20s (%s)", e->title, e->creative ? "creative" : "survival");
-            else snprintf(buf, sizeof(buf), e->is_world ? "[WORLD] %.28s" : "%.34s/", e->name);
-            if (!imp && button(bot, (bot->w - 236) / 2 + 206, list_top + i * 22, 30, 20, "...")) {   /* 0.9 */
-                pick_world(e->name);
-                break;
-            }
-            if (button(bot, (bot->w - 236) / 2, list_top + i * 22, imp ? 236 : 204, 20, buf)) {
-                if (!imp) { open_world(e->name); break; }
-                if (A.path[0]) path_join(full, sizeof(full), A.path, e->name);
-                else snprintf(full, sizeof(full), "%s/", e->name);
-                if (e->is_world) import_world(full);
-                else { snprintf(A.path, sizeof(A.path), "%s", full); list_dir(A.path, 0); A.focus = 0; }
-                break;
-            }
+            snprintf(buf, sizeof(buf), e->is_world ? "[WORLD] %.28s" : "%.34s/", e->name);
+            if (!button(bot, (bot->w - 236) / 2, 48 + i * 22, 236, 20, buf)) continue;
+            if (A.path[0]) path_join(full, sizeof(full), A.path, e->name);
+            else snprintf(full, sizeof(full), "%s/", e->name);
+            if (e->is_world) import_world(full);
+            else { snprintf(A.path, sizeof(A.path), "%s", full); list_dir(A.path, 0); A.focus = 0; }
+            break;
         }
-        if (A.state != ST_WORLDS && A.state != ST_IMPORT) break;
-        if ((i = swipe((bot->w - 236) / 2, list_top, 236, per * 22, 0)) != 0 && A.page + i >= 0 && A.page + i < pages) A.page += i;   /* 0.9.2 */
+        if (A.state != ST_IMPORT) break;
+        if ((i = swipe((bot->w - 236) / 2, 48, 236, per * 22, 0)) != 0 && A.page + i >= 0 && A.page + i < pages) A.page += i;   /* 0.9.2 */
         i = (bot->w - 244) / 2;
-        if (button(bot, i, 166, 58, 20, "Back") || back) { set_state(ST_PLAY); break; }
-        if (imp && button(bot, i + 62, 166, 58, 20, "Up")) {
+        if (button(bot, i, 166, 58, 20, "Back") || back) { open_worlds(); break; }
+        if (button(bot, i + 62, 166, 58, 20, "Up")) {
             char *s;
             size_t l = strlen(A.path);
             if (l > 1 && A.path[l - 1] == '/' && A.path[l - 2] != ':') A.path[l - 1] = 0;   /* not "C:/", "sd:/" */
@@ -3584,101 +4235,12 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         settings_screen(bot, back);
         break;
 
-    case ST_WORLD: {                                   /* 0.9: one world: play, rename, info, delete */
-        char seed[24];
-        centred(bot, 30, A.winfo.m.name[0] ? A.winfo.m.name : A.wfolder, COL(31, 31, 31), 1);
-        u64_text(seed, A.winfo.m.seed);
-        snprintf(buf, sizeof(buf), "%s  seed %s", A.winfo.m.creative ? "Creative" : "Survival", seed);
-        centred(bot, 44, buf, COL(20, 22, 24), 1);
-        if (button(bot, BX, 60, BW, 22, "Play")) { open_world(A.wfolder); break; }
-        if (button(bot, BX, 86, BW, 22, "Rename")) {
-            snprintf(A.wname, sizeof(A.wname), "%s", A.winfo.m.name);
-            set_state(ST_RENAME);
-            break;
-        }
-        if (button(bot, BX, 112, BW, 22, "Info")) { set_state(ST_WINFO); break; }
-        if (button(bot, BX, 138, BW, 22, "Delete")) { set_state(ST_DELETE); break; }
-        if (button(bot, BX, 166, BW, 22, "Back") || back) worlds_again(ST_WORLDS);
-        break;
-    }
+    case ST_WORLD: world_screen(bot, back); break;
 
-    case ST_RENAME: {                                  /* 0.9: typed keys on the PC, the touch keyboard on the DSi */
-        int k = -1, save = 0, cancel = 0, fy = A.p.is_ds ? 140 : 64;
-        A.focus = -1;                                  /* keys here type; they do not move a focus */
-        if (in->ch >= 32 && in->ch < 127) name_key((unsigned char)in->ch);
-        if ((in->pressed & K_BACK) && !(in->pressed & K_PAUSE)) name_key(8);   /* Backspace; B on the DSi */
-        if (in->pressed & K_OK) save = 1;             /* Enter; A on the DSi */
-        if (in->pressed & K_PAUSE) { if (A.p.is_ds) save = 1; else cancel = 1; }   /* START saves; Esc cancels */
-        centred(top, fy - 18, "Rename world", COL(31, 31, 31), 1);
-        fill(top, (top->w - 156) / 2, fy, 156, 16, COL(1, 1, 1));
-        fill(top, (top->w - 156) / 2 + 1, fy + 1, 154, 14, COL(6, 6, 7));
-        snprintf(buf, sizeof(buf), "%s_", A.wname);
-        text(top, (top->w - 150) / 2, fy + 3, buf, COL(31, 31, 31), 1);
-        if (A.p.is_ds) {
-            centred(top, fy + 24, "A or START: save   B: rub out", COL(20, 22, 24), 1);
-            text(bot, 8, 12, "Name the world", COL(31, 31, 31), 1);
-            if (button(bot, 194, 6, 56, 22, "Save")) save = 1;
-            k = key_grid(bot, 36, "Cancel");
-            if (k == 10) cancel = 1;
-            else name_key(k);                          /* shows from the next frame */
-        } else {
-            centred(bot, fy + 26, "Enter: save   Esc: cancel", COL(20, 22, 24), 1);
-            if (button(bot, BX, 140, BW, 22, "Save")) save = 1;
-            if (button(bot, BX, 166, BW, 22, "Cancel")) cancel = 1;
-        }
-        A.focus = -1;
-        if (cancel) set_state(ST_WORLD);
-        else if (save) {
-            saves_dir(full, sizeof(full));
-            if (app_world_rename(full, A.wfolder, A.wname)) pick_world(A.wfolder);
-            else message(ST_WORLD, "Could not rename that world.",
-                         A.wname[0] ? "Is the card locked?" : "Type a name first.", "");
-        }
-        break;
-    }
-
-    case ST_DELETE: {                                  /* 0.9: Cancel first, so the d-pad lands on it */
-        int r;
-        centred(bot, 50, "Delete this world?", COL(31, 31, 31), 1);
-        centred(bot, 66, A.winfo.m.name[0] ? A.winfo.m.name : A.wfolder, COL(31, 28, 12), 1);
-        centred(bot, 82, "Its files are removed for good.", COL(20, 22, 24), 1);
-        if (button(bot, BX, 110, BW, 24, "Cancel") || back) { set_state(ST_WORLD); break; }
-        if (!button(bot, BX, 140, BW, 24, "Delete")) break;
-        saves_dir(full, sizeof(full));
-        r = app_world_delete(full, A.wfolder);
-        worlds_again(ST_WORLDS);
-        if (!r) message(ST_WORLDS, "Could not delete that world.", "Is the card locked?", "");
-        else if (r == 2) message(ST_WORLDS, "World deleted. Other files", "in its folder were kept.", "");
-        break;
-    }
-
-    case ST_WINFO: {                                   /* 0.9 */
-        const WorldMeta *m = &A.winfo.m;
-        char seed[24];
-        int x = (bot->w - 236) / 2, y = 30;
-        uint32_t b = A.winfo.bytes;
-        centred(bot, 12, "World info", COL(31, 31, 31), 1);
-        u64_text(seed, m->seed);
-        snprintf(buf, sizeof(buf), "Name: %s", m->name); text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
-        snprintf(buf, sizeof(buf), "Folder: %.30s", A.wfolder); text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
-        snprintf(buf, sizeof(buf), "Mode: %s", m->creative ? "Creative" : "Survival"); text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
-        snprintf(buf, sizeof(buf), "Seed: %s", seed); text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
-        snprintf(buf, sizeof(buf), "Terrain: %s (version %u)", m->gen_version <= 1 ? "Classic" : "Biomes",
-                 (unsigned)m->gen_version);
-        text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
-        if (b < 1024u * 1024u) snprintf(buf, sizeof(buf), "Size: %u KB in %d files", (unsigned)((b + 1023) / 1024), A.winfo.files);
-        else snprintf(buf, sizeof(buf), "Size: %u.%u MB in %d files", (unsigned)(b >> 20), (unsigned)(((b & 0xFFFFFu) * 10u) >> 20), A.winfo.files);
-        text(bot, x, y, buf, COL(30, 30, 30), 1); y += 14;
-        text(bot, x, y, A.winfo.replay ? "Replay: recorded" : "Replay: none", COL(30, 30, 30), 1); y += 14;
-        text(bot, x, y, m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION ? "Saved by a newer version: can't open"
-             : m->format > SAVE_FORMAT || m->data_version > DATA_VERSION ? "Saved by a newer version: read-only"
-             : "Saved by this version or older", COL(20, 22, 24), 1);
-        if (button(bot, BX, 166, BW, 22, "Back") || back) set_state(ST_WORLD);
-        break;
-    }
+    case ST_DELETE: delete_screen(bot, back); break;
 
     case ST_MESSAGE:
-        for (i = 0; i < 3; i++) centred(bot, 70 + i * 16, A.msg[i], COL(31, 31, 31), 1);
+        for (i = 0; i < 3; i++) label(bot, 70 + i * 16, A.msg[i], COL(31, 31, 31));
         if (button(bot, BX, 140, BW, 24, "OK") || back) set_state(A.msg_back);
         break;
 
@@ -3693,11 +4255,11 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
             int side = lcs * lmap.dim, y0 = ly;
             lmap_update(miss);
             lmap_draw(bot, lx, ly, lcs);
-            centred(bot, y0 + side + 12, buf, COL(31, 31, 31), 1);
+            label(bot, y0 + side + 12, buf, COL(31, 31, 31));
             fill(bot, BX, y0 + side + 28, BW, 6, COL(3, 3, 3));
             fill(bot, BX, y0 + side + 28, BW * pct / 100, 6, COL(14, 26, 10));
         } else {
-            centred(bot, 90, buf, COL(31, 31, 31), 1);
+            label(bot, 90, buf, COL(31, 31, 31));
             fill(bot, BX, 106, BW, 6, COL(3, 3, 3));
             fill(bot, BX, 106, BW * pct / 100, 6, COL(14, 26, 10));
         }
@@ -3706,8 +4268,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     }
 
     case ST_PAUSE:
-        centred(bot, 14, "Paused - world saved", COL(31, 31, 31), 1);
-        difficulty_button(bot, BX, 30, BW, 24, 1);       /* 0.9.7 */
+        label(bot, 14, "Paused - world saved", COL(31, 31, 31));
+        difficulty_button(bot, BX, 30, BW, 24);       /* 0.9.7 */
         if (button(bot, BX, 62, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);
         else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
         else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
@@ -3720,7 +4282,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         int n = 0, cw = (bot->w - 8) / 2;
         for (i = 0; i < ACH_COUNT; i++) n += (int)(A.ach >> i & 1);
         snprintf(buf, sizeof(buf), "Achievements %d / %d", n, ACH_COUNT);
-        centred(bot, 6, buf, COL(31, 31, 31), 1);
+        label(bot, 6, buf, COL(31, 31, 31));
         for (i = 0; i < ACH_COUNT; i++) {
             int got = (int)(A.ach >> i & 1), p = ach_parent(i), open = p < 0 || (A.ach >> p & 1);
             int x = 4 + (i / 8) * cw, y = 22 + (i % 8) * 17;
@@ -3774,7 +4336,6 @@ void app_init(const Platform *p)
     A.focus_want = -1;                                  /* 0.9.2 */
     if (A.p.set_vsync) A.p.set_vsync(A.vsync);
     if (A.p.set_fullscreen && A.fullscreen) A.p.set_fullscreen(1);
-    init_world_mem();
     set_state(ST_TITLE);
 }
 
@@ -3832,7 +4393,10 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     {
         int state = A.state;                       /* what this frame shows */
         if (state == ST_GAME) game_frame(in, ms, top, bot);
-        else alive = menu_frame(in, top, bot);
+        else {
+            if (!A.playing && state != ST_REPLAYING) pano_frame(ms);   /* 1.2 */
+            alive = menu_frame(in, top, bot);
+        }
         A.shown_state = state;
     }
 
@@ -3847,7 +4411,7 @@ void app_scene(Scene *s)
 {
     fx32 t;
     memset(s, 0, sizeof(*s));
-    if (A.state != ST_GAME) return;
+    if (A.state != ST_GAME && pano_app_scene(s)) return;
     t = A.tick_acc * FX_ONE / 50;
     s->draw3d = 1;
     s->w = &A.w;
@@ -3913,6 +4477,7 @@ void app_scene(Scene *s)
     }
     s->bright = A.bright;
     s->show_hand = A.hand;
+    if (A.state != ST_GAME) { s->show_hand = s->has_target = 0; s->veil = MENU_VEIL; }   /* 1.2: a menu lies over the world */
     world_cull(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez));   /* 0.7.5: skip what solid ground hides */
 }
 
@@ -4386,6 +4951,12 @@ static void clouds_make(void)
 
 static int32_t floor_div(int32_t a, int32_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
+int cloud_at(fx32 x, fx32 z, uint32_t time)
+{
+    if (!cloud_ready) clouds_make();
+    return cloud_map[floor_div(z, CLOUD_CELL * FX_ONE) & 63][floor_div(x - (fx32)((time % 25600u) * 12288u / 100u), CLOUD_CELL * FX_ONE) & 63];
+}
+
 int cloud_boxes(const Scene *s, int range, int merge, int most, CloudBox out[])
 {
     const int32_t CELL = CLOUD_CELL * FX_ONE;
@@ -4395,7 +4966,7 @@ int cloud_boxes(const Scene *s, int range, int merge, int most, CloudBox out[])
     if (s->nether || range <= 0 || most <= 0) return 0;
     if (!cloud_ready) clouds_make();
     /* 0.03 blocks a tick, as Beta's: 768 blocks (the map once round) every 25,600 ticks */
-    drift = (fx32)((s->time % 25600u) * 12288u / 100u) + (fx32)((s->tick_part & 4095) * 123 >> 12);
+    drift = (fx32)(((s->time + s->cloud_add) % 25600u) * 12288u / 100u) + (fx32)((s->tick_part & 4095) * 123 >> 12);
     pu = s->ex - drift;
     bi = floor_div(pu, CELL); bj = floor_div(s->ez, CELL);
     ru = pu - bi * CELL; rz = s->ez - bj * CELL;            /* the eye inside its cell */

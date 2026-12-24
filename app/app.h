@@ -124,12 +124,25 @@ typedef struct {
     uint32_t time;                    /* 0.9.6: the world's time in ticks (DAY_TICKS a day, 0 = sunrise), */
     int tick_part;                    /* how far into the next tick, 0..4095, so the sky moves smoothly, */
     int clouds;                       /* and the clouds: 0 none, 1 flat, 2 blocky (a PC setting; the DSi draws flat) */
+    uint32_t cloud_add;               /* 1.2: ticks more for the clouds alone, so they drift under a sun that stays put */
+    int veil;                         /* 1.2: a dark veil over the scene, 0 none .. 256 nothing else to see: a menu lies on it */
+    int hold;                         /* 1.2 (DSi, with draw3d 0): keep showing the last 3D frame, do not draw a new one */
 } Scene;
 
 void app_init(const Platform *p);
 int  app_frame(const Input *in, int ms, Canvas *top, Canvas *bottom); /* 0 = quit */
 void app_scene(Scene *s);
 int  app_wants_mouse(void);
+/* 1.2: the DSi's still scene behind the menus (app/pano.c makes it, app.c keeps it in title.pic): one 256-colour
+ * picture in two parts, the top screen's 256 x 256 and the bottom one's 256 x 128 with rows two pixels tall */
+#define STILL_W   256
+#define STILL_TOP 256
+#define STILL_BOT 128
+typedef struct { int level, step, x, top_y, bot_y; } StillView;   /* level 0 hidden .. 32 full; the rest: pano.h, still_view */
+const uint8_t *app_still(uint16_t pal[256]);   /* a new picture to put in video memory (once: it is let go on the next call), or NULL */
+void app_still_view(StillView *v);
+int  app_backdrop(void);              /* 1.2: for the tests: 0 plain, 1 loading, 2 a scene shows behind the menus */
+const char *app_username(void);       /* 1.2 */
 int  app_dirty(void);                 /* bit 0 top, bit 1 bottom changed (DS) */
 void app_suspend(void);               /* save now: lid close, focus loss, exit */
 void app_set_fps(int fps, int quads);
