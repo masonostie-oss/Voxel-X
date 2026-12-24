@@ -3680,12 +3680,12 @@ static int field(Canvas *c, int x, int y, int w, int h, const char *t, int lit)
 /* one button per value from x to x2, sharing the width by how long their names are; the current one lit */
 static int choose(Canvas *c, int x, int x2, int y, int h, const char *const *names, int n, int cur)
 {
-    int i, sum = 0, room = x2 - x - (n - 1) * 2, used = 0;
+    int i, sum = 0, room = x2 - x - (n - 1) * 2;
     for (i = 0; i < n; i++) sum += text_w(names[i], 1) + 6;
     for (i = 0; i < n; i++) {
         int w = i == n - 1 ? x2 - x : (text_w(names[i], 1) + 6) * room / sum;
         if (button_lit(c, x, y, w, h, names[i], i == cur)) cur = i;
-        x += w + 2; used += w;
+        x += w + 2;
     }
     return cur;
 }
