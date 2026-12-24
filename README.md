@@ -33,24 +33,23 @@ The DSi is the hardware limit on purpose: the aim is to match Beta's *mechanics*
 - **Safe saves:** a power cut during a save keeps either the old save or the new one, never a mix.
 - **Replays:** the game is deterministic, so a recording of the inputs plays back exactly.
 
-Every addition, version by version: [`docs/FEATURES.md`](docs/FEATURES.md).
+What changed in each version, and what is planned: [`CHANGELOG.md`](CHANGELOG.md). Fuller notes: [`docs/FEATURES.md`](docs/FEATURES.md).
 
 ## Status
 
-Voxel X 1.0 is the first release: Beta 1.7.3-style survival, on Windows and on the Nintendo DSi, with every Beta 1.7.3 block, item, creature and system in, and the extras listed in [`docs/FEATURES.md`](docs/FEATURES.md). The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
+Voxel X 1.1 is the latest version, after 1.0, the first release: Beta 1.7.3-style survival, on Windows and on the Nintendo DSi, with every Beta 1.7.3 block, item, creature and system in, and the extras listed in [`docs/FEATURES.md`](docs/FEATURES.md). The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
 
-<!-- PASTE-IN: "Hardware results" - which DSi / launcher / PC you have actually run it on, and how it felt. -->
-
-What is still open (view distance on the DSi, villages, and the rest) is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
+Next is 2.0, built through 1.2 to 1.9; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
 
 ## Documentation
 
 | | |
 |---|---|
 | [`docs/Voxel-X_Project_Guide.md`](docs/Voxel-X_Project_Guide.md) | What exists, what is proven, what is unfinished, the plan |
-| [`docs/FEATURES.md`](docs/FEATURES.md) | The notes for every version |
-| [`docs/PROPOSED.md`](docs/PROPOSED.md) | Design changes we are considering, and the open questions |
-| [`docs/Portable_Voxel_Engine_Blueprint_v2.md`](docs/Portable_Voxel_Engine_Blueprint_v2.md) | The original design blueprint |
+| [`CHANGELOG.md`](CHANGELOG.md) | Every version so far, and the planned ones |
+| [`docs/FEATURES.md`](docs/FEATURES.md) | Fuller notes for every version |
+| [`docs/PROPOSED.md`](docs/PROPOSED.md) | Design changes: decided, still open, and parked |
+| [`docs/Portable_Voxel_Engine_Blueprint_v2.md`](docs/Portable_Voxel_Engine_Blueprint_v2.md) | The original engine blueprint (history; the code and guide have moved on) |
 | [`THIRD_PARTY.md`](THIRD_PARTY.md) | What the project uses from others |
 
 ## Run it
@@ -78,6 +77,7 @@ In the same way 0.4 worlds open in 0.4.1 (full food, nothing on the ground) and 
 0.4.1 worlds open in 0.5 (still with classic terrain) and are then too new for 0.4.1, 0.5 worlds open in 0.5.1 and are then too new for 0.5,
 and 0.5.1 worlds open in 0.6 (no dungeons in their terrain) and are then too new for 0.5.1.
 0.7 worlds open in 0.7.1 (nothing worn) and are then too new for 0.7.
+The same holds from then on: a world opens in any later version, and once saved there the earlier version opens it read-only or asks for a newer one (a 1.1 save opens read-only in 1.0, for example).
 
 ## Import Save
 Pick a world folder (one containing `world.meta`, `level.oww` and `r.*.orr` files). Its world files are copied into My Worlds.
@@ -89,7 +89,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim BC917A5F`, new in 0.7.3 and changed in 0.8 when blocks were added). Both must be identical on every machine; if either differs, the machines no longer agree. (The `sim` value has been verified on PC only, not yet on DSi.)
+- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim 85BD1238` in 1.1; it changes whenever blocks or the scripted run change). Both must be identical on every machine; if either differs, the machines no longer agree.
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core
@@ -102,7 +102,7 @@ change it in Studio-X, then run `tools/sync-ow-core.sh /path/to/Studio-X` and `m
 See `docs/Voxel-X_Project_Guide.md` for the full status, plan and known problems.
 
 ## Not in yet
-Villages and other structures (after 1.0). Torches never burn out, as in Beta.
+Villages and other structures (8.0 and later; see the change log). Torches never burn out, as in Beta.
 At most 1,024 chests, furnaces and signs per world (0.8.3; it was 64).
 View distance on the DSi is short: a round 32 blocks that fades into the sky (Settings > Video > View can set 24, which draws about half as much; it applies when a world is opened). On the DSi, grass, flowers, cane and mushrooms are only drawn within about 20 blocks.
 

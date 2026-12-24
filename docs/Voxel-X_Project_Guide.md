@@ -9,7 +9,7 @@ Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. Thi
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, nine big releases, 2.0 to 10.0, each built through point versions (1.1 to 1.9, then 2.0), up to Minecraft Java 26.4 (see the plan doc).
 - **Current version**: 1.0, the first release, is on main (merged 2026-12-23) and on GitHub as release v1.0. 1.1 (fixes) is on main (merged 2026-12-24). Two-player co-op comes in 5.0.
 
-> Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason reported 0.3 working on his hardware; later versions are checked by tests only, and the play tests are his to do or skip.
+> Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason has played each version on his DSi and PC along the way (he said so on 2026-12-23); the play tests are his. What was never measured is listed in section 7 under "Not measured on hardware".
 
 ---
 
@@ -69,7 +69,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 0.9.7 | The 8 Beta 1.7.3 gaps, each past Beta: difficulty per world, smooth lighting, double chests with Sort, statistics and records, about 25 original paintings in many sizes, 16-way signs with colour and glow, armour and creature damage, mushrooms that spread and grow huge | On main |
 | 1.0 | The first release: version 1.0, the docs, and Windows and DSi downloads on GitHub. No new features over 0.9.7 | On main, release v1.0 |
 | 1.1 | Fixes: portals remember their partner, getting off a vehicle with no room, safe wolf catch-up, stews and saddles stack to 16, Sort for your own pockets, toggle sprint, sprint food cost | On main |
-| Real DSi / Windows runs | 0.3 reported working; later versions not yet | Mason's to do |
+| Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
 
@@ -144,7 +144,7 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC gives **9D79E90B** (0.7.3: Beta-style walking changed it; it was F6CF6C72 from M4.1 through 0.7.2, matched by the DS emulator). The new value is not yet checked on DSi.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **BC917A5F** at every view radius (0.8, with the home and farming blocks; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **85BD1238** at every view radius (1.1; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -230,7 +230,7 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 3. **Replay limits**: a recording only verifies if started on a world with no earlier edits (it replays from the seed). Since 0.5.1 the in-game toggle warns ("Recording: edited world, may not replay").
 4. `core_check()` and `sim_selftest()` are two separate checks; the old one still has its own copy of the movement script rather than going through `sim_step`. Harmless.
 5. **Original DS**: not a target (Mason, 2026-12-16). DSi memory is about 7 MB of 16 MB; an original DS (4 MB) may refuse to start a world, and that is accepted.
-6. **DSi polygons** (solved in 0.7.6, not yet seen on hardware): the real limit is vertex memory, 6,144 vertices or about 1,536 squares a frame (the 2,048 polygon count is not the one that binds). The view is now drawn round, 32 blocks on Far and 24 on Near, with fog at its edge, and only on-screen squares are sent. The busiest spot measured went from about 2,830 squares to about 1,400, and 150 are kept back for creatures, items and the hand.
+6. **DSi polygons** (solved in 0.7.6): the real limit is vertex memory, 6,144 vertices or about 1,536 squares a frame (the 2,048 polygon count is not the one that binds). The view is now drawn round, 32 blocks on Far and 24 on Near, with fog at its edge, and only on-screen squares are sent. The busiest spot measured went from about 2,830 squares to about 1,400, and 150 are kept back for creatures, items and the hand.
 
 7. **Far edge**: the column-slot test loads columns about 2^27 out, where a few block and light sums overflow a 32-bit int (UBSan reports it). Players can't get within millions of blocks of it; left alone (0.8.3).
 
@@ -238,14 +238,18 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 - The 4,096-section save cap (save v2, 0.3); the 16-bit block memory re-measure (0.3: about 7 MB on DSi); `build/` in git.
 - Light queue and quad pool overflows are now shown: the FPS line reads "lost: N light, N quads" when either is above zero (0.5.1).
 
-### Never tested on hardware
-- 0.4 onward on a real DSi or Windows PC (0.3 was reported working).
-- Real SD-card power-cut durability.
+### Not measured on hardware
+Mason plays every version on a DSi and a PC. These specific checks were never measured or reported:
+- Real SD-card power-cut durability, and the DSi power button or lid closing mid-save.
+- Both check numbers (Settings > Parity check) taken on a DSi since 0.3.
+- DSi frame times and column load times.
 - A 10-minute replay run (gate G5). Since 0.7.5 it can be checked on the machine itself: record in a fresh world, then Title > Check replay.
 
 ---
 
-## 8. Roadmap (what comes next)
+## 8. Roadmap and build history
+
+> This section is the record of each version as it was built, kept for history. What comes next is in [`CHANGELOG.md`](../CHANGELOG.md) (Planned), the Voxel X plan doc and the Voxel X game design document.
 
 Gates are checks that must pass before moving on. Details of earlier gates (G0..G5) are in the Claude Doc.
 
@@ -461,7 +465,7 @@ Built on branch `gaps-0.9.7` from Mason's "plan out 0.9.7 properly and better th
 - **Settings (PC only, World tab, since Video is full):** Particles (All, Fewer, Off) and Clouds (Off, Flat, 3D).
 - **Checks:** `test_tex096` pins the texture and icon checksum (11E70927); `test_fx096` and `test_sky096` check caps, costs and that the Sim is untouched. Sim digest, self-check and every terrain line are unchanged.
 - **BlocksDS 2.0.2 audit fixes:** the DSi's millisecond clock no longer wraps after about 20 hours and uses the real 59.8261 Hz; texture, screen and sound setup are checked (a clear message for textures and screens, the game goes on silently without a sound channel); `ow_nds_storage` rejects an empty buffer; the error screen stops sound and its timers first; a bad texture number can't read past the texture table; Makefile.ds takes its banner version from app.c, depends on every header, passes PICOSPEC to the link and has `clean`; CI pins BlocksDS and fails if no ARM7 program is found.
-- **Not done here:** the grass side's fringe is a fixed green (Beta tints an overlay); particles are plain coloured squares, not texture pieces; no rain splashes or footstep bits; no moon phases. Nobody has seen 0.9.6 run on a DSi or in melonDS yet.
+- **Not done here:** the grass side's fringe is a fixed green (Beta tints an overlay); particles are plain coloured squares, not texture pieces; no rain splashes or footstep bits; no moon phases.
 
 ### Terrain 6 and the loading map (0.9.5)
 Built on branch `terrain-0.9.5` from Mason's "Merge and start 0.9.5" (the terrain overhaul for new worlds only; the preview map left out at his word) and his ask for a setting "to see the world load in map square while it generates", in three parts side by side on one base commit that set out the interface (core/gen6.h).
@@ -474,7 +478,7 @@ Built on branch `terrain-0.9.5` from Mason's "Merge and start 0.9.5" (the terrai
 - DSi cost (ARM9 instruction counts under qemu, 2 cycles an instruction): a section of new ground about 2.2 ms for the land plus about 2.7 ms for caves, ores and springs (terrain 5: about 5.4 to 9 ms with its caves); a column's once-only work about 2.8 ms (4.1 ms when columns are far apart). The first column after a jump (spawn, a portal) costs 10 to 20 ms once, building the caves and lakes within reach.
 - Fixed at the join: snow no longer lands on a frozen lake's ice.
 - Differences from Beta 1.7.3: rivers are level water at sea level - 1 that mostly reach the sea (a few loop into ring lakes) and don't run downhill; biome borders are speckled at a 2-block scale; bedrock is flat at y 0; caves reach about 4 chunks (Beta searches 8); ore veins are lines of points rather than blobs; lakes about 1 in 23 chunks; dungeons need 3 to 24 open wall cells; no ravines (Beta 1.7.3 has none).
-- Tests: test_terrain095, test_under095 (test_core.c), test_load095 (test_app.c). Checks unchanged: sim digest 8C161A52, self-check 9D79E90B; terrain 6 lines pinned in CI. Not yet seen in melonDS or on a DSi.
+- Tests: test_terrain095, test_under095 (test_core.c), test_load095 (test_app.c). Checks unchanged: sim digest 8C161A52, self-check 9D79E90B; terrain 6 lines pinned in CI.
 
 ### DSi speed pass, floating snow and quality of life (0.9.4)
 Built on branch `dsi-0.9.4` from Mason's ask for "a dsi speed pass, optimizing and getting everything right for it", plus his later notes ("Sprinting, auto jump as a toggle, other small fixes like that", "snow floats on no blocks everywhere"), in three parts side by side.
@@ -483,7 +487,7 @@ Built on branch `dsi-0.9.4` from Mason's ask for "a dsi speed pass, optimizing a
 - DSi estimates (qemu instruction counts, 2 cycles each at 133 MHz), before and after: column light 12-15 ms in one frame to about 6.4 ms over 3 frames (Nether up to 49 ms to about 15 ms over 5 frames); worst loading frame now under 7 ms; section meshing 10.5 to 9.1 ms average, 21.3 to 12.8 ms worst; one TNT 80.9 to 35.4 ms, a 27-TNT chain's worst tick 134.5 to 64.8 ms; busy tick 4.4 to 3.0 ms; music mixing 4.6% to 3.5% of the ARM9. Busiest view still 1,480 of 1,536 quads. Memory about 8 to 8.5 of 16 MB.
 - Floating snow: caves cut up to the surface on dry land and thin snow was then placed on top regardless (about 1 snow cell in 13 hung over air). Fixed for gens 3 to 5 with one rule, sim_snow_holds (solid full blocks and leaves, as Beta), used by generation (cave_cut re-runs the cave test for the cell below), snowfall, block updates and a random-tick check that clears old floating snow in saved worlds. Only snow cells changed (hash of gens 1-5 with snow as air unchanged); terrain hashes re-pinned with notes. Snow that breaks drops nothing, as Beta.
 - Quality of life: sprinting (SIM_SPRINT, 1.3x, stops when sneaking, flying, riding, swimming, at food 6 or less or against a wall; 7 tiredness a tick), auto-jump (SIM_AUTOJUMP, a 1-block rise only), toggle sneak, view bobbing, pick block, PC sprint FOV kick, PC Keys tab (settings tabs now 20 px apart). Beta sneaking was missing: 0.3 speed and no walking off edges.
-- Not checked on hardware: real DSi frame times, the wrapped toasts, the DSi sprint combination. Floating tall grass and flowers over cave openings remain (same cause; left for the terrain overhaul). The 64-bit divide in fx_div and meshing (about 9 ms a section) are the biggest DSi costs left.
+- Not measured on hardware: real DSi frame times. Floating tall grass and flowers over cave openings remain (same cause; left for the terrain overhaul). The 64-bit divide in fx_div and meshing (about 9 ms a section) are the biggest DSi costs left.
 - Tests: test_light094, test_dsi094, test_qol094 (test_core.c), test_dsi094_app, test_qol094_app (test_app.c). Sim digest 8C161A52 and self-check 9D79E90B unchanged; no data or replay version change.
 
 ### Finishing everything before 1.0 (0.9.3)
@@ -502,7 +506,7 @@ Built on branch `controls-0.9.2` (merged to main 2026-12-17) from Mason's ask to
 - Menus: one focus model (nearest target in the pressed direction, wrapping) shared by the controller, PC arrow keys and the DSi d-pad, with held-direction repeat; every inventory, crafting, chest, dispenser and furnace slot takes focus (yellow ring). New PC-only Gamepad tab: `pad_look`, `pad_invert`, `rumble` in settings.txt, plus the button layout.
 - Touch: slot-to-slot drags (by Move mode), swipes for the recipe grid, lists and settings tabs, 5 px tap slop, the X close button 19 x 16, slider - and + 16 px wide, DSi drag-to-look from y 28. PC touchscreens arrive as clicks; hover only moves focus.
 - Keys: load_settings keeps unclashed bindings when two clash; Alt and F10 arrive as normal keys (Alt+F4 still closes, Alt no longer opens the window menu); the middle mouse button is bindable. This changes ow-core/plat/ow_win.c in the pinned copy; it needs carrying to the Studio-X main copy.
-- Not checked on hardware: a real controller (feel, hot-plug, rumble), Alt and the middle button on Windows, drags and swipes on a real DSi.
+- Not measured: controller hot-plug.
 - Tests: test_controls092 (test_app.c). Checks unchanged: sim digest 955D3B09, self-check 9D79E90B.
 
 ### Sound, music, bugs and speed (0.9.1)
@@ -528,7 +532,7 @@ Built on branch `world-0.9` from Mason's "Start 0.9" and merged to main 2026-12-
 - Music (core/music.c): note blocks (ENT_NOTE), jukeboxes and discs (ENT_JUKEBOX), dispensers (ENT_DISPENSER, 9 slots). Floating notes as in Beta; sound came in 0.9.1.
 - DATA_VERSION 14, REPLAY_VERSION 14. Sim digest 955D3B09 (the new blocks moved variant state ids, as in 0.8); self-check 9D79E90B and the gen 2 and gen 3 numbers are unchanged. New: `gen 5: ferns 784, dead bushes 27, tall grass 1941, big oaks 6, small oaks 78, oak logs 392`.
 - Chain armor stays uncraftable in survival (Beta's recipe uses fire). Mason, 2026-12-17: it becomes craftable from chains when chains are added after 1.0.
-- For Mason: a punched boat drops the boat item (Beta drops planks and sticks only on a crash); rain spells last 0.5 to 1 day as in Beta's code. Nothing of 0.9 has been seen on a DSi or in melonDS yet.
+- For Mason: a punched boat drops the boat item (Beta drops planks and sticks only on a crash); rain spells last 0.5 to 1 day as in Beta's code.
 
 ### Explored maps and more block entities (0.8.3)
 Built on branch `083-map`: two leftovers.
@@ -551,7 +555,7 @@ Built on branch `083-audit`, from Mason's ask to finish everything from 0.3 to 0
 **Open after the 0.8.3 look-over** (nothing below is a bug that was left):
 - Planned for 0.9 or later: fire (flint and steel lights only portals), TNT (gunpowder has no use yet), weather and lightning (charged creepers, pigs to pigmen), boats, minecarts and rails (powered, detector), jukebox and discs, note block, dispenser, chain armor, sound and music, a bed that blows up in the Nether (needs fire), structures and villages (after 1.0). Not in the game or the 0.9 plan and worth adding with 0.9's items: the cookie (a new item changes the replay header, so it waits for 0.9's batch), fern and dead bush kinds of tall grass, big oak trees.
 - Beta design calls for Mason: slabs craft 6 (Beta 3), signs 3 and ladders 2 (Beta gives fewer); bookshelves drop 3 books (Beta none); beds and paintings white wool only; cake bites 3; obsidian hardness 25; ladders burn; doors, cake and beds on any solid block; no flowers or saplings on farmland; buckets stack 16 (Beta 1); diamond ore can't be smelted; no pressure plates on fences; tame wolves can't be fed; no double chests; mobs don't wear tools down; whether broken ice leaves water. Found in 0.8.3: armor in Beta also cuts fall, lava and drowning damage (here only creatures, arrows, blasts and cactus); zombie hits 3 (Beta 5), skeleton arrows 3 (Beta about 4), sword and tool damage differ from Beta's; zombie pigmen drop 0-1 meat (Beta 0-2); signs on posts face 4 ways (Beta 16); paintings are 1 x 1 only (Beta has many sizes); the Lamp block is not in Beta; redstone ore smelts (not in Beta); Make all with a full pack drops the rest at your feet; pistons push cobweb and pumpkins and can't move doors or beds (Beta breaks them); a furnace stops burning fuel when nothing is left to smelt (Beta burns it out); mushrooms don't spread and don't pop off in bright light; creatures take no fall damage and don't drown; redstone ore doesn't glow when touched; cactus doesn't destroy items.
-- Mason's hardware runs: 0.4 onward on a real DSi and Windows PC; both check numbers on the DSi; DSi fog, frame rate and the second texture bank; power button and lid close; click feel; SD power cuts; the 10-minute replay (Title > Check replay); DSi column load time; the DSi display-list idea.
+- Measurements still open (Mason plays each version on hardware): both check numbers on the DSi; DSi frame rate and column load time; power button and lid close; SD power cuts; the 10-minute replay (Title > Check replay); the DSi display-list idea.
 - Not features, still to do: a world picker with delete, rename and world info; key rebinding on PC; file format notes for outside tools (section 9).
 
 ### Home and farming (0.8)
@@ -576,7 +580,7 @@ Built on branch `screens-0.7.6`. Mason's answers: no classic layout setting; the
 - DSi drawing (plat/ds/main.c, core/mesh.c): `DS_REACH` 32 on Far, 24 on Near; sections past reach+14 skipped, squares past reach-14 tested with `quad_within` (nearest point of the square). Hardware fog from 0.75 x reach to reach, colour matched to the sky, table worked out from the projection's depth curve. Each square is also tested against the screen (`quad_in_view`), which cut squares sent at the busiest spot from about 3,150 to about 1,400. `MAX_SUBMIT` 1,500 with 150 kept back for creatures, drops, water and the hand. Greedy merging and a nearest-first budget were already in.
 - Measured (16 yaws at 12 spots): busiest kept 2,832 -> about 1,400 on Far, 667 on Near; classic terrain 771.
 - Check numbers unchanged: self-check `9D79E90B`, sim `96BA817F`, gen 2 `FECF138B`, gen 3 counts. Data and replay versions unchanged.
-- Not seen yet: the fog and frame rate on a real DSi or melonDS.
+- Not measured yet: the DSi frame rate.
 - Next speed idea, not built: keep each section's squares as a ready display list on the DSi so the CPU sends one block per section, which needs a hardware test to measure.
 
 ### M9 Weather, sound, extras
@@ -625,7 +629,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 - The DSi's limit of about 1,536 squares a frame (6,144 vertices) caps view distance and how many mobs can be seen. **Mechanics parity with Beta is realistic; draw-distance and visual parity are not.**
 - "Best of modern Java and Bedrock" is a long road; each step is gated by tests so the project does not rot.
-- Everything here was developed and tested in a sandbox. Until it runs on a real DSi, treat performance numbers (about 30 fps) and the 16 MB memory budget as **estimates**.
+- The code is developed and tested in a sandbox, and Mason plays each version on a real DSi and PC. Performance numbers measured only in the sandbox (about 30 fps) are **estimates**.
 
 ---
 
