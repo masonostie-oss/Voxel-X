@@ -1283,6 +1283,63 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 }
 
 /* survival: hold the button; each block takes time by hardness and tool */
+/* 1.5: whole trees. From the cut log, the logs of the same wood joined to it at or above it, up to 256; a tree only
+ * if none was placed, it touches 5 natural leaves or more, and every log is within 6 blocks sideways of the cut (logs
+ * put down before 1.5 carry no mark, so a cabin wall beside a wild tree must not count). 0 means just the one log */
+#define FELL_MAX 256
+static int32_t fell_x[FELL_MAX], fell_y[FELL_MAX], fell_z[FELL_MAX];
+static int fell_plan(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    int base = state_base(id), n = 1, i, leaves = 0, a, b, c;
+    if (!IS_LOG(base) || (BLOCKS[id].props && strstr(BLOCKS[id].props, "placed=true"))) return 0;
+    fell_x[0] = x; fell_y[0] = y; fell_z[0] = z;
+    for (i = 0; i < n; i++) for (c = -1; c <= 1; c++) for (b = 0; b <= 1; b++) for (a = -1; a <= 1; a++) {
+        int32_t X = fell_x[i] + a, Y = fell_y[i] + b, Z = fell_z[i] + c;
+        bid_t t = world_get(w, X, Y, Z);
+        int k, tb = state_base(t);
+        if (!a && !b && !c) continue;
+        if (IS_LEAVES(tb)) { if (!BLOCKS[t].props) leaves++; continue; }
+        if (tb != base || Y < y) continue;
+        if (BLOCKS[t].props && strstr(BLOCKS[t].props, "placed=true")) return 0;
+        if (X - x > 6 || x - X > 6 || Z - z > 6 || z - Z > 6) return 0;
+        for (k = 0; k < n && (fell_x[k] != X || fell_y[k] != Y || fell_z[k] != Z); k++) ;
+        if (k < n) continue;
+        if (n == FELL_MAX) return 0;
+        fell_x[n] = X; fell_y[n] = Y; fell_z[n] = Z; n++;
+    }
+    return n > 1 && leaves >= 5 ? n : 0;
+}
+static uint16_t fell_need(uint16_t one, int n)        /* one log's time, and a quarter more for each further log, 6 s at most */
+{
+    uint32_t t = one + (uint32_t)one * (uint32_t)(n - 1) / 4;
+    return (uint16_t)(t > 120 ? 120 : t);
+}
+static int fell_ok(const Sim *s, const SimIn *in, int n)  /* an axe with wear left for every log, not sneaking */
+{
+    const Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    if (n < 2 || in->down || !t || t->tool != TOOL_AXE) return 0;
+    return s->creative || !t->uses || k->used + n <= t->uses;
+}
+static uint32_t fell_tree(World *w, Sim *s, int n)
+{
+    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const ItemInfo *t = item_info(k->item);
+    fx32 cx = FXI(fell_x[0]) + 2048, cy = FXI(fell_y[0]) + 1024, cz = FXI(fell_z[0]) + 2048;
+    item_t log = (item_t)state_base(world_get(w, fell_x[0], fell_y[0], fell_z[0]));
+    int i, left = n;
+    for (i = n - 1; i >= 0; i--) set_block(w, s, fell_x[i], fell_y[i], fell_z[i], B_AIR);   /* from the top down */
+    if (!s->creative) {
+        while (left > 0) { int m = left > 64 ? 64 : left; sim_drop_item(s, cx, cy, cz, log, m); left -= m; }   /* all at the stump */
+        if (t && t->uses) k->used = (uint16_t)(k->used + n);
+        s->tired = (uint16_t)(s->tired + 30 * n);
+    }
+    sim_sound_block(s, SND_BREAK, (bid_t)log, fell_x[0], fell_y[0], fell_z[0]);
+    s->hash = sim_mix(s->hash, 0xFE110000u ^ (uint32_t)n);
+    return SIM_EV_BROKE;
+}
+
 static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
 {
     RayHit r;
@@ -1297,6 +1354,7 @@ static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
         s->dig_x = r.x; s->dig_y = r.y; s->dig_z = r.z;
         s->dig = 0;
         s->dig_need = dig_need(b, item_info(sim_held(s)));
+        { int n = fell_plan(w, r.x, r.y, r.z); if (fell_ok(s, in, n)) s->dig_need = fell_need(s->dig_need, n); }   /* 1.5: a whole tree takes longer */
         if (state_base(world_get(w, r.x, r.y, r.z)) == B_NOTE_BLOCK) music_play(w, s, r.x, r.y, r.z);   /* 0.9: a hit plays it */
     }
     if (++s->dig < s->dig_need) {
@@ -1305,13 +1363,22 @@ static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
     }
     s->digging = 0;
     s->dig = 0;
+    {
+        int n = fell_plan(w, r.x, r.y, r.z);              /* 1.5: an axe through a wild tree's log brings the tree down */
+        if (fell_ok(s, in, n)) return fell_tree(w, s, n);
+    }
     return break_block(w, s, r.x, r.y, r.z);
 }
 
 /* ---- placing ---- */
 static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
 {
-    if (IS_LOG(it) || IS_STRIPPED_LOG(it)) {           /* 1.4: stripped logs lie the same way */
+    if (IS_LOG(it)) {                                   /* 1.5: marked as placed, so felling a tree never takes it */
+        if (r->px != r->x) return (bid_t)state_with(it, "axis=x,placed=true");
+        if (r->pz != r->z) return (bid_t)state_with(it, "axis=z,placed=true");
+        return (bid_t)state_with(it, "axis=y,placed=true");
+    }
+    if (IS_STRIPPED_LOG(it)) {                          /* 1.4: stripped logs lie the same way */
         if (r->px != r->x) return (bid_t)state_with(it, "axis=x");
         if (r->pz != r->z) return (bid_t)state_with(it, "axis=z");
         return it;

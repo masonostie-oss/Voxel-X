@@ -7288,6 +7288,111 @@ static void test_fixes141(void)
     free(w);
 }
 
+/* 1.5: the new woods */
+static int logs_in(World *w, int base, int32_t x0, int32_t z0, int32_t x1, int32_t z1)
+{
+    int32_t x, y, z;
+    int n = 0;
+    for (y = 100; y < 140; y++) for (z = z0; z <= z1; z++) for (x = x0; x <= x1; x++) n += state_base(world_get(w, x, y, z)) == base;
+    return n;
+}
+static void test_woods15(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int wd, p, r, bad = 0, i, n, small, giant, kept, felled, kept_placed, vine_ok, boat_ok;
+    registry_init();
+    for (wd = 0; wd < WOOD_N; wd++) for (p = 0; p < WP_N; p++) {   /* every wood has every part, named, and made if it should be */
+        bid_t b = WOOD_BLOCK(wd, p);
+        int made = 0;
+        if (!b || !BLOCKS[b].name || !BLOCKS[b].id_name || WOOD_OF(b) != wd || WOOD_PART(b) != p) { bad++; continue; }
+        for (r = 0; r < RECIPE_N; r++) made |= RECIPES[r].out == b;
+        if (!made && p != WP_LOG && p != WP_STRIPPED && p != WP_LEAVES && p != WP_SAPLING && p != WP_WALL_SIGN) { bad++; printf("  no recipe: %s\n", BLOCKS[b].name); }
+    }
+    for (wd = 0; wd < WOOD_N; wd++) {
+        int made = 0;
+        for (r = 0; r < RECIPE_N; r++) made += RECIPES[r].out == BOAT_OF(wd) || RECIPES[r].out == CHEST_BOAT_OF(wd);
+        if (made != 2 || BOAT_WOOD(BOAT_OF(wd)) != wd || BOAT_WOOD(CHEST_BOAT_OF(wd)) != wd) bad++;
+    }
+    CHECK(!bad && slab_double(B_JUNGLE_SLAB) == B_JUNGLE_PLANKS && item_info(B_DARK_OAK_DOOR)->stack == 64 && item_info(B_SIGN)->stack == 64
+          && item_info(B_BED)->stack == 1, "1.5: six woods, each with every part, named and made, a boat and a chest boat; doors and signs stack");
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    for (i = 0; i < 2; i++) { int32_t x, y, z; for (z = -6; z < 24; z++) for (x = -6; x < 24; x++) for (y = 106; y < 140; y++) world_set(w, x, y, z, 0); }
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    /* a jungle sapling alone: a small tree; four in a square: the giant; four with no room: nothing, the saplings stay */
+    world_set(w, 0, 100, 0, B_DIRT);
+    sim_set_block(w, &s, 0, 101, 0, B_JUNGLE_SAPLING);
+    s.pl.x = FXI(2) + 2048; s.pl.z = FXI(2) + 2048;
+    use_on(w, &s, &in, I_BONE_MEAL, 0, 101, 0);
+    small = logs_in(w, B_JUNGLE_LOG, -2, -2, 2, 2);
+    for (i = 0; i < 4; i++) { world_set(w, 14 + (i & 1), 100, 18 + (i >> 1), B_DIRT); sim_set_block(w, &s, 14 + (i & 1), 101, 18 + (i >> 1), B_JUNGLE_SAPLING); }
+    s.pl.x = FXI(14) + 2048; s.pl.z = FXI(14) + 2048;
+    use_on(w, &s, &in, I_BONE_MEAL, 14, 101, 18);
+    giant = logs_in(w, B_JUNGLE_LOG, 9, 13, 20, 23);
+    for (i = 0; i < 4; i++) { world_set(w, 2 + (i & 1), 100, 16 + (i >> 1), B_DIRT); sim_set_block(w, &s, 2 + (i & 1), 101, 16 + (i >> 1), B_DARK_OAK_SAPLING);
+                              world_set(w, 2 + (i & 1), 104, 16 + (i >> 1), B_STONE); }
+    s.pl.x = FXI(4) + 2048; s.pl.z = FXI(13) + 2048;
+    use_on(w, &s, &in, I_BONE_MEAL, 2, 101, 16);
+    for (i = 0, kept = 0; i < 4; i++) kept += world_get(w, 2 + (i & 1), 101, 16 + (i >> 1)) == B_DARK_OAK_SAPLING;
+    printf("  woods 1.5: small jungle %d logs, giant %d, saplings kept under a roof %d of 4\n", small, giant, kept);
+    CHECK(small >= 5 && small <= 10 && giant >= 4 * 17 && kept == 4, "1.5: a jungle sapling grows a small tree, four the giant; with no room nothing grows and the saplings stay");
+
+    /* an axe through a wild tree's bottom log fells it, every log at the stump; logs the player put down are never taken */
+    s.pl.x = FXI(2) + 2048; s.pl.z = FXI(2) + 2048;
+    n = small;
+    memset(s.drop, 0, sizeof(s.drop));
+    s.inv.s[0].item = I_IRON_AXE; s.inv.s[0].count = 1; s.inv.s[0].used = 0; in.sel = 0;
+    dig_out(w, &s, &in, 0, 101, 0);
+    step_n(w, &s, &in, 4);
+    felled = n - logs_in(w, B_JUNGLE_LOG, -2, -2, 2, 2);
+    sim_set_block(w, &s, 6, 101, 6, (bid_t)state_with(B_LOG, "axis=y,placed=true"));
+    sim_set_block(w, &s, 6, 102, 6, (bid_t)state_with(B_LOG, "axis=y,placed=true"));
+    for (i = 0; i < 9; i++) sim_set_block(w, &s, 5 + i % 3, 103, 5 + i / 3, B_LEAVES);
+    s.inv.s[0].item = I_IRON_AXE; s.inv.s[0].count = 1; in.sel = 0;
+    dig_out(w, &s, &in, 6, 101, 6);
+    kept_placed = state_base(world_get(w, 6, 102, 6)) == B_LOG;
+    printf("  woods 1.5: felled %d of %d logs, %d jungle logs picked up or lying, the axe used %d\n", felled, n, count_item(&s, B_JUNGLE_LOG), s.inv.s[0].used);
+    CHECK(felled == n && count_item(&s, B_JUNGLE_LOG) == n && kept_placed, "1.5: an axe fells a wild tree whole, the logs at the stump; placed logs come down one by one");
+
+    /* a vine only grows straight down, 12 at most */
+    for (i = 0; i < 16; i++) world_set(w, 18, 101 + i, 2, B_STONE);
+    for (i = 0; i < 11; i++) sim_set_block(w, &s, 18, 118 - i, 3, (bid_t)state_with(B_VINE, "facing=south"));   /* one short of the most */
+    for (i = 0; i < 18; i++) world_set(w, 18, 100 - i, 3, B_AIR);
+    s.pl.x = FXI(14) + 2048; s.pl.z = FXI(4) + 2048;
+    for (i = 0, n = 0; i < 200; i++) { step_n(w, &s, &in, 500); for (n = 0, r = 80; r < 130; r++) n += state_base(world_get(w, 18, r, 3)) == B_VINE; if (n > 12) break; }
+    for (r = 90, vine_ok = n <= 12; r < 130; r++) {
+        vine_ok &= state_base(world_get(w, 17, r, 3)) != B_VINE && state_base(world_get(w, 19, r, 3)) != B_VINE && state_base(world_get(w, 18, r, 4)) != B_VINE;
+    }
+    printf("  woods 1.5: the vine is %d long after %d ticks\n", n, i * 500);
+    CHECK(vine_ok && n == 12, "1.5: a vine grows straight down to 12 and never sideways");
+
+    /* a chest boat keeps its things, and leaves boat, chest and things when broken */
+    for (i = 0; i < 9; i++) world_set(w, 4 + i % 3, 100, 6 + i / 3, B_WATER);
+    s.pl.x = FXI(5) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(3) + 2048;
+    use_on(w, &s, &in, I_JUNGLE_CHEST_BOAT, 5, 99, 7);
+    boat_ok = 0;
+    for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_BOAT && s.mob[i].extra == (8 | WOOD_JUNGLE)) {
+        int k;
+        for (k = 0; k < ENT_MAX; k++) if (s.ent[k].kind == ENT_CART && s.ent[k].x == s.mob[i].wx) { s.ent[k].s[0].item = B_COBBLE; s.ent[k].s[0].count = 5; }
+        memset(s.drop, 0, sizeof(s.drop));
+        ride_broken(&s, &s.mob[i]);
+        boat_ok = count_item(&s, B_COBBLE) >= 5 && count_item(&s, B_CHEST) >= 1 && count_item(&s, I_JUNGLE_BOAT) >= 1;
+        break;
+    }
+    CHECK(boat_ok, "1.5: a chest boat of jungle wood holds things, and breaks into its boat, its chest and what it held");
+    printf("1.5 woods ok\n");
+    free(w);
+}
+
 static void test_speed131(void)
 {
     Mob m;
@@ -7521,6 +7626,7 @@ int main(void)
     test_speed131();
     test_shapes14();
     test_fixes141();
+    test_woods15();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

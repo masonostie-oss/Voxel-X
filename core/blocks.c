@@ -1213,6 +1213,22 @@ static void wood_copy_states(int from, int to, int p)
         b->id_name = BLOCKS[z].id_name;
     }
 }
+/* 1.5: a log the player puts down is marked, so a felled tree never takes it */
+static void placed_log_states(void)
+{
+    static const char *const AX[3] = { "axis=y,placed=true", "axis=x,placed=true", "axis=z,placed=true" };
+    int w, a, i;
+    for (w = 0; w < WOOD_N; w++) for (a = 0; a < 3; a++) {
+        bid_t lg = WOODS[w].part[WP_LOG];
+        const BlockInfo *src = &BLOCKS[lg];
+        BlockInfo *b;
+        for (i = B_COUNT; a && i < STATE_COUNT; i++)
+            if (BLOCKS[i].id_name == BLOCKS[lg].id_name && BLOCKS[i].props && !strcmp(BLOCKS[i].props, a == 1 ? "axis=x" : "axis=z")) { src = &BLOCKS[i]; break; }
+        b = &BLOCKS[STATE_COUNT++];
+        *b = *src;
+        b->props = AX[a];
+    }
+}
 static void shapes15_states(void)
 {
     static const uint8_t FLAT[4] = { SHAPE_LADDER_S, SHAPE_LADDER_N, SHAPE_LADDER_E, SHAPE_LADDER_W };
@@ -1285,6 +1301,7 @@ void registry_init(void)
     shapes14_states();                                  /* 1.4 */
     shapes141_states();                                 /* 1.4.1 */
     shapes15_states();                                  /* 1.5 */
+    placed_log_states();
     block_tables();
 }
 
