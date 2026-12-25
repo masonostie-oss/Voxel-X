@@ -1531,6 +1531,23 @@ void item_icon(item_t it, uint16_t out[256])
         art(out, GEM, "SLMmDd", P);
         return;
     }
+    case I_BIRCH_BOAT: case I_SPRUCE_BOAT: case I_JUNGLE_BOAT: case I_ACACIA_BOAT: case I_DARK_OAK_BOAT:
+    case I_OAK_CHEST_BOAT: case I_BIRCH_CHEST_BOAT: case I_SPRUCE_CHEST_BOAT: case I_JUNGLE_CHEST_BOAT: case I_ACACIA_CHEST_BOAT:
+    case I_DARK_OAK_CHEST_BOAT: {                       /* 1.5: the hull in its wood's colour, and a chest in it */
+        static const uint8_t K[6][3] = { { 150, 112, 66 }, { 206, 188, 132 }, { 120, 86, 52 }, { 164, 114, 78 }, { 178, 96, 54 }, { 76, 52, 30 } };
+        const uint8_t *k = K[BOAT_WOOD(it)];
+        int x, y, chest = IS_CHEST_BOAT(it);
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+            uint16_t c = 0;
+            if (y >= 6 && y <= 11 && x >= 1 + (y - 6) / 2 && x <= 14 - (y - 6) / 2)
+                c = (y == 6 || x % 4 == 0) ? px(k[0] * 3 / 4, k[1] * 3 / 4, k[2] * 3 / 4) : px(k[0], k[1], k[2]);
+            if (y == 7 && x >= 3 && x <= 12) c = px(k[0] / 2, k[1] / 2, k[2] / 2);
+            if (chest && y >= 1 && y <= 6 && x >= 5 && x <= 10)
+                c = y == 1 ? px(176, 124, 64) : (x == 7 || x == 8) && y == 3 ? px(200, 200, 206) : y == 3 ? px(90, 60, 30) : px(140, 96, 48);
+            out[y * 16 + x] = c;
+        }
+        return;
+    }
     case I_RAW_IRON: case I_RAW_GOLD: case I_RAW_COPPER: case I_NITRE: {   /* 1.3: rough lumps, and a crumbly white crust */
         static const uint8_t K[4][3][3] = { { { 236, 214, 196 }, { 196, 166, 140 }, { 120, 98, 84 } },
                                             { { 255, 230, 130 }, { 226, 170, 50 }, { 150, 100, 20 } },

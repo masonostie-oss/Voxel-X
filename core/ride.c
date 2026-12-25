@@ -303,10 +303,23 @@ static fx32 clampv(fx32 v) { return v > CART_FASTEST ? CART_FASTEST : v < -CART_
 fx32 ride_seat(const Mob *m) { return m->kind == MOB_BOAT ? 205 : m->kind == MOB_MINECART ? 410 : 2458; }
 
 static BlockEnt *cart_ent(Sim *s, int32_t id) { return id ? sim_ent(s, id, CART_ENT_Y, CART_ENT_Z) : NULL; }
+#define HOLDS_CHEST(m) (((m)->kind == MOB_MINECART && CART_KIND(m) == CART_STORAGE) || ((m)->kind == MOB_BOAT && ((m)->extra & 8)))   /* 1.5: chest boats too */
+/* a storage record of 27 slots, numbered after the others; 0 if none is free */
+static int32_t new_cart_ent(Sim *s)
+{
+    int32_t id = 0;
+    int i;
+    for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_CART && s->ent[i].x > id) id = s->ent[i].x;
+    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
+    if (i == ENT_MAX) return 0;
+    memset(&s->ent[i], 0, sizeof(s->ent[i]));
+    s->ent[i].kind = ENT_CART; s->ent[i].x = id + 1; s->ent[i].y = CART_ENT_Y; s->ent[i].z = CART_ENT_Z;
+    return id + 1;
+}
 
 void ride_forget(Sim *s, const Mob *m)
 {
-    BlockEnt *e = CART_KIND(m) == CART_STORAGE ? cart_ent(s, m->wx) : NULL;
+    BlockEnt *e = HOLDS_CHEST(m) ? cart_ent(s, m->wx) : NULL;
     if (e && e->kind == ENT_CART) memset(e, 0, sizeof(*e));
 }
 
@@ -314,13 +327,17 @@ void ride_forget(Sim *s, const Mob *m)
 void ride_broken(Sim *s, Mob *m)
 {
     fx32 x = m->b.x, y = m->b.y + 2048, z = m->b.z;
-    BlockEnt *e = m->kind == MOB_MINECART && CART_KIND(m) == CART_STORAGE ? cart_ent(s, m->wx) : NULL;
+    BlockEnt *e = HOLDS_CHEST(m) ? cart_ent(s, m->wx) : NULL;
     if (e && e->kind == ENT_CART) {
         if (!s->creative) sim_spill(s, x, y, z, e->s, CHEST_N);
         memset(e, 0, sizeof(*e));
     }
     if (s->creative) return;
-    if (m->kind == MOB_BOAT) { sim_drop_item(s, x, y, z, I_BOAT, 1); return; }
+    if (m->kind == MOB_BOAT) {                          /* 1.5: of its own wood, and its chest */
+        sim_drop_item(s, x, y, z, BOAT_OF(m->extra & 7), 1);
+        if (m->extra & 8) sim_drop_item(s, x, y, z, B_CHEST, 1);
+        return;
+    }
     sim_drop_item(s, x, y, z, I_MINECART, 1);
     if (CART_KIND(m) == CART_STORAGE) sim_drop_item(s, x, y, z, B_CHEST, 1);
     if (CART_KIND(m) == CART_POWERED) sim_drop_item(s, x, y, z, B_FURNACE, 1);
@@ -332,7 +349,7 @@ int ride_cart_near(const Sim *s, int32_t id)
     for (i = 0; i < MOB_MAX; i++) {
         const Mob *m = &s->mob[i];
         int64_t dx, dy, dz;
-        if (!m->health || m->kind != MOB_MINECART || CART_KIND(m) != CART_STORAGE || m->wx != id) continue;
+        if (!m->health || !HOLDS_CHEST(m) || m->wx != id) continue;
         dx = fx_floor(m->b.x) - fx_floor(s->pl.x); dy = fx_floor(m->b.y) - fx_floor(s->pl.y); dz = fx_floor(m->b.z) - fx_floor(s->pl.z);
         return dx * dx + dy * dy + dz * dz <= 64;
     }
@@ -380,8 +397,17 @@ int ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev)
         if (ride_get_off(w, s, m, 0)) *ev |= SIM_EV_RIDE;
         return 1;
     }
-    if (m->kind == MOB_MINECART && CART_KIND(m) == CART_STORAGE) {
-        if (!cart_ent(s, m->wx)) return 1;
+    if (m->kind == MOB_BOAT && !(m->extra & 8) && k->count && k->item == B_CHEST && !s->riding) {   /* 1.5: a chest put in a boat */
+        int32_t cid = new_cart_ent(s);
+        if (!cid) { *ev |= SIM_EV_FULL; return 1; }
+        m->wx = cid; m->extra |= 8;
+        if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+        s->hash = sim_mix(s->hash, 0xC4E50000u ^ (uint32_t)id);
+        *ev |= SIM_EV_PLACED;
+        return 1;
+    }
+    if ((m->kind == MOB_MINECART && CART_KIND(m) == CART_STORAGE) || (m->kind == MOB_BOAT && (m->extra & 8) && (in->down || s->riding == id))) {
+        if (!cart_ent(s, m->wx)) return 1;          /* 1.5: a chest boat's chest: sneak and use it (or use it while riding) */
         s->open = OPEN_CHEST;
         s->open_x = m->wx; s->open_y = CART_ENT_Y; s->open_z = CART_ENT_Z;
         *ev |= SIM_EV_OPEN_CHEST;
@@ -425,12 +451,16 @@ int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
         *ev |= SIM_EV_PLACED;
         return 1;
     }
-    if (it == I_BOAT) {                                 /* Beta: on top of the water (or block) it is aimed at */
+    if (IS_BOAT_ITEM(it)) {                             /* Beta: on top of the water (or block) it is aimed at. 1.5: any wood */
         RayHit lr = player_raycast_liquid(w, &s->pl);
+        int32_t cid = 0;
         if (!(in->press & SIM_PLACE)) return 1;
         if (!lr.hit || lr.y + 1 >= WORLD_H || !sim_in_area(s, lr.x, lr.z, 1)) return 1;
+        if (IS_CHEST_BOAT(it) && !(cid = new_cart_ent(s))) { *ev |= SIM_EV_FULL; return 1; }
         m = mob_add(s, MOB_BOAT, lr.x, lr.y + 1, lr.z);
-        if (!m) { *ev |= SIM_EV_FULL; return 1; }
+        if (!m) { BlockEnt *e = cart_ent(s, cid); if (e) memset(e, 0, sizeof(*e)); *ev |= SIM_EV_FULL; return 1; }
+        m->extra = (uint8_t)(BOAT_WOOD(it) | (cid ? 8 : 0));
+        if (cid) m->wx = cid;
     } else if (it == I_MINECART || it == I_STORAGE_MINECART || it == I_POWERED_MINECART) {
         int kind = it == I_STORAGE_MINECART ? CART_STORAGE : it == I_POWERED_MINECART ? CART_POWERED : CART_PLAIN, i = ENT_MAX;
         int32_t id = 0;
@@ -619,7 +649,12 @@ static uint32_t boat_tick(World *w, Sim *s, Mob *m)
     if (hit & 4) b->vy = 0;
     if ((hit & 3) && sp > 614) {                        /* 0.15 a tick into something: it breaks up */
         fx32 x = b->x, y = b->y + 1024, z = b->z;
-        if (!s->creative) { sim_drop_item(s, x, y, z, B_PLANKS, 3); sim_drop_item(s, x, y, z, I_STICK, 2); }
+        if (!s->creative) {                              /* 1.5: planks of its wood; a chest boat keeps its chest and things */
+            BlockEnt *e = (m->extra & 8) ? cart_ent(s, m->wx) : NULL;
+            sim_drop_item(s, x, y, z, WOOD_BLOCK(m->extra & 7, WP_PLANKS), 3); sim_drop_item(s, x, y, z, I_STICK, 2);
+            if (m->extra & 8) sim_drop_item(s, x, y, z, B_CHEST, 1);
+            if (e && e->kind == ENT_CART) { sim_spill(s, x, y, z, e->s, CHEST_N); memset(e, 0, sizeof(*e)); }
+        }
         s->hash = sim_mix(s->hash, 0xB0A70000u ^ (uint32_t)IDX(s, m));
         mob_remove(s, m);
         return SIM_EV_BROKE;

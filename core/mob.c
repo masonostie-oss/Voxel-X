@@ -1655,7 +1655,28 @@ int mob_model_still(const Mob *m, const MobBox **out, int *scale)
     case MOB_SLIME:    *out = SLIME;    *scale = m->size ? m->size : 1; return 3;
     case MOB_GHAST:    *out = GHAST;    *scale = 4; return 7;
     case MOB_PIGMAN:   *out = PIGMAN;   return 6;
-    case MOB_BOAT:     *out = BOAT;     return 5;
+    case MOB_BOAT:                                      /* 1.5: each wood's colour, and a chest boat's chest at the back */
+        if (!m->extra) { *out = BOAT; return 5; }
+        {
+            static MobBox boats[WOOD_N * 2][7];
+            static const uint8_t K[WOOD_N][2][3] = { { { 18, 13, 8 }, { 20, 15, 9 } }, { { 25, 23, 16 }, { 27, 25, 18 } },
+                { { 14, 10, 6 }, { 16, 12, 7 } }, { { 20, 14, 10 }, { 22, 16, 11 } }, { { 22, 12, 7 }, { 24, 13, 8 } },
+                { { 9, 6, 4 }, { 11, 7, 4 } } };
+            int wd = m->extra & 7, ch = (m->extra >> 3) & 1, i, n = 5;
+            MobBox *b = boats[(wd < WOOD_N ? wd : 0) * 2 + ch];
+            if (wd >= WOOD_N) wd = 0;
+            if (!b[0].x1) {
+                memcpy(b, BOAT, sizeof(BOAT));
+                for (i = 0; i < 5; i++) { b[i].r = K[wd][i > 0][0]; b[i].g = K[wd][i > 0][1]; b[i].b = K[wd][i > 0][2]; }
+                if (ch) {
+                    MobBox c = BX(-6, 2, -10, 6, 12, 1, 21, 15, 8), l = BX(-1, 7, 1, 1, 10, 2, 8, 8, 8);
+                    b[5] = c; b[6] = l;
+                }
+            }
+            if (ch) n = 7;
+            *out = b;
+            return n;
+        }
     case MOB_MINECART:
         if (CART_KIND(m) == CART_POWERED) {
             static MobBox lit[7];

@@ -5814,7 +5814,7 @@ static void test_tex096(void)
     for (t = I_STICK; t < I_END; t++) {                 /* every icon draws something with some shading */
         int n = 0, on = 0;
         item_icon((item_t)t, px);
-        if (t < I_RAW_IRON) sum = ow_crc32(sum, px, sizeof(px)); else sum13 = ow_crc32(sum13, px, sizeof(px));
+        if (t < I_RAW_IRON) sum = ow_crc32(sum, px, sizeof(px)); else if (t < I_BIRCH_BOAT) sum13 = ow_crc32(sum13, px, sizeof(px)); else sum15 = ow_crc32(sum15, px, sizeof(px));
         for (i = 0; i < 256; i++) {
             if (!(px[i] & 0x8000)) continue;
             on++;

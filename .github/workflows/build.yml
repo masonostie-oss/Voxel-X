@@ -27,7 +27,7 @@ jobs:
           grep -q "terrain 6: biomes 8 of 11, ocean 0%, river cells 290, max height 92, trees 400, cactus 25, snow 7866, floating 0, cactus touching 0" tests.log
           grep -q "terrain 6 under: caves 29040 air cells, lava 6028, lakes 1, coal 8674, iron 7237, gold 730, redstone 2576, diamond 338, lapis 286, springs 169, dungeons 2, breaches 0" tests.log
           # 1.2: the six wall torch textures stand upright now (was 22E1A94E). 1.4: stone and dirt finer (was 88625BCF), 41 new textures
-          grep -q "tex 0.9.6: 329 textures, 122 icons, checksum E669636C (1.3's own: 124E8C2A, 1.4's: B7552A22)" tests.log
+          grep -q "tex 0.9.6: 329 textures, 133 icons, checksum E669636C (1.3's own: 124E8C2A, 1.4's: B7552A22)" tests.log
           # 1.3: terrain 7 holds every new stone and ore; terrains 1 to 6 are pinned in the tests themselves
           grep -q "1.3 stones and ores ok" tests.log
           grep "power cuts" tests.log

@@ -128,6 +128,18 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Nitre",          "nitre",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },     /* our own: gunpowder's saltpetre */
     { "Amethyst shard", "amethyst_shard", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Spyglass",       "spyglass",        1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    /* 1.5 */
+    { "Birch boat", "birch_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Spruce boat", "spruce_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Jungle boat", "jungle_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Acacia boat", "acacia_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Dark oak boat", "dark_oak_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Oak boat with a chest", "oak_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Birch boat with a chest", "birch_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Spruce boat with a chest", "spruce_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Jungle boat with a chest", "jungle_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Acacia boat with a chest", "acacia_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Dark oak boat with a chest", "dark_oak_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -682,6 +694,11 @@ NUM_TABLE Recipe RECIPES[] = {
     CUT_SET(B_PLANKS, B_PLANK_STAIRS, B_PLANK_SLAB), CUT_SET(B_BIRCH_PLANKS, B_BIRCH_STAIRS, B_BIRCH_SLAB),
     CUT_SET(B_SPRUCE_PLANKS, B_SPRUCE_STAIRS, B_SPRUCE_SLAB), CUT_SET(B_JUNGLE_PLANKS, B_JUNGLE_STAIRS, B_JUNGLE_SLAB),
     CUT_SET(B_ACACIA_PLANKS, B_ACACIA_STAIRS, B_ACACIA_SLAB), CUT_SET(B_DARK_OAK_PLANKS, B_DARK_OAK_STAIRS, B_DARK_OAK_SLAB),
+    R1(I_BIRCH_BOAT, 1, 1, B_BIRCH_PLANKS, 5), R1(I_SPRUCE_BOAT, 1, 1, B_SPRUCE_PLANKS, 5), R1(I_JUNGLE_BOAT, 1, 1, B_JUNGLE_PLANKS, 5),
+    R1(I_ACACIA_BOAT, 1, 1, B_ACACIA_PLANKS, 5), R1(I_DARK_OAK_BOAT, 1, 1, B_DARK_OAK_PLANKS, 5),
+    R2(I_OAK_CHEST_BOAT, 1, 0, I_BOAT, 1, B_CHEST, 1), R2(I_BIRCH_CHEST_BOAT, 1, 0, I_BIRCH_BOAT, 1, B_CHEST, 1),
+    R2(I_SPRUCE_CHEST_BOAT, 1, 0, I_SPRUCE_BOAT, 1, B_CHEST, 1), R2(I_JUNGLE_CHEST_BOAT, 1, 0, I_JUNGLE_BOAT, 1, B_CHEST, 1),
+    R2(I_ACACIA_CHEST_BOAT, 1, 0, I_ACACIA_BOAT, 1, B_CHEST, 1), R2(I_DARK_OAK_CHEST_BOAT, 1, 0, I_DARK_OAK_BOAT, 1, B_CHEST, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -689,7 +706,7 @@ const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 static int any_wood(int r, int i)
 {
     item_t o = RECIPES[r].out;
-    return RECIPES[r].in[i] == B_PLANKS && WOOD_PART(o) == WP_NONE;   /* 1.4: each wood has its own; 1.5: by the wood table */
+    return RECIPES[r].in[i] == B_PLANKS && WOOD_PART(o) == WP_NONE && !IS_BOAT_ITEM(o);   /* 1.5: boats too */   /* 1.4: each wood has its own; 1.5: by the wood table */
 }
 
 /* 0.8: dyeing wool takes wool of any colour but the one it makes */
@@ -785,6 +802,8 @@ const item_t CREATIVE_ITEMS[] = {
     B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, B_COAL_BLOCK, B_RAW_IRON_BLOCK, B_RAW_GOLD_BLOCK, B_RAW_COPPER_BLOCK,
     B_COPPER_BLOCK, B_EMERALD_BLOCK, B_AMETHYST_BLOCK, B_BUDDING_AMETHYST, B_AMETHYST_CLUSTER, B_TINTED_GLASS,
     I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_COPPER_INGOT, I_EMERALD, I_NITRE, I_AMETHYST_SHARD, I_SPYGLASS,
+    I_BIRCH_BOAT, I_SPRUCE_BOAT, I_JUNGLE_BOAT, I_ACACIA_BOAT, I_DARK_OAK_BOAT, I_OAK_CHEST_BOAT, I_BIRCH_CHEST_BOAT,
+    I_SPRUCE_CHEST_BOAT, I_JUNGLE_CHEST_BOAT, I_ACACIA_CHEST_BOAT, I_DARK_OAK_CHEST_BOAT,
     /* 1.4 */
     B_STONE_BRICKS, B_MOSSY_STONE_BRICKS, B_CRACKED_STONE_BRICKS, B_CHISELED_STONE_BRICKS, B_SMOOTH_SANDSTONE,
     B_CUT_SANDSTONE, B_CHISELED_SANDSTONE, B_RED_SAND, B_RED_SANDSTONE, B_SMOOTH_RED_SANDSTONE, B_CUT_RED_SANDSTONE,

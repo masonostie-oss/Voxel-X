@@ -204,6 +204,12 @@ extern uint8_t WOOD_OF_[], WOOD_PART_[];  /* by default state id, filled by regi
 #define WOOD_PART(b) ((unsigned)(b) < (unsigned)B_COUNT ? WOOD_PART_[b] : WP_NONE)
 #define WOOD_OF(b)   ((unsigned)(b) < (unsigned)B_COUNT ? WOOD_OF_[b] : WP_NONE)
 #define WOOD_BLOCK(w, p) (WOODS[w].part[p])
+#define BOAT_OF(w)       ((item_t)((w) ? I_BIRCH_BOAT + (w) - 1 : I_BOAT))   /* 1.5 */
+#define CHEST_BOAT_OF(w) ((item_t)(I_OAK_CHEST_BOAT + (w)))
+#define BOAT_WOOD(it)    ((it) == I_BOAT || (it) == I_OAK_CHEST_BOAT ? 0 : (it) >= I_BIRCH_BOAT && (it) <= I_DARK_OAK_BOAT ? (it) - I_BIRCH_BOAT + 1 \
+                          : (it) >= I_OAK_CHEST_BOAT && (it) <= I_DARK_OAK_CHEST_BOAT ? (it) - I_OAK_CHEST_BOAT : -1)
+#define IS_BOAT_ITEM(it) (BOAT_WOOD(it) >= 0)
+#define IS_CHEST_BOAT(it) ((it) >= I_OAK_CHEST_BOAT && (it) <= I_DARK_OAK_CHEST_BOAT)
 #define IS_LEAVES(b) (WOOD_PART(b) == WP_LEAVES)
 #define IS_LOG(b)    (WOOD_PART(b) == WP_LOG)   /* default states only */
 #define IS_WOOD_DOOR(b) (WOOD_PART(b) == WP_DOOR)  /* 0.7.3: one of each wood */
@@ -578,6 +584,8 @@ enum {
     I_COCOA_BEANS,                                                      /* 0.8.1: Beta's brown dye, found in dungeon chests */
     I_COOKIE, I_BOAT, I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_DISC_13, I_DISC_CAT,   /* 0.9 */
     I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_COPPER_INGOT, I_EMERALD, I_NITRE, I_AMETHYST_SHARD, I_SPYGLASS,   /* 1.3 */
+    I_BIRCH_BOAT, I_SPRUCE_BOAT, I_JUNGLE_BOAT, I_ACACIA_BOAT, I_DARK_OAK_BOAT,   /* 1.5: a boat of each wood (oak's is I_BOAT), */
+    I_OAK_CHEST_BOAT, I_BIRCH_CHEST_BOAT, I_SPRUCE_CHEST_BOAT, I_JUNGLE_CHEST_BOAT, I_ACACIA_CHEST_BOAT, I_DARK_OAK_CHEST_BOAT,   /* and with a chest */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
