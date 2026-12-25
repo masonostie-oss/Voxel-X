@@ -114,7 +114,7 @@ typedef struct {
     uint8_t solid;        /* collides */
     uint8_t opaque;       /* hides faces behind it, blocks light */
     uint8_t emit;         /* block light 0..15 */
-    uint8_t tex[6];       /* per face: +x -x +y -y +z -z */
+    uint16_t tex[6];      /* per face: +x -x +y -y +z -z (1.3.1: 16 bits; a quad keeps 9, see Quad) */
     uint16_t drop;        /* item given when broken in survival (an item id, see items) */
     uint8_t hard;         /* hardness in tenths; 255 = cannot be broken */
     uint8_t tool;         /* TOOL_* that digs it fastest */
@@ -202,6 +202,11 @@ typedef struct {
  * a FINE quad (a face of a slab, stair or door) has them in quarter blocks instead. */
 /* light: high 4 bits sky light, low 4 bits block light; the renderer dims sky light at night */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
+/* 1.3.1: a texture number has 9 bits. tex holds the low 8 and h's top bit the 9th (h is at most 64): read them with
+ * QUAD_TEX and QUAD_H, never q->tex or q->h alone, and set both with quad_tex_set once h is in place */
+#define QUAD_H(q)   ((q)->h & 127)
+#define QUAD_TEX(q) ((int)(q)->tex | ((q)->h & 128) << 1)
+static inline void quad_tex_set(Quad *q, int t) { q->tex = (uint8_t)t; q->h = (uint8_t)((q->h & 127) | (t >> 8 & 1) << 7); }
 /* the light a quad shows with the sky dimmed by dark (0 day .. 11 night) */
 #define QUAD_LIGHT_(l, dark) ((((l) >> 4) - (dark)) > ((l) & 15) ? (((l) >> 4) - (dark)) : ((l) & 15))
 #define QUAD_LIGHT(l, dark) (QUAD_LIGHT_(l, dark) > 15 ? 15 : QUAD_LIGHT_(l, dark))   /* dark < 0 (the Nether) lifts it, up to 15 */
@@ -688,6 +693,7 @@ enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HU
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;   /* pad: 0 a body part, 1 a detail (eyes, ears...), 2 a wool detail */
 int      mob_model(const Mob *m, const MobBox **out, int *scale);   /* returns the number of boxes; scale: 1, 2 or 4 times */
+int      mob_model_still(const Mob *m, const MobBox **out, int *scale);   /* 1.3.1: the same, standing still (mob_model walks) */
 fx32     mob_width(const Mob *m);                                   /* half width */
 fx32     mob_height(const Mob *m);
 const char *sim_death_text(int cause);                                /* "Slain by a Zombie" and so on */

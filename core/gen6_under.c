@@ -607,6 +607,15 @@ static void vein(OreCtx *o, int32_t sx, int sy0, int32_t sz, int n, uint32_t vs,
     int32_t dx = (fx_cos(yaw) * cp) >> 20, dz = (fx_sin(yaw) * cp) >> 20, dy = ((int32_t)((vs >> 8) & 0xFF) - 128) >> 4;
     uint32_t r = vs | 1u;
     int i;
+    {   /* 1.3.1: the vein's own reach (its steps run straight, each a cell either way at most): one that cannot touch
+         * this section writes nothing, so it is skipped before its steps */
+        int32_t s0 = -(n >> 1), s1 = n - 1 - (n >> 1);
+        int32_t ax = sx - ox, az = sz - oz, ay = sy0 - oy;
+        int32_t x0 = ax + ((dx * (dx < 0 ? s1 : s0)) >> 6) - 1, x1 = ax + ((dx * (dx < 0 ? s0 : s1)) >> 6) + 1;
+        int32_t z0 = az + ((dz * (dz < 0 ? s1 : s0)) >> 6) - 1, z1 = az + ((dz * (dz < 0 ? s0 : s1)) >> 6) + 1;
+        int32_t y0 = ay + ((dy * (dy < 0 ? s1 : s0)) >> 6) - 1, y1 = ay + ((dy * (dy < 0 ? s0 : s1)) >> 6) + 1;
+        if (n <= 0 || x1 < 0 || x0 > 15 || z1 < 0 || z0 > 15 || y1 < 0 || y0 > 15) return;
+    }
     for (i = 0; i < n; i++) {
         int32_t s = i - (n >> 1);
         uint32_t j = xs(&r);
@@ -864,16 +873,23 @@ int g7_extras(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS
                 }
             }
         }
-        /* nitre: in patches (about one 4 x 4 x 4 cube in 20), on stone that touches the open air of a cave, under y 64 */
+        /* nitre: in patches (about one 4 x 4 x 4 cube in 20), on stone that touches the open air of a cave, under y 64.
+         * 1.3.1: the cubes line up with the section, so each cube's chance is asked once and the 19 in 20 that miss
+         * are skipped whole (the same cells as asking cell by cell) */
         if (oy < 64) for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
             int32_t wx = cx * 16 + x, wz = cz * 16 + z;
             int wy = oy + y;
             bid_t *p = &out[CIDX(x, y, z)];
+            if (!(x & 3)) {                             /* the start of a row of 4 in one cube */
+                static uint8_t hit[64];                 /* each cube's answer, asked at its first row */
+                int ci = (y >> 2) << 4 | (z >> 2) << 2 | x >> 2;
+                if (!((y & 3) | (z & 3))) hit[ci] = !(gen_hash(seed, wx >> 2, wy >> 2, wz >> 2, SALT_NITRE) % 20u);
+                if (!hit[ci]) { x += 3; continue; }
+            }
             if (*p != B_STONE || wy >= 64 || wy < 4) continue;
             if (!((x > 0 && out[CIDX(x - 1, y, z)] == B_AIR) || (x < 15 && out[CIDX(x + 1, y, z)] == B_AIR)
                   || (z > 0 && out[CIDX(x, y, z - 1)] == B_AIR) || (z < 15 && out[CIDX(x, y, z + 1)] == B_AIR)
                   || (y > 0 && out[CIDX(x, y - 1, z)] == B_AIR) || (y < 15 && out[CIDX(x, y + 1, z)] == B_AIR))) continue;
-            if (gen_hash(seed, wx >> 2, wy >> 2, wz >> 2, SALT_NITRE) % 20u) continue;
             if (gen_hash(seed, wx, wy, wz, SALT_NITRE + 1) & 1) *p = B_NITRE_ORE;
         }
     }

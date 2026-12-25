@@ -9,7 +9,7 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <time.h>
-#define SUM13_PIN 0x1C50D924u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
+#define SUM13_PIN 0x1047D2C1u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
@@ -982,7 +982,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
                 if (front && ds_cull) {                /* what plat/ds skips: unlit faces under open sky, far plants */
                     int32_t dx = fx_floor(vx) + 8, dy = fx_floor(vy) + 8, dz = fx_floor(vz) + 8;
                     if (q->light == 0 && sky_open) front = 0;
-                    if (IS_NEAR_PLANT_TEX(q->tex) && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
+                    if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
                     if (front && !quad_within(q, vx, vy, vz, DS_REACH(w))) front = 0;   /* 0.7.6: the round view */
                 }
                 if (front) { ds_tests++; front = quad_in_view(&view, q, vx, vy, vz); }   /* only what is inside the view (plat/ds tests it too); 0.9.1: counted */
@@ -1830,7 +1830,7 @@ static int wire_tex(World *w, int32_t x, int32_t y, int32_t z)
     c = world_column(w, x >> 4, z >> 4);
     for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
         const Quad *q = &m->q[i];
-        if ((q->face & QUAD_FINE) && QUAD_FACE(q) == 2 && q->x == (x & 15) * 4 && q->y == (y & 15) * 4 && q->z == (z & 15) * 4) return q->tex;
+        if ((q->face & QUAD_FINE) && QUAD_FACE(q) == 2 && q->x == (x & 15) * 4 && q->y == (y & 15) * 4 && q->z == (z & 15) * 4) return QUAD_TEX(q);
     }
     return -1;
 }
@@ -3099,7 +3099,9 @@ static void test_speed082(void)
      * with their light set back to 0 the faster code still gives 7FCBCB10. */
     /* 0.9.4: 52461166 (was 96E08983): thin snow no longer hangs where a cave opened the ground under it; with
      * 0.9.3's terrain code the same meshes and light still give 96E08983, so only those snow cells moved */
-    CHECK(all == 0x52461166u, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
+    /* 1.3.1: F823C3CA (was 52461166): spruce planks are a plain cube now, so their faces merge; with spruce planks drawn as a
+     * shape again the same meshes and light give 52461166, so only their quads changed */
+    CHECK(all == 0xF823C3CAu, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
     CHECK(cull == 0x6740A5BFu, "the cave walk sees the same sections as in 0.8.1");
 
     {   /* the tables say what BLOCKS says, and state_base gives what its old search gave */
@@ -4260,7 +4262,7 @@ static void test_ride09(void)
         uint8_t pos[4][3], uv[4][2];
         int lo = 255, hi = 0;
         for (mc = c ? c->sec[101 >> 4]->mesh : NULL; mc; mc = mc->next) for (i = 0; i < mc->n; i++) {
-            if (mc->q[i].tex != T_RAIL || !(mc->q[i].face & QUAD_SLOPE)) continue;
+            if (QUAD_TEX(&mc->q[i]) != T_RAIL || !(mc->q[i].face & QUAD_SLOPE)) continue;
             quad_corners(&mc->q[i], pos, uv);
             for (k = 0; k < 4; k++) { if (pos[k][1] < lo) lo = pos[k][1]; if (pos[k][1] > hi) hi = pos[k][1]; }
         }
@@ -5427,7 +5429,8 @@ static void test_dsi094(void)
     printf("  dsi 0.9.4: meshes %08X, cave links %08X, blasts and busy tick %08X\n", (unsigned)mesh, (unsigned)conn, (unsigned)blast);
     /* 0.9.3 gave 67A2995A and FB1A34F4; the 0.9.4 quality-of-life part (no floating snow, snow on leaves, sneaking) alone
      * gives FF52968E and 1FDA7426, and the speed changes on top of it give the same, so they still change nothing */
-    CHECK(mesh == 0xFF52968Eu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
+    /* 1.3.1: DEECE3CC (was FF52968E): the TNT, note blocks and dispensers there are plain cubes now (see 0.8.2's check) */
+    CHECK(mesh == 0xDEECE3CCu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
     CHECK(blast == 0x8DD2B0F8u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
@@ -5842,8 +5845,10 @@ static void test_tex096(void)
     CHECK(m > 200, "the oak door has its own texture (it wore the sponge's)");
     printf("  tex 0.9.6: %d textures, %d icons, checksum %08X (1.3's own: %08X)\n", T_COUNT, I_END - I_STICK, (unsigned)sum, (unsigned)sum13);
     /* 0.9.7: was 11E70927 with 204 textures; the four huge mushroom textures were added at the end.
-     * 1.2: was 22E1A94E; the six wall torch textures stand upright now (the mesh leans them) */
-    CHECK(sum == 0x98134CE9u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+     * 1.2: was 22E1A94E; the six wall torch textures stand upright now (the mesh leans them).
+     * 1.3.2: was 98134CE9 (1.3's own 1C50D924); stone (and the ores on it), dirt, sand, clay, wool, farmland, obsidian
+     * and Ashstone were redrawn clearer */
+    CHECK(sum == 0x88625BCFu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
     CHECK(sum13 == SUM13_PIN, "1.3's textures and icons are the ones pinned");
 }
 
@@ -6110,11 +6115,11 @@ static void test_fixes081(void)
         c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
         for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
             const Quad *q = &m->q[i];
-            if (!(q->face & QUAD_FINE) || q->tex != BLOCKS[IDS[k]].tex[0]) continue;
+            if (QUAD_TEX(q) != BLOCKS[IDS[k]].tex[0]) continue;   /* 1.3.1: plain cubes now, no longer fine quads */
             n++;
             lit += (q->light >> 4) > 0;
         }
-        CHECK(n == 6 && lit == 6, "a whole cube drawn as a shape is lit on every side, not black");
+        CHECK(n == 6 && lit == 6, "a whole cube (drawn as a shape until 1.3.1) is lit on every side, not black");
         world_set(w, x, y, z, B_AIR);
     }
     free(w);
@@ -6842,7 +6847,7 @@ static void test_bugs12(void)
             const Quad *q = &m->q[i];
             uint8_t pos[4][3], uv[4][2];
             int j, ax = OUTZ[d] ? 2 : 0, sg = OUTZ[d] + OUTX[d], tlo = 999, thi = -1, blo = 999, bhi = -1;
-            if (q->tex != T_TORCH && q->tex != T_TORCH_LEAN && q->tex != T_TORCH_LEAN_R) continue;
+            if (QUAD_TEX(q) != T_TORCH && QUAD_TEX(q) != T_TORCH_LEAN && QUAD_TEX(q) != T_TORCH_LEAN_R) continue;
             n++;
             quad_corners(q, pos, uv);
             for (j = 0; j < 4; j++) {
@@ -7093,6 +7098,42 @@ static void test_stones13(void)
     printf("1.3 stones and ores ok\n");
 }
 
+/* 1.3.1: speed, room for textures, plain cubes and walking legs */
+static void test_speed131(void)
+{
+    Mob m;
+    Quad q;
+    const MobBox *a, *b;
+    int sc, n0, n1, k, moved = 0, same = 1, t;
+    for (t = 0; t < 512; t += 37) {                     /* a texture of 9 bits keeps all of them beside any h */
+        memset(&q, 0, sizeof(q));
+        q.h = (uint8_t)(t % 65);
+        quad_tex_set(&q, t);
+        same &= QUAD_TEX(&q) == t && QUAD_H(&q) == t % 65;
+    }
+    CHECK(same, "a quad keeps a 9-bit texture and its height side by side");
+    CHECK(!BLOCKS[B_BIRCH_PLANKS].shape && !BLOCKS[B_IRON_BLOCK].shape && !BLOCKS[B_ORANGE_WOOL].shape && !BLOCKS[B_TNT].shape
+          && BLOCKS[B_PISTON].shape == SHAPE_BLOCK, "the older whole cubes are plain cubes (pistons keep their shape)");
+    memset(&m, 0, sizeof(m));
+    m.kind = MOB_PIG; m.health = 10; m.b.on_ground = 1;
+    n0 = mob_model_still(&m, &a, &sc);
+    n1 = mob_model(&m, &b, &sc);
+    CHECK(n0 == n1 && !memcmp(a, b, sizeof(MobBox) * (size_t)n0), "a pig standing still is drawn as it was");
+    m.b.vz = 800;
+    for (k = 0; k < 16; k++) {
+        m.b.z = k * 512;
+        n1 = mob_model(&m, &b, &sc);
+        moved += b[2].z0 != a[2].z0;
+        same &= n1 == n0 && b[0].z0 == a[0].z0 && b[2].z0 - a[2].z0 == b[5].z0 - a[5].z0 && b[2].z0 - a[2].z0 == a[3].z0 - b[3].z0;
+    }
+    CHECK(moved >= 8 && same, "a walking pig steps its legs in diagonal pairs, its body still");
+    m.kind = MOB_ZOMBIE; m.health = 20; m.b.vz = 0;
+    n0 = mob_model_still(&m, &a, &sc);
+    n1 = mob_model(&m, &b, &sc);
+    CHECK(n1 == n0 + 1 && b[0].x1 == b[1].x0 && b[0].x0 == a[0].x0 && b[1].x1 == a[0].x1, "a zombie has two legs, standing or walking");
+    printf("1.3.1 speed, textures and legs ok\n");
+}
+
 static void test_tall123(void)
 {
     World *w = new_world(2, 6000);
@@ -7288,6 +7329,7 @@ int main(void)
     test_tall123();
     test_speed124();
     test_stones13();
+    test_speed131();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

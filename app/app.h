@@ -128,12 +128,26 @@ typedef struct {
     int veil;                         /* 1.2: a dark veil over the scene, 0 none .. 256 nothing else to see: a menu lies on it */
     int hold;                         /* 1.2 (DSi, with draw3d 0): keep showing the last 3D frame, do not draw a new one */
     int auto_view;                    /* 1.2.4 (DSi): the view's reach is the Auto view's (ViewAuto), not Near's or Far's */
+    int mipmaps;                      /* 1.3.2 (PC): smooth far textures */
 } Scene;
 
 void app_init(const Platform *p);
 int  app_frame(const Input *in, int ms, Canvas *top, Canvas *bottom); /* 0 = quit */
 void app_scene(Scene *s);
 int  app_wants_mouse(void);
+/* 1.3.2: sharp block icons on the PC. With app_sharp_icons(1), the 3D block icons (cubes, slabs, stairs, fences,
+ * buttons, doors, signs) are not drawn into the canvas: each one drawn this frame is listed instead, where it goes on
+ * the canvas, with the 16 x 16 of canvas under it as it was then. The screen draws them at its own size over the
+ * canvas, then puts back over them every pixel of the canvas that changed later (counts, wear bars, tooltips). */
+typedef struct { int16_t x, y; uint16_t item; uint8_t dim; } AppIcon;
+void app_sharp_icons(int on);
+int  app_icons(const AppIcon **list, const uint16_t (**under)[256]);   /* how many this frame */
+/* how a block's icon is made: ICON_BOXES (n boxes in 4ths of a block, x0 y0 z0 x1 y1 z1, seen from +x +y +z, the top
+ * lit fully, +z 26 32nds, +x 20 32nds, with tex top, +x and +z), ICON_DOOR (tex top half, tex2 bottom half, in x 4..12 of
+ * 16), ICON_SIGN, or 0 (a flat picture) */
+enum { ICON_FLAT, ICON_BOXES, ICON_DOOR, ICON_SIGN };
+typedef struct { int kind, n, tex_top, tex_x, tex_z, tex2; const uint8_t (*box)[6]; } IconGeom;
+int  app_icon_geom(int b, IconGeom *g);
 /* 1.2: the DSi's still scene behind the menus (plat/ds/title_pic.h, made by tools/title_pic.c): one 256-colour
  * picture in two parts, the top screen's 256 x 256 and the bottom one's 256 x 128 with rows two pixels tall */
 #define STILL_W   256

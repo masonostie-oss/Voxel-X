@@ -93,7 +93,10 @@ static int setting(const char *key)
  * right. A row's middle toggles a switch; a slider has - at x 174-187, its bar from 190 to 235 and + at 238-251;
  * segmented values end at x 252 */
 static int row_y(int row) { return 24 + row * 21 + 9; }
-static void tab(int cat) { tap(29, 33 + cat * 20); }   /* 0.9.4: tabs 20 apart (was 24) */
+/* 0.9.4: tabs 20 apart (was 24). 1.3.2: the PC has Graphics second, so its eight are 18 apart; cat counts the DSi's
+ * order (Video, Controls, Map, World, Audio, then the PC's Gamepad and Keys) */
+static void tab(int cat) { if (is_ds) tap(29, 33 + cat * 20); else { int j = cat >= 1 ? cat + 1 : cat; tap(29, 32 + j * 18); } }
+static void tab_graphics(void) { tap(29, 32 + 18); }   /* 1.3.2 (PC) */
 static void tap_row(int row) { tap(140, row_y(row)); }
 static void row_minus(int row) { tap(182, row_y(row)); }
 static void row_plus(int row) { tap(246, row_y(row)); }
@@ -542,12 +545,12 @@ static void test_menus12(const Platform *p)
         yaw = sc.yaw;
         for (i = 0; i < 100; i++) frame(NULL);
         CHECK(sc.yaw != yaw);
-        tap_settings(); tab(3); tap_row(5);          /* World: Moving menu background, off */
+        tap_settings(); tab(3); tap_row(2);          /* World: Moving menu background, off (1.3.2: under the parity check) */
         CHECK(setting("movingmenu") == 0);
         yaw = sc.yaw;
         for (i = 0; i < 100; i++) frame(NULL);
         CHECK(sc.yaw == yaw);
-        tap_row(5);
+        tap_row(2);
         CHECK(setting("movingmenu") == 1);
         settings_back();
         for (i = 0; i < 256 * 192; i++) diff += !(top_px[i] & 0x8000);
@@ -1093,7 +1096,7 @@ static void test_qol094_app(void)
     if (!is_ds) { tap_row(2); CHECK(setting("autojump") == 1); }   /* on, for the step below */
     tap_row(3); CHECK(setting("togglesneak") == 1);
     tab(0);                                          /* Video: the last row */
-    tap_row(is_ds ? 4 : 5); CHECK(setting("bobbing") == 1);
+    tap_row(4); CHECK(setting("bobbing") == 1);    /* 1.3.2: the PC's view moved to Graphics */
     if (!is_ds) {                                    /* the Keys tab: Sprint, Ctrl by default */
         tab(6);
         tap(206, 113);                               /* Sprint */
@@ -1205,7 +1208,7 @@ static void test_qol094_app(void)
     if (!is_ds) tap_row(2);
     tap_row(3);
     tab(0);
-    tap_row(is_ds ? 4 : 5);
+    tap_row(4);                                      /* View bobbing */
     settings_back();
     CHECK(setting("autojump") == aj && setting("togglesneak") == 0 && setting("bobbing") == 0);
 }
@@ -1335,9 +1338,9 @@ static void test_fx096(const Platform *p)
     shadow_tex(px, al);                              /* dark in the middle, nothing at the corners */
     CHECK(al[8 * 16 + 8] > 150 && al[0] == 0 && (px[8 * 16 + 8] & 0x8000) && !(px[0] & 0x8000));
 
-    if (!is_ds) {                                    /* the PC's setting: World tab, under the parity check */
+    if (!is_ds) {                                    /* the PC's setting (1.3.2: in Graphics) */
         tap_settings();
-        tab(3);
+        tab_graphics();                              /* 1.3.2: Graphics, under the preset and the view */
         tap(208, row_y(2));
         CHECK(setting("particles") == FX_FEWER);
         tap(240, row_y(2));
@@ -1347,7 +1350,7 @@ static void test_fx096(const Platform *p)
         app_init(p);                                 /* read back */
         frame(NULL);
         tap_settings();
-        tab(3);
+        tab_graphics();
         tap(176, row_y(2));
         CHECK(setting("particles") == FX_ALL);
         settings_back();
@@ -1657,9 +1660,9 @@ static void test_looks097(const Platform *p)
     uint16_t small[32 * 32];
     (void)p;
 
-    if (!is_ds) {                                    /* the PC's setting: World tab, on by default, saved */
+    if (!is_ds) {                                    /* the PC's setting: Graphics tab (1.3.2), on by default, saved */
         tap_settings();
-        tab(3);
+        tab_graphics();
         CHECK(setting("smooth") == 1);
         tap_row(4);
         CHECK(setting("smooth") == 0);
@@ -2418,21 +2421,39 @@ int main(int argc, char **argv)
         tap(242, row_y(0)); CHECK(setting("dsview") == 0);
         tap(190, row_y(0)); CHECK(setting("dsview") == 24);   /* 32 -> 24, kept for the world below */
     }
-    else { row_plus(0); CHECK(setting("view") == 7); row_minus(0); CHECK(setting("view") == 6); }
-    if (!is_ds) {
-        row_plus(1); CHECK(setting("fov") == 80);
-        tap(235, row_y(1)); CHECK(setting("fov") == 110);
-        row_plus(1); CHECK(setting("fov") == 110);   /* stops at 110 */
-        tap(191, row_y(1)); CHECK(setting("fov") == 50);
-        row_plus(1); row_plus(1); CHECK(setting("fov") == 70);
+    else {                                           /* 1.3.2: the PC's view is in Graphics, under the preset */
+        tab_graphics();
+        row_plus(1); CHECK(setting("view") == 7); row_minus(1); CHECK(setting("view") == 6);
+        tap(120, row_y(0));                          /* Preset: Low */
+        CHECK(setting("view") == 4 && setting("particles") == FX_FEWER && setting("clouds") == 1 && setting("smooth") == 0
+              && setting("mipmaps") == 0);
+        tap(193, row_y(0));                          /* High */
+        CHECK(setting("view") == 10 && setting("particles") == FX_ALL && setting("clouds") == 2 && setting("smooth") == 1
+              && setting("mipmaps") == 1);
+        tap(155, row_y(0));                          /* Medium: how a game starts */
+        CHECK(setting("view") == 6 && setting("smooth") == 1 && setting("mipmaps") == 1);
+        tap_row(5); CHECK(setting("mipmaps") == 0);  /* Smooth far textures off: Custom now */
+        tap_row(5); CHECK(setting("mipmaps") == 1);
+        {                                            /* the Graphics tab, to look at */
+            FILE *f = fopen("build/t_app/graphics.raw", "wb");
+            CHECK(f);
+            fwrite(top_px, 2, 256 * 192, f);
+            fclose(f);
+        }
+        tab(0);
+        row_plus(0); CHECK(setting("fov") == 80);
+        tap(235, row_y(0)); CHECK(setting("fov") == 110);
+        row_plus(0); CHECK(setting("fov") == 110);   /* stops at 110 */
+        tap(191, row_y(0)); CHECK(setting("fov") == 50);
+        row_plus(0); row_plus(0); CHECK(setting("fov") == 70);
     }
-    tap(231, row_y(is_ds ? 1 : 2)); CHECK(setting("bright") == 2);   /* Bright */
-    tap(146, row_y(is_ds ? 1 : 2)); CHECK(setting("bright") == 0);   /* Moody */
-    tap(187, row_y(is_ds ? 1 : 2)); CHECK(setting("bright") == 1);   /* Normal */
-    tap_row(is_ds ? 2 : 3); CHECK(setting("hand") == 0);
-    tap_row(is_ds ? 2 : 3); CHECK(setting("hand") == 1);
-    tap_row(is_ds ? 3 : 4); CHECK(setting("fps") == 0);
-    tap_row(is_ds ? 3 : 4); CHECK(setting("fps") == 1);
+    tap(231, row_y(1)); CHECK(setting("bright") == 2);   /* Bright */
+    tap(146, row_y(1)); CHECK(setting("bright") == 0);   /* Moody */
+    tap(187, row_y(1)); CHECK(setting("bright") == 1);   /* Normal */
+    tap_row(2); CHECK(setting("hand") == 0);
+    tap_row(2); CHECK(setting("hand") == 1);
+    tap_row(3); CHECK(setting("fps") == 0);
+    tap_row(3); CHECK(setting("fps") == 1);
     {                                                /* the Video tab, to look at */
         FILE *f = fopen("build/t_app/settings.raw", "wb");
         CHECK(f);

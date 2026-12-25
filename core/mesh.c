@@ -45,7 +45,7 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
 {
     int f = QUAD_FACE(q), fine = q->face & QUAD_FINE, sc = fine ? 1 : 4;
     const uint8_t *a = AXES[f];
-    int base[3], w = q->w * sc, h = q->h * sc, u0 = 0, v0 = 0, i;
+    int base[3], w = q->w * sc, h = QUAD_H(q) * sc, u0 = 0, v0 = 0, i;
     base[0] = q->x * sc; base[1] = q->y * sc; base[2] = q->z * sc;
     if (!fine && SIGN[f] > 0) base[a[0]] += 4;    /* fine quads already sit on their plane */
     if (fine) { u0 = base[a[1]] & 3; v0 = base[a[2]] & 3; }   /* texture keeps its place in the block */
@@ -73,8 +73,8 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
 }
 
 /* fewer light levels merge into bigger quads (lean mesh, for the DS) */
-typedef char tex_fits_mesh_key[T_COUNT <= 256 ? 1 : -1];   /* 1.3: the mesh key keeps 8 bits of texture (6 to 1.2.5), so a
-                                                             * whole cube may use any texture and still merge */
+typedef char tex_fits_mesh_key[T_COUNT <= 512 ? 1 : -1];   /* 1.3.1: the mesh key keeps 9 bits of texture (8 in 1.3, 6 to
+                                                             * 1.2.5), so a whole cube may use any texture and still merge */
 
 static uint8_t lean_level(int l)
 {
@@ -192,7 +192,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
             for (f = 0; f < 6; f++) {
                 const uint8_t *a = AXES[f];
                 int plane = SIGN[f] > 0 ? b[3 + a[0]] : b[a[0]], edge = SIGN[f] > 0 ? plane == 4 : plane == 0;
-                int pos[3];
+                int pos[3], t9;
                 Quad q;
                 const BlockInfo *nb = &BLOCKS[blk[p + STRIDE[a[0]] * SIGN[f]]];
                 if (edge && (nb->opaque || (bi->liquid && nb->liquid == bi->liquid))) continue;
@@ -207,10 +207,11 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 q.x = (uint8_t)pos[0]; q.y = (uint8_t)pos[1]; q.z = (uint8_t)pos[2];
                 q.w = (uint8_t)(b[3 + a[1]] - b[a[1]]); q.h = (uint8_t)(b[3 + a[2]] - b[a[2]]);
                 q.face = (uint8_t)(f | QUAD_FINE);
-                q.tex = bi->tex[f];
-                if (bi->shape == SHAPE_FLAT && (q.tex == T_WIRE_OFF || q.tex == T_WIRE_ON))
-                    q.tex = (uint8_t)((q.tex == T_WIRE_ON ? T_WIRE_J_ON : T_WIRE_J_OFF) + wire_mask(blk, p));
-                if (f == 2 && q.tex >= T_RAIL && q.tex <= T_DETECTOR_RAIL_ON) {   /* 0.9: turn (and tilt) a rail to its shape */
+                t9 = bi->tex[f];
+                if (bi->shape == SHAPE_FLAT && (t9 == T_WIRE_OFF || t9 == T_WIRE_ON))
+                    t9 = (t9 == T_WIRE_ON ? T_WIRE_J_ON : T_WIRE_J_OFF) + wire_mask(blk, p);
+                quad_tex_set(&q, t9);                       /* 1.3.1: after h, which keeps its 9th bit */
+                if (f == 2 && t9 >= T_RAIL && t9 <= T_DETECTOR_RAIL_ON) {   /* 0.9: turn (and tilt) a rail to its shape */
                     static const uint8_t RAIL_FACE[10] = { 0, 16, 16 | QUAD_SLOPE | QUAD_UP, 16 | QUAD_SLOPE, QUAD_SLOPE,
                                                            QUAD_SLOPE | QUAD_UP, 0, 16, 32, 48 };
                     q.face = (uint8_t)(q.face | RAIL_FACE[bi->level % 10]);
@@ -503,12 +504,14 @@ void mesh_section(World *w, Column *c, int sy)
     /* 0.7.4: a section packed with whole opaque blocks (and the sides of the next sections too) has no face to
      * draw: deep stone with no cave is the common case, so skip the face search there */
     {
+        /* 1.3.1: a whole opaque cube is BFL_CUBE (not air, opaque, not shaped, not leaves), read from one table; a row
+         * inside the section takes its two shell cells, a row of the top or bottom shell only its 16 */
         int open = 0;
-        for (y = -1; y <= 16 && !open; y++) for (z = -1; z <= 16 && !open; z++) for (x = -1; x <= 16; x++) {
-            bid_t b;
-            if ((x < 0 || x > 15) + (y < 0 || y > 15) + (z < 0 || z > 15) > 1) continue;   /* edges touch no face */
-            b = blk[(y + 1) * 324 + (z + 1) * 18 + x + 1];
-            if (b == B_AIR || !BLOCKS[b].opaque || BLOCKS[b].shape || IS_LEAVES(b)) { open = 1; break; }
+        for (y = -1; y <= 16 && !open; y++) for (z = -1; z <= 16 && !open; z++) {
+            int out_y = y < 0 || y > 15, out_z = z < 0 || z > 15, x0 = out_y || out_z ? 0 : -1, x1 = out_y || out_z ? 15 : 16;
+            const bid_t *row = &blk[(y + 1) * 324 + (z + 1) * 18 + 1];
+            if (out_y && out_z) continue;               /* edges touch no face */
+            for (x = x0; x <= x1; x++) if (!(BLOCK_FL[row[x]] & BFL_CUBE)) { open = 1; break; }
         }
         if (!open) return;
     }
@@ -567,7 +570,7 @@ void mesh_section(World *w, Column *c, int sy)
 
     /* 0.9.1: the mask is cleared once here, not once a slice: an entry is set only with its bit in rows, and the merge
      * below clears every entry it takes, so each slice leaves it all clear again */
-    uint32_t mask[16][16];                              /* 1.3: a key is present << 17 | snow << 16 | light << 8 | texture */
+    uint32_t mask[16][16];                              /* 1.3.1: a key is present << 18 | snow << 17 | light << 9 | texture */
     zero_words(&mask[0][0], 16 * 16);                   /* 0.9.4: see zero_words */
     for (f = 0; f < 6; f++) {
         const uint8_t *a = AXES[f];
@@ -601,7 +604,8 @@ void mesh_section(World *w, Column *c, int sy)
                 uint32_t bits = cand[v];
                 while (bits) {
                     bid_t b, n;
-                    uint8_t tex, l, fn;
+                    uint16_t tex;
+                    uint8_t l, fn;
                     const BlockInfo *bi;
                     int p;
                     u = low_bit(bits);
@@ -612,7 +616,7 @@ void mesh_section(World *w, Column *c, int sy)
                         /* thin snow: its top is drawn here, a quarter up (flat on small screens), so a snowfield merges into few quads */
                         l = lit[p + sn];
                         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
-                        mask[v][u] = 0x30000u | (uint32_t)l << 8 | BLOCKS[n].tex[2];
+                        mask[v][u] = 0x60000u | (uint32_t)l << 9 | BLOCKS[n].tex[2];
                         rows[v] |= (uint16_t)(1u << u);
                         any = 1;
                         continue;
@@ -629,7 +633,7 @@ void mesh_section(World *w, Column *c, int sy)
                     l = lit[p + sn];              /* sky << 4 | block: the renderer dims the sky part at night */
                     if (bi->emit) l |= 15;
                     if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
-                    mask[v][u] = 0x20000u | (uint32_t)l << 8 | tex;
+                    mask[v][u] = 0x40000u | (uint32_t)l << 9 | tex;
                     rows[v] |= (uint16_t)(1u << u);
                     any = 1;
                     if (smooth && !bi->liquid && !bi->emit && !smooth_even(fl, lit, p + sn, su, sv)) solo[v] |= (uint16_t)(1u << u);
@@ -666,11 +670,11 @@ void mesh_section(World *w, Column *c, int sy)
                 pos[a[0]] = (uint8_t)slice; pos[a[1]] = (uint8_t)u; pos[a[2]] = (uint8_t)v;
                 q.x = pos[0]; q.y = pos[1]; q.z = pos[2];
                 q.w = (uint8_t)qw; q.h = (uint8_t)qh; q.face = (uint8_t)f;
-                if (key & 0x10000u) {                      /* the top of thin snow, in quarter blocks */
+                if (key & 0x20000u) {                      /* the top of thin snow, in quarter blocks */
                     q.x = (uint8_t)(q.x * 4); q.y = (uint8_t)(q.y * 4 + (w->lean_mesh ? 4 : 5)); q.z = (uint8_t)(q.z * 4);
                     q.w = (uint8_t)(qw * 4); q.h = (uint8_t)(qh * 4); q.face = (uint8_t)(f | QUAD_FINE);
                 }
-                q.tex = (uint8_t)(key & 0xFF); q.light = (uint8_t)((key >> 8) & 0xFF);
+                quad_tex_set(&q, (int)(key & 0x1FF)); q.light = (uint8_t)((key >> 9) & 0xFF);
                 emit(w, s, q);
             }
         }
@@ -682,7 +686,7 @@ void mesh_section(World *w, Column *c, int sy)
 int quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach)
 {
     int sc = (q->face & QUAD_FINE) ? 1 : 4, k;
-    int32_t e = (q->w > q->h ? q->w : q->h) * sc, d = 0;
+    int32_t e = (q->w > QUAD_H(q) ? q->w : QUAD_H(q)) * sc, d = 0;
     int32_t p[3];                        /* quarter blocks from the eye to the quad's low corner */
     p[0] = floor_shift(rx, 10) + q->x * sc;
     p[1] = floor_shift(ry, 10) + q->y * sc;
@@ -780,7 +784,7 @@ int quad_view_in(const QuadView *qv, const QuadBase *b, const Quad *q)
 {
     int fine = q->face & QUAD_FINE, kx = fine ? 2 * q->x + 1 : 8 * q->x + 4, ky = fine ? 2 * q->y + 1 : 8 * q->y + 4,
         kz = fine ? 2 * q->z + 1 : 8 * q->z + 4;
-    fx32 r = (q->w > q->h ? q->w : q->h) * (fine ? 1024 : 4096) + 4096;
+    fx32 r = (q->w > QUAD_H(q) ? q->w : QUAD_H(q)) * (fine ? 1024 : 4096) + 4096;
     fx32 d = b->d + qv->t[0][0][kx] + qv->t[0][1][ky] + qv->t[0][2][kz];
     fx32 s = b->s + qv->t[1][0][kx] + qv->t[1][1][ky] + qv->t[1][2][kz];
     fx32 u = b->u + qv->t[2][0][kx] + qv->t[2][1][ky] + qv->t[2][2][kz];
@@ -806,6 +810,6 @@ int view_visible(fx32 rx, fx32 ry, fx32 rz, uint16_t yaw, int16_t pitch, fx32 ta
 int quad_in_view(const Frustum *v, const Quad *q, fx32 rx, fx32 ry, fx32 rz)
 {
     int sc = (q->face & QUAD_FINE) ? 1024 : 4096;
-    fx32 r = (q->w > q->h ? q->w : q->h) * sc + 4096;
+    fx32 r = (q->w > QUAD_H(q) ? q->w : QUAD_H(q)) * sc + 4096;
     return view_in(v, rx + q->x * sc + sc / 2, ry + q->y * sc + sc / 2, rz + q->z * sc + sc / 2, r);
 }

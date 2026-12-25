@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* 1.3.1: every face one texture (textures are 16 bits now, so a memset of bytes no longer does it) */
+static void tex_all(BlockInfo *b, int t) { int f; for (f = 0; f < 6; f++) b->tex[f] = (uint16_t)t; }
+
 #define BLK(disp, idn, pr, sol, opq, em, top, side, bot, dr, hd, tl, tr) \
     { disp, idn, pr, sol, opq, em, { side, side, top, bot, side, side }, dr, hd, tl, tr, SHAPE_CUBE, 0, 0, 0 }
 #define SHP(disp, idn, pr, tex, dr, hd, tl, tr, shape) \
@@ -93,7 +96,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     BLF("Ashstone",    "netherrack",     1, 1, T_NETHERRACK,    T_NETHERRACK,     T_NETHERRACK,    B_NETHERRACK,   4, TOOL_PICK,   1, 0),
     BLF("Wailing sand", "soul_sand",      1, 1, T_SOUL_SAND,     T_SOUL_SAND,      T_SOUL_SAND,     B_SOUL_SAND,    5, TOOL_SHOVEL, 0, 0),
     { "Lanternstone", "glowstone",     NULL, 1, 1, 15, { T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE, T_GLOWSTONE }, I_GLOWSTONE_DUST, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
-    /* 0.7.1: filling the gaps. New whole cubes are drawn as shapes (SHAPE_BLOCK), so they may use any texture number */
+    /* 0.7.1: filling the gaps. Whole cubes were drawn as shapes (SHAPE_BLOCK) to use textures past 63; 1.3.1: plain cubes again */
     PLANT("Oak sapling",    "oak_sapling",    T_OAK_SAPLING,    B_OAK_SAPLING,    0),
     PLANT("Birch sapling",  "birch_sapling",  T_BIRCH_SAPLING,  B_BIRCH_SAPLING,  0),
     PLANT("Spruce sapling", "spruce_sapling", T_SPRUCE_SAPLING, B_SPRUCE_SAPLING, 0),
@@ -101,22 +104,22 @@ BlockInfo BLOCKS[STATE_MAX] = {
     SHP("Stone slab",        "stone_slab",         "type=bottom",  T_SLAB_SIDE,      B_STONE_SLAB,     20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
     SHP("Sandstone slab",    "sandstone_slab",     "type=bottom",  T_SANDSTONE_SIDE, B_SANDSTONE_SLAB, 20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
     { "Smooth stone",  "smooth_stone",   NULL, 1, 1, 0, { T_SLAB_SIDE, T_SLAB_SIDE, T_SLAB_TOP, T_SLAB_TOP, T_SLAB_SIDE, T_SLAB_SIDE },
-      B_STONE_SLAB, 20, TOOL_PICK, 1, SHAPE_BLOCK, 0, 0, 0 },          /* two stone slabs, one on the other: breaks into both */
+      B_STONE_SLAB, 20, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },          /* two stone slabs, one on the other: breaks into both */
     { "Jack o'lantern", "jack_o_lantern", "facing=south", 1, 1, 15, { T_PUMPKIN_SIDE, T_PUMPKIN_SIDE, T_PUMPKIN_TOP, T_PUMPKIN_TOP, T_JACK_FACE, T_PUMPKIN_SIDE },
-      B_JACK_O_LANTERN, 10, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_JACK_O_LANTERN, 10, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Iron block",    "iron_block",     NULL, 1, 1, 0, { T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK },
-      B_IRON_BLOCK, 50, TOOL_PICK, 2, SHAPE_BLOCK, 0, 0, 0 },
+      B_IRON_BLOCK, 50, TOOL_PICK, 2, SHAPE_CUBE, 0, 0, 0 },
     { "Gold block",    "gold_block",     NULL, 1, 1, 0, { T_GOLD_BLOCK, T_GOLD_BLOCK, T_GOLD_BLOCK, T_GOLD_BLOCK, T_GOLD_BLOCK, T_GOLD_BLOCK },
-      B_GOLD_BLOCK, 30, TOOL_PICK, 3, SHAPE_BLOCK, 0, 0, 0 },
+      B_GOLD_BLOCK, 30, TOOL_PICK, 3, SHAPE_CUBE, 0, 0, 0 },
     { "Diamond block", "diamond_block",  NULL, 1, 1, 0, { T_DIAMOND_BLOCK, T_DIAMOND_BLOCK, T_DIAMOND_BLOCK, T_DIAMOND_BLOCK, T_DIAMOND_BLOCK, T_DIAMOND_BLOCK },
-      B_DIAMOND_BLOCK, 50, TOOL_PICK, 3, SHAPE_BLOCK, 0, 0, 0 },
+      B_DIAMOND_BLOCK, 50, TOOL_PICK, 3, SHAPE_CUBE, 0, 0, 0 },
     { "Lapis block",   "lapis_block",    NULL, 1, 1, 0, { T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK, T_LAPIS_BLOCK },
-      B_LAPIS_BLOCK, 30, TOOL_PICK, 2, SHAPE_BLOCK, 0, 0, 0 },
+      B_LAPIS_BLOCK, 30, TOOL_PICK, 2, SHAPE_CUBE, 0, 0, 0 },
     /* 0.7.3: birch and spruce planks, slabs and stairs (Beta made every log into oak planks) */
     { "Birch planks",  "birch_planks",   NULL, 1, 1, 0, { T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS },
-      B_BIRCH_PLANKS, 20, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_BIRCH_PLANKS, 20, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Spruce planks", "spruce_planks",  NULL, 1, 1, 0, { T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS },
-      B_SPRUCE_PLANKS, 20, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_SPRUCE_PLANKS, 20, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     SHP("Birch slab",     "birch_slab",     "type=bottom",  T_BIRCH_PLANKS,  B_BIRCH_SLAB,    20, TOOL_AXE, 0, SHAPE_SLAB_LOW),
     SHP("Spruce slab",    "spruce_slab",    "type=bottom",  T_SPRUCE_PLANKS, B_SPRUCE_SLAB,   20, TOOL_AXE, 0, SHAPE_SLAB_LOW),
     SHP("Birch stairs",   "birch_stairs",   "facing=south", T_BIRCH_PLANKS,  B_BIRCH_STAIRS,  20, TOOL_AXE, 0, SHAPE_STAIRS_S),
@@ -129,14 +132,14 @@ BlockInfo BLOCKS[STATE_MAX] = {
     RS("Spruce plate",    "spruce_pressure_plate", "powered=false",       0, T_SPRUCE_PLANKS, B_SPRUCE_PLATE,  5, SHAPE_PLATE),
     /* 0.7.3: a sponge does nothing in Beta; a cobweb holds whatever walks into it and gives string */
     { "Sponge",        "sponge",         NULL, 1, 1, 0, { T_SPONGE, T_SPONGE, T_SPONGE, T_SPONGE, T_SPONGE, T_SPONGE },
-      B_SPONGE, 6, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_SPONGE, 6, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Cobweb",        "cobweb",         NULL, 0, 0, 0, { T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB, T_COBWEB },
       I_STRING, 40, TOOL_SWORD, 0, SHAPE_CROSS, 0, 0, 0 },
-    /* 0.8: home and farming. Whole cubes are drawn as shapes, as in 0.7.1 */
+    /* 0.8: home and farming (1.3.1: its whole cubes are plain cubes, which merge) */
     { "Bed",         "bed",          "facing=south,part=foot", 1, 0, 0, { T_BED_SIDE, T_BED_SIDE, T_BED_FOOT, T_PLANKS, T_BED_SIDE, T_BED_SIDE },
       B_BED, 2, TOOL_NONE, 0, SHAPE_SLAB_LOW, 0, 0, 0 },
     { "Farmland",    "farmland",     "moisture=0", 1, 1, 0, { T_DIRT, T_DIRT, T_FARMLAND_DRY, T_DIRT, T_DIRT, T_DIRT },
-      B_DIRT, 6, TOOL_SHOVEL, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_DIRT, 6, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Wheat",       "wheat",        "age=0", 0, 0, 0, { T_WHEAT, T_WHEAT, T_WHEAT, T_WHEAT, T_WHEAT, T_WHEAT },
       I_SEEDS, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
     { "Cake",        "cake",         "bites=0", 1, 0, 0, { T_CAKE_SIDE, T_CAKE_SIDE, T_CAKE_TOP, T_CAKE_SIDE, T_CAKE_SIDE, T_CAKE_SIDE },
@@ -150,13 +153,13 @@ BlockInfo BLOCKS[STATE_MAX] = {
     { "Wall sign",   "wall_sign",    "facing=south", 0, 0, 0, { T_SIGN, T_SIGN, T_SIGN, T_SIGN, T_SIGN, T_SIGN },
       B_SIGN, 10, TOOL_AXE, 0, SHAPE_WSIGN_S, 0, 0, BF_ATTACH },
     { "Bookshelf",   "bookshelf",    NULL, 1, 1, 0, { T_BOOKSHELF, T_BOOKSHELF, T_PLANKS, T_PLANKS, T_BOOKSHELF, T_BOOKSHELF },
-      I_BOOK, 15, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      I_BOOK, 15, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Painting",    "painting",     "facing=south,art=0", 0, 0, 0, { T_PAINTING_BACK, T_PAINTING_BACK, T_PAINTING_BACK, T_PAINTING_BACK, T_PAINTING, T_PAINTING_BACK },
       B_PAINTING, 0, TOOL_NONE, 0, SHAPE_PANEL_Z0, 0, 0, BF_ATTACH },
     { "Trapdoor",    "trapdoor",     "facing=south,open=false", 1, 0, 0, { T_TRAPDOOR, T_TRAPDOOR, T_TRAPDOOR, T_TRAPDOOR, T_TRAPDOOR, T_TRAPDOOR },
       B_TRAPDOOR, 30, TOOL_AXE, 0, SHAPE_PLATE, 0, 0, 0 },
 #define WOOL(disp, idn, c) { disp, idn, NULL, 1, 1, 0, { T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1, T_DYED_WOOL + c - 1 }, \
-                             B_ORANGE_WOOL + c - 1, 8, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 }
+                             B_ORANGE_WOOL + c - 1, 8, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 }
     WOOL("Orange wool", "orange_wool", 1), WOOL("Magenta wool", "magenta_wool", 2), WOOL("Light blue wool", "light_blue_wool", 3),
     WOOL("Yellow wool", "yellow_wool", 4), WOOL("Lime wool", "lime_wool", 5), WOOL("Pink wool", "pink_wool", 6),
     WOOL("Gray wool", "gray_wool", 7), WOOL("Light gray wool", "light_gray_wool", 8), WOOL("Cyan wool", "cyan_wool", 9),
@@ -169,7 +172,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     { "Fire",        "fire",         "age=0", 0, 0, 15, { T_FIRE, T_FIRE, T_FIRE, T_FIRE, T_FIRE, T_FIRE },
       B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_REPLACE },
     { "TNT",         "tnt",          NULL, 1, 1, 0, { T_TNT_SIDE, T_TNT_SIDE, T_TNT_TOP, T_TNT_BOTTOM, T_TNT_SIDE, T_TNT_SIDE },
-      B_TNT, 0, TOOL_NONE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_TNT, 0, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Rail",        "rail",         "shape=north_south", 0, 0, 0, { T_RAIL, T_RAIL, T_RAIL, T_RAIL, T_RAIL, T_RAIL },
       B_RAIL, 7, TOOL_PICK, 0, SHAPE_FLAT, 0, 0, BF_ATTACH },
     { "Powered rail", "powered_rail", "shape=north_south,powered=false", 0, 0, 0, { T_POWERED_RAIL, T_POWERED_RAIL, T_POWERED_RAIL, T_POWERED_RAIL, T_POWERED_RAIL, T_POWERED_RAIL },
@@ -177,22 +180,22 @@ BlockInfo BLOCKS[STATE_MAX] = {
     { "Detector rail", "detector_rail", "shape=north_south,powered=false", 0, 0, 0, { T_DETECTOR_RAIL, T_DETECTOR_RAIL, T_DETECTOR_RAIL, T_DETECTOR_RAIL, T_DETECTOR_RAIL, T_DETECTOR_RAIL },
       B_DETECTOR_RAIL, 7, TOOL_PICK, 0, SHAPE_FLAT, 0, 0, BF_ATTACH },
     { "Note block",  "note_block",   NULL, 1, 1, 0, { T_NOTE_BLOCK, T_NOTE_BLOCK, T_NOTE_BLOCK, T_NOTE_BLOCK, T_NOTE_BLOCK, T_NOTE_BLOCK },
-      B_NOTE_BLOCK, 8, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_NOTE_BLOCK, 8, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Jukebox",     "jukebox",      NULL, 1, 1, 0, { T_JUKEBOX_SIDE, T_JUKEBOX_SIDE, T_JUKEBOX_TOP, T_JUKEBOX_SIDE, T_JUKEBOX_SIDE, T_JUKEBOX_SIDE },
-      B_JUKEBOX, 20, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_JUKEBOX, 20, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Dispenser",   "dispenser",    "facing=south", 1, 1, 0, { T_FURNACE_SIDE, T_FURNACE_SIDE, T_FURNACE_TOP, T_FURNACE_TOP, T_DISPENSER_FRONT, T_FURNACE_SIDE },
-      B_DISPENSER, 35, TOOL_PICK, 1, SHAPE_BLOCK, 0, 0, 0 },
+      B_DISPENSER, 35, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
     /* 0.9.3: Beta's locked chest: a chest that gives full light, breaks at a touch and is gone at its first random tick */
     { "Locked chest", "locked_chest", "facing=south", 1, 1, 15, { T_CHEST_SIDE, T_CHEST_SIDE, T_CHEST_TOP, T_CHEST_TOP, T_CHEST_FRONT, T_CHEST_SIDE },
       B_LOCKED_CHEST, 0, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     /* 0.9.7: a huge mushroom (bone meal on a mushroom), as Beta 1.8 has them. Whole cubes drawn as shapes, so their
      * textures may sit past 64; a cap shows its gills underneath and drops 0 to 2 mushrooms (sim.c), a stem nothing */
     { "Brown mushroom block", "brown_mushroom_block", NULL, 1, 1, 0, { T_BROWN_CAP, T_BROWN_CAP, T_BROWN_CAP, T_MUSH_PORES, T_BROWN_CAP, T_BROWN_CAP },
-      B_BROWN_MUSHROOM, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_BROWN_MUSHROOM, 2, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Red mushroom block", "red_mushroom_block", NULL, 1, 1, 0, { T_RED_CAP, T_RED_CAP, T_RED_CAP, T_MUSH_PORES, T_RED_CAP, T_RED_CAP },
-      B_RED_MUSHROOM, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },
+      B_RED_MUSHROOM, 2, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Mushroom stem", "mushroom_stem", NULL, 1, 1, 0, { T_MUSH_STEM, T_MUSH_STEM, T_MUSH_PORES, T_MUSH_PORES, T_MUSH_STEM, T_MUSH_STEM },
-      B_AIR, 2, TOOL_AXE, 0, SHAPE_BLOCK, 0, 0, 0 },    /* 1.3: new stones and ores. The mesh key now holds any texture, so these are plain cubes that merge into big quads.
+      B_AIR, 2, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },    /* 1.3: new stones and ores. The mesh key now holds any texture, so these are plain cubes that merge into big quads.
      * Deepslate is shown as shale (Minecraft's own word stays only in the saved name, for later conversion) */
 #define CUBE(disp, idn, tex, dr, hd, tl, tr) \
     { disp, idn, NULL, 1, 1, 0, { tex, tex, tex, tex, tex, tex }, dr, hd, tl, tr, SHAPE_CUBE, 0, 0, 0 }
@@ -227,7 +230,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_TINTED_GLASS, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },           /* see-through as glass is, but no light passes (LIGHT_COST) */
 #undef CUBE
 };
-typedef char tex_fits_quad[T_COUNT <= 256 ? 1 : -1];   /* 1.3: a quad keeps its texture in a byte, as the mesh key does */
+typedef char tex_fits_quad[T_COUNT <= 512 ? 1 : -1];   /* 1.3.1: a quad and the mesh key keep 9 bits of texture */
 typedef char blocks_fit_below_items[(int)B_COUNT <= (int)I_STICK ? 1 : -1];
 int STATE_COUNT = B_COUNT;
 
@@ -333,7 +336,7 @@ static void shaped_states(void)
         snprintf(door[k], sizeof(door[k]), "facing=%s,half=%s,open=%s", FACING[f], h ? "upper" : "lower", o ? "true" : "false");
         b = add_state(B_DOOR, door[k]);
         b->shape = o ? OPEN[f] : SHUT[f];
-        if (h) memset(b->tex, T_DOOR_TOP, 6);
+        if (h) tex_all(b, T_DOOR_TOP);
     }
     for (f = 0; f < 4; f++) {
         BlockInfo *b;
@@ -409,13 +412,13 @@ static void redstone_states(void)
         if (!k && f == 4) continue;
         snprintf(rtorch[i], sizeof(rtorch[i]), "facing=%s,lit=%s", DIR6[d], k ? "false" : "true");
         b = add_state(B_REDSTONE_TORCH, rtorch[i++]);
-        if (k) { memset(b->tex, T_RTORCH_OFF, 6); b->emit = 0; }
+        if (k) { tex_all(b, T_RTORCH_OFF); b->emit = 0; }
         if (d < 4) wall_torch(b, d, k ? T_RTORCH_OFF_LEAN : T_RTORCH_ON_LEAN);
     }
     for (p = 1; p <= 15; p++) {
         snprintf(wire[p], sizeof(wire[p]), "power=%d", p);
         b = add_state(B_WIRE, wire[p]);
-        memset(b->tex, T_WIRE_ON, 6);
+        tex_all(b, T_WIRE_ON);
         b->level = (uint8_t)p;                     /* the renderer can dim the dust by its power */
     }
     for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 5; f++) {
@@ -424,7 +427,7 @@ static void redstone_states(void)
         snprintf(lever[i], sizeof(lever[i]), "facing=%s,powered=%s", DIR6[d], k ? "true" : "false");
         b = add_state(B_LEVER, lever[i++]);
         b->shape = d < 4 ? KNOB[d] : SHAPE_KNOB_DOWN;
-        if (k) memset(b->tex, T_LEVER_ON, 6);
+        if (k) tex_all(b, T_LEVER_ON);
     }
     for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 4; f++) {
         if (!k && !f) continue;
@@ -448,7 +451,7 @@ static void redstone_states(void)
             if (!k && f == 4) continue;
             snprintf(pist[p][i], sizeof(pist[p][i]), "facing=%s,extended=%s", DIR6[f], k ? "true" : "false");
             b = add_state(base, pist[p][i++]);
-            memset(b->tex, T_PISTON_SIDE, 6);
+            tex_all(b, T_PISTON_SIDE);
             b->tex[FACE[f]] = k ? T_PISTON_INNER : p ? T_STICKY_FACE : T_PISTON_FACE;
             b->tex[FACE[f] ^ 1] = T_PISTON_BACK;
             if (k) { b->shape = PBASE[f]; b->opaque = 0; }
@@ -459,7 +462,7 @@ static void redstone_states(void)
         if (!k && f == 4) continue;
         snprintf(head[i], sizeof(head[i]), "facing=%s,type=%s", DIR6[f], k ? "sticky" : "normal");
         b = add_state(B_PISTON_HEAD, head[i++]);
-        memset(b->tex, T_PISTON_SIDE, 6);
+        tex_all(b, T_PISTON_SIDE);
         b->tex[FACE[f]] = k ? T_STICKY_FACE : T_PISTON_FACE;
         b->shape = PHEAD[f];
     }
@@ -475,7 +478,7 @@ static void redstone_states(void)
             snprintf(door[i], sizeof(door[i]), "facing=%s,half=%s,open=%s,powered=true", DIR6[f], h ? "upper" : "lower", o ? "true" : "false");
             b = add_state(B_DOOR, door[i]);
             b->shape = o ? OPEN[f] : SHUT[f];
-            if (h) memset(b->tex, T_DOOR_TOP, 6);
+            if (h) tex_all(b, T_DOOR_TOP);
         }
     }
 }
@@ -500,7 +503,7 @@ static void gap_states(void)
                      o ? "true" : "false", p ? ",powered=true" : "");
             b = add_state(B_IRON_DOOR, door[p][i]);
             b->shape = o ? OPEN[f] : SHUT[f];
-            if (h) memset(b->tex, T_IRON_DOOR_TOP, 6);
+            if (h) tex_all(b, T_IRON_DOOR_TOP);
         }
     add_state(B_LEAVES, "persistent=true");           /* leaves the player put down never decay */
     add_state(B_BIRCH_LEAVES, "persistent=true");
@@ -540,7 +543,7 @@ static void wood_states(void)
             for (w = 0; w < 2; w++) {
                 BlockInfo *b = add_state(w ? B_SPRUCE_DOOR : B_BIRCH_DOOR, door[p][i]);
                 b->shape = o ? OPEN[f] : SHUT[f];
-                if (h) memset(b->tex, w ? T_SPRUCE_DOOR_TOP : T_BIRCH_DOOR_TOP, 6);
+                if (h) tex_all(b, w ? T_SPRUCE_DOOR_TOP : T_BIRCH_DOOR_TOP);
             }
         }
     for (k = 0, i = 0; k < 2; k++) for (f = 0; f < 4; f++) {
@@ -574,7 +577,7 @@ static void home_states(void)
     for (k = 1; k < 8; k++) {
         snprintf(age[k], sizeof(age[k]), "age=%d", k);
         b = add_state(B_WHEAT, age[k]);
-        memset(b->tex, T_WHEAT + k, 6);
+        tex_all(b, T_WHEAT + k);
         b->level = (uint8_t)k;
         if (k == 7) b->drop = I_WHEAT;
     }
@@ -598,7 +601,7 @@ static void home_states(void)
             if (!f && !k) continue;
             snprintf(art[f * 4 + k], sizeof(art[0]), "facing=%s,art=%d", FACING[f], k);
             b = add_state(B_PAINTING, art[f * 4 + k]);
-            memset(b->tex, T_PAINTING_BACK, 6);
+            tex_all(b, T_PAINTING_BACK);
             b->tex[FRONT[f]] = (uint8_t)(T_PAINTING + k);
             b->shape = SHUT[f];
             b->level = (uint8_t)k;
@@ -629,12 +632,12 @@ static const char *const RAIL_SHAPE[10] = { "north_south", "east_west", "ascendi
                                             "ascending_south", "south_east", "south_west", "north_west", "north_east" };
 static void rail_look(BlockInfo *b, int sh, int on)
 {
-    uint8_t t = b->tex[0];
+    int t = b->tex[0];
     if (t == T_POWERED_RAIL_ON || t == T_DETECTOR_RAIL_ON) t--;
     if (t == T_RAIL_CORNER) t = T_RAIL;
     if (sh >= 6) t = T_RAIL_CORNER;
     else if (on) t++;
-    memset(b->tex, t, 6);
+    tex_all(b, t);
     b->level = (uint8_t)sh;
     b->shape = sh >= 2 && sh <= 5 ? SHAPE_RAIL_UP : SHAPE_FLAT;
 }
@@ -718,7 +721,7 @@ static void looks_states(void)
         BlockInfo *b;
         snprintf(art[f][k], sizeof(art[f][k]), "facing=%s,art=%d", FACING[f], 4 + k);
         b = add_state(B_PAINTING, art[f][k]);
-        memset(b->tex, T_PAINTING_BACK, 6);
+        tex_all(b, T_PAINTING_BACK);
         b->shape = (uint8_t)(SHAPE_ART_S + f);
         b->level = (uint8_t)(4 + k);
     }
@@ -727,7 +730,7 @@ static void looks_states(void)
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
-    static const struct { bid_t base; const char *props; uint8_t tex[6]; } X[] = {
+    static const struct { bid_t base; const char *props; uint16_t tex[6]; } X[] = {
         { B_LOG, "axis=x", { T_LOG_TOP, T_LOG_TOP, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE } },
         { B_LOG, "axis=z", { T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_SIDE, T_LOG_TOP, T_LOG_TOP } },
         { B_BIRCH_LOG,  "axis=x", { T_LOG_TOP, T_LOG_TOP, T_BIRCH_SIDE, T_BIRCH_SIDE, T_BIRCH_SIDE, T_BIRCH_SIDE } },
@@ -743,7 +746,7 @@ void registry_init(void)
         { B_CHEST,   "facing=west",  { C, K, V, V, C, C } },
     };
     /* 0.9.3: after every older state, so none of them moves */
-    static const struct { const char *props; uint8_t tex[6]; } LOCKED[] = {
+    static const struct { const char *props; uint16_t tex[6]; } LOCKED[] = {
         { "facing=north", { C, C, V, V, C, K } }, { "facing=east", { K, C, V, V, C, C } }, { "facing=west", { C, K, V, V, C, C } },
     };
     unsigned i;
@@ -754,7 +757,7 @@ void registry_init(void)
         BlockInfo *b = &BLOCKS[STATE_COUNT++];
         *b = BLOCKS[X[i].base];
         b->props = X[i].props;
-        memcpy(b->tex, X[i].tex, 6);
+        memcpy(b->tex, X[i].tex, sizeof(b->tex));
     }
     shaped_states();
     world_states();
