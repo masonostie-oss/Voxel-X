@@ -723,7 +723,7 @@ int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t ou
         if (gen >= 6) g6_nether(seed, cx, sy, cz, out);   /* 0.9.5: fire and mushrooms, new worlds only */
         return 1;
     }
-    if (gen >= 6) lamps = gen6_section(seed, cx, sy, cz, out);   /* 0.9.5 */
+    if (gen >= 6) { g6_gen = gen; lamps = gen6_section(seed, cx, sy, cz, out); }   /* 0.9.5; 1.5: terrain 8 has its own trees */
     else if (gen >= 2) lamps = gen2_section(seed, gen, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
     if (gen >= 7) lamps |= g7_extras(seed, cx, sy, cz, out);    /* 1.3: new stones, copper, emerald, nitre and geodes */

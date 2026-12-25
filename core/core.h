@@ -20,8 +20,9 @@
 #define TALL_H       (SECS_TALL * SEC_N)
 #define SEC_BIT(sy)  (1u << ((sy) + SEC_BELOW))   /* 1.2.3: a section's bit in Column.unsaved */
 #define SEA_LEVEL    63
-#define GEN_VERSION  7                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
-                                       * 1.3: 7 (terrain 6 with the new stones and ores). 1.6 (terrain 8): the menu scene
+#define GEN_VERSION  8                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+                                       * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
+                                       * Later terrains: the menu scene
                                        * (app/pano.h) is drawn from PANO_GEN: raise it, pick a place and make title-pic again */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
 
@@ -220,6 +221,14 @@ extern uint8_t WOOD_OF_[], WOOD_PART_[];  /* by default state id, filled by regi
 #define IS_GATE(b)   (WOOD_PART(b) == WP_GATE)                               /* 1.4: default states only */
 #define IS_BUD(b)    ((b) >= B_SMALL_AMETHYST_BUD && (b) <= B_LARGE_AMETHYST_BUD)            /* 1.4.1 */
 #define IS_STRIPPED_LOG(b) (WOOD_PART(b) == WP_STRIPPED)         /* 1.4: default states only */
+/* 1.5: the new woods' trees (core/tree.c). put gets each block: TP_LEAF fills air, TP_LOG goes anywhere above the ground,
+ * TP_BRANCH into air, leaves or plants, TP_ROOT is a big trunk's first log, which may sit in the ground */
+enum { TS_JUNGLE, TS_JUNGLE_BIG, TS_ACACIA, TS_DARK_OAK, TS_DARK_OAK_BIG };
+enum { TP_LEAF, TP_LOG, TP_BRANCH, TP_ROOT };
+typedef void (*TreePut)(void *ctx, int x, int y, int z, bid_t id, int how);
+void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ctx);   /* h: the ground under it */
+int  tree_height(int kind, uint32_t r);         /* the highest block above the ground */
+int  tree_reach(int kind);                      /* the farthest block from the trunk, sideways */
 #define IS_TRAPDOOR(b) (WOOD_PART(b) == WP_TRAPDOOR)             /* 1.5: one of each wood; default states only */
 #define IS_SIGN_POST(b) (WOOD_PART(b) == WP_SIGN)
 #define IS_WALL_SIGN(b) (WOOD_PART(b) == WP_WALL_SIGN)

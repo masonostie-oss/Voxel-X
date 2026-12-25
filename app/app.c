@@ -1319,7 +1319,7 @@ static int new_gen(void)
     return gen[A.new_terrain < n ? A.new_terrain : 0];
 }
 
-static const char *terrain_name(int gen) { return gen <= TERRAIN_BETA ? "Beta" : gen == GEN_VERSION ? "Default" : "Classic"; }
+static const char *terrain_name(int gen) { return gen <= TERRAIN_BETA ? "Beta" : gen >= 7 ? "Default" : "Classic"; }   /* 1.5: 7 and 8 both */
 
 static void create_world(void)
 {

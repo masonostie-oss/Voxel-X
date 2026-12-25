@@ -1518,8 +1518,8 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
     bid_t there = world_get(w, r->x, r->y, r->z), above = world_get(w, r->x, r->y + 1, r->z);
     int base = state_base(there);
     const ItemInfo *t = item_info(it);
-    if (t && t->tool == TOOL_AXE && IS_LOG(base)) {   /* 1.4: strip the bark */
-        bid_t to = WOOD_BLOCK(WOOD_OF(base), WP_STRIPPED);
+    if (t && t->tool == TOOL_AXE && (IS_LOG(base) || IS_BARK(base))) {   /* 1.4: strip the bark (1.5: of bark too) */
+        bid_t to = WOOD_BLOCK(WOOD_OF(base), IS_BARK(base) ? WP_STRIPPED_BARK : WP_STRIPPED);
         if (BLOCKS[there].props) to = (bid_t)state_with(to, BLOCKS[there].props);   /* lying the same way */
         if (!set_block(w, s, r->x, r->y, r->z, to)) return 0;
         *ev = SIM_EV_PLACED;
@@ -2064,6 +2064,58 @@ static int grow_big_oak(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint3
     return 1;
 }
 
+
+/* 1.5: the new woods grow through tree.c. A jungle or dark oak sapling with three more of its kind in a square grows
+ * the big tree there, or nothing if it has no room (the saplings stay); alone it grows the small one */
+typedef struct { World *w; Sim *s; int place, ok, sap; } Grow15;
+static void grow15_put(void *ctx, int x, int y, int z, bid_t id, int how)
+{
+    Grow15 *g = (Grow15 *)ctx;
+    bid_t at = world_get(g->w, x, y, z);
+    int base = state_base(at);
+    if (!g->place) {
+        if (y < 1 || y >= WORLD_H) { g->ok = 0; return; }
+        if (how == TP_LEAF || base == g->sap) return;
+        if (how == TP_ROOT) return;
+        if (!room_for_log(g->w, x, y, z)) g->ok = 0;
+        return;
+    }
+    if (how == TP_LEAF) { if (at == B_AIR || (BLOCKS[at].flags & BF_REPLACE)) set_block(g->w, g->s, x, y, z, id); return; }
+    if (how == TP_ROOT) {
+        if (base == B_GRASS) set_block(g->w, g->s, x, y, z, B_DIRT);
+        else if (at == B_AIR || (BLOCKS[at].flags & BF_REPLACE)) set_block(g->w, g->s, x, y, z, id);
+        return;
+    }
+    set_block(g->w, g->s, x, y, z, id);
+}
+static int grow_tree15(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind, uint32_t r)
+{
+    Grow15 g;
+    int w8 = WOOD_OF(kind), shape = w8 == WOOD_JUNGLE ? TS_JUNGLE : w8 == WOOD_ACACIA ? TS_ACACIA : TS_DARK_OAK, i;
+    int32_t ox = x, oz = z;
+    if (w8 != WOOD_ACACIA) for (i = 0; i < 4; i++) {    /* the square it is part of, if any */
+        int32_t ax = x - (i & 1), az = z - (i >> 1);
+        if (state_base(world_get(w, ax, y, az)) == kind && state_base(world_get(w, ax + 1, y, az)) == kind
+            && state_base(world_get(w, ax, y, az + 1)) == kind && state_base(world_get(w, ax + 1, y, az + 1)) == kind) {
+            ox = ax; oz = az; shape = w8 == WOOD_JUNGLE ? TS_JUNGLE_BIG : TS_DARK_OAK_BIG;
+            break;
+        }
+    }
+    if (!in_area(s, ox, oz, tree_reach(shape) + 1) || y + tree_height(shape, r) >= WORLD_H) return 0;
+    g.w = w; g.s = s; g.place = 0; g.ok = 1; g.sap = kind;
+    tree_shape(shape, r, ox, y - 1, oz, grow15_put, &g);
+    if (!g.ok) return 0;
+    g.place = 1;
+    for (i = 0; i < 4; i++) {                           /* the saplings go, the ground under them turns to dirt */
+        int32_t ax = ox + (i & 1), az = oz + (i >> 1);
+        if (i && shape != TS_JUNGLE_BIG && shape != TS_DARK_OAK_BIG) break;
+        if (state_base(world_get(w, ax, y, az)) == kind) set_block(w, s, ax, y, az, B_AIR);
+        if (state_base(world_get(w, ax, y - 1, az)) == B_GRASS) set_block(w, s, ax, y - 1, az, B_DIRT);
+    }
+    tree_shape(shape, r, ox, y - 1, oz, grow15_put, &g);
+    return 1;
+}
+
 /* the tree a sapling becomes: the same shapes the world makes, if there is room */
 static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind, uint32_t r)
 {
@@ -2073,6 +2125,7 @@ static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind
     bid_t leaves = kind == B_BIRCH_SAPLING ? B_BIRCH_LEAVES : kind == B_SPRUCE_SAPLING ? B_SPRUCE_LEAVES : B_LEAVES;
     if (kind == B_SPRUCE_SAPLING) trunk += 2;
     if (kind == B_BIRCH_SAPLING) trunk += 1;
+    if (WOOD_OF(kind) >= WOOD_JUNGLE) return grow_tree15(w, s, x, y, z, kind, r);   /* 1.5 */
     /* 0.9.3: a tree only grows where all of it lands in the 3 x 3 columns (a big oak reaches 5 out, others 2), or what it
      * could place would depend on the view distance; the sapling waits for the player to come nearer */
     if (kind == B_OAK_SAPLING && (r >> 8) % 10 == 0) return in_area(s, x, z, 5) && grow_big_oak(w, s, x, y, z, r * 0x9E3779B1u);   /* 0.9: as in Beta */

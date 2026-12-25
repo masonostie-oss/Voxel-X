@@ -223,12 +223,14 @@ static int top3(const Col3 *c)
 }
 
 /* ---- the column cache: everything the 8 sections of a column share ---- */
-enum { TK_OAK, TK_BIRCH, TK_SPRUCE, TK_BIG };
+enum { TK_OAK, TK_BIRCH, TK_SPRUCE, TK_BIG, TK_15 };   /* 1.5: TK_15 + a TS_ kind of tree.c, terrain 8 only */
+int g6_gen = 7;                       /* 1.5: the terrain being made (gen_section sets it), 8 for the new woods */
 typedef struct { int16_t x, z, h; uint8_t kind, trunk; uint32_t r; } Tree;
 
 typedef struct {
     G6Col c;                          /* first: what gen6.h shows */
     uint32_t used;
+    int gen;                          /* 1.5: 7 or 8; only the trees differ */
     int lat_ok, ntree;
     GPt g[GN][GN];                    /* [z][x], x and z from -8 */
     int16_t lat[GN][GN][Y3_N];
@@ -330,9 +332,15 @@ static void emit(Emit *e, int x, int y, int z, bid_t id, int how)
     }
 }
 
+static void emit15(void *ctx, int x, int y, int z, bid_t id, int how)
+{
+    emit((Emit *)ctx, x, y, z, id, how == TP_LEAF ? PUT_LEAF : how == TP_BRANCH ? PUT_BRANCH : PUT_LOG);
+}
+
 static void tree_emit(const Tree *t, Emit *e)
 {
     int x = t->x, z = t->z, h = t->h, T = t->trunk, dy, a, b;
+    if (t->kind >= TK_15) { tree_shape(t->kind - TK_15, t->r, x, h, z, emit15, e); return; }   /* 1.5, terrain 8 */
     if (t->kind == TK_BIG) {                            /* gen.c's big oak shape */
         BigOak o;
         int c, s, bx, by, bz;
@@ -396,16 +404,17 @@ static int32_t floor5(int32_t v) { return v >= 0 ? v / 5 : -((-v + 4) / 5); }
 
 static void find_trees(Col *k, uint64_t seed)
 {
-    int32_t ox = k->c.cx * 16, oz = k->c.cz * 16, i0 = floor5(ox - 5), j0 = floor5(oz - 5), i1 = floor5(ox + 20), j1 = floor5(oz + 20), i, j;
+    int g8 = k->gen, m = g8 ? 7 : 5;                    /* 1.5: terrain 8's trees reach 7 out, so look 2 further */
+    int32_t ox = k->c.cx * 16, oz = k->c.cz * 16, i0 = floor5(ox - m), j0 = floor5(oz - m), i1 = floor5(ox + 15 + m), j1 = floor5(oz + 15 + m), i, j;
     k->ntree = 0;
     for (j = j0; j <= j1; j++) for (i = i0; i <= i1; i++) {
         uint32_t c = h3(seed, i, 9, j, S_TREE), s;
         int x = i * 5 + (int)(c & 3) - ox, z = j * 5 + (int)((c >> 2) & 3) - oz, H, d, steep = 0, T, kind;
         ColR r, rn;
         Tree *t;
-        if (x < -5 || x > 20 || z < -5 || z > 20 || k->ntree >= 64) continue;
+        if (x < -m || x > 15 + m || z < -m || z > 15 + m || k->ntree >= 64) continue;
         col_rel(k, seed, x, z, &r);
-        if (pick(c >> 8, 100) >= tree_chance(r.biome)) continue;
+        if (pick(c >> 8, 100) >= tree_chance(r.biome) + (g8 && r.biome == BIOME_SAVANNA ? 6 : 0) - (g8 && r.biome == BIOME_RAINFOREST ? 15 : 0)) continue;
         H = top_rel(k, seed, x, z, &r);
         s = h3(seed, ox + x, 10, oz + z, S_TREE + 1);
         T = 4 + pick(s, 3);
@@ -417,6 +426,15 @@ static void find_trees(Col *k, uint64_t seed)
         default: kind = pick(s >> 8, 10) == 0 ? TK_BIG : TK_OAK; break;
         }
         if (kind == TK_BIRCH) T += 1;
+        if (g8) {                                       /* 1.5: terrain 8, the right trees in their places */
+            int32_t X = ox + x, Z = oz + z;
+            int dark = r.biome == BIOME_FOREST && h3(seed, X >> 5, 13, Z >> 5, S_TREE + 2) % 10 < 4;   /* thick patches of dark oak */
+            int t15 = -1;
+            if (r.biome == BIOME_RAINFOREST) t15 = pick(s >> 12, 5) == 0 ? TS_JUNGLE_BIG : TS_JUNGLE;
+            else if (r.biome == BIOME_SAVANNA) t15 = TS_ACACIA;
+            else if (dark && pick(s >> 12, 10) < 6) t15 = pick(s >> 16, 3) == 0 ? TS_DARK_OAK : TS_DARK_OAK_BIG;
+            if (t15 >= 0) { kind = TK_15 + t15; T = tree_height(t15, s); }
+        }
         if (kind == TK_BIG) { BigOak o; big_oak_shape(s ^ 0x5A5A5A5Au, &o); T = o.trunk + 3; }
         if (H < SEA_LEVEL + 2 || H >= 106 || H + T + 4 > WORLD_H - 1 || !grassy(r.biome)) continue;
         for (d = 0; d < 4; d++) {                       /* no trees on stone cliffs */
@@ -426,7 +444,7 @@ static void find_trees(Col *k, uint64_t seed)
         if (steep || g6_open(seed, ox + x, H, oz + z)) continue;
         t = &k->tree[k->ntree++];
         t->x = (int16_t)x; t->z = (int16_t)z; t->h = (int16_t)H; t->kind = (uint8_t)kind; t->trunk = (uint8_t)T;
-        t->r = kind == TK_BIG ? s ^ 0x5A5A5A5Au : h3(seed, ox + x, 11, oz + z, S_LEAF);
+        t->r = kind == TK_BIG ? s ^ 0x5A5A5A5Au : kind >= TK_15 ? s : h3(seed, ox + x, 11, oz + z, S_LEAF);
     }
 }
 
@@ -569,10 +587,11 @@ static Col *col_get(uint64_t seed, int32_t cx, int32_t cz)
 {
     int i, old = 0;
     for (i = 0; i < NCOL; i++)
-        if (cols[i].c.ok && cols[i].c.seed == seed && cols[i].c.cx == cx && cols[i].c.cz == cz) { cols[i].used = ++col_clock; return &cols[i]; }
+        if (cols[i].c.ok && cols[i].c.seed == seed && cols[i].c.cx == cx && cols[i].c.cz == cz && cols[i].gen == (g6_gen >= 8)) { cols[i].used = ++col_clock; return &cols[i]; }
     for (i = 1; i < NCOL; i++) if (!cols[i].c.ok || (cols[old].c.ok && cols[i].used < cols[old].used)) old = i;
     cols[old].c.ok = 0;
     cols[old].used = ++col_clock;
+    cols[old].gen = g6_gen >= 8;
     return col_build(&cols[old], seed, cx, cz);
 }
 

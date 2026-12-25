@@ -21,6 +21,7 @@ typedef struct {
 
 /* ---- core/gen6.c ---- */
 const G6Col *g6_col(uint64_t seed, int32_t cx, int32_t cz);             /* cached: the last column asked for */
+extern int g6_gen;                    /* 1.5: the terrain gen6_section makes, 6 to 8 */
 int  gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* as gen_section */
 int  g6_surface(uint64_t seed, int32_t x, int32_t z);                    /* the ground height at one x, z */
 int  g6_biome(uint64_t seed, int32_t x, int32_t z);
