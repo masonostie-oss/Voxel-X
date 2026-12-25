@@ -66,14 +66,13 @@ static int crack_at(int t, int x, int y, int n)  /* 1.3.2 look: n short cracks, 
     }
     return 0;
 }
-static uint16_t stone_px(int x, int y)          /* 1.3.2 look: lighter and darker patches, two thin cracks, a few specks */
+static uint16_t stone_px(int x, int y)          /* 1.4 look: fine patches, one faint crack, a few specks, so a wall doesn't repeat */
 {
-    int t = T_STONE, v = q((vn(t, x, y, 4) - 128) / 6 + (vn(t + 11, x, y, 2) - 128) / 14, 5);
-    uint32_t h = th(t, x, y);
-    if (crack_at(t, x, y, 2)) v = -20;
-    else if (crack_at(t, x, (y + 1) & 15, 2)) v += 6;                         /* lit above a crack */
-    else if (h % 13 == 0) v -= 9;
-    else if (h % 17 == 0) v += 6;
+    uint32_t h = th(T_STONE, x, y);
+    int t = T_STONE, v = q((vn(t, x, y, 2) - 128) / 10 + (vn(t + 11, x, y, 4) - 128) / 14 + (int)(h % 5) - 2, 4);
+    if (crack_at(t, x, y, 1)) v -= 12;
+    else if (h % 11 == 0) v -= 8;
+    else if (h % 19 == 0) v += 6;
     return tone(126, 126, 130, v);
 }
 
@@ -532,9 +531,9 @@ void tex_generate(int t, uint16_t out[256])
             }
         } break;
         case T_DIRT: {                                                    /* 1.3.2 look: crumbly earth, a few small stones */
-            int v = q((vn(t, x, y, 4) - 128) / 7 + (vn(t + 1, x, y, 2) - 128) / 11, 4) - 3;
-            if (h % 37 == 0) c = rgb(108, 98, 90);                        /* a small stone */
-            else if (th(t, x, (y + 1) & 15) % 37 == 0) c = rgb(150, 136, 122);   /* lit above it */
+            int v = q((vn(t, x, y, 2) - 128) / 9 + (vn(t + 1, x, y, 4) - 128) / 16 + ((int)(h % 5) - 2) * 2, 4) - 2;   /* 1.4: finer, so it doesn't repeat */
+            if (h % 37 == 0) c = rgb(114, 96, 80);                        /* a small stone */
+            else if (th(t, x, (y + 1) & 15) % 37 == 0) c = rgb(146, 120, 96);   /* lit above it */
             else c = tone(134, 96, 66, v + (h % 9 == 0 ? -10 : h % 13 == 0 ? 6 : 0));
         } break;
         case T_COBBLE: { static const uint8_t K[3] = { 130, 130, 134 }; c = cobble_px(t, x, y, K, 0); } break;
