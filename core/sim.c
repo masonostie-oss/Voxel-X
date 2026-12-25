@@ -60,6 +60,13 @@ item_t sim_held(const Sim *s)
     return k->count ? k->item : 0;
 }
 
+/* 1.6.4: what the held thing works as: nothing (a bare hand) when it is a worn-out tool */
+item_t sim_held_tool(const Sim *s)
+{
+    const Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    return k->count && !SLOT_WORN(k) ? k->item : 0;
+}
+
 BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z)
 {
     int i;
@@ -858,8 +865,9 @@ static int armor_cut(Sim *s, int dmg)
         Slot *k = &s->armor[i];
         const ItemInfo *t = k->count ? item_info(k->item) : NULL;
         if (!t || t->tool != TOOL_ARMOR) continue;
+        if (k->used >= t->uses) continue;               /* 1.6.4: worn through, it stays on but protects nothing */
         k->used = (uint16_t)(k->used + wear_by);
-        if (k->used >= t->uses) memset(k, 0, sizeof(*k));   /* worn through */
+        if (k->used >= t->uses) k->used = t->uses;
     }
     return total / 25;
 }
@@ -940,9 +948,9 @@ static void wear(Sim *s, uint32_t *ev)
 {
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
-    if (!t || !t->uses || s->creative) return;
+    if (!t || !t->uses || s->creative || k->used >= t->uses) return;
     k->used = (uint16_t)(k->used + (t->tool == TOOL_SWORD ? 2 : 1));
-    if (k->used >= t->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
+    if (k->used >= t->uses) { k->used = t->uses; *ev |= SIM_EV_TOOL_BROKE; }   /* 1.6.4: worn out, kept as a stub */
 }
 
 /* ---- dungeon chests (0.6): the terrain puts the chest; what is in it is made the first time it is opened or broken ---- */
@@ -1205,13 +1213,13 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
     const BlockInfo *b = &BLOCKS[id];
-    const ItemInfo *tool = item_info(sim_held(s));
+    const ItemInfo *tool = item_info(sim_held_tool(s));   /* 1.6.4: a worn-out tool digs as a hand */
     BlockEnt *e = sim_ent(s, x, y, z);
     Slot loot[CHEST_N];
     uint32_t ev = SIM_EV_BROKE;
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (b->hard == 255) return 0;
-    if (id == B_TNT && sim_held(s) == I_FLINT_STEEL) {   /* 0.9: TNT hit with flint and steel in hand is lit, as in Beta 1.7.3 */
+    if (id == B_TNT && sim_held_tool(s) == I_FLINT_STEEL) {   /* 0.9: TNT hit with flint and steel in hand is lit, as in Beta 1.7.3 */
         if (!set_block(w, s, x, y, z, B_AIR)) return 0;
         tnt_prime(w, s, x, y, z, 80);
         return ev;
@@ -1344,7 +1352,7 @@ static uint32_t fell_tree(World *w, Sim *s, int n)
     for (i = n - 1; i >= 0; i--) set_block(w, s, fell_x[i], fell_y[i], fell_z[i], B_AIR);   /* from the top down */
     if (!s->creative) {
         while (left > 0) { int m = left > 64 ? 64 : left; sim_drop_item(s, cx, cy, cz, log, m); left -= m; }   /* all at the stump */
-        if (t && t->uses) k->used = (uint16_t)(k->used + n);
+        if (t && t->uses) k->used = (uint16_t)(k->used + n > t->uses ? t->uses : k->used + n);   /* 1.6.4: never past worn out */
         s->tired = (uint16_t)(s->tired + 30 * n);
     }
     sim_sound_block(s, SND_BREAK, (bid_t)log, fell_x[0], fell_y[0], fell_z[0]);
@@ -1365,7 +1373,7 @@ static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
         s->digging = 1;
         s->dig_x = r.x; s->dig_y = r.y; s->dig_z = r.z;
         s->dig = 0;
-        s->dig_need = dig_need(b, item_info(sim_held(s)));
+        s->dig_need = dig_need(b, item_info(sim_held_tool(s)));
         { int n = fell_plan(w, r.x, r.y, r.z); if (fell_ok(s, in, n)) s->dig_need = fell_need(s->dig_need, n); }   /* 1.5: a whole tree takes longer */
         if (state_base(world_get(w, r.x, r.y, r.z)) == B_NOTE_BLOCK) music_play(w, s, r.x, r.y, r.z);   /* 0.9: a hit plays it */
     }
@@ -1601,7 +1609,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
 {
     bid_t there = world_get(w, r->x, r->y, r->z), above = world_get(w, r->x, r->y + 1, r->z);
     int base = state_base(there);
-    const ItemInfo *t = item_info(it);
+    const ItemInfo *t = SLOT_WORN(k) ? NULL : item_info(it);   /* 1.6.4: a worn-out tool does nothing here */
     if (it == I_COCOA_BEANS && base == B_JUNGLE_LOG && r->py == r->y) {   /* 1.5: beans on a jungle log's side */
         char p[32];
         int32_t px = r->px, py = r->py, pz = r->pz;
@@ -1757,6 +1765,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         return SIM_EV_PLACED;
     }
     if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
+    if (SLOT_WORN(k)) return 0;                         /* 1.6.4: a worn-out bow, rod, flint and steel or hoe does nothing */
     if (it == I_BOW) return bow_shoot(s);
     if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s);
     if (it == I_FLINT_STEEL && r.hit) return fire_light(w, s, &r);   /* 0.7: a portal; 0.9: or fire */
@@ -1907,11 +1916,31 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     if (!a->count) memset(a, 0, sizeof(*a));
 }
 
+/* 1.6.4: a repair: as many of its material as it needs, or all there is, each giving back its share of the uses */
+static uint32_t do_repair(Sim *s, int n)
+{
+    Slot *k = n < INV_N ? &s->inv.s[n] : n < INV_N + ARMOR_N ? &s->armor[n - INV_N] : NULL;
+    const ItemInfo *t = k && k->count ? item_info(k->item) : NULL;
+    item_t mat = 0;
+    int cost = t ? repair_info(k->item, &mat) : 0, share, need, have;
+    if (!cost || !k->used || s->open != OPEN_TABLE) return SIM_EV_CRAFT_FAIL;
+    share = (t->uses + cost - 1) / cost;
+    need = (k->used + share - 1) / share;
+    have = repair_count(&s->inv, mat);
+    if (!have) return SIM_EV_CRAFT_FAIL;
+    if (need > have) need = have;
+    repair_take(&s->inv, mat, need);
+    k->used = (uint16_t)(k->used > need * share ? k->used - need * share : 0);
+    s->hash = sim_mix(s->hash, 0x4E9A0000u ^ (uint32_t)n << 8 ^ (uint32_t)need);
+    return SIM_EV_CRAFTED;
+}
+
 static uint32_t do_craft(Sim *s, int r)
 {
     const Recipe *k;
     Inventory t;
     int i;
+    if (!s->creative && r >= RECIPE_N) return do_repair(s, r - RECIPE_N);   /* 1.6.4 */
     if (s->creative || r < 0 || r >= RECIPE_N) return SIM_EV_CRAFT_FAIL;
     k = &RECIPES[r];
     if (!at_station(s, k->table) || !can_craft(&s->inv, r)) return SIM_EV_CRAFT_FAIL;   /* 1.4.1: or a stonecutter */

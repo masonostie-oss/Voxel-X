@@ -485,7 +485,7 @@ uint32_t bow_shoot(Sim *s)
     if (!s->creative) {
         if (!inv_count(&s->inv, I_ARROW)) return SIM_EV_NO_ITEM;
         inv_take(&s->inv, I_ARROW, 1);
-        if (++k->used >= item_info(I_BOW)->uses) { memset(k, 0, sizeof(*k)); ev = SIM_EV_TOOL_BROKE; }   /* 0.8.3: say so */
+        if (++k->used >= item_info(I_BOW)->uses) { k->used = item_info(I_BOW)->uses; ev = SIM_EV_TOOL_BROKE; }   /* 0.8.3: say so; 1.6.4: kept, worn out */
     }
     look_dir(p, &dx, &dy, &dz);
     arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 5 / 2, dy * 5 / 2, dz * 5 / 2, ARROW_PLAYER);   /* 2.5 blocks a tick */
@@ -776,7 +776,7 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
 {
     const Player *p = &s->pl;
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    const ItemInfo *t = k->count && !SLOT_WORN(k) ? item_info(k->item) : NULL;   /* 1.6.4: a worn-out tool hits as a hand */
     Mob *hit;
     int dmg = HAND_HURT, weapon = t && (t->tool == TOOL_SWORD || t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL);
     if (fireball_back(w, s, ev)) return 1;
@@ -789,7 +789,7 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
         *ev |= SIM_EV_HIT;
         if (weapon && t->uses && !s->creative) {        /* a sword wears 1 a hit, other tools 2; 0.8.3: nothing else wears */
             k->used = (uint16_t)(k->used + (t->tool == TOOL_SWORD ? 1 : 2));
-            if (k->used >= t->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
+            if (k->used >= t->uses) { k->used = t->uses; *ev |= SIM_EV_TOOL_BROKE; }
         }
         if (!s->creative) s->tired = (uint16_t)(s->tired + ATTACK_TIRED);
     }
@@ -801,7 +801,7 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
 int mob_use(World *w, Sim *s, uint32_t *ev)
 {
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    item_t it = k->count ? k->item : 0;
+    item_t it = k->count && !SLOT_WORN(k) ? k->item : 0;   /* 1.6.4: worn-out shears shear nothing */
     Mob *m = mob_looked_at(w, s);
     if (!m) return 0;
     switch (m->kind) {
@@ -817,7 +817,7 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
         if (it != I_SHEARS || (m->flags & MF_SHEARED)) return 0;
         sim_drop_item(s, m->b.x, m->b.y + FXI(1), m->b.z, (item_t)WOOL_OF(m->extra >> 4), 1 + (int)(sim_rand(s) % 3));
         m->flags |= MF_SHEARED;
-        if (!s->creative && ++k->used >= item_info(I_SHEARS)->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
+        if (!s->creative && ++k->used >= item_info(I_SHEARS)->uses) { k->used = item_info(I_SHEARS)->uses; *ev |= SIM_EV_TOOL_BROKE; }
         *ev |= SIM_EV_PICKED;
         break;
     case MOB_COW:

@@ -1780,7 +1780,10 @@ static void test_gaps071(void)
     CHECK(s.health == before - 1, "0.9.7: armor takes 80% of a fall too");
     s.armor[3].used = (uint16_t)(item_info(I_IRON_BOOTS)->uses - 1);
     sim_hurt(&s, 4, HURT_SHOT);
-    CHECK(!s.armor[3].count, "worn-out boots break");
+    CHECK(s.armor[3].count && s.armor[3].used == item_info(I_IRON_BOOTS)->uses && sim_armor(&s) == 17, "1.6.4: worn-out boots stay on and protect nothing");
+    sim_hurt(&s, 4, HURT_SHOT);
+    CHECK(s.armor[3].used == item_info(I_IRON_BOOTS)->uses, "and wear no further");
+    memset(&s.armor[3], 0, sizeof(s.armor[3]));        /* taken off */
     CHECK(item_info(I_LEATHER_HELMET)->uses == 33 && item_info(I_DIAMOND_CHEST)->uses == 384, "wear as in Beta");
     /* only the right piece goes in each armor slot */
     s.inv.s[5].item = I_GOLD_BOOTS; s.inv.s[5].count = 1;
@@ -3431,7 +3434,13 @@ static void test_audit083(void)
     in.pitch = 12000; in.press = in.held = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = in.held = 0; in.pitch = 0;
-    CHECK((ev & SIM_EV_SHOT) && (ev & SIM_EV_TOOL_BROKE) && !s.inv.s[0].count, "the last shot breaks the bow, with the tool-broke event");
+    CHECK((ev & SIM_EV_SHOT) && (ev & SIM_EV_TOOL_BROKE) && s.inv.s[0].count && SLOT_WORN(&s.inv.s[0]), "1.6.4: the last shot wears the bow out, with the tool-broke event, and it stays");
+    step_n(w, &s, &in, 20);
+    in.pitch = 12000; in.press = in.held = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = in.held = 0; in.pitch = 0;
+    CHECK(!(ev & SIM_EV_SHOT) && inv_count(&s.inv, I_ARROW) == 3, "a worn-out bow shoots nothing");
+    memset(&s.inv.s[0], 0, sizeof(s.inv.s[0]));
     step_n(w, &s, &in, 60);
     memset(s.arrow, 0, sizeof(s.arrow));
     memset(s.drop, 0, sizeof(s.drop));
@@ -7348,6 +7357,80 @@ static void test_packed161(void)
     CHECK(ok && most * 3 < w->dim * w->dim * WORLD_SECS_Y * 12, "1.6.1: loaded land takes under a third of what it took before");
 }
 
+/* 1.6.4: a worn-out tool stays as a stub that works as a bare hand, and is repaired at a crafting table */
+static void test_tools164(void)
+{
+    World *w = new_world(1, 60);
+    static Sim s;
+    SimIn in;
+    uint16_t a[256], b[256];
+    int x, y, z, ok, hand, iron, c0;
+    uint32_t ev;
+    world_reset(w, 164, NULL);
+    w->gen = 1;
+    fill(w);
+    for (y = 100; y < 108; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) world_set(w, x, y, z, y == 100 ? B_STONE : B_AIR);
+    sim_init(&s, 0);
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    memset(&in, 0, sizeof(in));
+    world_set(w, 8, 101, 10, B_STONE);
+    ok = aim_at(w, &s, &in, 8, 101, 10);
+    /* how long stone takes: by hand, with a new pickaxe, with a worn-out one */
+    s.inv.s[0].item = I_IRON_PICK; s.inv.s[0].count = 1; s.inv.s[0].used = (uint16_t)(item_info(I_IRON_PICK)->uses - 1); in.sel = 0;
+    in.held = SIM_BREAK;
+    for (iron = 0; iron < 400 && world_get(w, 8, 101, 10) == B_STONE; iron++) sim_step(w, &s, &in);
+    in.held = 0;
+    ok &= world_get(w, 8, 101, 10) == B_AIR && s.inv.s[0].count == 1 && SLOT_WORN(&s.inv.s[0]);
+    CHECK(ok, "1.6.4: a pickaxe's last use wears it out, and it stays");
+    world_set(w, 8, 101, 10, B_STONE);
+    c0 = count_item(&s, B_COBBLE);
+    in.held = SIM_BREAK;
+    for (hand = 0; hand < 400 && world_get(w, 8, 101, 10) == B_STONE; hand++) sim_step(w, &s, &in);
+    in.held = 0;
+    printf("  tools 1.6.4: stone takes %d ticks with an iron pickaxe, %d with it worn out\n", iron, hand);
+    step_n(w, &s, &in, 40);
+    CHECK(hand > iron * 3 && s.inv.s[0].used == item_info(I_IRON_PICK)->uses && count_item(&s, B_COBBLE) == c0,
+          "1.6.4: worn out, it digs as a bare hand (no cobblestone), and wears no further");
+    item_icon(I_IRON_PICK, a); item_stub_icon(I_IRON_PICK, b);
+    CHECK(memcmp(a, b, sizeof(a)) != 0, "1.6.4: a worn-out tool has its own picture");
+    /* repair: at a table, 2 iron for a pickaxe, each giving back half */
+    s.inv.s[1].item = I_IRON_INGOT; s.inv.s[1].count = 3;
+    in.craft = (uint16_t)(RECIPE_N + 0 + 1);
+    ev = sim_step(w, &s, &in);
+    CHECK(!(ev & SIM_EV_CRAFTED) && s.inv.s[1].count == 3, "1.6.4: no repair away from a crafting table");
+    world_set(w, 9, 101, 8, B_TABLE);
+    s.open = OPEN_TABLE; s.open_x = 9; s.open_y = 101; s.open_z = 8; in.held = SIM_PAUSED;
+    s.inv.s[1].count = 1;
+    ev = sim_step(w, &s, &in);
+    ok = (ev & SIM_EV_CRAFTED) && !s.inv.s[1].count && s.inv.s[0].used == item_info(I_IRON_PICK)->uses - (item_info(I_IRON_PICK)->uses + 1) / 2;
+    CHECK(ok, "1.6.4: one iron mends half a pickaxe");
+    s.inv.s[1].item = I_IRON_INGOT; s.inv.s[1].count = 3;
+    ev = sim_step(w, &s, &in);
+    CHECK((ev & SIM_EV_CRAFTED) && s.inv.s[0].used == 0 && s.inv.s[1].count == 2, "and one more the rest, taking no more than it needs");
+    /* a sword, 1 diamond; a wooden one, planks of any wood; diamond chestplate half a new one's 8 */
+    s.inv.s[0].item = I_DIAMOND_SWORD; s.inv.s[0].used = item_info(I_DIAMOND_SWORD)->uses;
+    s.inv.s[1].item = I_DIAMOND; s.inv.s[1].count = 5;
+    ev = sim_step(w, &s, &in);
+    CHECK((ev & SIM_EV_CRAFTED) && !s.inv.s[0].used && s.inv.s[1].count == 4, "1.6.4: a diamond mends a sword");
+    s.inv.s[0].item = I_WOOD_AXE; s.inv.s[0].used = item_info(I_WOOD_AXE)->uses;
+    s.inv.s[1].item = B_BIRCH_PLANKS; s.inv.s[1].count = 5;
+    ev = sim_step(w, &s, &in);
+    CHECK((ev & SIM_EV_CRAFTED) && !s.inv.s[0].used && s.inv.s[1].count == 3, "1.6.4: 2 birch planks mend a wooden axe");
+    memset(&s.inv.s[0], 0, sizeof(Slot));
+    s.armor[1].item = I_DIAMOND_CHEST; s.armor[1].count = 1; s.armor[1].used = item_info(I_DIAMOND_CHEST)->uses;
+    s.inv.s[1].item = I_DIAMOND; s.inv.s[1].count = 9;
+    in.craft = (uint16_t)(RECIPE_N + INV_N + 1 + 1);
+    ev = sim_step(w, &s, &in);
+    CHECK((ev & SIM_EV_CRAFTED) && !s.armor[1].used && s.inv.s[1].count == 5, "1.6.4: 4 diamonds mend a worn diamond chestplate");
+    in.craft = 0;
+    s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1; s.inv.s[0].used = 3;
+    in.craft = (uint16_t)(RECIPE_N + 0 + 1);
+    s.inv.s[1].item = I_IRON_INGOT; s.inv.s[1].count = 1;
+    ev = sim_step(w, &s, &in);
+    CHECK((ev & SIM_EV_CRAFTED) && !s.inv.s[0].used && !s.inv.s[1].count, "1.6.4: an iron mends shears");
+    free(w);
+}
+
 /* 1.6.3: terrain 9. Level plains, peaks to 240, diamonds as common at -72 as at 8 in terrain 8, great caverns that
  * never leak, no floating land, homes deep down, and a tall world that saves and loads the same, over and over */
 extern int g6_gen;
@@ -8017,6 +8100,7 @@ int main(void)
     test_packed161();
     test_tall162();
     test_terrain163();
+    test_tools164();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

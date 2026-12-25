@@ -674,6 +674,9 @@ const char *item_id_name(item_t it);
 int  dye_color(item_t it);                        /* 0.8: the wool colour (0..15) a dye gives, -1 if not a dye */
 int  item_icon_tex(item_t it);                    /* block texture for block items, else -1 */
 void item_icon(item_t it, uint16_t out[256]);     /* 16x16 icon for plain items */
+void item_stub_icon(item_t it, uint16_t out[256]);   /* 1.6.4: the same item worn out */
+/* 1.6.4: a tool or armour worn all the way: it stays, and works as a bare hand (or protects nothing) until repaired */
+#define SLOT_WORN(k) ((k)->count && item_info((k)->item) && item_info((k)->item)->uses && (k)->used >= item_info((k)->item)->uses)
 
 /* a stack of items; used = wear on a tool */
 typedef struct { item_t item; uint8_t count, pad; uint16_t used; } Slot;
@@ -693,6 +696,10 @@ int  can_craft(const Inventory *inv, int recipe);
 /* 0.7.3: what a recipe counts and takes. Planks of any wood do, unless the recipe makes something of one wood (a slab, stairs) */
 int  craft_count(const Inventory *inv, int recipe, int input);
 void craft_take(Inventory *inv, int recipe);
+/* 1.6.4: repairs. A craft of RECIPE_N + n repairs slot n (INV_N and up: the armour worn), at a crafting table */
+int  repair_info(item_t it, item_t *mat);           /* how many of *mat a full repair costs, 0: not repaired */
+int  repair_count(const Inventory *inv, item_t mat);
+void repair_take(Inventory *inv, item_t mat, int n);
 extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, ends with 0 */
 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
@@ -1027,6 +1034,7 @@ void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
 item_t   sim_held(const Sim *s);      /* item in the selected hotbar slot */
+item_t   sim_held_tool(const Sim *s); /* 1.6.4: the same, or 0 (a bare hand) for a worn-out tool */
 
 /* replay files: start state + SimIn stream (core/replay.c) */
 typedef struct { OwRecorder o; } Recorder;

@@ -314,6 +314,7 @@ int main(int argc, char **argv)
     w.lean_mesh = 1;
     world_reset(&w, PANO_SEED, NULL);
     w.gen = PANO_GEN;
+    if (PANO_GEN >= GEN_TALL) world_set_height(&w, TALL_Y0, TALL_HEIGHT);   /* 1.6.4 */
     world_set_center(&w, (PANO_X >> 4) + (fx_sin(PANO_STILL_YAW) > 0 ? RADIUS : -RADIUS),
                      (PANO_Z >> 4) + (fx_cos(PANO_STILL_YAW) > 0 ? RADIUS : -RADIUS));
     while (world_stream_units(&w, 100000)) ;
