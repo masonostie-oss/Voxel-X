@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define REPLAY_VERSION 19                   /* 19: 1.2.2 high bytes of block entity, update, burnout and lightning heights in the packed state; 18: 1.2 portal ratio, 64 portal pairs and the players list in the packed state; 17: 1.1 portal pairs in the packed state, stews and saddles stack; 16: 0.9.7 difficulty and creatures' falls and breath in the packed state, new blocks, large chests, painting picks and 16-way signs; 15: 0.9.3 the locked chest, torch burnout and falls' sideways speed in the packed state, 32 creature slots; 14: 0.9 new blocks and items, burning, fuses and weather in the packed state; 13: 0.8.3 the packed state holds 1024 block entities (was 64) and the map count; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 new wood blocks; 9: 0.7.1 armor in the packed state, new blocks; 8: 0.7 redstone, portals and the Nether; 7: 0.6.1 creature extras, falling blocks; 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
+#define REPLAY_VERSION 20                   /* 20: 1.4 new blocks past 256 and plain items from 512 (the header keeps the low byte of B_COUNT); 19: 1.2.2 high bytes of block entity, update, burnout and lightning heights in the packed state; 18: 1.2 portal ratio, 64 portal pairs and the players list in the packed state; 17: 1.1 portal pairs in the packed state, stews and saddles stack; 16: 0.9.7 difficulty and creatures' falls and breath in the packed state, new blocks, large chests, painting picks and 16-way signs; 15: 0.9.3 the locked chest, torch burnout and falls' sideways speed in the packed state, 32 creature slots; 14: 0.9 new blocks and items, burning, fuses and weather in the packed state; 13: 0.8.3 the packed state holds 1024 block entities (was 64) and the map count; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 new wood blocks; 9: 0.7.1 armor in the packed state, new blocks; 8: 0.7 redstone, portals and the Nether; 7: 0.6.1 creature extras, falling blocks; 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
 #define HDR_FIXED 20
 #define HDR_BYTES (HDR_FIXED + SIM_PACK_BYTES)
 static uint8_t *hdr;                    /* 1.2.4: HDR_BYTES from malloc when a replay is first used (about 200 KB) */
@@ -34,7 +34,7 @@ int rec_start(Recorder *r, const char *path, uint64_t seed, uint16_t gen_version
     if (!hdr_room()) return 0;
     memset(hdr, 0, HDR_BYTES);
     memcpy(hdr, "OREP", 4);
-    ow_w16(hdr + 4, REPLAY_VERSION); hdr[6] = s->creative; hdr[7] = B_COUNT;
+    ow_w16(hdr + 4, REPLAY_VERSION); hdr[6] = s->creative; hdr[7] = (uint8_t)(B_COUNT & 255);
     ow_w64(hdr + 8, seed); ow_w16(hdr + 16, gen_version); ow_w16(hdr + 18, I_END);
     sim_pack(s, hdr + HDR_FIXED);
     return ow_rec_start(&r->o, path, SIMIN_BYTES, hdr, HDR_BYTES);
@@ -57,7 +57,7 @@ int replay_begin(ReplayRun *r, World *w, const char *path)
 {
     memset(r, 0, sizeof(*r));
     if (!hdr_room() || !ow_play_open(&r->pl, path, SIMIN_BYTES, hdr, HDR_BYTES)) return 0;
-    if (memcmp(hdr, "OREP", 4) || ow_r16(hdr + 4) != REPLAY_VERSION || hdr[7] != B_COUNT
+    if (memcmp(hdr, "OREP", 4) || ow_r16(hdr + 4) != REPLAY_VERSION || hdr[7] != (B_COUNT & 255)
         || ow_r16(hdr + 16) < 1 || ow_r16(hdr + 16) > GEN_VERSION || ow_r16(hdr + 18) != I_END) {
         ow_play_close(&r->pl); return 0;
     }

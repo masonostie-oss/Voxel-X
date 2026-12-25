@@ -967,11 +967,13 @@ static int draw_world(const Scene *sc)
     if (budget < 0) budget = 0;
     budget += KEEP_FOR_THINGS;
     if (sc->crack) draw_cracks(sc, &budget);    /* 0.9.6 */
+    /* 1.4: big paintings and turned signs' boards before creatures and drops (16 quads at most): with a few creatures
+     * near, they took the whole of what was held back, and the paintings (whose cells the mesh leaves empty) vanished */
+    draw_paintings(sc, &budget);                /* 0.9.7 */
+    draw_sign_boards(sc, &budget);
     draw_drops(sc, &budget);
     draw_mobs(sc, &budget);
     draw_notes(sc, &budget);                    /* 0.9 */
-    draw_paintings(sc, &budget);                /* 0.9.7 */
-    draw_sign_boards(sc, &budget);
     draw_sign_text(sc, &budget);                /* 0.8.3 */
     if (sc->rain || sc->bolt) draw_weather(sc, &budget);   /* 0.9 */
     draw_pass(PASS_WATER, &budget);

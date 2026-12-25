@@ -38,11 +38,16 @@ static int colour_of_base(int b)
     if (b == B_SNOW || b == B_SNOW_LAYER) return MC_SNOW;
     if (b == B_CLAY) return MC_CLAY;
     if (b == B_DIRT || b == B_FARMLAND || b == B_BROWN_CAP) return MC_DIRT;   /* 0.9.7: huge mushrooms */
+    if (b == B_PODZOL || b == B_COARSE_DIRT || b == B_ROOTED_DIRT || b == B_DIRT_PATH || b == B_RED_SAND
+        || (b >= B_RED_SANDSTONE && b <= B_BLACK_TERRACOTTA)) return MC_DIRT;   /* 1.4: earth, red sandstone, terracotta */
+    if (b == B_RED_SANDSTONE_STAIRS || b == B_SMOOTH_RED_SANDSTONE_STAIRS || b == B_RED_SANDSTONE_SLAB || b == B_SMOOTH_RED_SANDSTONE_SLAB
+        || b == B_CUT_RED_SANDSTONE_SLAB || b == B_RED_SANDSTONE_WALL) return MC_DIRT;
+    if (b == B_IRON_BARS) return MC_IRON;
     if (b == B_RED_CAP) return MC_TNT;
     if (b == B_MUSHROOM_STEM) return MC_CLOTH;
     if (IS_PLANKS(b) || IS_LOG(b) || b == B_TABLE || b == B_CHEST || b == B_PLANK_SLAB || b == B_BIRCH_SLAB
         || b == B_SPRUCE_SLAB || b == B_PLANK_STAIRS || b == B_BIRCH_STAIRS || b == B_SPRUCE_STAIRS || IS_WOOD_DOOR(b)
-        || IS_WOOD_PLATE(b) || b == B_FENCE || b == B_SIGN || b == B_WALL_SIGN || b == B_BOOKSHELF || b == B_TRAPDOOR
+        || IS_WOOD_PLATE(b) || IS_FENCE(b) || IS_GATE(b) || IS_STRIPPED_LOG(b) || b == B_SIGN || b == B_WALL_SIGN || b == B_BOOKSHELF || b == B_TRAPDOOR
         || b == B_NOTE_BLOCK || b == B_JUKEBOX || b == B_LOCKED_CHEST)   /* 0.9.1: wooden, as in Beta (0.9.3: the locked chest) */
         return MC_WOOD;
     /* Beta draws nothing for glass, glowstone, cake, portals, ladders and the little redstone parts */

@@ -21,8 +21,8 @@ static void fire_init(void)
     for (i = 0; i < STATE_COUNT; i++) {
         int b = state_base((bid_t)i), e = 0, f = 0;
         /* Beta's setBurnRate: (encouragement, flammability). Its wooden slabs are stone, so they never burn */
-        if (IS_PLANKS(b) || b == B_FENCE || b == B_PLANK_STAIRS || b == B_BIRCH_STAIRS || b == B_SPRUCE_STAIRS) { e = 5; f = 20; }
-        else if (IS_LOG(b)) { e = 5; f = 5; }
+        if (IS_PLANKS(b) || IS_FENCE(b) || IS_GATE(b) || b == B_PLANK_STAIRS || b == B_BIRCH_STAIRS || b == B_SPRUCE_STAIRS) { e = 5; f = 20; }   /* 1.4: every fence and gate */
+        else if (IS_LOG(b) || IS_STRIPPED_LOG(b)) { e = 5; f = 5; }
         else if (IS_LEAVES(b) || IS_WOOL(b)) { e = 30; f = 60; }
         else if (b == B_BOOKSHELF) { e = 30; f = 20; }
         else if (b == B_TNT) { e = 15; f = 100; }

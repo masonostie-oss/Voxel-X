@@ -101,7 +101,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     PLANT("Birch sapling",  "birch_sapling",  T_BIRCH_SAPLING,  B_BIRCH_SAPLING,  0),
     PLANT("Spruce sapling", "spruce_sapling", T_SPRUCE_SAPLING, B_SPRUCE_SAPLING, 0),
     SHP("Iron door",         "iron_door",          "facing=south,half=lower,open=false", T_IRON_DOOR_LOW, B_IRON_DOOR, 50, TOOL_PICK, 1, SHAPE_PANEL_Z0),
-    SHP("Stone slab",        "stone_slab",         "type=bottom",  T_SLAB_SIDE,      B_STONE_SLAB,     20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
+    SHP("Smooth stone slab", "stone_slab",         "type=bottom",  T_SLAB_SIDE,      B_STONE_SLAB,     20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
     SHP("Sandstone slab",    "sandstone_slab",     "type=bottom",  T_SANDSTONE_SIDE, B_SANDSTONE_SLAB, 20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
     { "Smooth stone",  "smooth_stone",   NULL, 1, 1, 0, { T_SLAB_SIDE, T_SLAB_SIDE, T_SLAB_TOP, T_SLAB_TOP, T_SLAB_SIDE, T_SLAB_SIDE },
       B_STONE_SLAB, 20, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },          /* two stone slabs, one on the other: breaks into both */
@@ -146,7 +146,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_AIR, 5, TOOL_NONE, 0, SHAPE_SLAB_LOW, 0, 0, 0 },
     { "Ladder",      "ladder",       "facing=south", 0, 0, 0, { T_LADDER, T_LADDER, T_LADDER, T_LADDER, T_LADDER, T_LADDER },
       B_LADDER, 4, TOOL_AXE, 0, SHAPE_LADDER_S, 0, 0, BF_ATTACH },
-    { "Fence",       "fence",        NULL, 1, 0, 0, { T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS },
+    { "Oak fence",   "fence",        NULL, 1, 0, 0, { T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS },
       B_FENCE, 20, TOOL_AXE, 0, SHAPE_FENCE, 0, 0, 0 },
     { "Sign",        "sign",         "rotation=south", 0, 0, 0, { T_SIGN, T_SIGN, T_SIGN, T_SIGN, T_SIGN, T_SIGN },
       B_SIGN, 10, TOOL_AXE, 0, SHAPE_SIGN_X, 0, 0, BF_ATTACH },
@@ -229,6 +229,203 @@ BlockInfo BLOCKS[STATE_MAX] = {
     { "Tinted glass", "tinted_glass", NULL, 1, 0, 0, { T_TINTED_GLASS, T_TINTED_GLASS, T_TINTED_GLASS, T_TINTED_GLASS, T_TINTED_GLASS, T_TINTED_GLASS },
       B_TINTED_GLASS, 3, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },           /* see-through as glass is, but no light passes (LIGHT_COST) */
 #undef CUBE
+    /* 1.4: building shapes. Stairs, slabs and walls take their stone's faces and hardness */
+    { "Stone bricks", "stone_bricks", NULL, 1, 1, 0, { T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS },
+      B_STONE_BRICKS, 15, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Mossy stone bricks", "mossy_stone_bricks", NULL, 1, 1, 0, { T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS },
+      B_MOSSY_STONE_BRICKS, 15, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Cracked stone bricks", "cracked_stone_bricks", NULL, 1, 1, 0, { T_CRACKED_STONE_BRICKS, T_CRACKED_STONE_BRICKS, T_CRACKED_STONE_BRICKS, T_CRACKED_STONE_BRICKS, T_CRACKED_STONE_BRICKS, T_CRACKED_STONE_BRICKS },
+      B_CRACKED_STONE_BRICKS, 15, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Chiseled stone bricks", "chiseled_stone_bricks", NULL, 1, 1, 0, { T_CHISELED_STONE_BRICKS, T_CHISELED_STONE_BRICKS, T_CHISELED_STONE_BRICKS, T_CHISELED_STONE_BRICKS, T_CHISELED_STONE_BRICKS, T_CHISELED_STONE_BRICKS },
+      B_CHISELED_STONE_BRICKS, 15, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Smooth sandstone", "smooth_sandstone", NULL, 1, 1, 0, { T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP },
+      B_SMOOTH_SANDSTONE, 20, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Cut sandstone", "cut_sandstone", NULL, 1, 1, 0, { T_CUT_SANDSTONE, T_CUT_SANDSTONE, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_CUT_SANDSTONE, T_CUT_SANDSTONE },
+      B_CUT_SANDSTONE, 8, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Chiseled sandstone", "chiseled_sandstone", NULL, 1, 1, 0, { T_CHISELED_SANDSTONE, T_CHISELED_SANDSTONE, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_CHISELED_SANDSTONE, T_CHISELED_SANDSTONE },
+      B_CHISELED_SANDSTONE, 8, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Red sand", "red_sand", NULL, 1, 1, 0, { T_RED_SAND, T_RED_SAND, T_RED_SAND, T_RED_SAND, T_RED_SAND, T_RED_SAND },
+      B_RED_SAND, 5, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, BF_FALLS },
+    { "Red sandstone", "red_sandstone", NULL, 1, 1, 0, { T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_SIDE },
+      B_RED_SANDSTONE, 8, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Smooth red sandstone", "smooth_red_sandstone", NULL, 1, 1, 0, { T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP },
+      B_SMOOTH_RED_SANDSTONE, 20, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Cut red sandstone", "cut_red_sandstone", NULL, 1, 1, 0, { T_CUT_RED_SANDSTONE, T_CUT_RED_SANDSTONE, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_CUT_RED_SANDSTONE, T_CUT_RED_SANDSTONE },
+      B_CUT_RED_SANDSTONE, 8, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Chiseled red sandstone", "chiseled_red_sandstone", NULL, 1, 1, 0, { T_CHISELED_RED_SANDSTONE, T_CHISELED_RED_SANDSTONE, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_CHISELED_RED_SANDSTONE, T_CHISELED_RED_SANDSTONE },
+      B_CHISELED_RED_SANDSTONE, 8, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Terracotta", "terracotta", NULL, 1, 1, 0, { T_TERRACOTTA, T_TERRACOTTA, T_TERRACOTTA, T_TERRACOTTA, T_TERRACOTTA, T_TERRACOTTA },
+      B_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "White terracotta", "white_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 0, T_DYED_TERRACOTTA + 0, T_DYED_TERRACOTTA + 0, T_DYED_TERRACOTTA + 0, T_DYED_TERRACOTTA + 0, T_DYED_TERRACOTTA + 0 },
+      B_WHITE_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Orange terracotta", "orange_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 1, T_DYED_TERRACOTTA + 1, T_DYED_TERRACOTTA + 1, T_DYED_TERRACOTTA + 1, T_DYED_TERRACOTTA + 1, T_DYED_TERRACOTTA + 1 },
+      B_ORANGE_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Magenta terracotta", "magenta_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 2, T_DYED_TERRACOTTA + 2, T_DYED_TERRACOTTA + 2, T_DYED_TERRACOTTA + 2, T_DYED_TERRACOTTA + 2, T_DYED_TERRACOTTA + 2 },
+      B_MAGENTA_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Light blue terracotta", "light_blue_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 3, T_DYED_TERRACOTTA + 3, T_DYED_TERRACOTTA + 3, T_DYED_TERRACOTTA + 3, T_DYED_TERRACOTTA + 3, T_DYED_TERRACOTTA + 3 },
+      B_LIGHT_BLUE_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Yellow terracotta", "yellow_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 4, T_DYED_TERRACOTTA + 4, T_DYED_TERRACOTTA + 4, T_DYED_TERRACOTTA + 4, T_DYED_TERRACOTTA + 4, T_DYED_TERRACOTTA + 4 },
+      B_YELLOW_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Lime terracotta", "lime_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 5, T_DYED_TERRACOTTA + 5, T_DYED_TERRACOTTA + 5, T_DYED_TERRACOTTA + 5, T_DYED_TERRACOTTA + 5, T_DYED_TERRACOTTA + 5 },
+      B_LIME_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Pink terracotta", "pink_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 6, T_DYED_TERRACOTTA + 6, T_DYED_TERRACOTTA + 6, T_DYED_TERRACOTTA + 6, T_DYED_TERRACOTTA + 6, T_DYED_TERRACOTTA + 6 },
+      B_PINK_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Gray terracotta", "gray_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 7, T_DYED_TERRACOTTA + 7, T_DYED_TERRACOTTA + 7, T_DYED_TERRACOTTA + 7, T_DYED_TERRACOTTA + 7, T_DYED_TERRACOTTA + 7 },
+      B_GRAY_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Light gray terracotta", "light_gray_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 8, T_DYED_TERRACOTTA + 8, T_DYED_TERRACOTTA + 8, T_DYED_TERRACOTTA + 8, T_DYED_TERRACOTTA + 8, T_DYED_TERRACOTTA + 8 },
+      B_LIGHT_GRAY_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Cyan terracotta", "cyan_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 9, T_DYED_TERRACOTTA + 9, T_DYED_TERRACOTTA + 9, T_DYED_TERRACOTTA + 9, T_DYED_TERRACOTTA + 9, T_DYED_TERRACOTTA + 9 },
+      B_CYAN_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Purple terracotta", "purple_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 10, T_DYED_TERRACOTTA + 10, T_DYED_TERRACOTTA + 10, T_DYED_TERRACOTTA + 10, T_DYED_TERRACOTTA + 10, T_DYED_TERRACOTTA + 10 },
+      B_PURPLE_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Blue terracotta", "blue_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 11, T_DYED_TERRACOTTA + 11, T_DYED_TERRACOTTA + 11, T_DYED_TERRACOTTA + 11, T_DYED_TERRACOTTA + 11, T_DYED_TERRACOTTA + 11 },
+      B_BLUE_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Brown terracotta", "brown_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 12, T_DYED_TERRACOTTA + 12, T_DYED_TERRACOTTA + 12, T_DYED_TERRACOTTA + 12, T_DYED_TERRACOTTA + 12, T_DYED_TERRACOTTA + 12 },
+      B_BROWN_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Green terracotta", "green_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 13, T_DYED_TERRACOTTA + 13, T_DYED_TERRACOTTA + 13, T_DYED_TERRACOTTA + 13, T_DYED_TERRACOTTA + 13, T_DYED_TERRACOTTA + 13 },
+      B_GREEN_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Red terracotta", "red_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 14, T_DYED_TERRACOTTA + 14, T_DYED_TERRACOTTA + 14, T_DYED_TERRACOTTA + 14, T_DYED_TERRACOTTA + 14, T_DYED_TERRACOTTA + 14 },
+      B_RED_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Black terracotta", "black_terracotta", NULL, 1, 1, 0, { T_DYED_TERRACOTTA + 15, T_DYED_TERRACOTTA + 15, T_DYED_TERRACOTTA + 15, T_DYED_TERRACOTTA + 15, T_DYED_TERRACOTTA + 15, T_DYED_TERRACOTTA + 15 },
+      B_BLACK_TERRACOTTA, 13, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Podzol", "podzol", NULL, 1, 1, 0, { T_PODZOL_SIDE, T_PODZOL_SIDE, T_PODZOL_TOP, T_DIRT, T_PODZOL_SIDE, T_PODZOL_SIDE },
+      B_DIRT, 5, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
+    { "Coarse dirt", "coarse_dirt", NULL, 1, 1, 0, { T_COARSE_DIRT, T_COARSE_DIRT, T_COARSE_DIRT, T_COARSE_DIRT, T_COARSE_DIRT, T_COARSE_DIRT },
+      B_COARSE_DIRT, 5, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
+    { "Rooted dirt", "rooted_dirt", NULL, 1, 1, 0, { T_ROOTED_DIRT, T_ROOTED_DIRT, T_ROOTED_DIRT, T_ROOTED_DIRT, T_ROOTED_DIRT, T_ROOTED_DIRT },
+      B_ROOTED_DIRT, 5, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
+    { "Dirt path", "dirt_path", NULL, 1, 1, 0, { T_PATH_SIDE, T_PATH_SIDE, T_PATH_TOP, T_DIRT, T_PATH_SIDE, T_PATH_SIDE },
+      B_DIRT, 6, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
+    { "Stripped oak log", "stripped_oak_log", "axis=y", 1, 1, 0, { T_STRIPPED_OAK, T_STRIPPED_OAK, T_STRIPPED_OAK_TOP, T_STRIPPED_OAK_TOP, T_STRIPPED_OAK, T_STRIPPED_OAK },
+      B_STRIPPED_OAK_LOG, 20, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
+    { "Stripped birch log", "stripped_birch_log", "axis=y", 1, 1, 0, { T_STRIPPED_BIRCH, T_STRIPPED_BIRCH, T_STRIPPED_BIRCH_TOP, T_STRIPPED_BIRCH_TOP, T_STRIPPED_BIRCH, T_STRIPPED_BIRCH },
+      B_STRIPPED_BIRCH_LOG, 20, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
+    { "Stripped spruce log", "stripped_spruce_log", "axis=y", 1, 1, 0, { T_STRIPPED_SPRUCE, T_STRIPPED_SPRUCE, T_STRIPPED_SPRUCE_TOP, T_STRIPPED_SPRUCE_TOP, T_STRIPPED_SPRUCE, T_STRIPPED_SPRUCE },
+      B_STRIPPED_SPRUCE_LOG, 20, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
+    { "Iron bars", "iron_bars", NULL, 1, 0, 0, { T_IRON_BARS, T_IRON_BARS, T_IRON_BARS, T_IRON_BARS, T_IRON_BARS, T_IRON_BARS },
+      B_IRON_BARS, 50, TOOL_PICK, 1, SHAPE_BARS, 0, 0, 0 },
+    { "Birch fence", "birch_fence", NULL, 1, 0, 0, { T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS },
+      B_BIRCH_FENCE, 20, TOOL_AXE, 0, SHAPE_FENCE, 0, 0, 0 },
+    { "Spruce fence", "spruce_fence", NULL, 1, 0, 0, { T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS },
+      B_SPRUCE_FENCE, 20, TOOL_AXE, 0, SHAPE_FENCE, 0, 0, 0 },
+    { "Oak fence gate", "oak_fence_gate", "facing=south,open=false", 1, 0, 0, { T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS, T_PLANKS },
+      B_OAK_GATE, 20, TOOL_AXE, 0, SHAPE_GATE_X, 0, 0, 0 },
+    { "Birch fence gate", "birch_fence_gate", "facing=south,open=false", 1, 0, 0, { T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS, T_BIRCH_PLANKS },
+      B_BIRCH_GATE, 20, TOOL_AXE, 0, SHAPE_GATE_X, 0, 0, 0 },
+    { "Spruce fence gate", "spruce_fence_gate", "facing=south,open=false", 1, 0, 0, { T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS, T_SPRUCE_PLANKS },
+      B_SPRUCE_GATE, 20, TOOL_AXE, 0, SHAPE_GATE_X, 0, 0, 0 },
+    { "Mossy cobble stairs", "mossy_cobblestone_stairs", "facing=south", 1, 0, 0, { T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE },
+      B_MOSSY_COBBLE_STAIRS, 20, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Stone stairs", "stone_stairs", "facing=south", 1, 0, 0, { T_STONE, T_STONE, T_STONE, T_STONE, T_STONE, T_STONE },
+      B_STONE_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Stone brick stairs", "stone_brick_stairs", "facing=south", 1, 0, 0, { T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS },
+      B_STONE_BRICK_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Mossy stone brick stairs", "mossy_stone_brick_stairs", "facing=south", 1, 0, 0, { T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS },
+      B_MOSSY_STONE_BRICK_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Brick stairs", "brick_stairs", "facing=south", 1, 0, 0, { T_BRICK, T_BRICK, T_BRICK, T_BRICK, T_BRICK, T_BRICK },
+      B_BRICK_STAIRS, 20, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Sandstone stairs", "sandstone_stairs", "facing=south", 1, 0, 0, { T_SANDSTONE_SIDE, T_SANDSTONE_SIDE, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_SIDE, T_SANDSTONE_SIDE },
+      B_SANDSTONE_STAIRS, 8, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Smooth sandstone stairs", "smooth_sandstone_stairs", "facing=south", 1, 0, 0, { T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP },
+      B_SMOOTH_SANDSTONE_STAIRS, 20, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Red sandstone stairs", "red_sandstone_stairs", "facing=south", 1, 0, 0, { T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_SIDE },
+      B_RED_SANDSTONE_STAIRS, 8, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Smooth red sandstone stairs", "smooth_red_sandstone_stairs", "facing=south", 1, 0, 0, { T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP },
+      B_SMOOTH_RED_SANDSTONE_STAIRS, 20, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Granite stairs", "granite_stairs", "facing=south", 1, 0, 0, { T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE },
+      B_GRANITE_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Polished granite stairs", "polished_granite_stairs", "facing=south", 1, 0, 0, { T_POLISHED_GRANITE, T_POLISHED_GRANITE, T_POLISHED_GRANITE, T_POLISHED_GRANITE, T_POLISHED_GRANITE, T_POLISHED_GRANITE },
+      B_POLISHED_GRANITE_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Diorite stairs", "diorite_stairs", "facing=south", 1, 0, 0, { T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE },
+      B_DIORITE_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Polished diorite stairs", "polished_diorite_stairs", "facing=south", 1, 0, 0, { T_POLISHED_DIORITE, T_POLISHED_DIORITE, T_POLISHED_DIORITE, T_POLISHED_DIORITE, T_POLISHED_DIORITE, T_POLISHED_DIORITE },
+      B_POLISHED_DIORITE_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Andesite stairs", "andesite_stairs", "facing=south", 1, 0, 0, { T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE },
+      B_ANDESITE_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Polished andesite stairs", "polished_andesite_stairs", "facing=south", 1, 0, 0, { T_POLISHED_ANDESITE, T_POLISHED_ANDESITE, T_POLISHED_ANDESITE, T_POLISHED_ANDESITE, T_POLISHED_ANDESITE, T_POLISHED_ANDESITE },
+      B_POLISHED_ANDESITE_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Tuff stairs", "tuff_stairs", "facing=south", 1, 0, 0, { T_TUFF, T_TUFF, T_TUFF, T_TUFF, T_TUFF, T_TUFF },
+      B_TUFF_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Cobbled shale stairs", "cobbled_deepslate_stairs", "facing=south", 1, 0, 0, { T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE },
+      B_COBBLED_SHALE_STAIRS, 35, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Polished shale stairs", "polished_deepslate_stairs", "facing=south", 1, 0, 0, { T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE },
+      B_POLISHED_SHALE_STAIRS, 35, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Shale brick stairs", "deepslate_brick_stairs", "facing=south", 1, 0, 0, { T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS },
+      B_SHALE_BRICK_STAIRS, 35, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Shale tile stairs", "deepslate_tile_stairs", "facing=south", 1, 0, 0, { T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES },
+      B_SHALE_TILE_STAIRS, 35, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Mossy cobble slab", "mossy_cobblestone_slab", "type=bottom", 1, 0, 0, { T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE },
+      B_MOSSY_COBBLE_SLAB, 20, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Stone slab", "plain_stone_slab", "type=bottom", 1, 0, 0, { T_STONE, T_STONE, T_STONE, T_STONE, T_STONE, T_STONE },
+      B_STONE_PLAIN_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Stone brick slab", "stone_brick_slab", "type=bottom", 1, 0, 0, { T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS },
+      B_STONE_BRICK_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Mossy stone brick slab", "mossy_stone_brick_slab", "type=bottom", 1, 0, 0, { T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS },
+      B_MOSSY_STONE_BRICK_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Brick slab", "brick_slab", "type=bottom", 1, 0, 0, { T_BRICK, T_BRICK, T_BRICK, T_BRICK, T_BRICK, T_BRICK },
+      B_BRICK_SLAB, 20, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Smooth sandstone slab", "smooth_sandstone_slab", "type=bottom", 1, 0, 0, { T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_TOP },
+      B_SMOOTH_SANDSTONE_SLAB, 20, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Cut sandstone slab", "cut_sandstone_slab", "type=bottom", 1, 0, 0, { T_CUT_SANDSTONE, T_CUT_SANDSTONE, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_CUT_SANDSTONE, T_CUT_SANDSTONE },
+      B_CUT_SANDSTONE_SLAB, 8, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Red sandstone slab", "red_sandstone_slab", "type=bottom", 1, 0, 0, { T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_SIDE },
+      B_RED_SANDSTONE_SLAB, 8, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Smooth red sandstone slab", "smooth_red_sandstone_slab", "type=bottom", 1, 0, 0, { T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP },
+      B_SMOOTH_RED_SANDSTONE_SLAB, 20, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Cut red sandstone slab", "cut_red_sandstone_slab", "type=bottom", 1, 0, 0, { T_CUT_RED_SANDSTONE, T_CUT_RED_SANDSTONE, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_CUT_RED_SANDSTONE, T_CUT_RED_SANDSTONE },
+      B_CUT_RED_SANDSTONE_SLAB, 8, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Granite slab", "granite_slab", "type=bottom", 1, 0, 0, { T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE },
+      B_GRANITE_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Polished granite slab", "polished_granite_slab", "type=bottom", 1, 0, 0, { T_POLISHED_GRANITE, T_POLISHED_GRANITE, T_POLISHED_GRANITE, T_POLISHED_GRANITE, T_POLISHED_GRANITE, T_POLISHED_GRANITE },
+      B_POLISHED_GRANITE_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Diorite slab", "diorite_slab", "type=bottom", 1, 0, 0, { T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE },
+      B_DIORITE_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Polished diorite slab", "polished_diorite_slab", "type=bottom", 1, 0, 0, { T_POLISHED_DIORITE, T_POLISHED_DIORITE, T_POLISHED_DIORITE, T_POLISHED_DIORITE, T_POLISHED_DIORITE, T_POLISHED_DIORITE },
+      B_POLISHED_DIORITE_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Andesite slab", "andesite_slab", "type=bottom", 1, 0, 0, { T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE },
+      B_ANDESITE_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Polished andesite slab", "polished_andesite_slab", "type=bottom", 1, 0, 0, { T_POLISHED_ANDESITE, T_POLISHED_ANDESITE, T_POLISHED_ANDESITE, T_POLISHED_ANDESITE, T_POLISHED_ANDESITE, T_POLISHED_ANDESITE },
+      B_POLISHED_ANDESITE_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Tuff slab", "tuff_slab", "type=bottom", 1, 0, 0, { T_TUFF, T_TUFF, T_TUFF, T_TUFF, T_TUFF, T_TUFF },
+      B_TUFF_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Cobbled shale slab", "cobbled_deepslate_slab", "type=bottom", 1, 0, 0, { T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE },
+      B_COBBLED_SHALE_SLAB, 35, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Polished shale slab", "polished_deepslate_slab", "type=bottom", 1, 0, 0, { T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE },
+      B_POLISHED_SHALE_SLAB, 35, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Shale brick slab", "deepslate_brick_slab", "type=bottom", 1, 0, 0, { T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS },
+      B_SHALE_BRICK_SLAB, 35, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Shale tile slab", "deepslate_tile_slab", "type=bottom", 1, 0, 0, { T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES },
+      B_SHALE_TILE_SLAB, 35, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Cobble wall", "cobblestone_wall", NULL, 1, 0, 0, { T_COBBLE, T_COBBLE, T_COBBLE, T_COBBLE, T_COBBLE, T_COBBLE },
+      B_COBBLE_WALL, 20, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Mossy cobble wall", "mossy_cobblestone_wall", NULL, 1, 0, 0, { T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE, T_MOSSY_COBBLE },
+      B_MOSSY_COBBLE_WALL, 20, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Stone brick wall", "stone_brick_wall", NULL, 1, 0, 0, { T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS, T_STONE_BRICKS },
+      B_STONE_BRICK_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Mossy stone brick wall", "mossy_stone_brick_wall", NULL, 1, 0, 0, { T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_MOSSY_STONE_BRICKS },
+      B_MOSSY_STONE_BRICK_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Brick wall", "brick_wall", NULL, 1, 0, 0, { T_BRICK, T_BRICK, T_BRICK, T_BRICK, T_BRICK, T_BRICK },
+      B_BRICK_WALL, 20, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Sandstone wall", "sandstone_wall", NULL, 1, 0, 0, { T_SANDSTONE_SIDE, T_SANDSTONE_SIDE, T_SANDSTONE_TOP, T_SANDSTONE_TOP, T_SANDSTONE_SIDE, T_SANDSTONE_SIDE },
+      B_SANDSTONE_WALL, 8, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Red sandstone wall", "red_sandstone_wall", NULL, 1, 0, 0, { T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_SIDE, T_RED_SANDSTONE_SIDE },
+      B_RED_SANDSTONE_WALL, 8, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Granite wall", "granite_wall", NULL, 1, 0, 0, { T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE, T_GRANITE },
+      B_GRANITE_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Diorite wall", "diorite_wall", NULL, 1, 0, 0, { T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE, T_DIORITE },
+      B_DIORITE_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Andesite wall", "andesite_wall", NULL, 1, 0, 0, { T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE, T_ANDESITE },
+      B_ANDESITE_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Tuff wall", "tuff_wall", NULL, 1, 0, 0, { T_TUFF, T_TUFF, T_TUFF, T_TUFF, T_TUFF, T_TUFF },
+      B_TUFF_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Cobbled shale wall", "cobbled_deepslate_wall", NULL, 1, 0, 0, { T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE, T_COBBLED_SHALE },
+      B_COBBLED_SHALE_WALL, 35, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Polished shale wall", "polished_deepslate_wall", NULL, 1, 0, 0, { T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE, T_POLISHED_SHALE },
+      B_POLISHED_SHALE_WALL, 35, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Shale brick wall", "deepslate_brick_wall", NULL, 1, 0, 0, { T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS, T_SHALE_BRICKS },
+      B_SHALE_BRICK_WALL, 35, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Shale tile wall", "deepslate_tile_wall", NULL, 1, 0, 0, { T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES },
+      B_SHALE_TILE_WALL, 35, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
 };
 typedef char tex_fits_quad[T_COUNT <= 512 ? 1 : -1];   /* 1.3.1: a quad and the mesh key keep 9 bits of texture */
 typedef char blocks_fit_below_items[(int)B_COUNT <= (int)I_STICK ? 1 : -1];
@@ -302,6 +499,18 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 1, { { 0, 0, 0, 4, 0, 4 } } },                         /* 0.9: an ascending rail: the floor plane, which the mesh tilts */
     { 1, { { 2, 0, 2, 3, 2, 3 } } },                         /* 0.9.7: a turned sign's post (the board is drawn turned) */
     { 0, { { 0 } } }, { 0, { { 0 } } }, { 0, { { 0 } } }, { 0, { { 0 } } },   /* 0.9.7: painting cells: the picture is drawn whole */
+    { 2, { { 0, 2, 0, 4, 4, 4 }, { 0, 0, 0, 4, 2, 2 } } },   /* 1.4: stairs hung upside down: a top slab, the step under its north half */
+    { 2, { { 0, 2, 0, 4, 4, 4 }, { 0, 0, 2, 4, 2, 4 } } },
+    { 2, { { 0, 2, 0, 4, 4, 4 }, { 2, 0, 0, 4, 2, 4 } } },
+    { 2, { { 0, 2, 0, 4, 4, 4 }, { 0, 0, 0, 2, 2, 4 } } },
+    { 1, { { 1, 0, 1, 3, 4, 3 } } },                         /* a wall's post */
+    { 2, { { 0, 0, 2, 4, 4, 2 }, { 2, 0, 0, 2, 4, 4 } } },   /* iron bars alone: two planes, crossed */
+    { 1, { { 0, 1, 1, 4, 4, 3 } } },                         /* a shut gate across x (the mesh draws it as a frame) */
+    { 1, { { 1, 1, 0, 3, 4, 4 } } },                         /* across z */
+    { 2, { { 0, 1, 0, 1, 4, 2 }, { 3, 1, 0, 4, 4, 2 } } },   /* open, swung north: each half against its post */
+    { 2, { { 0, 1, 2, 1, 4, 4 }, { 3, 1, 2, 4, 4, 4 } } },
+    { 2, { { 2, 1, 0, 4, 4, 1 }, { 2, 1, 3, 4, 4, 4 } } },
+    { 2, { { 0, 1, 0, 2, 4, 1 }, { 0, 1, 3, 2, 4, 4 } } },
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -346,6 +555,79 @@ static void shaped_states(void)
         b->tex[FRONT[f]] = T_FURNACE_LIT;
         b->emit = 13;
     }
+}
+
+/* 1.4: building shapes' states, after every older state so none of them moves */
+static void shapes14_states(void)
+{
+    static const uint8_t STAIR[4] = { SHAPE_STAIRS_S, SHAPE_STAIRS_N, SHAPE_STAIRS_E, SHAPE_STAIRS_W };
+    static const uint8_t UNDER[4] = { SHAPE_STAIRS_S_TOP, SHAPE_STAIRS_N_TOP, SHAPE_STAIRS_E_TOP, SHAPE_STAIRS_W_TOP };
+    static const uint8_t SWUNG[4] = { SHAPE_GATE_OPEN_S, SHAPE_GATE_OPEN_N, SHAPE_GATE_OPEN_E, SHAPE_GATE_OPEN_W };
+    static const bid_t OLD_STAIRS[4] = { B_PLANK_STAIRS, B_COBBLE_STAIRS, B_BIRCH_STAIRS, B_SPRUCE_STAIRS };
+    static char st[8][32], gate[8][32];
+    int f, b, o, k;
+    for (f = 0; f < 4; f++) {
+        snprintf(st[f], sizeof(st[f]), "facing=%s", FACING[f]);
+        snprintf(st[4 + f], sizeof(st[4 + f]), "facing=%s,half=top", FACING[f]);
+    }
+    for (b = B_MOSSY_COBBLE_STAIRS; b <= B_SHALE_TILE_STAIRS; b++) for (f = 1; f < 4; f++) add_state((bid_t)b, st[f])->shape = STAIR[f];
+    for (b = B_MOSSY_COBBLE_SLAB; b <= B_SHALE_TILE_SLAB; b++) add_state((bid_t)b, "type=top")->shape = SHAPE_SLAB_HIGH;
+    for (k = 0; k < 4 + B_SHALE_TILE_STAIRS - B_MOSSY_COBBLE_STAIRS + 1; k++) {        /* every stairs, old and new, upside down */
+        bid_t s = k < 4 ? OLD_STAIRS[k] : (bid_t)(B_MOSSY_COBBLE_STAIRS + k - 4);
+        for (f = 0; f < 4; f++) add_state(s, st[4 + f])->shape = UNDER[f];
+    }
+    for (b = B_STRIPPED_OAK_LOG; b <= B_STRIPPED_SPRUCE_LOG; b++) {   /* lying along x or z, as logs do */
+        int t = BLOCKS[b].tex[2], sd = BLOCKS[b].tex[0];
+        BlockInfo *x = add_state((bid_t)b, "axis=x"), *z;
+        x->tex[0] = x->tex[1] = (uint16_t)t; x->tex[2] = x->tex[3] = x->tex[4] = x->tex[5] = (uint16_t)sd;
+        z = add_state((bid_t)b, "axis=z");
+        z->tex[4] = z->tex[5] = (uint16_t)t; z->tex[0] = z->tex[1] = z->tex[2] = z->tex[3] = (uint16_t)sd;
+    }
+    for (f = 0, k = 0; f < 4; f++) for (o = 0; o < 2; o++, k++)
+        snprintf(gate[k], sizeof(gate[k]), "facing=%s,open=%s", FACING[f], o ? "true" : "false");
+    for (b = B_OAK_GATE; b <= B_SPRUCE_GATE; b++) for (k = 1; k < 8; k++) {   /* open ones stand aside: nothing to bump into */
+        BlockInfo *g = add_state((bid_t)b, gate[k]);
+        f = k / 2; o = k & 1;
+        g->shape = o ? SWUNG[f] : f < 2 ? SHAPE_GATE_X : SHAPE_GATE_Z;
+        g->solid = (uint8_t)!o;
+    }
+}
+
+/* 1.4: two slabs, one on the other, make this block */
+bid_t slab_double(bid_t slab)
+{
+    static const bid_t TWO[][2] = {
+        { B_PLANK_SLAB, B_PLANKS },
+        { B_COBBLE_SLAB, B_COBBLE },
+        { B_STONE_SLAB, B_SMOOTH_STONE },
+        { B_SANDSTONE_SLAB, B_SANDSTONE },
+        { B_BIRCH_SLAB, B_BIRCH_PLANKS },
+        { B_SPRUCE_SLAB, B_SPRUCE_PLANKS },
+        { B_MOSSY_COBBLE_SLAB, B_MOSSY_COBBLE },
+        { B_STONE_PLAIN_SLAB, B_STONE },
+        { B_STONE_BRICK_SLAB, B_STONE_BRICKS },
+        { B_MOSSY_STONE_BRICK_SLAB, B_MOSSY_STONE_BRICKS },
+        { B_BRICK_SLAB, B_BRICK },
+        { B_SMOOTH_SANDSTONE_SLAB, B_SMOOTH_SANDSTONE },
+        { B_CUT_SANDSTONE_SLAB, B_CUT_SANDSTONE },
+        { B_RED_SANDSTONE_SLAB, B_RED_SANDSTONE },
+        { B_SMOOTH_RED_SANDSTONE_SLAB, B_SMOOTH_RED_SANDSTONE },
+        { B_CUT_RED_SANDSTONE_SLAB, B_CUT_RED_SANDSTONE },
+        { B_GRANITE_SLAB, B_GRANITE },
+        { B_POLISHED_GRANITE_SLAB, B_POLISHED_GRANITE },
+        { B_DIORITE_SLAB, B_DIORITE },
+        { B_POLISHED_DIORITE_SLAB, B_POLISHED_DIORITE },
+        { B_ANDESITE_SLAB, B_ANDESITE },
+        { B_POLISHED_ANDESITE_SLAB, B_POLISHED_ANDESITE },
+        { B_TUFF_SLAB, B_TUFF },
+        { B_COBBLED_SHALE_SLAB, B_COBBLED_DEEPSLATE },
+        { B_POLISHED_SHALE_SLAB, B_POLISHED_DEEPSLATE },
+        { B_SHALE_BRICK_SLAB, B_DEEPSLATE_BRICKS },
+        { B_SHALE_TILE_SLAB, B_DEEPSLATE_TILES }
+    };
+    unsigned i;
+    for (i = 0; i < sizeof(TWO) / sizeof(TWO[0]); i++) if (TWO[i][0] == slab) return TWO[i][1];
+    return B_AIR;
 }
 
 /* water and lava: level=1..7 flowing (lower as they spread), level=8 falling; the default state is the source */
@@ -768,15 +1050,35 @@ void registry_init(void)
     fire_states();
     rail_states();                                   /* 0.9 */
     music_states();                                     /* 0.9 */
-    for (i = 0; i < sizeof(LOCKED) / sizeof(LOCKED[0]); i++) memcpy(add_state(B_LOCKED_CHEST, LOCKED[i].props)->tex, LOCKED[i].tex, 6);
+    for (i = 0; i < sizeof(LOCKED) / sizeof(LOCKED[0]); i++) memcpy(add_state(B_LOCKED_CHEST, LOCKED[i].props)->tex, LOCKED[i].tex, sizeof(LOCKED[i].tex));   /* 1.4: was 6 bytes, three faces once tex grew to 16 bits */
     looks_states();                                     /* 0.9.7 */
+    shapes14_states();                                  /* 1.4 */
     block_tables();
 }
 
 /* 0.8: fences join other fences and whole solid blocks */
 int fence_joins(bid_t id)
 {
-    return state_base(id) == B_FENCE || (BLOCKS[id].solid && BLOCKS[id].opaque);
+    return BLOCKS[id].shape == SHAPE_FENCE || (BLOCKS[id].solid && BLOCKS[id].opaque);   /* 1.4: a fence of any wood */
+}
+
+int gate_spans_x(bid_t id)
+{
+    int s = BLOCKS[id].shape;
+    return s == SHAPE_GATE_X || s == SHAPE_GATE_OPEN_N || s == SHAPE_GATE_OPEN_S;
+}
+
+/* 1.4: fences join fences; walls and iron bars join each other; fences and walls join a gate in line with them;
+ * all of them join a whole solid block */
+int shape_joins(int shape, bid_t id, int side)
+{
+    const BlockInfo *b = &BLOCKS[id];
+    int s = b->shape;
+    if (b->solid && b->opaque) return 1;
+    if (shape == SHAPE_FENCE) { if (s == SHAPE_FENCE) return 1; }
+    else if (s == SHAPE_WALL || s == SHAPE_BARS) return 1;
+    if (shape != SHAPE_BARS && s >= SHAPE_GATE_X && s <= SHAPE_GATE_OPEN_W) return side < 0 || gate_spans_x(id) == (side < 2);
+    return 0;
 }
 
 int state_base(bid_t id)

@@ -373,7 +373,7 @@ static int update_delay_of(bid_t id)
     if (b->liquid == LIQ_LAVA) return 30;
     if (b->flags & BF_FALLS) return 2;
     if (b->flags & BF_PLANT) return 1;
-    if (state_base(id) == B_FARMLAND || state_base(id) == B_CAKE) return 1;   /* 0.8: covered over, or nothing under it */
+    if (state_base(id) == B_FARMLAND || state_base(id) == B_CAKE || id == B_DIRT_PATH) return 1;   /* 0.8: covered over, or nothing under it */
     if (IS_LEAVES(state_base(id)) && !(b->props && strstr(b->props, "persistent=true"))) return 10;   /* 0.7.1: is a log still near? */
     return 0;
 }
@@ -646,7 +646,7 @@ static int log_near(const World *w, const Sim *s, int32_t x, int32_t y, int32_t 
             if (!in_area(s, x + nx - 4, z + nz - 4, 0)) return 1;   /* 0.9.3: past the 3 x 3 columns (loaded or not, by the view):
                                                                      * taken as a log, so the leaf stays and runs never differ */
             base = state_base(world_get(w, x + nx - 4, y + ny - 4, z + nz - 4));
-            if (IS_LOG(base)) return 1;
+            if (IS_LOG(base) || IS_STRIPPED_LOG(base)) return 1;   /* 1.4: a stripped trunk still holds its leaves */
             if (IS_LEAVES(base) && d + 1 < 4) { q[tail] = (uint16_t)n; dist[tail++] = (uint8_t)(d + 1); }
         }
     }
@@ -695,7 +695,7 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (fire_update(w, s, x, y, z, id)) return;        /* 0.9 */
     if (rs_update(w, s, x, y, z, id)) return;          /* 0.7 */
     if (IS_LEAVES(state_base(id)) && update_delay(id)) { leaf_check(w, s, x, y, z, id); return; }   /* 0.7.1 */
-    if (state_base(id) == B_FARMLAND) {                 /* 0.8: a solid block on farmland turns it back to dirt */
+    if (state_base(id) == B_FARMLAND || id == B_DIRT_PATH) {   /* 0.8: a solid block on farmland (1.4: or a path) turns it back to dirt */
         if (BLOCKS[world_get(w, x, y + 1, z)].solid) set_block(w, s, x, y, z, B_DIRT);
         return;
     }
@@ -1308,7 +1308,7 @@ static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
 /* ---- placing ---- */
 static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
 {
-    if (IS_LOG(it)) {
+    if (IS_LOG(it) || IS_STRIPPED_LOG(it)) {           /* 1.4: stripped logs lie the same way */
         if (r->px != r->x) return (bid_t)state_with(it, "axis=x");
         if (r->pz != r->z) return (bid_t)state_with(it, "axis=z");
         return it;
@@ -1316,7 +1316,18 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
     if (IS_STAIRS(it)) {                                /* they climb the way the player looks */
         fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
-        return (bid_t)state_with(it, ac >= as ? (cs > 0 ? "facing=south" : "facing=north") : (sn > 0 ? "facing=east" : "facing=west"));
+        const char *d = ac >= as ? (cs > 0 ? "south" : "north") : (sn > 0 ? "east" : "west");
+        fx32 frac = r->hy - FXI(r->y);
+        char p[32];
+        /* 1.4: upside down when aimed at the upper half of a side or from below, as a slab goes on top */
+        snprintf(p, sizeof(p), (r->py < r->y || (r->py == r->y && frac >= 2048)) ? "facing=%s,half=top" : "facing=%s", d);
+        return (bid_t)state_with(it, p);
+    }
+    if (IS_GATE(it)) {                                  /* 1.4: a gate faces the way the player looks, across their path */
+        fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+        fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
+        return (bid_t)state_with(it, ac >= as ? (cs > 0 ? "facing=south,open=false" : "facing=north,open=false")
+                                              : (sn > 0 ? "facing=east,open=false" : "facing=west,open=false"));
     }
     if (IS_LEAVES(it)) return (bid_t)state_with(it, "persistent=true");   /* 0.7.1: placed leaves never wither */
     if (IS_SLAB(it)) {                                  /* the top half when aimed at the upper half or from below */
@@ -1363,6 +1374,23 @@ static uint32_t use_door(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (rs_door_powered(world_get(w, x, y, z))) { rs_door_set(w, s, x, y, z, open, 1); return SIM_EV_DOOR; }   /* 0.7 */
     set_block(w, s, x, ly, z, lo);
     if (state_base(world_get(w, x, ly + 1, z)) == door) set_block(w, s, x, ly + 1, z, hi);
+    return SIM_EV_DOOR;
+}
+
+/* 1.4: a fence gate swings open away from whoever opens it, and shuts unless someone stands in it */
+static uint32_t use_gate(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    bid_t id = world_get(w, x, y, z);
+    const char *p = BLOCKS[id].props, *f = p ? strstr(p, "facing=") : NULL, *look = look_dir(s);
+    int open = p && strstr(p, "open=true") != NULL, n = 0;
+    char facing[8], st[40];
+    if (!f) return 0;
+    for (f += 7; f[n] && f[n] != ',' && n < 7; n++) facing[n] = f[n];
+    facing[n] = 0;
+    if (open && player_overlaps_block(&s->pl, x, y, z)) return 0;
+    if (!open && gate_spans_x(id) == (look[0] == 'n' || look[0] == 's')) snprintf(facing, sizeof(facing), "%s", look);
+    snprintf(st, sizeof(st), "facing=%s,open=%s", facing, open ? "false" : "true");
+    set_block(w, s, x, y, z, (bid_t)state_with((bid_t)state_base(id), st));
     return SIM_EV_DOOR;
 }
 
@@ -1490,9 +1518,28 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
     bid_t there = world_get(w, r->x, r->y, r->z), above = world_get(w, r->x, r->y + 1, r->z);
     int base = state_base(there);
     const ItemInfo *t = item_info(it);
+    if (t && t->tool == TOOL_AXE && IS_LOG(base)) {   /* 1.4: strip the bark */
+        int k = base == B_LOG ? 0 : base == B_BIRCH_LOG ? 1 : 2;
+        bid_t to = (bid_t)(B_STRIPPED_OAK_LOG + k);
+        if (BLOCKS[there].props) to = (bid_t)state_with(to, BLOCKS[there].props);   /* lying the same way */
+        if (!set_block(w, s, r->x, r->y, r->z, to)) return 0;
+        *ev = SIM_EV_PLACED;
+        wear(s, ev);
+        return 1;
+    }
+    if (t && t->tool == TOOL_SHOVEL) {                  /* 1.4: a shovel flattens grass or dirt into a path */
+        if ((base != B_GRASS && base != B_DIRT && base != B_PODZOL && base != B_COARSE_DIRT && base != B_ROOTED_DIRT)
+            || above != B_AIR || r->py < r->y) return 0;
+        if (!set_block(w, s, r->x, r->y, r->z, B_DIRT_PATH)) return 0;
+        *ev = SIM_EV_PLACED;
+        wear(s, ev);
+        return 1;
+    }
     if (t && t->tool == TOOL_HOE) {
-        if ((base != B_GRASS && base != B_DIRT) || above != B_AIR || r->py < r->y) return 0;
-        if (!set_block(w, s, r->x, r->y, r->z, farmland_state(water_near(w, r->x, r->y, r->z)))) return 0;
+        if ((base != B_GRASS && base != B_DIRT && base != B_DIRT_PATH && base != B_COARSE_DIRT && base != B_ROOTED_DIRT)
+            || above != B_AIR || r->py < r->y) return 0;
+        if (!set_block(w, s, r->x, r->y, r->z, base == B_COARSE_DIRT || base == B_ROOTED_DIRT ? B_DIRT   /* 1.4: loosened first */
+                                               : farmland_state(water_near(w, r->x, r->y, r->z)))) return 0;
         *ev = SIM_EV_PLACED;
         wear(s, ev);
         return 1;
@@ -1565,6 +1612,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         base = state_base(there);
         if (!in->down && (base == B_LEVER || IS_BUTTON(base) || base == B_REPEATER)) return rs_use(w, s, r.x, r.y, r.z);   /* 0.7 */
         if (!in->down && IS_WOOD_DOOR(base)) return use_door(w, s, r.x, r.y, r.z);
+        if (!in->down && IS_GATE(base)) return use_gate(w, s, r.x, r.y, r.z);   /* 1.4 */
         if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
         if (!in->down && base == B_TRAPDOOR) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
         if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
@@ -1606,8 +1654,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     else rs = (BLOCKS[it].flags & BF_ATTACH) || it == B_PISTON || it == B_STICKY_PISTON;
     if (IS_SLAB(it) && base == it &&                    /* slab on slab: a full block */
         ((BLOCKS[there].shape == SHAPE_SLAB_LOW && r.py > r.y) || (BLOCKS[there].shape == SHAPE_SLAB_HIGH && r.py < r.y))) {
-        st = it == B_PLANK_SLAB ? B_PLANKS : it == B_COBBLE_SLAB ? B_COBBLE : it == B_STONE_SLAB ? B_SMOOTH_STONE
-           : it == B_BIRCH_SLAB ? B_BIRCH_PLANKS : it == B_SPRUCE_SLAB ? B_SPRUCE_PLANKS : B_SANDSTONE;
+        st = slab_double(it);                           /* 1.4: from one table, for every slab */
         if (!set_block(w, s, r.x, r.y, r.z, st)) return 0;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;

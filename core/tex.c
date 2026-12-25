@@ -351,6 +351,154 @@ static uint16_t new_stone_px(int t, int x, int y)
     }
 }
 
+/* ---- 1.4: building shapes' textures (original, drawn by code) ---- */
+static uint16_t stone_brick_px(int t, int x, int y)      /* two courses of long bricks, the second half a brick along */
+{
+    int row = y / 8, yy = y % 8, xx = (x + row * 8) & 15, v;
+    uint32_t h = th(t, x, y);
+    if (yy == 7 || xx == 15) return tone(84, 84, 90, (int)(h % 3) * 3 - 3);          /* mortar */
+    v = (int)(th(T_STONE_BRICKS, row, (x + row * 8) / 16) % 3) * 4 - 4 + q((vn(T_STONE_BRICKS, x, y, 2) - 128) / 12, 4) + (int)(h % 5) - 2;
+    if (yy == 0 || xx == 0) v += 10;                    /* lit edges, top and left */
+    else if (yy == 6 || xx == 14) v -= 10;
+    if (t == T_CRACKED_STONE_BRICKS && (crack_at(t, x, y, 3) || crack_at(t + 1, y, x, 1))) return tone(70, 70, 76, 0);
+    if (t == T_MOSSY_STONE_BRICKS && vn(t, x, y, 4) + (yy >= 5 ? 50 : 0) + (int)(h % 40) > 210)
+        return tone(84, 112, 56, (int)(h % 5) * 3 - 6);   /* moss grows from the joints up */
+    return tone(124, 124, 128, v);
+}
+static uint16_t carved_px(int x, int y, const uint8_t *k, int t)   /* a carved square in a square, with a dot at its heart */
+{
+    int e = x < y ? (x < 15 - y ? x : 15 - y) : (y < 15 - x ? y : 15 - x);
+    int g = (int)(th(t, x, y) % 3) * 3 - 3;
+    if (e == 0) return tonek(k, 12 + g);
+    if (e == 1 || e == 4) return tonek(k, -22 + g);
+    if (e == 2 || e == 5) return tonek(k, 10 + g);
+    if (e == 7) return tonek(k, -18);
+    return tonek(k, (e == 6 ? 6 : 0) + g);
+}
+static uint16_t sand_px(int t, int x, int y, const uint8_t *k)
+{
+    uint32_t h = th(t, x, y);
+    int v = q((vn(t, x, y, 4) - 128) / 14, 3);
+    if (((y * 2 + vn(t + 1, x, y, 4) / 48) % 7) == 0) v -= 4;
+    if (h % 13 == 0) v -= 9;
+    else if ((x * 3 + y * 5) % 11 == 0) v += 5;
+    return tonek(k, v);
+}
+static uint16_t sandstone_px(int t, int x, int y, const uint8_t *k, int face)   /* 0 top, 1 side, 2 cut, 3 chiseled */
+{
+    uint32_t h = th(t, x, y);
+    int v = (int)(h % 3) - 1;
+    if (face == 0) {
+        v = (vn(t, x, y, 4) - 128) / 12 + (int)(h % 3) - 1;
+        if (x == 0 || y == 0) v += 2;
+        if (x == 15 || y == 15) v -= 4;
+        return tonek(k, q(v, 2));
+    }
+    if (face == 1) {                                    /* a rough top band, smooth layers, a darker foot */
+        if (y <= 2 || (y == 3 && (h & 1))) v += 4 + (int)(h % 5) - 2;
+        else if (y >= 12) v -= 8 + (int)(h % 5);
+        else if (y % 3 == 2) v -= 6;
+        if (y == 3 + (int)(th(t, x, 0) & 1)) v -= 10;
+        return tonek(k, q(v, 2));
+    }
+    if (y <= 1 || y >= 14) return tonek(k, (y == 0 ? 8 : y == 15 ? -14 : y == 1 ? 2 : -6) + v);   /* bands top and foot */
+    if (face == 2) {                                    /* two smooth panels, one over the other */
+        int yy = (y - 2) % 6;
+        if (yy == 5 || x == 15) return tonek(k, -14);
+        return tonek(k, (yy == 0 || x == 0 ? 8 : 0) + v);
+    }
+    {   /* a carved diamond in the middle panel */
+        int dx = x < 8 ? 7 - x : x - 8, dy = y < 8 ? 7 - y : y - 8, d = dx + dy;
+        if (y == 2 || y == 13) return tonek(k, -16);
+        if (d == 5) return tonek(k, -20);
+        if (d == 6 || d == 2) return tonek(k, 10);
+        if (d < 2) return tonek(k, -12);
+        return tonek(k, v);
+    }
+}
+static uint16_t new14_px(int t, int x, int y)
+{
+    static const uint8_t SANDK[3] = { 214, 200, 144 }, RED[3] = { 186, 100, 46 }, REDT[3] = { 192, 106, 52 };
+    static const uint8_t REDSAND[3] = { 194, 108, 52 }, TERRA[3] = { 152, 94, 67 }, STONEK[3] = { 124, 124, 128 };
+    static const uint8_t WOOD14[3][3] = { { 182, 142, 88 }, { 212, 194, 136 }, { 128, 92, 56 } };   /* stripped oak, birch, spruce */
+    uint32_t h = th(t, x, y);
+    int v;
+    if (t >= T_STONE_BRICKS && t <= T_CRACKED_STONE_BRICKS) return stone_brick_px(t, x, y);
+    if (t >= T_DYED_TERRACOTTA && t < T_DYED_TERRACOTTA + 16) {   /* the dye's colour, fired into the clay */
+        const uint8_t *w = WOOL_RGB[t - T_DYED_TERRACOTTA];
+        int lum = (w[0] * 3 + w[1] * 6 + w[2]) / 10, m = 200 + lum / 4, k[3], i;
+        for (i = 0; i < 3; i++) k[i] = (w[i] * 3 + TERRA[i] * 2) / 5 * m / 255;
+        v = q((vn(t, x, y, 4) - 128) / 16, 2) + (int)(h % 3) - 1 + (h % 23 == 0 ? -6 : 0);
+        return tone(k[0], k[1], k[2], v);
+    }
+    if (t >= T_STRIPPED_OAK && t <= T_STRIPPED_SPRUCE) {     /* bare wood: long grain, a few darker streaks */
+        const uint8_t *k = WOOD14[t - T_STRIPPED_OAK];
+        v = (int)(th(t, x, 0) % 5) * 3 - 6 + q((vn(t, x * 4 & 15, y, 4) - 128) / 16, 3);
+        if (th(t + 1, x, y / 5) % 9 == 0) v -= 10;
+        if (x == 0) v -= 8;
+        return tonek(k, v);
+    }
+    if (t >= T_STRIPPED_OAK_TOP && t <= T_STRIPPED_SPRUCE_TOP) {   /* rings to the edge, no bark */
+        const uint8_t *k = WOOD14[t - T_STRIPPED_OAK_TOP];
+        int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
+        if (x == 0 || y == 0 || x == 15 || y == 15) return tonek(k, -14);
+        if (d < 12) return tonek(k, -22);
+        return tonek(k, (((d + (int)(h % 24)) / 44) & 1) ? -12 : 4);
+    }
+    switch (t) {
+    case T_CHISELED_STONE_BRICKS: return carved_px(x, y, STONEK, t);
+    case T_CUT_SANDSTONE: return sandstone_px(t, x, y, SANDK, 2);
+    case T_CHISELED_SANDSTONE: return sandstone_px(t, x, y, SANDK, 3);
+    case T_RED_SAND: return sand_px(t, x, y, REDSAND);
+    case T_RED_SANDSTONE_TOP: return sandstone_px(t, x, y, REDT, 0);
+    case T_RED_SANDSTONE_SIDE: return sandstone_px(t, x, y, RED, 1);
+    case T_CUT_RED_SANDSTONE: return sandstone_px(t, x, y, RED, 2);
+    case T_CHISELED_RED_SANDSTONE: return sandstone_px(t, x, y, RED, 3);
+    case T_TERRACOTTA:
+        v = q((vn(t, x, y, 4) - 128) / 16, 2) + (int)(h % 3) - 1 + (h % 23 == 0 ? -6 : 0);
+        return tonek(TERRA, v);
+    case T_PODZOL_TOP:                                  /* fallen needles and leaves, rust and dark brown */
+        v = q((vn(t, x, y, 2) - 128) / 8, 4) + (int)(h % 7) - 3;
+        if (h % 5 == 0) return tone(66, 44, 24, v / 2);
+        if (h % 7 == 1) return tone(150, 104, 52, v / 2);
+        return tone(110, 74, 38, v);
+    case T_PODZOL_SIDE: {
+        int fr = 2 + (int)(th(t, x, 0) % 3);
+        if (y < fr) return (h % 3) ? tone(110, 74, 38, (int)(h % 5) * 3 - 6) : tone(66, 44, 24, 0);
+        v = (vn(T_DIRT, x, y, 4) - 128) / 8 + ((int)(th(T_DIRT, x, y) % 7) - 3) * 2;
+        return y == fr ? tone(96, 68, 44, v) : tone(134, 96, 66, q(v, 3));
+    }
+    case T_COARSE_DIRT:                                 /* dirt full of grit and small stones */
+        v = q((vn(t, x, y, 2) - 128) / 8, 4) + ((int)(h % 5) - 2) * 3;
+        if (h % 6 == 0) return tone(118, 108, 100, (int)(h % 5) * 3 - 6);
+        if (h % 6 == 1) return tone(96, 70, 50, 0);
+        return tone(128, 92, 62, v);
+    case T_ROOTED_DIRT: {                               /* pale roots wandering through the earth */
+        int r = (x + (int)(th(t, 0, y / 3) % 5) + (y * 3) / 4) % 7;
+        v = q((vn(T_DIRT, x, y, 2) - 128) / 9, 4) + ((int)(h % 5) - 2) * 2;
+        if ((r == 0 && th(t + 2, x / 2, y) % 3) || (y % 5 == 2 && th(t + 3, x / 4, y) % 4 == 0)) return tone(180, 146, 104, (int)(h % 3) * 4 - 4);
+        return tone(132, 94, 64, v);
+    }
+    case T_PATH_TOP:                                    /* earth trodden flat, with a few marks */
+        v = q((vn(t, x, y, 4) - 128) / 14, 3) + (int)(h % 3) - 1;
+        if (h % 17 == 0) v -= 10;
+        if (((x + y * 2 + vn(t + 1, x, y, 4) / 64) % 9) == 0) v -= 5;
+        return tone(150, 122, 74, v);
+    case T_PATH_SIDE:
+        if (y < 2) return tone(150, 122, 74, y == 1 ? -8 : (int)(h % 3) * 2);
+        v = (vn(T_DIRT, x, y, 4) - 128) / 8 + ((int)(th(T_DIRT, x, y) % 7) - 3) * 2;
+        return tone(134, 96, 66, q(v, 3) + (y == 2 ? -10 : 0));
+    case T_IRON_BARS: {                                 /* four upright bars, held by a rail near the top and the foot */
+        int bx = x % 4, rail = y == 1 || y == 14;
+        if (bx == 1 || bx == 2) return bx == 1 ? rgb(196, 198, 202) : rgb(110, 112, 118);
+        if (rail) return rgb(150, 152, 158);
+        if (y == 2 || y == 15) return rgb(80, 82, 88);   /* the rail's shadow */
+        return 0;
+    }
+    default: return rgb(255, 0, 255);
+    }
+}
+
 /* ---- tinted plants: pale grey-green so a biome colour multiplied over them looks right ---- */
 #define GRASS_R 156
 #define GRASS_G 186
@@ -501,6 +649,10 @@ void tex_generate(int t, uint16_t out[256])
     if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE
         || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE) {
         ore_tex(t, out);
+        return;
+    }
+    if (t > T_TINTED_GLASS) {                           /* 1.4 */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) out[y * 16 + x] = new14_px(t, x, y);
         return;
     }
     if (t >= T_GRANITE) {                               /* 1.3 */

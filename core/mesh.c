@@ -170,22 +170,36 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
         cell[0] = x; cell[1] = y; cell[2] = z;
         nbox = sh->n;
         for (i = 0; i < sh->n; i++) { box[i] = sh->box[i]; back[i] = 6; }
-        if (bi->shape == SHAPE_FENCE) {                 /* 0.8: two rails toward each fence or solid block beside it */
+        if (bi->shape == SHAPE_FENCE || bi->shape == SHAPE_WALL || bi->shape == SHAPE_BARS) {
+            /* 0.8: two rails toward each fence or solid block beside it. 1.4: a wall's arm, 3/4 high, toward each wall,
+             * bars or block; iron bars draw a half plane toward each side they join, or stand crossed alone */
             static const int8_t SIDE[4] = { 1, -1, 18, -18 };
             static const uint8_t RAIL[4][6] = { { 3, 0, 1, 4, 0, 3 }, { 0, 0, 1, 1, 0, 3 }, { 1, 0, 3, 3, 0, 4 }, { 1, 0, 0, 3, 0, 1 } };
+            static const uint8_t PANE[4][6] = { { 2, 0, 2, 4, 4, 2 }, { 0, 0, 2, 2, 4, 2 }, { 2, 0, 2, 2, 4, 4 }, { 2, 0, 0, 2, 4, 2 } };
             static const uint8_t BACK[4] = { 1, 0, 5, 4 };   /* the rail's end against the post is not drawn */
-            int k, h;
+            int k, h, joined = 0;
             for (k = 0; k < 4; k++) {
-                if (!fence_joins(blk[p + SIDE[k]])) continue;
-                for (h = 0; h < 2; h++, nbox++) {
+                if (!shape_joins(bi->shape, blk[p + SIDE[k]], k)) continue;
+                if (bi->shape == SHAPE_BARS) {
+                    if (!joined) nbox = 0;                  /* joined somewhere: halves only, not the cross */
+                    box[nbox] = PANE[k]; back[nbox++] = 6;
+                } else for (h = 0; h < (bi->shape == SHAPE_FENCE ? 2 : 1); h++, nbox++) {
                     uint8_t *r = rail[nbox - sh->n];
                     int m;
                     for (m = 0; m < 6; m++) r[m] = RAIL[k][m];
-                    r[1] = (uint8_t)(1 + 2 * h); r[4] = (uint8_t)(2 + 2 * h);
+                    if (bi->shape == SHAPE_FENCE) { r[1] = (uint8_t)(1 + 2 * h); r[4] = (uint8_t)(2 + 2 * h); }
+                    else r[4] = 3;
                     box[nbox] = r;
                     back[nbox] = BACK[k];
                 }
+                joined = 1;
             }
+        } else if (bi->shape == SHAPE_GATE_X || bi->shape == SHAPE_GATE_Z) {   /* 1.4: a shut gate: two stiles, two rails */
+            static const uint8_t FRAME[2][4][6] = {
+                { { 0, 1, 1, 1, 4, 3 }, { 3, 1, 1, 4, 4, 3 }, { 1, 1, 1, 3, 2, 3 }, { 1, 3, 1, 3, 4, 3 } },
+                { { 1, 1, 0, 3, 4, 1 }, { 1, 1, 3, 3, 4, 4 }, { 1, 1, 1, 3, 2, 3 }, { 1, 3, 1, 3, 4, 3 } } };
+            int g = bi->shape == SHAPE_GATE_Z;
+            for (nbox = 0; nbox < 4; nbox++) { box[nbox] = FRAME[g][nbox]; back[nbox] = 6; }
         }
         for (i = 0; i < nbox; i++) {
             const uint8_t *b = box[i];
@@ -196,7 +210,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 Quad q;
                 const BlockInfo *nb = &BLOCKS[blk[p + STRIDE[a[0]] * SIGN[f]]];
                 if (edge && (nb->opaque || (bi->liquid && nb->liquid == bi->liquid))) continue;
-                if (f == back[i] || (edge && bi->shape == SHAPE_FENCE && state_base(blk[p + STRIDE[a[0]] * SIGN[f]]) == B_FENCE)) continue;
+                if (f == back[i] || (edge && (bi->shape == SHAPE_FENCE || bi->shape == SHAPE_WALL) && nb->shape == bi->shape)) continue;   /* 1.4: any wood */
                 if (edge && bi->shape == SHAPE_LAYER && nb == bi && f != 2) continue;   /* snow beside snow: no walls */
                 if (bi->shape == SHAPE_LAYER && (f == 2 || w->lean_mesh) && blk[p - 324] != B_AIR && !BLOCKS[blk[p - 324]].shape)
                     continue;    /* its top was drawn with the block under it; small screens draw it flat, with no sides */
