@@ -4,6 +4,23 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.5, new woods (2026-12-25)
+- **Three new woods:** jungle, acacia and dark oak, each with its log, stripped log, planks, leaves, sapling, slab, stairs, fence, gate, door, trapdoor, button, pressure plate and sign. Birch and spruce get their own trapdoors and signs too, and oak gets a wooden button.
+- **Bark blocks:** four logs make four bark blocks with the log's side on every face, for all six woods. An axe strips them, as it strips logs.
+- **New trees in new worlds (terrain 8):** jungle trees in the rainforest, with giant ones on a 2x2 trunk, vines down their sides and cocoa on some; flat-topped acacias in the savanna; and patches of dark oak in forests. Old worlds keep their land.
+- **Fair saplings:** jungle saplings drop as often as any other. Four jungle or dark oak saplings in a square grow a giant tree, and one dark oak sapling grows a small one. Where there's no room, the sapling waits.
+- **Whole trees fall:** cut the bottom log of a tree with an axe and the whole tree comes down, dropping its logs at the stump. It takes a little longer for a bigger tree and wears the axe once per log. Sneak to cut one log at a time. Logs you placed yourself never fall this way.
+- **Vines** grow down from their bottom end, up to 12 long, and never spread sideways. Shears on the bottom end stop it, and only shears pick a vine up. You can climb them.
+- **Lily pads** float on still water in swamps. You can stand on them, and boats glide through them.
+- **Cocoa** grows on the side of jungle logs: put the beans there, and bone meal hurries them. A ripe pod gives three beans.
+- **Boats of every wood,** and **chest boats:** a chest used on a boat in the water turns it into one, and sneaking while using it opens the chest. A boat that breaks drops its own wood.
+- **Monsters look like themselves:** zombies, skeletons and Zombie Pigmen have faces and two arms, skeletons carry a bow, spiders have red eyes and creepers two small eyes.
+- **Penned animals stay:** animals shut in a pen or a room are no longer cleared away when you go far off.
+- **Doors and signs stack to 64.** Beds and cakes stay at one.
+- **Dungeon chests** nobody has opened yet can hold the new saplings and lily pads, in their empty slots only, so old worlds can grow every wood.
+- **DSi:** trunks hidden inside leaves are no longer drawn.
+- Worlds from 1.4.1 open as they were. Once a world holds a new block, older versions open it read-only. Replays from 1.4.1 don't play in 1.5.
+
 ### 1.4.1, the gaps and extras (2026-12-25)
 - **Smooth stone in survival:** stone in a furnace makes smooth stone, and breaking it gives the block back (it gave two slabs). Three smooth stone make six smooth stone slabs.
 - **Gates on Spark power:** a lever, button, plate or Spark torch beside a fence gate opens it, and it shuts when the power stops, as doors do.
@@ -221,7 +238,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.5:** new woods: jungle, acacia and dark oak with their stripped logs, fences, gates, stairs and slabs, chest boats, vines, lily pads.
 - **1.6:** terrain 8 for new worlds: big caves, high peaks, the deep shale layer with its own ores, bigger geodes and fossils.
 - **1.7:** every land biome and its plants.
 - **1.8:** Vampires in place of Creepers, new desert and snow monsters, the campfire spawn, safe sleep with the bed ambush, a quick night, and world settings.

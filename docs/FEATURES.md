@@ -3,6 +3,20 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.5, new woods
+- **One wood table** (`WOODS[]` in blocks.c, `Wood` in core.h): six woods, each with its 17 parts (`WP_*`) and 11 textures. `WOOD_PART`, `WOOD_OF` and `WOOD_BLOCK` replace the old per-wood checks; `IS_LOG`, `IS_PLANKS`, `IS_FENCE` and the rest go through the table. Recipes come from `WOOD_SET`, `BARK_SET` and `CUT_SET`; burn values from a loop.
+- **67 blocks** after B_TUFF_BRICK_WALL (B_COUNT 341): the three new woods' 15 parts each in WP order, the oak button, birch and spruce trapdoors and signs, 12 bark blocks, vines, lily pads and cocoa. 42 textures (T_COUNT 329). 11 items: five boats and six chest boats. New parts copy their model part's states (`wood_copy_states`), and `woods_init` runs from `registry_init`.
+- **Trees** (tree.c, new): `tree_shape` for small and giant jungle, acacia, small and big dark oak, through a put callback, so world generation and sapling growth share one shape. **GEN_VERSION 8:** gen6.c's tree search adds the new trees for gen 8 only (`g6_gen`); gens 1 to 7 and the Ashlands were checked block for block by name after every step.
+- **Sapling growth** (`grow_tree15`): a 2x2 square of one sapling grows a giant tree, checked for room first; with no room the saplings stay.
+- **Whole trees** (`fell_plan`, `fell_tree` in sim.c): a search up from the stump through logs and leaves, at most 256 blocks and 6 out, that needs five or more natural leaves and stops at any placed log. Logs you place have `placed=true` states. Breaking takes a quarter more per log, up to 120 ticks.
+- **Vines:** one side a cell (they share the ladder's shapes); only the bottom end grows, to 12; `stop=true` once sheared. **Cocoa:** 12 states (facing and age). **Lily pads:** placed by the liquid ray; `body_through_lily` lets boats pass.
+- **Boats:** the record's wood in `extra` (bit 3 for a chest), models per wood; `HOLDS_CHEST`.
+- **Pen guard:** `MS_PENNED` (bit 0x80 of Mob.size, slimes left out) marks an animal with walls round it (`pen_check` every 100 ticks); the 96-block clear-out skips them. The plan had a mob flag, but bit 16 is taken (MF_WALK).
+- **Monsters:** new models with faces and arms (zombie 9 boxes, skeleton 12 with a bow, creeper 6, spider 5, Pigman 11).
+- **Dungeon chests:** a fourth pass that fills only empty slots, so everything they held before stays put.
+- **DSi:** the lean mesh drops log faces against leaves.
+- **REPLAY_VERSION 21.** **Checks:** sim digest 55FF4030; texture checksum E669636C kept (1.3's 124E8C2A, 1.4's B7552A22); terrain hashes, the 0.8.2 and 0.9.4 mesh checks and the blast check re-pinned after checking every old terrain by name. Test: test_woods15.
+
 ## Voxel X 1.4.1, the gaps and extras
 - **17 blocks** after B_SHALE_TILE_WALL (B_COUNT 274): cracked shale bricks and tiles, three amethyst buds (light 1, 2, 4), the glass pane (SHAPE_BARS with T_GLASS), the stonecutter, the tuff set, and two stairs, two slabs and two walls as a second range of IS_STAIRS, IS_SLAB and IS_WALL. 11 textures (T_COUNT 287).
 - **Corner stairs:** `stairs_boxes` works out a stairs' boxes from the four beside it (Minecraft's rule: stairs behind the high side turned across make an outer corner, in front of the low side an inner one), used by the mesh, collision (`box_hits`) and aiming (`in_shape` through `aim_st`). Nothing is stored, so stairs already in a world turn too.

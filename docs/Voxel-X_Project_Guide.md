@@ -81,6 +81,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.3.2 | PC: sharp 3D block icons at the screen's size, even menu pixels, a Graphics tab (presets, smooth far textures); clearer stone, dirt, sand, clay, wool, farmland, obsidian, Ashstone | On main |
 | 1.4 | Building shapes: 98 blocks (20 stairs, 21 slabs, 15 walls, stone bricks, sandstones, red sand and sandstone, terracotta in 16 colours, podzol, coarse and rooted dirt, dirt path, stripped logs, iron bars, birch and spruce fences, 3 fence gates), upside-down stairs, axe strips and shovel makes paths; plain items from 512; DSi paintings before creatures | On main |
 | 1.4.1 | Gaps and extras: smooth stone from a furnace, gates on power, cracked shale, amethyst buds, glass panes, stairs that turn corners (worked out from neighbours, not stored), the tuff set, the stonecutter (recipes with table 2); recipes past 255 craftable (SimIn.craft 16 bits); STATE_MAX 2048 | On branch fixes-1.4.1 |
+| 1.5 | New woods: one wood table for six woods, bark, trapdoors and signs for all, terrain 8 trees (giant jungle, acacia, dark oak), vines, lily pads, cocoa, boats and chest boats, whole trees fall, pen guard, monster models, dungeon chest saplings, DSi trunk trim; REPLAY_VERSION 21 | On branch woods-1.5 |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
