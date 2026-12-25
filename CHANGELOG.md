@@ -19,7 +19,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Doors and signs stack to 64.** Beds and cakes stay at one.
 - **Dungeon chests** nobody has opened yet can hold the new saplings and lily pads, in their empty slots only, so old worlds can grow every wood.
 - **DSi:** trunks hidden inside leaves are no longer drawn.
-- Worlds from 1.4.1 open as they were. Once a world holds a new block, older versions open it read-only. Replays from 1.4.1 don't play in 1.5.
+- Worlds from 1.4.1 open as they were. Once a world holds a new block, older versions open it read-only. Replays from 1.4.1 don't play in 1.5. The DSi program is 2,371 KB of 3,584.
 
 ### 1.4.1, the gaps and extras (2026-12-25)
 - **Smooth stone in survival:** stone in a furnace makes smooth stone, and breaking it gives the block back (it gave two slabs). Three smooth stone make six smooth stone slabs.
