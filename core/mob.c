@@ -1568,14 +1568,25 @@ static const MobBox CHICKEN[] = { BX(-3, 4, -4, 3, 9, 4, 30, 30, 30),  BX(-2, 8,
                                   BD(-1, 7, -6, 1, 11, -4, 27, 27, 27),                                        /* tail feathers */
                                   BD(-1, 14, 3, 1, 16, 5, 28, 3, 3),   BD(-1, 8, 6, 1, 10, 7, 28, 3, 3),      /* comb, wattle */
                                   BD(-2, 11, 6, -1, 12, 7, 2, 2, 3),   BD(1, 11, 6, 2, 12, 7, 2, 2, 3) };     /* eyes */
-static const MobBox ZOMBIE[]  = { BX(-4, 0, -2, 4, 12, 2, 6, 6, 18),   BX(-4, 12, -2, 4, 24, 2, 2, 16, 18),
-                                  BX(-4, 24, -4, 4, 32, 4, 9, 20, 9),  BX(-8, 20, -2, 8, 24, 10, 9, 20, 9) };
-static const MobBox SKELETON[]= { BX(-3, 0, -1, 3, 12, 1, 24, 24, 24), BX(-4, 12, -2, 4, 24, 2, 24, 24, 24),
-                                  BX(-4, 24, -4, 4, 32, 4, 26, 26, 26),BX(-6, 21, -1, 6, 23, 9, 22, 22, 22) };
+/* 1.5: monsters drawn with the animals' care: one human shape (two legs, a body, a head, two arms of their own), a
+ * colour each, then faces and the skeleton's bow last, as details (the DSi draws details only near) */
+static const MobBox ZOMBIE[]  = { BX(-4, 0, -2, 0, 12, 2, 6, 6, 18),    BX(0, 0, -2, 4, 12, 2, 5, 5, 16),
+                                  BX(-4, 12, -2, 4, 24, 2, 2, 16, 18),  BX(-4, 24, -4, 4, 32, 4, 9, 20, 9),
+                                  BX(-8, 20, -2, -4, 24, 10, 9, 20, 9), BX(4, 20, -2, 8, 24, 10, 8, 18, 8),
+                                  BD(-3, 28, 4, -1, 30, 5, 2, 5, 2),    BD(1, 28, 4, 3, 30, 5, 2, 5, 2),
+                                  BD(-2, 25, 4, 2, 26, 5, 4, 9, 4) };
+static const MobBox SKELETON[]= { BX(-3, 0, -1, -1, 12, 1, 24, 24, 24), BX(1, 0, -1, 3, 12, 1, 23, 23, 23),
+                                  BX(-4, 12, -2, 4, 24, 2, 24, 24, 24), BX(-4, 24, -4, 4, 32, 4, 26, 26, 26),
+                                  BX(-6, 21, -1, -4, 23, 9, 22, 22, 22), BX(4, 21, -1, 6, 23, 9, 22, 22, 22),
+                                  BD(-4, 15, 2, 4, 16, 3, 15, 15, 15),  BD(-4, 19, 2, 4, 20, 3, 15, 15, 15),   /* ribs */
+                                  BD(-3, 27, 4, -1, 29, 5, 3, 3, 3),    BD(1, 27, 4, 3, 29, 5, 3, 3, 3),
+                                  BD(5, 17, 9, 6, 27, 10, 14, 9, 5),    BD(5, 18, 7, 6, 26, 8, 26, 26, 24) };   /* the bow and its string */
 static const MobBox CREEPER[] = { BX(-4, 6, -2, 4, 18, 2, 8, 22, 6),   BX(-4, 18, -4, 4, 26, 4, 9, 24, 7),
-                                  BX(-4, 0, 2, 4, 6, 6, 6, 18, 5),     BX(-4, 0, -6, 4, 6, -2, 6, 18, 5) };
+                                  BX(-4, 0, 2, 4, 6, 6, 6, 18, 5),     BX(-4, 0, -6, 4, 6, -2, 6, 18, 5),
+                                  BD(-3, 22, 4, -2, 23, 5, 1, 3, 1),   BD(2, 22, 4, 3, 23, 5, 1, 3, 1) };   /* just two small eyes: it leaves in 1.8 */
 static const MobBox SPIDER[]  = { BX(-3, 2, -4, 3, 6, 1, 6, 5, 5),     BX(-2, 2, 1, 2, 6, 5, 8, 6, 6),     /* 0.7.3: half size */
-                                  BX(-6, 2, -2, 6, 3, 2, 5, 4, 4) };
+                                  BX(-6, 2, -2, 6, 3, 2, 5, 4, 4),
+                                  BD(-2, 4, 5, -1, 5, 6, 28, 4, 4),    BD(1, 4, 5, 2, 5, 6, 28, 4, 4) };   /* 1.5: red eyes */
 static const MobBox SQUID[]   = { BX(-6, 6, -6, 6, 18, 6, 5, 9, 17),   BX(-5, 4, -5, 5, 6, 5, 4, 7, 14),
                                   BD(-5, 0, -5, -2, 4, -2, 4, 7, 14),  BD(2, 0, -5, 5, 4, -2, 4, 7, 14),      /* tentacles */
                                   BD(-5, 0, 2, -2, 4, 5, 4, 7, 14),    BD(2, 0, 2, 5, 4, 5, 4, 7, 14),
@@ -1604,9 +1615,12 @@ static const MobBox WOLF_SIT[]= { BX(-3, 3, -5, 3, 11, 3, 25, 25, 24), BX(-3, 8,
                                   BX(2, 7, 8, 5, 10, 9, 6, 6, 6),      BX(-2, 3, 8, 2, 5, 9, 6, 6, 6),
                                   BX(-6, -2, -5, -4, 2, -3, 27, 27, 26), BX(-1, -3, 0, 1, 2, 2, 27, 27, 26),
                                   BX(4, -2, -5, 6, 2, -3, 27, 27, 26) };   /* 4 times: a 4-block cube with a face and legs */
-static const MobBox PIGMAN[]  = { BX(-4, 0, -2, 4, 12, 2, 17, 12, 8),  BX(-4, 12, -2, 4, 24, 2, 26, 17, 16),
-                                  BX(-4, 24, -4, 4, 32, 4, 29, 19, 19),BX(-8, 20, -2, 8, 24, 10, 26, 17, 16),
-                                  BX(-1, 26, 4, 1, 29, 5, 9, 20, 9),   BX(5, 21, 9, 7, 23, 18, 30, 26, 4) };   /* a golden sword */
+static const MobBox PIGMAN[]  = { BX(-4, 0, -2, 0, 12, 2, 17, 12, 8),   BX(0, 0, -2, 4, 12, 2, 15, 11, 7),
+                                  BX(-4, 12, -2, 4, 24, 2, 26, 17, 16), BX(-4, 24, -4, 4, 32, 4, 29, 19, 19),
+                                  BX(-8, 20, -2, -4, 24, 10, 26, 17, 16), BX(4, 20, -2, 8, 24, 10, 24, 15, 14),   /* 1.5: two arms */
+                                  BX(-1, 26, 4, 1, 29, 5, 9, 20, 9),    BX(5, 21, 9, 7, 23, 18, 30, 26, 4),   /* a golden sword */
+                                  BD(-3, 29, 4, -2, 30, 5, 3, 2, 2),    BD(2, 29, 4, 3, 30, 5, 3, 2, 2),
+                                  BD(-2, 25, 4, 2, 26, 5, 12, 6, 6) };
 static const MobBox SLIME[]   = { BX(-5, 0, -5, 5, 10, 5, 10, 24, 8),  BX(-3, 5, 5, -1, 7, 6, 3, 8, 3),
                                   BX(1, 5, 5, 3, 7, 6, 3, 8, 3) };
 
@@ -1713,16 +1727,16 @@ int mob_model_still(const Mob *m, const MobBox **out, int *scale)
     case MOB_SHEEP:    if (m->flags & MF_SHEARED) { *out = SHORN; return NB(SHORN); }
                        *out = sheep_model(m->extra >> 4); return NB(SHEEP);
     case MOB_CHICKEN:  *out = CHICKEN;  return NB(CHICKEN);
-    case MOB_ZOMBIE:   *out = ZOMBIE;   return 4;
-    case MOB_SKELETON: *out = SKELETON; return 4;
-    case MOB_CREEPER:  *out = CREEPER;  return 4;
-    case MOB_SPIDER:   *out = SPIDER;   return 3;
+    case MOB_ZOMBIE:   *out = ZOMBIE;   return NB(ZOMBIE);
+    case MOB_SKELETON: *out = SKELETON; return NB(SKELETON);
+    case MOB_CREEPER:  *out = CREEPER;  return NB(CREEPER);
+    case MOB_SPIDER:   *out = SPIDER;   return NB(SPIDER);
     case MOB_SQUID:    *out = SQUID;    return NB(SQUID);
     case MOB_WOLF:     if (m->flags & MF_SIT) { *out = WOLF_SIT; return (m->flags & MF_TAMED) ? NB(WOLF_SIT) : NB(WOLF_SIT) - 1; }
                        *out = WOLF; return (m->flags & MF_TAMED) ? NB(WOLF) : NB(WOLF) - 1;
     case MOB_SLIME:    *out = SLIME;    *scale = m->size ? m->size : 1; return 3;
     case MOB_GHAST:    *out = GHAST;    *scale = 4; return 7;
-    case MOB_PIGMAN:   *out = PIGMAN;   return 6;
+    case MOB_PIGMAN:   *out = PIGMAN;   return NB(PIGMAN);
     case MOB_BOAT:                                      /* 1.5: each wood's colour, and a chest boat's chest at the back */
         if (!m->extra) { *out = BOAT; return 5; }
         {

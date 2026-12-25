@@ -645,6 +645,7 @@ void mesh_section(World *w, Column *c, int sy)
                         /* leaves keep their inner faces so canopies look full */
                         if (w->lean_mesh || !(IS_LEAVES(b) && n == b && SIGN[f] > 0)) continue;
                     }
+                    if (w->lean_mesh && IS_LEAVES(state_base(n)) && IS_LOG(state_base(b))) continue;   /* 1.5: the DSi skips trunk sides inside leaves */
                     bi = &BLOCKS[b];
                     if (bi->liquid && BLOCKS[n].liquid == bi->liquid && !BLOCKS[n].shape) continue;   /* inside a pool */
                     if (bi->liquid == LIQ_WATER && f != 2 && BLOCKS[n].solid) continue;   /* water sides only show against open space */

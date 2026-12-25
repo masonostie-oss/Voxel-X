@@ -986,6 +986,17 @@ static void dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot ou
         out[slot].item = (h >> 4) & 1 ? I_DISC_CAT : I_DISC_13;
         out[slot].count = 1;
     }
+    for (roll = 0; roll < 8; roll++) {                 /* 1.5: the new woods' saplings and lily pads, so a world from 1.0 can
+                                                        * grow every wood; likewise only into empty slots */
+        static const item_t NEW15[4] = { B_JUNGLE_SAPLING, B_ACACIA_SAPLING, B_DARK_OAK_SAPLING, B_LILY_PAD };
+        int slot;
+        h = h * 1103515245u + 12345u; h ^= h >> 15;
+        if ((h >> 8) % 10) continue;
+        slot = (int)((h >> 20) % CHEST_N);
+        if (out[slot].count) continue;
+        out[slot].item = NEW15[(h >> 4) & 3];
+        out[slot].count = (uint8_t)(1 + ((h >> 6) & 3));
+    }
 }
 
 void sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]) { dungeon_loot(seed, x, y, z, out); }

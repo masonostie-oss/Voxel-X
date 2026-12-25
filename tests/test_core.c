@@ -2635,7 +2635,7 @@ static void test_left081(void)
     CHECK(drops_of(&s, B_BROWN_WOOL) >= 1, "a brown sheep gives brown wool");
     {                                                   /* in dungeon chests, only in slots left empty: the rest is as before */
         uint32_t h = 0;
-        int chests = 0, with = 0;
+        int chests = 0, with = 0, new15 = 0;
         for (i = 0; i < 400; i++) {
             int here = 0;
             sim_dungeon_loot(4242, i * 7 - 1300, 20 + i % 30, i * 13 - 2000, loot);
@@ -2643,11 +2643,13 @@ static void test_left081(void)
                 if (!loot[k].count) continue;
                 if (loot[k].item == I_COCOA_BEANS) { here++; if (loot[k].count != 1) odd++; continue; }
                 if (loot[k].item == I_DISC_13 || loot[k].item == I_DISC_CAT) continue;   /* 0.9: likewise only in empty slots */
+                if (loot[k].item == B_JUNGLE_SAPLING || loot[k].item == B_ACACIA_SAPLING || loot[k].item == B_DARK_OAK_SAPLING
+                    || loot[k].item == B_LILY_PAD) { new15++; continue; }   /* 1.5: likewise */
                 h = h * 31u + (uint32_t)(k * 65536 + (loot[k].item >= I_STICK ? loot[k].item - I_STICK + 256 : loot[k].item) * 64 + loot[k].count);   /* 1.4: items as numbered before */
             }
             chests++; cocoa += here; with += here > 0;
         }
-        printf("  0.8.1 dungeon chests: %d cocoa beans in %d of %d chests, other loot %08X\n", cocoa, with, chests, (unsigned)h);
+        printf("  0.8.1 dungeon chests: %d cocoa beans in %d of %d chests, other loot %08X (1.5: %d new saplings and lily pads)\n", cocoa, with, chests, (unsigned)h, new15);
         CHECK(h == 0xFDA87517u, "dungeon chests hold all they held before 0.8.1");
         CHECK(!odd && with > chests / 4 && with < chests * 3 / 4, "about half of dungeon chests have a cocoa bean or two");
     }
@@ -3102,7 +3104,8 @@ static void test_speed082(void)
      * 0.9.3's terrain code the same meshes and light still give 96E08983, so only those snow cells moved */
     /* 1.3.1: F823C3CA (was 52461166): spruce planks are a plain cube now, so their faces merge; with spruce planks drawn as a
      * shape again the same meshes and light give 52461166, so only their quads changed */
-    CHECK(all == 0xF823C3CAu, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
+    /* 1.5: C17F01D8 (was F823C3CA): the DSi's lean mesh leaves out trunk sides inside leaves; without that, F823C3CA */
+    CHECK(all == 0xC17F01D8u, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
     CHECK(cull == 0x6740A5BFu, "the cave walk sees the same sections as in 0.8.1");
 
     {   /* the tables say what BLOCKS says, and state_base gives what its old search gave */
@@ -5433,9 +5436,10 @@ static void test_dsi094(void)
     /* 0.9.3 gave 67A2995A and FB1A34F4; the 0.9.4 quality-of-life part (no floating snow, snow on leaves, sneaking) alone
      * gives FF52968E and 1FDA7426, and the speed changes on top of it give the same, so they still change nothing */
     /* 1.3.1: DEECE3CC (was FF52968E): the TNT, note blocks and dispensers there are plain cubes now (see 0.8.2's check) */
-    CHECK(mesh == 0xDEECE3CCu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
+    /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
+    CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0xB45247BDu,   /* 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0xFC0CEDD4u,   /* 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
