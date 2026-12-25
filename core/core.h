@@ -764,7 +764,8 @@ typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2
 #define CREATURE_MAX 24
 #define VEHICLE_MAX  8
 #define ARROW_MAX 16
-enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };
+enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };   /* 16 and 32: mob.c's own */
+#define MS_PENNED 0x80                 /* 1.5: in size (a slime's alone), an animal in a pen: kept when you go far */
 enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4 };   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
 /* 0.9: a minecart's kind sits in bits 4..5 of extra. A powered cart keeps its fuel (ticks) in timer and the way it pushes in
  * wx, wz; a storage cart keeps the id of its slots' record (an ENT_CART block entity) in wx */

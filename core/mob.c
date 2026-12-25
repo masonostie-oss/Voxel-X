@@ -1004,6 +1004,64 @@ static void mob_fire(World *w, Sim *s, Mob *m)
     if (m->health && *burn) m->flags |= MF_BURNING;
 }
 
+enum { GROUP_ANIMAL, GROUP_MONSTER, GROUP_WATER };
+static int group_of(int kind);
+
+/* 1.5: a pen. Fill outward from the animal's feet over every cell it could walk to (level, one up, or up to three
+ * down); doors, gates, fences, walls, glass and liquids stop it, and it never stands on a fence's or wall's top.
+ * Run out before 256 cells and it is in a pen; reach 256 or the edge of the loaded land and it is not. A stopgap
+ * until 1.8 saves creatures with their land */
+#define PEN_CELLS 256
+#define PEN_KEPT  8
+static int pen_wall(bid_t id)
+{
+    const BlockInfo *b = &BLOCKS[id];
+    return b->liquid || b->shape == SHAPE_FENCE || b->shape == SHAPE_WALL || b->shape == SHAPE_GATE_X || b->shape == SHAPE_GATE_Z
+        || (b->solid && b->shape != SHAPE_SLAB_LOW && b->shape != SHAPE_PLATE);
+}
+static int pen_stand(const World *w, int32_t x, int32_t y, int32_t z)   /* room for a body, on something it can stand on */
+{
+    bid_t g = world_get(w, x, y - 1, z);
+    const BlockInfo *gb = &BLOCKS[g];
+    if (pen_wall(world_get(w, x, y, z)) || pen_wall(world_get(w, x, y + 1, z))) return 0;
+    if (gb->shape == SHAPE_FENCE || gb->shape == SHAPE_WALL || gb->shape == SHAPE_GATE_X || gb->shape == SHAPE_GATE_Z) return 0;
+    return gb->solid != 0;
+}
+static int in_pen(const World *w, const Sim *s, int32_t x0, int32_t y0, int32_t z0)
+{
+    static int32_t qx[PEN_CELLS], qy[PEN_CELLS], qz[PEN_CELLS];
+    static const int8_t DX4[4] = { 1, -1, 0, 0 }, DZ4[4] = { 0, 0, 1, -1 };
+    int n = 1, i, d, k;
+    qx[0] = x0; qy[0] = y0; qz[0] = z0;
+    for (i = 0; i < n; i++) for (d = 0; d < 4; d++) {
+        int32_t X = qx[i] + DX4[d], Z = qz[i] + DZ4[d], Y = -1, dy;
+        if (!sim_in_area(s, X, Z, 0)) return 0;          /* the edge of what is loaded: not known to be closed */
+        for (dy = 1; dy >= -3 && Y < 0; dy--) {
+            int32_t yy = qy[i] + dy;
+            if (yy < 1 || yy >= WORLD_H - 2) continue;
+            if (dy == 1 && pen_wall(world_get(w, qx[i], qy[i] + 2, qz[i]))) continue;   /* no head room to step up */
+            if (pen_stand(w, X, yy, Z)) Y = yy;
+            else if (dy <= 0 && pen_wall(world_get(w, X, yy, Z))) break;   /* a wall in the way: no way down past it */
+        }
+        if (Y < 0) continue;
+        for (k = 0; k < n && (qx[k] != X || qy[k] != Y || qz[k] != Z); k++) ;
+        if (k < n) continue;
+        if (n == PEN_CELLS) return 0;
+        qx[n] = X; qy[n] = Y; qz[n] = Z; n++;
+    }
+    return 1;
+}
+/* while it is near: once every 100 ticks, by its slot, so never two animals in one tick */
+static void pen_check(World *w, Sim *s, Mob *m)
+{
+    int i, kept = 0;
+    if (group_of(m->kind) != GROUP_ANIMAL || (m->flags & MF_TAMED) || (s->ticks + 100u - (uint32_t)IDX(s, m)) % 100u) return;
+    if (in_pen(w, s, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z))) {
+        for (i = 0; i < MOB_MAX; i++) kept += s->mob[i].health && s->mob[i].kind != MOB_SLIME && (s->mob[i].size & MS_PENNED) && &s->mob[i] != m;
+        if (kept < PEN_KEPT) m->size |= MS_PENNED;     /* 8 kept at most: creatures share their places */
+    } else m->size &= (uint8_t)~MS_PENNED;
+}
+
 static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 {
     const MobInfo *t = &MOBS[m->kind];
@@ -1011,7 +1069,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     TickInput in;
     fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed, hw = mob_width(m), h = mob_height(m);
     int32_t bx = fx_floor(m->b.x), bz = fx_floor(m->b.z);
-    int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
+    int target, walk, keep = ((m->flags & MF_TAMED) || (m->size & MS_PENNED)) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
     fx32 vy0, y0;
     Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
@@ -1022,6 +1080,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         if (hx * hx + hz * hz > lim * lim || m->b.y < FXI(-16)) { mob_free(s, m); return 0; }
     } else if (m->b.y < FXI(-16)) { mob_free(s, m); return 0; }
     if (!sim_in_area(s, bx, bz, 3)) return 0;           /* out of the 3 x 3: it waits where it is */
+    pen_check(w, s, m);                                 /* 1.5: while near, now and then */
     m->age++;
     if (m->hurt) m->hurt--;
     if (m->cool) m->cool--;
@@ -1209,14 +1268,20 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 }
 
 /* ---- spawning ---- */
-enum { GROUP_ANIMAL, GROUP_MONSTER, GROUP_WATER };
 static int group_of(int kind) { return kind == MOB_SQUID ? GROUP_WATER : MOBS[kind].hostile || kind == MOB_PIGMAN ? GROUP_MONSTER : GROUP_ANIMAL; }
 
 static void count_mobs(const Sim *s, int n[3])
 {
     int i;
     n[0] = n[1] = n[2] = 0;
-    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health && !IS_VEHICLE(s->mob[i].kind)) n[group_of(s->mob[i].kind)]++;
+    for (i = 0; i < MOB_MAX; i++) {
+        const Mob *m = &s->mob[i];
+        int64_t hx, hz;
+        if (!m->health || IS_VEHICLE(m->kind)) continue;
+        hx = fx_floor(m->b.x) - fx_floor(s->pl.x); hz = fx_floor(m->b.z) - fx_floor(s->pl.z);
+        if (m->kind != MOB_SLIME && (m->size & MS_PENNED) && hx * hx + hz * hz > 96 * 96) continue;   /* 1.5: kept far away: not near you */
+        n[group_of(m->kind)]++;
+    }
 }
 
 static int free_cell(const World *w, int32_t x, int32_t y, int32_t z)
@@ -1420,7 +1485,10 @@ void mobx_unpack(Mob *m, const uint8_t *o)
 {
     m->size = o[0]; m->extra = o[1]; m->ride = o[2]; m->foe = o[3];
     m->timer = (uint16_t)ow_r16(o + 4); m->wx = (int32_t)ow_r32(o + 6); m->wz = (int32_t)ow_r32(o + 10);
-    if (m->size != 1 && m->size != 2 && m->size != 4) m->size = 1;
+    {   /* 1.5: an animal's pen mark rides in size's top bit */
+        uint8_t pen = m->kind != MOB_SLIME ? (uint8_t)(m->size & MS_PENNED) : 0, sz = (uint8_t)(m->size & 0x7F);
+        m->size = (uint8_t)((sz != 1 && sz != 2 && sz != 4 ? 1 : sz) | pen);
+    }
     if (m->ride > MOB_MAX) m->ride = 0;
     if (m->foe > MOB_MAX) m->foe = 0;
     if (m->health && m->health > mob_max_health(m)) m->health = (uint8_t)mob_max_health(m);

@@ -5435,7 +5435,7 @@ static void test_dsi094(void)
     /* 1.3.1: DEECE3CC (was FF52968E): the TNT, note blocks and dispensers there are plain cubes now (see 0.8.2's check) */
     CHECK(mesh == 0xDEECE3CCu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x38EF2B1Eu,   /* 1.5: was 3580988E, state ids moved. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0xB45247BDu,   /* 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -7389,6 +7389,34 @@ static void test_woods15(void)
         break;
     }
     CHECK(boat_ok, "1.5: a chest boat of jungle wood holds things, and breaks into its boat, its chest and what it held");
+
+    {   /* a penned animal stays: a cow in a fence ring is marked and kept when the player is far; with the gate open it isn't */
+        Mob *cow, *free_cow;
+        int32_t x, z;
+        int penned, freed, still, gone;
+        for (z = 12; z <= 18; z++) for (x = 8; x <= 14; x++) for (i = 101; i < 106; i++) world_set(w, x, i, z, 0);
+        for (z = 13; z <= 17; z++) for (x = 9; x <= 13; x++)
+            if (x == 9 || x == 13 || z == 13 || z == 17) sim_set_block(w, &s, x, 101, z, B_FENCE);
+        sim_set_block(w, &s, 11, 101, 13, (bid_t)state_with(B_OAK_GATE, "facing=south,open=false"));
+        memset(s.mob, 0, sizeof(s.mob));
+        s.pl.x = FXI(4) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+        cow = mob_add(&s, MOB_COW, 11, 101, 15);
+        free_cow = mob_add(&s, MOB_COW, 2, 101, 20);
+        step_n(w, &s, &in, 205);
+        penned = cow && cow->health && (cow->size & MS_PENNED) && free_cow && !(free_cow->size & MS_PENNED);
+        sim_set_block(w, &s, 11, 101, 13, (bid_t)state_with(B_OAK_GATE, "facing=south,open=true"));
+        step_n(w, &s, &in, 105);
+        freed = !(cow->size & MS_PENNED);
+        sim_set_block(w, &s, 11, 101, 13, (bid_t)state_with(B_OAK_GATE, "facing=south,open=false"));
+        cow->b.x = FXI(11) + 2048; cow->b.z = FXI(15) + 2048;
+        step_n(w, &s, &in, 105);
+        cow->b.x += FXI(200); free_cow->b.x += FXI(200);   /* as good as a trip far away: the free cow goes, the penned one waits */
+        step_n(w, &s, &in, 3);
+        still = cow->health != 0;
+        gone = !free_cow->health;
+        printf("  woods 1.5: penned %d, gate open frees it %d, kept far %d, the free cow gone %d\n", penned, freed, still, gone);
+        CHECK(penned && freed && still && gone, "1.5: a penned cow is kept when you go far, a free one isn't; an open gate ends the pen");
+    }
     printf("1.5 woods ok\n");
     free(w);
 }
