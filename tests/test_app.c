@@ -732,7 +732,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0x55FF4030u);   /* 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x48F49275u);   /* 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -2257,9 +2257,9 @@ static void item_screens(void)
     press(K_CRAFT);
     tap(22, 55);                                     /* Build */
     tap(60, 55);
-    for (i = 0; i < 60 && app_item_shown() != B_GLOWSTONE; i++) press(K_MDOWN);   /* 1.3: was 7. 1.4: 11. 1.4.1: 20. 1.5: 28, a row to each wood and part. 1.5 sweep: 23, one wood at a time */
+    for (i = 0; i < 60 && app_item_shown() != B_GLOWSTONE; i++) press(K_MDOWN);   /* 1.3: was 7. 1.4: 11. 1.4.1: 20. 1.5: 28, a row to each wood and part. 1.5 sweep: 23, one wood at a time. 1.6.3: 24, the bone block */
     printf("  build rows: %d presses down to the last\n", i);
-    CHECK(app_item_shown() == B_GLOWSTONE && i == 23);   /* its last row */
+    CHECK(app_item_shown() == B_GLOWSTONE && i == 24);   /* its last row */
     for (k = i, i = 0; i < k; i++) press(K_MUP);
     CHECK(app_item_shown() == B_PLANKS);
     press(K_CRAFT);

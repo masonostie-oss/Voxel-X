@@ -1258,9 +1258,19 @@ static void finish_loading(void)
 {
     int32_t x = fx_floor(A.sim.pl.x), z = fx_floor(A.sim.pl.z);
     if (!A.save.has_player) {
-        int y;
-        for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w); y--)   /* 1.6.2 */
-            if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
+        int y, k;
+        for (k = 0; k < 16; k++, x += 2) {              /* 1.6.3: not on a tree's top: a few steps on to open ground */
+            bid_t b;
+            for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w); y--)   /* 1.6.2 */
+                if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
+            b = state_base(world_get(&A.w, x, y, z));
+            if (!IS_LEAVES(b) && WOOD_PART(b) == WP_NONE) break;
+        }
+        if (k == 16) {                                  /* all trees: the first spot, as before */
+            x -= 32;
+            for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w); y--) if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
+        }
+        A.sim.pl.x = FXI(x) + 2048;
         A.sim.pl.y = FXI(y + 1);
         A.sim.fall_top = A.sim.pl.y;
         A.sim.spawn_x = x; A.sim.spawn_y = y + 1; A.sim.spawn_z = z;
@@ -2652,6 +2662,8 @@ static const item_t ITEM_ROWS[] = {
     B_VINE, B_LILY_PAD, ROW,                                                                       /* 1.5 */
     B_TALL_GRASS, B_FERN, B_DEAD_BUSH, B_DANDELION, B_ROSE, B_SUGAR_CANE, B_CACTUS, B_PUMPKIN, B_BROWN_MUSHROOM, B_RED_MUSHROOM, ROW,
     B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, ROW,
+    B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,   /* 1.6.3 */
+    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK, ROW,
     B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD,
     B_LARGE_AMETHYST_BUD, B_AMETHYST_CLUSTER, ROW,   /* 1.3; 1.4.1: the buds */
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,

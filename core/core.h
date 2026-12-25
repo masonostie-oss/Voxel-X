@@ -110,6 +110,9 @@ enum {
     B_SPRUCE_BARK, B_JUNGLE_BARK, B_ACACIA_BARK, B_DARK_OAK_BARK, B_STRIPPED_OAK_BARK, B_STRIPPED_BIRCH_BARK,
     B_STRIPPED_SPRUCE_BARK, B_STRIPPED_JUNGLE_BARK, B_STRIPPED_ACACIA_BARK, B_STRIPPED_DARK_OAK_BARK,
     B_VINE, B_LILY_PAD, B_COCOA,                       /* 1.5: plants of the new woods */
+    /* 1.6.3: the shale ores, in the order of the stone ores' pictures (B_SHALE_ORE + SHALE_OF), and bone */
+    B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,
+    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK,
     B_COUNT
 };
 enum {
@@ -168,12 +171,18 @@ enum {
     T_DARK_OAK_DOOR_TOP, T_DARK_OAK_TRAPDOOR, T_DARK_OAK_SIGN, T_BIRCH_TRAPDOOR, T_BIRCH_SIGN, T_SPRUCE_TRAPDOOR,
     T_SPRUCE_SIGN,
     T_VINE, T_LILY_PAD, T_COCOA,                        /* cocoa: 3, small to ripe */
-    T_COUNT = T_COCOA + 3
+    T_SHALE_ORE = T_COCOA + 3,                          /* 1.6.3: 9, the stone ores' dots over shale */
+    T_BONE_SIDE = T_SHALE_ORE + 9, T_BONE_TOP,
+    T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
  * Ids below B_COUNT are the default state of each block, and never change. */
 typedef uint16_t bid_t;
+#define B_SHALE_ORE B_SHALE_COAL_ORE
+/* 1.6.3: a shale ore's stone ore, and the other way round (0 when there is none) */
+bid_t ore_of_shale(bid_t id);
+bid_t shale_of_ore(bid_t id);
 #define STATE_MAX 2048   /* 0.9: was 512; rails, fire and the 0.9 blocks need more states. 1.4.1: was 1024 (1.4.1 used 1,021) */
 typedef struct {
     const char *name;     /* display name */

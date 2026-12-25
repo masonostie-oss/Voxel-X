@@ -13,9 +13,154 @@
 #define SALT_DUN    0x6A53u
 #define SALT_NETHER 0x6A67u
 
+#define SALT_CAVERN 0x6AB1u
+#define SALT_FOSSIL 0x6AC3u
+#define G9 (g6_gen >= 9)        /* 1.6.3: terrain 9, from -96 to 287 */
+#define CAVE_LO9 (-88)          /* its worm caves reach down to here, */
+#define CAVE_HI9 230            /* and up to here */
+#define LAVA9 (-80)             /* and hold lava from here down (the older terrains: from 10) */
+
 static uint32_t xs(uint32_t *s) { uint32_t x = *s; x ^= x << 13; x ^= x >> 17; x ^= x << 5; return *s = x; }
 static int below(uint32_t r, uint32_t n) { return (int)(((r >> 16) * n) >> 16); }   /* r's share of 0..n-1 (n up to 65536) */
 static int rnd(uint32_t *s, uint32_t n) { return below(xs(s), n); }
+
+
+/* ---- 1.6.3: terrain 9's great caverns ----
+ * One draw for each 128 x 128 area, and about 4 areas in 10 hold one: 9 rounded rooms along a wandering line, each
+ * with its floor flattened, pillars left standing on a grid of 8, and one water line for the whole cavern, a few
+ * blocks over its lowest floor. Every room stays 20 blocks inside its area, so two caverns never join, and its floors
+ * stay at -60 or higher, so the bottom 32 blocks stay plain. A worm cave never comes within 2 blocks of a cavern at or
+ * under its water line (cavern_wet_near), so the water never meets open air beside or under it. */
+#define CAV_ROOMS 9
+#define CAV_FLOOR (-60)
+typedef struct { int32_t x, z; int y, fy, rx, ry; int32_t ix, iy, jx, jy; } CavRoom;
+typedef struct { uint64_t seed; int32_t ax, az; int ok, has, wl; int32_t box[6]; CavRoom r[CAV_ROOMS]; } Cavern;
+static Cavern cav_cache[4];
+
+static void cavern_build(uint64_t seed, int32_t ax, int32_t az, Cavern *v)
+{
+    uint32_t rs = gen_hash(seed, ax, 0x7D, az, SALT_CAVERN) | 1u;
+    int32_t X0 = ax * 128, Z0 = az * 128, x, z;
+    int y, i, lo = 1000;
+    uint16_t yaw;
+    v->has = below(gen_hash(seed, ax, 0x7C, az, SALT_CAVERN), 10) < 4;
+    if (!v->has) return;
+    x = X0 + 48 + rnd(&rs, 32); z = Z0 + 48 + rnd(&rs, 32); y = -44 + rnd(&rs, 44);
+    yaw = (uint16_t)(xs(&rs) >> 16);
+    v->box[0] = v->box[1] = v->box[2] = 0x7FFFFFFF; v->box[3] = v->box[4] = v->box[5] = -0x7FFFFFFF;
+    for (i = 0; i < CAV_ROOMS; i++) {
+        CavRoom *r = &v->r[i];
+        int step;
+        r->rx = 7 + rnd(&rs, 8); r->ry = 5 + rnd(&rs, 5);
+        r->x = x; r->z = z; r->y = y;
+        r->fy = y - ((r->ry * 5) >> 3);
+        if (r->fy < CAV_FLOOR) { r->y += CAV_FLOOR - r->fy; r->fy = CAV_FLOOR; }
+        r->ix = 65536 / (r->rx * r->rx); r->iy = 65536 / (r->ry * r->ry);   /* once per room */
+        r->jx = 65536 / ((r->rx + 2) * (r->rx + 2)); r->jy = 65536 / ((r->ry + 2) * (r->ry + 2));
+        if (r->fy < lo) lo = r->fy;
+        if (r->x - r->rx - 2 < v->box[0]) v->box[0] = r->x - r->rx - 2;
+        if (r->x + r->rx + 2 > v->box[3]) v->box[3] = r->x + r->rx + 2;
+        if (r->z - r->rx - 2 < v->box[2]) v->box[2] = r->z - r->rx - 2;
+        if (r->z + r->rx + 2 > v->box[5]) v->box[5] = r->z + r->rx + 2;
+        if (r->y - r->ry - 2 < v->box[1]) v->box[1] = r->y - r->ry - 2;
+        if (r->y + r->ry + 2 > v->box[4]) v->box[4] = r->y + r->ry + 2;
+        yaw = (uint16_t)(yaw + (int)((xs(&rs) >> 16) & 0x3FFF) - 0x2000);   /* turn up to an eighth either way */
+        step = 9 + rnd(&rs, 5);
+        x += (fx_cos(yaw) * step) >> 12;
+        z += (fx_sin(yaw) * step) >> 12;
+        x = x < X0 + 36 ? X0 + 36 : x > X0 + 92 ? X0 + 92 : x;    /* rooms of up to 14 (16 with the margin) stay inside */
+        z = z < Z0 + 36 ? Z0 + 36 : z > Z0 + 92 ? Z0 + 92 : z;
+        y += rnd(&rs, 9) - 4;
+        y = y < -50 ? -50 : y > 10 ? 10 : y;
+    }
+    v->wl = lo + 2 + rnd(&rs, 5);
+}
+
+static const Cavern *cavern_get(uint64_t seed, int32_t ax, int32_t az)
+{
+    Cavern *v = &cav_cache[(ax & 1) | ((az & 1) << 1)];
+    if (v->ok && v->seed == seed && v->ax == ax && v->az == az) return v;
+    v->ok = 0;
+    cavern_build(seed, ax, az, v);
+    v->seed = seed; v->ax = ax; v->az = az; v->ok = 1;
+    return v;
+}
+
+static const Cavern *cavern_at(uint64_t seed, int32_t x, int32_t z)   /* the cavern of the area holding x, z, or NULL */
+{
+    const Cavern *v = cavern_get(seed, floor_shift(x, 7), floor_shift(z, 7));
+    return v->has ? v : NULL;
+}
+
+static int cav_box_meets(const Cavern *v, const int32_t box[6], int m)   /* does the cavern's box, grown by m, meet box? */
+{
+    return v->box[0] - m <= box[3] && v->box[3] + m >= box[0] && v->box[1] - m <= box[4] && v->box[4] + m >= box[1]
+        && v->box[2] - m <= box[5] && v->box[5] + m >= box[2];
+}
+
+/* any cavern whose box (grown by m) meets a box no more than 128 across */
+static int cavern_meets(uint64_t seed, const int32_t box[6], int m)
+{
+    int32_t a, b;
+    for (b = floor_shift(box[2], 7); b <= floor_shift(box[5], 7); b++) for (a = floor_shift(box[0], 7); a <= floor_shift(box[3], 7); a++) {
+        const Cavern *v = cavern_get(seed, a, b);
+        if (v->has && cav_box_meets(v, box, m)) return 1;
+    }
+    return 0;
+}
+
+/* is (x, y, z) open in the cavern? Its rooms (over their floors, with walls a little uneven), less its pillars */
+static int cavern_cell(uint64_t seed, const Cavern *v, int32_t x, int y, int32_t z)
+{
+    int i, in = 0;
+    int32_t lim;
+    if (x < v->box[0] || x > v->box[3] || y < v->box[1] || y > v->box[4] || z < v->box[2] || z > v->box[5]) return 0;
+    lim = 65536 + (int32_t)(gen_hash(seed, x >> 1, y >> 1, z >> 1, SALT_CAVERN + 1) & 8191) - 4096;
+    for (i = 0; i < CAV_ROOMS && !in; i++) {
+        const CavRoom *r = &v->r[i];
+        int32_t dx = x - r->x, dz = z - r->z, dy = y - r->y;
+        if (y < r->fy || dx > r->rx || -dx > r->rx || dz > r->rx || -dz > r->rx || dy > r->ry || -dy > r->ry) continue;
+        in = (dx * dx + dz * dz) * r->ix + dy * dy * r->iy < lim;
+    }
+    if (in) {                                           /* a pillar in one cell of 4 on a grid of 8 */
+        int32_t gx = floor_shift(x, 3), gz = floor_shift(z, 3);
+        uint32_t h = gen_hash(seed, gx, 0x7E, gz, SALT_CAVERN);
+        if ((h & 3) == 0) {
+            int32_t px = gx * 8 + 2 + (int32_t)((h >> 2) & 3) - x, pz = gz * 8 + 2 + (int32_t)((h >> 4) & 3) - z;
+            if (px * px + pz * pz <= 2 + (int32_t)((h >> 6) & 3)) in = 0;
+        }
+    }
+    return in;
+}
+
+/* is (x, y, z) within 2 blocks of a cavern, at or just over its water line? (a worm cave is not dug there) */
+static int cavern_wet_near(uint64_t seed, int32_t x, int y, int32_t z)
+{
+    const Cavern *v = cavern_at(seed, x, z);
+    int i;
+    if (!v || y > v->wl + 1 || x < v->box[0] || x > v->box[3] || y < v->box[1] || z < v->box[2] || z > v->box[5]) return 0;
+    for (i = 0; i < CAV_ROOMS; i++) {
+        const CavRoom *r = &v->r[i];
+        int32_t dx = x - r->x, dz = z - r->z, dy = y - r->y;
+        if (dx > r->rx + 2 || -dx > r->rx + 2 || dz > r->rx + 2 || -dz > r->rx + 2 || dy > r->ry + 2 || -dy > r->ry + 2) continue;
+        if ((dx * dx + dz * dz) * r->jx + dy * dy * r->jy < 65536 + 4096) return 1;
+    }
+    return 0;
+}
+
+int g9_cavern_cell(uint64_t seed, int32_t x, int y, int32_t z);   /* for the tests */
+int g9_cavern_cell(uint64_t seed, int32_t x, int y, int32_t z) { const Cavern *v = cavern_at(seed, x, z); return v && cavern_cell(seed, v, x, y, z); }
+
+/* for the tests: the cavern of the area holding x, z: its water line and box, 0 when there is none */
+int g9_cavern(uint64_t seed, int32_t x, int32_t z, int *wl, int32_t box[6]);
+int g9_cavern(uint64_t seed, int32_t x, int32_t z, int *wl, int32_t box[6])
+{
+    const Cavern *v = cavern_at(seed, x, z);
+    if (!v) return 0;
+    *wl = v->wl;
+    memcpy(box, v->box, sizeof(v->box));
+    return 1;
+}
 
 /* ---- worm caves ----
  * About one chunk in six starts 1 to 3 cave systems. A system is one tunnel, or (1 in 4) a round room with 1 to 3
@@ -25,16 +170,25 @@ static int rnd(uint32_t *s, uint32_t n) { return below(xs(s), n); }
  * chunk can only reach cells within 72 blocks: a section looks at the systems of the chunks that far around it.
  * A system is kept as a list of points (every 4th step) and carved as balls along the lines between them. */
 #define CAVE_NV 160
-typedef struct { int8_t x, z; uint8_t y2, r; } CaveV;   /* x, z from the chunk's middle; y2 half blocks; r 1/8 blocks, 128: a line starts */
+typedef struct { int8_t x, z; uint8_t r; int16_t y2; } CaveV;   /* x, z from the chunk's middle; y2 half blocks (1.6.3: 16 bits); r 1/8 blocks, 128: a line starts */
 typedef struct {
     uint64_t seed;
     int32_t cx, cz;
-    int ok, n;
+    int ok, n, g9;                                      /* g9: 1.6.3, made for terrain 9 */
     int16_t x0, x1, z0, z1, y0, y1;                     /* what it can carve, from the chunk's middle (y: world) */
     CaveV v[CAVE_NV];
 } CaveSys;
 
-static int cave_has(uint64_t seed, int32_t cx, int32_t cz) { return below(gen_hash(seed, cx, 0x6C, cz, SALT_CAVE), 6) == 0; }
+static int cave_has(uint64_t seed, int32_t cx, int32_t cz)
+{
+    uint32_t h = gen_hash(seed, cx, 0x6C, cz, SALT_CAVE);
+    if (G9) {                                           /* 1.6.3: one chunk in 4 down the deeper ground, one in 12 near a great cavern */
+        int32_t b[6];
+        b[0] = b[3] = cx * 16 + 8; b[2] = b[5] = cz * 16 + 8; b[1] = -1000; b[4] = 1000;
+        return below(h, cavern_meets(seed, b, 32) ? 12 : 4) == 0;
+    }
+    return below(h, 6) == 0;
+}
 
 static void cave_vert(CaveSys *c, int32_t px, int32_t py, int32_t pz, int r8, int start)
 {
@@ -44,7 +198,7 @@ static void cave_vert(CaveSys *c, int32_t px, int32_t py, int32_t pz, int r8, in
     v = &c->v[c->n++];
     v->x = (int8_t)((px + 128) >> 8);
     v->z = (int8_t)((pz + 128) >> 8);
-    v->y2 = (uint8_t)(y2 < 0 ? 0 : y2 > 255 ? 255 : y2);
+    v->y2 = (int16_t)(G9 ? y2 : y2 < 0 ? 0 : y2 > 255 ? 255 : y2);
     v->r = (uint8_t)((r8 > 127 ? 127 : r8) | (start ? 128 : 0));
 }
 
@@ -75,7 +229,8 @@ static void cave_tunnel(CaveSys *c, uint32_t *rs, int32_t px, int32_t py, int32_
         nx = px + ((fx_cos((uint16_t)yaw) * cp) >> 15);
         nz = pz + ((fx_sin((uint16_t)yaw) * cp) >> 15);
         ny = py + (fx_sin((uint16_t)pitch) >> 3);
-        if (nx < -64 * 256 || nx > 64 * 256 || nz < -64 * 256 || nz > 64 * 256 || ny < 4 * 256 || ny > 124 * 256) break;
+        if (nx < -64 * 256 || nx > 64 * 256 || nz < -64 * 256 || nz > 64 * 256
+            || ny < (G9 ? CAVE_LO9 : 4) * 256 || ny > (G9 ? CAVE_HI9 - 6 : 124) * 256) break;
         px = nx; py = ny; pz = nz;
         pitch = steep ? (pitch * 225) >> 8 : (pitch * 121) >> 8;
         pitch += dpitch >> 2;
@@ -101,7 +256,8 @@ static void cave_build(uint64_t seed, int32_t cx, int32_t cz, CaveSys *c)
     c->n = 0;
     for (s = 0; s < ns; s++) {
         int32_t px = (rnd(&rs, 16) - 8) * 256 + 128, pz = (rnd(&rs, 16) - 8) * 256 + 128;
-        int32_t py = (8 + rnd(&rs, (uint32_t)(8 + rnd(&rs, 64)))) * 256 + 128;
+        int32_t py = G9 ? (CAVE_LO9 + 4 + rnd(&rs, (uint32_t)(8 + rnd(&rs, 160)))) * 256 + 128   /* 1.6.3: -84 to 83, most low down */
+                        : (8 + rnd(&rs, (uint32_t)(8 + rnd(&rs, 64)))) * 256 + 128;
         int nt = 1;
         if (rnd(&rs, 4) == 0) {                         /* a room: one point of its own, a line of one */
             cave_vert(c, px, py, pz, 12 + rnd(&rs, 48), 1);
@@ -140,7 +296,7 @@ static const CaveSys *cave_get(uint64_t seed, int32_t cx, int32_t cz)
     CaveSys *c;
     if (w >= 0) {
         c = &cave_pool[w];
-        if (c->ok && c->seed == seed && c->cx == cx && c->cz == cz) return c;
+        if (c->ok && c->seed == seed && c->cx == cx && c->cz == cz && c->g9 == G9) return c;
     }
     for (w = i = 0; i < CAVE_POOL; i++) {
         int32_t dx, dz, d;
@@ -148,14 +304,14 @@ static const CaveSys *cave_get(uint64_t seed, int32_t cx, int32_t cz)
         if (!c->ok) { w = i; break; }
         dx = c->cx - cx; dz = c->cz - cz;
         d = (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz);
-        if (c->seed != seed) d = 0x7FFFFFFF;
+        if (c->seed != seed || c->g9 != G9) d = 0x7FFFFFFF;
         if (d > far) { far = d; w = i; }
     }
     c = &cave_pool[w];
     if (c->ok && cave_idx[(c->cx & 15) | ((c->cz & 15) << 4)] == w + 1) cave_idx[(c->cx & 15) | ((c->cz & 15) << 4)] = 0;
     c->ok = 0;
     cave_build(seed, cx, cz, c);
-    c->seed = seed; c->cx = cx; c->cz = cz; c->ok = 1;
+    c->seed = seed; c->cx = cx; c->cz = cz; c->ok = 1; c->g9 = G9;
     cave_idx[k] = (uint8_t)(w + 1);
     return c;
 }
@@ -220,8 +376,9 @@ static void carve_ball(uint16_t m[256], int32_t x8, int32_t y8, int32_t z8, int 
 static void worm_region(uint64_t seed, int32_t x0, int y0, int32_t z0, uint16_t m[256])
 {
     int32_t box[6], ox, oz;
+    int lo = G9 ? TALL_Y0 + 5 : 5, hi = G9 ? CAVE_HI9 : 126;   /* 1.6.3: terrain 9's caves from -91 */
     memset(m, 0, 256 * sizeof(uint16_t));
-    if (y0 + 15 < 5 || y0 > 126) return;
+    if (y0 + 15 < lo || y0 > hi) return;
     box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x0 + 15; box[4] = y0 + 15; box[5] = z0 + 15;
     for (oz = reach_lo(z0); oz <= reach_hi(z0 + 15); oz++) for (ox = reach_lo(x0); ox <= reach_hi(x0 + 15); ox++) {
         const CaveSys *c;
@@ -250,8 +407,17 @@ static void worm_region(uint64_t seed, int32_t x0, int y0, int32_t z0, uint16_t 
             }
         }
     }
-    if (y0 < 5) for (ox = 0; ox < (5 - y0) * 16; ox++) m[ox] = 0;   /* nothing under y 5 */
-    if (y0 + 15 > 126) for (ox = (127 - y0) * 16; ox < 256; ox++) m[ox] = 0;
+    if (y0 < lo) for (ox = 0; ox < (lo - y0) * 16; ox++) m[ox] = 0;   /* nothing under y 5 */
+    if (y0 + 15 > hi) for (ox = (hi + 1 - y0) * 16; ox < 256; ox++) m[ox] = 0;
+    if (G9) {                                           /* 1.6.3: never within 2 blocks of a cavern's water */
+        int32_t b[6];
+        b[0] = x0; b[1] = y0; b[2] = z0; b[3] = x0 + 15; b[4] = y0 + 15; b[5] = z0 + 15;
+        if (cavern_meets(seed, b, 0)) for (ox = 0; ox < 256; ox++) if (m[ox]) {
+            int x, y = y0 + (ox >> 4);
+            int32_t z = z0 + (ox & 15);
+            for (x = 0; x < 16; x++) if (m[ox] >> x & 1 && cavern_wet_near(seed, x0 + x, y, z)) m[ox] &= (uint16_t)~(1u << x);
+        }
+    }
 }
 
 /* does any cave come within the box? (lakes keep clear of caves, so no lake hangs over one or drains into one) */
@@ -335,7 +501,7 @@ static void skin_pass(uint16_t m[256], int y0, HSrc *s)
  * than 4 higher, so it never spills, freezing over in snowy lands) or, rarely, sealed under it; lava lakes lie
  * sealed deep down. None comes within 2 blocks of a cave, nor near the sea, a river, a beach or a swamp. */
 enum { LAKE_NONE, LAKE_WATER, LAKE_LAVA };
-typedef struct { uint64_t seed; int32_t cx, cz; int ok, kind, freeze; int32_t x0, z0; int y0; uint16_t b[8][16]; } Lake;
+typedef struct { uint64_t seed; int32_t cx, cz; int ok, kind, freeze, g9; int32_t x0, z0; int y0; uint16_t b[8][16]; } Lake;
 static Lake lake_cache[16];
 
 static int lake_bad_biome(int b) { return b == BIOME_OCEAN || b == BIOME_RIVER || b == BIOME_BEACH || b == BIOME_SWAMP; }
@@ -390,28 +556,30 @@ static void lake_build(uint64_t seed, int32_t cx, int32_t cz, Lake *L)
     if (!any) return;
     if (surface) {
         int wl = minh;
-        if (wl < SEA_LEVEL || maxf > wl + 4 || wl + 4 > WORLD_H - 2) return;
+        if (wl < SEA_LEVEL || maxf > wl + 4 || wl + 4 > (G9 ? 240 : WORLD_H - 2)) return;
         if (lake_bad_biome(g6_biome(seed, L->x0 + 8, L->z0 + 8)) || lake_bad_biome(g6_biome(seed, L->x0, L->z0))
             || lake_bad_biome(g6_biome(seed, L->x0 + 15, L->z0)) || lake_bad_biome(g6_biome(seed, L->x0, L->z0 + 15))
             || lake_bad_biome(g6_biome(seed, L->x0 + 15, L->z0 + 15))) return;
         L->y0 = wl - 3;
         L->freeze = biome_snowy(g6_biome(seed, L->x0 + 8, L->z0 + 8));
     } else {
-        L->y0 = kind == LAKE_LAVA ? 8 + rnd(&rs, (uint32_t)(8 + rnd(&rs, 36))) : 12 + rnd(&rs, 36);
+        if (G9) L->y0 = kind == LAKE_LAVA ? TALL_Y0 + 5 + rnd(&rs, 9) : -40 + rnd(&rs, 80);   /* 1.6.3: lava only from -80 down */
+        else L->y0 = kind == LAKE_LAVA ? 8 + rnd(&rs, (uint32_t)(8 + rnd(&rs, 36))) : 12 + rnd(&rs, 36);
         if (minh < L->y0 + 12) return;                  /* sealed: at least 4 blocks of ground over its box */
     }
     box[0] = L->x0 - 2; box[1] = L->y0 - 2; box[2] = L->z0 - 2; box[3] = L->x0 + 17; box[4] = L->y0 + 9; box[5] = L->z0 + 17;
     if (worm_touches(seed, box)) return;
+    if (G9 && cavern_meets(seed, box, 2)) return;       /* 1.6.3: nor near a great cavern */
     L->kind = kind;
 }
 
 static const Lake *lake_get(uint64_t seed, int32_t cx, int32_t cz)   /* cx, cz even */
 {
     Lake *L = &lake_cache[((cx >> 1) & 3) | (((cz >> 1) & 3) << 2)];
-    if (L->ok && L->seed == seed && L->cx == cx && L->cz == cz) return L;
+    if (L->ok && L->seed == seed && L->cx == cx && L->cz == cz && L->g9 == G9) return L;
     L->ok = 0;
     lake_build(seed, cx, cz, L);
-    L->seed = seed; L->cx = cx; L->cz = cz; L->ok = 1;
+    L->seed = seed; L->cx = cx; L->cz = cz; L->ok = 1; L->g9 = G9;
     return L;
 }
 
@@ -442,7 +610,7 @@ static int lakes_near(uint64_t seed, int32_t cx, int32_t cz, const Lake *out[4])
 }
 
 /* ---- what caves and lakes take away, as a mask of a section: the answer g6_open gives, worked out once ---- */
-typedef struct { uint64_t seed; int32_t cx, cz; int sy, ok; uint16_t m[256]; } OpenMask;
+typedef struct { uint64_t seed; int32_t cx, cz; int sy, ok, g9; uint16_t m[256]; } OpenMask;
 static OpenMask open_cache[4];
 static unsigned open_next;
 
@@ -454,7 +622,7 @@ static const uint16_t *open_mask(uint64_t seed, int32_t cx, int sy, int32_t cz, 
     int i, n, y, z;
     for (i = 0; i < 4; i++) {
         o = &open_cache[i];
-        if (o->ok && o->seed == seed && o->cx == cx && o->cz == cz && o->sy == sy) return o->m;
+        if (o->ok && o->seed == seed && o->cx == cx && o->cz == cz && o->sy == sy && o->g9 == G9) return o->m;
     }
     n = lakes_near(seed, cx, cz, lk);                   /* first: building a lake looks up ground heights */
     o = &open_cache[open_next++ & 3];
@@ -473,7 +641,7 @@ static const uint16_t *open_mask(uint64_t seed, int32_t cx, int sy, int32_t cz, 
             o->m[(y << 4) | z] |= (uint16_t)(sh >= 0 ? b << sh : b >> -sh);
         }
     }
-    o->seed = seed; o->cx = cx; o->cz = cz; o->sy = sy; o->ok = 1;
+    o->seed = seed; o->cx = cx; o->cz = cz; o->sy = sy; o->ok = 1; o->g9 = G9;
     return o->m;
 }
 
@@ -482,10 +650,10 @@ int g6_open(uint64_t seed, int32_t x, int y, int32_t z)
     static const OpenMask *last;                        /* the section asked about last time, if still held */
     const uint16_t *m;
     int32_t cx = floor_shift(x, 4), cz = floor_shift(z, 4);
-    if (y < 1 || y >= WORLD_H) return 0;
-    if (last && last->ok && last->cx == cx && last->cz == cz && last->sy == y >> 4 && last->seed == seed) m = last->m;
+    if (G9 ? y < TALL_Y0 + 1 || y >= TALL_Y0 + TALL_HEIGHT : y < 1 || y >= WORLD_H) return 0;
+    if (last && last->ok && last->cx == cx && last->cz == cz && last->sy == floor_shift(y, 4) && last->seed == seed && last->g9 == G9) m = last->m;
     else {
-        m = open_mask(seed, cx, y >> 4, cz, NULL);
+        m = open_mask(seed, cx, floor_shift(y, 4), cz, NULL);
         last = (const OpenMask *)((const char *)m - offsetof(OpenMask, m));
     }
     return m[((y & 15) << 4) | (z & 15)] >> (x & 15) & 1;
@@ -509,7 +677,7 @@ int g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS])
     const Lake *lk[4];
     const uint16_t *m;
     int16_t deep[256];
-    int oy = sy * 16, x, y, z, i, lamps = 0, n;
+    int oy = sy * 16, x, y, z, i, lamps = 0, n, lava_y = G9 ? LAVA9 : 10;
     if (oy > c->maxh) return 0;                         /* 0.9.5: no ground to take away (and nothing that g6_open sees) */
     n = lakes_near(seed, c->cx, c->cz, lk);             /* before anything reads the column (see open_mask) */
     m = open_mask(seed, c->cx, sy, c->cz, c);
@@ -535,14 +703,32 @@ int g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS])
             }
             p = &out[CIDX(x, y, z)];
             id = *p;
-            if (oy + y < *d && id != B_BEDROCK) { if (oy + y <= 10) { *p = B_LAVA; lamps = 1; } else *p = B_AIR; continue; }
+            if (oy + y < *d && id != B_BEDROCK) { if (oy + y <= lava_y) { *p = B_LAVA; lamps = 1; } else *p = B_AIR; continue; }
             if (id == B_AIR || BLOCKS[id].liquid || id == B_BEDROCK || id == B_ICE) continue;
             if (wet_side(c, x, oy + y, z)) continue;
             if ((x > 0 && watery(out[CIDX(x - 1, y, z)])) || (x < 15 && watery(out[CIDX(x + 1, y, z)]))
                 || (z > 0 && watery(out[CIDX(x, y, z - 1)])) || (z < 15 && watery(out[CIDX(x, y, z + 1)]))) continue;
             if (y < 15 && (watery(id = out[CIDX(x, y + 1, z)]) || (BLOCKS[id].flags & BF_FALLS))) continue;
-            if (oy + y <= 10) { *p = B_LAVA; lamps = 1; } else *p = B_AIR;
+            if (oy + y <= lava_y) { *p = B_LAVA; lamps = 1; } else *p = B_AIR;
         }
+    }
+    if (G9) {                                           /* 1.6.3: a great cavern, kept 10 blocks under the ground over it */
+        const Cavern *v = cavern_at(seed, c->cx * 16, c->cz * 16);
+        if (v && v->box[4] >= oy && v->box[1] <= oy + 15 && v->box[3] >= c->cx * 16 && v->box[0] <= c->cx * 16 + 15
+            && v->box[5] >= c->cz * 16 && v->box[2] <= c->cz * 16 + 15)
+            for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+                int h = c->h[z + 1][x + 1];
+                if (c->h[z][x + 1] < h) h = c->h[z][x + 1];
+                if (c->h[z + 2][x + 1] < h) h = c->h[z + 2][x + 1];
+                if (c->h[z + 1][x] < h) h = c->h[z + 1][x];
+                if (c->h[z + 1][x + 2] < h) h = c->h[z + 1][x + 2];
+                for (y = 0; y < 16; y++) {
+                    bid_t *p = &out[CIDX(x, y, z)];
+                    int wy = oy + y;
+                    if (wy >= h - 10 || *p == B_BEDROCK || !cavern_cell(seed, v, c->cx * 16 + x, wy, c->cz * 16 + z)) continue;
+                    *p = wy <= v->wl ? (bid_t)B_WATER : (bid_t)B_AIR;
+                }
+            }
     }
     /* lakes (0.9.5: never in or beside a column under water, such as a river: there the land stays as it was):
      * water or lava below, air above, ice on top in snowy lands; bare dirt beside a lake's air turns to grass;
@@ -595,7 +781,7 @@ typedef struct { uint64_t seed; int32_t cx, cz; int sy; const uint16_t *m[2]; } 
 static int open_below(OreCtx *o, int lx, int ly, int lz)
 {
     int k = ly > 0 ? 0 : 1, y = ly > 0 ? ly - 1 : 15;
-    if (o->sy - k < 0) return 0;
+    if (o->sy - k < (G9 ? TALL_Y0 / 16 : 0)) return 0;
     if (!o->m[k]) o->m[k] = open_mask(o->seed, o->cx, o->sy - k, o->cz, g6_col(o->seed, o->cx, o->cz));   /* the column being made */
     return o->m[k][(y << 4) | lz] >> lx & 1;
 }
@@ -672,6 +858,109 @@ void g6_ores(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]
     }
 }
 
+
+/* ---- 1.6.3: terrain 9's ores, shale and fossils ----
+ * One table: each kind's lowest, best and highest height, tries a chunk and vein size. A try's height is the sum of
+ * two halves (low to best, best to high), so most land near the best height. Iron and emeralds up high need the
+ * column's own high ground. Veins replace plain stone only (today's vein()), then stone and its ores turn to shale
+ * from 0 down, mixed with stone up to 8. */
+typedef struct { bid_t id; int16_t lo, best, hi; uint8_t tries, n, high; } Ore9;
+static const Ore9 ORES9[] = {
+    { B_DIRT,         0,  80, 160, 20, 28, 0 }, { B_GRAVEL,    -64,  48, 160, 10, 28, 0 },
+    { B_GRANITE,      0,  48,  96, 10, 33, 0 }, { B_DIORITE,     0,  48,  96, 10, 33, 0 },
+    { B_ANDESITE,     0,  48,  96, 10, 33, 0 }, { B_TUFF,      -90, -45,   0,  6, 33, 0 },
+    { B_COAL_ORE,     0,  88, 190, 30, 22, 0 }, { B_COPPER_ORE, -24,  40, 104, 10, 10, 0 },
+    { B_IRON_ORE,   -80,   0,  80, 26,  8, 0 }, { B_IRON_ORE,  112, 176, 240, 10,  8, 112 },
+    { B_GOLD_ORE,   -80, -28,  24,  4,  8, 0 }, { B_LAPIS_ORE,  -72, -16,  40,  4,  6, 0 },
+    { B_REDSTONE_ORE, -92, -60, 0, 20,  7, 0 }, { B_DIAMOND_ORE, -92, -72, -8, 4,  7, 0 },
+    { B_EMERALD_ORE, 88, 164, 240,  3,  2, 100 },
+};
+#define ORE9_N ((int)(sizeof(ORES9) / sizeof(ORES9[0])))
+#define ORE9_TRIES 177
+typedef struct { uint64_t seed; int32_t cx, cz; int ok; uint8_t xz[ORE9_TRIES]; int16_t y[ORE9_TRIES]; uint32_t vs[ORE9_TRIES]; } Ore9Chunk;
+static Ore9Chunk ore9_cache[16];
+
+static const Ore9Chunk *ore9_get(uint64_t seed, int32_t cx, int32_t cz)
+{
+    Ore9Chunk *e = &ore9_cache[(cx & 3) | ((cz & 3) << 2)];
+    uint32_t rs;
+    int k, t, n = 0;
+    if (e->ok && e->seed == seed && e->cx == cx && e->cz == cz) return e;
+    rs = gen_hash(seed, cx, 0x0E, cz, SALT_ORE + 9) | 1u;
+    for (k = 0; k < ORE9_N; k++) for (t = 0; t < ORES9[k].tries; t++, n++) {
+        const Ore9 *o = &ORES9[k];
+        e->xz[n] = (uint8_t)(rnd(&rs, 16) | (rnd(&rs, 16) << 4));
+        e->y[n] = (int16_t)(o->lo + rnd(&rs, (uint32_t)(o->best - o->lo + 1)) + rnd(&rs, (uint32_t)(o->hi - o->best + 1)));
+        e->vs[n] = xs(&rs);
+    }
+    e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1;
+    return e;
+}
+
+/* stone becomes shale from 0 down, and by turns up to 8 */
+static int shale_cell(uint64_t seed, int32_t x, int y, int32_t z)
+{
+    return y < 0 || (y < 8 && (int)(gen_hash(seed, x, y, z, SALT_ORE + 10) % 9u) < 8 - y);
+}
+
+/* a fossil: now and then deep under deserts and swamps, a spine with ribs, wholly inside its chunk */
+static void fossil(uint64_t seed, const G6Col *col, int oy, bid_t out[SEC_CELLS])
+{
+    uint32_t r = gen_hash(seed, col->cx, 0x0F, col->cz, SALT_FOSSIL) | 1u;
+    int b = col->biome[8][8], len, x0, z0, y0, along, i, k;
+    if ((b != BIOME_DESERT && b != BIOME_SWAMP) || rnd(&r, 12)) return;
+    len = 6 + rnd(&r, 5); along = rnd(&r, 2);
+    x0 = along ? 3 + rnd(&r, 16 - len - 5) : 4 + rnd(&r, 8);
+    z0 = along ? 4 + rnd(&r, 8) : 3 + rnd(&r, 16 - len - 5);
+    y0 = -60 + rnd(&r, 40);
+    if (y0 + 1 < oy || y0 - 2 > oy + 15) return;
+    for (i = 0; i < len; i++) for (k = -2; k <= 2; k++) {
+        static const int8_t LO[5] = { -2, 0, 0, 0, -2 }, HI[5] = { 0, 1, 0, 1, 0 };   /* a rib: up beside the spine, down past it */
+        int y;
+        if (k && (i & 1)) continue;                     /* ribs on every other bone of the spine */
+        for (y = LO[k + 2]; y <= HI[k + 2]; y++) {
+            int x = along ? x0 + i : x0 + k, z = along ? z0 + k : z0 + i, wy = y0 + y, ly = wy - oy;
+            bid_t *p;
+            uint32_t h;
+            if (ly < 0 || ly > 15) continue;
+            p = &out[CIDX(x, ly, z)];
+            if (!BLOCKS[*p].solid || BLOCKS[*p].liquid || *p == B_BEDROCK) continue;
+            h = gen_hash(seed, col->cx * 16 + x, wy, col->cz * 16 + z, SALT_FOSSIL + 1);
+            *p = h % 8 ? (bid_t)B_BONE_BLOCK : wy < -40 ? (bid_t)B_SHALE_DIAMOND_ORE : (bid_t)B_SHALE_COAL_ORE;
+        }
+    }
+}
+
+void g9_ground(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    const G6Col *col = g6_col(seed, cx, cz);
+    int32_t i, j;
+    int oy = sy * 16, k, t, n, x, y, z;
+    OreCtx o;
+    if (oy > col->maxh) return;                         /* no stone in the section */
+    o.seed = seed; o.cx = cx; o.cz = cz; o.sy = sy; o.m[0] = o.m[1] = NULL;
+    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        const Ore9Chunk *e = ore9_get(seed, cx + i, cz + j);
+        for (n = k = 0; k < ORE9_N; k++) {
+            const Ore9 *ok = &ORES9[k];
+            int reach = (ok->n >> 3) + 2;
+            for (t = 0; t < ok->tries; t++, n++) {
+                int vx = i * 16 + (e->xz[n] & 15), vz = j * 16 + (e->xz[n] >> 4), vy = e->y[n];
+                if (ok->high && col->maxh < ok->high) continue;   /* this column's own ground decides */
+                if (vy + reach < oy || vy - reach > oy + 15 || vx + reach < 0 || vx - reach > 15 || vz + reach < 0 || vz - reach > 15) continue;
+                vein(&o, cx * 16 + vx, vy, cz * 16 + vz, ok->n, e->vs[n], ok->id, cx * 16, oy, cz * 16, out);
+            }
+        }
+    }
+    if (oy < 8) for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+        bid_t *p = &out[CIDX(x, y, z)], sh = 0;
+        if (oy + y >= 8 || (*p != B_STONE && !(sh = shale_of_ore(*p)))) continue;
+        if (!shale_cell(seed, cx * 16 + x, oy + y, cz * 16 + z)) continue;
+        *p = *p == B_STONE ? (bid_t)B_DEEPSLATE : sh;
+    }
+    if (oy < 0) fossil(seed, col, oy, out);
+}
+
 /* ---- springs ----
  * As in Beta: a single water source (lava, lower down) set into rock with rock above and below, rock on 3 sides and
  * air on the 4th, so it pours out of a cave wall or a cliff. Each section tries a few cells well inside itself, so
@@ -679,7 +968,9 @@ void g6_ores(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]
 static int rock(bid_t id)
 {
     return id == B_STONE || id == B_DIRT || id == B_COAL_ORE || id == B_IRON_ORE || id == B_GOLD_ORE || id == B_DIAMOND_ORE
-        || id == B_REDSTONE_ORE || id == B_LAPIS_ORE || id == B_SANDSTONE || id == B_CLAY;
+        || id == B_REDSTONE_ORE || id == B_LAPIS_ORE || id == B_SANDSTONE || id == B_CLAY
+        || id == B_DEEPSLATE || ore_of_shale(id) || id == B_TUFF || id == B_GRANITE || id == B_DIORITE || id == B_ANDESITE
+        || id == B_COPPER_ORE || id == B_EMERALD_ORE;      /* 1.6.3: terrain 9 lays these first (the older ones, after) */
 }
 
 #define SPRING_TRIES 16
@@ -688,6 +979,7 @@ int g6_spring_spots(uint64_t seed, int32_t cx, int sy, int32_t cz, int32_t xyz[1
 {
     uint32_t rs = gen_hash(seed, cx, sy, cz, SALT_SPRING) | 1u;
     int n = 0, k, nw = sy <= 5 ? 10 : 0, nl = sy <= 2 ? 6 : 0;   /* water under y 96, lava under y 48 */
+    if (G9) nl = sy <= TALL_Y0 / 16 ? 6 : 0;            /* 1.6.3: lava only in the lowest 16 */
     for (k = 0; k < nw + nl; k++) {
         xyz[n][0] = cx * 16 + 1 + rnd(&rs, 14);
         xyz[n][1] = sy * 16 + 1 + rnd(&rs, 14);
@@ -718,7 +1010,7 @@ int g6_springs(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
 /* ---- dungeons ----
  * As in terrains 4 and 5 (one chunk in eight tries), but under y 56, only where caves open at least 3 of its wall
  * cells (and no more than 24: not lost in a cavern), and never in a lake's box. Worked out once per chunk. */
-typedef struct { uint64_t seed; int32_t cx, cz; int ok, has; Dungeon d; } DunEnt;
+typedef struct { uint64_t seed; int32_t cx, cz; int ok, has, g9; Dungeon d; } DunEnt;
 static DunEnt dun_cache[8];
 
 static int dun_build(uint64_t seed, int32_t cx, int32_t cz, uint32_t h, Dungeon *d)
@@ -730,10 +1022,15 @@ static int dun_build(uint64_t seed, int32_t cx, int32_t cz, uint32_t h, Dungeon 
     int i, open = 0, n;
     d->x = cx * 16 + 3 + (int32_t)((h >> 4) % 10);
     d->z = cz * 16 + 3 + (int32_t)((h >> 8) % 10);
-    d->y = 12 + (int32_t)((h >> 12) % 40);              /* its roof (y + 4) at most 55 */
+    d->y = G9 ? -76 + (int32_t)((h >> 12) % 120) : 12 + (int32_t)((h >> 12) % 40);   /* its roof (y + 4) at most 55; 1.6.3: -76 to 43 */
     d->hx = 3 + (int)((h >> 20) & 1);
     d->hz = 3 + (int)((h >> 21) & 1);
     if (g6_surface(seed, d->x, d->z) < d->y + 10) return 0;
+    if (G9) {                                           /* 1.6.3: never in a great cavern */
+        int32_t b[6];
+        b[0] = d->x - d->hx; b[1] = d->y - 1; b[2] = d->z - d->hz; b[3] = d->x + d->hx; b[4] = d->y + 4; b[5] = d->z + d->hz;
+        if (cavern_meets(seed, b, 2)) return 0;
+    }
     n = lakes_near(seed, cx, cz, lk);
     for (i = 0; i < n; i++)
         if (d->x + d->hx >= lk[i]->x0 && d->x - d->hx <= lk[i]->x0 + 15 && d->z + d->hz >= lk[i]->z0
@@ -745,7 +1042,8 @@ static int dun_build(uint64_t seed, int32_t cx, int32_t cz, uint32_t h, Dungeon 
         open += m[((y - d->y + 2) << 4) | (z - z0)] >> (x - x0) & 1;
     }
     if (open < 3 || open > 24) return 0;
-    d->kind = (h >> 22) % 4 == 0 ? MOB_SKELETON : (h >> 22) % 4 == 1 ? MOB_SPIDER : MOB_ZOMBIE;   /* half zombies */
+    d->kind = (h >> 22) % 4 == 0 ? MOB_SKELETON : (h >> 22) % 4 == 1 ? (G9 ? MOB_SKELETON : MOB_SPIDER) : MOB_ZOMBIE;   /* half zombies;
+                                                         * 1.6.3: no spider rooms in new land, since our spiders are harmless */
     d->nchest = 1 + (int)((h2 >> 3) & 1);
     for (i = 0; i < d->nchest; i++) {                   /* against a wall, never on the spawner */
         uint32_t r = h2 >> (6 + i * 10);
@@ -765,10 +1063,10 @@ int g6_dungeon(uint64_t seed, int32_t cx, int32_t cz, Dungeon *d)
     DunEnt *e;
     if (h % 8 != 0) return 0;
     e = &dun_cache[(cx & 1) | ((cz & 3) << 1)];
-    if (!e->ok || e->seed != seed || e->cx != cx || e->cz != cz) {
+    if (!e->ok || e->seed != seed || e->cx != cx || e->cz != cz || e->g9 != G9) {
         e->ok = 0;
         e->has = dun_build(seed, cx, cz, h, &e->d);
-        e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1;
+        e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1; e->g9 = G9;
     }
     if (e->has) *d = e->d;
     return e->has;
@@ -851,15 +1149,55 @@ static int geode_at(uint64_t seed, int32_t cx, int32_t cz, int *gx, int *gy, int
 #define GEODE_CALCITE 25
 static int geode_budding(uint64_t seed, int32_t x, int y, int32_t z) { return (gen_hash(seed, x, y, z, SALT_GEODE + 1) & 7) == 0; }
 
+/* 1.6.3: terrain 9's geodes: as many, from -70 to 40, and 1 in 3 two or three times as wide, so a geode may reach into
+ * the chunks around it (its middle stays in its own) */
+static int geodes9(uint64_t seed, int32_t cx, int oy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    int i, j, lamps = 0;
+    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        uint32_t r = gen_hash(seed, cx + i, 0x0F, cz + j, SALT_GEODE + 9) | 1u;
+        int s, gx, gy, gz, x, y, z, R, x0, x1, z0, z1, y0, y1;
+        if (rnd(&r, 24)) continue;
+        s = rnd(&r, 3) ? 1 : 2 + rnd(&r, 2);
+        gx = i * 16 + 4 + rnd(&r, 8); gz = j * 16 + 4 + rnd(&r, 8); gy = -70 + rnd(&r, 110);
+        R = 5 * s;
+        if (gy + R < oy || gy - R > oy + 15 || gx + R < 0 || gx - R > 15 || gz + R < 0 || gz - R > 15) continue;
+        {   /* never into a great cavern (its hollow would let the cavern's water out) */
+            int32_t b[6];
+            b[0] = cx * 16 + gx - R; b[3] = cx * 16 + gx + R; b[1] = gy - R; b[4] = gy + R; b[2] = cz * 16 + gz - R; b[5] = cz * 16 + gz + R;
+            if (cavern_meets(seed, b, 2)) continue;
+        }
+        x0 = gx - R < 0 ? 0 : gx - R; x1 = gx + R > 15 ? 15 : gx + R;
+        z0 = gz - R < 0 ? 0 : gz - R; z1 = gz + R > 15 ? 15 : gz + R;
+        y0 = gy - R - oy < 0 ? 0 : gy - R - oy; y1 = gy + R - oy > 15 ? 15 : gy + R - oy;
+        for (y = y0; y <= y1; y++) for (z = z0; z <= z1; z++) for (x = x0; x <= x1; x++) {
+            int wy = oy + y, d = (x - gx) * (x - gx) + (wy - gy) * (wy - gy) + (z - gz) * (z - gz), ss = s * s;
+            bid_t *p = &out[CIDX(x, y, z)], was = *p;
+            if (d > GEODE_CALCITE * ss || !BLOCKS[was].solid || BLOCKS[was].liquid || was == B_BEDROCK) continue;
+            if (d > GEODE_AMETHYST * ss) *p = B_CALCITE;
+            else if (d > GEODE_AIR * ss) *p = geode_budding(seed, cx * 16 + x, wy, cz * 16 + z) ? B_BUDDING_AMETHYST : B_AMETHYST_BLOCK;
+            else {
+                int db = (x - gx) * (x - gx) + (wy - 1 - gy) * (wy - 1 - gy) + (z - gz) * (z - gz);
+                *p = B_AIR;
+                if (db > GEODE_AIR * ss && db <= GEODE_AMETHYST * ss && geode_budding(seed, cx * 16 + x, wy - 1, cz * 16 + z)) {
+                    *p = B_AMETHYST_CLUSTER;
+                    lamps = 1;
+                }
+            }
+        }
+    }
+    return lamps;
+}
+
 int g7_extras(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     const G6Col *col = g6_col(seed, cx, cz);
     int32_t i, j;
-    int oy = sy * 16, k, t, n, x, y, z, lamps = 0, high = col->maxh >= 88, gx, gy, gz;
+    int oy = sy * 16, k, t, n, x, y, z, lamps = 0, high = col->maxh >= 88, gx, gy, gz, g9 = G9;
     OreCtx o;
     if (oy <= col->maxh) {
         o.seed = seed; o.cx = cx; o.cz = cz; o.sy = sy; o.m[0] = o.m[1] = NULL;
-        for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        if (!g9) for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {   /* 1.6.3: terrain 9 lays these with its other ores */
             const Ore7Chunk *e = ore7_get(seed, cx + i, cz + j);
             for (n = k = 0; k < 6; k++) {
                 const OreKind *ok = &ORES7[k];
@@ -886,13 +1224,14 @@ int g7_extras(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS
                 if (!((y & 3) | (z & 3))) hit[ci] = !(gen_hash(seed, wx >> 2, wy >> 2, wz >> 2, SALT_NITRE) % 20u);
                 if (!hit[ci]) { x += 3; continue; }
             }
-            if (*p != B_STONE || wy >= 64 || wy < 4) continue;
+            if ((*p != B_STONE && *p != B_DEEPSLATE) || wy >= 64 || wy < (g9 ? TALL_Y0 + 6 : 4)) continue;
             if (!((x > 0 && out[CIDX(x - 1, y, z)] == B_AIR) || (x < 15 && out[CIDX(x + 1, y, z)] == B_AIR)
                   || (z > 0 && out[CIDX(x, y, z - 1)] == B_AIR) || (z < 15 && out[CIDX(x, y, z + 1)] == B_AIR)
                   || (y > 0 && out[CIDX(x, y - 1, z)] == B_AIR) || (y < 15 && out[CIDX(x, y + 1, z)] == B_AIR))) continue;
-            if (gen_hash(seed, wx, wy, wz, SALT_NITRE + 1) & 1) *p = B_NITRE_ORE;
+            if (gen_hash(seed, wx, wy, wz, SALT_NITRE + 1) & 1) *p = *p == B_DEEPSLATE ? (bid_t)B_SHALE_NITRE_ORE : (bid_t)B_NITRE_ORE;
         }
     }
+    if (g9) return lamps | geodes9(seed, cx, oy, cz, out);
     /* a geode wholly inside this chunk: hollow, lined with amethyst (some of it budding, with a cluster on top), in calcite */
     if (geode_at(seed, cx, cz, &gx, &gy, &gz) && gy + 5 >= oy && gy - 5 <= oy + 15)
         for (y = 0; y < 16; y++) for (z = gz - 5; z <= gz + 5; z++) for (x = gx - 5; x <= gx + 5; x++) {

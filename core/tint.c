@@ -45,6 +45,7 @@ void tint_column(const World *w, Column *c)
     }
     /* the biomes every 8 blocks from 8 before the column to 8 past it; terrain 6 reads its climate grid's cache,
      * which the column's own terrain uses next */
+    if (w->gen >= 6) g6_gen = w->gen;                 /* 1.6.3: terrain 9's land differs */
     for (j = 0; j < 5; j++) for (i = 0; i < 5; i++) {
         int b = w->gen >= 6 ? g6_grid_biome(w->seed, c->cx * 4 + i * 2 - 2, c->cz * 4 + j * 2 - 2)
                             : gen_biome_at(w->seed, w->gen, c->cx * 16 + i * 8 - 8, c->cz * 16 + j * 8 - 8);

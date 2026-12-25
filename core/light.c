@@ -270,8 +270,8 @@ static inline void lj_push(LightJob *j, int i)
     *b |= m;
     j->q[j->tail++ & (LJ_Q - 1)] = (uint32_t)i;
 }
-#define LJ_L(j, c, i) (sec_light_get(&(c)->sec[((i) >> 12) + (j)->sy0]->s, (i) & 4095))   /* 1.6.1: to look at */
-#define LJ_LW(w, j, c, i) (&sec_light_mut((w), &(c)->sec[((i) >> 12) + (j)->sy0]->s)[(i) & 4095])   /* to change */
+#define LJ_L(j, c, i) (sec_light_get(&(c)->sec[(int)((i) >> 12) + (j)->sy0]->s, (i) & 4095))   /* 1.6.1: to look at */
+#define LJ_LW(w, j, c, i) (&sec_light_mut((w), &(c)->sec[(int)((i) >> 12) + (j)->sy0]->s)[(i) & 4095])   /* to change */
 #define LJ_B(j, i) ((j)->cb[i])                /* the job's own column */
 
 static int lj_gives(const LightJob *j, int i, int v, int sh, int lamps);

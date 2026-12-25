@@ -263,6 +263,7 @@ static void fog_setup(int r)
 }
 
 enum { PASS_LIT, PASS_DARK, PASS_WATER };
+#define DARK_REACH 12                  /* 1.6.3: no unlit face farther than this */
 static int sky_dim;                    /* Scene.dark for this frame */
 
 /* 0.9.6: a biome colour (RGB555) times a grey light level: m is lv_mul[level], each channel times level / 31 */
@@ -310,6 +311,8 @@ static void sort_quads(int n, int dark, int most)
                 const Quad *q = &c->q[j - b0];
                 p = QUAD_TEX(q) == T_WATER ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
                 if (p == PASS_DARK && !dark) continue;
+                if (p == PASS_DARK && !quad_within(q, v->x, v->y, v->z, DARK_REACH)) continue;   /* 1.6.3: unlit walls
+                                                         * fade to black by 12 blocks, so past that none is drawn (great caverns) */
                 if (npick[p] >= (p == PASS_WATER ? MAX_SUBMIT : most)) continue;
                 if (!faces_eye(q, v)) continue;
                 if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */

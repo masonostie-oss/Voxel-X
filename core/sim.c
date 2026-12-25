@@ -1263,6 +1263,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     } else if (harvestable(b, tool) && b->drop) {
         Slot k;
         k.item = b->drop; k.count = 1; k.pad = 0; k.used = 0;
+        if (ore_of_shale(id)) id = ore_of_shale(id);    /* 1.6.3: a shale ore gives what its stone ore gives */
         if (id == B_REDSTONE_ORE) k.count = (uint8_t)(4 + rand_next(s) % 2);   /* 0.7: as in Beta */
         if (id == B_GLOWSTONE) k.count = (uint8_t)(2 + rand_next(s) % 3);
         if (id == B_GRAVEL && rand_next(s) % 10 == 0) k.item = I_FLINT;   /* 0.6: gravel sometimes gives flint, as in Beta */

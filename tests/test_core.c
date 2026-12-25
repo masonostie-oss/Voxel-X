@@ -966,7 +966,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
     for (i = 0; i < w->dim * w->dim; i++) {
         const Column *c = &w->cols[i];
         if (!c->loaded) continue;
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        for (sy = W_SY0(w); sy < W_SY1(w); sy++) {   /* 1.6.3: a tall world's too */
             const MeshChunk *m;
             fx32 vx = FXI(c->cx * 16) - ex, vy = FXI(sy * 16) - ey, vz = FXI(c->cz * 16) - ez;
             int k;
@@ -987,6 +987,7 @@ static int ds_view_quads(World *w, fx32 ex, fx32 ey, fx32 ez, uint16_t yaw)
                 if (front && ds_cull) {                /* what plat/ds skips: unlit faces under open sky, far plants */
                     int32_t dx = fx_floor(vx) + 8, dy = fx_floor(vy) + 8, dz = fx_floor(vz) + 8;
                     if (q->light == 0 && sky_open) front = 0;
+                    if (q->light == 0 && !sky_open && !quad_within(q, vx, vy, vz, 12)) front = 0;   /* 1.6.3: no unlit face past 12 */
                     if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && dx * dx + dy * dy + dz * dz > 20 * 20) front = 0;
                     if (front && !quad_within(q, vx, vy, vz, DS_REACH(w))) front = 0;   /* 0.7.6: the round view */
                 }
@@ -3531,7 +3532,7 @@ static void test_gen09(void)
     }
     /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
     /* 1.4: was 078B6D87; the 98 building blocks moved non-default state ids again (gens 1 to 7 checked by name) */
-    CHECK(h == 0xAAFDA4D0u,   /* 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    CHECK(h == 0xD9F83B74u,   /* 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4638,7 +4639,7 @@ static void test_speed091(void)
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
     /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
     /* 1.4: 3 and 5 were 60719DE7 and D5ED94BC; the building blocks moved non-default state ids (checked by name against 1.3.2) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x2A70A6B6u && gh[3] == 0x67D9B806u && gh[4] == 0x7DA8D436u,   /* 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xAC118C97u && gh[3] == 0x67D9B806u && gh[4] == 0xC041A8FCu,   /* 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5313,7 +5314,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-            CHECK(nh == 0xEFA0F375u, "0.9.4 the Nether's terrain is unchanged");   /* 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
+            CHECK(nh == 0x88BFE242u, "0.9.4 the Nether's terrain is unchanged");   /* 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
                                                  * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
@@ -5443,7 +5444,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0xFC0CEDD4u,   /* 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0xA388D117u,   /* 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -7347,6 +7348,227 @@ static void test_packed161(void)
     CHECK(ok && most * 3 < w->dim * w->dim * WORLD_SECS_Y * 12, "1.6.1: loaded land takes under a third of what it took before");
 }
 
+/* 1.6.3: terrain 9. Level plains, peaks to 240, diamonds as common at -72 as at 8 in terrain 8, great caverns that
+ * never leak, no floating land, homes deep down, and a tall world that saves and loads the same, over and over */
+extern int g6_gen;
+int g9_cavern(uint64_t seed, int32_t x, int32_t z, int *wl, int32_t box[6]);
+int g9_cavern_cell(uint64_t seed, int32_t x, int y, int32_t z);
+static int land_cell(bid_t id)
+{
+    bid_t b = state_base(id);
+    return BLOCKS[id].solid && BLOCKS[id].opaque && !BLOCKS[id].liquid && WOOD_PART(b) == WP_NONE && b != B_ICE
+        && b != B_BROWN_CAP && b != B_RED_CAP && b != B_MUSHROOM_STEM && b != B_PUMPKIN && b != B_CACTUS;
+}
+static void test_terrain163(void)
+{
+    static bid_t out[SEC_CELLS];
+    static bid_t *reg;
+    static uint32_t *q;
+    int g, i, j, x, z, y, sy, plots[2] = { 0 }, level[2] = { 0 }, top[2] = { 0 }, dia[2] = { 0 }, caverns = 0, leaks = 0, open = 0;
+    int floating = 0, biggest = 0, spots = 0, ok;
+    /* level plains: a 9 x 9 plot is close to level when its ground rises no more than 2 across it */
+    for (g = 0; g < 2; g++) for (j = 0; j < 40; j++) for (i = 0; i < 40; i++) {
+        int gen = g ? 9 : 8, lo = 999, hi = -999;
+        int32_t X = i * 173 - 3400, Z = j * 173 - 3400;
+        int h = gen_surface(31 + (uint64_t)j, gen, X, Z);
+        if (h > top[g]) top[g] = h;
+        if (gen_biome_at(31 + (uint64_t)j, gen, X, Z) != BIOME_PLAINS || h < SEA_LEVEL) continue;
+        for (z = -4; z <= 4; z++) for (x = -4; x <= 4; x++) {
+            int k = gen_surface(31 + (uint64_t)j, gen, X + x, Z + z);
+            if (k < lo) lo = k;
+            if (k > hi) hi = k;
+        }
+        plots[g]++;
+        level[g] += hi - lo <= 2;
+    }
+    printf("  terrain 9: %d of %d Plains plots close to level (terrain 8: %d of %d); highest ground %d (terrain 8: %d)\n",
+           level[1], plots[1], level[0], plots[0], top[1], top[0]);
+    CHECK(plots[1] > 40 && level[1] * 2 > plots[1] && level[1] * plots[0] > level[0] * plots[1], "1.6.3: more than half of the Plains is close to level");
+    CHECK(top[1] > 170 && top[1] <= 240 && top[0] < 128, "1.6.3: peaks rise far higher, never past 240");
+    /* diamonds: around -72 in terrain 9 as around 8 in terrain 8 */
+    for (g = 0; g < 2; g++) for (j = 0; j < 12; j++) for (i = 0; i < 12; i++) {
+        int gen = g ? 9 : 8;
+        gen_section(500 + (uint64_t)(i % 3), gen, i * 7 - 40, g ? -5 : 0, j * 7 - 40, out);
+        for (y = 0; y < 16; y++) {
+            int wy = (g ? -80 : 0) + y;
+            if (wy < (g ? -76 : 4) || wy > (g ? -68 : 12)) continue;
+            for (x = 0; x < 256; x++) { bid_t b = out[y << 8 | x]; dia[g] += b == B_DIAMOND_ORE || b == B_SHALE_DIAMOND_ORE; }
+        }
+    }
+    printf("  terrain 9: %d diamond ore in 9 layers about -72 of 144 chunks (terrain 8 about 8: %d)\n", dia[1], dia[0]);
+    CHECK(dia[1] * 4 >= dia[0] * 3 && dia[1] * 3 <= dia[0] * 4, "1.6.3: diamonds are as common at -72 as at 8 today");
+    /* great caverns: in 200 seeds, no water beside open air at or under its line */
+    reg = (bid_t *)malloc(sizeof(bid_t) * 112 * 112 * 64);
+    for (i = 0; i < 200; i++) {
+        int wl, nx, nz, ny, y0, cx0, cz0, ccx, ccz, csy;
+        int32_t box[6];
+        uint64_t seed = 900 + (uint64_t)i;
+        g6_gen = 9;
+        if (!g9_cavern(seed, 64, 64, &wl, box)) continue;
+        caverns++;
+        cx0 = floor_shift(box[0], 4); cz0 = floor_shift(box[2], 4);
+        nx = floor_shift(box[3], 4) - cx0 + 1; nz = floor_shift(box[5], 4) - cz0 + 1;
+        y0 = floor_shift(box[1], 4); ny = floor_shift(wl + 1, 4) - y0 + 1;
+        if (nx > 7 || nz > 7 || ny > 4) { leaks++; continue; }
+        for (ccz = 0; ccz < nz; ccz++) for (ccx = 0; ccx < nx; ccx++) for (csy = 0; csy < ny; csy++) {
+            gen_section(seed, 9, cx0 + ccx, y0 + csy, cz0 + ccz, out);
+            for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++)
+                reg[((csy * 16 + y) * 112 + ccz * 16 + z) * 112 + ccx * 16 + x] = out[CIDX(x, y, z)];
+        }
+        for (y = 1; y < ny * 16 - 1; y++) for (z = 1; z < nz * 16 - 1; z++) for (x = 1; x < nx * 16 - 1; x++) {
+            int at = (y * 112 + z) * 112 + x, wy = y0 * 16 + y;
+            if (reg[at] == B_AIR && wy > wl && wy < wl + 4) open++;
+            if (wy > wl || BLOCKS[reg[at]].liquid != LIQ_WATER || !g9_cavern_cell(seed, cx0 * 16 + x, wy, cz0 * 16 + z)) continue;
+            if (reg[at - 1] == B_AIR || reg[at + 1] == B_AIR || reg[at - 112] == B_AIR || reg[at + 112] == B_AIR
+                || reg[at - 112 * 112] == B_AIR) {
+                if (leaks < 6) printf("  leak: seed %d at %d %d %d (line %d)\n", (int)seed, cx0 * 16 + x, wy, cz0 * 16 + z, wl);
+                leaks++;
+            }
+        }
+    }
+    free(reg);
+    printf("  terrain 9: %d great caverns in 200 seeds, %d water cells beside air under their lines, %d open cells over them\n", caverns, leaks, open);
+    CHECK(caverns >= 50 && caverns <= 110 && !leaks && open > caverns * 200, "1.6.3: great caverns in about 4 areas of 10, and none leaks");
+    /* no floating land bigger than 8 blocks, in 8 mountain spots, 48 x 48 and every height */
+    reg = (bid_t *)malloc(sizeof(bid_t) * 48 * 48 * TALL_HEIGHT);
+    q = (uint32_t *)malloc(sizeof(uint32_t) * 48 * 48 * TALL_HEIGHT);
+    for (i = 0; i < 400 && spots < 8; i++) {
+        uint64_t seed = 70 + (uint64_t)spots;
+        int32_t X = (i % 20) * 300 - 3000, Z = (i / 20) * 300 - 3000;
+        int n, k, h;
+        if (gen_surface(seed, 9, X, Z) < 150) continue;
+        spots++;
+        for (j = 0; j < 9; j++) for (sy = -6; sy < 18; sy++) {
+            gen_section(seed, 9, floor_shift(X, 4) - 1 + j % 3, sy, floor_shift(Z, 4) - 1 + j / 3, out);
+            for (k = 0; k < SEC_CELLS; k++) {
+                int lx = (j % 3) * 16 + (k & 15), lz = (j / 3) * 16 + ((k >> 4) & 15), ly = (sy + 6) * 16 + (k >> 8);
+                reg[(ly * 48 + lz) * 48 + lx] = land_cell(out[k]) ? 1 : 0;
+            }
+        }
+        for (k = 0; k < 48 * 48 * TALL_HEIGHT; k++) {   /* each piece of land not touching the box's sides or floor */
+            int edge = 0;
+            if (reg[k] != 1) continue;
+            n = 0; q[n++] = (uint32_t)k; reg[k] = 2;
+            for (h = 0; h < n; h++) {
+                uint32_t c = q[h];
+                int cx = (int)(c % 48), cz = (int)(c / 48 % 48), cy = (int)(c / (48 * 48)), d;
+                if (cx == 0 || cx == 47 || cz == 0 || cz == 47 || cy == 0) edge = 1;
+                for (d = 0; d < 6; d++) {
+                    int ax = cx + (d == 0) - (d == 1), az = cz + (d == 2) - (d == 3), ay = cy + (d == 4) - (d == 5);
+                    uint32_t e;
+                    if (ax < 0 || ax > 47 || az < 0 || az > 47 || ay < 0 || ay >= TALL_HEIGHT) continue;
+                    e = (uint32_t)((ay * 48 + az) * 48 + ax);
+                    if (reg[e] == 1) { reg[e] = 2; q[n++] = e; }
+                }
+            }
+            if (!edge && n > 8) {
+                int cx = (int)(q[0] % 48), cz = (int)(q[0] / 48 % 48), cy = (int)(q[0] / (48 * 48));
+                printf("  floating: %d blocks from %d %d %d (spot %d at %d %d)\n", n, cx, cy - 96, cz, spots, (int)X, (int)Z);
+                floating++;
+            }
+            if (!edge && n > biggest) biggest = n;
+        }
+    }
+    free(reg); free(q);
+    printf("  terrain 9: %d mountain spots, %d floating pieces of land over 8 blocks, the biggest loose piece %d\n", spots, floating, biggest);
+    CHECK(spots == 8 && !floating, "1.6.3: no floating land bigger than 8 blocks");
+    /* the DSi's busiest view standing in 10 great caverns, a few torches about, unlit walls past 12 blocks left out */
+    {
+        World *w = new_world(3, 4500);
+        int most = 0, n = 0, k;
+        ds_cull = 1;
+        for (i = 0; i < 60 && n < 10; i++) {
+            int wl, yaw;
+            int32_t box[6], X, Z;
+            uint64_t seed = 900 + (uint64_t)i;
+            fx32 ey = 0;
+            g6_gen = 9;
+            if (!g9_cavern(seed, 64, 64, &wl, box)) continue;
+            X = (box[0] + box[3]) / 2; Z = (box[2] + box[5]) / 2;
+            world_reset(w, seed, NULL);
+            world_set_height(w, TALL_Y0, TALL_HEIGHT);
+            w->gen = 9; w->lean_mesh = 1;
+            world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
+            fill(w);
+            for (k = 0; k < 9 && !ey; k++) {           /* the middle, or near it: open air over water or a floor */
+                int32_t x = X + (k % 3 - 1) * 6, zz = Z + (k / 3 - 1) * 6;
+                for (y = box[4]; y > wl && !ey; y--)
+                    if (world_get(w, x, y, zz) == B_AIR && world_get(w, x, y + 1, zz) == B_AIR && world_get(w, x, y - 1, zz) != B_AIR) {
+                        X = x; Z = zz; ey = FXI(y) + 6554;
+                    }
+            }
+            if (!ey) continue;
+            for (k = 0; k < 4; k++) {                   /* four torches about 5 blocks off, on whatever floor is there */
+                int32_t x = X + (k == 0 ? 5 : k == 1 ? -5 : 0), zz = Z + (k == 2 ? 5 : k == 3 ? -5 : 0);
+                for (y = fx_floor(ey) + 3; y > fx_floor(ey) - 8; y--)
+                    if (world_get(w, x, y, zz) == B_AIR && BLOCKS[world_get(w, x, y - 1, zz)].opaque) { world_set(w, x, y, zz, B_TORCH); break; }
+            }
+            while (world_mesh_step(w, 64)) { }
+            sky_open = 0;
+            for (yaw = 0; yaw < 65536; yaw += 8192) {
+                int q2 = ds_view_quads(w, FXI(X) + 2048, ey, FXI(Z) + 2048, (uint16_t)yaw);
+                if (q2 > most) most = q2;
+            }
+            n++;
+        }
+        ds_cull = 0;
+        w->lean_mesh = 0;
+        printf("  terrain 9: the DSi's busiest view in %d great caverns: %d faces (room for 1386)\n", n, most);
+        CHECK(n == 10 && most < 1386, "1.6.3: the DSi's busiest view in a great cavern fits");
+        free(w);
+    }
+    /* homes at y 0, -1 and -90; a tall world saves and loads the same 100 times */
+    {
+        World *w = new_world(1, 1500);
+        static Sim s, t;
+        static uint8_t buf[SIM_PACK_BYTES];
+        Save sv;
+        WorldMeta m;
+        static const int HY[3] = { 0, -1, -90 };
+        uint32_t h0 = 0, h1;
+        int rounds;
+        CHECK(system("rm -rf build/t_t163") == 0, "clear");
+        mkdir("build/t_t163", 0777);
+        memset(&m, 0, sizeof(m)); m.seed = 163; m.gen_version = GEN_VERSION; strcpy(m.name, "Deep");
+        CHECK(save_create(&sv, "build/t_t163", &m) && sv.sec_lo == -6, "a new terrain 9 world is tall");
+        world_set_center(w, 0, 0);
+        world_reset(w, 163, &sv);
+        fill(w);
+        sim_init(&s, 0);
+        ok = W_Y0(w) == TALL_Y0 && w->gen == GEN_VERSION;
+        for (i = 0; i < 3; i++) {
+            int Y = HY[i], X = 4 + i * 4;
+            for (y = Y - 1; y <= Y + 2; y++) for (z = 2; z <= 7; z++) for (x = X - 1; x <= X + 1; x++)
+                world_set(w, x, y, z, y == Y - 1 ? B_STONE : B_AIR);
+            world_set(w, X, Y, 4, (bid_t)state_with(B_BED, "facing=south,part=foot"));
+            world_set(w, X, Y, 5, (bid_t)state_with(B_BED, "facing=south,part=head"));
+            s.has_bed = 1; s.bed_x = X; s.bed_y = Y; s.bed_z = 4;
+            home_wake(w, &s);
+            ok &= s.has_bed && s.pl.y == FXI(Y);
+            sim_pack(&s, buf); sim_unpack(&t, buf);
+            ok &= t.bed_y == Y;
+        }
+        CHECK(ok, "1.6.3: a home at y 0, -1 and -90 works, and is kept");
+        world_set(w, 1, -95, 1, B_GLASS); world_set(w, 1, 287, 1, B_GLASS);
+        for (rounds = 0; rounds <= 100; rounds++) {
+            h1 = 0;
+            for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+                Column *c = world_column(w, i, j);
+                if (!c) { h1 = 1; break; }
+                for (sy = W_SY0(w); sy < W_SY1(w); sy++) h1 = ov_crc32_blocks(h1, TB(&c->sec[sy]->s));
+            }
+            if (!rounds) h0 = h1;
+            else if (h1 != h0) break;
+            if (!save_checkpoint(&sv, w, &s) || !save_open(&sv, "build/t_t163")) break;
+            world_reset(w, 163, &sv);
+            fill(w);
+        }
+        CHECK(rounds == 101 && world_get(w, 1, -95, 1) == B_GLASS && world_get(w, 1, 287, 1) == B_GLASS,
+              "1.6.3: a tall world saves and loads 100 times and nothing changes");
+        free(w);
+    }
+}
+
 /* 1.6.2: tall worlds. A world plays from -96 to 287; light, meshes and loading work over all 24 sections, the
  * stepped light agrees with the one-go pass cell for cell, and the DSi's 49 columns fit its pool */
 static void test_tall162(void)
@@ -7361,9 +7583,10 @@ static void test_tall162(void)
     world_set_center(a, 0, 0);
     fill(a);
     c = world_column(a, 0, 0);
-    ok &= c && world_get(a, 5, -96, 5) == B_BEDROCK && world_get(a, 5, -40, 5) == B_STONE && world_get(a, 5, 2, 5) != B_BEDROCK
+    ok &= c && world_get(a, 5, -96, 5) == B_BEDROCK && world_get(a, 5, 2, 5) != B_BEDROCK
           && world_get(a, 5, 280, 5) == B_AIR && world_get(a, 5, -97, 5) == B_BEDROCK && world_get(a, 5, 288, 5) == B_AIR;
-    CHECK(ok, "1.6.2: a tall world has bedrock at -96, stone down to it and open sky up to 287");
+    for (y = -90; y < -8; y++) ok &= world_get(a, 5, y, 5) != B_STONE && world_get(a, 5, y, 5) != B_BEDROCK;   /* 1.6.3: shale (or caves) */
+    CHECK(ok, "1.6.2: a tall world has bedrock at -96, shale over it and open sky up to 287");
     ok = (world_light(a, 5, 287, 5) >> 4) == 15 && world_light(a, 5, -40, 5) == 0;
     CHECK(ok, "1.6.2: full sun at the top and dark deep down");
     for (y = -60; y <= -50; y++) world_set(a, 6, y, 6, B_AIR);   /* a shaft deep down with a torch in it */
@@ -7793,6 +8016,7 @@ int main(void)
     test_woods15();
     test_packed161();
     test_tall162();
+    test_terrain163();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
