@@ -296,11 +296,48 @@ extern const uint8_t TEX_TINT_PLAINS[3][3];       /* 0.9.6: by tex_tinted: none,
 extern const uint8_t WOOL_RGB[16][3];             /* 0.8: wool colours 0 white .. 15 black */
 
 /* ---- world ---- */
+/* 1.6.1: packed sections. A section keeps only what is in it: one kind of block takes no array (one), up to 16 kinds
+ * 4 bits a block (a 2 KB half page, pal16), up to 256 kinds 8 bits (a 4 KB page, the list pal in a half page), more
+ * than that the ids themselves (two pages, wide[0] for cells 0 to 2047 and wide[1] for the rest). Light is one value
+ * (light_one) or a 4 KB page (light). Pages come from the world's pool (World.pool), all the same size, so it can't
+ * break into useless pieces. Read with sec_get and sec_light_get; change with sec_set, sec_light_mut and sec_pack */
+#define SEC_PAGE 4096
 typedef struct {
-    bid_t    blocks[SEC_CELLS];
-    uint8_t  light[SEC_CELLS];        /* high 4 bits sky, low 4 bits block */
+    uint8_t  *bits;                   /* 4 bits: a half page; 8 bits: a page */
+    uint16_t *pal;                    /* 8 bits: 256 entries in a half page */
+    uint16_t *wide[2];                /* 16 bits: the ids, 2048 a page */
+    uint8_t  *light;                  /* NULL: every cell is light_one. High 4 bits sky, low 4 bits block */
+    uint16_t pal16[16];
+    uint16_t one, pal_n;              /* one: the block when bpb is 0; pal_n: the kinds listed */
+    uint8_t  bpb, light_one;          /* bits a block: 0, 4, 8 or 16 */
     uint16_t nonair;
 } Section;
+
+static inline bid_t sec_get(const Section *s, int i)
+{
+    switch (s->bpb) {
+    case 0:  return s->one;
+    case 4:  return s->pal16[(s->bits[i >> 1] >> ((i & 1) << 2)) & 15];
+    case 8:  return s->pal[s->bits[i]];
+    default: return s->wide[i >> 11][i & 2047];
+    }
+}
+static inline uint8_t sec_light_get(const Section *s, int i) { return s->light ? s->light[i] : s->light_one; }
+struct World;
+int      sec_set(struct World *w, Section *s, int i, bid_t id);    /* 1 if it changed; packs the section a size up if need be */
+uint8_t *sec_light_mut(struct World *w, Section *s);               /* the light as 4096 bytes to change, made if it was one value */
+void     sec_pack(struct World *w, Section *s, const bid_t b[SEC_CELLS]);   /* as small as it fits; counts nonair */
+void     sec_unpack(const Section *s, bid_t out[SEC_CELLS]);
+void     sec_light_unpack(const Section *s, uint8_t out[SEC_CELLS]);
+void     sec_light_fill(struct World *w, Section *s, uint8_t v);   /* every cell v, no page */
+int      sec_light_compact(struct World *w, Section *s);           /* back to one value if every cell is the same */
+void     sec_free(struct World *w, Section *s);                    /* to air in the dark, its pages back in the pool */
+/* the pool of pages: state per page 0 free, 1 used whole, 2 split in halves (bit 4 the first used, bit 8 the second) */
+typedef struct { uint8_t *mem, *state; int n, used, cursor, low; } SecPool;
+size_t sec_pool_size(int pages);
+void   sec_pool_init(SecPool *p, void *mem, int pages);
+int    sec_pool_used(const struct World *w);   /* in half pages */
+#define SEC_POOL_PAGES(nslots) ((nslots) * 3 + 16)   /* 1.6.1: the most a section can hold (8-bit blocks and a list, light) */
 
 /* One merged rectangle of faces. Coordinates are local to the section, in blocks;
  * a FINE quad (a face of a slab, stair or door) has them in quarter blocks instead. */
@@ -394,6 +431,7 @@ typedef struct World {
      * absent (NULL). While worlds play 128 tall the window is all of it (0 to 7) on the PC and the DSi, the menu
      * scene's heights included; from 2.0 the DSi's window follows the player through the taller world */
     int      win_lo, win_n;
+    SecPool  pool;                    /* 1.6.1: the pages packed sections are kept in */
 } World;
 
 size_t world_mem_size(int radius, int chunks);

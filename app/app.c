@@ -1829,11 +1829,11 @@ static void map_build(MapCol *m, const Column *c)
         int sy, y = -1;
         bid_t id = B_AIR;
         for (sy = WORLD_SECS_Y - 1; sy >= 0 && y < 0; sy--) {
-            const bid_t *blk = c->sec[sy]->s.blocks;
+            const Section *blk = &c->sec[sy]->s;
             int k;
             if (!c->sec[sy]->s.nonair) continue;
             for (k = 15; k >= 0; k--) {             /* 0.8.1: read the section straight, not a world lookup a cell */
-                id = blk[CIDX(i & 15, k, i >> 4)];
+                id = sec_get(blk, CIDX(i & 15, k, i >> 4));
                 if (id != B_AIR) { y = sy * 16 + k; break; }
             }
         }
@@ -1962,10 +1962,10 @@ static int col_top(const Column *c, int lx, int lz, bid_t *id)
 {
     int sy, k;
     for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
-        const bid_t *blk = c->sec[sy]->s.blocks;
+        const Section *blk = &c->sec[sy]->s;
         if (!c->sec[sy]->s.nonair) continue;
         for (k = 15; k >= 0; k--) {
-            bid_t b = blk[CIDX(lx, k, lz)];
+            bid_t b = sec_get(blk, CIDX(lx, k, lz));
             if (b != B_AIR) { *id = b; return sy * 16 + k; }
         }
     }

@@ -15,6 +15,10 @@
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
 
+/* 1.6.1: a packed section's blocks and light as plain arrays (two buffers each, so two can be compared) */
+static const bid_t *TB(const Section *s) { static bid_t b[2][SEC_CELLS]; static int k; k ^= 1; sec_unpack(s, b[k]); return b[k]; }
+static const uint8_t *TL(const Section *s) { static uint8_t l[2][SEC_CELLS]; static int k; k ^= 1; sec_light_unpack(s, l[k]); return l[k]; }
+
 static World *new_world(int radius, int chunks)
 {
     World *w = (World *)malloc(sizeof(World));
@@ -31,7 +35,7 @@ static uint32_t area_hash(World *w, int r, int light)
         Column *c = world_column(w, dx, dz);
         if (!c) return 0;
         for (sy = 0; sy < WORLD_SECS_Y; sy++)
-            h = light ? ow_crc32(h, c->sec[sy]->s.light, SEC_CELLS) : ov_crc32_blocks(h, c->sec[sy]->s.blocks);
+            h = light ? ow_crc32(h, TL(&c->sec[sy]->s), SEC_CELLS) : ov_crc32_blocks(h, TB(&c->sec[sy]->s));
     }
     return h;
 }
@@ -90,11 +94,11 @@ static void test_light(World *a)
         fill(a);
         random_edits(a, 250, (uint32_t)round * 99 + 1);
         c = world_column(a, 0, 0);
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], c->sec[sy]->s.light, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], TL(&c->sec[sy]->s), SEC_CELLS);
         {
             int dx, dz, i;
             for (i = 0; i < a->dim * a->dim; i++)
-                for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(a->cols[i].sec[sy]->s.light, 0, SEC_CELLS);
+                for (sy = 0; sy < WORLD_SECS_Y; sy++) sec_light_fill(a, &a->cols[i].sec[sy]->s, 0);
             for (dz = -2; dz <= 2; dz++) for (dx = -2; dx <= 2; dx++) {
                 Column *n = world_column(a, dx, dz);
                 if (n) light_column(a, n);
@@ -102,7 +106,7 @@ static void test_light(World *a)
         }
         bad = 0;
         for (sy = 0; sy < WORLD_SECS_Y; sy++)
-            for (k = 0; k < SEC_CELLS; k++) bad += want[sy][k] != c->sec[sy]->s.light[k];
+            { const uint8_t *l = TL(&c->sec[sy]->s); for (k = 0; k < SEC_CELLS; k++) bad += want[sy][k] != l[k]; }
         if (bad) printf("  round %d: %d cells differ\n", round, bad);
         CHECK(!bad, "incremental light");
         CHECK(a->lost_light == 0, "light queue overflow");
@@ -126,7 +130,7 @@ static void test_mesh(World *a)
         for (k = 0; k < SEC_CELLS; k++) {
             static const int d[6][3] = { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1} };
             int x = k & 15, z = (k >> 4) & 15, y = sy * 16 + (k >> 8);
-            bid_t b = s->s.blocks[k];
+            bid_t b = sec_get(&s->s, k);
             if (b == B_AIR) continue;
             for (f = 0; f < 6; f++) {
                 bid_t n = world_get(a, x + d[f][0], y + d[f][1], z + d[f][2]);
@@ -3022,7 +3026,7 @@ static uint32_t mesh_area_hash(World *w, int r)
             h = ow_crc32(h, s->conn, 6);
             h = ow_crc32(h, &s->quads, sizeof(s->quads));
             for (m = s->mesh; m; m = m->next) h = ow_crc32(h, m->q, (size_t)m->n * sizeof(Quad));
-            h = ow_crc32(h, c->sec[sy]->s.light, SEC_CELLS);
+            h = ow_crc32(h, TL(&c->sec[sy]->s), SEC_CELLS);
         }
     }
     return h;
@@ -5170,7 +5174,7 @@ static int once_part(World *w)
     if (w->part_on && w->part_sy == WORLD_SECS_Y) {
         Column *c = find_col(w, w->part_cx, w->part_cz);
         int sy;
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy]->s.light, 0, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) sec_light_fill(w, &c->sec[sy]->s, 0);
         c->loaded = 1;
         light_column_once(w, c);
         w->part_on = 0;
@@ -5200,8 +5204,8 @@ static long light_diff(World *a, World *b, long *cells)
         if (!c->loaded) continue;
         if (!d) { bad += 1000; continue; }
         for (sy = 0; sy < WORLD_SECS_Y; sy++) {
-            for (k = 0; k < SEC_CELLS; k++) bad += c->sec[sy]->s.light[k] != d->sec[sy]->s.light[k];
-            bad += memcmp(c->sec[sy]->s.blocks, d->sec[sy]->s.blocks, sizeof(c->sec[sy]->s.blocks)) != 0;
+            { const uint8_t *l1 = TL(&c->sec[sy]->s), *l2 = TL(&d->sec[sy]->s); for (k = 0; k < SEC_CELLS; k++) bad += l1[k] != l2[k]; }
+            { const bid_t *b1 = TB(&c->sec[sy]->s), *b2 = TB(&d->sec[sy]->s); bad += memcmp(b1, b2, SEC_CELLS * sizeof(bid_t)) != 0; }
             *cells += SEC_CELLS;
         }
     }
@@ -5246,10 +5250,10 @@ static void test_light094(void)
             const Section *s = &a->cols[i].sec[sy]->s;
             int k;
             for (k = 0; k < SEC_CELLS; k++) {
-                int base = state_base(s->blocks[k]);
+                int base = state_base(sec_get(s, k));
                 lava += base == B_LAVA; glow += base == B_GLOWSTONE;
                 leaves += base == B_LEAVES || base == B_BIRCH_LEAVES || base == B_SPRUCE_LEAVES;
-                cave += s->blocks[k] == B_AIR && (s->light[k] >> 4) > 0 && (s->light[k] >> 4) < 15 && sy < 4;
+                cave += sec_get(s, k) == B_AIR && (sec_light_get(s, k) >> 4) > 0 && (sec_light_get(s, k) >> 4) < 15 && sy < 4;
             }
         }
     }
@@ -5324,12 +5328,12 @@ static void test_light094(void)
         fill(a);
         random_edits(a, 300, 5);
         c = world_column(a, 0, 0);
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy]->s.light, 0, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) sec_light_fill(a, &c->sec[sy]->s, 0);
         light_column_once(a, c);
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], c->sec[sy]->s.light, SEC_CELLS);
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) memset(c->sec[sy]->s.light, 0, SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) memcpy(want[sy], TL(&c->sec[sy]->s), SEC_CELLS);
+        for (sy = 0; sy < WORLD_SECS_Y; sy++) sec_light_fill(a, &c->sec[sy]->s, 0);
         light_column(a, c);
-        for (sy = 0, bad = 0; sy < WORLD_SECS_Y; sy++) bad += memcmp(want[sy], c->sec[sy]->s.light, SEC_CELLS) != 0;
+        for (sy = 0, bad = 0; sy < WORLD_SECS_Y; sy++) bad += memcmp(want[sy], TL(&c->sec[sy]->s), SEC_CELLS) != 0;
         CHECK(!bad, "0.9.4 light_column after edits is the old pass's light");
     }
     free(a);
@@ -6995,7 +6999,7 @@ static int quads_with(World *w, bid_t from, bid_t to)
     for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) {
         Column *c = &w->cols[i];
         if (abs(c->cx - w->ccx) > 1 || abs(c->cz - w->ccz) > 1 || !c->sec[sy]->s.nonair) continue;
-        for (k = 0; k < SEC_CELLS; k++) if (c->sec[sy]->s.blocks[k] == from) c->sec[sy]->s.blocks[k] = to;
+        for (k = 0; k < SEC_CELLS; k++) if (sec_get(&c->sec[sy]->s, k) == from) sec_set(w, &c->sec[sy]->s, k, to);
         mesh_section(w, c, sy);
         n += c->sec[sy]->quads;
     }
@@ -7300,6 +7304,49 @@ static int logs_in(World *w, int base, int32_t x0, int32_t z0, int32_t x1, int32
     for (y = 100; y < 140; y++) for (z = z0; z <= z1; z++) for (x = x0; x <= x1; x++) n += state_base(world_get(w, x, y, z)) == base;
     return n;
 }
+/* 1.6.1: packed sections. Every kind of section reads back what was put in, grows when a new kind of block comes
+ * in and gives its pages back; the DSi's 7 x 7 columns take a fraction of the 12 KB a section they took before */
+static void test_packed161(void)
+{
+    World *w = new_world(3, 4500);
+    static bid_t b[SEC_CELLS], back[SEC_CELLS];
+    SecSlot t;
+    int i, ok = 1, used0, spots, most = 0, sum = 0, n = 0, sy;
+    memset(&t, 0, sizeof(t));
+    used0 = sec_pool_used(w);
+    for (i = 0; i < SEC_CELLS; i++) b[i] = B_STONE;
+    sec_pack(w, &t.s, b);
+    ok &= t.s.bpb == 0 && sec_get(&t.s, 77) == B_STONE && t.s.nonair == SEC_CELLS;
+    for (i = 0; i < 300; i++) sec_set(w, &t.s, i * 13, (bid_t)(i < 15 ? B_DIRT + i : i % 280 + 1));   /* 4, then 8, then 16 bits */
+    ok &= t.s.bpb == 16;
+    sec_unpack(&t.s, back);
+    for (i = 0; i < 300; i++) ok &= back[i * 13] == (bid_t)(i < 15 ? B_DIRT + i : i % 280 + 1);
+    for (i = 0; i < SEC_CELLS; i++) b[i] = (bid_t)(i % 3 ? B_AIR : B_SAND);
+    sec_pack(w, &t.s, b);
+    ok &= t.s.bpb == 4 && t.s.nonair == (SEC_CELLS + 2) / 3;
+    for (i = 0; i < SEC_CELLS; i++) ok &= sec_get(&t.s, i) == b[i];
+    sec_light_mut(w, &t.s)[5] = 0x37;
+    ok &= sec_light_get(&t.s, 5) == 0x37 && !sec_light_compact(w, &t.s);
+    sec_light_mut(w, &t.s)[5] = 0;
+    ok &= sec_light_compact(w, &t.s) && !t.s.light;
+    sec_free(w, &t.s);
+    CHECK(ok && sec_pool_used(w) == used0, "1.6.1: packed sections read back what was put in, grow a size at a time and give their pages back");
+    for (spots = 0; spots < 8; spots++) {          /* the DSi's view at eight spots of terrain 8 */
+        int u;
+        world_reset(w, 7000 + (uint64_t)spots, NULL);
+        w->gen = 8;
+        world_set_center(w, spots * 400 - 1600, spots * 300);
+        fill(w);
+        u = sec_pool_used(w) * (SEC_PAGE / 2) / 1024;
+        if (u > most) most = u;
+        sum += u; n++;
+    }
+    for (i = 0; i < w->dim * w->dim; i++) for (sy = 0; sy < WORLD_SECS_Y; sy++) if (w->cols[i].loaded) ok &= w->pool.low == 0;
+    printf("  packed 1.6.1: the DSi's 49 columns take %d KB of pages on average, %d KB at most (%d KB before)\n", sum / n, most,
+           w->dim * w->dim * WORLD_SECS_Y * 12);
+    CHECK(ok && most * 3 < w->dim * w->dim * WORLD_SECS_Y * 12, "1.6.1: loaded land takes under a third of what it took before");
+}
+
 static void test_woods15(void)
 {
     static Sim s;
@@ -7466,6 +7513,7 @@ static void test_tall123(void)
     static Sim s, t;
     static Save sv;
     static SecSlot lo, hi;
+    static bid_t lob[SEC_CELLS], hib[SEC_CELLS];
     static bid_t got[SEC_CELLS];
     static uint8_t buf[SIM_PACK_BYTES];
     WorldMeta m, mm;
@@ -7484,15 +7532,17 @@ static void test_tall123(void)
     fill(w);
     c = world_column(w, 0, 0);
     CHECK(c && !c->sec[-4] && !c->sec[19] && c->sec[0] && c->sec[7], "a column holds the 128 blocks played; the rest are absent");
-    for (i = 0; i < SEC_CELLS; i++) { lo.s.blocks[i] = (bid_t)(i % 7 ? B_COBBLE : B_STONE); hi.s.blocks[i] = (bid_t)(i % 5 ? B_AIR : B_GLASS); }
+    for (i = 0; i < SEC_CELLS; i++) { lob[i] = (bid_t)(i % 7 ? B_COBBLE : B_STONE); hib[i] = (bid_t)(i % 5 ? B_AIR : B_GLASS); }
+    sec_pack(w, &lo.s, lob); sec_pack(w, &hi.s, hib);   /* 1.6.1 */
     c->sec[-4] = &lo; c->sec[19] = &hi;
     c->unsaved |= SEC_BIT(-4) | SEC_BIT(19) | SEC_BIT(3);
     CHECK(save_checkpoint(&sv, w, &s), "sections at y -64 and y 304 saved");
     c->sec[-4] = c->sec[19] = NULL;
     CHECK(save_open(&sv, "build/t_t123") && sv.readonly && sv.meta.height == 384 && sv.meta.min_y == -64, "reopened (read-only: worlds play 128 tall until 2.0)");
-    ok = save_load_section(&sv, 0, -4, 0, got) == SAVE_OK && !memcmp(got, lo.s.blocks, sizeof(got));
-    ok &= save_load_section(&sv, 0, 19, 0, got) == SAVE_OK && !memcmp(got, hi.s.blocks, sizeof(got));
-    ok &= save_load_section(&sv, 0, 3, 0, got) == SAVE_OK && !memcmp(got, c->sec[3]->s.blocks, sizeof(got));
+    ok = save_load_section(&sv, 0, -4, 0, got) == SAVE_OK && !memcmp(got, lob, sizeof(got));
+    ok &= save_load_section(&sv, 0, 19, 0, got) == SAVE_OK && !memcmp(got, hib, sizeof(got));
+    ok &= save_load_section(&sv, 0, 3, 0, got) == SAVE_OK && !memcmp(got, TB(&c->sec[3]->s), sizeof(got));
+    sec_free(w, &lo.s); sec_free(w, &hi.s);
     CHECK(ok, "and read back the same, with a section in between");
     /* a world's regions: no fixed most */
     memset(&m, 0, sizeof(m)); m.seed = 9; strcpy(m.name, "Wide");
@@ -7659,6 +7709,7 @@ int main(void)
     test_shapes14();
     test_fixes141();
     test_woods15();
+    test_packed161();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

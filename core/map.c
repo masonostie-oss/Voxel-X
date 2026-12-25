@@ -211,11 +211,11 @@ static int top_at(const World *w, int32_t x, int32_t z, int *colour, int *depth)
         const Section *s = &c->sec[sy]->s;
         if (!s->nonair) continue;
         for (y = 15; y >= 0; y--) {
-            int k = map_colour_of(s->blocks[CIDX(lx, y, lz)]), h = sy * 16 + y, d = 1, yy;
+            int k = map_colour_of(sec_get(s, CIDX(lx, y, lz))), h = sy * 16 + y, d = 1, yy;
             if (k == MC_NONE) continue;
             if (k == MC_WATER)
                 for (yy = h - 1; yy >= 0 && d < 16
-                     && map_colour_of(c->sec[yy >> 4]->s.blocks[CIDX(lx, yy & 15, lz)]) == MC_WATER; yy--) d++;
+                     && map_colour_of(sec_get(&c->sec[yy >> 4]->s, CIDX(lx, yy & 15, lz))) == MC_WATER; yy--) d++;
             *colour = k;
             *depth = d;
             return h;

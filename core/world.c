@@ -7,7 +7,8 @@ size_t world_mem_size(int radius, int chunks)
 {
     int dim = 2 * radius + 1;
     return (size_t)dim * dim * sizeof(Column) + (size_t)dim * dim * WORLD_SECS_Y * sizeof(SecSlot) + (size_t)chunks * sizeof(MeshChunk)
-           + 2 * sizeof(LightQueue) + light_job_size() + 64;   /* 0.9.4: the stepped light's queue */
+           + 2 * sizeof(LightQueue) + light_job_size() + 64   /* 0.9.4: the stepped light's queue */
+           + sec_pool_size(SEC_POOL_PAGES(dim * dim * WORLD_SECS_Y)) + 8;   /* 1.6.1: the pages of packed sections */
 }
 
 void world_init(World *w, void *mem, int radius, int chunks)
@@ -28,6 +29,7 @@ void world_init(World *w, void *mem, int radius, int chunks)
     w->q_add = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
     w->q_del = (LightQueue *)ow_arena_take(&a, sizeof(LightQueue), 8);
     w->lj = (LightJob *)ow_arena_take(&a, light_job_size(), 8);
+    sec_pool_init(&w->pool, ow_arena_take(&a, sec_pool_size(SEC_POOL_PAGES(w->nslots)), 8), SEC_POOL_PAGES(w->nslots));
     light_cancel(w);
     for (i = 0; i < chunks; i++) c[i].next = (i + 1 < chunks) ? &c[i + 1] : NULL;
     w->free_chunks = c;
@@ -45,7 +47,7 @@ void world_reset(World *w, uint64_t seed, Save *save)
 {
     int i, s;
     for (i = 0; i < w->dim * w->dim; i++) {
-        for (s = 0; s < WORLD_SECS_Y; s++) mesh_free(w, w->cols[i].sec[s]);
+        for (s = 0; s < WORLD_SECS_Y; s++) { mesh_free(w, w->cols[i].sec[s]); sec_free(w, &w->cols[i].sec[s]->s); }
         w->cols[i].loaded = 0;
         w->cols[i].unsaved = 0;
     }
@@ -131,18 +133,17 @@ static void col_start(World *w, Column *c, int32_t cx, int32_t cz)
 static void col_section(World *w, Column *c, int sy)
 {
     SecSlot *s = c->sec[sy];
-    int n = 0, i;
+    static bid_t b[SEC_CELLS];               /* 1.6.1: read or made here, then packed */
     int r;
     mesh_free(w, s);
-    r = w->save ? save_load_section(w->save, c->cx, sy, c->cz, s->s.blocks) : SAVE_ABSENT;
+    r = w->save ? save_load_section(w->save, c->cx, sy, c->cz, b) : SAVE_ABSENT;
     if (r == SAVE_DAMAGED) w->damaged++;
     if (r == SAVE_NEWER) w->newer++;
     /* 0.9.4: a saved section may hold torches anywhere; a new one says where it may hold lamps. Its light is cleared
      * when the column's light begins (LIGHT_FRESH) */
-    if (r != SAVE_OK ? gen_section(w->seed, w->gen, c->cx, sy, c->cz, s->s.blocks) : 1) c->lamps |= (uint8_t)(1u << sy);
-    for (i = 0; i < SEC_CELLS; i += 4)        /* 0.9.4: four at a time, a fifth quicker on the DSi */
-        n += (s->s.blocks[i] != B_AIR) + (s->s.blocks[i + 1] != B_AIR) + (s->s.blocks[i + 2] != B_AIR) + (s->s.blocks[i + 3] != B_AIR);
-    s->s.nonair = (uint16_t)n;
+    if (r != SAVE_OK ? gen_section(w->seed, w->gen, c->cx, sy, c->cz, b) : 1) c->lamps |= (uint8_t)(1u << sy);
+    sec_pack(w, &s->s, b);                    /* counts nonair too */
+    sec_light_fill(w, &s->s, 0);              /* cleared again when the column's light begins */
     memset(s->conn, 0x3F, 6);                 /* 0.7.5: open until its first mesh says otherwise */
     s->dirty = 1;
 }
@@ -158,8 +159,9 @@ static void col_lit(World *w, Column *c)
     for (i = 0; i < 4; i++) {
         static const int d[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
         Column *n = world_column(w, cx + d[i][0], cz + d[i][1]);
-        if (n) for (sy = 0; sy < WORLD_SECS_Y; sy++) n->sec[sy]->dirty = 1;
+        if (n) for (sy = 0; sy < WORLD_SECS_Y; sy++) { n->sec[sy]->dirty = 1; sec_light_compact(w, &n->sec[sy]->s); }
     }
+    for (sy = 0; sy < WORLD_SECS_Y; sy++) sec_light_compact(w, &c->sec[sy]->s);   /* 1.6.1: one light value takes no page */
 }
 
 static void col_finish(World *w, Column *c)
@@ -307,7 +309,7 @@ bid_t world_get(const World *w, int32_t x, int32_t y, int32_t z)
     if (y >= WORLD_H) return B_AIR;
     c = col_at(w, floor_shift(x, 4), floor_shift(z, 4));
     if (!c) return B_BEDROCK;           /* unloaded counts as solid */
-    return c->sec[y >> 4]->s.blocks[CIDX(x & 15, y & 15, z & 15)];
+    return sec_get(&c->sec[y >> 4]->s, CIDX(x & 15, y & 15, z & 15));
 }
 
 uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z)
@@ -317,7 +319,7 @@ uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z)
     if (y < 0) return 0;
     c = col_at(w, floor_shift(x, 4), floor_shift(z, 4));
     if (!c) return 0xF0;
-    return c->sec[y >> 4]->s.light[CIDX(x & 15, y & 15, z & 15)];
+    return sec_light_get(&c->sec[y >> 4]->s, CIDX(x & 15, y & 15, z & 15));
 }
 
 /* 0.9.4: the sections of the 27 cells around: each column looked up once (not once per cell), and only the
@@ -339,14 +341,14 @@ static void dirty_around(World *w, Column *home, int32_t x, int32_t y, int32_t z
 static int light_unchanged(const World *w, const Column *c, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     int lx = x & 15, lz = z & 15, i = CIDX(lx, y & 15, lz);
-    const uint8_t *l = c->sec[y >> 4]->s.light;
-    if (l[i] || BLOCKS[id].emit || y == WORLD_H - 1) return 0;
-    if (y > 0 && c->sec[(y - 1) >> 4]->s.light[CIDX(lx, (y - 1) & 15, lz)]) return 0;
-    if (y + 1 < WORLD_H && c->sec[(y + 1) >> 4]->s.light[CIDX(lx, (y + 1) & 15, lz)]) return 0;
-    if (lx > 0 ? l[i - 1] : world_light(w, x - 1, y, z)) return 0;
-    if (lx < 15 ? l[i + 1] : world_light(w, x + 1, y, z)) return 0;
-    if (lz > 0 ? l[i - 16] : world_light(w, x, y, z - 1)) return 0;
-    if (lz < 15 ? l[i + 16] : world_light(w, x, y, z + 1)) return 0;
+    const Section *s = &c->sec[y >> 4]->s;
+    if (sec_light_get(s, i) || BLOCKS[id].emit || y == WORLD_H - 1) return 0;
+    if (y > 0 && sec_light_get(&c->sec[(y - 1) >> 4]->s, CIDX(lx, (y - 1) & 15, lz))) return 0;
+    if (y + 1 < WORLD_H && sec_light_get(&c->sec[(y + 1) >> 4]->s, CIDX(lx, (y + 1) & 15, lz))) return 0;
+    if (lx > 0 ? sec_light_get(s, i - 1) : world_light(w, x - 1, y, z)) return 0;
+    if (lx < 15 ? sec_light_get(s, i + 1) : world_light(w, x + 1, y, z)) return 0;
+    if (lz > 0 ? sec_light_get(s, i - 16) : world_light(w, x, y, z - 1)) return 0;
+    if (lz < 15 ? sec_light_get(s, i + 16) : world_light(w, x, y, z + 1)) return 0;
     return 1;
 }
 
@@ -361,10 +363,9 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
     if (!c) return 0;
     s = c->sec[y >> 4];
     i = CIDX(x & 15, y & 15, z & 15);
-    if (s->s.blocks[i] == id) return 0;
-    was = s->s.blocks[i];
-    s->s.nonair = (uint16_t)(s->s.nonair + (id != B_AIR) - (s->s.blocks[i] != B_AIR));
-    s->s.blocks[i] = id;
+    was = sec_get(&s->s, i);
+    if (was == id) return 0;
+    if (!sec_set(w, &s->s, i, id)) return 0;   /* 1.6.1: packed (0 only if the pool ran out) */
     c->unsaved |= SEC_BIT(y >> 4);
     c->edits++;
     if (state_base(id) == B_FIRE && state_base(was) == B_FIRE) return 1;   /* 0.9: fire ageing looks and lights the same: no remesh, no relight */

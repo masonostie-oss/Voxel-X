@@ -67,7 +67,7 @@ static bid_t at(int x, int y, int z, const Column **col)
     if (!c) return B_AIR;
     if (!c->sec[y >> 4]) return B_AIR;             /* 1.2.1: sections are pointers (a window may leave some out) */
     s = &c->sec[y >> 4]->s;
-    return s->nonair ? s->blocks[CIDX(x & 15, y & 15, z & 15)] : B_AIR;
+    return s->nonair ? sec_get(s, CIDX(x & 15, y & 15, z & 15)) : B_AIR;
 }
 
 static int solid_at(int x, int y, int z)
