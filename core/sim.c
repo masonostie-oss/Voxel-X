@@ -661,7 +661,7 @@ static void leaf_check(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
     if (log_near(w, s, x, y, z) || !set_block(w, s, x, y, z, B_AIR)) return;
     if (s->creative) return;
     if (rand_next(s) % 20 == 0)
-        sim_drop_item(s, cx, cy, cz, (item_t)(base == B_BIRCH_LEAVES ? B_BIRCH_SAPLING : base == B_SPRUCE_LEAVES ? B_SPRUCE_SAPLING : B_OAK_SAPLING), 1);
+        sim_drop_item(s, cx, cy, cz, (item_t)WOOD_BLOCK(WOOD_OF(base), WP_SAPLING), 1);
     if (base == B_LEAVES && rand_next(s) % 12 == 0) sim_drop_item(s, cx, cy, cz, I_APPLE, 1);
 }
 
@@ -1270,8 +1270,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         drop_spawn(s, cx, cy, cz, &k, 10);
     }
     if (IS_LEAVES(state_base(id)) && !(tool && tool->tool == TOOL_SHEARS) && rand_next(s) % 20 == 0) {   /* 0.7.1: a sapling */
-        int lb = state_base(id);
-        sim_drop_item(s, cx, cy, cz, (item_t)(lb == B_BIRCH_LEAVES ? B_BIRCH_SAPLING : lb == B_SPRUCE_LEAVES ? B_SPRUCE_SAPLING : B_OAK_SAPLING), 1);
+        sim_drop_item(s, cx, cy, cz, (item_t)WOOD_BLOCK(WOOD_OF(state_base(id)), WP_SAPLING), 1);
     }
     s->tired = (uint16_t)(s->tired + 30);
     if (tool && (tool->tool == TOOL_PICK || tool->tool == TOOL_AXE || tool->tool == TOOL_SHOVEL || tool->tool == TOOL_SWORD
@@ -1520,8 +1519,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
     int base = state_base(there);
     const ItemInfo *t = item_info(it);
     if (t && t->tool == TOOL_AXE && IS_LOG(base)) {   /* 1.4: strip the bark */
-        int k = base == B_LOG ? 0 : base == B_BIRCH_LOG ? 1 : 2;
-        bid_t to = (bid_t)(B_STRIPPED_OAK_LOG + k);
+        bid_t to = WOOD_BLOCK(WOOD_OF(base), WP_STRIPPED);
         if (BLOCKS[there].props) to = (bid_t)state_with(to, BLOCKS[there].props);   /* lying the same way */
         if (!set_block(w, s, r->x, r->y, r->z, to)) return 0;
         *ev = SIM_EV_PLACED;

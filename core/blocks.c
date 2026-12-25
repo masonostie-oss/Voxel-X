@@ -1114,6 +1114,29 @@ static void looks_states(void)
     }
 }
 
+/* 1.5: the woods, one row each. Order of parts as WP_ */
+const Wood WOODS[WOOD_N] = {
+    { "oak",    { B_LOG, B_STRIPPED_OAK_LOG, B_PLANKS, B_LEAVES, B_OAK_SAPLING, B_PLANK_SLAB, B_PLANK_STAIRS, B_FENCE,
+                  B_OAK_GATE, B_DOOR, 0, B_WOOD_PLATE, B_TRAPDOOR, B_SIGN, B_WALL_SIGN } },
+    { "birch",  { B_BIRCH_LOG, B_STRIPPED_BIRCH_LOG, B_BIRCH_PLANKS, B_BIRCH_LEAVES, B_BIRCH_SAPLING, B_BIRCH_SLAB,
+                  B_BIRCH_STAIRS, B_BIRCH_FENCE, B_BIRCH_GATE, B_BIRCH_DOOR, B_BIRCH_BUTTON, B_BIRCH_PLATE, 0, 0, 0 } },
+    { "spruce", { B_SPRUCE_LOG, B_STRIPPED_SPRUCE_LOG, B_SPRUCE_PLANKS, B_SPRUCE_LEAVES, B_SPRUCE_SAPLING, B_SPRUCE_SLAB,
+                  B_SPRUCE_STAIRS, B_SPRUCE_FENCE, B_SPRUCE_GATE, B_SPRUCE_DOOR, B_SPRUCE_BUTTON, B_SPRUCE_PLATE, 0, 0, 0 } },
+};
+uint8_t WOOD_OF_[B_COUNT], WOOD_PART_[B_COUNT];
+static void woods_init(void)
+{
+    int w, p;
+    memset(WOOD_OF_, WP_NONE, sizeof(WOOD_OF_));
+    memset(WOOD_PART_, WP_NONE, sizeof(WOOD_PART_));
+    for (w = 0; w < WOOD_N; w++) for (p = 0; p < WP_N; p++) {
+        bid_t b = WOODS[w].part[p];
+        if (!b) continue;
+        WOOD_OF_[b] = (uint8_t)w;
+        WOOD_PART_[b] = (uint8_t)p;
+    }
+}
+
 void registry_init(void)
 {
     enum { S = T_FURNACE_SIDE, F = T_FURNACE_FRONT, U = T_FURNACE_TOP, C = T_CHEST_SIDE, K = T_CHEST_FRONT, V = T_CHEST_TOP };
@@ -1137,6 +1160,7 @@ void registry_init(void)
         { "facing=north", { C, C, V, V, C, K } }, { "facing=east", { K, C, V, V, C, C } }, { "facing=west", { C, K, V, V, C, C } },
     };
     unsigned i;
+    woods_init();
     if (STATE_COUNT != B_COUNT) return;
     BLOCKS[B_FURNACE].tex[4] = T_FURNACE_FRONT;
     BLOCKS[B_CHEST].tex[4] = T_CHEST_FRONT;

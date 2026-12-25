@@ -165,25 +165,38 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
        BF_ATTACH = 8 };   /* 0.7: torches, wire, levers, buttons, plates, repeaters: they pop off when what holds them goes */
 #define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
 #define IS_NEAR_PLANT_TEX(t) (((t) >= T_TALL_GRASS && (t) <= T_PLANT_LAST) || (t) == T_FERN)   /* 0.9: the fern too */
-#define IS_LEAVES(b) ((b) == B_LEAVES || (b) == B_BIRCH_LEAVES || (b) == B_SPRUCE_LEAVES)
-#define IS_LOG(b)    ((b) == B_LOG || (b) == B_BIRCH_LOG || (b) == B_SPRUCE_LOG)   /* default states only */
-#define IS_WOOD_DOOR(b) ((b) == B_DOOR || (b) == B_BIRCH_DOOR || (b) == B_SPRUCE_DOOR)  /* 0.7.3: one of each wood */
+/* 1.5: one table for the woods. A part a wood doesn't have yet is 0 (B_AIR) */
+enum { WOOD_OAK, WOOD_BIRCH, WOOD_SPRUCE, WOOD_N };
+enum { WP_LOG, WP_STRIPPED, WP_PLANKS, WP_LEAVES, WP_SAPLING, WP_SLAB, WP_STAIRS, WP_FENCE, WP_GATE, WP_DOOR,
+       WP_BUTTON, WP_PLATE, WP_TRAPDOOR, WP_SIGN, WP_WALL_SIGN, WP_N, WP_NONE = 255 };
+typedef struct {
+    const char *name;                  /* "oak", as in the ids */
+    bid_t part[WP_N];
+} Wood;
+extern const Wood WOODS[WOOD_N];
+extern uint8_t WOOD_OF_[], WOOD_PART_[];  /* by default state id, filled by registry_init; 255 = not wood */
+#define WOOD_PART(b) ((unsigned)(b) < (unsigned)B_COUNT ? WOOD_PART_[b] : WP_NONE)
+#define WOOD_OF(b)   ((unsigned)(b) < (unsigned)B_COUNT ? WOOD_OF_[b] : WP_NONE)
+#define WOOD_BLOCK(w, p) (WOODS[w].part[p])
+#define IS_LEAVES(b) (WOOD_PART(b) == WP_LEAVES)
+#define IS_LOG(b)    (WOOD_PART(b) == WP_LOG)   /* default states only */
+#define IS_WOOD_DOOR(b) (WOOD_PART(b) == WP_DOOR)  /* 0.7.3: one of each wood */
 #define IS_DOOR(b)   (IS_WOOD_DOOR(b) || (b) == B_IRON_DOOR)                        /* 0.7.1 */
-#define IS_BUTTON(b) ((b) == B_BUTTON || (b) == B_BIRCH_BUTTON || (b) == B_SPRUCE_BUTTON)
-#define IS_WOOD_PLATE(b) ((b) == B_WOOD_PLATE || (b) == B_BIRCH_PLATE || (b) == B_SPRUCE_PLATE)
+#define IS_BUTTON(b) ((b) == B_BUTTON || WOOD_PART(b) == WP_BUTTON)   /* B_BUTTON is stone */
+#define IS_WOOD_PLATE(b) (WOOD_PART(b) == WP_PLATE)
 #define IS_PLATE(b)  ((b) == B_STONE_PLATE || IS_WOOD_PLATE(b))
-#define IS_SAPLING(b) ((b) == B_OAK_SAPLING || (b) == B_BIRCH_SAPLING || (b) == B_SPRUCE_SAPLING)
-#define IS_PLANKS(b) ((b) == B_PLANKS || (b) == B_BIRCH_PLANKS || (b) == B_SPRUCE_PLANKS)    /* 0.7.3 */
-#define IS_SLAB(b)   ((b) == B_PLANK_SLAB || (b) == B_COBBLE_SLAB || (b) == B_STONE_SLAB || (b) == B_SANDSTONE_SLAB \
-                      || (b) == B_BIRCH_SLAB || (b) == B_SPRUCE_SLAB || ((b) >= B_MOSSY_COBBLE_SLAB && (b) <= B_SHALE_TILE_SLAB) \
+#define IS_SAPLING(b) (WOOD_PART(b) == WP_SAPLING)
+#define IS_PLANKS(b) (WOOD_PART(b) == WP_PLANKS)    /* 0.7.3 */
+#define IS_SLAB(b)   (WOOD_PART(b) == WP_SLAB || (b) == B_COBBLE_SLAB || (b) == B_STONE_SLAB || (b) == B_SANDSTONE_SLAB \
+                      || ((b) >= B_MOSSY_COBBLE_SLAB && (b) <= B_SHALE_TILE_SLAB) \
                       || (b) == B_POLISHED_TUFF_SLAB || (b) == B_TUFF_BRICK_SLAB)
-#define IS_STAIRS(b) ((b) == B_PLANK_STAIRS || (b) == B_COBBLE_STAIRS || (b) == B_BIRCH_STAIRS || (b) == B_SPRUCE_STAIRS \
+#define IS_STAIRS(b) (WOOD_PART(b) == WP_STAIRS || (b) == B_COBBLE_STAIRS \
                       || ((b) >= B_MOSSY_COBBLE_STAIRS && (b) <= B_SHALE_TILE_STAIRS) || (b) == B_POLISHED_TUFF_STAIRS || (b) == B_TUFF_BRICK_STAIRS)   /* 1.4, 1.4.1 */
 #define IS_WALL(b)   (((b) >= B_COBBLE_WALL && (b) <= B_SHALE_TILE_WALL) || (b) == B_POLISHED_TUFF_WALL || (b) == B_TUFF_BRICK_WALL)   /* 1.4: walls have no other states */
-#define IS_FENCE(b)  ((b) == B_FENCE || (b) == B_BIRCH_FENCE || (b) == B_SPRUCE_FENCE)          /* 1.4: one of each wood */
-#define IS_GATE(b)   ((b) >= B_OAK_GATE && (b) <= B_SPRUCE_GATE)                               /* 1.4: default states only */
+#define IS_FENCE(b)  (WOOD_PART(b) == WP_FENCE)          /* 1.4: one of each wood */
+#define IS_GATE(b)   (WOOD_PART(b) == WP_GATE)                               /* 1.4: default states only */
 #define IS_BUD(b)    ((b) >= B_SMALL_AMETHYST_BUD && (b) <= B_LARGE_AMETHYST_BUD)            /* 1.4.1 */
-#define IS_STRIPPED_LOG(b) ((b) >= B_STRIPPED_OAK_LOG && (b) <= B_STRIPPED_SPRUCE_LOG)         /* 1.4: default states only */
+#define IS_STRIPPED_LOG(b) (WOOD_PART(b) == WP_STRIPPED)         /* 1.4: default states only */
 #define IS_RAIL(b)   ((b) == B_RAIL || (b) == B_POWERED_RAIL || (b) == B_DETECTOR_RAIL)           /* 0.9: default states only */
 #define IS_WOOL(b)   ((b) == B_WOOL || ((b) >= B_ORANGE_WOOL && (b) <= B_BLACK_WOOL))        /* 0.8 */
 #define WOOL_OF(c)   ((c) ? B_ORANGE_WOOL + (c) - 1 : B_WOOL)                                /* colour 0..15 */

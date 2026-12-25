@@ -146,18 +146,19 @@ static void build_block_items(void)
         t->stack = 64;
         t->speed = 1;
     }
-    BLOCK_ITEMS[B_LOG].burn = 300;   BLOCK_ITEMS[B_LOG].smelt = I_CHARCOAL;
-    BLOCK_ITEMS[B_BIRCH_LOG].burn = 300;   BLOCK_ITEMS[B_BIRCH_LOG].smelt = I_CHARCOAL;
-    BLOCK_ITEMS[B_SPRUCE_LOG].burn = 300;  BLOCK_ITEMS[B_SPRUCE_LOG].smelt = I_CHARCOAL;
-    BLOCK_ITEMS[B_PLANKS].burn = 300;
+    {   /* 1.5: the woods by their table, as Beta's numbers */
+        static const int16_t BURN[WP_N] = { 300, 300, 300, 0, 100, 150, 300, 300, 300, 0, 100, 300, 300, 0, 0 };
+        int w, p;
+        for (w = 0; w < WOOD_N; w++) for (p = 0; p < WP_N; p++) {
+            bid_t b = WOOD_BLOCK(w, p);
+            if (!b) continue;
+            if (BURN[p]) BLOCK_ITEMS[b].burn = BURN[p];
+            if (p == WP_LOG || p == WP_STRIPPED) BLOCK_ITEMS[b].smelt = I_CHARCOAL;
+            if (p == WP_DOOR) BLOCK_ITEMS[b].stack = 1;
+        }
+    }
     BLOCK_ITEMS[B_TABLE].burn = 300;
     BLOCK_ITEMS[B_CHEST].burn = 300;
-    BLOCK_ITEMS[B_PLANK_SLAB].burn = 150;
-    BLOCK_ITEMS[B_PLANK_STAIRS].burn = 300;
-    BLOCK_ITEMS[B_BIRCH_PLANKS].burn = BLOCK_ITEMS[B_SPRUCE_PLANKS].burn = 300;     /* 0.7.3 */
-    BLOCK_ITEMS[B_BIRCH_SLAB].burn = BLOCK_ITEMS[B_SPRUCE_SLAB].burn = 150;
-    BLOCK_ITEMS[B_BIRCH_STAIRS].burn = BLOCK_ITEMS[B_SPRUCE_STAIRS].burn = 300;
-    BLOCK_ITEMS[B_DOOR].stack = BLOCK_ITEMS[B_BIRCH_DOOR].stack = BLOCK_ITEMS[B_SPRUCE_DOOR].stack = 1;
     BLOCK_ITEMS[B_BED].stack = BLOCK_ITEMS[B_CAKE].stack = BLOCK_ITEMS[B_SIGN].stack = 1;           /* 0.8, as in Beta */
     BLOCK_ITEMS[B_LADDER].burn = BLOCK_ITEMS[B_FENCE].burn = BLOCK_ITEMS[B_TRAPDOOR].burn = BLOCK_ITEMS[B_BOOKSHELF].burn = 300;
     BLOCK_ITEMS[B_COBBLE].smelt = B_STONE;
@@ -166,25 +167,16 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
     BLOCK_ITEMS[B_GOLD_ORE].smelt = I_GOLD_INGOT;
     BLOCK_ITEMS[B_DEAD_BUSH].burn = 100;
-    BLOCK_ITEMS[B_WOOD_PLATE].burn = BLOCK_ITEMS[B_BIRCH_PLATE].burn = BLOCK_ITEMS[B_SPRUCE_PLATE].burn = 300;
-    BLOCK_ITEMS[B_BIRCH_BUTTON].burn = BLOCK_ITEMS[B_SPRUCE_BUTTON].burn = 100;
     BLOCK_ITEMS[B_REDSTONE_ORE].smelt = I_REDSTONE;
     BLOCK_ITEMS[B_PISTON_HEAD].stack = 0;               /* never an item */
     BLOCK_ITEMS[B_PORTAL].stack = 0;
     BLOCK_ITEMS[B_IRON_DOOR].stack = 1;                 /* 0.7.1 */
-    BLOCK_ITEMS[B_OAK_SAPLING].burn = 100;
-    BLOCK_ITEMS[B_BIRCH_SAPLING].burn = 100;
-    BLOCK_ITEMS[B_SPRUCE_SAPLING].burn = 100;
     BLOCK_ITEMS[B_NOTE_BLOCK].burn = BLOCK_ITEMS[B_JUKEBOX].burn = BLOCK_ITEMS[B_LOCKED_CHEST].burn = 300;   /* 0.9.3: wooden, as in Beta */
     BLOCK_ITEMS[B_COAL_BLOCK].burn = 16000;             /* 1.3: nine coal's worth */
     BLOCK_ITEMS[B_COBBLED_DEEPSLATE].smelt = B_DEEPSLATE;
     BLOCK_ITEMS[B_COPPER_ORE].smelt = I_COPPER_INGOT;
     BLOCK_ITEMS[B_EMERALD_ORE].smelt = I_EMERALD;
     BLOCK_ITEMS[B_NITRE_ORE].smelt = I_NITRE;
-    BLOCK_ITEMS[B_STRIPPED_OAK_LOG].burn = BLOCK_ITEMS[B_STRIPPED_BIRCH_LOG].burn = BLOCK_ITEMS[B_STRIPPED_SPRUCE_LOG].burn = 300;   /* 1.4 */
-    BLOCK_ITEMS[B_STRIPPED_OAK_LOG].smelt = BLOCK_ITEMS[B_STRIPPED_BIRCH_LOG].smelt = BLOCK_ITEMS[B_STRIPPED_SPRUCE_LOG].smelt = I_CHARCOAL;
-    BLOCK_ITEMS[B_BIRCH_FENCE].burn = BLOCK_ITEMS[B_SPRUCE_FENCE].burn = 300;
-    BLOCK_ITEMS[B_OAK_GATE].burn = BLOCK_ITEMS[B_BIRCH_GATE].burn = BLOCK_ITEMS[B_SPRUCE_GATE].burn = 300;
     BLOCK_ITEMS[B_RED_SAND].smelt = B_GLASS;
     BLOCK_ITEMS[B_CLAY].smelt = B_TERRACOTTA;            /* a clay block fired whole */
     BLOCK_ITEMS[B_STONE_BRICKS].smelt = B_CRACKED_STONE_BRICKS;
@@ -682,7 +674,11 @@ static int any_wool(int r, int i)
 
 int craft_count(const Inventory *inv, int r, int i)
 {
-    if (any_wood(r, i)) return inv_count(inv, B_PLANKS) + inv_count(inv, B_BIRCH_PLANKS) + inv_count(inv, B_SPRUCE_PLANKS);
+    if (any_wood(r, i)) {
+        int w, n = 0;
+        for (w = 0; w < WOOD_N; w++) n += inv_count(inv, WOOD_BLOCK(w, WP_PLANKS));
+        return n;
+    }
     if (any_wool(r, i)) {
         int c, n = 0;
         for (c = 0; c < 16; c++) if (WOOL_OF(c) != RECIPES[r].out) n += inv_count(inv, (item_t)WOOL_OF(c));
@@ -697,12 +693,12 @@ void craft_take(Inventory *inv, int r)
     for (i = 0; i < RECIPE_IN; i++) {
         int n = RECIPES[r].n[i];
         if (!n) continue;
-        if (any_wood(r, i)) {                           /* oak first, then birch, then spruce */
-            static const item_t W[3] = { B_PLANKS, B_BIRCH_PLANKS, B_SPRUCE_PLANKS };
+        if (any_wood(r, i)) {                           /* in the table's order: oak, birch, spruce, then 1.5's */
             int k;
-            for (k = 0; k < 3 && n > 0; k++) {
-                int have = inv_count(inv, W[k]), take = have < n ? have : n;
-                inv_take(inv, W[k], take);
+            for (k = 0; k < WOOD_N && n > 0; k++) {
+                item_t pl = WOOD_BLOCK(k, WP_PLANKS);
+                int have = inv_count(inv, pl), take = have < n ? have : n;
+                inv_take(inv, pl, take);
                 n -= take;
             }
         } else if (any_wool(r, i)) {                    /* white first, then the colours in order */

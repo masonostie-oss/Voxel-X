@@ -12,7 +12,7 @@ static const char *const DIRN[6] = { "south", "north", "east", "west", "up", "do
 /* what each state is, worked out once from its properties */
 static int8_t  DIR[STATE_MAX];      /* its facing, -1 none */
 static uint8_t ON[STATE_MAX];       /* lit, powered or pushed out */
-static bid_t   WIRE[16], RTORCH[6][2], LEVER[6][2], BUTTON[3][6][2], PLATE[4][2], REP[4][5][2], PISTON[2][6][2], HEAD[6][2];
+static bid_t   WIRE[16], RTORCH[6][2], LEVER[6][2], BUTTON[WOOD_N + 1][6][2], PLATE[WOOD_N + 1][2], REP[4][5][2], PISTON[2][6][2], HEAD[6][2];
 static int     ready;
 
 /* 0.7.3: birch and spruce buttons, plates and doors work as the oak (stone, for the button) ones do.
@@ -25,9 +25,9 @@ static int kind(int b)
     if (IS_GATE(b)) return B_OAK_GATE;                  /* 1.4.1: every gate */
     return b;
 }
-static int button_i(int b) { return b == B_BIRCH_BUTTON ? 1 : b == B_SPRUCE_BUTTON ? 2 : 0; }
+static int button_i(int b) { int w = WOOD_PART(b) == WP_BUTTON ? WOOD_OF(b) : -1; return w < 0 ? 0 : w == WOOD_OAK ? WOOD_N : w; }   /* 0 stone, as before 1.5 */
 static int kind_of(bid_t id) { return kind(state_base(id)); }
-static int plate_i(int b)  { return b == B_WOOD_PLATE ? 1 : b == B_BIRCH_PLATE ? 2 : b == B_SPRUCE_PLATE ? 3 : 0; }
+static int plate_i(int b)  { return WOOD_PART(b) == WP_PLATE ? WOOD_OF(b) + 1 : 0; }   /* 0 stone */
 
 static int prop_dir(const char *p)
 {

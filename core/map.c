@@ -45,9 +45,8 @@ static int colour_of_base(int b)
     if (b == B_IRON_BARS) return MC_IRON;
     if (b == B_RED_CAP) return MC_TNT;
     if (b == B_MUSHROOM_STEM) return MC_CLOTH;
-    if (IS_PLANKS(b) || IS_LOG(b) || b == B_TABLE || b == B_CHEST || b == B_PLANK_SLAB || b == B_BIRCH_SLAB
-        || b == B_SPRUCE_SLAB || b == B_PLANK_STAIRS || b == B_BIRCH_STAIRS || b == B_SPRUCE_STAIRS || IS_WOOD_DOOR(b)
-        || IS_WOOD_PLATE(b) || IS_FENCE(b) || IS_GATE(b) || IS_STRIPPED_LOG(b) || b == B_SIGN || b == B_WALL_SIGN || b == B_BOOKSHELF || b == B_TRAPDOOR
+    if ((WOOD_PART(b) != WP_NONE && WOOD_PART(b) != WP_LEAVES && WOOD_PART(b) != WP_SAPLING && WOOD_PART(b) != WP_BUTTON)   /* 1.5: by the wood table */
+        || b == B_TABLE || b == B_CHEST || b == B_BOOKSHELF
         || b == B_NOTE_BLOCK || b == B_JUKEBOX || b == B_LOCKED_CHEST)   /* 0.9.1: wooden, as in Beta (0.9.3: the locked chest) */
         return MC_WOOD;
     /* Beta draws nothing for glass, glowstone, cake, portals, ladders and the little redstone parts */
