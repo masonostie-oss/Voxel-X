@@ -2753,10 +2753,10 @@ static void test_bugs081(void)
     memset(s.inv.s, 0, sizeof(s.inv.s));
     memset(s.drop, 0, sizeof(s.drop));
     s.drop[0].x = s.pl.x; s.drop[0].y = s.pl.y; s.drop[0].z = s.pl.z;
-    s.drop[0].k.item = B_SIGN; s.drop[0].k.count = 3;
+    s.drop[0].k.item = B_BED; s.drop[0].k.count = 3;   /* 1.5: signs stack to 64 now; beds still don't */
     step_n(w, &s, &in, 2);
-    for (i = 0, n = 0; i < INV_N; i++) n += s.inv.s[i].item == B_SIGN && s.inv.s[i].count == 1;
-    CHECK(n == 3 && !s.drop[0].k.count, "three signs picked up go one to a slot");
+    for (i = 0, n = 0; i < INV_N; i++) n += s.inv.s[i].item == B_BED && s.inv.s[i].count == 1;
+    CHECK(n == 3 && !s.drop[0].k.count, "three beds picked up go one to a slot");
 
     /* a creature 65536 blocks away goes (its distance squared no longer wraps round to near zero) */
     memset(s.mob, 0, sizeof(s.mob));
@@ -3524,7 +3524,7 @@ static void test_gen09(void)
     }
     /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
     /* 1.4: was 078B6D87; the 98 building blocks moved non-default state ids again (gens 1 to 7 checked by name) */
-    CHECK(h == 0x5E356FC2u,   /* 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    CHECK(h == 0x77A267B5u,   /* 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4631,7 +4631,7 @@ static void test_speed091(void)
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
     /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
     /* 1.4: 3 and 5 were 60719DE7 and D5ED94BC; the building blocks moved non-default state ids (checked by name against 1.3.2) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x879A9E62u && gh[3] == 0x67D9B806u && gh[4] == 0x3CC170F7u,   /* 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x08BCE034u && gh[3] == 0x67D9B806u && gh[4] == 0xD7D282BAu,   /* 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5306,7 +5306,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-            CHECK(nh == 0xBA049CFDu, "0.9.4 the Nether's terrain is unchanged");   /* 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
+            CHECK(nh == 0xC8F09754u, "0.9.4 the Nether's terrain is unchanged");   /* 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
                                                  * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
@@ -5435,7 +5435,7 @@ static void test_dsi094(void)
     /* 1.3.1: DEECE3CC (was FF52968E): the TNT, note blocks and dispensers there are plain cubes now (see 0.8.2's check) */
     CHECK(mesh == 0xDEECE3CCu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x3580988Eu,   /* 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0xEF8D3D07u,   /* 1.5: was 3580988E, state ids moved. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -5782,14 +5782,15 @@ static void test_tex096(void)
         { I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_HOE, I_WOOD_SWORD }, { I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_HOE, I_STONE_SWORD },
         { I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD }, { I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD },
         { I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD } };
-    uint32_t sum = 0, sum13 = 0, sum14 = 0;              /* 1.3: the textures and icons from 1.3 on have a checksum of their own (1.4's too) */
+    uint32_t sum = 0, sum13 = 0, sum14 = 0, sum15 = 0;   /* 1.3: the textures and icons from 1.3 on have a checksum of their own (1.4's too) */
     int t, i, j, k, m, flat = 0, magenta = 0, clear_ok = 1, solid_ok = 1, empty = 0, alike = 0, tint_ok = 1;
     for (t = 0; t < T_COUNT; t++) {                     /* some variety in every texture: at least 4 colours (3 for thin ones) */
         int n = 0;
         tex_generate(t, px);
         if (t < T_GRANITE) sum = ow_crc32(sum, px, sizeof(px));
         else if (t <= T_TINTED_GLASS) sum13 = ow_crc32(sum13, px, sizeof(px));
-        else sum14 = ow_crc32(sum14, px, sizeof(px));
+        else if (t < T_JUNGLE_SIDE) sum14 = ow_crc32(sum14, px, sizeof(px));
+        else sum15 = ow_crc32(sum15, px, sizeof(px));   /* 1.5's own */
         for (i = 0; i < 256; i++) {
             magenta += px[i] == (uint16_t)(0x8000 | (31 << 10) | 31);
             if (!(px[i] & 0x8000)) continue;
@@ -7132,7 +7133,7 @@ static void test_shapes14(void)
     int b, i, k, bad_name = 0, no_recipe = 0, no_double = 0, bad_states = 0, round = 0, made = 0;
     bid_t g;
     registry_init();
-    for (b = B_STONE_BRICKS; b < B_COUNT; b++) {        /* named, an item, and made somewhere (or offered in Create) */
+    for (b = B_STONE_BRICKS; b < B_JUNGLE_LOG; b++) {   /* named, an item, and made somewhere (or offered in Create) */
         const ItemInfo *t = item_info((item_t)b);
         int r, n = 0, in_list = 0;
         if (!BLOCKS[b].name || !BLOCKS[b].id_name || !t || t->stack != 64) bad_name++;

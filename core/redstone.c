@@ -23,6 +23,7 @@ static int kind(int b)
     if (IS_WOOD_PLATE(b)) return B_WOOD_PLATE;
     if (IS_WOOD_DOOR(b)) return B_DOOR;
     if (IS_GATE(b)) return B_OAK_GATE;                  /* 1.4.1: every gate */
+    if (IS_TRAPDOOR(b)) return B_TRAPDOOR;              /* 1.5: every trapdoor */
     return b;
 }
 static int button_i(int b) { int w = WOOD_PART(b) == WP_BUTTON ? WOOD_OF(b) : -1; return w < 0 ? 0 : w == WOOD_OAK ? WOOD_N : w; }   /* 0 stone, as before 1.5 */
@@ -328,7 +329,7 @@ static bid_t trap_state(bid_t id, int open, int pow)
 {
     char want[48];
     snprintf(want, sizeof(want), "facing=%s,open=%s%s", DIRN[DIR[id] & 3], open ? "true" : "false", pow ? ",powered=true" : "");
-    return (bid_t)state_with(B_TRAPDOOR, want);
+    return (bid_t)state_with((bid_t)state_base(id), want);   /* 1.5: of its own wood */
 }
 
 /* the player's hand opens or shuts it; it keeps its powered mark, as a door does */
@@ -336,7 +337,7 @@ uint32_t rs_trapdoor_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
     rs_init();
-    if (state_base(id) != B_TRAPDOOR) return 0;
+    if (!IS_TRAPDOOR(state_base(id))) return 0;
     sim_set_block(w, s, x, y, z, trap_state(id, !strstr(BLOCKS[id].props, "open=true"), rs_door_powered(id)));
     return SIM_EV_DOOR;
 }

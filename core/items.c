@@ -138,6 +138,7 @@ static void build_block_items(void)
     int i;
     if (built) return;
     built = 1;
+    registry_init();                                    /* 1.5: the new woods' blocks are filled in there */
     for (i = 1; i < B_COUNT; i++) {
         ItemInfo *t = &BLOCK_ITEMS[i];
         memset(t, 0, sizeof(*t));
@@ -154,12 +155,11 @@ static void build_block_items(void)
             if (!b) continue;
             if (BURN[p]) BLOCK_ITEMS[b].burn = BURN[p];
             if (p == WP_LOG || p == WP_STRIPPED) BLOCK_ITEMS[b].smelt = I_CHARCOAL;
-            if (p == WP_DOOR) BLOCK_ITEMS[b].stack = 1;
         }
     }
     BLOCK_ITEMS[B_TABLE].burn = 300;
     BLOCK_ITEMS[B_CHEST].burn = 300;
-    BLOCK_ITEMS[B_BED].stack = BLOCK_ITEMS[B_CAKE].stack = BLOCK_ITEMS[B_SIGN].stack = 1;           /* 0.8, as in Beta */
+    BLOCK_ITEMS[B_BED].stack = BLOCK_ITEMS[B_CAKE].stack = 1;           /* 0.8, as in Beta. 1.5: doors and signs stack to 64 */
     BLOCK_ITEMS[B_LADDER].burn = BLOCK_ITEMS[B_FENCE].burn = BLOCK_ITEMS[B_TRAPDOOR].burn = BLOCK_ITEMS[B_BOOKSHELF].burn = 300;
     BLOCK_ITEMS[B_COBBLE].smelt = B_STONE;
     BLOCK_ITEMS[B_SAND].smelt = B_GLASS;
@@ -170,7 +170,6 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_REDSTONE_ORE].smelt = I_REDSTONE;
     BLOCK_ITEMS[B_PISTON_HEAD].stack = 0;               /* never an item */
     BLOCK_ITEMS[B_PORTAL].stack = 0;
-    BLOCK_ITEMS[B_IRON_DOOR].stack = 1;                 /* 0.7.1 */
     BLOCK_ITEMS[B_NOTE_BLOCK].burn = BLOCK_ITEMS[B_JUKEBOX].burn = BLOCK_ITEMS[B_LOCKED_CHEST].burn = 300;   /* 0.9.3: wooden, as in Beta */
     BLOCK_ITEMS[B_COAL_BLOCK].burn = 16000;             /* 1.3: nine coal's worth */
     BLOCK_ITEMS[B_COBBLED_DEEPSLATE].smelt = B_DEEPSLATE;
@@ -262,6 +261,19 @@ void inv_take(Inventory *inv, item_t it, int count)
 #define R2(o, n, t, a, na, b, nb)          { o, n, t, { a, b, 0, 0 }, { na, nb, 0, 0 } }
 #define R3(o, n, t, a, na, b, nb, c, nc)   { o, n, t, { a, b, c, 0 }, { na, nb, nc, 0 } }
 #define R4(o, n, t, a, na, b, nb, c, nc, d, nd) { o, n, t, { a, b, c, d }, { na, nb, nc, nd } }
+/* 1.5: one wood's whole set, from its table row: B_<W>_LOG onward are in the order of WP_ */
+#define WP_(w, p) ((item_t)((w) + (p)))
+#define WOOD_SET(w) \
+    R1(WP_(w, WP_PLANKS),  4, 0, WP_(w, WP_LOG), 1),           R1(WP_(w, WP_PLANKS), 4, 0, WP_(w, WP_STRIPPED), 1), \
+    R1(WP_(w, WP_SLAB),    6, 1, WP_(w, WP_PLANKS), 3),        R1(WP_(w, WP_STAIRS), 4, 1, WP_(w, WP_PLANKS), 6), \
+    R2(WP_(w, WP_FENCE),   3, 1, WP_(w, WP_PLANKS), 4, I_STICK, 2), R2(WP_(w, WP_GATE), 1, 1, WP_(w, WP_PLANKS), 2, I_STICK, 4), \
+    R1(WP_(w, WP_DOOR),    1, 1, WP_(w, WP_PLANKS), 6),        R1(WP_(w, WP_BUTTON), 1, 0, WP_(w, WP_PLANKS), 1), \
+    R1(WP_(w, WP_PLATE),   1, 0, WP_(w, WP_PLANKS), 2),        R1(WP_(w, WP_TRAPDOOR), 2, 1, WP_(w, WP_PLANKS), 6), \
+    R2(WP_(w, WP_SIGN),    3, 1, WP_(w, WP_PLANKS), 6, I_STICK, 1)
+/* bark: 4 logs make 4 (Minecraft makes 3), and it makes planks as a log does; the stonecutter cuts planks one by one */
+#define BARK_SET(pl, log, strip, bark, sbark) \
+    R1(bark, 4, 0, log, 4), R1(sbark, 4, 0, strip, 4), R1(pl, 4, 0, bark, 1), R1(pl, 4, 0, sbark, 1)
+#define CUT_SET(pl, stairs, slab) R1(stairs, 1, 2, pl, 1), R1(slab, 2, 2, pl, 1)
 NUM_TABLE Recipe RECIPES[] = {
     R1(B_PLANKS,       4, 0, B_LOG, 1),
     R1(I_STICK,        4, 0, B_PLANKS, 2),
@@ -654,6 +666,21 @@ NUM_TABLE Recipe RECIPES[] = {
     R1(B_TUFF_BRICK_SLAB,      6, 1, B_TUFF_BRICKS, 3),
     R1(B_POLISHED_TUFF_WALL,   6, 1, B_POLISHED_TUFF, 6),
     R1(B_TUFF_BRICK_WALL,      6, 1, B_TUFF_BRICKS, 6),
+    /* 1.5: the new woods, each from its row of the wood table */
+    WOOD_SET(B_JUNGLE_LOG), WOOD_SET(B_ACACIA_LOG), WOOD_SET(B_DARK_OAK_LOG),
+    /* and what the old woods lacked */
+    R1(B_OAK_BUTTON,           1, 0, B_PLANKS, 1),
+    R1(B_BIRCH_TRAPDOOR,       2, 1, B_BIRCH_PLANKS, 6),   R1(B_SPRUCE_TRAPDOOR, 2, 1, B_SPRUCE_PLANKS, 6),
+    R2(B_BIRCH_SIGN,           3, 1, B_BIRCH_PLANKS, 6, I_STICK, 1), R2(B_SPRUCE_SIGN, 3, 1, B_SPRUCE_PLANKS, 6, I_STICK, 1),
+    BARK_SET(B_PLANKS, B_LOG, B_STRIPPED_OAK_LOG, B_OAK_BARK, B_STRIPPED_OAK_BARK),
+    BARK_SET(B_BIRCH_PLANKS, B_BIRCH_LOG, B_STRIPPED_BIRCH_LOG, B_BIRCH_BARK, B_STRIPPED_BIRCH_BARK),
+    BARK_SET(B_SPRUCE_PLANKS, B_SPRUCE_LOG, B_STRIPPED_SPRUCE_LOG, B_SPRUCE_BARK, B_STRIPPED_SPRUCE_BARK),
+    BARK_SET(B_JUNGLE_PLANKS, B_JUNGLE_LOG, B_STRIPPED_JUNGLE_LOG, B_JUNGLE_BARK, B_STRIPPED_JUNGLE_BARK),
+    BARK_SET(B_ACACIA_PLANKS, B_ACACIA_LOG, B_STRIPPED_ACACIA_LOG, B_ACACIA_BARK, B_STRIPPED_ACACIA_BARK),
+    BARK_SET(B_DARK_OAK_PLANKS, B_DARK_OAK_LOG, B_STRIPPED_DARK_OAK_LOG, B_DARK_OAK_BARK, B_STRIPPED_DARK_OAK_BARK),
+    CUT_SET(B_PLANKS, B_PLANK_STAIRS, B_PLANK_SLAB), CUT_SET(B_BIRCH_PLANKS, B_BIRCH_STAIRS, B_BIRCH_SLAB),
+    CUT_SET(B_SPRUCE_PLANKS, B_SPRUCE_STAIRS, B_SPRUCE_SLAB), CUT_SET(B_JUNGLE_PLANKS, B_JUNGLE_STAIRS, B_JUNGLE_SLAB),
+    CUT_SET(B_ACACIA_PLANKS, B_ACACIA_STAIRS, B_ACACIA_SLAB), CUT_SET(B_DARK_OAK_PLANKS, B_DARK_OAK_STAIRS, B_DARK_OAK_SLAB),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -661,9 +688,7 @@ const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 static int any_wood(int r, int i)
 {
     item_t o = RECIPES[r].out;
-    return RECIPES[r].in[i] == B_PLANKS && !IS_SLAB(o) && !IS_STAIRS(o) && !IS_PLANKS(o) && !IS_WOOD_DOOR(o)
-        && !IS_BUTTON(o) && !IS_WOOD_PLATE(o)
-        && !IS_FENCE(o) && !IS_GATE(o);                 /* 1.4: each wood has its own */
+    return RECIPES[r].in[i] == B_PLANKS && WOOD_PART(o) == WP_NONE;   /* 1.4: each wood has its own; 1.5: by the wood table */
 }
 
 /* 0.8: dyeing wool takes wool of any colour but the one it makes */
@@ -782,6 +807,18 @@ const item_t CREATIVE_ITEMS[] = {
     B_CRACKED_DEEPSLATE_BRICKS, B_CRACKED_DEEPSLATE_TILES, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD, B_LARGE_AMETHYST_BUD,   /* 1.4.1 */
     B_GLASS_PANE, B_STONECUTTER, B_POLISHED_TUFF, B_TUFF_BRICKS, B_CHISELED_TUFF, B_CHISELED_TUFF_BRICKS, B_POLISHED_TUFF_STAIRS,
     B_TUFF_BRICK_STAIRS, B_POLISHED_TUFF_SLAB, B_TUFF_BRICK_SLAB, B_POLISHED_TUFF_WALL, B_TUFF_BRICK_WALL,
+    /* 1.5 */
+    B_JUNGLE_LOG, B_STRIPPED_JUNGLE_LOG, B_JUNGLE_PLANKS, B_JUNGLE_LEAVES, B_JUNGLE_SAPLING, B_JUNGLE_SLAB,
+    B_JUNGLE_STAIRS, B_JUNGLE_FENCE, B_JUNGLE_GATE, B_JUNGLE_DOOR, B_JUNGLE_BUTTON, B_JUNGLE_PLATE,
+    B_JUNGLE_TRAPDOOR, B_JUNGLE_SIGN, B_ACACIA_LOG, B_STRIPPED_ACACIA_LOG, B_ACACIA_PLANKS,
+    B_ACACIA_LEAVES, B_ACACIA_SAPLING, B_ACACIA_SLAB, B_ACACIA_STAIRS, B_ACACIA_FENCE, B_ACACIA_GATE,
+    B_ACACIA_DOOR, B_ACACIA_BUTTON, B_ACACIA_PLATE, B_ACACIA_TRAPDOOR, B_ACACIA_SIGN,
+    B_DARK_OAK_LOG, B_STRIPPED_DARK_OAK_LOG, B_DARK_OAK_PLANKS, B_DARK_OAK_LEAVES, B_DARK_OAK_SAPLING, B_DARK_OAK_SLAB,
+    B_DARK_OAK_STAIRS, B_DARK_OAK_FENCE, B_DARK_OAK_GATE, B_DARK_OAK_DOOR, B_DARK_OAK_BUTTON, B_DARK_OAK_PLATE,
+    B_DARK_OAK_TRAPDOOR, B_DARK_OAK_SIGN, B_OAK_BUTTON, B_BIRCH_TRAPDOOR, B_BIRCH_SIGN,
+    B_SPRUCE_TRAPDOOR, B_SPRUCE_SIGN, B_OAK_BARK, B_BIRCH_BARK,
+    B_SPRUCE_BARK, B_JUNGLE_BARK, B_ACACIA_BARK, B_DARK_OAK_BARK, B_STRIPPED_OAK_BARK, B_STRIPPED_BIRCH_BARK,
+    B_STRIPPED_SPRUCE_BARK, B_STRIPPED_JUNGLE_BARK, B_STRIPPED_ACACIA_BARK, B_STRIPPED_DARK_OAK_BARK,
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,

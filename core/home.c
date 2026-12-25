@@ -271,6 +271,7 @@ int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
         return 1;
     }
     case B_LADDER: case B_PAINTING: case B_TRAPDOOR:
+    case B_BIRCH_TRAPDOOR: case B_SPRUCE_TRAPDOOR: case B_JUNGLE_TRAPDOOR: case B_ACACIA_TRAPDOOR: case B_DARK_OAK_TRAPDOOR:   /* 1.5 */
         if (!room(w, x, y, z)) return 1;
         if (face >= 0 && face < 4) d = face;            /* on the side that was aimed at, facing out of it */
         else if (it == B_LADDER || face < 0) {          /* aimed at a floor or a ceiling: the wall ahead, else any wall.

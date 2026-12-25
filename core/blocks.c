@@ -699,6 +699,7 @@ int stairs_boxes(bid_t id, const bid_t nb[4], uint8_t out[3][6])
 /* 1.4: two slabs, one on the other, make this block */
 bid_t slab_double(bid_t slab)
 {
+    if (WOOD_PART(slab) == WP_SLAB) return WOOD_BLOCK(WOOD_OF(slab), WP_PLANKS);   /* 1.5: any wood's, by its table */
     static const bid_t TWO[][2] = {
         { B_PLANK_SLAB, B_PLANKS },
         { B_COBBLE_SLAB, B_COBBLE },
@@ -1116,24 +1117,101 @@ static void looks_states(void)
 
 /* 1.5: the woods, one row each. Order of parts as WP_ */
 const Wood WOODS[WOOD_N] = {
-    { "oak",    { B_LOG, B_STRIPPED_OAK_LOG, B_PLANKS, B_LEAVES, B_OAK_SAPLING, B_PLANK_SLAB, B_PLANK_STAIRS, B_FENCE,
-                  B_OAK_GATE, B_DOOR, 0, B_WOOD_PLATE, B_TRAPDOOR, B_SIGN, B_WALL_SIGN } },
-    { "birch",  { B_BIRCH_LOG, B_STRIPPED_BIRCH_LOG, B_BIRCH_PLANKS, B_BIRCH_LEAVES, B_BIRCH_SAPLING, B_BIRCH_SLAB,
-                  B_BIRCH_STAIRS, B_BIRCH_FENCE, B_BIRCH_GATE, B_BIRCH_DOOR, B_BIRCH_BUTTON, B_BIRCH_PLATE, 0, 0, 0 } },
-    { "spruce", { B_SPRUCE_LOG, B_STRIPPED_SPRUCE_LOG, B_SPRUCE_PLANKS, B_SPRUCE_LEAVES, B_SPRUCE_SAPLING, B_SPRUCE_SLAB,
-                  B_SPRUCE_STAIRS, B_SPRUCE_FENCE, B_SPRUCE_GATE, B_SPRUCE_DOOR, B_SPRUCE_BUTTON, B_SPRUCE_PLATE, 0, 0, 0 } },
+    { "oak", "Oak", { B_LOG, B_STRIPPED_OAK_LOG, B_PLANKS, B_LEAVES, B_OAK_SAPLING, B_PLANK_SLAB, B_PLANK_STAIRS, B_FENCE, B_OAK_GATE, B_DOOR, B_OAK_BUTTON, B_WOOD_PLATE, B_TRAPDOOR, B_SIGN, B_WALL_SIGN, B_OAK_BARK, B_STRIPPED_OAK_BARK },
+      { T_LOG_SIDE, T_LOG_TOP, T_STRIPPED_OAK, T_STRIPPED_OAK_TOP, T_PLANKS, T_LEAVES, T_OAK_SAPLING, T_DOOR_LOW, T_DOOR_TOP, T_TRAPDOOR, T_SIGN }, 128 },
+    { "birch", "Birch", { B_BIRCH_LOG, B_STRIPPED_BIRCH_LOG, B_BIRCH_PLANKS, B_BIRCH_LEAVES, B_BIRCH_SAPLING, B_BIRCH_SLAB, B_BIRCH_STAIRS, B_BIRCH_FENCE, B_BIRCH_GATE, B_BIRCH_DOOR, B_BIRCH_BUTTON, B_BIRCH_PLATE, B_BIRCH_TRAPDOOR, B_BIRCH_SIGN, B_BIRCH_WALL_SIGN, B_BIRCH_BARK, B_STRIPPED_BIRCH_BARK },
+      { T_BIRCH_SIDE, T_LOG_TOP, T_STRIPPED_BIRCH, T_STRIPPED_BIRCH_TOP, T_BIRCH_PLANKS, T_BIRCH_LEAVES, T_BIRCH_SAPLING, T_BIRCH_DOOR_LOW, T_BIRCH_DOOR_TOP, T_BIRCH_TRAPDOOR, T_BIRCH_SIGN }, 140 },
+    { "spruce", "Spruce", { B_SPRUCE_LOG, B_STRIPPED_SPRUCE_LOG, B_SPRUCE_PLANKS, B_SPRUCE_LEAVES, B_SPRUCE_SAPLING, B_SPRUCE_SLAB, B_SPRUCE_STAIRS, B_SPRUCE_FENCE, B_SPRUCE_GATE, B_SPRUCE_DOOR, B_SPRUCE_BUTTON, B_SPRUCE_PLATE, B_SPRUCE_TRAPDOOR, B_SPRUCE_SIGN, B_SPRUCE_WALL_SIGN, B_SPRUCE_BARK, B_STRIPPED_SPRUCE_BARK },
+      { T_SPRUCE_SIDE, T_LOG_TOP, T_STRIPPED_SPRUCE, T_STRIPPED_SPRUCE_TOP, T_SPRUCE_PLANKS, T_SPRUCE_LEAVES, T_SPRUCE_SAPLING, T_SPRUCE_DOOR_LOW, T_SPRUCE_DOOR_TOP, T_SPRUCE_TRAPDOOR, T_SPRUCE_SIGN }, 116 },
+    { "jungle", "Jungle", { B_JUNGLE_LOG, B_STRIPPED_JUNGLE_LOG, B_JUNGLE_PLANKS, B_JUNGLE_LEAVES, B_JUNGLE_SAPLING, B_JUNGLE_SLAB, B_JUNGLE_STAIRS, B_JUNGLE_FENCE, B_JUNGLE_GATE, B_JUNGLE_DOOR, B_JUNGLE_BUTTON, B_JUNGLE_PLATE, B_JUNGLE_TRAPDOOR, B_JUNGLE_SIGN, B_JUNGLE_WALL_SIGN, B_JUNGLE_BARK, B_STRIPPED_JUNGLE_BARK },
+      { T_JUNGLE_SIDE, T_JUNGLE_LOG_TOP, T_STRIPPED_JUNGLE, T_STRIPPED_JUNGLE_TOP, T_JUNGLE_PLANKS, T_JUNGLE_LEAVES, T_JUNGLE_SAPLING, T_JUNGLE_DOOR_LOW, T_JUNGLE_DOOR_TOP, T_JUNGLE_TRAPDOOR, T_JUNGLE_SIGN }, 134 },
+    { "acacia", "Acacia", { B_ACACIA_LOG, B_STRIPPED_ACACIA_LOG, B_ACACIA_PLANKS, B_ACACIA_LEAVES, B_ACACIA_SAPLING, B_ACACIA_SLAB, B_ACACIA_STAIRS, B_ACACIA_FENCE, B_ACACIA_GATE, B_ACACIA_DOOR, B_ACACIA_BUTTON, B_ACACIA_PLATE, B_ACACIA_TRAPDOOR, B_ACACIA_SIGN, B_ACACIA_WALL_SIGN, B_ACACIA_BARK, B_STRIPPED_ACACIA_BARK },
+      { T_ACACIA_SIDE, T_ACACIA_LOG_TOP, T_STRIPPED_ACACIA, T_STRIPPED_ACACIA_TOP, T_ACACIA_PLANKS, T_ACACIA_LEAVES, T_ACACIA_SAPLING, T_ACACIA_DOOR_LOW, T_ACACIA_DOOR_TOP, T_ACACIA_TRAPDOOR, T_ACACIA_SIGN }, 152 },
+    { "dark_oak", "Dark oak", { B_DARK_OAK_LOG, B_STRIPPED_DARK_OAK_LOG, B_DARK_OAK_PLANKS, B_DARK_OAK_LEAVES, B_DARK_OAK_SAPLING, B_DARK_OAK_SLAB, B_DARK_OAK_STAIRS, B_DARK_OAK_FENCE, B_DARK_OAK_GATE, B_DARK_OAK_DOOR, B_DARK_OAK_BUTTON, B_DARK_OAK_PLATE, B_DARK_OAK_TRAPDOOR, B_DARK_OAK_SIGN, B_DARK_OAK_WALL_SIGN, B_DARK_OAK_BARK, B_STRIPPED_DARK_OAK_BARK },
+      { T_DARK_OAK_SIDE, T_DARK_OAK_LOG_TOP, T_STRIPPED_DARK_OAK, T_STRIPPED_DARK_OAK_TOP, T_DARK_OAK_PLANKS, T_DARK_OAK_LEAVES, T_DARK_OAK_SAPLING, T_DARK_OAK_DOOR_LOW, T_DARK_OAK_DOOR_TOP, T_DARK_OAK_TRAPDOOR, T_DARK_OAK_SIGN }, 100 },
 };
 uint8_t WOOD_OF_[B_COUNT], WOOD_PART_[B_COUNT];
+/* 1.5: what each part is called, on screen ("%s" is the wood) and in files */
+static const char *const PART_SHOW[WP_N] = { "%s log", "Stripped %s log", "%s planks", "%s leaves", "%s sapling", "%s slab",
+    "%s stairs", "%s fence", "%s fence gate", "%s door", "%s button", "%s plate", "%s trapdoor", "%s sign", "%s sign",
+    "%s bark", "Stripped %s bark" };
+static const char *const PART_FILE[WP_N] = { "%s_log", "stripped_%s_log", "%s_planks", "%s_leaves", "%s_sapling", "%s_slab",
+    "%s_stairs", "%s_fence", "%s_fence_gate", "%s_door", "%s_button", "%s_pressure_plate", "%s_trapdoor", "%s_sign",
+    "%s_wall_sign", "%s_wood", "stripped_%s_wood" };
+static int tex_in(const Wood *w, int t)
+{
+    int i;
+    for (i = 0; i < 11; i++) if (w->tex[i] == t) return i;
+    return -1;
+}
+/* one block of wood `to` made from the same part of wood `from`: its pictures and what it drops changed to its own */
+static void wood_copy(BlockInfo *b, const BlockInfo *src, int from, int to)
+{
+    int f, k, p;
+    *b = *src;
+    for (f = 0; f < 6; f++) if ((k = tex_in(&WOODS[from], b->tex[f])) >= 0) b->tex[f] = WOODS[to].tex[k];
+    for (p = 0; p < WP_N; p++) if (WOODS[from].part[p] && b->drop == WOODS[from].part[p]) { b->drop = WOODS[to].part[p]; break; }
+}
+static int part_new(int w, int p)                   /* a part 1.5 adds, and the wood it is copied from */
+{
+    if (w >= WOOD_JUNGLE) return p == WP_BUTTON ? WOOD_BIRCH : WOOD_OAK;
+    if (p == WP_BARK || p == WP_STRIPPED_BARK) return WOOD_OAK;
+    if (w == WOOD_OAK && p == WP_BUTTON) return WOOD_BIRCH;
+    if (w != WOOD_OAK && (p == WP_TRAPDOOR || p == WP_SIGN || p == WP_WALL_SIGN)) return WOOD_OAK;
+    return -1;
+}
 static void woods_init(void)
 {
+    static char show[WOOD_N][WP_N][40], file[WOOD_N][WP_N][40];
+    static int made;
     int w, p;
     memset(WOOD_OF_, WP_NONE, sizeof(WOOD_OF_));
     memset(WOOD_PART_, WP_NONE, sizeof(WOOD_PART_));
     for (w = 0; w < WOOD_N; w++) for (p = 0; p < WP_N; p++) {
         bid_t b = WOODS[w].part[p];
-        if (!b) continue;
         WOOD_OF_[b] = (uint8_t)w;
         WOOD_PART_[b] = (uint8_t)p;
+    }
+    if (made++) return;
+    for (w = 0; w < WOOD_N; w++) for (p = 0; p < WP_N; p++) {
+        int from = part_new(w, p), f;
+        BlockInfo *b = &BLOCKS[WOODS[w].part[p]];
+        char low[24];
+        if (from < 0) continue;
+        if (p == WP_BARK || p == WP_STRIPPED_BARK) {    /* the side of its log all round */
+            *b = BLOCKS[WOODS[w].part[p == WP_BARK ? WP_LOG : WP_STRIPPED]];
+            for (f = 0; f < 6; f++) b->tex[f] = WOODS[w].tex[p == WP_BARK ? 0 : 2];
+            b->props = NULL;
+            b->drop = WOODS[w].part[p];
+        } else wood_copy(b, &BLOCKS[WOODS[from].part[p]], from, w);
+        for (f = 0; WOODS[w].display[f] && f < 23; f++) low[f] = (char)(WOODS[w].display[f] | (f || p == WP_STRIPPED || p == WP_STRIPPED_BARK ? 0x20 : 0));
+        low[f] = 0;
+        if (p == WP_STRIPPED || p == WP_STRIPPED_BARK) snprintf(show[w][p], sizeof(show[w][p]), PART_SHOW[p], low);
+        else snprintf(show[w][p], sizeof(show[w][p]), PART_SHOW[p], WOODS[w].display);
+        snprintf(file[w][p], sizeof(file[w][p]), PART_FILE[p], WOODS[w].name);
+        b->name = show[w][p];
+        b->id_name = file[w][p];
+    }
+}
+
+/* 1.5: the new parts have every state their wood's model has, in the same order, after every older state */
+static void wood_copy_states(int from, int to, int p)
+{
+    bid_t a = WOODS[from].part[p], z = WOODS[to].part[p];
+    int i, n = STATE_COUNT;
+    for (i = B_COUNT; i < n; i++) if (BLOCKS[i].id_name == BLOCKS[a].id_name) {
+        BlockInfo *b = &BLOCKS[STATE_COUNT++];
+        wood_copy(b, &BLOCKS[i], from, to);
+        b->name = BLOCKS[z].name;
+        b->id_name = BLOCKS[z].id_name;
+    }
+}
+static void shapes15_states(void)
+{
+    int w, p;
+    for (w = 0; w < WOOD_N; w++) for (p = 0; p < WP_N; p++) {
+        int from = part_new(w, p);
+        if (from >= 0 && p != WP_BARK && p != WP_STRIPPED_BARK) wood_copy_states(from, w, p);
     }
 }
 
@@ -1183,6 +1261,7 @@ void registry_init(void)
     looks_states();                                     /* 0.9.7 */
     shapes14_states();                                  /* 1.4 */
     shapes141_states();                                 /* 1.4.1 */
+    shapes15_states();                                  /* 1.5 */
     block_tables();
 }
 

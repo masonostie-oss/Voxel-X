@@ -89,7 +89,7 @@ static void sign_set(BlockEnt *e, int i, int c)
     if (i % 3 == 0) k->count = (uint8_t)c;
     else if (i % 3 == 1) k->used = (uint16_t)((k->used & 0xFF00) | c);
     else k->used = (uint16_t)((k->used & 0x00FF) | (c << 8));
-    if (k->count || k->used) k->item = B_SIGN;
+    if (k->count || k->used) k->item = B_SIGN;          /* the oak sign's name, whatever the sign's wood: only a mark */
     else memset(k, 0, sizeof(*k));
 }
 
@@ -119,11 +119,11 @@ int sign_facing(bid_t id, int *wall)
     const char *p = BLOCKS[id].props, *f;
     static const char *const DIRS[4] = { "south", "north", "east", "west" };
     int d;
-    if (b != B_SIGN && b != B_WALL_SIGN) return -1;
-    if (wall) *wall = b == B_WALL_SIGN;
-    f = p ? strstr(p, b == B_SIGN ? "rotation=" : "facing=") : NULL;
+    if (!IS_SIGN(b)) return -1;
+    if (wall) *wall = IS_WALL_SIGN(b);
+    f = p ? strstr(p, IS_SIGN_POST(b) ? "rotation=" : "facing=") : NULL;
     if (!f) return 0;
-    f += b == B_SIGN ? 9 : 7;
+    f += IS_SIGN_POST(b) ? 9 : 7;
     if (*f >= '0' && *f <= '9') {                       /* 0.9.7: turned between the four ways: the nearest of them */
         static const uint8_t NEAR[4] = { 0, 3, 1, 2 };   /* south, west, north, east */
         int r = f[0] - '0';
@@ -521,7 +521,7 @@ static int liquid_open(bid_t id)
 {
     int b = state_base(id);
     if (b == B_FIRE) return 1;                          /* 0.9.3: as in Beta, water and lava run into fire and put it out */
-    return open_cell(id) && b != B_LADDER && b != B_SIGN && b != B_WALL_SIGN && b != B_SUGAR_CANE && b != B_PAINTING;
+    return open_cell(id) && b != B_LADDER && !IS_SIGN(b) && b != B_SUGAR_CANE && b != B_PAINTING;
 }
 
 /* Beta's rule: a spreading liquid looks up to 4 blocks along the ground for the nearest drop,
@@ -1575,11 +1575,11 @@ static uint32_t place_sign(World *w, Sim *s, const RayHit *r, Slot *k)
         int rot = (int)((((uint32_t)(32768u - s->pl.yaw) & 0xFFFFu) + 2048u) >> 12) & 15;
         if (rot & 3) snprintf(p, sizeof(p), "rotation=%d", rot);
         else snprintf(p, sizeof(p), "rotation=%s", CARD[rot >> 2]);
-        st = (bid_t)state_with(B_SIGN, p);
+        st = (bid_t)state_with((bid_t)k->item, p);   /* 1.5: the sign's own wood */
     } else {
         f = r->px > r->x ? "east" : r->px < r->x ? "west" : r->pz > r->z ? "south" : "north";
         snprintf(p, sizeof(p), "facing=%s", f);
-        st = (bid_t)state_with(B_WALL_SIGN, p);
+        st = (bid_t)state_with(WOOD_BLOCK(WOOD_OF(k->item), WP_WALL_SIGN), p);
     }
     if (!rs_supported(w, st, r->px, r->py, r->pz)) return 0;
     for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
@@ -1613,9 +1613,9 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!in->down && IS_WOOD_DOOR(base)) return use_door(w, s, r.x, r.y, r.z);
         if (!in->down && IS_GATE(base)) return use_gate(w, s, r.x, r.y, r.z);   /* 1.4 */
         if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
-        if (!in->down && base == B_TRAPDOOR) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
+        if (!in->down && IS_TRAPDOOR(base)) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
         if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
-        if (!in->down && (base == B_SIGN || base == B_WALL_SIGN)) {   /* 0.9.7: dye, glow, or write again */
+        if (!in->down && IS_SIGN(base)) {   /* 0.9.7: dye, glow, or write again */
             uint32_t sev = sign_use(w, s, k, it, r.x, r.y, r.z);
             if (sev) return sev;
         }
@@ -1673,7 +1673,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
             return hev;
         }
     }
-    if (it == B_SIGN) return place_sign(w, s, &r, k);   /* 0.8 */
+    if (IS_SIGN_POST(it)) return place_sign(w, s, &r, k);   /* 0.8; 1.5: of any wood */
     there = world_get(w, r.px, r.py, r.pz);
     if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
     if (rs) {
@@ -2233,7 +2233,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         int base = state_base(world_get(w, s->open_x, s->open_y, s->open_z));
         int64_t dx = s->open_x - fx_floor(s->pl.x), dy = s->open_y - fx_floor(s->pl.y), dz = s->open_z - fx_floor(s->pl.z);   /* 0.8.1: no overflow after a portal */
         int want_b = s->open == OPEN_TABLE ? B_TABLE : s->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
-        if (s->open == OPEN_SIGN) want_b = base == B_WALL_SIGN ? B_WALL_SIGN : B_SIGN;   /* 0.8 */
+        if (s->open == OPEN_SIGN) want_b = IS_SIGN(base) ? base : B_SIGN;   /* 0.8 */
         if (s->open == OPEN_DISPENSER) want_b = B_DISPENSER;   /* 0.9 */
         if (s->open == OPEN_STONECUTTER) want_b = B_STONECUTTER;   /* 1.4.1 */
         if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;

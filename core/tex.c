@@ -416,6 +416,87 @@ static uint16_t sandstone_px(int t, int x, int y, const uint8_t *k, int face)   
         return tonek(k, v);
     }
 }
+
+/* ---- 1.5: the new woods, and the trapdoors and signs the old woods lacked ---- */
+static uint16_t leaf_px(int t, int x, int y, int r, int g, int b, int holes);
+static const struct { uint8_t plank[3], bark[3], bare[3], leaf[3]; uint8_t grooves; } WOOD15[3] = {
+    { { 168, 118, 80 }, {  88,  68,  36 }, { 178, 132,  90 }, {  58, 130,  38 }, 2 },   /* jungle: reddish boards, mossy bark */
+    { { 182,  98,  56 }, { 104,  98,  90 }, { 182, 102,  64 }, {  98, 126,  42 }, 5 },   /* acacia: orange boards, grey bark */
+    { {  74,  50,  28 }, {  58,  44,  30 }, { 100,  74,  48 }, {  46,  90,  32 }, 3 },   /* dark oak: near black */
+};
+static uint16_t trap_k(int t, int x, int y, const uint8_t *k)
+{
+    int hx = (x >= 3 && x <= 6) || (x >= 9 && x <= 12), hy = (y >= 3 && y <= 6) || (y >= 9 && y <= 12);
+    if (hx && hy) return 0;
+    if (hx && (y == 7 || y == 13)) return tonek(k, -24);
+    if (hy && (x == 7 || x == 13)) return tonek(k, -16);
+    return tonek(k, (x == 0 || y == 0) ? 8 : (x == 15 || y == 15) ? -20 : ((int)(th(t, x / 3, y) % 5) - 2) * 2);
+}
+static uint16_t sign_k(int t, int x, int y, const uint8_t *k)
+{
+    if (y % 4 == 3) return tonek(k, -14);
+    if (y % 4 == 0) return tonek(k, 10);
+    return tonek(k, ((int)(th(t, x / 3, y) % 5) - 2) * 2);
+}
+static uint16_t door_k(int t, int x, int y, const uint8_t *k, int top)
+{
+    int frame = x <= 1 || x >= 14 || y <= 1 || y >= 14;
+    if (!top && (x == 12 || x == 13) && y >= 0 && y <= 2) return y == 0 ? rgb(200, 200, 206) : y == 1 ? rgb(150, 150, 156) : rgb(70, 70, 74);
+    if (frame) return tonek(k, ((x == 0 || y == 0) ? 8 : (x == 15 || y == 15) ? -20 : 0) - 10 + ((int)(th(t, x, y / 3) % 5) - 2) * 2);
+    if (top && x >= 3 && x <= 12 && y >= 3 && y <= 11) return (x == 7 || x == 8 || y == 7) ? tonek(k, -14) : 0;
+    if (x == 2 || y == 2) return tonek(k, -30);
+    if (x == 13 || y == 13) return tonek(k, 14);
+    return tonek(k, ((x % 3 == 0) ? -10 : 0) + ((int)(th(t, x, y / 2) % 5) - 2) * 2);
+}
+static uint16_t wood15_px(int t, int x, int y)
+{
+    static const uint8_t BIRCH[3] = { 214, 196, 140 }, SPRUCE[3] = { 124, 90, 56 };
+    uint32_t h = th(t, x, y);
+    int j, part, v;
+    if (t >= T_BIRCH_TRAPDOOR) {
+        const uint8_t *k = t < T_SPRUCE_TRAPDOOR ? BIRCH : SPRUCE;
+        return ((t - T_BIRCH_TRAPDOOR) & 1) ? sign_k(t, x, y, k) : trap_k(t, x, y, k);
+    }
+    j = (t - T_JUNGLE_SIDE) / 11; part = (t - T_JUNGLE_SIDE) % 11;
+    switch (part) {
+    case 0:                                                   /* bark */
+        if (j == 2 && th(t + 2, x / 2, y / 2) % 7 == 0) return tonek(WOOD15[j].bark, -18);   /* dark oak: deep cracks */
+        if (j == 0 && th(t + 3, x, y / 2) % 13 == 0) return tone(70, 96, 40, (int)(h % 5) - 2);   /* jungle: a little moss */
+        return bark_px(t, x, y, WOOD15[j].bark, WOOD15[j].grooves + 2);
+    case 1: {                                                 /* log top: rings, bark round the edge */
+        int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
+        if (x == 0 || y == 0 || x == 15 || y == 15) return tonek(WOOD15[j].bark, (int)(h % 5) - 2);
+        if (d < 12) return tonek(WOOD15[j].plank, -24);
+        return tonek(WOOD15[j].plank, (((d + (int)(h % 24)) / 44) & 1) ? -14 : 2);
+    }
+    case 2:                                                   /* stripped side */
+        v = (int)(th(t, x, 0) % 5) * 3 - 6 + q((vn(t, x * 4 & 15, y, 4) - 128) / 16, 3);
+        if (th(t + 1, x, y / 5) % 9 == 0) v -= 10;
+        if (x == 0) v -= 8;
+        return tonek(WOOD15[j].bare, v);
+    case 3: {                                                 /* stripped top */
+        int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
+        if (x == 0 || y == 0 || x == 15 || y == 15) return tonek(WOOD15[j].bare, -14);
+        if (d < 12) return tonek(WOOD15[j].bare, -22);
+        return tonek(WOOD15[j].bare, (((d + (int)(h % 24)) / 44) & 1) ? -12 : 4);
+    }
+    case 4: return plank_px(t, x, y, WOOD15[j].plank);
+    case 5: return leaf_px(t, x, y, WOOD15[j].leaf[0], WOOD15[j].leaf[1], WOOD15[j].leaf[2], j == 0 ? 9 : 7);
+    case 6: {                                                 /* sapling: a stem and its crown, each wood's own shape */
+        int dx = x - 8, dy = y - (j == 1 ? 5 : 6), ax = dx < 0 ? -dx : dx;
+        if ((x == 7 || x == 8) && y >= (j == 1 ? 6 : 8)) return tonek(WOOD15[j].bark, x == 7 ? 10 : -10);
+        if (j == 0 ? (dx * dx + dy * dy * 2 <= 22 && (h % 4)) :                          /* jungle: broad */
+            j == 1 ? (dy >= -2 && dy <= 0 && ax <= 6 - (dy + 2) && (h % 5)) :          /* acacia: flat */
+                     (dx * dx + dy * dy <= 12 && (h % 6)))                              /* dark oak: tight */
+            return tonek(WOOD15[j].leaf, (dx + dy < 0 ? 10 : -6) + (int)(h % 7) - 3);
+        return 0;
+    }
+    case 7: case 8: return door_k(t, x, y, WOOD15[j].plank, part == 8);
+    case 9: return trap_k(t, x, y, WOOD15[j].plank);
+    default: return sign_k(t, x, y, WOOD15[j].plank);
+    }
+}
+
 static uint16_t new14_px(int t, int x, int y)
 {
     static const uint8_t SANDK[3] = { 214, 200, 144 }, RED[3] = { 186, 100, 46 }, REDT[3] = { 192, 106, 52 };
@@ -692,6 +773,10 @@ void tex_generate(int t, uint16_t out[256])
     if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE
         || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE) {
         ore_tex(t, out);
+        return;
+    }
+    if (t >= T_JUNGLE_SIDE) {                           /* 1.5 */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) out[y * 16 + x] = wood15_px(t, x, y);
         return;
     }
     if (t > T_TINTED_GLASS) {                           /* 1.4 */

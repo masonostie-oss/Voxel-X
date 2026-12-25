@@ -29,8 +29,8 @@ static void fire_init(void)
         else if (b == B_TALL_GRASS || b == B_FERN) { e = 60; f = 100; }
         ENC[i] = (uint8_t)e; FLAM[i] = (uint8_t)f;
         /* lava lights fire beside anything made of a material that burns: the above, and Beta's other wooden blocks */
-        LAVA_LIGHTS[i] = (uint8_t)(f || b == B_TABLE || b == B_CHEST || IS_WOOD_DOOR(b) || b == B_SIGN || b == B_WALL_SIGN
-                                   || b == B_TRAPDOOR || IS_WOOD_PLATE(b) || b == B_NOTE_BLOCK || b == B_JUKEBOX
+        LAVA_LIGHTS[i] = (uint8_t)(f || b == B_TABLE || b == B_CHEST || IS_WOOD_DOOR(b) || IS_SIGN(b)
+                                   || IS_TRAPDOOR(b) || IS_BARK(b) || IS_WOOD_PLATE(b) || b == B_NOTE_BLOCK || b == B_JUKEBOX
                                    || b == B_BED || b == B_DEAD_BUSH);   /* 0.9.3: Beta's beds are cloth, dead bushes vines: both burn */
         if (b == B_FIRE) FIRE_AGE[BLOCKS[i].level & 15] = (bid_t)i;
     }

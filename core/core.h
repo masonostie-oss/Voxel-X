@@ -85,6 +85,18 @@ enum {
     B_CRACKED_DEEPSLATE_BRICKS, B_CRACKED_DEEPSLATE_TILES, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD, B_LARGE_AMETHYST_BUD,
     B_GLASS_PANE, B_STONECUTTER, B_POLISHED_TUFF, B_TUFF_BRICKS, B_CHISELED_TUFF, B_CHISELED_TUFF_BRICKS,
     B_POLISHED_TUFF_STAIRS, B_TUFF_BRICK_STAIRS, B_POLISHED_TUFF_SLAB, B_TUFF_BRICK_SLAB, B_POLISHED_TUFF_WALL, B_TUFF_BRICK_WALL,
+    /* 1.5: the new woods, each in the order of WP_ (so B_JUNGLE_LOG + part), then the parts the old woods lacked, then bark */
+    B_JUNGLE_LOG, B_STRIPPED_JUNGLE_LOG, B_JUNGLE_PLANKS, B_JUNGLE_LEAVES, B_JUNGLE_SAPLING, B_JUNGLE_SLAB,
+    B_JUNGLE_STAIRS, B_JUNGLE_FENCE, B_JUNGLE_GATE, B_JUNGLE_DOOR, B_JUNGLE_BUTTON, B_JUNGLE_PLATE,
+    B_JUNGLE_TRAPDOOR, B_JUNGLE_SIGN, B_JUNGLE_WALL_SIGN, B_ACACIA_LOG, B_STRIPPED_ACACIA_LOG, B_ACACIA_PLANKS,
+    B_ACACIA_LEAVES, B_ACACIA_SAPLING, B_ACACIA_SLAB, B_ACACIA_STAIRS, B_ACACIA_FENCE, B_ACACIA_GATE,
+    B_ACACIA_DOOR, B_ACACIA_BUTTON, B_ACACIA_PLATE, B_ACACIA_TRAPDOOR, B_ACACIA_SIGN, B_ACACIA_WALL_SIGN,
+    B_DARK_OAK_LOG, B_STRIPPED_DARK_OAK_LOG, B_DARK_OAK_PLANKS, B_DARK_OAK_LEAVES, B_DARK_OAK_SAPLING, B_DARK_OAK_SLAB,
+    B_DARK_OAK_STAIRS, B_DARK_OAK_FENCE, B_DARK_OAK_GATE, B_DARK_OAK_DOOR, B_DARK_OAK_BUTTON, B_DARK_OAK_PLATE,
+    B_DARK_OAK_TRAPDOOR, B_DARK_OAK_SIGN, B_DARK_OAK_WALL_SIGN, B_OAK_BUTTON, B_BIRCH_TRAPDOOR, B_BIRCH_SIGN,
+    B_BIRCH_WALL_SIGN, B_SPRUCE_TRAPDOOR, B_SPRUCE_SIGN, B_SPRUCE_WALL_SIGN, B_OAK_BARK, B_BIRCH_BARK,
+    B_SPRUCE_BARK, B_JUNGLE_BARK, B_ACACIA_BARK, B_DARK_OAK_BARK, B_STRIPPED_OAK_BARK, B_STRIPPED_BIRCH_BARK,
+    B_STRIPPED_SPRUCE_BARK, B_STRIPPED_JUNGLE_BARK, B_STRIPPED_ACACIA_BARK, B_STRIPPED_DARK_OAK_BARK,
     B_COUNT
 };
 enum {
@@ -134,6 +146,14 @@ enum {
     T_IRON_BARS,
     T_CRACKED_SHALE_BRICKS, T_CRACKED_SHALE_TILES, T_AMETHYST_BUD,  /* 1.4.1. Buds: 3, small to large */
     T_STONECUTTER_TOP = T_AMETHYST_BUD + 3, T_STONECUTTER_SIDE, T_POLISHED_TUFF, T_TUFF_BRICKS, T_CHISELED_TUFF, T_CHISELED_TUFF_BRICKS,
+    /* 1.5: per new wood: bark, log top, stripped side and top, planks, leaves, sapling, door, trapdoor, sign */
+    T_JUNGLE_SIDE, T_JUNGLE_LOG_TOP, T_STRIPPED_JUNGLE, T_STRIPPED_JUNGLE_TOP, T_JUNGLE_PLANKS, T_JUNGLE_LEAVES,
+    T_JUNGLE_SAPLING, T_JUNGLE_DOOR_LOW, T_JUNGLE_DOOR_TOP, T_JUNGLE_TRAPDOOR, T_JUNGLE_SIGN, T_ACACIA_SIDE,
+    T_ACACIA_LOG_TOP, T_STRIPPED_ACACIA, T_STRIPPED_ACACIA_TOP, T_ACACIA_PLANKS, T_ACACIA_LEAVES, T_ACACIA_SAPLING,
+    T_ACACIA_DOOR_LOW, T_ACACIA_DOOR_TOP, T_ACACIA_TRAPDOOR, T_ACACIA_SIGN, T_DARK_OAK_SIDE, T_DARK_OAK_LOG_TOP,
+    T_STRIPPED_DARK_OAK, T_STRIPPED_DARK_OAK_TOP, T_DARK_OAK_PLANKS, T_DARK_OAK_LEAVES, T_DARK_OAK_SAPLING, T_DARK_OAK_DOOR_LOW,
+    T_DARK_OAK_DOOR_TOP, T_DARK_OAK_TRAPDOOR, T_DARK_OAK_SIGN, T_BIRCH_TRAPDOOR, T_BIRCH_SIGN, T_SPRUCE_TRAPDOOR,
+    T_SPRUCE_SIGN,
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -166,12 +186,15 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
 #define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
 #define IS_NEAR_PLANT_TEX(t) (((t) >= T_TALL_GRASS && (t) <= T_PLANT_LAST) || (t) == T_FERN)   /* 0.9: the fern too */
 /* 1.5: one table for the woods. A part a wood doesn't have yet is 0 (B_AIR) */
-enum { WOOD_OAK, WOOD_BIRCH, WOOD_SPRUCE, WOOD_N };
+enum { WOOD_OAK, WOOD_BIRCH, WOOD_SPRUCE, WOOD_JUNGLE, WOOD_ACACIA, WOOD_DARK_OAK, WOOD_N };
 enum { WP_LOG, WP_STRIPPED, WP_PLANKS, WP_LEAVES, WP_SAPLING, WP_SLAB, WP_STAIRS, WP_FENCE, WP_GATE, WP_DOOR,
-       WP_BUTTON, WP_PLATE, WP_TRAPDOOR, WP_SIGN, WP_WALL_SIGN, WP_N, WP_NONE = 255 };
+       WP_BUTTON, WP_PLATE, WP_TRAPDOOR, WP_SIGN, WP_WALL_SIGN, WP_BARK, WP_STRIPPED_BARK, WP_N, WP_NONE = 255 };
 typedef struct {
     const char *name;                  /* "oak", as in the ids */
+    const char *display;               /* "Oak", as on screen */
     bid_t part[WP_N];
+    uint16_t tex[11];                  /* bark, log top, stripped side and top, planks, leaves, sapling, door low and top, trapdoor, sign */
+    uint8_t pitch;                     /* the knock of its wood, 128 = oak's */
 } Wood;
 extern const Wood WOODS[WOOD_N];
 extern uint8_t WOOD_OF_[], WOOD_PART_[];  /* by default state id, filled by registry_init; 255 = not wood */
@@ -197,6 +220,11 @@ extern uint8_t WOOD_OF_[], WOOD_PART_[];  /* by default state id, filled by regi
 #define IS_GATE(b)   (WOOD_PART(b) == WP_GATE)                               /* 1.4: default states only */
 #define IS_BUD(b)    ((b) >= B_SMALL_AMETHYST_BUD && (b) <= B_LARGE_AMETHYST_BUD)            /* 1.4.1 */
 #define IS_STRIPPED_LOG(b) (WOOD_PART(b) == WP_STRIPPED)         /* 1.4: default states only */
+#define IS_TRAPDOOR(b) (WOOD_PART(b) == WP_TRAPDOOR)             /* 1.5: one of each wood; default states only */
+#define IS_SIGN_POST(b) (WOOD_PART(b) == WP_SIGN)
+#define IS_WALL_SIGN(b) (WOOD_PART(b) == WP_WALL_SIGN)
+#define IS_SIGN(b)   (IS_SIGN_POST(b) || IS_WALL_SIGN(b))
+#define IS_BARK(b)   (WOOD_PART(b) == WP_BARK)
 #define IS_RAIL(b)   ((b) == B_RAIL || (b) == B_POWERED_RAIL || (b) == B_DETECTOR_RAIL)           /* 0.9: default states only */
 #define IS_WOOL(b)   ((b) == B_WOOL || ((b) >= B_ORANGE_WOOL && (b) <= B_BLACK_WOOL))        /* 0.8 */
 #define WOOL_OF(c)   ((c) ? B_ORANGE_WOOL + (c) - 1 : B_WOOL)                                /* colour 0..15 */

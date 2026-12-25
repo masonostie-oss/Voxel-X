@@ -251,7 +251,7 @@ int app_icon_geom(int b, IconGeom *g)
             if (state_base((bid_t)s) == b && BLOCKS[s].tex[4] != bi->tex[4]) { g->tex_top = BLOCKS[s].tex[4]; break; }
         return g->kind = ICON_DOOR;
     }
-    if (b == B_SIGN) return g->kind = ICON_SIGN;
+    if (IS_SIGN_POST(b)) return g->kind = ICON_SIGN;
     if (b == B_LEVER) return ICON_FLAT;            /* drawn by hand in build_block_icon: a picture */
     if (IS_BUTTON(b)) {                            /* a small button, not its whole texture */
         static const uint8_t SMALL[1][6] = { { 1, 1, 1, 3, 2, 3 } };
@@ -300,15 +300,16 @@ static void build_block_icon(int b)
         blk_kind[b] = 2;
         return;
     }
-    if (b == B_SIGN) {                             /* 0.8: a board on a post */
+    if (IS_SIGN_POST(b)) {                         /* 0.8: a board on a post */
+        int ts = BLOCKS[b].tex[4];
         for (sy = 1; sy < 16; sy++) for (sx = 1; sx < 15; sx++) {
-            uint16_t p = tex_px[T_SIGN][sy * 16 + sx];
+            uint16_t p = tex_px[ts][sy * 16 + sx];
             if (sy <= 9) out[sy * 16 + sx] = (sy == 1 || sy == 9 || sx == 1 || sx == 14) ? shade_px(p, 22) : p;
             else if (sx == 7 || sx == 8) out[sy * 16 + sx] = shade_px(tex_px[T_LOG_SIDE][sy * 16 + sx], sx == 8 ? 20 : 26);
         }
         for (sx = 4; sx < 12; sx += 1) if (sx != 7 && sx != 11) {   /* a few lines of writing */
-            out[4 * 16 + sx] = shade_px(tex_px[T_SIGN][4 * 16 + sx], 10);
-            if (sx < 10) out[6 * 16 + sx] = shade_px(tex_px[T_SIGN][6 * 16 + sx], 10);
+            out[4 * 16 + sx] = shade_px(tex_px[ts][4 * 16 + sx], 10);
+            if (sx < 10) out[6 * 16 + sx] = shade_px(tex_px[ts][6 * 16 + sx], 10);
         }
         blk_kind[b] = 2;
         return;
@@ -1538,6 +1539,8 @@ static item_t pick_of(bid_t b)
 {
     switch (state_base(b)) {
     case B_WALL_SIGN: return B_SIGN;
+    case B_BIRCH_WALL_SIGN: case B_SPRUCE_WALL_SIGN: case B_JUNGLE_WALL_SIGN: case B_ACACIA_WALL_SIGN: case B_DARK_OAK_WALL_SIGN:
+        return WOOD_BLOCK(WOOD_OF(state_base(b)), WP_SIGN);   /* 1.5 */
     case B_WIRE: return I_REDSTONE;
     case B_WHEAT: return I_SEEDS;
     case B_FARMLAND: return B_DIRT;
@@ -2585,11 +2588,22 @@ static const char *const G_NAME[G_COUNT] = { "Ready", "Build", "Home", "Color", 
 #define ROWS_END 0xFFFF
 static const item_t ITEM_ROWS[] = {
     GROUP(G_BUILD),
-    B_LOG, B_PLANKS, B_PLANK_SLAB, B_PLANK_STAIRS, B_DOOR, B_WOOD_PLATE, B_FENCE, B_OAK_GATE, B_TRAPDOOR, B_STRIPPED_OAK_LOG, ROW,
-    B_BIRCH_LOG, B_BIRCH_PLANKS, B_BIRCH_SLAB, B_BIRCH_STAIRS, B_BIRCH_DOOR, B_BIRCH_PLATE, B_BIRCH_FENCE, B_BIRCH_GATE, B_BIRCH_BUTTON,
-    B_STRIPPED_BIRCH_LOG, ROW,
-    B_SPRUCE_LOG, B_SPRUCE_PLANKS, B_SPRUCE_SLAB, B_SPRUCE_STAIRS, B_SPRUCE_DOOR, B_SPRUCE_PLATE, B_SPRUCE_FENCE, B_SPRUCE_GATE,
-    B_SPRUCE_BUTTON, B_STRIPPED_SPRUCE_LOG, ROW,
+    B_LOG, B_PLANKS, B_PLANK_SLAB, B_PLANK_STAIRS, B_FENCE,
+    B_OAK_GATE, B_DOOR, B_TRAPDOOR, B_STRIPPED_OAK_LOG, B_OAK_BARK, ROW,
+    B_BIRCH_LOG, B_BIRCH_PLANKS, B_BIRCH_SLAB, B_BIRCH_STAIRS, B_BIRCH_FENCE,
+    B_BIRCH_GATE, B_BIRCH_DOOR, B_BIRCH_TRAPDOOR, B_STRIPPED_BIRCH_LOG, B_BIRCH_BARK, ROW,
+    B_SPRUCE_LOG, B_SPRUCE_PLANKS, B_SPRUCE_SLAB, B_SPRUCE_STAIRS, B_SPRUCE_FENCE,
+    B_SPRUCE_GATE, B_SPRUCE_DOOR, B_SPRUCE_TRAPDOOR, B_STRIPPED_SPRUCE_LOG, B_SPRUCE_BARK, ROW,
+    B_JUNGLE_LOG, B_JUNGLE_PLANKS, B_JUNGLE_SLAB, B_JUNGLE_STAIRS, B_JUNGLE_FENCE,
+    B_JUNGLE_GATE, B_JUNGLE_DOOR, B_JUNGLE_TRAPDOOR, B_STRIPPED_JUNGLE_LOG, B_JUNGLE_BARK, ROW,
+    B_ACACIA_LOG, B_ACACIA_PLANKS, B_ACACIA_SLAB, B_ACACIA_STAIRS, B_ACACIA_FENCE,
+    B_ACACIA_GATE, B_ACACIA_DOOR, B_ACACIA_TRAPDOOR, B_STRIPPED_ACACIA_LOG, B_ACACIA_BARK, ROW,
+    B_DARK_OAK_LOG, B_DARK_OAK_PLANKS, B_DARK_OAK_SLAB, B_DARK_OAK_STAIRS, B_DARK_OAK_FENCE,
+    B_DARK_OAK_GATE, B_DARK_OAK_DOOR, B_DARK_OAK_TRAPDOOR, B_STRIPPED_DARK_OAK_LOG, B_DARK_OAK_BARK, ROW,
+    B_STRIPPED_OAK_BARK, B_STRIPPED_BIRCH_BARK, B_STRIPPED_SPRUCE_BARK, B_STRIPPED_JUNGLE_BARK, B_STRIPPED_ACACIA_BARK, B_STRIPPED_DARK_OAK_BARK, ROW,
+    B_WOOD_PLATE, B_BIRCH_PLATE, B_SPRUCE_PLATE, B_JUNGLE_PLATE, B_ACACIA_PLATE, B_DARK_OAK_PLATE, ROW,   /* 1.5: a row to a wood, then a row to a part */
+    B_OAK_BUTTON, B_BIRCH_BUTTON, B_SPRUCE_BUTTON, B_JUNGLE_BUTTON, B_ACACIA_BUTTON, B_DARK_OAK_BUTTON, ROW,
+    B_SIGN, B_BIRCH_SIGN, B_SPRUCE_SIGN, B_JUNGLE_SIGN, B_ACACIA_SIGN, B_DARK_OAK_SIGN, ROW,
     B_COBBLE, B_COBBLE_SLAB, B_COBBLE_STAIRS, B_COBBLE_WALL, B_MOSSY_COBBLE, B_MOSSY_COBBLE_SLAB, B_MOSSY_COBBLE_STAIRS, B_MOSSY_COBBLE_WALL, ROW,
     B_STONE, B_STONE_PLAIN_SLAB, B_STONE_STAIRS, B_STONE_PLATE, B_BUTTON, B_SMOOTH_STONE, B_STONE_SLAB, ROW,   /* 1.4: a row to a stone */
     B_STONE_BRICKS, B_STONE_BRICK_SLAB, B_STONE_BRICK_STAIRS, B_STONE_BRICK_WALL, B_MOSSY_STONE_BRICKS, B_MOSSY_STONE_BRICK_SLAB,
@@ -2616,7 +2630,7 @@ static const item_t ITEM_ROWS[] = {
     GROUP(G_HOME),
     B_TABLE, B_FURNACE, B_STONECUTTER, B_CHEST, B_BED, B_JUKEBOX, B_NOTE_BLOCK, ROW,
     B_TORCH, B_LAMP, B_JACK_O_LANTERN, ROW,
-    B_LADDER, B_SIGN, B_PAINTING, ROW,
+    B_LADDER, B_PAINTING, ROW,
     I_DISC_13, I_DISC_CAT,
     GROUP(G_COLOR),
     B_WOOL, B_LIGHT_GRAY_WOOL, B_GRAY_WOOL, B_BLACK_WOOL, B_BROWN_WOOL, B_RED_WOOL, B_ORANGE_WOOL, B_YELLOW_WOOL, ROW,
@@ -2631,7 +2645,8 @@ static const item_t ITEM_ROWS[] = {
     GROUP(G_NATURE),
     B_GRASS, B_DIRT, B_SAND, B_GRAVEL, B_CLAY, B_SNOW, B_SNOW_LAYER, B_ICE, B_OBSIDIAN, B_BEDROCK, ROW,
     B_DIRT_PATH, B_COARSE_DIRT, B_PODZOL, B_ROOTED_DIRT, B_RED_SAND, ROW,                                   /* 1.4 */
-    B_LEAVES, B_BIRCH_LEAVES, B_SPRUCE_LEAVES, B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, ROW,
+    B_LEAVES, B_BIRCH_LEAVES, B_SPRUCE_LEAVES, B_JUNGLE_LEAVES, B_ACACIA_LEAVES, B_DARK_OAK_LEAVES, ROW,
+    B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, B_JUNGLE_SAPLING, B_ACACIA_SAPLING, B_DARK_OAK_SAPLING, ROW,
     B_TALL_GRASS, B_FERN, B_DEAD_BUSH, B_DANDELION, B_ROSE, B_SUGAR_CANE, B_CACTUS, B_PUMPKIN, B_BROWN_MUSHROOM, B_RED_MUSHROOM, ROW,
     B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, ROW,
     B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD,
