@@ -19,7 +19,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.5"
+#define VERSION "1.5.1"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -2682,7 +2682,16 @@ static const item_t ITEM_ROWS[] = {
     ROWS_END
 };
 
-static struct { int bag, bag_table, grp, scroll, fresh, at; item_t shown, at_press; int over; } V;   /* the item screens' own state */
+static struct { int bag, bag_table, grp, scroll, fresh, at; item_t shown, at_press; int over; int wood; } V;   /* the item screens' own state; wood: 1.5 sweep, the wood Craft shows */
+
+/* 1.5 sweep: the wood of a wooden thing (a part of a wood or a boat), or -1 */
+static int wood_of_item(item_t it)
+{
+    if (it < B_COUNT && WOOD_OF(it) < WOOD_N) return WOOD_OF(it);
+    return IS_BOAT_ITEM(it) ? BOAT_WOOD(it) : -1;
+}
+/* in Craft's Build group, the first row is one log a wood: the wood picker */
+static int wood_pick_cell(item_t it) { return !A.sim.creative && it < B_COUNT && WOOD_PART(it) == WP_LOG; }
 #define PANEL COL(4, 4, 5)
 #define TILE  COL(9, 9, 11)
 #define TILE_OFF COL(6, 6, 7)
@@ -2740,6 +2749,10 @@ static int cells_of(item_t *out, int most, int cols)
         while (n % cols) out[n++] = 0;
         return n / cols;
     }
+    if (craft && !flow && V.grp == G_BUILD) {            /* 1.5 sweep: the wood picker, then that wood's things only */
+        for (k = 0; k < WOOD_N && n < most; k++) out[n++] = WOOD_BLOCK(k, WP_LOG);
+        while (n % cols && n < most) out[n++] = 0;
+    }
     for (i = 0; ITEM_ROWS[i] != ROWS_END; i++) {
         item_t it = ITEM_ROWS[i];
         if (it >= GROUP(0) || it == ROW) {
@@ -2750,6 +2763,7 @@ static int cells_of(item_t *out, int most, int cols)
         if (A.search[0]) { if (!name_has(it, A.search)) continue; }
         else if (g != V.grp && !(craft && V.grp == G_BUILD && g == G_NATURE)) continue;
         if (craft) {
+            if (!flow && wood_of_item(it) >= 0 && wood_of_item(it) != V.wood) continue;   /* 1.5 sweep: another wood's */
             if (recipe_for(it) < 0) {                       /* nothing makes it: left out, but the colors keep their columns */
                 if (V.grp == G_COLOR && !flow && n < most) out[n++] = 0;
                 continue;
@@ -2894,7 +2908,7 @@ static void item_grid(const Input *in, Canvas *c, int x, int y, int cols, int vi
     if (V.scroll > top_most) V.scroll = top_most;
     if (V.scroll < 0) V.scroll = 0;
     fill(c, x - 2, y - 2, cols * sz + 3, vis * sz + 3, PANEL);
-    if (!creative && !V.shown && rows) V.shown = cell[0];
+    if (!creative && !V.shown && rows) for (i = 0; i < rows * cols && !V.shown; i++) if (cell[i] && !wood_pick_cell(cell[i])) V.shown = cell[i];
     for (k = 0; k < 2; k++) for (i = 0; i < cols * vis; i++) {      /* the taps first, so what is drawn is what is picked now */
         int tx = x + i % cols * sz, ty = y + i / cols * sz, r, ok, at = V.scroll * cols + i;
         item_t it = at < rows * cols ? cell[at] : 0;
@@ -2903,6 +2917,11 @@ static void item_grid(const Input *in, Canvas *c, int x, int y, int cols, int vi
         if (k) {
             on = V.over == it;
             ok = creative || makeable(it);
+            if (wood_pick_cell(it)) {                    /* 1.5 sweep: the picked wood is lit */
+                tile(c, tx, ty, sz, WOOD_OF(it) == V.wood ? COL(9, 20, 8) : on ? COL(14, 14, 16) : TILE, on || WOOD_OF(it) == V.wood);
+                item_icon_at(c, tx + (sz - 17) / 2, ty + (sz - 17) / 2, it, 0);
+                continue;
+            }
             tile(c, tx, ty, sz, V.shown == it && !creative ? COL(9, 20, 8) : on ? COL(14, 14, 16) : ok ? TILE : TILE_OFF, on);
             item_icon_at(c, tx + (sz - 17) / 2, ty + (sz - 17) / 2, it, !ok);
             continue;
@@ -2910,6 +2929,11 @@ static void item_grid(const Input *in, Canvas *c, int x, int y, int cols, int vi
         if (V.fresh) { A.focus = A.nbtn; V.fresh = 0; }      /* a new screen starts on the first thing */
         if (keep >= 0 && i <= keep && i / cols == keep / cols) A.focus = A.nbtn;   /* the last thing in the row up to that column */
         hit = hit_area(tx, ty, sz, sz, &on);
+        if (wood_pick_cell(it)) {                        /* 1.5 sweep: picking a wood shows its things */
+            if (on) { V.at = i; V.over = it; }
+            if (hit) { sound_click(); if (V.wood != WOOD_OF(it)) { V.wood = WOOD_OF(it); V.shown = 0; } }
+            continue;
+        }
         if (on) { V.at = i; V.over = it; if (!creative) V.shown = it; }
         if (!hit) continue;
         sound_click();
@@ -2947,7 +2971,10 @@ static int inv_screen(const Input *in, Canvas *bot)
     int *tab = AT_BENCH() ? &V.bag_table : &V.bag;   /* a table opens on Craft; your own items on the tab you left */
     if (box) w = 252;
     x = (bot->w - w) / 2; r = x + w; wide = w >= 320;
-    if (!A.prev_nbtn) { V.at = -1; V.bag_table = 0; V.fresh = 1; ready.n = 0; V.shown = V.at_press = 0; }   /* just opened */
+    if (!A.prev_nbtn) {                                   /* just opened: Craft shows the wood you carry (1.5 sweep) */
+        V.at = -1; V.bag_table = 0; V.fresh = 1; ready.n = 0; V.shown = V.at_press = 0;
+        if (wood_of_item(sim_held(&A.sim)) >= 0) V.wood = wood_of_item(sim_held(&A.sim));
+    }
     recipes_look();
     if (in->ptr_down && !A.was_down) V.at_press = V.shown;
     if (creative && V.grp == G_READY) V.grp = G_BUILD;

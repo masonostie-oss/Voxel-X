@@ -3,6 +3,11 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.5.1, what 1.5 left out
+- **Wood picker** (app.c): `V.wood`, set from the held item when the screen opens; `cells_of` puts the six logs first in Craft's Build group and leaves out other woods' parts and boats; `wood_pick_cell` marks them in `item_grid`.
+- **Knock per wood:** `sim_sound_block` puts a non-oak wood in the sound arg's high bits (oak stays MAT_WOOD); `play_of` scales the pitch by `WOODS[w].pitch` / 128; `mat_colour` masks the bits off.
+- Sim digest unchanged (sounds aren't hashed). Test: the wood picker in test_app; the Build rows count is 23.
+
 ## Voxel X 1.5, new woods
 - **One wood table** (`WOODS[]` in blocks.c, `Wood` in core.h): six woods, each with its 17 parts (`WP_*`) and 11 textures. `WOOD_PART`, `WOOD_OF` and `WOOD_BLOCK` replace the old per-wood checks; `IS_LOG`, `IS_PLANKS`, `IS_FENCE` and the rest go through the table. Recipes come from `WOOD_SET`, `BARK_SET` and `CUT_SET`; burn values from a loop.
 - **67 blocks** after B_TUFF_BRICK_WALL (B_COUNT 341): the three new woods' 15 parts each in WP order, the oak button, birch and spruce trapdoors and signs, 12 bark blocks, vines, lily pads and cocoa. 42 textures (T_COUNT 329). 11 items: five boats and six chest boats. New parts copy their model part's states (`wood_copy_states`), and `woods_init` runs from `registry_init`.

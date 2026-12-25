@@ -2256,10 +2256,10 @@ static void item_screens(void)
     /* the d-pad goes down past what shows: Build has more rows here than fit */
     press(K_CRAFT);
     tap(22, 55);                                     /* Build */
-    tap(60, 35);
-    for (i = 0; i < 60 && app_item_shown() != B_GLOWSTONE; i++) press(K_MDOWN);   /* 1.3: was 7. 1.4: 11. 1.4.1: 20. 1.5: 28, a row to each wood and part */
+    tap(60, 55);
+    for (i = 0; i < 60 && app_item_shown() != B_GLOWSTONE; i++) press(K_MDOWN);   /* 1.3: was 7. 1.4: 11. 1.4.1: 20. 1.5: 28, a row to each wood and part. 1.5 sweep: 23, one wood at a time */
     printf("  build rows: %d presses down to the last\n", i);
-    CHECK(app_item_shown() == B_GLOWSTONE && i == 28);   /* its last row */
+    CHECK(app_item_shown() == B_GLOWSTONE && i == 23);   /* its last row */
     for (k = i, i = 0; i < k; i++) press(K_MUP);
     CHECK(app_item_shown() == B_PLANKS);
     press(K_CRAFT);
@@ -2572,8 +2572,8 @@ int main(int argc, char **argv)
         press(K_CRAFT);
         tap(26, 12);                                 /* 1.2.5: the Craft tab */
         tap(22, 55);                                 /* Build */
-        tap(120, 95);                                /* something else first (a slab), then */
-        tap(60, 35);                                 /* the first picture, oak planks: a first tap only shows what it needs */
+        tap(80, 55);                                 /* something else first (the oak slab), then */
+        tap(60, 55);                                 /* 1.5 sweep: under the wood picker's row, oak planks: a first tap only shows what it needs */
         CHECK(app_item_shown() == B_PLANKS && inv_count(&s->inv, B_LOG) == 2);
         dump("build/t_app/book.raw", is_ds ? bot_px : top_px);   /* a picture of the screen, to look at */
         if (is_ds) dump("build/t_app/sheet.raw", top_px);         /* and the DSi's top screen beside it */
@@ -2581,9 +2581,16 @@ int main(int argc, char **argv)
         CHECK(inv_count(&s->inv, B_LOG) == 0);
         CHECK(inv_count(&s->inv, B_PLANKS) == 8);
         CHECK(slots_add(s->inv.s, INV_N, B_LOG, 1) == 0);
-        tap(60, 35);                                 /* a second tap on it: makes one */
+        tap(60, 55);                                 /* a second tap on it: makes one */
         CHECK(inv_count(&s->inv, B_LOG) == 0);
         CHECK(inv_count(&s->inv, B_PLANKS) == 12);
+        tap(80, 35);                                 /* 1.5 sweep: the wood picker's second log, birch: Build shows birch things */
+        tap(60, 55);
+        CHECK(app_item_shown() == B_BIRCH_PLANKS);
+        tap(60, 35);                                 /* and back to oak */
+        tap(60, 55);
+        CHECK(app_item_shown() == B_PLANKS);
+        printf("wood picker ok\n");
         if (!is_ds) {                                /* search: finds planks in any tab */
             CHECK(slots_add(s->inv.s, INV_N, B_LOG, 1) == 0);
             tap(22, 139);                            /* Tools: no planks there */

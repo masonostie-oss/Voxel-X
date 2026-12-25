@@ -4,6 +4,12 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.5.1, what 1.5 left out (2026-12-25)
+- **Wood picker:** Craft's Build group starts with a row of the six logs. Pick one and the list shows that wood's planks, slabs, stairs, fences, doors and the rest, instead of all six at once. It starts on the wood you're holding.
+- **Each wood knocks in its own voice:** steps, digging, breaking and placing on birch, spruce, jungle, acacia and dark oak each sound a little higher or lower than oak.
+- Swamp vines wait for 1.6's new land, because adding them now would change worlds already made with 1.5's terrain.
+- Worlds and replays from 1.5 work as before.
+
 ### 1.5, new woods (2026-12-25)
 - **Three new woods:** jungle, acacia and dark oak, each with its log, stripped log, planks, leaves, sapling, slab, stairs, fence, gate, door, trapdoor, button, pressure plate and sign. Birch and spruce get their own trapdoors and signs too, and oak gets a wooden button.
 - **Bark blocks:** four logs make four bark blocks with the log's side on every face, for all six woods. An axe strips them, as it strips logs.
