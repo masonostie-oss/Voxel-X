@@ -171,7 +171,7 @@ static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, an
 static ViewAuto view_auto;             /* 1.2.4: the Auto view */
 static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
 static QuadView qview;                    /* 1.2.4: the same, as tables (quad_view_in) */
-#define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y)
+#define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * SECS_TALL)   /* 1.6.2: a tall world's 24 */
 static Visible vis[MAX_VIS];
 
 
@@ -182,7 +182,7 @@ static int gather(const Scene *sc)
     for (i = 0; i < w->dim * w->dim; i++) {
         const Column *c = &w->cols[i];
         if (!c->loaded) continue;
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        for (sy = W_SY0(w); sy < W_SY1(w); sy++) {
             const SecSlot *s = c->sec[sy];
             Visible v;
             int32_t dx, dy, dz;

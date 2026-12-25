@@ -7347,6 +7347,81 @@ static void test_packed161(void)
     CHECK(ok && most * 3 < w->dim * w->dim * WORLD_SECS_Y * 12, "1.6.1: loaded land takes under a third of what it took before");
 }
 
+/* 1.6.2: tall worlds. A world plays from -96 to 287; light, meshes and loading work over all 24 sections, the
+ * stepped light agrees with the one-go pass cell for cell, and the DSi's 49 columns fit its pool */
+static void test_tall162(void)
+{
+    World *a = new_world(3, 4500), *b = new_world(2, 6000);
+    static uint8_t want[SECS_TALL][SEC_CELLS];
+    Column *c;
+    int sy, bad = 0, ok = 1, y, most = 0, spots;
+    world_reset(a, 77, NULL);
+    world_set_height(a, TALL_Y0, TALL_HEIGHT);
+    a->gen = GEN_VERSION;
+    world_set_center(a, 0, 0);
+    fill(a);
+    c = world_column(a, 0, 0);
+    ok &= c && world_get(a, 5, -96, 5) == B_BEDROCK && world_get(a, 5, -40, 5) == B_STONE && world_get(a, 5, 2, 5) != B_BEDROCK
+          && world_get(a, 5, 280, 5) == B_AIR && world_get(a, 5, -97, 5) == B_BEDROCK && world_get(a, 5, 288, 5) == B_AIR;
+    CHECK(ok, "1.6.2: a tall world has bedrock at -96, stone down to it and open sky up to 287");
+    ok = (world_light(a, 5, 287, 5) >> 4) == 15 && world_light(a, 5, -40, 5) == 0;
+    CHECK(ok, "1.6.2: full sun at the top and dark deep down");
+    for (y = -60; y <= -50; y++) world_set(a, 6, y, 6, B_AIR);   /* a shaft deep down with a torch in it */
+    world_set(a, 6, -60, 6, B_TORCH);
+    ok = (world_light(a, 6, -59, 6) & 15) == 13 && (world_light(a, 6, -55, 6) & 15) == 9;
+    CHECK(ok, "1.6.2: a torch at -60 lights the shaft above it");
+    world_mesh_step(a, 1000);
+    CHECK(c->sec[-4]->quads > 0, "1.6.2: a section below 0 has a mesh");
+    random_edits(a, 300, 5);
+    for (y = -90; y < -80; y++) world_set(a, 3, y, 3, y & 1 ? B_LAVA : B_AIR);
+    for (sy = W_SY0(a); sy < W_SY1(a); sy++) sec_light_fill(a, &c->sec[sy]->s, 0);
+    light_column_once(a, c);
+    for (sy = W_SY0(a); sy < W_SY1(a); sy++) memcpy(want[sy + SEC_BELOW], TL(&c->sec[sy]->s), SEC_CELLS);
+    for (sy = W_SY0(a); sy < W_SY1(a); sy++) sec_light_fill(a, &c->sec[sy]->s, 0);
+    light_column(a, c);
+    for (sy = W_SY0(a); sy < W_SY1(a); sy++) bad += memcmp(want[sy + SEC_BELOW], TL(&c->sec[sy]->s), SEC_CELLS) != 0;
+    CHECK(!bad, "1.6.2: in a tall column the stepped light is the one-go pass's, cell for cell");
+    world_reset(b, 77, NULL);
+    world_set_height(b, TALL_Y0, TALL_HEIGHT);
+    b->gen = GEN_VERSION;
+    world_set_center(b, 3, -2);
+    fill(b);
+    world_set_center(b, 0, 0);
+    fill(b);
+    world_reset(a, 77, NULL);                           /* the same land, loaded the other way */
+    world_set_height(a, TALL_Y0, TALL_HEIGHT);
+    a->gen = GEN_VERSION;
+    world_set_center(a, 0, 0);
+    fill(a);
+    {
+        int dx, dz;
+        for (dz = -1; dz <= 1; dz++) for (dx = -1; dx <= 1; dx++) {
+            Column *p = world_column(a, dx, dz), *q = world_column(b, dx, dz);
+            if (!p || !q) { bad++; continue; }
+            for (sy = W_SY0(a); sy < W_SY1(a); sy++) {
+                bad += memcmp(TB(&p->sec[sy]->s), TB(&q->sec[sy]->s), SEC_CELLS * sizeof(bid_t)) != 0;
+                if (!dx && !dz) bad += memcmp(TL(&p->sec[sy]->s), TL(&q->sec[sy]->s), SEC_CELLS) != 0;
+            }
+        }
+    }
+    CHECK(!bad, "1.6.2: a tall world's blocks and light are the same whatever order it loads in");
+    bad = 0;
+    for (spots = 0; spots < 6; spots++) {               /* the DSi's view of tall land */
+        int u;
+        world_reset(a, 9000 + (uint64_t)spots, NULL);
+        world_set_height(a, TALL_Y0, TALL_HEIGHT);
+        a->gen = GEN_VERSION;
+        world_set_center(a, spots * 500 - 1500, spots * 300);
+        fill(a);
+        u = sec_pool_used(a) * (SEC_PAGE / 2) / 1024;
+        if (u > most) most = u;
+        bad += a->pool_short || a->pool.low;
+    }
+    printf("  tall 1.6.2: the DSi's 49 tall columns take %d KB at most, of a pool of %d KB\n", most, a->pool.n * SEC_PAGE / 1024);
+    CHECK(!bad, "1.6.2: tall land at six spots fits the DSi's pool");
+    free(a); free(b);
+}
+
 static void test_woods15(void)
 {
     static Sim s;
@@ -7512,7 +7587,6 @@ static void test_tall123(void)
     World *w = new_world(2, 6000);
     static Sim s, t;
     static Save sv;
-    static SecSlot lo, hi;
     static bid_t lob[SEC_CELLS], hib[SEC_CELLS];
     static bid_t got[SEC_CELLS];
     static uint8_t buf[SIM_PACK_BYTES];
@@ -7524,26 +7598,34 @@ static void test_tall123(void)
     CHECK(system("rm -rf build/t_t123 build/t_r123") == 0, "clear");
     mkdir("build/t_t123", 0777);
     mkdir("build/t_r123", 0777);
-    /* tall storage */
-    memset(&m, 0, sizeof(m)); m.seed = 9; m.height = 384; m.min_y = -64; strcpy(m.name, "Tall");
-    CHECK(save_create(&sv, "build/t_t123", &m) && sv.sec_lo == -4 && sv.sec_rows == 24, "a 384-tall world's save holds sections -4 to 19");
+    /* tall storage. 1.6.2: a tall world plays from -96 to 287, sections -6 to 17, and saves and opens as one */
+    memset(&m, 0, sizeof(m)); m.seed = 9; m.height = TALL_HEIGHT; m.min_y = TALL_Y0; strcpy(m.name, "Tall");
+    CHECK(save_create(&sv, "build/t_t123", &m) && sv.sec_lo == -6 && sv.sec_rows == 24, "a 384-tall world's save holds sections -6 to 17");
     world_set_center(w, 0, 0);
     world_reset(w, 9, &sv);
     fill(w);
     c = world_column(w, 0, 0);
-    CHECK(c && !c->sec[-4] && !c->sec[19] && c->sec[0] && c->sec[7], "a column holds the 128 blocks played; the rest are absent");
+    CHECK(c && c->sec[-6] && c->sec[17] && W_Y0(w) == -96 && W_Y1(w) == 288 && w->win_n == 24,
+          "1.6.2: a tall world's column holds -96 to 287");
     for (i = 0; i < SEC_CELLS; i++) { lob[i] = (bid_t)(i % 7 ? B_COBBLE : B_STONE); hib[i] = (bid_t)(i % 5 ? B_AIR : B_GLASS); }
-    sec_pack(w, &lo.s, lob); sec_pack(w, &hi.s, hib);   /* 1.6.1 */
-    c->sec[-4] = &lo; c->sec[19] = &hi;
-    c->unsaved |= SEC_BIT(-4) | SEC_BIT(19) | SEC_BIT(3);
-    CHECK(save_checkpoint(&sv, w, &s), "sections at y -64 and y 304 saved");
-    c->sec[-4] = c->sec[19] = NULL;
-    CHECK(save_open(&sv, "build/t_t123") && sv.readonly && sv.meta.height == 384 && sv.meta.min_y == -64, "reopened (read-only: worlds play 128 tall until 2.0)");
-    ok = save_load_section(&sv, 0, -4, 0, got) == SAVE_OK && !memcmp(got, lob, sizeof(got));
-    ok &= save_load_section(&sv, 0, 19, 0, got) == SAVE_OK && !memcmp(got, hib, sizeof(got));
-    ok &= save_load_section(&sv, 0, 3, 0, got) == SAVE_OK && !memcmp(got, TB(&c->sec[3]->s), sizeof(got));
-    sec_free(w, &lo.s); sec_free(w, &hi.s);
-    CHECK(ok, "and read back the same, with a section in between");
+    for (i = 0; i < SEC_CELLS; i++) {
+        world_set(w, i & 15, -96 + (i >> 8), (i >> 4) & 15, lob[i]);
+        world_set(w, i & 15, 272 + (i >> 8), (i >> 4) & 15, hib[i]);
+    }
+    ok = world_get(w, 3, -96, 0) == lob[3] && world_get(w, 0, 287, 0) == hib[15 << 8] && world_get(w, 0, -97, 0) == B_BEDROCK
+         && world_get(w, 0, 288, 0) == B_AIR;
+    CHECK(ok, "1.6.2: the lowest and highest blocks, -96 and 287, can be reached and set");
+    CHECK(save_checkpoint(&sv, w, &s), "sections at y -96 and y 272 saved");
+    CHECK(save_open(&sv, "build/t_t123") && !sv.readonly && sv.meta.height == 384 && sv.meta.min_y == -96, "reopened, not read-only");
+    ok = save_load_section(&sv, 0, -6, 0, got) == SAVE_OK && !memcmp(got, lob, sizeof(got));
+    CHECK(ok, "the lowest section reads back the same");
+    ok = save_load_section(&sv, 0, 17, 0, got) == SAVE_OK && !memcmp(got, hib, sizeof(got));
+    CHECK(ok, "the highest section reads back the same");
+    ok = save_load_section(&sv, 0, 3, 0, got) != SAVE_DAMAGED;
+    CHECK(ok, "and one in between that was never changed reads back as not saved, or the same");
+    world_reset(w, 9, &sv);
+    fill(w);
+    CHECK(world_get(w, 3, -96, 0) == lob[3] && world_get(w, 0, 287, 0) == hib[15 << 8], "and load back into a tall world");
     /* a world's regions: no fixed most */
     memset(&m, 0, sizeof(m)); m.seed = 9; strcpy(m.name, "Wide");
     CHECK(save_create(&sv, "build/t_r123", &m) && sv.sec_lo == 0 && sv.sec_rows == WORLD_SECS_Y, "a 128-tall world's save as before");
@@ -7710,6 +7792,7 @@ int main(void)
     test_fixes141();
     test_woods15();
     test_packed161();
+    test_tall162();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

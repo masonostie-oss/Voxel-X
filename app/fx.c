@@ -359,7 +359,7 @@ void fx_tick(const World *w, const Sim *s, int level)
         int32_t x = px + (int32_t)(h & ((1u << sh) - 1)) - r, y = py + (int32_t)((h >> 10) & ((1u << sh) - 1)) - r;
         int32_t z = pz + (int32_t)((h >> 20) & ((1u << sh) - 1)) - r;
         bid_t id;
-        if (y < 0 || y >= WORLD_H) continue;
+        if (y < W_Y0(w) || y >= W_Y1(w)) continue;
         id = world_get(w, x, y, z);
         if (id < STATE_MAX && emit[id]) ambient_at(w, x, y, z, emit[id]);
     }

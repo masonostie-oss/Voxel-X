@@ -248,7 +248,7 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
     if (on_ladder && (hit_x || hit_z || (in->fwd > 0 && s * ldx + c * ldz > 1229))) p->vy = PL_CLIMB;
     /* climbing out of water onto a ledge */
     if (p->in_water && in->jump && (hit_x || hit_z)) p->vy = 1400;
-    if (p->y < FXI(-32)) { p->y = FXI(WORLD_H); p->vy = 0; }
+    if (p->y < FXI(W_Y0(w) - 32)) { p->y = FXI(W_Y1(w)); p->vy = 0; }
     return (hit_x ? 1 : 0) | (hit_z ? 2 : 0);
 }
 
@@ -378,7 +378,7 @@ static RayHit ray(const World *w, const Player *p, int liquids)
                 for (k = 0; k < na - 1; k++) {
                     int32_t px2 = at[0], py2 = at[1], pz2 = at[2];
                     at[ax[k]] = N[ax[k]];
-                    if (at[1] < 0 || at[1] >= WORLD_H) { lx = at[0]; ly = at[1]; lz = at[2]; continue; }
+                    if (at[1] < W_Y0(w) || at[1] >= W_Y1(w)) { lx = at[0]; ly = at[1]; lz = at[2]; continue; }
                     id = world_get(w, at[0], at[1], at[2]);
                     if (id != B_AIR && !BLOCKS[id].shape && (!BLOCKS[id].liquid || liquids)) {
                         r.hit = 1; r.x = at[0]; r.y = at[1]; r.z = at[2]; r.px = px2; r.py = py2; r.pz = pz2; r.hy = hy;

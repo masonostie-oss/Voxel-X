@@ -69,7 +69,7 @@ int note_pitch(Sim *s, int32_t x, int32_t y, int32_t z)
 void music_play(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     NotePlay *n;
-    if (y + 1 < WORLD_H && world_get(w, x, y + 1, z) != B_AIR) return;
+    if (y + 1 < W_Y1(w) && world_get(w, x, y + 1, z) != B_AIR) return;
     if (s->note_n >= NOTE_FX_MAX) return;
     n = &s->note_fx[s->note_n++];
     n->x = x; n->y = (int16_t)y; n->z = z;

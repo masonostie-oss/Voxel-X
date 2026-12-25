@@ -20,6 +20,7 @@ void sec_pool_init(SecPool *p, void *mem, int pages)
     p->state = p->mem + (size_t)pages * SEC_PAGE;
     p->n = pages;
     p->used = p->cursor = p->low = 0;
+    p->nfree = pages;
     memset(p->state, PG_FREE, (size_t)pages);
 }
 
@@ -35,6 +36,7 @@ static void *page_take(World *w)
             p->state[i] = PG_WHOLE;
             p->cursor = i + 1 < p->n ? i + 1 : 0;
             p->used += 2;
+            p->nfree--;
             return p->mem + (size_t)i * SEC_PAGE;
         }
     }
@@ -73,10 +75,10 @@ static void give_back(World *w, void *at)
     if (!at) return;
     off = (size_t)((uint8_t *)at - p->mem);
     i = (int)(off / SEC_PAGE);
-    if (p->state[i] == PG_WHOLE) { p->state[i] = PG_FREE; p->used -= 2; return; }
+    if (p->state[i] == PG_WHOLE) { p->state[i] = PG_FREE; p->used -= 2; p->nfree++; return; }
     p->state[i] &= (uint8_t)~(off % SEC_PAGE ? PG_B : PG_A);
     p->used--;
-    if (!(p->state[i] & (PG_A | PG_B))) p->state[i] = PG_FREE;
+    if (!(p->state[i] & (PG_A | PG_B))) { p->state[i] = PG_FREE; p->nfree++; }
 }
 
 int sec_pool_used(const World *w) { return w->pool.used; }   /* in half pages */

@@ -329,9 +329,12 @@ static int write_meta_bytes(const char *dir, uint8_t b[META_LEN])
 int save_create(Save *s, const char *dir, const WorldMeta *m)
 {
     char path[SAVE_PATH_MAX + 32];
+    WorldMeta t = *m;
     join(path, dir, "level.oww");
     remove(path);
-    if (!write_meta(dir, m)) return 0;
+    /* 1.6.2: a new world on the newest terrain is tall, y -96 to 287; older terrains keep 0 to 127 */
+    if (!t.height && t.gen_version >= GEN_TALL) { t.min_y = TALL_Y0; t.height = TALL_HEIGHT; }
+    if (!write_meta(dir, &t)) return 0;
     save_clear(s);
     snprintf(s->dir, sizeof(s->dir), "%s", dir);
     if (!save_read_meta(dir, &s->meta)) return 0;
@@ -804,7 +807,8 @@ int save_open(Save *s, const char *dir)
     m = &s->meta;
     if (m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION) { s->too_new = 1; return 0; }
     if (m->gen_version < 1) return 0;
-    if (m->format > SAVE_FORMAT || m->data_version > DATA_VERSION || m->height != WORLD_H || m->min_y != 0)
+    if (m->format > SAVE_FORMAT || m->data_version > DATA_VERSION
+        || !((m->height == WORLD_H && m->min_y == 0) || (m->height == TALL_HEIGHT && m->min_y == TALL_Y0)))   /* 1.6.2: tall worlds */
         s->readonly = 1;                                /* readable, but never overwrite what we do not fully understand */
 
     join(level, dir, "level.oww");

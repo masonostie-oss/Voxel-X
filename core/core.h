@@ -11,17 +11,28 @@
 #define SEC_N        16
 #define SEC_CELLS    4096
 #define WORLD_SECS_Y 8
-#define WORLD_H      128            /* the height worlds play in (y 0 to 127) */
-/* 1.2.3: the engine holds and saves worlds up to 384 tall, y -64 to 319: sections -4 to 19. Worlds still play in
- * y 0 to WORLD_H - 1 (sections 0 to WORLD_SECS_Y - 1) until 2.0; a column's sections outside that are absent (NULL) */
-#define SEC_BELOW    4              /* engine sections below y 0 */
+#define WORLD_H      128            /* the height of worlds made before 1.6 (y 0 to 127) */
+/* 1.2.3: the engine holds and saves worlds up to 384 tall. 1.6.2: tall worlds play in y -96 to 287 (sections -6 to 17);
+ * each world plays from World.y0 to World.y1 - 1 (W_Y0, W_Y1), sections W_SY0 to W_SY1 - 1, and a column's sections
+ * outside that are absent (NULL). Worlds made before 1.6 keep 0 to 127 */
+#define SEC_BELOW    6              /* engine sections below y 0 (1.6.2: was 4) */
 #define SECS_TALL    24             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
 #define TALL_MIN_Y   (-SEC_BELOW * SEC_N)
 #define TALL_H       (SECS_TALL * SEC_N)
 #define SEC_BIT(sy)  (1u << ((sy) + SEC_BELOW))   /* 1.2.3: a section's bit in Column.unsaved */
+#define TALL_Y0      (-96)          /* 1.6.2: tall new worlds' lowest block and their height */
+#define TALL_HEIGHT  384
+#define GEN_TALL     9              /* 1.6.2: worlds on this terrain and newer are made tall */
+#define W_Y0(w)      ((w)->y0)      /* 1.6.2: a world's lowest y, and one past its highest */
+#define W_Y1(w)      ((w)->y1)
+#define W_SY0(w)     ((w)->y0 >> 4)
+#define W_SY1(w)     ((w)->y1 >> 4)
+#define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
+#define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
 #define SEA_LEVEL    63
-#define GEN_VERSION  8                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+#define GEN_VERSION  9                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
+                                       * 1.6: 9, tall, y -96 to 287 (GEN_TALL).
                                        * Later terrains: the menu scene
                                        * (app/pano.h) is drawn from PANO_GEN: raise it, pick a place and make title-pic again */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
@@ -333,11 +344,14 @@ void     sec_light_fill(struct World *w, Section *s, uint8_t v);   /* every cell
 int      sec_light_compact(struct World *w, Section *s);           /* back to one value if every cell is the same */
 void     sec_free(struct World *w, Section *s);                    /* to air in the dark, its pages back in the pool */
 /* the pool of pages: state per page 0 free, 1 used whole, 2 split in halves (bit 4 the first used, bit 8 the second) */
-typedef struct { uint8_t *mem, *state; int n, used, cursor, low; } SecPool;
+typedef struct { uint8_t *mem, *state; int n, used, cursor, low, nfree; } SecPool;   /* nfree: whole pages free */
 size_t sec_pool_size(int pages);
 void   sec_pool_init(SecPool *p, void *mem, int pages);
 int    sec_pool_used(const struct World *w);   /* in half pages */
-#define SEC_POOL_PAGES(nslots) ((nslots) * 3 + 16)   /* 1.6.1: the most a section can hold (8-bit blocks and a list, light) */
+/* 1.6.2: the pool's pages for so many columns. Measured, a tall column of terrain 9 holds about 9 pages and at most 14,
+ * a 128-tall one about 5 and at most 7; a column only starts loading with room for its worst (COL_PAGES) */
+#define SEC_POOL_PAGES(cols)  ((cols) * 16 + 256)
+#define COL_PAGES(w)          ((w)->win_n * 3 + 8)
 
 /* One merged rectangle of faces. Coordinates are local to the section, in blocks;
  * a FINE quad (a face of a slab, stair or door) has them in quarter blocks instead. */
@@ -388,7 +402,7 @@ typedef struct {
     uint32_t unsaved;                 /* SEC_BIT per section: edited since last checkpoint (1.2.3: 32-bit, for all 24) */
     uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
     uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
-    uint8_t  lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded */
+    uint32_t lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded (1.6.2: from W_SY0) */
     SecSlot *sec_tab[SECS_TALL];      /* 1.2.1: held in World.slots, not inline, so the DSi can keep a window of them */
     SecSlot **sec;                    /* 1.2.3: sec_tab + SEC_BELOW, so sec[sy] for sy -SEC_BELOW..; NULL = absent (air) */
     uint16_t tint[2][17 * 17];        /* 0.9.6: grass and leaf colours (RGB555) at each corner of its blocks, x fastest */
@@ -431,12 +445,15 @@ typedef struct World {
      * absent (NULL). While worlds play 128 tall the window is all of it (0 to 7) on the PC and the DSi, the menu
      * scene's heights included; from 2.0 the DSi's window follows the player through the taller world */
     int      win_lo, win_n;
+    int      y0, y1;                  /* 1.6.2: the world's lowest y and one past its highest (0 and 128 before 1.6) */
     SecPool  pool;                    /* 1.6.1: the pages packed sections are kept in */
+    uint8_t  pool_short;              /* 1.6.2: a column waited for room in the pool (tried again when the centre moves) */
 } World;
 
 size_t world_mem_size(int radius, int chunks);
 void   world_init(World *w, void *mem, int radius, int chunks); /* mem: world_mem_size bytes */
-void   world_reset(World *w, uint64_t seed, Save *save);
+void   world_reset(World *w, uint64_t seed, Save *save);   /* 1.6.2: its height from the save (0 to 127 without one) */
+void   world_set_height(World *w, int y0, int height);   /* 1.6.2: -96 and 384 for a tall world; frees what was loaded */
 void   world_set_center(World *w, int32_t cx, int32_t cz);
 int    world_stream(World *w, int max_columns);  /* returns columns still missing */
 int    world_stream_part(World *w);              /* 0.8.1: one part of a column (a section, or its light); returns columns still missing */
@@ -504,7 +521,8 @@ void light_column(World *w, Column *c);            /* the whole column's light i
 void light_column_once(World *w, Column *c);       /* 0.9.4: 0.9.3's one-go pass, for the tests to check against */
 /* 0.9.4: a new column's light in steps of work units (about a microsecond of the DSi's time each). The column stays
  * unloaded until its last step, which crosses the borders in one go (about LIGHT_BORDER_UNITS) and loads it */
-#define LIGHT_FRESH 0x100                          /* in lamps: the column's light is not set yet (a new column) */
+#define LIGHT_FRESH 0x1000000                      /* in lamps: the column's light is not set yet (a new column); 1.6.2: past 24 bits */
+#define LIGHT_ALL   0xFFFFFF                       /* every section: a bit for each of the column's sections, from its lowest */
 #define LIGHT_BORDER_UNITS 2500
 int    light_begin(World *w, Column *c, int lamps); /* lamps: sections to look for lamps in; returns units used */
 int    light_step(World *w, int units);             /* returns units left over (below 0 when a step ran over) */

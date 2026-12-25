@@ -202,19 +202,20 @@ MapData *map_get(MapStore *ms, uint16_t id, int32_t x, int32_t z)
 }
 
 /* the top block Beta's map shows at (x, z): its height, colour and, for water, how deep it is. -1 if not loaded */
+#define TOP_NONE (-32768)                         /* 1.6.2: not loaded (heights below 0 are real now) */
 static int top_at(const World *w, int32_t x, int32_t z, int *colour, int *depth)
 {
     const Column *c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
     int sy, y, lx = x & 15, lz = z & 15;
-    if (!c) return -1;
-    for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
+    if (!c) return TOP_NONE;
+    for (sy = W_SY1(w) - 1; sy >= W_SY0(w); sy--) {
         const Section *s = &c->sec[sy]->s;
         if (!s->nonair) continue;
         for (y = 15; y >= 0; y--) {
             int k = map_colour_of(sec_get(s, CIDX(lx, y, lz))), h = sy * 16 + y, d = 1, yy;
             if (k == MC_NONE) continue;
             if (k == MC_WATER)
-                for (yy = h - 1; yy >= 0 && d < 16
+                for (yy = h - 1; yy >= W_Y0(w) && d < 16
                      && map_colour_of(sec_get(&c->sec[yy >> 4]->s, CIDX(lx, yy & 15, lz))) == MC_WATER; yy--) d++;
             *colour = k;
             *depth = d;
@@ -223,7 +224,7 @@ static int top_at(const World *w, int32_t x, int32_t z, int *colour, int *depth)
     }
     *colour = MC_NONE;
     *depth = 0;
-    return 0;
+    return W_Y0(w);
 }
 
 int map_explore(MapData *m, const World *w, int32_t x, int32_t z, uint32_t step)
@@ -232,16 +233,16 @@ int map_explore(MapData *m, const World *w, int32_t x, int32_t z, uint32_t step)
     if (!m || IN_NETHER(x)) return 0;
     for (i = (int)(step & 15); i < MAP_W; i += 16) {
         int32_t bx = m->x0 + i, dx = bx - x;
-        int prev = -1, colour, depth;
+        int prev = TOP_NONE, colour, depth;
         if (dx <= -MAP_REACH || dx >= MAP_REACH) continue;
         for (j = 0; j < MAP_W; j++) {
             int32_t bz = m->z0 + j, dz = bz - z;
             int h, shade, px;
-            if (dx * dx + dz * dz >= MAP_REACH * MAP_REACH) { prev = -1; continue; }
-            if (prev < 0) prev = top_at(w, bx, bz - 1, &colour, &depth);   /* the ground just north of it shades it */
+            if (dx * dx + dz * dz >= MAP_REACH * MAP_REACH) { prev = TOP_NONE; continue; }
+            if (prev == TOP_NONE) prev = top_at(w, bx, bz - 1, &colour, &depth);   /* the ground just north of it shades it */
             h = top_at(w, bx, bz, &colour, &depth);
-            if (h < 0) { prev = -1; continue; }         /* not loaded: keep what the map had */
-            if (prev < 0) prev = h;
+            if (h == TOP_NONE) { prev = TOP_NONE; continue; }   /* not loaded: keep what the map had */
+            if (prev == TOP_NONE) prev = h;
             if (colour == MC_WATER) {                   /* Beta: shallow water lighter, deep darker */
                 int d = depth + ((bx + bz) & 1) * 2;
                 shade = d < 5 ? 2 : d > 9 ? 0 : 1;

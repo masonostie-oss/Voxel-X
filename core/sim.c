@@ -202,7 +202,7 @@ static const int8_t PAIR_DX[5] = { 0, -1, 1, 0, 0 }, PAIR_DZ[5] = { 0, 0, 0, -1,
 int chest_pair(const World *w, int32_t x, int32_t y, int32_t z)
 {
     int d;
-    if (y < 0 || y >= WORLD_H || state_base(world_get(w, x, y, z)) != B_CHEST) return CHEST_PAIR_NONE;
+    if (y < W_Y0(w) || y >= W_Y1(w) || state_base(world_get(w, x, y, z)) != B_CHEST) return CHEST_PAIR_NONE;
     for (d = 1; d <= 4; d++) if (state_base(world_get(w, x + PAIR_DX[d], y, z + PAIR_DZ[d])) == B_CHEST) return d;
     return CHEST_PAIR_NONE;
 }
@@ -395,7 +395,7 @@ static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     BlockTick *t;
     int i, d = 0;
-    if (y < 0 || y >= WORLD_H) return;
+    if (y < W_Y0(w) || y >= W_Y1(w)) return;
     if (in_area(s, x, z, 0)) {                         /* loaded for sure: skip blocks that never update */
         d = update_delay(world_get(w, x, y, z));
         if (!d) return;
@@ -426,7 +426,7 @@ static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
     if (s->has_bed && x == s->bed_x && y == s->bed_y && z == s->bed_z && state_base(id) != B_BED) s->has_bed = 0;   /* 0.8: the bed is gone */
     schedule_around(w, s, x, y, z);
     fire_neighbour_changed(w, s, x, y, z);              /* 0.9 */
-    if (BLOCKS[was].liquid == LIQ_WATER && BLOCKS[id].liquid != LIQ_WATER && y + 1 < WORLD_H) {
+    if (BLOCKS[was].liquid == LIQ_WATER && BLOCKS[id].liquid != LIQ_WATER && y + 1 < W_Y1(w)) {
         int k;                                          /* 0.8.2: sugar cane on the ground this water touched looks again */
         for (k = 0; k < 4; k++) {
             int32_t cx = x + (k == 0) - (k == 1), cz = z + (k == 2) - (k == 3);
@@ -537,7 +537,7 @@ static int flow_through(bid_t n, int liq)            /* can the liquid spread in
 static int flow_drop(const World *w, int liq, int32_t x, int32_t y, int32_t z)
 {
     bid_t below = world_get(w, x, y - 1, z);
-    return y > 0 && (liquid_open(below) || BLOCKS[below].liquid == liq);
+    return y > W_Y0(w) && (liquid_open(below) || BLOCKS[below].liquid == liq);
 }
 
 static int flow_cost(const World *w, int liq, int32_t x, int32_t y, int32_t z, int depth, int from)
@@ -592,7 +592,7 @@ static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
         }
     }
     below = world_get(w, x, y - 1, z);
-    if (y > 0 && (liquid_open(below) || (BLOCKS[below].liquid == liq && BLOCKS[below].level && BLOCKS[below].level != LIQ_FALLING))) {
+    if (y > W_Y0(w) && (liquid_open(below) || (BLOCKS[below].liquid == liq && BLOCKS[below].level && BLOCKS[below].level != LIQ_FALLING))) {
         if (below != B_AIR && !BLOCKS[below].liquid) wash_away(w, s, x, y - 1, z, below, (bid_t)liquid_state(liq, LIQ_FALLING));
         else set_block(w, s, x, y - 1, z, (bid_t)liquid_state(liq, LIQ_FALLING));
         return;                                         /* it falls rather than spreading */
@@ -673,7 +673,7 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (b->flags & BF_FALLS) {                          /* sand and gravel: a falling block, or straight down if all are in use */
         int32_t ly = y;
         bid_t at;
-        if (y <= 0 || !(open_cell(at = world_get(w, x, y - 1, z)) || BLOCKS[at].liquid)) return;
+        if (y <= W_Y0(w) || !(open_cell(at = world_get(w, x, y - 1, z)) || BLOCKS[at].liquid)) return;
         if (in_area(s, x, z, 1)) {
             int i;
             for (i = 0; i < FALL_MAX && s->fall[i].id; i++) { }
@@ -684,7 +684,7 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
                 return;
             }
         }
-        while (ly > 0 && (open_cell(at = world_get(w, x, ly - 1, z)) || BLOCKS[at].liquid)) ly--;
+        while (ly > W_Y0(w) && (open_cell(at = world_get(w, x, ly - 1, z)) || BLOCKS[at].liquid)) ly--;
         if (ly == y) return;
         set_block(w, s, x, y, z, B_AIR);
         at = world_get(w, x, ly, z);
@@ -748,17 +748,17 @@ static uint32_t falls_tick(World *w, Sim *s)
         ny = f->y + f->vy;
         if (f->vy > 0) {                                /* 0.9.3: thrown up by a blast: a block above stops it */
             cy = fx_floor(ny + FX_ONE - 1);
-            if (cy >= WORLD_H || BLOCKS[world_get(w, x, cy, z)].solid) f->vy = 0;
+            if (cy >= W_Y1(w) || BLOCKS[world_get(w, x, cy, z)].solid) f->vy = 0;
             else f->y = ny;
             continue;
         }
         cy = fx_floor(ny);
         at = world_get(w, x, cy, z);
-        if (cy >= 0 && (open_cell(at) || BLOCKS[at].liquid)) { f->y = ny; continue; }
+        if (cy >= W_Y0(w) && (open_cell(at) || BLOCKS[at].liquid)) { f->y = ny; continue; }
         ly = cy + 1;                                    /* it lands on top of cy */
         at = world_get(w, x, ly, z);
-        if (ly < WORLD_H && (at == B_AIR || BLOCKS[at].liquid)) set_block(w, s, x, ly, z, f->id);
-        else if (ly < WORLD_H && open_cell(at)) wash_away(w, s, x, ly, z, at, f->id);
+        if (ly < W_Y1(w) && (at == B_AIR || BLOCKS[at].liquid)) set_block(w, s, x, ly, z, f->id);
+        else if (ly < W_Y1(w) && open_cell(at)) wash_away(w, s, x, ly, z, at, f->id);
         else sim_drop_item(s, f->x, f->y, f->z, f->id, 1);   /* something took its place: it breaks into an item */
         s->hash = mix32(s->hash, 0xFA000000u ^ (uint32_t)ly ^ ((uint32_t)x << 8) ^ ((uint32_t)z << 20));
         memset(f, 0, sizeof(*f));
@@ -814,7 +814,7 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
     } else {
         int32_t x = solid->px, y = solid->py, z = solid->pz;
         bid_t at;
-        if (!solid->hit || y < 0 || y >= WORLD_H) return 0;
+        if (!solid->hit || y < W_Y0(w) || y >= W_Y1(w)) return 0;
         at = world_get(w, solid->x, solid->y, solid->z);
         if (BLOCKS[at].flags & BF_REPLACE) { x = solid->x; y = solid->y; z = solid->z; }
         at = world_get(w, x, y, z);
@@ -1480,7 +1480,7 @@ static uint32_t place_door(World *w, Sim *s, const RayHit *r, Slot *k)
 {
     const char *f = look_dir(s);
     bid_t lo = door_state(k->item, f, 0, 0), hi = door_state(k->item, f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz);
-    if (r->py + 1 >= WORLD_H || (!open_cell(up) && !BLOCKS[up].liquid)) return 0;
+    if (r->py + 1 >= W_Y1(w) || (!open_cell(up) && !BLOCKS[up].liquid)) return 0;
     if (!BLOCKS[world_get(w, r->px, r->py - 1, r->pz)].solid) return 0;   /* it needs a floor */
     if (player_overlaps_block(&s->pl, r->px, r->py, r->pz) || player_overlaps_block(&s->pl, r->px, r->py + 1, r->pz)) return 0;
     if (!set_block(w, s, r->px, r->py, r->pz, lo)) return 0;
@@ -1562,7 +1562,7 @@ static void bone_meal_grass(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
             py += up * (int32_t)(walk_next(&h) % 3) / 2;
             pz += (int32_t)(walk_next(&h) % 3) - 1;
             at = world_get(w, px, py, pz);
-            if (py < 1 || py >= WORLD_H || world_get(w, px, py - 1, pz) != B_GRASS || (BLOCKS[at].solid && BLOCKS[at].opaque)) break;
+            if (py < W_Y0(w) + 1 || py >= W_Y1(w) || world_get(w, px, py - 1, pz) != B_GRASS || (BLOCKS[at].solid && BLOCKS[at].opaque)) break;
         }
         if (j < i / 16 || world_get(w, px, py, pz) != B_AIR) continue;
         if (walk_next(&h) % 10) set_block(w, s, px, py, pz, B_TALL_GRASS);
@@ -1749,7 +1749,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if (it == B_LILY_PAD) {                             /* 1.5: on still water, aimed at through the water */
         RayHit lr = player_raycast_liquid(w, &s->pl);
         bid_t wt = lr.hit ? world_get(w, lr.x, lr.y, lr.z) : B_AIR;
-        if (!(in->press & SIM_PLACE) || !lr.hit || BLOCKS[wt].liquid != LIQ_WATER || BLOCKS[wt].level || lr.y + 1 >= WORLD_H
+        if (!(in->press & SIM_PLACE) || !lr.hit || BLOCKS[wt].liquid != LIQ_WATER || BLOCKS[wt].level || lr.y + 1 >= W_Y1(w)
             || world_get(w, lr.x, lr.y + 1, lr.z) != B_AIR || player_overlaps_block(&s->pl, lr.x, lr.y + 1, lr.z)) return 0;
         if (!set_block(w, s, lr.x, lr.y + 1, lr.z, B_LILY_PAD)) return 0;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
@@ -1776,7 +1776,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;
     }
-    if (r.py < 0 || r.py >= WORLD_H) return 0;
+    if (r.py < W_Y0(w) || r.py >= W_Y1(w)) return 0;
     if (BLOCKS[there].flags & BF_REPLACE) { r.px = r.x; r.py = r.y; r.pz = r.z; }   /* over tall grass: it goes */
     if (IS_DOOR(it)) return place_door(w, s, &r, k);
     {
@@ -1799,7 +1799,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     if ((BLOCKS[it].flags & BF_PLANT) && !plant_ground(w, it, r.px, r.py, r.pz)) return 0;
     if (it == B_CAKE && !BLOCKS[world_get(w, r.px, r.py - 1, r.pz)].solid) return 0;   /* 0.8: a cake stands on something */
     if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
-    if (r.py < 0 || r.py >= WORLD_H) return 0;
+    if (r.py < W_Y0(w) || r.py >= W_Y1(w)) return 0;
     if (it == B_CHEST && !chest_place_ok(w, r.px, r.py, r.pz, &pair)) return 0;   /* 0.9.7: never three in a row */
     i = ENT_MAX;
     if (it == B_CHEST || it == B_FURNACE) {
@@ -2054,8 +2054,8 @@ static void grow_stack(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 {
     int32_t low = y;
     while (low > 0 && world_get(w, x, low - 1, z) == id) low--;
-    while (y + 1 < WORLD_H && world_get(w, x, y + 1, z) == id) y++;
-    if (y - low + 1 >= 3 || y + 1 >= WORLD_H || world_get(w, x, y + 1, z) != B_AIR) return;
+    while (y + 1 < W_Y1(w) && world_get(w, x, y + 1, z) == id) y++;
+    if (y - low + 1 >= 3 || y + 1 >= W_Y1(w) || world_get(w, x, y + 1, z) != B_AIR) return;
     if (!plant_ground(w, id, x, y + 1, z)) return;
     set_block(w, s, x, y + 1, z, id);
 }
@@ -2076,20 +2076,20 @@ static int ground_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t 
 {
     bid_t up;
     if (id == B_SNOW_LAYER || id == B_ICE) {
-        if (id == B_SNOW_LAYER && y > 0 && !sim_snow_holds(world_get(w, x, y - 1, z)))
+        if (id == B_SNOW_LAYER && y > W_Y0(w) && !sim_snow_holds(world_get(w, x, y - 1, z)))
             return set_block(w, s, x, y, z, B_AIR);     /* 0.9.4: snow left over nothing (saved worlds) goes, as in Beta */
         if ((world_light(w, x, y, z) & 15) <= (id == B_ICE ? 8 : 11)) return 0;
         set_block(w, s, x, y, z, id == B_ICE && !IN_NETHER(x) ? B_WATER : B_AIR);
-        if (id == B_SNOW_LAYER && y > 0 && state_base(world_get(w, x, y - 1, z)) == B_GRASS) set_block(w, s, x, y - 1, z, B_GRASS);
+        if (id == B_SNOW_LAYER && y > W_Y0(w) && state_base(world_get(w, x, y - 1, z)) == B_GRASS) set_block(w, s, x, y - 1, z, B_GRASS);
         return 1;
     }
-    if (y + 1 >= WORLD_H) return 0;
+    if (y + 1 >= W_Y1(w)) return 0;
     up = world_get(w, x, y + 1, z);
     if (SHADES(up) && lit_now(w, s, x, y + 1, z) < 4) {
         if (!(r & 3)) return set_block(w, s, x, y, z, B_DIRT);
     } else if (lit_now(w, s, x, y + 1, z) >= 9) {
         int32_t nx = x + (int32_t)((r >> 2) % 3) - 1, ny = y + (int32_t)((r >> 4) % 5) - 3, nz = z + (int32_t)((r >> 7) % 3) - 1;
-        if (ny < 0 || ny + 1 >= WORLD_H || !in_area(s, nx, nz, 0) || world_get(w, nx, ny, nz) != B_DIRT) return 0;
+        if (ny < W_Y0(w) || ny + 1 >= W_Y1(w) || !in_area(s, nx, nz, 0) || world_get(w, nx, ny, nz) != B_DIRT) return 0;
         up = world_get(w, nx, ny + 1, nz);
         if (!SHADES(up) && lit_now(w, s, nx, ny + 1, nz) >= 4) return set_block(w, s, nx, ny, nz, B_GRASS);
     }
@@ -2123,7 +2123,7 @@ static void vine_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
     if (strstr(BLOCKS[id].props, "stop=true")) return;
     while (n < 12 && b > 1 && state_base(world_get(w, x, b - 1, z)) == B_VINE) { b--; n++; }
     if (b != y) return;                                 /* only the bottom end grows */
-    while (n < 12 && y + 1 < WORLD_H && state_base(world_get(w, x, y + n, z)) == B_VINE) n++;   /* up to its top */
+    while (n < 12 && y + 1 < W_Y1(w) && state_base(world_get(w, x, y + n, z)) == B_VINE) n++;   /* up to its top */
     if (n >= 12 || world_get(w, x, y - 1, z) != B_AIR) return;   /* never more than 12, never sideways */
     set_block(w, s, x, y - 1, z, (bid_t)state_with(B_VINE, BLOCKS[id].props));
 }
@@ -2132,7 +2132,7 @@ static void grow_tick(World *w, Sim *s)
 {
     int c, cx, cz, sy, k;
     /* 0.9.1: the 3 x 3 chunks in the same order (c = cz * 3 + cx), with no % 3 or / 3: the DSi has no divide */
-    for (cz = 0; cz < 3; cz++) for (cx = 0; cx < 3; cx++) for (c = cz * 3 + cx, sy = 0; sy < WORLD_H / 16; sy++) for (k = 0; k < 3; k++) {
+    for (cz = 0; cz < 3; cz++) for (cx = 0; cx < 3; cx++) for (c = cz * 3 + cx, sy = W_SY0(w); sy < W_SY1(w); sy++) for (k = 0; k < 3; k++) {
         uint32_t h = mix32(mix32(0x6A0E0000u ^ s->ticks, (uint32_t)(c * 64 + sy * 4 + k)), (uint32_t)s->area_cx ^ ((uint32_t)s->area_cz << 16));
         int32_t x = near_x0(s) + cx * 16 + (int32_t)(h & 15), y = sy * 16 + (int32_t)((h >> 4) & 15), z = near_z0(s) + cz * 16 + (int32_t)((h >> 8) & 15);
         bid_t id = world_get(w, x, y, z);
@@ -2149,7 +2149,7 @@ static void grow_tick(World *w, Sim *s)
         else if (base == B_LOCKED_CHEST) set_block(w, s, x, y, z, B_AIR);   /* 0.9.3: as in Beta, its first random tick takes it */
         else if (base == B_VINE && !((h >> 12) & 3)) vine_grow(w, s, x, y, z, id);   /* 1.5 */
         else if (base == B_COCOA && BLOCKS[id].level < 2 && (h >> 12) % 5 == 0) set_block(w, s, x, y, z, cocoa_up(id));
-        else if (id == B_BUDDING_AMETHYST && y + 1 < WORLD_H && (h >> 12) % AMETHYST_GROW == 0) {   /* 1.3: a cluster on top */
+        else if (id == B_BUDDING_AMETHYST && y + 1 < W_Y1(w) && (h >> 12) % AMETHYST_GROW == 0) {   /* 1.3: a cluster on top */
             bid_t up = world_get(w, x, y + 1, z);                   /* 1.4.1: through three buds, small to large, first */
             bid_t next = up == B_AIR ? B_SMALL_AMETHYST_BUD : up == B_SMALL_AMETHYST_BUD ? B_MEDIUM_AMETHYST_BUD
                        : up == B_MEDIUM_AMETHYST_BUD ? B_LARGE_AMETHYST_BUD : up == B_LARGE_AMETHYST_BUD ? B_AMETHYST_CLUSTER : B_AIR;
@@ -2174,7 +2174,7 @@ static void grow_tick(World *w, Sim *s)
 static int room_for_log(const World *w, int32_t x, int32_t y, int32_t z)
 {
     bid_t at = world_get(w, x, y, z);
-    return y < WORLD_H && (at == B_AIR || (BLOCKS[at].flags & BF_REPLACE) || IS_LEAVES(state_base(at)));
+    return y < W_Y1(w) && (at == B_AIR || (BLOCKS[at].flags & BF_REPLACE) || IS_LEAVES(state_base(at)));
 }
 
 static int grow_big_oak(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
@@ -2183,7 +2183,7 @@ static int grow_big_oak(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint3
     int32_t h = y - 1;
     int c, dy, a, b, k, bx, by, bz;
     big_oak_shape(r, &o);
-    if (h + o.trunk + 3 >= WORLD_H) return 0;
+    if (h + o.trunk + 3 >= W_Y1(w)) return 0;
     for (dy = 2; dy <= o.trunk; dy++) if (!room_for_log(w, x, h + dy, z)) return 0;
     for (c = 1; c < o.n; c++) for (k = 1; big_oak_branch(&o, c, k, &bx, &by, &bz); k++)
         if (!room_for_log(w, x + bx, h + by, z + bz)) return 0;
@@ -2211,7 +2211,7 @@ static void grow15_put(void *ctx, int x, int y, int z, bid_t id, int how)
     bid_t at = world_get(g->w, x, y, z);
     int base = state_base(at);
     if (!g->place) {
-        if (y < 1 || y >= WORLD_H) { g->ok = 0; return; }
+        if (y < W_Y0(g->w) + 1 || y >= W_Y1(g->w)) { g->ok = 0; return; }
         if (how == TP_LEAF || base == g->sap) return;
         if (how == TP_ROOT) return;
         if (!room_for_log(g->w, x, y, z)) g->ok = 0;
@@ -2238,7 +2238,7 @@ static int grow_tree15(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int ki
             break;
         }
     }
-    if (!in_area(s, ox, oz, tree_reach(shape) + 1) || y + tree_height(shape, r) >= WORLD_H) return 0;
+    if (!in_area(s, ox, oz, tree_reach(shape) + 1) || y + tree_height(shape, r) >= W_Y1(w)) return 0;
     g.w = w; g.s = s; g.place = 0; g.ok = 1; g.sap = kind;
     tree_shape(shape, r, ox, y - 1, oz, grow15_put, &g);
     if (!g.ok) return 0;
@@ -2268,7 +2268,7 @@ static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind
     if (kind == B_OAK_SAPLING && (r >> 8) % 10 == 0) return in_area(s, x, z, 5) && grow_big_oak(w, s, x, y, z, r * 0x9E3779B1u);   /* 0.9: as in Beta */
     if (!in_area(s, x, z, 2)) return 0;
     top = h + trunk;
-    if (top + 2 >= WORLD_H) return 0;
+    if (top + 2 >= W_Y1(w)) return 0;
     for (dy = 2; dy < trunk + 2; dy++) {                /* room for the trunk and the top */
         bid_t at = world_get(w, x, h + dy, z);
         if (at != B_AIR && !(BLOCKS[at].flags & BF_REPLACE) && !IS_LEAVES(state_base(at))) return 0;

@@ -1193,7 +1193,7 @@ static void smooth_apply(void)
     A.w.smooth = (uint8_t)(!A.p.is_ds && A.smooth);
     if (!A.w.cols) return;
     for (i = 0; i < A.w.dim * A.w.dim; i++) if (A.w.cols[i].loaded)
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) A.w.cols[i].sec[sy]->dirty = 1;
+        for (sy = W_SY0(&A.w); sy < W_SY1(&A.w); sy++) A.w.cols[i].sec[sy]->dirty = 1;
 }
 
 static void spawn(uint64_t seed, int gen, Player *p)
@@ -1259,7 +1259,7 @@ static void finish_loading(void)
     int32_t x = fx_floor(A.sim.pl.x), z = fx_floor(A.sim.pl.z);
     if (!A.save.has_player) {
         int y;
-        for (y = WORLD_H - 1; y > 0; y--)
+        for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w); y--)   /* 1.6.2 */
             if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
         A.sim.pl.y = FXI(y + 1);
         A.sim.fall_top = A.sim.pl.y;
@@ -1790,7 +1790,8 @@ static void draw_status(Canvas *top)
  * The map shows the top block of each spot from above, north up, one pixel a block (two on the DSi's large
  * map). Each column's 256 top colours are kept and redone only when that column changes, a few a frame. */
 #define MAP_C 9                             /* columns kept each way: covers the largest map */
-typedef struct { int32_t cx, cz; uint32_t serial, sum; uint8_t ok; uint8_t h[256]; uint16_t c[256]; } MapCol;
+typedef struct { int32_t cx, cz; uint32_t serial, sum; uint8_t ok; int16_t h[256]; uint16_t c[256]; } MapCol;   /* 1.6.2: h 16-bit */
+#define NO_TOP (-32768)                     /* 1.6.2: no block in the column (heights below 0 are real now) */
 static MapCol map_cols[MAP_C * MAP_C];
 static uint16_t tex_avg[T_COUNT];           /* each texture's average colour, from its opaque pixels */
 static uint32_t map_gen;                    /* goes up whenever a column's colours are redone */
@@ -1826,9 +1827,9 @@ static void map_build(MapCol *m, const Column *c)
 {
     int i;
     for (i = 0; i < 256; i++) {
-        int sy, y = -1;
+        int sy, y = NO_TOP;
         bid_t id = B_AIR;
-        for (sy = WORLD_SECS_Y - 1; sy >= 0 && y < 0; sy--) {
+        for (sy = W_SY1(&A.w) - 1; sy >= W_SY0(&A.w) && y == NO_TOP; sy--) {
             const Section *blk = &c->sec[sy]->s;
             int k;
             if (!c->sec[sy]->s.nonair) continue;
@@ -1837,8 +1838,8 @@ static void map_build(MapCol *m, const Column *c)
                 if (id != B_AIR) { y = sy * 16 + k; break; }
             }
         }
-        m->h[i] = (uint8_t)(y < 0 ? 0 : y);
-        m->c[i] = y < 0 ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
+        m->h[i] = (int16_t)(y == NO_TOP ? W_Y0(&A.w) : y);
+        m->c[i] = y == NO_TOP ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
     }
     m->cx = c->cx; m->cz = c->cz; m->serial = c->serial; m->sum = col_sum(c); m->ok = 1;
     map_gen++;
@@ -1957,11 +1958,11 @@ static struct {
     uint16_t c[LMAP_DIM * LMAP_DIM][LMAP_N * LMAP_N];
 } lmap;
 
-/* the height of the column's top block at lx, lz (-1 when it is all air), and the block */
+/* the height of the column's top block at lx, lz (NO_TOP when it is all air), and the block */
 static int col_top(const Column *c, int lx, int lz, bid_t *id)
 {
     int sy, k;
-    for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
+    for (sy = W_SY1(&A.w) - 1; sy >= W_SY0(&A.w); sy--) {
         const Section *blk = &c->sec[sy]->s;
         if (!c->sec[sy]->s.nonair) continue;
         for (k = 15; k >= 0; k--) {
@@ -1970,7 +1971,7 @@ static int col_top(const Column *c, int lx, int lz, bid_t *id)
         }
     }
     *id = B_AIR;
-    return -1;
+    return NO_TOP;
 }
 
 static void lmap_reset(void)
@@ -1999,7 +2000,7 @@ static void lmap_update(int missing)
                     uint16_t col;
                     y = col_top(c, lx, lz, &id);
                     yn = col_top(c, lx, lz - 1, &idn);
-                    col = y < 0 ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
+                    col = y == NO_TOP ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
                     if (y != yn) col = shade(col, y > yn ? 3 : -3);   /* sunlit from the north, like the minimap */
                     lmap.c[n][b * LMAP_N + a] = col;
                 }

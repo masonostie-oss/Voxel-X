@@ -277,12 +277,13 @@ static const bid_t *sec_blocks(const SecSlot *s)
     return b;
 }
 
+static int shell_y0 = 0, shell_y1 = WORLD_H;        /* 1.6.2: the height of the world being meshed */
 static void shell_cell(Column *nb[3][3], int x, int wy, int z, bid_t *b, uint8_t *l)
 {
     const Column *k;
     int i;
-    if (wy < 0) { *b = B_BEDROCK; *l = 0; return; }
-    if (wy >= WORLD_H) { *b = B_AIR; *l = 0xF0; return; }
+    if (wy < shell_y0) { *b = B_BEDROCK; *l = 0; return; }
+    if (wy >= shell_y1) { *b = B_AIR; *l = 0xF0; return; }
     k = nb[z < 0 ? 0 : z > 15 ? 2 : 1][x < 0 ? 0 : x > 15 ? 2 : 1];
     if (!k) { *b = B_BEDROCK; *l = 0xF0; return; }   /* unloaded counts as solid, lit by the sky */
     i = CIDX(x & 15, wy & 15, z & 15);
@@ -299,9 +300,9 @@ static void shell_row(Column *nb[3][3], int wy, int z, bid_t *b, uint8_t *l)
     shell_cell(nb, -1, wy, z, &b[0], &l[0]);
     shell_cell(nb, 16, wy, z, &b[17], &l[17]);
     k = nb[z < 0 ? 0 : z > 15 ? 2 : 1][1];
-    if (wy < 0 || wy >= WORLD_H || !k) {
-        bid_t fb = wy < 0 ? B_BEDROCK : wy >= WORLD_H ? B_AIR : B_BEDROCK;
-        uint8_t fl = (uint8_t)(wy < 0 ? 0 : 0xF0);
+    if (wy < shell_y0 || wy >= shell_y1 || !k) {
+        bid_t fb = wy < shell_y0 ? B_BEDROCK : wy >= shell_y1 ? B_AIR : B_BEDROCK;
+        uint8_t fl = (uint8_t)(wy < shell_y0 ? 0 : 0xF0);
         for (i = 1; i <= 16; i++) { b[i] = fb; l[i] = fl; }
         return;
     }
@@ -507,6 +508,7 @@ void mesh_section(World *w, Column *c, int sy)
     static const int STRIDE[3] = { 1, 18 * 18, 18 };   /* x, y, z */
     SecSlot *s = c->sec[sy];
     int x, y, z, f, smooth = w->smooth && !w->lean_mesh;   /* 0.9.7 */
+    shell_y0 = W_Y0(w); shell_y1 = W_Y1(w);            /* 1.6.2 */
 
     mesh_free(w, s);
     s->dirty = 0;

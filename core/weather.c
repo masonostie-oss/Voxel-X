@@ -53,8 +53,8 @@ int sim_bed_time(const Sim *s) { return sim_sky_dark(s) >= 4; }
 int sim_rain_at(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
 {
     int b;
-    if (!s->raining || IN_NETHER(x) || y < 0 || y >= WORLD_H) return 0;
-    for (y++; y < WORLD_H; y++) {
+    if (!s->raining || IN_NETHER(x) || y < W_Y0(w) || y >= W_Y1(w)) return 0;
+    for (y++; y < W_Y1(w); y++) {
         bid_t id = world_get(w, x, y, z);
         if (BLOCKS[id].solid || BLOCKS[id].liquid) return 0;
     }
@@ -62,15 +62,15 @@ int sim_rain_at(const World *w, const Sim *s, int32_t x, int32_t y, int32_t z)
     return biome_dry(b) ? 0 : biome_snowy(b) ? 2 : 1;
 }
 
-/* the highest block that stops rain (solid or liquid) in a column, -1 for none */
+/* the highest block that stops rain (solid or liquid) in a column, one below the world's floor for none */
 static int32_t rain_top(const World *w, int32_t x, int32_t z)
 {
     int32_t y;
-    for (y = WORLD_H - 1; y >= 0; y--) {
+    for (y = W_Y1(w) - 1; y >= W_Y0(w); y--) {
         bid_t id = world_get(w, x, y, z);
         if (BLOCKS[id].solid || BLOCKS[id].liquid) return y;
     }
-    return -1;
+    return W_Y0(w) - 1;
 }
 
 /* Beta: in snowy lands, while it snows, one column in 16 chunks' worth a tick gets thin snow on top of solid ground
@@ -87,7 +87,7 @@ static void snow_tick(World *w, Sim *s)
         z = (s->area_cz - 1 + c / 3) * 16 + (int32_t)((h >> 8) & 15);
         if (!biome_snowy(gen_biome_at(w->seed, w->gen, x, z))) continue;   /* 0.9.5 */
         y = rain_top(w, x, z);
-        if (y < 0 || y + 1 >= WORLD_H || (world_light(w, x, y + 1, z) & 15) >= 10) continue;
+        if (y < W_Y0(w) || y + 1 >= W_Y1(w) || (world_light(w, x, y + 1, z) & 15) >= 10) continue;
         top = world_get(w, x, y, z);
         up = world_get(w, x, y + 1, z);
         if (BLOCKS[top].liquid == LIQ_WATER && BLOCKS[top].level == 0) { sim_set_block(w, s, x, y, z, B_ICE); continue; }
@@ -109,7 +109,7 @@ static uint32_t lightning_tick(World *w, Sim *s)
     x = (s->area_cx - 1) * 16 + 1 + (int32_t)(h % 46);
     z = (s->area_cz - 1) * 16 + 1 + (int32_t)((h >> 8) % 46);
     y = rain_top(w, x, z) + 1;
-    if (y <= 0 || y >= WORLD_H || sim_rain_at(w, s, x, y, z) != 1) return 0;
+    if (y <= W_Y0(w) || y >= W_Y1(w) || sim_rain_at(w, s, x, y, z) != 1) return 0;
     s->bolt = BOLT_TICKS; s->bolt_x = x; s->bolt_y = (int16_t)y; s->bolt_z = z;
     sim_sound(s, SND_THUNDER, x, y, z, 0);            /* 0.9.1: heard far off */
     s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xB0170000u), (uint32_t)x), (uint32_t)z | ((uint32_t)y << 24));

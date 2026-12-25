@@ -98,7 +98,7 @@ static int encourage(const World *w, int32_t x, int32_t y, int32_t z)
 int fire_place(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int age)
 {
     fire_init();
-    if (y < 1 || y >= WORLD_H || !sim_in_area(s, x, z, 0)) return 0;
+    if (y < W_Y0(w) + 1 || y >= W_Y1(w) || !sim_in_area(s, x, z, 0)) return 0;
     if (world_get(w, x, y - 1, z) == B_OBSIDIAN && world_get(w, x, y, z) == B_AIR && portal_try(w, s, x, y, z)) return 1;   /* Beta: fire in a frame lights it */
     if (!can_stay(w, x, y, z)) return 0;
     return sim_set_block(w, s, x, y, z, FIRE_AGE[age & 15]);
@@ -110,7 +110,7 @@ void fire_neighbour_changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     int k;
     for (k = 0; k < 6; k++) {
         int32_t fx = x + NX[k], fy = y + NY[k], fz = z + NZ[k];
-        if (fy < 1 || fy >= WORLD_H || state_base(world_get(w, fx, fy, fz)) != B_FIRE) continue;
+        if (fy < W_Y0(w) + 1 || fy >= W_Y1(w) || state_base(world_get(w, fx, fy, fz)) != B_FIRE) continue;
         fire_init();
         if (!can_stay(w, fx, fy, fz)) sim_set_block(w, s, fx, fy, fz, B_AIR);
     }
@@ -158,7 +158,7 @@ static int fire_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
     for (i = -1; i <= 1; i++) for (k = -1; k <= 1; k++) for (j = -1; j <= 4; j++) {   /* spreads up to 4 above, less likely higher */
         int32_t cy = y + j;
         int d = 100 + (j > 1 ? (j - 1) * 100 : 0), e;
-        if ((!i && !j && !k) || cy < 1 || cy >= WORLD_H) continue;
+        if ((!i && !j && !k) || cy < W_Y0(w) + 1 || cy >= W_Y1(w)) continue;
         e = encourage(w, x + i, cy, z + k);
         if (e > 0 && (int)(sim_rand(s) % (uint32_t)d) <= e && !rain_at(w, s, x + i, cy, z + k)) fire_place(w, s, x + i, cy, z + k, 0);
     }
@@ -183,12 +183,12 @@ void fire_lava_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t 
 {
     int n = (int)(r % 3), i, k;
     fire_init();
-    if (y + 1 < WORLD_H && world_get(w, x, y + 1, z) == B_AIR) sim_sound(s, SND_LAVA, x, y, z, 0);   /* 0.9.1: a pop from open lava */
+    if (y + 1 < W_Y1(w) && world_get(w, x, y + 1, z) == B_AIR) sim_sound(s, SND_LAVA, x, y, z, 0);   /* 0.9.1: a pop from open lava */
     r /= 3;
     for (i = 0; i < n; i++, r /= 9) {
         bid_t at;
         x += (int32_t)(r % 3) - 1; y++; z += (int32_t)((r / 3) % 3) - 1;
-        if (y >= WORLD_H || !sim_in_area(s, x, z, 0)) return;
+        if (y >= W_Y1(w) || !sim_in_area(s, x, z, 0)) return;
         at = world_get(w, x, y, z);
         if (at != B_AIR) { if (BLOCKS[at].solid) return; continue; }
         for (k = 0; k < 6; k++)
@@ -249,11 +249,11 @@ uint32_t tnt_fall_tick(World *w, Sim *s, Fall *f)
     ny = f->y + f->vy;
     if (f->vy > 0) {                                    /* on its way up: a block above stops it */
         cy = fx_floor(ny + FX_ONE - 1);
-        if (cy < WORLD_H && BLOCKS[world_get(w, x, cy, z)].solid) f->vy = 0;
+        if (cy < W_Y1(w) && BLOCKS[world_get(w, x, cy, z)].solid) f->vy = 0;
         else f->y = ny;
     } else {
         cy = fx_floor(ny);
-        if (cy >= 0 && !BLOCKS[world_get(w, x, cy, z)].solid) f->y = ny;
+        if (cy >= W_Y0(w) && !BLOCKS[world_get(w, x, cy, z)].solid) f->y = ny;
         else { f->y = FXI(cy + 1); f->vy = 0; }         /* resting on top of cy */
     }
     if (f->vx || f->vz) {                               /* 0.9.3: its hop, or a blast's push, carries it across */

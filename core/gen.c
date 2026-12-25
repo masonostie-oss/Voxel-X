@@ -715,9 +715,23 @@ static void nether_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t 
 
 /* 0.9.4: returns nonzero when the section may hold a block that gives light, so a new column's light looks for
  * lamps only there: the Nether's lava sea and glowstone, the overworld's cave lava (y 10 and under) and brown mushrooms */
+/* 1.6.2: a tall world's sections outside 0 to 127, until terrain 9's own deep ground (1.6.3): stone down to a ragged
+ * bedrock floor at -96 to -92, air above 127; the Ashlands keep 0 to 127, solid below and open above */
+static void tall_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    int i;
+    if (sy >= WORLD_SECS_Y) { for (i = 0; i < SEC_CELLS; i++) out[i] = B_AIR; return; }
+    for (i = 0; i < SEC_CELLS; i++) {
+        int wy = sy * SEC_N + (i >> 8);
+        uint32_t h = hash3(seed, cx * 16 + (i & 15), wy, cz * 16 + ((i >> 4) & 15), 2311);
+        out[i] = IN_NETHER(cx * 16) || wy == TALL_Y0 || (wy <= TALL_Y0 + 4 && h % 4 < (uint32_t)(TALL_Y0 + 5 - wy)) ? B_BEDROCK : B_STONE;
+    }
+}
+
 int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int lamps = 0;
+    if (sy < 0 || sy >= WORLD_SECS_Y) { tall_section(seed, cx, sy, cz, out); return 0; }   /* 1.6.2 */
     if (IN_NETHER(cx * 16)) {
         nether_section(seed, cx, sy, cz, out);
         if (gen >= 6) g6_nether(seed, cx, sy, cz, out);   /* 0.9.5: fire and mushrooms, new worlds only */
