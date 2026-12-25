@@ -148,7 +148,7 @@ static int low_bit(uint32_t bits)
 static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit, const uint32_t shp[18][18])
 {
     static const int STRIDE[3] = { 1, 18 * 18, 18 };
-    uint8_t rail[8][6], back[10];
+    uint8_t rail[8][6], back[10], corner[3][6];
     const uint8_t *box[10];
     int x, y, z, f, i, nbox;
     /* 0.9.4: only the cells the face search marked as shaped (rows of bits, lowest x first: the same order as the
@@ -170,7 +170,12 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
         cell[0] = x; cell[1] = y; cell[2] = z;
         nbox = sh->n;
         for (i = 0; i < sh->n; i++) { box[i] = sh->box[i]; back[i] = 6; }
-        if (bi->shape == SHAPE_FENCE || bi->shape == SHAPE_WALL || bi->shape == SHAPE_BARS) {
+        if (stairs_shaped(bi->shape)) {                 /* 1.4.1: stairs turn their corners by the stairs beside them */
+            bid_t s4[4];
+            s4[0] = blk[p + 1]; s4[1] = blk[p - 1]; s4[2] = blk[p + 18]; s4[3] = blk[p - 18];
+            nbox = stairs_boxes(blk[p], s4, corner);
+            for (i = 0; i < nbox; i++) { box[i] = corner[i]; back[i] = 6; }
+        } else if (bi->shape == SHAPE_FENCE || bi->shape == SHAPE_WALL || bi->shape == SHAPE_BARS) {
             /* 0.8: two rails toward each fence or solid block beside it. 1.4: a wall's arm, 3/4 high, toward each wall,
              * bars or block; iron bars draw a half plane toward each side they join, or stand crossed alone */
             static const int8_t SIDE[4] = { 1, -1, 18, -18 };

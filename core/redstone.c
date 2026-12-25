@@ -22,6 +22,7 @@ static int kind(int b)
     if (IS_BUTTON(b)) return B_BUTTON;
     if (IS_WOOD_PLATE(b)) return B_WOOD_PLATE;
     if (IS_WOOD_DOOR(b)) return B_DOOR;
+    if (IS_GATE(b)) return B_OAK_GATE;                  /* 1.4.1: every gate */
     return b;
 }
 static int button_i(int b) { return b == B_BIRCH_BUTTON ? 1 : b == B_SPRUCE_BUTTON ? 2 : 0; }
@@ -417,6 +418,18 @@ int rs_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
         }
         return 1;
     }
+    case B_OAK_GATE: {                                  /* 1.4.1: a gate opens while powered, as a door does */
+        const char *p = BLOCKS[id].props, *f = p ? strstr(p, "facing=") : NULL;
+        int was = p && strstr(p, "powered=true") != NULL, now = powered(w, x, y, z, -1), n = 0;
+        char facing[8], want[48];
+        if (!f || now == was) return 1;
+        for (f += 7; f[n] && f[n] != ',' && n < 7; n++) facing[n] = f[n];
+        facing[n] = 0;
+        snprintf(want, sizeof(want), "facing=%s,open=%s%s", facing, now ? "true" : "false", now ? ",powered=true" : "");
+        changed(w, s, x, y, z, (bid_t)state_with((bid_t)state_base(id), want));
+        sim_sound(s, SND_DOOR, x, y, z, !now);
+        return 1;
+    }
     case B_DOOR: case B_IRON_DOOR: {
         const char *p = BLOCKS[id].props;
         int upper = strstr(p, "half=upper") != NULL, was = strstr(p, "powered=true") != NULL, now;
@@ -449,6 +462,7 @@ int rs_delay(bid_t id)
     case B_REPEATER: return 2 * BLOCKS[id].level;
     case B_BUTTON: case B_STONE_PLATE: case B_WOOD_PLATE: case B_DETECTOR_RAIL: return ON[id] ? 20 : 1;
     case B_DOOR: case B_IRON_DOOR: case B_PISTON: case B_STICKY_PISTON: case B_PISTON_HEAD: case B_PORTAL: case B_TRAPDOOR: return 1;
+    case B_OAK_GATE: return 1;                          /* 1.4.1 */
     case B_NOTE_BLOCK: return 1;                        /* 0.9 */
     case B_DISPENSER: return 4;                         /* 0.9: Beta's dispenser waits 4 ticks */
     }

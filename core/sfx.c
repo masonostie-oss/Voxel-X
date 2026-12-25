@@ -39,7 +39,7 @@ int sound_material(bid_t id)
     if (b == B_SNOW || b == B_SNOW_LAYER) return MAT_SNOW;
     if (b == B_SAND || b == B_SOUL_SAND || b == B_RED_SAND) return MAT_SAND;
     if (b == B_GLASS || b == B_ICE || b == B_GLOWSTONE || b == B_PORTAL || b == B_TINTED_GLASS || b == B_AMETHYST_BLOCK
-        || b == B_BUDDING_AMETHYST || b == B_AMETHYST_CLUSTER) return MAT_GLASS;   /* 1.3: amethyst rings like glass */
+        || b == B_BUDDING_AMETHYST || b == B_AMETHYST_CLUSTER || IS_BUD(b) || b == B_GLASS_PANE) return MAT_GLASS;   /* 1.3: amethyst rings like glass */
     if (b == B_DIRT || b == B_GRAVEL || b == B_CLAY || b == B_FARMLAND || b == B_PODZOL || b == B_COARSE_DIRT
         || b == B_ROOTED_DIRT || b == B_DIRT_PATH) return MAT_GRAVEL;   /* 1.4 */
     if (b == B_GRASS || IS_LEAVES(b) || (BLOCKS[id].flags & BF_PLANT) || b == B_TNT || b == B_SPONGE || b == B_WHEAT

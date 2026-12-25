@@ -4,6 +4,19 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.4.1, the gaps and extras (2026-12-25)
+- **Smooth stone in survival:** stone in a furnace makes smooth stone, and breaking it gives the block back (it gave two slabs). Three smooth stone make six smooth stone slabs.
+- **Gates on Spark power:** a lever, button, plate or Spark torch beside a fence gate opens it, and it shuts when the power stops, as doors do.
+- **Cracked shale bricks and tiles:** shale bricks or tiles in a furnace.
+- **Amethyst buds:** budding amethyst grows a small, a medium and a large bud before the full cluster, each glowing a little more. A full cluster now takes about four times as long to grow.
+- **Glass panes:** six glass make 16. They join each other, iron bars, walls, glass and solid blocks.
+- **Stairs turn corners:** stairs beside each other bend into an inner or outer corner, as in later Minecraft, for walking and aiming as well as the look. Stairs already in your worlds turn their corners too, wherever two meet at a right angle; nothing is saved differently, and straight runs look as before.
+- **The tuff set:** polished tuff, tuff bricks, chiseled tuff and chiseled tuff bricks, with stairs, slabs and walls of polished tuff and tuff bricks (moved up from 10.0).
+- **Stonecutter:** an iron ingot and three stone make one (moved up from 8.0). Use it to cut one block of stone into one stairs, two slabs or one wall, or into the bricks, polished and chiseled stones made from it.
+- **Fix:** recipes past the 255th could not be made, so the 16 terracotta colours, the gates, the newer fence recipe and planks from stripped logs did nothing in 1.4. They work now.
+- The paintings fix from 1.4 is confirmed on a DSi.
+- Worlds and replays from 1.4 work as before.
+
 ### 1.4, building shapes (2026-12-25)
 - **Stairs, slabs and walls** for cobble, mossy cobble, stone, stone bricks, bricks, sandstone, red sandstone, granite, diorite and andesite (and their polished kinds), tuff and the shale family: 20 new stairs, 21 slabs and 15 walls. Six of a stone make four stairs, three make six slabs and six make six walls. Two slabs of a kind, one on the other, make the full block.
 - **Upside-down stairs:** every stairs, old and new, hangs upside down when you place it against the upper half of a side or under a block, the way a slab goes on top.

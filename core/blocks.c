@@ -104,7 +104,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     SHP("Smooth stone slab", "stone_slab",         "type=bottom",  T_SLAB_SIDE,      B_STONE_SLAB,     20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
     SHP("Sandstone slab",    "sandstone_slab",     "type=bottom",  T_SANDSTONE_SIDE, B_SANDSTONE_SLAB, 20, TOOL_PICK, 1, SHAPE_SLAB_LOW),
     { "Smooth stone",  "smooth_stone",   NULL, 1, 1, 0, { T_SLAB_SIDE, T_SLAB_SIDE, T_SLAB_TOP, T_SLAB_TOP, T_SLAB_SIDE, T_SLAB_SIDE },
-      B_STONE_SLAB, 20, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },          /* two stone slabs, one on the other: breaks into both */
+      B_SMOOTH_STONE, 20, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },        /* 1.4.1: gives itself back (it gave two slabs, Beta's slab on a slab) */
     { "Jack o'lantern", "jack_o_lantern", "facing=south", 1, 1, 15, { T_PUMPKIN_SIDE, T_PUMPKIN_SIDE, T_PUMPKIN_TOP, T_PUMPKIN_TOP, T_JACK_FACE, T_PUMPKIN_SIDE },
       B_JACK_O_LANTERN, 10, TOOL_AXE, 0, SHAPE_CUBE, 0, 0, 0 },
     { "Iron block",    "iron_block",     NULL, 1, 1, 0, { T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK, T_IRON_BLOCK },
@@ -426,6 +426,41 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_SHALE_BRICK_WALL, 35, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
     { "Shale tile wall", "deepslate_tile_wall", NULL, 1, 0, 0, { T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES, T_SHALE_TILES },
       B_SHALE_TILE_WALL, 35, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    /* 1.4.1: the gaps and the extras */
+    { "Cracked shale bricks", "cracked_deepslate_bricks", NULL, 1, 1, 0, { T_CRACKED_SHALE_BRICKS, T_CRACKED_SHALE_BRICKS, T_CRACKED_SHALE_BRICKS, T_CRACKED_SHALE_BRICKS, T_CRACKED_SHALE_BRICKS, T_CRACKED_SHALE_BRICKS },
+      B_CRACKED_DEEPSLATE_BRICKS, 35, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Cracked shale tiles", "cracked_deepslate_tiles", NULL, 1, 1, 0, { T_CRACKED_SHALE_TILES, T_CRACKED_SHALE_TILES, T_CRACKED_SHALE_TILES, T_CRACKED_SHALE_TILES, T_CRACKED_SHALE_TILES, T_CRACKED_SHALE_TILES },
+      B_CRACKED_DEEPSLATE_TILES, 35, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Small amethyst bud", "small_amethyst_bud", NULL, 0, 0, 1, { T_AMETHYST_BUD, T_AMETHYST_BUD, T_AMETHYST_BUD, T_AMETHYST_BUD, T_AMETHYST_BUD, T_AMETHYST_BUD },
+      B_AIR, 15, TOOL_PICK, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    { "Medium amethyst bud", "medium_amethyst_bud", NULL, 0, 0, 2, { T_AMETHYST_BUD + 1, T_AMETHYST_BUD + 1, T_AMETHYST_BUD + 1, T_AMETHYST_BUD + 1, T_AMETHYST_BUD + 1, T_AMETHYST_BUD + 1 },
+      B_AIR, 15, TOOL_PICK, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    { "Large amethyst bud", "large_amethyst_bud", NULL, 0, 0, 4, { T_AMETHYST_BUD + 2, T_AMETHYST_BUD + 2, T_AMETHYST_BUD + 2, T_AMETHYST_BUD + 2, T_AMETHYST_BUD + 2, T_AMETHYST_BUD + 2 },
+      B_AIR, 15, TOOL_PICK, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    { "Glass pane", "glass_pane", NULL, 1, 0, 0, { T_GLASS, T_GLASS, T_GLASS, T_GLASS, T_GLASS, T_GLASS },
+      B_AIR, 3, TOOL_NONE, 0, SHAPE_BARS, 0, 0, 0 },
+    { "Stonecutter", "stonecutter", NULL, 1, 1, 0, { T_STONECUTTER_SIDE, T_STONECUTTER_SIDE, T_STONECUTTER_TOP, T_SLAB_TOP, T_STONECUTTER_SIDE, T_STONECUTTER_SIDE },
+      B_STONECUTTER, 35, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Polished tuff", "polished_tuff", NULL, 1, 1, 0, { T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF },
+      B_POLISHED_TUFF, 15, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Tuff bricks", "tuff_bricks", NULL, 1, 1, 0, { T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS },
+      B_TUFF_BRICKS, 15, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Chiseled tuff", "chiseled_tuff", NULL, 1, 1, 0, { T_CHISELED_TUFF, T_CHISELED_TUFF, T_CHISELED_TUFF, T_POLISHED_TUFF, T_CHISELED_TUFF, T_CHISELED_TUFF },
+      B_CHISELED_TUFF, 15, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Chiseled tuff bricks", "chiseled_tuff_bricks", NULL, 1, 1, 0, { T_CHISELED_TUFF_BRICKS, T_CHISELED_TUFF_BRICKS, T_CHISELED_TUFF_BRICKS, T_TUFF_BRICKS, T_CHISELED_TUFF_BRICKS, T_CHISELED_TUFF_BRICKS },
+      B_CHISELED_TUFF_BRICKS, 15, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    { "Polished tuff stairs", "polished_tuff_stairs", "facing=south", 1, 0, 0, { T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF },
+      B_POLISHED_TUFF_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Tuff brick stairs", "tuff_brick_stairs", "facing=south", 1, 0, 0, { T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS },
+      B_TUFF_BRICK_STAIRS, 15, TOOL_PICK, 1, SHAPE_STAIRS_S, 0, 0, 0 },
+    { "Polished tuff slab", "polished_tuff_slab", "type=bottom", 1, 0, 0, { T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF },
+      B_POLISHED_TUFF_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Tuff brick slab", "tuff_brick_slab", "type=bottom", 1, 0, 0, { T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS },
+      B_TUFF_BRICK_SLAB, 15, TOOL_PICK, 1, SHAPE_SLAB_LOW, 0, 0, 0 },
+    { "Polished tuff wall", "polished_tuff_wall", NULL, 1, 0, 0, { T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF, T_POLISHED_TUFF },
+      B_POLISHED_TUFF_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    { "Tuff brick wall", "tuff_brick_wall", NULL, 1, 0, 0, { T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS },
+      B_TUFF_BRICK_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
 };
 typedef char tex_fits_quad[T_COUNT <= 512 ? 1 : -1];   /* 1.3.1: a quad and the mesh key keep 9 bits of texture */
 typedef char blocks_fit_below_items[(int)B_COUNT <= (int)I_STICK ? 1 : -1];
@@ -593,6 +628,74 @@ static void shapes14_states(void)
     }
 }
 
+/* 1.4.1: the tuff stairs and slabs, and gates kept open or shut by power, after every older state */
+static void shapes141_states(void)
+{
+    static const uint8_t STAIR[4] = { SHAPE_STAIRS_S, SHAPE_STAIRS_N, SHAPE_STAIRS_E, SHAPE_STAIRS_W };
+    static const uint8_t UNDER[4] = { SHAPE_STAIRS_S_TOP, SHAPE_STAIRS_N_TOP, SHAPE_STAIRS_E_TOP, SHAPE_STAIRS_W_TOP };
+    static const uint8_t SWUNG[4] = { SHAPE_GATE_OPEN_S, SHAPE_GATE_OPEN_N, SHAPE_GATE_OPEN_E, SHAPE_GATE_OPEN_W };
+    static char st[8][32], gate[8][48];
+    int f, b, o, k;
+    for (f = 0; f < 4; f++) {
+        snprintf(st[f], sizeof(st[f]), "facing=%s", FACING[f]);
+        snprintf(st[4 + f], sizeof(st[4 + f]), "facing=%s,half=top", FACING[f]);
+    }
+    for (b = B_POLISHED_TUFF_STAIRS; b <= B_TUFF_BRICK_STAIRS; b++) {
+        for (f = 1; f < 4; f++) add_state((bid_t)b, st[f])->shape = STAIR[f];
+        for (f = 0; f < 4; f++) add_state((bid_t)b, st[4 + f])->shape = UNDER[f];
+    }
+    for (b = B_POLISHED_TUFF_SLAB; b <= B_TUFF_BRICK_SLAB; b++) add_state((bid_t)b, "type=top")->shape = SHAPE_SLAB_HIGH;
+    for (f = 0, k = 0; f < 4; f++) for (o = 0; o < 2; o++, k++)
+        snprintf(gate[k], sizeof(gate[k]), "facing=%s,open=%s,powered=true", FACING[f], o ? "true" : "false");
+    for (b = B_OAK_GATE; b <= B_SPRUCE_GATE; b++) for (k = 0; k < 8; k++) {
+        BlockInfo *g = add_state((bid_t)b, gate[k]);
+        f = k / 2; o = k & 1;
+        g->shape = o ? SWUNG[f] : f < 2 ? SHAPE_GATE_X : SHAPE_GATE_Z;
+        g->solid = (uint8_t)!o;
+    }
+}
+
+int stairs_shaped(int s)
+{
+    return (s >= SHAPE_STAIRS_N && s <= SHAPE_STAIRS_W) || (s >= SHAPE_STAIRS_N_TOP && s <= SHAPE_STAIRS_W_TOP);
+}
+static int st_dir(int s)                            /* which way it climbs: 0 +x, 1 -x, 2 +z, 3 -z */
+{
+    static const int8_t D[4] = { 3, 2, 0, 1 };     /* N S E W */
+    return D[s >= SHAPE_STAIRS_N_TOP ? s - SHAPE_STAIRS_N_TOP : s - SHAPE_STAIRS_N];
+}
+static int st_top(int s) { return s >= SHAPE_STAIRS_N_TOP; }
+static void st_half(int d, uint8_t r[4])            /* the half of the cell toward d: x0 x1 z0 z1 */
+{
+    r[0] = 0; r[1] = 4; r[2] = 0; r[3] = 4;
+    if (d == 0) r[0] = 2; else if (d == 1) r[1] = 2; else if (d == 2) r[2] = 2; else r[3] = 2;
+}
+/* 1.4.1: stairs turn a corner by the stairs beside them, the way later Minecraft does it: stairs behind the high side,
+ * turned across, make an outer corner (a quarter of the step); stairs in front of the low side, turned across, make an
+ * inner one (three quarters). Nothing is stored: stairs already standing in a world turn their corners too */
+int stairs_boxes(bid_t id, const bid_t nb[4], uint8_t out[3][6])
+{
+    int s = BLOCKS[id].shape, f = st_dir(s), top = st_top(s), kind = 0, side = 0, n = 0, k;
+    int ulo = top ? 0 : 2, uhi = top ? 2 : 4;
+    uint8_t a[4], c[4];
+    bid_t back = nb[f], front = nb[f ^ 1];
+    int bs = BLOCKS[back].shape, fs = BLOCKS[front].shape;
+#define TAKES(x) (!stairs_shaped(BLOCKS[x].shape) || st_dir(BLOCKS[x].shape) != f || st_top(BLOCKS[x].shape) != top)
+    if (stairs_shaped(bs) && st_top(bs) == top && (st_dir(bs) >> 1) != (f >> 1) && TAKES(nb[st_dir(bs) ^ 1])) { kind = 1; side = st_dir(bs); }
+    else if (stairs_shaped(fs) && st_top(fs) == top && (st_dir(fs) >> 1) != (f >> 1) && TAKES(nb[st_dir(fs)])) { kind = 2; side = st_dir(fs); }
+#undef TAKES
+    out[n][0] = 0; out[n][1] = (uint8_t)(top ? 2 : 0); out[n][2] = 0; out[n][3] = 4; out[n][4] = (uint8_t)(top ? 4 : 2); out[n][5] = 4; n++;
+    st_half(f, a);
+    if (kind == 1) { st_half(side, c); for (k = 0; k < 4; k += 2) { if (c[k] > a[k]) a[k] = c[k]; if (c[k + 1] < a[k + 1]) a[k + 1] = c[k + 1]; } }
+    out[n][0] = a[0]; out[n][1] = (uint8_t)ulo; out[n][2] = a[2]; out[n][3] = a[1]; out[n][4] = (uint8_t)uhi; out[n][5] = a[3]; n++;
+    if (kind == 2) {                                /* and the quarter of the other half on that side */
+        st_half(side, c); st_half(f ^ 1, a);
+        for (k = 0; k < 4; k += 2) { if (c[k] > a[k]) a[k] = c[k]; if (c[k + 1] < a[k + 1]) a[k + 1] = c[k + 1]; }
+        out[n][0] = a[0]; out[n][1] = (uint8_t)ulo; out[n][2] = a[2]; out[n][3] = a[1]; out[n][4] = (uint8_t)uhi; out[n][5] = a[3]; n++;
+    }
+    return n;
+}
+
 /* 1.4: two slabs, one on the other, make this block */
 bid_t slab_double(bid_t slab)
 {
@@ -605,6 +708,8 @@ bid_t slab_double(bid_t slab)
         { B_SPRUCE_SLAB, B_SPRUCE_PLANKS },
         { B_MOSSY_COBBLE_SLAB, B_MOSSY_COBBLE },
         { B_STONE_PLAIN_SLAB, B_STONE },
+        { B_POLISHED_TUFF_SLAB, B_POLISHED_TUFF },
+        { B_TUFF_BRICK_SLAB, B_TUFF_BRICKS },
         { B_STONE_BRICK_SLAB, B_STONE_BRICKS },
         { B_MOSSY_STONE_BRICK_SLAB, B_MOSSY_STONE_BRICKS },
         { B_BRICK_SLAB, B_BRICK },
@@ -1053,6 +1158,7 @@ void registry_init(void)
     for (i = 0; i < sizeof(LOCKED) / sizeof(LOCKED[0]); i++) memcpy(add_state(B_LOCKED_CHEST, LOCKED[i].props)->tex, LOCKED[i].tex, sizeof(LOCKED[i].tex));   /* 1.4: was 6 bytes, three faces once tex grew to 16 bits */
     looks_states();                                     /* 0.9.7 */
     shapes14_states();                                  /* 1.4 */
+    shapes141_states();                                 /* 1.4.1 */
     block_tables();
 }
 
@@ -1077,6 +1183,7 @@ int shape_joins(int shape, bid_t id, int side)
     if (b->solid && b->opaque) return 1;
     if (shape == SHAPE_FENCE) { if (s == SHAPE_FENCE) return 1; }
     else if (s == SHAPE_WALL || s == SHAPE_BARS) return 1;
+    if (shape == SHAPE_BARS && (id == B_GLASS || id == B_TINTED_GLASS)) return 1;   /* 1.4.1: panes and bars meet glass */
     if (shape != SHAPE_BARS && s >= SHAPE_GATE_X && s <= SHAPE_GATE_OPEN_W) return side < 0 || gate_spans_x(id) == (side < 2);
     return 0;
 }

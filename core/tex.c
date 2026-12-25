@@ -445,7 +445,50 @@ static uint16_t new14_px(int t, int x, int y)
         if (d < 12) return tonek(k, -22);
         return tonek(k, (((d + (int)(h % 24)) / 44) & 1) ? -12 : 4);
     }
+    if (t == T_CRACKED_SHALE_BRICKS || t == T_CRACKED_SHALE_TILES) {   /* 1.4.1: the shale's bricks or tiles, cracked by fire */
+        if (crack_at(t, x, y, 3) || crack_at(t + 1, y, x, 2)) return tone(30, 30, 36, 0);
+        return new_stone_px(t == T_CRACKED_SHALE_BRICKS ? T_SHALE_BRICKS : T_SHALE_TILES, x, y);
+    }
+    if (t >= T_AMETHYST_BUD && t < T_AMETHYST_BUD + 3) {   /* 1.4.1: one to three small crystals, growing */
+        static const int8_t C[3][3][3] = { { { 8, 11, 1 } }, { { 6, 9, 1 }, { 10, 11, 1 } }, { { 5, 7, 2 }, { 10, 8, 2 }, { 8, 11, 1 } } };   /* x, top row, half width */
+        static const uint8_t AM[3] = { 150, 96, 206 };
+        int k = t - T_AMETHYST_BUD, i;
+        for (i = 0; i <= k; i++) {
+            int dx = x - C[k][i][0], top = C[k][i][1], wd = C[k][i][2] - (y < top + 2 ? top + 2 - y : 0);
+            if (y == top && dx == 0) return rgb(255, 246, 255);   /* the lit tip */
+            if (y < top || y > 15 || dx < -wd || dx > wd || wd < 0) continue;
+            if (y == top + 1 && dx < 0) return tone(214, 168, 255, 20);
+            return dx < 0 ? tone(214, 168, 255, y < top + 2 ? 10 : 0) : dx == 0 ? tone(250, 230, 255, 0) : tonek(AM, -10);
+        }
+        return 0;
+    }
     switch (t) {
+    case T_POLISHED_TUFF: return polished(t, x, y, STONE13[6]);   /* 1.4.1 */
+    case T_TUFF_BRICKS: {                               /* small bricks, four rows, in tuff */
+        int row = y / 4, yy = y % 4, off = (row & 1) * 4;
+        if (yy == 3 || (x + off) % 8 == 7) return tonek(STONE13[6], -34);
+        return tonek(STONE13[6], (int)(th(t, ((x + off) & 15) / 8, row) % 3) * 5 - 5 + (yy == 0 ? 8 : 0) + (int)(h % 3) - 1);
+    }
+    case T_CHISELED_TUFF: return carved_px(x, y, STONE13[6], t);
+    case T_CHISELED_TUFF_BRICKS:                        /* carved panel with a brick band top and foot */
+        if (y < 3 || y > 12) { int off = (y < 3) * 4; if (y == 2 || y == 13 || (x + off) % 8 == 7) return tonek(STONE13[6], -34);
+                               return tonek(STONE13[6], (int)(th(t, (x + off) / 8, y / 3) % 3) * 5 - 4); }
+        return carved_px(x, (y - 3) * 16 / 10, STONE13[6], t);
+    case T_STONECUTTER_TOP: {                           /* a stone bench with a saw blade set in a slot across it */
+        if (y >= 6 && y <= 9 && x >= 2 && x <= 13) {
+            if (y == 6 && (x & 1)) return rgb(90, 92, 98);          /* the teeth */
+            return y == 9 ? rgb(70, 70, 76) : rgb(206, 208, 214);
+        }
+        if (y == 5 || y == 10) return tone(84, 84, 90, 0);         /* the slot */
+        if (x == 0 || y == 0) return tonek(STONEK, 12);
+        if (x == 15 || y == 15) return tonek(STONEK, -20);
+        return tonek(STONEK, (int)(h % 3) * 3 - 3);
+    }
+    case T_STONECUTTER_SIDE:                            /* stone, with a dark band under the top and a lit edge */
+        if (y == 0) return tonek(STONEK, 14);
+        if (y >= 2 && y <= 4) return tone(70, 70, 76, (int)(h % 3) * 3 - 3);
+        if (y == 15) return tonek(STONEK, -24);
+        return tonek(STONEK, (int)(th(t, x / 4, y / 4) % 3) * 4 - 4 + (int)(h % 3) - 1);
     case T_CHISELED_STONE_BRICKS: return carved_px(x, y, STONEK, t);
     case T_CUT_SANDSTONE: return sandstone_px(t, x, y, SANDK, 2);
     case T_CHISELED_SANDSTONE: return sandstone_px(t, x, y, SANDK, 3);

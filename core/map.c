@@ -52,7 +52,7 @@ static int colour_of_base(int b)
         return MC_WOOD;
     /* Beta draws nothing for glass, glowstone, cake, portals, ladders and the little redstone parts */
     if (b == B_AIR || b == B_GLASS || b == B_GLOWSTONE || b == B_CAKE || b == B_PORTAL || b == B_LADDER
-        || b == B_PAINTING || b == B_TINTED_GLASS || b == B_AMETHYST_CLUSTER) return MC_NONE;   /* 1.3: glass and crystal */
+        || b == B_PAINTING || b == B_TINTED_GLASS || b == B_AMETHYST_CLUSTER || IS_BUD(b) || b == B_GLASS_PANE) return MC_NONE;   /* 1.3: glass and crystal */
     if (bi->flags & BF_PLANT) return MC_FOLIAGE;        /* flowers, grass, saplings, mushrooms, sugar cane */
     if (bi->solid || bi->opaque) return MC_STONE;       /* stone, ores, bricks, furnaces, pistons, the Nether ... */
     return MC_NONE;                                     /* torches, wire, levers, buttons, repeaters */

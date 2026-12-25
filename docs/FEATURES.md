@@ -3,6 +3,15 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.4.1, the gaps and extras
+- **17 blocks** after B_SHALE_TILE_WALL (B_COUNT 274): cracked shale bricks and tiles, three amethyst buds (light 1, 2, 4), the glass pane (SHAPE_BARS with T_GLASS), the stonecutter, the tuff set, and two stairs, two slabs and two walls as a second range of IS_STAIRS, IS_SLAB and IS_WALL. 11 textures (T_COUNT 287).
+- **Corner stairs:** `stairs_boxes` works out a stairs' boxes from the four beside it (Minecraft's rule: stairs behind the high side turned across make an outer corner, in front of the low side an inner one), used by the mesh, collision (`box_hits`) and aiming (`in_shape` through `aim_st`). Nothing is stored, so stairs already in a world turn too.
+- **Gates** have `powered=true` states (16 each); redstone.c opens or shuts them when power changes, and the hand keeps the mark, as with doors.
+- **Stonecutter:** OPEN_STONECUTTER, and recipes with `table` 2 made only there (`at_station`, `rb_here`); its screen is the crafting screen. 100 stonecutter recipes.
+- **Recipes past 255:** SimIn.craft is 16 bits (its high byte goes in a replay frame's spare last byte, so 1.4 replays read the same) and the item screen's best-recipe table is 16 bits. In 1.4 the last 22 recipes could not be made.
+- **STATE_MAX** 2048 (1.4.1 uses 1,021 states).
+- **Checks:** self-check 9D79E90B; sim digest 4208B6E8 (state ids moved); texture checksums E669636C, 124E8C2A and 1.4's own B7552A22; terrain hashes re-pinned after checking gens 1 to 7 block for block by name. Test: test_fixes141.
+
 ## Voxel X 1.4, building shapes
 - **98 blocks** (B_STONE_BRICKS to B_SHALE_TILE_WALL, B_COUNT 159 to 257): 42 whole blocks, then the 20 stairs, 21 slabs and 15 walls, each run together so `IS_STAIRS`, `IS_SLAB` and `IS_WALL` go by range. Stairs, slabs and walls copy their stone's faces and hardness. 41 textures (T_COUNT 276).
 - **Plain items start at 512** (`I_STICK`, was 256) so blocks fit past 256. Saves keep items by name, so worlds are unaffected; the packed Sim holds raw ids, so REPLAY_VERSION is 20 and the replay header keeps the low byte of B_COUNT.

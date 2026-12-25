@@ -71,6 +71,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z)
 }
 
 int can_reach_table(const Sim *s) { return s->open == OPEN_TABLE; }
+static int at_station(const Sim *s, int table) { return !table || (table == 1 ? s->open == OPEN_TABLE : s->open == OPEN_STONECUTTER); }
 
 /* ---- 0.8: signs. The text sits in the block entity's slots, three letters to a slot: count, then used's
  * low and high bytes. A line's letters run from its first column with no gaps, so a slot that holds any
@@ -485,7 +486,7 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
     if (plant == B_DEAD_BUSH) return b == B_SAND;
     if (plant == B_WHEAT) return b == B_FARMLAND;       /* 0.8 */
     if (plant == B_SNOW_LAYER) return sim_snow_holds(below);   /* 0.9.4: as in Beta, leaves hold it too */
-    if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM || plant == B_AMETHYST_CLUSTER)   /* 1.3: a cluster too */
+    if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM || plant == B_AMETHYST_CLUSTER || IS_BUD(plant))   /* 1.3: a cluster too (1.4.1: buds) */
         return BLOCKS[below].solid && BLOCKS[below].opaque;
     if (plant == B_SUGAR_CANE) {                        /* on cane, or on ground that touches water */
         static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
@@ -1252,7 +1253,6 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (id == B_GRAVEL && rand_next(s) % 10 == 0) k.item = I_FLINT;   /* 0.6: gravel sometimes gives flint, as in Beta */
         if (id == B_LAPIS_ORE) k.count = (uint8_t)(4 + rand_next(s) % 5);   /* 0.7.1 */
         if (id == B_CLAY || id == B_SNOW) k.count = 4;
-        if (id == B_SMOOTH_STONE) k.count = 2;
         if (id == B_BOOKSHELF) k.count = 3;             /* 0.8: three books, as in Beta */
         if (id == B_COPPER_ORE) k.count = (uint8_t)(2 + rand_next(s) % (COPPER_DROP_MOST - 1));   /* 1.3 */
         if (id == B_NITRE_ORE) k.count = (uint8_t)(1 + rand_next(s) % NITRE_DROP_MOST);
@@ -1389,7 +1389,8 @@ static uint32_t use_gate(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     facing[n] = 0;
     if (open && player_overlaps_block(&s->pl, x, y, z)) return 0;
     if (!open && gate_spans_x(id) == (look[0] == 'n' || look[0] == 's')) snprintf(facing, sizeof(facing), "%s", look);
-    snprintf(st, sizeof(st), "facing=%s,open=%s", facing, open ? "false" : "true");
+    snprintf(st, sizeof(st), "facing=%s,open=%s%s", facing, open ? "false" : "true",
+             strstr(p, "powered=true") ? ",powered=true" : "");   /* 1.4.1: it keeps its powered mark, as a door does */
     set_block(w, s, x, y, z, (bid_t)state_with((bid_t)state_base(id), st));
     return SIM_EV_DOOR;
 }
@@ -1625,6 +1626,11 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
             uint32_t mev = 0;
             if (music_use(w, s, r.x, r.y, r.z, &mev)) return mev;
         }
+        if (!in->down && base == B_STONECUTTER) {     /* 1.4.1: its screen is the crafting screen, with its own recipes */
+            s->open = OPEN_STONECUTTER;
+            s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
+            return SIM_EV_OPEN_TABLE;
+        }
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
             if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && gen_dungeon_chest(w->seed, w->gen, r.x, r.y, r.z)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
@@ -1796,7 +1802,7 @@ static uint32_t do_craft(Sim *s, int r)
     int i;
     if (s->creative || r < 0 || r >= RECIPE_N) return SIM_EV_CRAFT_FAIL;
     k = &RECIPES[r];
-    if ((k->table && !can_reach_table(s)) || !can_craft(&s->inv, r)) return SIM_EV_CRAFT_FAIL;
+    if (!at_station(s, k->table) || !can_craft(&s->inv, r)) return SIM_EV_CRAFT_FAIL;   /* 1.4.1: or a stonecutter */
     t = s->inv;
     craft_take(&t, r);                                  /* 0.7.3: planks of any wood where any will do */
     i = slots_add(t.s, INV_N, k->out, k->nout);
@@ -2008,8 +2014,12 @@ static void grow_tick(World *w, Sim *s)
         else if (BLOCKS[id].liquid == LIQ_WATER && BLOCKS[id].level) sim_sound(s, SND_WATER, x, y, z, 1);   /* running water */
         else if (state_base(id) == B_FIRE) schedule(w, s, x, y, z);   /* 0.9.1: a fire left out of a full update list gets its turn back */
         else if (base == B_LOCKED_CHEST) set_block(w, s, x, y, z, B_AIR);   /* 0.9.3: as in Beta, its first random tick takes it */
-        else if (id == B_BUDDING_AMETHYST && y + 1 < WORLD_H && (h >> 12) % AMETHYST_GROW == 0
-                 && world_get(w, x, y + 1, z) == B_AIR) set_block(w, s, x, y + 1, z, B_AMETHYST_CLUSTER);   /* 1.3: a cluster on top */
+        else if (id == B_BUDDING_AMETHYST && y + 1 < WORLD_H && (h >> 12) % AMETHYST_GROW == 0) {   /* 1.3: a cluster on top */
+            bid_t up = world_get(w, x, y + 1, z);                   /* 1.4.1: through three buds, small to large, first */
+            bid_t next = up == B_AIR ? B_SMALL_AMETHYST_BUD : up == B_SMALL_AMETHYST_BUD ? B_MEDIUM_AMETHYST_BUD
+                       : up == B_MEDIUM_AMETHYST_BUD ? B_LARGE_AMETHYST_BUD : up == B_LARGE_AMETHYST_BUD ? B_AMETHYST_CLUSTER : B_AIR;
+            if (next != B_AIR) set_block(w, s, x, y + 1, z, next);
+        }
         {                                               /* 0.8: crops and farmland get turns of their own. The pick above is a
                                                          * CRC, so the same cell often comes up three times in a few ticks; a
                                                          * multiplying hash spreads these turns out, one roll each */
@@ -2227,6 +2237,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         int want_b = s->open == OPEN_TABLE ? B_TABLE : s->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
         if (s->open == OPEN_SIGN) want_b = base == B_WALL_SIGN ? B_WALL_SIGN : B_SIGN;   /* 0.8 */
         if (s->open == OPEN_DISPENSER) want_b = B_DISPENSER;   /* 0.9 */
+        if (s->open == OPEN_STONECUTTER) want_b = B_STONECUTTER;   /* 1.4.1 */
         if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;
     }
     chest_pair_open(w, s);                              /* 0.9.7: a large chest's other half, as the world has it now */

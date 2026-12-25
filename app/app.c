@@ -19,7 +19,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.4"
+#define VERSION "1.4.1"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -1621,7 +1621,7 @@ static void screen_tick(int op, int a, int b, int craft)
     SimIn t;
     memset(&t, 0, sizeof(t));
     t.held = SIM_PAUSED;
-    t.op = (uint8_t)op; t.a = (uint8_t)a; t.b = (uint8_t)b; t.craft = (uint8_t)craft;
+    t.op = (uint8_t)op; t.a = (uint8_t)a; t.b = (uint8_t)b; t.craft = (uint16_t)craft;   /* 1.4.1: past 255 recipes */
     t.sel = A.sim.inv.sel; t.yaw = A.sim.pl.yaw; t.pitch = A.sim.pl.pitch;
     step_sim(&t);
 }
@@ -2449,7 +2449,12 @@ static int slot_at(int px, int py)
 static const uint8_t MODE_OP[3] = { OP_MOVE, OP_HALF, OP_MOVE1 };   /* the move mode's screen action */
 
 /* can this recipe be used here: by hand, or anything at a table */
-static int rb_here(int r) { return A.sim.open == OPEN_TABLE || !RECIPES[r].table; }
+static int rb_here(int r)
+{
+    int t = RECIPES[r].table;                       /* 1.4.1: 2 is a stonecutter's, and only there */
+    return !t || (t == 1 ? A.sim.open == OPEN_TABLE : A.sim.open == OPEN_STONECUTTER);
+}
+#define AT_BENCH() (A.sim.open == OPEN_TABLE || A.sim.open == OPEN_STONECUTTER)   /* 1.4.1: both show the crafting screen */
 
 /* does the item's name hold the search text (already lower case)? */
 static int name_has(item_t it, const char *q)
@@ -2589,7 +2594,7 @@ static const item_t ITEM_ROWS[] = {
     B_STONE, B_STONE_PLAIN_SLAB, B_STONE_STAIRS, B_STONE_PLATE, B_BUTTON, B_SMOOTH_STONE, B_STONE_SLAB, ROW,   /* 1.4: a row to a stone */
     B_STONE_BRICKS, B_STONE_BRICK_SLAB, B_STONE_BRICK_STAIRS, B_STONE_BRICK_WALL, B_MOSSY_STONE_BRICKS, B_MOSSY_STONE_BRICK_SLAB,
     B_MOSSY_STONE_BRICK_STAIRS, B_MOSSY_STONE_BRICK_WALL, B_CRACKED_STONE_BRICKS, B_CHISELED_STONE_BRICKS, ROW,
-    B_BRICK, B_BRICK_SLAB, B_BRICK_STAIRS, B_BRICK_WALL, B_GLASS, B_IRON_BARS, B_BOOKSHELF, B_IRON_DOOR, ROW,
+    B_BRICK, B_BRICK_SLAB, B_BRICK_STAIRS, B_BRICK_WALL, B_GLASS, B_GLASS_PANE, B_IRON_BARS, B_BOOKSHELF, B_IRON_DOOR, ROW,
     B_SANDSTONE, B_SANDSTONE_SLAB, B_SANDSTONE_STAIRS, B_SANDSTONE_WALL, B_SMOOTH_SANDSTONE, B_SMOOTH_SANDSTONE_SLAB,
     B_SMOOTH_SANDSTONE_STAIRS, B_CUT_SANDSTONE, B_CUT_SANDSTONE_SLAB, B_CHISELED_SANDSTONE, ROW,
     B_RED_SANDSTONE, B_RED_SANDSTONE_SLAB, B_RED_SANDSTONE_STAIRS, B_RED_SANDSTONE_WALL, B_SMOOTH_RED_SANDSTONE, B_SMOOTH_RED_SANDSTONE_SLAB,
@@ -2598,16 +2603,18 @@ static const item_t ITEM_ROWS[] = {
     B_DIORITE, B_DIORITE_SLAB, B_DIORITE_STAIRS, B_DIORITE_WALL, B_POLISHED_DIORITE, B_POLISHED_DIORITE_SLAB, B_POLISHED_DIORITE_STAIRS, ROW,
     B_ANDESITE, B_ANDESITE_SLAB, B_ANDESITE_STAIRS, B_ANDESITE_WALL, B_POLISHED_ANDESITE, B_POLISHED_ANDESITE_SLAB,
     B_POLISHED_ANDESITE_STAIRS, ROW,
-    B_TUFF, B_TUFF_SLAB, B_TUFF_STAIRS, B_TUFF_WALL, B_CALCITE, ROW,
+    B_TUFF, B_TUFF_SLAB, B_TUFF_STAIRS, B_TUFF_WALL, B_POLISHED_TUFF, B_POLISHED_TUFF_SLAB, B_POLISHED_TUFF_STAIRS, B_POLISHED_TUFF_WALL,
+    B_CHISELED_TUFF, B_CALCITE, ROW,
+    B_TUFF_BRICKS, B_TUFF_BRICK_SLAB, B_TUFF_BRICK_STAIRS, B_TUFF_BRICK_WALL, B_CHISELED_TUFF_BRICKS, ROW,   /* 1.4.1 */
     B_DEEPSLATE, B_COBBLED_DEEPSLATE, B_COBBLED_SHALE_SLAB, B_COBBLED_SHALE_STAIRS, B_COBBLED_SHALE_WALL, B_POLISHED_DEEPSLATE,
     B_POLISHED_SHALE_SLAB, B_POLISHED_SHALE_STAIRS, B_POLISHED_SHALE_WALL, B_CHISELED_DEEPSLATE, ROW,
     B_DEEPSLATE_BRICKS, B_SHALE_BRICK_SLAB, B_SHALE_BRICK_STAIRS, B_SHALE_BRICK_WALL, B_DEEPSLATE_TILES, B_SHALE_TILE_SLAB,
-    B_SHALE_TILE_STAIRS, B_SHALE_TILE_WALL, ROW,
+    B_SHALE_TILE_STAIRS, B_SHALE_TILE_WALL, B_CRACKED_DEEPSLATE_BRICKS, B_CRACKED_DEEPSLATE_TILES, ROW,
     B_TINTED_GLASS, B_AMETHYST_BLOCK, ROW,
     B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK, B_COPPER_BLOCK, B_EMERALD_BLOCK, B_COAL_BLOCK, ROW,
     B_RAW_IRON_BLOCK, B_RAW_GOLD_BLOCK, B_RAW_COPPER_BLOCK,
     GROUP(G_HOME),
-    B_TABLE, B_FURNACE, B_CHEST, B_BED, B_JUKEBOX, B_NOTE_BLOCK, ROW,
+    B_TABLE, B_FURNACE, B_STONECUTTER, B_CHEST, B_BED, B_JUKEBOX, B_NOTE_BLOCK, ROW,
     B_TORCH, B_LAMP, B_JACK_O_LANTERN, ROW,
     B_LADDER, B_SIGN, B_PAINTING, ROW,
     I_DISC_13, I_DISC_CAT,
@@ -2627,7 +2634,8 @@ static const item_t ITEM_ROWS[] = {
     B_LEAVES, B_BIRCH_LEAVES, B_SPRUCE_LEAVES, B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, ROW,
     B_TALL_GRASS, B_FERN, B_DEAD_BUSH, B_DANDELION, B_ROSE, B_SUGAR_CANE, B_CACTUS, B_PUMPKIN, B_BROWN_MUSHROOM, B_RED_MUSHROOM, ROW,
     B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, ROW,
-    B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_AMETHYST_CLUSTER, ROW,   /* 1.3 */
+    B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD,
+    B_LARGE_AMETHYST_BUD, B_AMETHYST_CLUSTER, ROW,   /* 1.3; 1.4.1: the buds */
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,
     B_WATER, I_WATER_BUCKET, I_LAVA_BUCKET, B_SPONGE, B_COBWEB, B_SPAWNER, B_LOCKED_CHEST,
     GROUP(G_SPARK),
@@ -2667,12 +2675,12 @@ static struct { int bag, bag_table, grp, scroll, fresh, at; item_t shown, at_pre
 /* the recipe to show for each thing: one that can be made now, else one that could be made here (by hand, or anything at
  * a table), else any; worked out again only when what you carry changes. Things to make now are also kept in the order
  * they turned up, so nothing moves under the pointer while you make things; opening the screen or a tab starts it again */
-static struct { uint32_t sig; uint8_t best[I_END], can[I_END]; } rcp;     /* best: recipe + 1, 0 none; can: 2 make it, 1 here, 0 needs a table */
+static struct { uint32_t sig; uint16_t best[I_END]; uint8_t can[I_END]; } rcp;   /* 1.4.1: best 16 bits (more than 255 recipes) */     /* best: recipe + 1, 0 none; can: 2 make it, 1 here, 0 needs a table */
 static struct { item_t it[256]; int n; } ready;
 
 static void recipes_look(void)
 {
-    uint32_t h = 2166136261u ^ (uint32_t)(A.sim.open == OPEN_TABLE);
+    uint32_t h = 2166136261u ^ (uint32_t)(A.sim.open == OPEN_TABLE) ^ (uint32_t)(A.sim.open == OPEN_STONECUTTER) << 1;
     int i, k, r;
     for (i = 0; i < INV_N; i++) h = (h ^ (A.sim.inv.s[i].count ? (uint32_t)A.sim.inv.s[i].item << 8 | A.sim.inv.s[i].count : 0)) * 16777619u;
     if (!h) h = 1;
@@ -2683,7 +2691,7 @@ static void recipes_look(void)
             item_t o = RECIPES[r].out;
             int can = !rb_here(r) ? 0 : can_craft(&A.sim.inv, r) ? 2 : 1;
             if (RECIPES[r].in[0] == B_FIRE) continue;    /* chain armor: fire can't be held */
-            if (!rcp.best[o] || can > rcp.can[o]) { rcp.best[o] = (uint8_t)(r + 1); rcp.can[o] = (uint8_t)can; }
+            if (!rcp.best[o] || can > rcp.can[o]) { rcp.best[o] = (uint16_t)(r + 1); rcp.can[o] = (uint8_t)can; }
         }
     } else if (ready.n) return;
     for (i = 0; ITEM_ROWS[i] != ROWS_END; i++) {
@@ -2826,7 +2834,7 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
             text(c, x + 25, iy + 10, b, have >= k->n[i] ? GOOD : BAD, 1);
         }
         if (alts > 1 && nin < 4 && button(c, x + 4, y + h - 2 * bh - 24, w - 8, 18, "Other way")) A.rb_sel = other_way(r);
-        if (!here) para(c, x + 6, y + h - 26, w - 8, "Needs a crafting table", COL(31, 24, 10));
+        if (!here) para(c, x + 6, y + h - 26, w - 8, RECIPES[r].table == 2 ? "Needs a stonecutter" : "Needs a crafting table", COL(31, 24, 10));
         else {
             if (button_lit(c, x + 4, y + h - 2 * bh - 4, w - 8, bh, ok ? "Make 1" : "Need more", ok) && ok) screen_tick(0, 0, 0, r + 1);
             snprintf(b, sizeof(b), most > 1 ? "Make all %d" : "Make all", most * k->nout);
@@ -2845,7 +2853,7 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
             text(c, ix + 15 - text_w(b, 1) / 2, y + 32, b, have >= k->n[i] ? GOOD : BAD, 1);
         }
         if (alts > 1 && nin < 4 && button(c, x + 108, y + 18, 30, 20, "Swap")) A.rb_sel = other_way(r);
-        if (!here) para(c, bx + 2, y + 6, 64, "Needs a crafting table", COL(31, 24, 10));
+        if (!here) para(c, bx + 2, y + 6, 64, RECIPES[r].table == 2 ? "Needs a stonecutter" : "Needs a crafting table", COL(31, 24, 10));
         else {
             if (button_lit(c, bx, y + 2, 64, 20, ok ? "Make 1" : "Need more", ok) && ok) screen_tick(0, 0, 0, r + 1);
             snprintf(b, sizeof(b), most > 1 ? "All %d" : "All", most * k->nout);
@@ -2917,7 +2925,7 @@ static int inv_screen(const Input *in, Canvas *bot)
     int chest = A.sim.open == OPEN_CHEST, furnace = A.sim.open == OPEN_FURNACE, disp = A.sim.open == OPEN_DISPENSER;
     int box = chest || furnace || disp, has_search;
     int cart = chest && A.sim.open_y == CART_ENT_Y && A.sim.open_z == CART_ENT_Z;
-    int *tab = A.sim.open == OPEN_TABLE ? &V.bag_table : &V.bag;   /* a table opens on Craft; your own items on the tab you left */
+    int *tab = AT_BENCH() ? &V.bag_table : &V.bag;   /* a table opens on Craft; your own items on the tab you left */
     if (box) w = 252;
     x = (bot->w - w) / 2; r = x + w; wide = w >= 320;
     if (!A.prev_nbtn) { V.at = -1; V.bag_table = 0; V.fresh = 1; ready.n = 0; V.shown = V.at_press = 0; }   /* just opened */
@@ -3092,7 +3100,7 @@ static int inv_screen(const Input *in, Canvas *bot)
         A.search[0] = 0;
         return 0;
     }
-    if (A.sim.open != OPEN_NONE && A.sim.open != OPEN_TABLE && !sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z)) return 0;
+    if (A.sim.open != OPEN_NONE && !AT_BENCH() && !sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z)) return 0;
     return 1;
 }
 
@@ -3101,7 +3109,7 @@ static int inv_screen(const Input *in, Canvas *bot)
 static void draw_sheet(Canvas *top)
 {
     char buf[64];
-    int bag = A.sim.open == OPEN_NONE || A.sim.open == OPEN_TABLE ? !(A.sim.open == OPEN_TABLE ? V.bag_table : V.bag) && !A.sim.creative : 0, m = bag ? 100 : 124, i, tx, ty = 8;
+    int bag = A.sim.open == OPEN_NONE || AT_BENCH() ? !(AT_BENCH() ? V.bag_table : V.bag) && !A.sim.creative : 0, m = bag ? 100 : 124, i, tx, ty = 8;
     fill(top, 0, 0, top->w, top->h, MENU_SLATE);
     fill(top, 2, 2, m + 4, m + 4, PANEL);
     draw_map(top, 4, 4, m, m, 1);

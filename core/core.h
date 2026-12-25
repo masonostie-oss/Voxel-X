@@ -81,6 +81,10 @@ enum {
     B_COBBLE_WALL, B_MOSSY_COBBLE_WALL, B_STONE_BRICK_WALL, B_MOSSY_STONE_BRICK_WALL, B_BRICK_WALL, B_SANDSTONE_WALL,
     B_RED_SANDSTONE_WALL, B_GRANITE_WALL, B_DIORITE_WALL, B_ANDESITE_WALL, B_TUFF_WALL, B_COBBLED_SHALE_WALL,
     B_POLISHED_SHALE_WALL, B_SHALE_BRICK_WALL, B_SHALE_TILE_WALL,
+    /* 1.4.1: the gaps and the extras; its stairs, slabs and walls stand together too (the second range of each) */
+    B_CRACKED_DEEPSLATE_BRICKS, B_CRACKED_DEEPSLATE_TILES, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD, B_LARGE_AMETHYST_BUD,
+    B_GLASS_PANE, B_STONECUTTER, B_POLISHED_TUFF, B_TUFF_BRICKS, B_CHISELED_TUFF, B_CHISELED_TUFF_BRICKS,
+    B_POLISHED_TUFF_STAIRS, B_TUFF_BRICK_STAIRS, B_POLISHED_TUFF_SLAB, B_TUFF_BRICK_SLAB, B_POLISHED_TUFF_WALL, B_TUFF_BRICK_WALL,
     B_COUNT
 };
 enum {
@@ -123,18 +127,20 @@ enum {
     T_COAL_BLOCK, T_RAW_IRON_BLOCK, T_RAW_GOLD_BLOCK, T_RAW_COPPER_BLOCK, T_COPPER_BLOCK, T_EMERALD_BLOCK,
     T_AMETHYST_BLOCK, T_BUDDING_AMETHYST, T_AMETHYST_CLUSTER, T_TINTED_GLASS,
     T_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_CRACKED_STONE_BRICKS, T_CHISELED_STONE_BRICKS,   /* 1.4 */
-        T_CUT_SANDSTONE, T_CHISELED_SANDSTONE, T_RED_SAND, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_SIDE, T_CUT_RED_SANDSTONE,
-        T_CHISELED_RED_SANDSTONE, T_TERRACOTTA, T_DYED_TERRACOTTA,     /* 16: the wool colours, 0 white .. 15 black */
-        T_PODZOL_TOP = T_DYED_TERRACOTTA + 16, T_PODZOL_SIDE, T_COARSE_DIRT, T_ROOTED_DIRT, T_PATH_TOP, T_PATH_SIDE,
-        T_STRIPPED_OAK, T_STRIPPED_BIRCH, T_STRIPPED_SPRUCE, T_STRIPPED_OAK_TOP, T_STRIPPED_BIRCH_TOP, T_STRIPPED_SPRUCE_TOP,
-        T_IRON_BARS,
-        T_COUNT
+    T_CUT_SANDSTONE, T_CHISELED_SANDSTONE, T_RED_SAND, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_SIDE, T_CUT_RED_SANDSTONE,
+    T_CHISELED_RED_SANDSTONE, T_TERRACOTTA, T_DYED_TERRACOTTA,     /* 16: the wool colours, 0 white .. 15 black */
+    T_PODZOL_TOP = T_DYED_TERRACOTTA + 16, T_PODZOL_SIDE, T_COARSE_DIRT, T_ROOTED_DIRT, T_PATH_TOP, T_PATH_SIDE,
+    T_STRIPPED_OAK, T_STRIPPED_BIRCH, T_STRIPPED_SPRUCE, T_STRIPPED_OAK_TOP, T_STRIPPED_BIRCH_TOP, T_STRIPPED_SPRUCE_TOP,
+    T_IRON_BARS,
+    T_CRACKED_SHALE_BRICKS, T_CRACKED_SHALE_TILES, T_AMETHYST_BUD,  /* 1.4.1. Buds: 3, small to large */
+    T_STONECUTTER_TOP = T_AMETHYST_BUD + 3, T_STONECUTTER_SIDE, T_POLISHED_TUFF, T_TUFF_BRICKS, T_CHISELED_TUFF, T_CHISELED_TUFF_BRICKS,
+    T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
  * Ids below B_COUNT are the default state of each block, and never change. */
 typedef uint16_t bid_t;
-#define STATE_MAX 1024   /* 0.9: was 512; rails, fire and the 0.9 blocks need more states */
+#define STATE_MAX 2048   /* 0.9: was 512; rails, fire and the 0.9 blocks need more states. 1.4.1: was 1024 (1.4.1 used 1,021) */
 typedef struct {
     const char *name;     /* display name */
     const char *id_name;  /* stable name stored in files, e.g. "oak_log" */
@@ -169,12 +175,14 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
 #define IS_SAPLING(b) ((b) == B_OAK_SAPLING || (b) == B_BIRCH_SAPLING || (b) == B_SPRUCE_SAPLING)
 #define IS_PLANKS(b) ((b) == B_PLANKS || (b) == B_BIRCH_PLANKS || (b) == B_SPRUCE_PLANKS)    /* 0.7.3 */
 #define IS_SLAB(b)   ((b) == B_PLANK_SLAB || (b) == B_COBBLE_SLAB || (b) == B_STONE_SLAB || (b) == B_SANDSTONE_SLAB \
-                      || (b) == B_BIRCH_SLAB || (b) == B_SPRUCE_SLAB || ((b) >= B_MOSSY_COBBLE_SLAB && (b) <= B_SHALE_TILE_SLAB))
+                      || (b) == B_BIRCH_SLAB || (b) == B_SPRUCE_SLAB || ((b) >= B_MOSSY_COBBLE_SLAB && (b) <= B_SHALE_TILE_SLAB) \
+                      || (b) == B_POLISHED_TUFF_SLAB || (b) == B_TUFF_BRICK_SLAB)
 #define IS_STAIRS(b) ((b) == B_PLANK_STAIRS || (b) == B_COBBLE_STAIRS || (b) == B_BIRCH_STAIRS || (b) == B_SPRUCE_STAIRS \
-                      || ((b) >= B_MOSSY_COBBLE_STAIRS && (b) <= B_SHALE_TILE_STAIRS))   /* 1.4 */
-#define IS_WALL(b)   ((b) >= B_COBBLE_WALL && (b) <= B_SHALE_TILE_WALL)        /* 1.4: default states (walls have no others) */
+                      || ((b) >= B_MOSSY_COBBLE_STAIRS && (b) <= B_SHALE_TILE_STAIRS) || (b) == B_POLISHED_TUFF_STAIRS || (b) == B_TUFF_BRICK_STAIRS)   /* 1.4, 1.4.1 */
+#define IS_WALL(b)   (((b) >= B_COBBLE_WALL && (b) <= B_SHALE_TILE_WALL) || (b) == B_POLISHED_TUFF_WALL || (b) == B_TUFF_BRICK_WALL)   /* 1.4: walls have no other states */
 #define IS_FENCE(b)  ((b) == B_FENCE || (b) == B_BIRCH_FENCE || (b) == B_SPRUCE_FENCE)          /* 1.4: one of each wood */
 #define IS_GATE(b)   ((b) >= B_OAK_GATE && (b) <= B_SPRUCE_GATE)                               /* 1.4: default states only */
+#define IS_BUD(b)    ((b) >= B_SMALL_AMETHYST_BUD && (b) <= B_LARGE_AMETHYST_BUD)            /* 1.4.1 */
 #define IS_STRIPPED_LOG(b) ((b) >= B_STRIPPED_OAK_LOG && (b) <= B_STRIPPED_SPRUCE_LOG)         /* 1.4: default states only */
 #define IS_RAIL(b)   ((b) == B_RAIL || (b) == B_POWERED_RAIL || (b) == B_DETECTOR_RAIL)           /* 0.9: default states only */
 #define IS_WOOL(b)   ((b) == B_WOOL || ((b) >= B_ORANGE_WOOL && (b) <= B_BLACK_WOOL))        /* 0.8 */
@@ -552,7 +560,7 @@ int  inv_count(const Inventory *inv, item_t it);
 void inv_take(Inventory *inv, item_t it, int count);
 
 #define RECIPE_IN 4                   /* 0.7: four kinds of input (the piston) */
-typedef struct { item_t out; uint8_t nout; uint8_t table; item_t in[RECIPE_IN]; uint8_t n[RECIPE_IN]; } Recipe;
+typedef struct { item_t out; uint8_t nout; uint8_t table; item_t in[RECIPE_IN]; uint8_t n[RECIPE_IN]; } Recipe;   /* table: 0 by hand, 1 a crafting table, 2 a stonecutter (1.4.1) */
 extern NUM_TABLE Recipe RECIPES[];
 extern const int RECIPE_N;
 int  can_craft(const Inventory *inv, int recipe);
@@ -621,7 +629,9 @@ int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
 int  bed_time(uint32_t time);                     /* 0.8: late enough in the evening to sleep */
 int  fence_joins(bid_t id);                       /* 0.8: a fence beside this block runs a rail to it */
 int  shape_joins(int shape, bid_t id, int side);  /* 1.4: a fence, wall or bars (shape) joins block id on side 0 +x, 1 -x, 2 +z, 3 -z */
-bid_t slab_double(bid_t slab);                    /* 1.4: the full block two of these slabs make, B_AIR if none */
+bid_t slab_double(bid_t slab);
+int  stairs_shaped(int shape);                    /* 1.4.1: a stairs shape (any facing, either way up) */
+int  stairs_boxes(bid_t id, const bid_t nb[4], uint8_t out[3][6]);   /* 1.4.1: its boxes as the stairs beside it (+x, -x, +z, -z) turn it */                    /* 1.4: the full block two of these slabs make, B_AIR if none */
 int  gate_spans_x(bid_t id);                      /* 1.4: a fence gate state runs along x (faces north or south) */
 /* 0.9: note blocks and jukeboxes (core/music.c); 0.9.1: what they play is heard (app/sound.c) and still shows */
 #define NOTE_PITCHES 25
@@ -648,7 +658,7 @@ typedef struct {
     uint8_t  held;                    /* SIM_* buttons held now */
     uint8_t  press;                   /* SIM_* buttons that went down since the previous tick */
     uint8_t  sel;                     /* hotbar slot */
-    uint8_t  craft;                   /* recipe index + 1, 0 = none */
+    uint16_t craft;                   /* recipe index + 1, 0 = none (1.4.1: 16 bits, there are more than 255) */
     uint16_t yaw;
     int16_t  pitch;
     uint8_t  op, a, b, pad;           /* OP_*: MOVE a to b, PICK item a | b << 8 (creative) */
@@ -665,7 +675,7 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_SLEPT = 134217728, SIM_EV_NO_SLEEP = 268435456,              /* 0.8: slept the night through, could not sleep */
        SIM_EV_OPEN_SIGN = 536870912, SIM_EV_CAUGHT = 1073741824 };
 #define SIM_EV_EDGE 0x80000000u                       /* 1.2.3: held at the edge of the world */           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
-enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER };   /* 0.9: a dispenser's 9 slots */
+enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER, OPEN_STONECUTTER };   /* 1.4.1: a stonecutter's recipes */   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 20
 #define FOOD_MAX   20
 #define DROP_MAX   64

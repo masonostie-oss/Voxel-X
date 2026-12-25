@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define REPLAY_VERSION 20                   /* 20: 1.4 new blocks past 256 and plain items from 512 (the header keeps the low byte of B_COUNT); 19: 1.2.2 high bytes of block entity, update, burnout and lightning heights in the packed state; 18: 1.2 portal ratio, 64 portal pairs and the players list in the packed state; 17: 1.1 portal pairs in the packed state, stews and saddles stack; 16: 0.9.7 difficulty and creatures' falls and breath in the packed state, new blocks, large chests, painting picks and 16-way signs; 15: 0.9.3 the locked chest, torch burnout and falls' sideways speed in the packed state, 32 creature slots; 14: 0.9 new blocks and items, burning, fuses and weather in the packed state; 13: 0.8.3 the packed state holds 1024 block entities (was 64) and the map count; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 new wood blocks; 9: 0.7.1 armor in the packed state, new blocks; 8: 0.7 redstone, portals and the Nether; 7: 0.6.1 creature extras, falling blocks; 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
+#define REPLAY_VERSION 20                   /* (1.4.1 keeps 20: a recipe's high byte sits in a frame's spare last byte, 0 in 1.4) 20: 1.4 new blocks past 256 and plain items from 512 (the header keeps the low byte of B_COUNT); 19: 1.2.2 high bytes of block entity, update, burnout and lightning heights in the packed state; 18: 1.2 portal ratio, 64 portal pairs and the players list in the packed state; 17: 1.1 portal pairs in the packed state, stews and saddles stack; 16: 0.9.7 difficulty and creatures' falls and breath in the packed state, new blocks, large chests, painting picks and 16-way signs; 15: 0.9.3 the locked chest, torch burnout and falls' sideways speed in the packed state, 32 creature slots; 14: 0.9 new blocks and items, burning, fuses and weather in the packed state; 13: 0.8.3 the packed state holds 1024 block entities (was 64) and the map count; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 new wood blocks; 9: 0.7.1 armor in the packed state, new blocks; 8: 0.7 redstone, portals and the Nether; 7: 0.6.1 creature extras, falling blocks; 6: 0.6 creatures, items and terrain; 5: 0.5.1 blocks; 4: 0.5 blocks, block updates in the start state, terrain version used */
 #define HDR_FIXED 20
 #define HDR_BYTES (HDR_FIXED + SIM_PACK_BYTES)
 static uint8_t *hdr;                    /* 1.2.4: HDR_BYTES from malloc when a replay is first used (about 200 KB) */
@@ -17,14 +17,14 @@ static void put_simin(uint8_t *o, const SimIn *in)
     o[0] = (uint8_t)in->fwd; o[1] = (uint8_t)in->strafe; o[2] = in->jump; o[3] = in->down;
     o[4] = in->held; o[5] = in->press; o[6] = in->sel; o[7] = in->craft;
     ow_w16(o + 8, in->yaw); ow_w16(o + 10, (uint16_t)in->pitch);
-    o[12] = in->op; o[13] = in->a; o[14] = in->b; o[15] = 0;
+    o[12] = in->op; o[13] = in->a; o[14] = in->b; o[15] = (uint8_t)(in->craft >> 8);   /* 1.4.1: the recipe's high byte */
 }
 
 static void get_simin(const uint8_t *o, SimIn *in)
 {
     memset(in, 0, sizeof(*in));
     in->fwd = (int8_t)o[0]; in->strafe = (int8_t)o[1]; in->jump = o[2]; in->down = o[3];
-    in->held = o[4]; in->press = o[5]; in->sel = o[6]; in->craft = o[7];
+    in->held = o[4]; in->press = o[5]; in->sel = o[6]; in->craft = (uint16_t)(o[7] | o[15] << 8);
     in->yaw = (uint16_t)ow_r16(o + 8); in->pitch = (int16_t)ow_r16(o + 10);
     in->op = o[12]; in->a = o[13]; in->b = o[14];
 }

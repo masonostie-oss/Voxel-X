@@ -26,13 +26,22 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
         const Shape *sh;
         int n;
         if (!b->solid) continue;
+        uint8_t corner[3][6];
+        const uint8_t (*bx)[6];
+        int nb;
         if (b->shape == SHAPE_FENCE || b->shape == SHAPE_WALL || b->shape == SHAPE_GATE_X || b->shape == SHAPE_GATE_Z)
             sh = &FENCE_BOX;                          /* 1.4: walls and shut gates stand as tall as fences */
         else if (j < y0) continue;                    /* the cell below counts only for a fence's top half */
         else if (!b->shape || b->shape == SHAPE_BARS) return 1;   /* 1.4: bars stop you along their whole cell */
         else sh = &SHAPES[b->shape];                  /* slabs, stairs, doors: only their boxes */
-        for (n = 0; n < sh->n; n++) {
-            const uint8_t *q = sh->box[n];
+        bx = sh->box; nb = sh->n;
+        if (stairs_shaped(b->shape)) {                /* 1.4.1: as the stairs beside them turn them */
+            bid_t s4[4];
+            s4[0] = world_get(w, i + 1, j, k); s4[1] = world_get(w, i - 1, j, k); s4[2] = world_get(w, i, j, k + 1); s4[3] = world_get(w, i, j, k - 1);
+            nb = stairs_boxes(id, s4, corner); bx = corner;
+        }
+        for (n = 0; n < nb; n++) {
+            const uint8_t *q = bx[n];
             if (x - hw < FXI(i) + q[3] * 1024 && x + hw > FXI(i) + q[0] * 1024 &&
                 y < FXI(j) + q[4] * 1024 && y + ht > FXI(j) + q[1] * 1024 &&
                 z - hw < FXI(k) + q[5] * 1024 && z + hw > FXI(k) + q[2] * 1024) return 1;
@@ -243,6 +252,8 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
 }
 
 /* the box of a shaped block that holds a point (fx, relative to the block's corner), or NULL */
+static uint8_t aim_st[3][6];                         /* 1.4.1: the stairs the ray is in, as their neighbours turn them */
+static int aim_n;
 static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
 {
     static const uint8_t PLANT_BOX[6] = { 1, 0, 1, 3, 3, 3 };   /* plants are flat planes; aim at their middle */
@@ -250,6 +261,14 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
     int n;
     static const uint8_t WALL_TORCH[4][6] = { { 1, 0, 0, 3, 4, 3 }, { 1, 0, 1, 3, 4, 4 }, { 0, 0, 1, 3, 4, 3 }, { 1, 0, 1, 4, 4, 3 } };   /* 1.2: as it leans */
     static const uint8_t FLAT_BOX[6] = { 0, 0, 0, 4, 1, 4 };   /* 0.8.1: wire lies flat; aim at it as a thin plate */
+    if (stairs_shaped(b->shape) && aim_n) {
+        for (n = 0; n < aim_n; n++) {
+            const uint8_t *q = aim_st[n];
+            if (x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024)
+                return q;
+        }
+        return NULL;
+    }
     if (b->shape == SHAPE_CROSS)
         return x >= 1024 && x < 3072 && y >= 0 && y < 3072 && z >= 1024 && z < 3072 ? PLANT_BOX : NULL;
     if (b->shape == SHAPE_FLAT) return y < 1024 ? FLAT_BOX : NULL;
@@ -370,6 +389,13 @@ static RayHit ray(const World *w, const Player *p, int liquids)
             cx = bx; cy = by; cz = bz;
             id = world_get(w, bx, by, bz);
             b = BLOCKS[id].shape && !BLOCKS[id].liquid ? &BLOCKS[id] : NULL;
+            aim_n = 0;
+            if (b && stairs_shaped(b->shape)) {
+                bid_t s4[4];
+                s4[0] = world_get(w, bx + 1, by, bz); s4[1] = world_get(w, bx - 1, by, bz);
+                s4[2] = world_get(w, bx, by, bz + 1); s4[3] = world_get(w, bx, by, bz - 1);
+                aim_n = stairs_boxes(id, s4, aim_st);
+            }
             if (id == B_AIR || (BLOCKS[id].liquid && !liquids)) continue;
             if (b && !in_shape(b, hx - FXI(bx), hy - FXI(by), hz - FXI(bz))) continue;   /* past a slab, over a stair */
         }
