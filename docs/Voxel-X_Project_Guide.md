@@ -77,8 +77,9 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.2.4 | DSi speed pass: Auto view (24 to 32 blocks), on-screen test from tables, faces sorted into passes once and skipped by direction, quicker HUD letters, replay and save-reader buffers from malloc; DSi work a frame -28% in the stress test, program 2,376 of 3,584 KB | On main |
 | 1.2.5 | New item screens: Create or Craft and Bag tabs, one order list for every item (`ITEM_ROWS`), recipes that fill the screen, Ready and Quick make, the same look for chests and furnaces; PC width used | On main |
 | 1.3 | New stones and ores: 16-colour DSi textures (200 to 74 KB, the same picture), 27 blocks and 8 items (granite, diorite, andesite, tuff, calcite, the shale family, copper, emerald and nitre ores, raw metals and their blocks, amethyst, tinted glass, the spyglass), terrain 7, a mesh key that holds any texture, the menus' pictures from malloc | On main |
-| 1.3.1 | Faster new land (16% for terrain 7, 8% for older), walking legs, 512 textures (QUAD_TEX), 19 old cubes drawn as plain cubes | On branch speed-1.3.1 |
-| 1.3.2 | PC: sharp 3D block icons at the screen's size, even menu pixels, a Graphics tab (presets, smooth far textures); clearer stone, dirt, sand, clay, wool, farmland, obsidian, Ashstone | On branch look-1.3.2 |
+| 1.3.1 | Faster new land (16% for terrain 7, 8% for older), walking legs, 512 textures (QUAD_TEX), 19 old cubes drawn as plain cubes | On main |
+| 1.3.2 | PC: sharp 3D block icons at the screen's size, even menu pixels, a Graphics tab (presets, smooth far textures); clearer stone, dirt, sand, clay, wool, farmland, obsidian, Ashstone | On main |
+| 1.4 | Building shapes: 98 blocks (20 stairs, 21 slabs, 15 walls, stone bricks, sandstones, red sand and sandstone, terracotta in 16 colours, podzol, coarse and rooted dirt, dirt path, stripped logs, iron bars, birch and spruce fences, 3 fence gates), upside-down stairs, axe strips and shovel makes paths; plain items from 512; DSi paintings before creatures | On branch shapes-1.4 |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---

@@ -3,6 +3,18 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.4, building shapes
+- **98 blocks** (B_STONE_BRICKS to B_SHALE_TILE_WALL, B_COUNT 159 to 257): 42 whole blocks, then the 20 stairs, 21 slabs and 15 walls, each run together so `IS_STAIRS`, `IS_SLAB` and `IS_WALL` go by range. Stairs, slabs and walls copy their stone's faces and hardness. 41 textures (T_COUNT 276).
+- **Plain items start at 512** (`I_STICK`, was 256) so blocks fit past 256. Saves keep items by name, so worlds are unaffected; the packed Sim holds raw ids, so REPLAY_VERSION is 20 and the replay header keeps the low byte of B_COUNT.
+- **States** (`shapes14_states`, after every older state): stairs facings and `half=top` for all 24 stairs (SHAPE_STAIRS_*_TOP), slab tops, stripped logs' axes, gates' `facing` and `open` (open ones not solid). 964 states of STATE_MAX 1024.
+- **Shapes:** SHAPE_WALL (a post; the mesh adds an arm 3/4 high toward each join), SHAPE_BARS (crossed planes alone, a half plane toward each join), SHAPE_GATE_X/Z (a frame of four boxes in the mesh, one box to aim at) and four open gate shapes. `shape_joins` says what joins: fences fences, walls and bars each other, fences and walls a gate in line, all of them whole solid blocks. Walls and shut gates collide 1.5 tall like fences; bars as a whole cell.
+- **Slabs** double through one table (`slab_double`) instead of a chain of cases.
+- **Tools:** `farm_use` strips logs with an axe (keeping the axis), makes a path with a shovel on grass, dirt, podzol, coarse or rooted dirt with air above, and loosens coarse and rooted dirt with a hoe. A path under a solid block turns to dirt as farmland does.
+- **Recipes:** 277 in all. Stairs 6 to 4, slabs 3 to 6, walls 6 to 6; stone bricks, cut sandstones 4 to 4; chiseled from two slabs; dyed terracotta 8 and a dye to 8; coarse dirt; iron bars 6 ingots to 16; fences 4 planks and 2 sticks to 3; gates 2 planks and 4 sticks; stripped logs to planks. Furnace: clay block to terracotta, red sand to glass, stone bricks to cracked, sandstones to smooth.
+- **DSi:** big paintings and turned signs' boards are drawn before drops and creatures, so creatures can't use up the quads held back for them.
+- **Fix:** the locked chest's turned states copied 6 bytes of their faces (three faces once textures grew to 16 bits in 1.3.1).
+- **Checks:** self-check 9D79E90B; sim digest 06EEEA0A (was 722D02C0: items from 512 and the new state ids); texture checksums E669636C, 124E8C2A and 1.4's own 0800EBEA (stone and dirt redrawn, the ores on stone with them); terrain hashes 4, 3, 5 and the Nether's re-pinned after checking gens 1 to 7 block for block by name against 1.3.2. Test: test_shapes14. The DSi program is 2,205 KB of 3,584 (was 2,189).
+
 ## Voxel X 1.3.2, a sharper PC
 - Sharp icons: with `app_sharp_icons(1)` (the PC), `item_icon_at` lists each 3D block icon (`app_icons`) with the 16 x 16 of canvas under it, and draws nothing. plat/win draws them in OpenGL at the window's size from `app_icon_geom` (the boxes build_block_icon traces, or a door's halves, or a sign), then draws back on top every canvas pixel in their squares that changed after them (counts, wear bars, tooltips). Levers, plants, liquids and items stay pictures.
 - Even pixels: the canvas is win_h / 192 window pixels to each of its own, centred (`ui_k`, `ui_x0`, `ui_y0`); its width is win_w / ui_k (256 to 512).
