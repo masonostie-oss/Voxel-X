@@ -461,6 +461,13 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_POLISHED_TUFF_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
     { "Tuff brick wall", "tuff_brick_wall", NULL, 1, 0, 0, { T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS, T_TUFF_BRICKS },
       B_TUFF_BRICK_WALL, 15, TOOL_PICK, 1, SHAPE_WALL, 0, 0, 0 },
+    /* 1.5: the new woods' blocks are filled in from their models at start-up (woods_init); these three are plants */
+    [B_VINE] = { "Vine", "vine", "facing=south", 0, 0, 0, { T_VINE, T_VINE, T_VINE, T_VINE, T_VINE, T_VINE },
+      B_AIR, 2, TOOL_NONE, 0, SHAPE_LADDER_S, 0, 0, BF_REPLACE },
+    [B_LILY_PAD] = { "Lily pad", "lily_pad", NULL, 1, 0, 0, { T_LILY_PAD, T_LILY_PAD, T_LILY_PAD, T_LILY_PAD, T_LILY_PAD, T_LILY_PAD },
+      B_LILY_PAD, 0, TOOL_NONE, 0, SHAPE_PLATE, 0, 0, 0 },
+    [B_COCOA] = { "Cocoa", "cocoa", "facing=south,age=0", 0, 0, 0, { T_COCOA, T_COCOA, T_COCOA, T_COCOA, T_COCOA, T_COCOA },
+      I_COCOA_BEANS, 2, TOOL_AXE, 0, SHAPE_KNOB_S, 0, 0, BF_ATTACH },
 };
 typedef char tex_fits_quad[T_COUNT <= 512 ? 1 : -1];   /* 1.3.1: a quad and the mesh key keep 9 bits of texture */
 typedef char blocks_fit_below_items[(int)B_COUNT <= (int)I_STICK ? 1 : -1];
@@ -1208,7 +1215,23 @@ static void wood_copy_states(int from, int to, int p)
 }
 static void shapes15_states(void)
 {
-    int w, p;
+    static const uint8_t FLAT[4] = { SHAPE_LADDER_S, SHAPE_LADDER_N, SHAPE_LADDER_E, SHAPE_LADDER_W };
+    static const uint8_t KNOB[4] = { SHAPE_KNOB_S, SHAPE_KNOB_N, SHAPE_KNOB_E, SHAPE_KNOB_W };
+    static char vine[8][32], cocoa[12][32];
+    int w, p, f, k;
+    for (k = 1; k < 8; k++) {                           /* a vine hangs on a side, like a ladder; stopped ones grow no further */
+        snprintf(vine[k], sizeof(vine[k]), "facing=%s%s", FACING[k & 3], k >= 4 ? ",stop=true" : "");
+        add_state(B_VINE, vine[k])->shape = FLAT[k & 3];
+    }
+    for (f = 0, k = 0; f < 4; f++) for (p = 0; p < 3; p++, k++) {   /* cocoa: on a jungle log's side, three sizes */
+        BlockInfo *b;
+        if (!k) continue;
+        snprintf(cocoa[k], sizeof(cocoa[k]), "facing=%s,age=%d", FACING[f], p);
+        b = add_state(B_COCOA, cocoa[k]);
+        b->shape = KNOB[f];
+        tex_all(b, T_COCOA + p);
+        b->level = (uint8_t)p;
+    }
     for (w = 0; w < WOOD_N; w++) for (p = 0; p < WP_N; p++) {
         int from = part_new(w, p);
         if (from >= 0 && p != WP_BARK && p != WP_STRIPPED_BARK) wood_copy_states(from, w, p);

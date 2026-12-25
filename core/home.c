@@ -270,11 +270,11 @@ int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
         *ev = SIM_EV_PLACED;
         return 1;
     }
-    case B_LADDER: case B_PAINTING: case B_TRAPDOOR:
+    case B_LADDER: case B_PAINTING: case B_TRAPDOOR: case B_VINE:   /* 1.5: a vine hangs on a wall as a ladder does */
     case B_BIRCH_TRAPDOOR: case B_SPRUCE_TRAPDOOR: case B_JUNGLE_TRAPDOOR: case B_ACACIA_TRAPDOOR: case B_DARK_OAK_TRAPDOOR:   /* 1.5 */
         if (!room(w, x, y, z)) return 1;
         if (face >= 0 && face < 4) d = face;            /* on the side that was aimed at, facing out of it */
-        else if (it == B_LADDER || face < 0) {          /* aimed at a floor or a ceiling: the wall ahead, else any wall.
+        else if (it == B_LADDER || it == B_VINE || face < 0) {          /* aimed at a floor or a ceiling: the wall ahead, else any wall.
                                                          * 0.8.2: in place of tall grass or snow, so do paintings and trapdoors */
             int look = look4(s);
             if (wall(w, x + DX[look], y, z + DZ[look])) d = look ^ 1;
@@ -282,7 +282,7 @@ int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
         }
         if (d < 0 || !wall(w, x - DX[d], y, z - DZ[d])) return 1;
         if (it == B_PAINTING) { *ev = paint_place(w, s, x, y, z, d); return 1; }   /* 0.9.7 */
-        if (it == B_LADDER) snprintf(props, sizeof(props), "facing=%s", DIRN[d]);
+        if (it == B_LADDER || it == B_VINE) snprintf(props, sizeof(props), "facing=%s", DIRN[d]);
         else snprintf(props, sizeof(props), "facing=%s,open=false", DIRN[d]);
         st = (bid_t)state_with((bid_t)it, props);
         if (BLOCKS[st].solid && player_overlaps_block(&s->pl, x, y, z)) return 1;

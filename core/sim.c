@@ -1241,6 +1241,10 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         Slot k;
         k.item = (item_t)state_base(id); k.count = 1; k.pad = 0; k.used = 0;
         drop_spawn(s, cx, cy, cz, &k, 10);
+    } else if (tool && tool->tool == TOOL_SHEARS && state_base(id) == B_VINE) {   /* 1.5: only shears keep a vine */
+        sim_drop_item(s, cx, cy, cz, B_VINE, 1);
+    } else if (state_base(id) == B_COCOA) {          /* 1.5: a ripe pod gives 3 beans, a smaller one 1 */
+        sim_drop_item(s, cx, cy, cz, I_COCOA_BEANS, BLOCKS[id].level >= 2 ? 3 : 1);
     } else if (tool && tool->tool == TOOL_SHEARS && (id == B_TALL_GRASS || id == B_FERN || id == B_DEAD_BUSH)) {   /* 0.9.3: shears
                                                          * keep tall grass, ferns and dead bushes, as in Beta (and no seeds) */
         sim_drop_item(s, cx, cy, cz, (item_t)id, 1);
@@ -1513,11 +1517,32 @@ static uint32_t eat_cake(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_
 
 /* a hoe tills grass or dirt, seeds go on farmland, bone meal ripens wheat or grows a sapling.
  * Returns 1 if the click was used, with its events in *ev */
+static bid_t cocoa_up(bid_t id);
 static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint32_t *ev)
 {
     bid_t there = world_get(w, r->x, r->y, r->z), above = world_get(w, r->x, r->y + 1, r->z);
     int base = state_base(there);
     const ItemInfo *t = item_info(it);
+    if (it == I_COCOA_BEANS && base == B_JUNGLE_LOG && r->py == r->y) {   /* 1.5: beans on a jungle log's side */
+        char p[32];
+        int32_t px = r->px, py = r->py, pz = r->pz;
+        const char *f = px > r->x ? "east" : px < r->x ? "west" : pz > r->z ? "south" : "north";   /* it looks out of that side */
+        if (world_get(w, px, py, pz) != B_AIR) return 0;
+        snprintf(p, sizeof(p), "facing=%s,age=0", f);
+        if (!set_block(w, s, px, py, pz, (bid_t)state_with(B_COCOA, p))) return 0;
+        if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+        *ev = SIM_EV_PLACED;
+        return 1;
+    }
+    if (t && t->tool == TOOL_SHEARS && base == B_VINE && !strstr(BLOCKS[there].props, "stop=true")
+        && state_base(world_get(w, r->x, r->y - 1, r->z)) != B_VINE) {   /* 1.5: shears on a vine's bottom end: it grows no more */
+        char p[32];
+        snprintf(p, sizeof(p), "%s,stop=true", BLOCKS[there].props);
+        if (!set_block(w, s, r->x, r->y, r->z, (bid_t)state_with(B_VINE, p))) return 0;
+        *ev = SIM_EV_PLACED;
+        wear(s, ev);
+        return 1;
+    }
     if (t && t->tool == TOOL_AXE && (IS_LOG(base) || IS_BARK(base))) {   /* 1.4: strip the bark (1.5: of bark too) */
         bid_t to = WOOD_BLOCK(WOOD_OF(base), IS_BARK(base) ? WP_STRIPPED_BARK : WP_STRIPPED);
         if (BLOCKS[there].props) to = (bid_t)state_with(to, BLOCKS[there].props);   /* lying the same way */
@@ -1549,6 +1574,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
     } else if (it == I_BONE_MEAL) {
         if (base == B_WHEAT && BLOCKS[there].level < 7) set_block(w, s, r->x, r->y, r->z, wheat_state(7));
         else if (IS_SAPLING(base)) grow_tree(w, s, r->x, r->y, r->z, base, rand_next(s));   /* used even with no room, as in Beta */
+        else if (base == B_COCOA && BLOCKS[there].level < 2) set_block(w, s, r->x, r->y, r->z, cocoa_up(there));   /* 1.5: a size up */
         else if (base == B_GRASS) bone_meal_grass(w, s, r->x, r->y, r->z);   /* 0.8.1 */
         else if (base == B_BROWN_MUSHROOM || base == B_RED_MUSHROOM) {   /* 0.9.7: a huge mushroom, or nothing (kept) */
             if (!rules_huge_mushroom(w, s, r->x, r->y, r->z, rand_next(s))) return 0;
@@ -1641,6 +1667,15 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     {
         uint32_t rev = 0;                               /* 0.9: rails, boats and minecarts */
         if (ride_place(w, s, in, &r, &rev)) return rev;
+    }
+    if (it == B_LILY_PAD) {                             /* 1.5: on still water, aimed at through the water */
+        RayHit lr = player_raycast_liquid(w, &s->pl);
+        bid_t wt = lr.hit ? world_get(w, lr.x, lr.y, lr.z) : B_AIR;
+        if (!(in->press & SIM_PLACE) || !lr.hit || BLOCKS[wt].liquid != LIQ_WATER || BLOCKS[wt].level || lr.y + 1 >= WORLD_H
+            || world_get(w, lr.x, lr.y + 1, lr.z) != B_AIR || player_overlaps_block(&s->pl, lr.x, lr.y + 1, lr.z)) return 0;
+        if (!set_block(w, s, lr.x, lr.y + 1, lr.z, B_LILY_PAD)) return 0;
+        if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+        return SIM_EV_PLACED;
     }
     if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
     if (it == I_BOW) return bow_shoot(s);
@@ -1993,6 +2028,28 @@ static int spring_open(const World *w, int32_t x, int32_t y, int32_t z)
         || world_get(w, x, y, z + 1) == B_AIR || world_get(w, x, y, z - 1) == B_AIR;
 }
 
+/* 1.5: cocoa a size up, and vines growing down */
+static bid_t cocoa_up(bid_t id)
+{
+    char p[32];
+    const char *f = strstr(BLOCKS[id].props, "facing=");
+    int n = 0;
+    while (f && f[7 + n] && f[7 + n] != ',' && n < 8) n++;
+    snprintf(p, sizeof(p), "facing=%.*s,age=%d", n, f ? f + 7 : "south", BLOCKS[id].level + 1);
+    return (bid_t)state_with(B_COCOA, p);
+}
+static void vine_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int n = 1;
+    int32_t b = y;
+    if (strstr(BLOCKS[id].props, "stop=true")) return;
+    while (n < 12 && b > 1 && state_base(world_get(w, x, b - 1, z)) == B_VINE) { b--; n++; }
+    if (b != y) return;                                 /* only the bottom end grows */
+    while (n < 12 && y + 1 < WORLD_H && state_base(world_get(w, x, y + n, z)) == B_VINE) n++;   /* up to its top */
+    if (n >= 12 || world_get(w, x, y - 1, z) != B_AIR) return;   /* never more than 12, never sideways */
+    set_block(w, s, x, y - 1, z, (bid_t)state_with(B_VINE, BLOCKS[id].props));
+}
+
 static void grow_tick(World *w, Sim *s)
 {
     int c, cx, cz, sy, k;
@@ -2012,6 +2069,8 @@ static void grow_tick(World *w, Sim *s)
         else if (BLOCKS[id].liquid == LIQ_WATER && BLOCKS[id].level) sim_sound(s, SND_WATER, x, y, z, 1);   /* running water */
         else if (state_base(id) == B_FIRE) schedule(w, s, x, y, z);   /* 0.9.1: a fire left out of a full update list gets its turn back */
         else if (base == B_LOCKED_CHEST) set_block(w, s, x, y, z, B_AIR);   /* 0.9.3: as in Beta, its first random tick takes it */
+        else if (base == B_VINE && !((h >> 12) & 3)) vine_grow(w, s, x, y, z, id);   /* 1.5 */
+        else if (base == B_COCOA && BLOCKS[id].level < 2 && (h >> 12) % 5 == 0) set_block(w, s, x, y, z, cocoa_up(id));
         else if (id == B_BUDDING_AMETHYST && y + 1 < WORLD_H && (h >> 12) % AMETHYST_GROW == 0) {   /* 1.3: a cluster on top */
             bid_t up = world_get(w, x, y + 1, z);                   /* 1.4.1: through three buds, small to large, first */
             bid_t next = up == B_AIR ? B_SMALL_AMETHYST_BUD : up == B_SMALL_AMETHYST_BUD ? B_MEDIUM_AMETHYST_BUD

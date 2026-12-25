@@ -98,6 +98,7 @@ enum {
     B_BIRCH_WALL_SIGN, B_SPRUCE_TRAPDOOR, B_SPRUCE_SIGN, B_SPRUCE_WALL_SIGN, B_OAK_BARK, B_BIRCH_BARK,
     B_SPRUCE_BARK, B_JUNGLE_BARK, B_ACACIA_BARK, B_DARK_OAK_BARK, B_STRIPPED_OAK_BARK, B_STRIPPED_BIRCH_BARK,
     B_STRIPPED_SPRUCE_BARK, B_STRIPPED_JUNGLE_BARK, B_STRIPPED_ACACIA_BARK, B_STRIPPED_DARK_OAK_BARK,
+    B_VINE, B_LILY_PAD, B_COCOA,                       /* 1.5: plants of the new woods */
     B_COUNT
 };
 enum {
@@ -155,7 +156,8 @@ enum {
     T_STRIPPED_DARK_OAK, T_STRIPPED_DARK_OAK_TOP, T_DARK_OAK_PLANKS, T_DARK_OAK_LEAVES, T_DARK_OAK_SAPLING, T_DARK_OAK_DOOR_LOW,
     T_DARK_OAK_DOOR_TOP, T_DARK_OAK_TRAPDOOR, T_DARK_OAK_SIGN, T_BIRCH_TRAPDOOR, T_BIRCH_SIGN, T_SPRUCE_TRAPDOOR,
     T_SPRUCE_SIGN,
-    T_COUNT
+    T_VINE, T_LILY_PAD, T_COCOA,                        /* cocoa: 3, small to ripe */
+    T_COUNT = T_COCOA + 3
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -537,7 +539,8 @@ int  player_tick(World *w, Player *p, const TickInput *in);   /* 0.9.4: 1 x, 2 z
 /* the same movement for a creature: its own box (half width, height) and walking speed */
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
 int  player_box_free(const World *w, fx32 x, fx32 y, fx32 z);   /* 0.9.3: the player's box there touches no block */
-int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
+int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);
+extern int body_through_lily;   /* 1.5: set while a boat moves */   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
 int player_in_web(World *w, const Player *p);   /* 0.7.3: touching a cobweb */
 int player_on_ladder(const World *w, const Player *p);   /* 0.8: feet in a ladder's cell */
 typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */

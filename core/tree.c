@@ -45,6 +45,12 @@ void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ct
         leaf_layer(put, ctx, x, h + T + 1, z, 0, 9, lv, r >> 6);
         leaf_layer(put, ctx, x, h + T + 2, z, 0, 4, lv, r >> 9);
         for (dy = 1; dy <= T; dy++) log_at(put, ctx, x, h + dy, z, log, TP_LOG);
+        if (r_at(r, 14, 3) == 0) {                      /* cocoa on the trunk now and then */
+            static const char *const POD[4] = { "facing=east,age=2", "facing=west,age=1", "facing=south,age=2", "facing=north,age=0" };
+            static const int8_t PX[4] = { 1, -1, 0, 0 }, PZ[4] = { 0, 0, 1, -1 };
+            int d = r_at(r, 16, 4);
+            put(ctx, x + PX[d], h + T - 2, z + PZ[d], (bid_t)state_with(B_COCOA, POD[d]), TP_LEAF);
+        }
     } break;
     case TS_JUNGLE_BIG: {                               /* 17 to 26 tall on a 2 by 2 trunk, with side branches */
         bid_t log = B_JUNGLE_LOG, lv = B_JUNGLE_LEAVES;
@@ -63,6 +69,14 @@ void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ct
                 log_at(put, ctx, x + (DX[d] > 0) + DX[d] * j, y + (j == len), z + (DZ[d] > 0) + DZ[d] * j, log, TP_BRANCH);
         }
         for (dy = 0; dy <= T; dy++) for (j = 0; j < 4; j++) log_at(put, ctx, x + (j & 1), h + dy, z + (j >> 1), log, dy ? TP_LOG : TP_ROOT);
+        for (j = 0; j < 8; j++) {                       /* vines down the trunk's sides, from under the top */
+            static const int8_t VX[8] = { -1, -1, 2, 2, 0, 1, 0, 1 }, VZ[8] = { 0, 1, 0, 1, -1, -1, 2, 2 };
+            static const char *const FACE[4] = { "facing=west", "facing=east", "facing=north", "facing=south" };
+            bid_t v = (bid_t)state_with(B_VINE, FACE[j >> 1]);
+            int len = 4 + r_at(r * 2246822519u, j * 3, 7);
+            if (r_at(r * 3266489917u, j, 3) == 0) continue;
+            for (dy = 0; dy < len; dy++) put(ctx, x + VX[j], h + T - 3 - dy, z + VZ[j], v, TP_LEAF);
+        }
     } break;
     case TS_ACACIA: {                                   /* a bent trunk and one or two flat tops */
         bid_t log = B_ACACIA_LOG, lv = B_ACACIA_LEAVES;

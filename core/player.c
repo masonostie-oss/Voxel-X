@@ -8,6 +8,7 @@
 
 /* the box being moved: the player's, or a creature's while body_move runs */
 static fx32 box_hw = HALF_W, box_h = HEIGHT;
+int body_through_lily;     /* 1.5: a boat slides over lily pads */
 static int mover_player;   /* 0.9.4: the player is the body being moved (sneaking's rules are only the player's) */
 
 /* 0.8: as in Beta, a fence stops bodies as a whole cell one and a half blocks tall, so nothing jumps it */
@@ -25,7 +26,7 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
         const BlockInfo *b = &BLOCKS[id];
         const Shape *sh;
         int n;
-        if (!b->solid) continue;
+        if (!b->solid || (body_through_lily && id == B_LILY_PAD)) continue;
         uint8_t corner[3][6];
         const uint8_t (*bx)[6];
         int nb;

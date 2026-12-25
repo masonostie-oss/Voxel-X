@@ -453,6 +453,23 @@ static uint16_t wood15_px(int t, int x, int y)
     static const uint8_t BIRCH[3] = { 214, 196, 140 }, SPRUCE[3] = { 124, 90, 56 };
     uint32_t h = th(t, x, y);
     int j, part, v;
+    if (t == T_VINE) {                                        /* stems wandering down, small leaves along them */
+        int col = (x + (int)(th(t, 0, y / 4) % 3) - 1) & 15, stem = th(t, col / 3, 0) % 3 == 0 && col % 3 == 1;
+        if (stem) return tone(54, 92, 30, (int)(h % 5) - 2);
+        if (th(t + 1, x / 2, y / 2) % 3 == 0) return tone(64, 124, 36, ((x + y) & 1 ? 6 : -6) + (int)(h % 7) - 3);
+        return 0;
+    }
+    if (t == T_LILY_PAD) {                                    /* a round pad with a notch, veins from the middle */
+        int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
+        if (d > 210 || (dx > 0 && dy > 0 && dx * 3 > dy && dy * 3 > dx)) return 0;
+        if (dx == dy || dx == -dy || dx == 1 || dy == 1) return tone(46, 104, 30, -6);
+        return tone(64, 132, 40, (int)(h % 7) - 3 + (d > 150 ? -8 : 0));
+    }
+    if (t >= T_COCOA) {                                       /* a ridged pod: green, then yellow, then brown when ripe */
+        static const uint8_t K[3][3] = { { 120, 150, 60 }, { 190, 150, 70 }, { 150, 86, 42 } };
+        const uint8_t *k = K[t - T_COCOA];
+        return tonek(k, (x % 4 == 0 ? -16 : 0) + (y < 2 ? -10 : y > 13 ? -12 : 4) + (int)(h % 5) - 2);
+    }
     if (t >= T_BIRCH_TRAPDOOR) {
         const uint8_t *k = t < T_SPRUCE_TRAPDOOR ? BIRCH : SPRUCE;
         return ((t - T_BIRCH_TRAPDOOR) & 1) ? sign_k(t, x, y, k) : trap_k(t, x, y, k);

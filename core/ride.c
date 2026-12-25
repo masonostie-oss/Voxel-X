@@ -613,7 +613,9 @@ static uint32_t boat_tick(World *w, Sim *s, Mob *m)
     b->vx = clampv(b->vx); b->vz = clampv(b->vz);
     if (b->on_ground) { b->vx /= 2; b->vy /= 2; b->vz /= 2; }
     sp = hyp(b->vx, b->vz);
+    body_through_lily = 1;                              /* 1.5: no smashing them, no stopping */
     hit = body_push(w, b, BOAT_HW, BOAT_H, b->vx, b->vy, b->vz);
+    body_through_lily = 0;
     if (hit & 4) b->vy = 0;
     if ((hit & 3) && sp > 614) {                        /* 0.15 a tick into something: it breaks up */
         fx32 x = b->x, y = b->y + 1024, z = b->z;

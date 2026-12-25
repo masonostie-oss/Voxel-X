@@ -685,6 +685,15 @@ int gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CE
         }
     }
 
+    /* 1.5: terrain 8's lily pads on the swamp's still water */
+    if (k->gen && SEA_LEVEL + 1 >= oy && SEA_LEVEL + 1 <= oy + 15)
+        for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+            int32_t X = cx * 16 + x, Z = cz * 16 + z;
+            if (k->c.biome[z][x] != BIOME_SWAMP || !k->c.wet[z + 1][x + 1] || k->hi[z + 1][x + 1]) continue;
+            if (h3(seed, X, 16, Z, S_PLANT) % 14 || out[CIDX(x, SEA_LEVEL + 1 - oy, z)] != B_AIR) continue;
+            out[CIDX(x, SEA_LEVEL + 1 - oy, z)] = B_LILY_PAD;
+        }
+
     /* thin snow on the ground or the tree tops, ice on still sea and lakes under the open sky (rivers keep flowing) */
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         int H = k->c.h[z + 1][x + 1], s = k->snow[z][x], b = k->c.biome[z][x];
