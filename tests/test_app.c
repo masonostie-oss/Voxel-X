@@ -405,6 +405,55 @@ static void wait_scene(void)
     for (i = 0; i < 20000 && app_backdrop() != 2; i++) frame(NULL);
     CHECK(app_backdrop() == 2);
 }
+/* 1.3.2 (PC): sharp block icons. The 3D blocks are listed, not drawn into the canvas, and what the menus draw over them
+ * later (a stack's count) is drawn on the canvas, so the screen puts it back on top; unmakeable recipes are dimmed */
+static void test_sharp132(void)
+{
+    const AppIcon *ic;
+    const uint16_t (*under)[256];
+    Sim *s;
+    int n, i, j, k, stone = -1, stair = -1, over = 0, white = 0, dim = 0, same = 1;
+    app_sharp_icons(1);
+    new_world(0);
+    load_world();
+    s = app_sim();
+    s->inv.s[0].item = B_STONE; s->inv.s[0].count = 37;
+    s->inv.s[1].item = B_COBBLE_STAIRS; s->inv.s[1].count = 1;
+    frame(NULL);
+    n = app_icons(&ic, &under);
+    for (i = 0; i < n; i++) {
+        if (ic[i].item == B_STONE && stone < 0) stone = i;
+        if (ic[i].item == B_COBBLE_STAIRS && stair < 0) stair = i;
+    }
+    CHECK(stone >= 0 && stair >= 0);                  /* both in the toolbar */
+    if (stone >= 0) for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
+        int x = ic[stone].x + i, y = ic[stone].y + j;
+        uint16_t p = top_px[y * 256 + x];
+        if (x < 0 || y < 0 || x >= 256 || y >= 192) continue;
+        if (p != under[stone][j * 16 + i]) { over++; white += (p & 0x7FFF) == 0x7FFF; }
+    }
+    CHECK(over > 0 && white > 0);                     /* "37" was drawn after the icon: it goes back on top */
+    if (stair >= 0) for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
+        int x = ic[stair].x + i, y = ic[stair].y + j;
+        if (x >= 0 && y >= 0 && x < 256 && y < 192) same &= top_px[y * 256 + x] == under[stair][j * 16 + i];
+    }
+    CHECK(same);                                      /* one of a stack shows no count, and the icon itself isn't in the canvas */
+    press(K_CRAFT);                                   /* Craft: what can't be made yet is dimmed */
+    tap(30, 12);                                      /* the Craft tab (the screen opens on the last one) */
+    frame(NULL);
+    n = app_icons(&ic, &under);
+    for (k = 0; k < n; k++) dim += ic[k].dim;
+    printf("  craft: %d icons, %d dimmed\n", n, dim);
+    CHECK(n > 10 && dim > 0);
+    press(K_CRAFT);
+    press(K_PAUSE);
+    tap(128, 158);                                    /* Save and Quit */
+    app_sharp_icons(0);
+    frame(NULL);
+    CHECK(!app_icons(&ic, &under));
+    printf("1.3.2 sharp icons: counts on top, unmakeable ones dimmed ok\n");
+}
+
 static void test_menus12(const Platform *p)
 {
     WorldInfo wi;
@@ -2700,6 +2749,7 @@ int main(int argc, char **argv)
     test_looks097(&p);                               /* 0.9.7 */
     test_stores097(&p);                              /* 0.9.7 */
     test_menus12(&p);                                /* 1.2, the new menus */
+    if (!is_ds) test_sharp132();                     /* 1.3.2 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");
