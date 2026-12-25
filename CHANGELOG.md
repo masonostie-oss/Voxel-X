@@ -19,7 +19,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **The menu's scene** moved to the new land: the same river, under a far higher mountain.
 - **DSi:** unlit walls farther than 12 blocks are left out, as they'd be black anyway, so a great cavern draws fewer faces than a forest. New worlds no longer start you on a tree's top.
 - **Under the hood:** sections store only what's in them (one kind of block takes no space, up to 16 kinds take 4 bits a block), so the DSi's loaded land takes about a quarter of the memory it did, and a tall world's 49 columns fit in under 3 MB.
-- Worlds from 1.5.1 open as they were and keep their land. Once a world holds a new block, older versions open it read-only, and a tall world opens read-only in 1.5.1 and before. Replays from 1.5.1 don't play in 1.6.
+- Worlds from 1.5.1 open as they were and keep their land. Once a world holds a new block, older versions open it read-only, and a tall world opens read-only in 1.5.1 and before. Replays from 1.5.1 don't play in 1.6. The DSi program is 2,614 KB of 3,584.
 
 ### 1.5.1, what 1.5 left out (2026-12-25)
 - **Wood picker:** Craft's Build group starts with a row of the six logs. Pick one and the list shows that wood's planks, slabs, stairs, fences, doors and the rest, instead of all six at once. It starts on the wood you're holding.
