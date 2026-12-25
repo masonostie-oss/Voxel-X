@@ -4,6 +4,20 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.4, building shapes (2026-12-25)
+- **Stairs, slabs and walls** for cobble, mossy cobble, stone, stone bricks, bricks, sandstone, red sandstone, granite, diorite and andesite (and their polished kinds), tuff and the shale family: 20 new stairs, 21 slabs and 15 walls. Six of a stone make four stairs, three make six slabs and six make six walls. Two slabs of a kind, one on the other, make the full block.
+- **Upside-down stairs:** every stairs, old and new, hangs upside down when you place it against the upper half of a side or under a block, the way a slab goes on top.
+- **Walls** join each other, iron bars, gates and solid blocks, and stand as tall as a fence. A torch can stand on one.
+- **New stones:** stone bricks (four stone make four) with mossy, cracked (stone bricks in a furnace) and chiseled ones; smooth sandstone (sandstone in a furnace), cut and chiseled sandstone; red sand and red sandstone with its smooth, cut and chiseled kinds.
+- **Terracotta:** a clay block in a furnace makes terracotta, and eight terracotta with a dye make eight of that colour, in all 16 colours.
+- **Earth:** coarse dirt (two dirt and two gravel make four), podzol, rooted dirt and the dirt path.
+- **Tools do more:** an axe strips the bark off a log, and stripped logs make planks as logs do. A shovel flattens grass or dirt into a path, which turns back to dirt under a block. A hoe loosens coarse and rooted dirt into dirt, and tills a path.
+- **Fences and gates:** birch and spruce fences, and a fence gate in each wood that swings open away from you and shuts again. An open gate lets you through. Fences and walls join a gate in line with them. Four planks and two sticks also make three fences now, beside Beta's six sticks.
+- **Iron bars:** six iron ingots make 16. They join each other, walls and solid blocks.
+- In Create only for now: red sand (until 1.7's badlands), podzol and rooted dirt (until 1.7's biomes) and mossy stone bricks (nothing in the world holds them yet).
+- **Fixes:** on the DSi, big paintings could vanish when a few creatures were near, because the creatures used up what was held back for them; paintings are now drawn first. A locked chest facing north, east or west showed its front on the wrong side. Stone and dirt are drawn finer, so a big wall of them doesn't show the pattern repeating. The old stone slab is now called Smooth stone slab and the fence Oak fence (their saved names are the same).
+- Worlds from 1.3.2 open as they were and keep their land. Once a world holds one of the new blocks, older versions open it read-only. Replays from 1.3.2 don't play in 1.4, because item numbers moved to make room for the new blocks. The DSi program is 2,205 KB of 3,584.
+
 ### 1.3.2, a sharper PC (2026-12-24)
 - **Sharp block icons on the PC:** the little 3D blocks in the toolbar, the bag, Create, Craft, chests and the one you carry are drawn at your screen's own size, so every texel shows with clean edges, at 1200 lines, 1440 or 4K. Same look as before, and the DSi keeps its own. Counts, wear bars and tooltips still sit on top.
 - **Even menu pixels on the PC:** each menu pixel is a whole number of screen pixels (6 at 1200 lines, 7 at 1440, 11 at 4K), so letters and edges no longer come out uneven. A thin strip of the world shows above and below.
@@ -194,8 +208,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.4:** building shapes: stairs, slabs and walls for every stone, fence gates, terracotta, paths; and another look at big paintings on the DSi.
-- **1.5:** new woods: jungle, acacia and dark oak, stripped logs, chest boats, vines, lily pads.
+- **1.5:** new woods: jungle, acacia and dark oak with their stripped logs, fences, gates, stairs and slabs, chest boats, vines, lily pads.
 - **1.6:** terrain 8 for new worlds: big caves, high peaks, the deep shale layer with its own ores, bigger geodes and fossils.
 - **1.7:** every land biome and its plants.
 - **1.8:** Vampires in place of Creepers, new desert and snow monsters, the campfire spawn, safe sleep with the bed ambush, a quick night, and world settings.

@@ -59,6 +59,28 @@ enum {
     B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE,
     B_COAL_BLOCK, B_RAW_IRON_BLOCK, B_RAW_GOLD_BLOCK, B_RAW_COPPER_BLOCK, B_COPPER_BLOCK, B_EMERALD_BLOCK,
     B_AMETHYST_BLOCK, B_BUDDING_AMETHYST, B_AMETHYST_CLUSTER, B_TINTED_GLASS,
+    /* 1.4: building shapes. Stairs, slabs and walls each stand together (IS_STAIRS, IS_SLAB, IS_WALL go by range) */
+    B_STONE_BRICKS, B_MOSSY_STONE_BRICKS, B_CRACKED_STONE_BRICKS, B_CHISELED_STONE_BRICKS, B_SMOOTH_SANDSTONE,
+    B_CUT_SANDSTONE, B_CHISELED_SANDSTONE, B_RED_SAND, B_RED_SANDSTONE, B_SMOOTH_RED_SANDSTONE, B_CUT_RED_SANDSTONE,
+    B_CHISELED_RED_SANDSTONE, B_TERRACOTTA, B_WHITE_TERRACOTTA, B_ORANGE_TERRACOTTA, B_MAGENTA_TERRACOTTA,
+    B_LIGHT_BLUE_TERRACOTTA, B_YELLOW_TERRACOTTA, B_LIME_TERRACOTTA, B_PINK_TERRACOTTA, B_GRAY_TERRACOTTA,
+    B_LIGHT_GRAY_TERRACOTTA, B_CYAN_TERRACOTTA, B_PURPLE_TERRACOTTA, B_BLUE_TERRACOTTA, B_BROWN_TERRACOTTA,
+    B_GREEN_TERRACOTTA, B_RED_TERRACOTTA, B_BLACK_TERRACOTTA, B_PODZOL, B_COARSE_DIRT, B_ROOTED_DIRT, B_DIRT_PATH,
+    B_STRIPPED_OAK_LOG, B_STRIPPED_BIRCH_LOG, B_STRIPPED_SPRUCE_LOG, B_IRON_BARS, B_BIRCH_FENCE, B_SPRUCE_FENCE,
+    B_OAK_GATE, B_BIRCH_GATE, B_SPRUCE_GATE,
+    B_MOSSY_COBBLE_STAIRS, B_STONE_STAIRS, B_STONE_BRICK_STAIRS, B_MOSSY_STONE_BRICK_STAIRS, B_BRICK_STAIRS,
+    B_SANDSTONE_STAIRS, B_SMOOTH_SANDSTONE_STAIRS, B_RED_SANDSTONE_STAIRS, B_SMOOTH_RED_SANDSTONE_STAIRS,
+    B_GRANITE_STAIRS, B_POLISHED_GRANITE_STAIRS, B_DIORITE_STAIRS, B_POLISHED_DIORITE_STAIRS, B_ANDESITE_STAIRS,
+    B_POLISHED_ANDESITE_STAIRS, B_TUFF_STAIRS, B_COBBLED_SHALE_STAIRS, B_POLISHED_SHALE_STAIRS, B_SHALE_BRICK_STAIRS,
+    B_SHALE_TILE_STAIRS,
+    B_MOSSY_COBBLE_SLAB, B_STONE_PLAIN_SLAB, B_STONE_BRICK_SLAB, B_MOSSY_STONE_BRICK_SLAB, B_BRICK_SLAB,
+    B_SMOOTH_SANDSTONE_SLAB, B_CUT_SANDSTONE_SLAB, B_RED_SANDSTONE_SLAB, B_SMOOTH_RED_SANDSTONE_SLAB,
+    B_CUT_RED_SANDSTONE_SLAB, B_GRANITE_SLAB, B_POLISHED_GRANITE_SLAB, B_DIORITE_SLAB, B_POLISHED_DIORITE_SLAB,
+    B_ANDESITE_SLAB, B_POLISHED_ANDESITE_SLAB, B_TUFF_SLAB, B_COBBLED_SHALE_SLAB, B_POLISHED_SHALE_SLAB,
+    B_SHALE_BRICK_SLAB, B_SHALE_TILE_SLAB,
+    B_COBBLE_WALL, B_MOSSY_COBBLE_WALL, B_STONE_BRICK_WALL, B_MOSSY_STONE_BRICK_WALL, B_BRICK_WALL, B_SANDSTONE_WALL,
+    B_RED_SANDSTONE_WALL, B_GRANITE_WALL, B_DIORITE_WALL, B_ANDESITE_WALL, B_TUFF_WALL, B_COBBLED_SHALE_WALL,
+    B_POLISHED_SHALE_WALL, B_SHALE_BRICK_WALL, B_SHALE_TILE_WALL,
     B_COUNT
 };
 enum {
@@ -100,7 +122,13 @@ enum {
     T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE,
     T_COAL_BLOCK, T_RAW_IRON_BLOCK, T_RAW_GOLD_BLOCK, T_RAW_COPPER_BLOCK, T_COPPER_BLOCK, T_EMERALD_BLOCK,
     T_AMETHYST_BLOCK, T_BUDDING_AMETHYST, T_AMETHYST_CLUSTER, T_TINTED_GLASS,
-    T_COUNT
+    T_STONE_BRICKS, T_MOSSY_STONE_BRICKS, T_CRACKED_STONE_BRICKS, T_CHISELED_STONE_BRICKS,   /* 1.4 */
+        T_CUT_SANDSTONE, T_CHISELED_SANDSTONE, T_RED_SAND, T_RED_SANDSTONE_TOP, T_RED_SANDSTONE_SIDE, T_CUT_RED_SANDSTONE,
+        T_CHISELED_RED_SANDSTONE, T_TERRACOTTA, T_DYED_TERRACOTTA,     /* 16: the wool colours, 0 white .. 15 black */
+        T_PODZOL_TOP = T_DYED_TERRACOTTA + 16, T_PODZOL_SIDE, T_COARSE_DIRT, T_ROOTED_DIRT, T_PATH_TOP, T_PATH_SIDE,
+        T_STRIPPED_OAK, T_STRIPPED_BIRCH, T_STRIPPED_SPRUCE, T_STRIPPED_OAK_TOP, T_STRIPPED_BIRCH_TOP, T_STRIPPED_SPRUCE_TOP,
+        T_IRON_BARS,
+        T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -141,8 +169,13 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
 #define IS_SAPLING(b) ((b) == B_OAK_SAPLING || (b) == B_BIRCH_SAPLING || (b) == B_SPRUCE_SAPLING)
 #define IS_PLANKS(b) ((b) == B_PLANKS || (b) == B_BIRCH_PLANKS || (b) == B_SPRUCE_PLANKS)    /* 0.7.3 */
 #define IS_SLAB(b)   ((b) == B_PLANK_SLAB || (b) == B_COBBLE_SLAB || (b) == B_STONE_SLAB || (b) == B_SANDSTONE_SLAB \
-                      || (b) == B_BIRCH_SLAB || (b) == B_SPRUCE_SLAB)
-#define IS_STAIRS(b) ((b) == B_PLANK_STAIRS || (b) == B_COBBLE_STAIRS || (b) == B_BIRCH_STAIRS || (b) == B_SPRUCE_STAIRS)
+                      || (b) == B_BIRCH_SLAB || (b) == B_SPRUCE_SLAB || ((b) >= B_MOSSY_COBBLE_SLAB && (b) <= B_SHALE_TILE_SLAB))
+#define IS_STAIRS(b) ((b) == B_PLANK_STAIRS || (b) == B_COBBLE_STAIRS || (b) == B_BIRCH_STAIRS || (b) == B_SPRUCE_STAIRS \
+                      || ((b) >= B_MOSSY_COBBLE_STAIRS && (b) <= B_SHALE_TILE_STAIRS))   /* 1.4 */
+#define IS_WALL(b)   ((b) >= B_COBBLE_WALL && (b) <= B_SHALE_TILE_WALL)        /* 1.4: default states (walls have no others) */
+#define IS_FENCE(b)  ((b) == B_FENCE || (b) == B_BIRCH_FENCE || (b) == B_SPRUCE_FENCE)          /* 1.4: one of each wood */
+#define IS_GATE(b)   ((b) >= B_OAK_GATE && (b) <= B_SPRUCE_GATE)                               /* 1.4: default states only */
+#define IS_STRIPPED_LOG(b) ((b) >= B_STRIPPED_OAK_LOG && (b) <= B_STRIPPED_SPRUCE_LOG)         /* 1.4: default states only */
 #define IS_RAIL(b)   ((b) == B_RAIL || (b) == B_POWERED_RAIL || (b) == B_DETECTOR_RAIL)           /* 0.9: default states only */
 #define IS_WOOL(b)   ((b) == B_WOOL || ((b) >= B_ORANGE_WOOL && (b) <= B_BLACK_WOOL))        /* 0.8 */
 #define WOOL_OF(c)   ((c) ? B_ORANGE_WOOL + (c) - 1 : B_WOOL)                                /* colour 0..15 */
@@ -167,6 +200,11 @@ enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS
        SHAPE_RAIL_UP,                                               /* 0.9: an ascending rail, drawn as a slope over the ground */
        SHAPE_SIGN_POST,                                             /* 0.9.7: a sign turned between the four ways: the post (the renderer draws its board) */
        SHAPE_ART_S, SHAPE_ART_N, SHAPE_ART_E, SHAPE_ART_W,          /* 0.9.7: a cell of a painting the renderer draws: no boxes of its own */
+       SHAPE_STAIRS_N_TOP, SHAPE_STAIRS_S_TOP, SHAPE_STAIRS_E_TOP, SHAPE_STAIRS_W_TOP,   /* 1.4: stairs hung upside down */
+       SHAPE_WALL,                                                  /* a post; the mesh adds an arm toward each wall or block beside it */
+       SHAPE_BARS,                                                  /* two crossed planes; the mesh draws a half toward each joined side */
+       SHAPE_GATE_X, SHAPE_GATE_Z,                                  /* a shut fence gate across x (facing north or south) or across z */
+       SHAPE_GATE_OPEN_N, SHAPE_GATE_OPEN_S, SHAPE_GATE_OPEN_E, SHAPE_GATE_OPEN_W,   /* open, its two halves swung that way */
        SHAPE_COUNT };
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
@@ -450,11 +488,11 @@ RayHit player_raycast_liquid(const World *w, const Player *p);   /* also stops a
 int  player_overlaps_block(const Player *p, int32_t x, int32_t y, int32_t z);
 
 /* ---- items (core/items.c) ----
- * Item ids below B_COUNT are the item form of that block; plain items start at 256.
+ * Item ids below B_COUNT are the item form of that block; plain items start at 512 (1.4: was 256, so more blocks fit).
  * Ids live only in memory: files store item names, like blocks. */
 typedef uint16_t item_t;
 enum {
-    I_STICK = 256, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_APPLE,
+    I_STICK = 512, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_APPLE,
     I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_SWORD,
     I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_SWORD,
     I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_SWORD,
@@ -582,6 +620,9 @@ int  painting_quad(const World *w, const BlockEnt *e, fx32 lift, fx32 q[4][3], i
 int  sky_dark(uint32_t time);                     /* 0 at day .. 11 at night */
 int  bed_time(uint32_t time);                     /* 0.8: late enough in the evening to sleep */
 int  fence_joins(bid_t id);                       /* 0.8: a fence beside this block runs a rail to it */
+int  shape_joins(int shape, bid_t id, int side);  /* 1.4: a fence, wall or bars (shape) joins block id on side 0 +x, 1 -x, 2 +z, 3 -z */
+bid_t slab_double(bid_t slab);                    /* 1.4: the full block two of these slabs make, B_AIR if none */
+int  gate_spans_x(bid_t id);                      /* 1.4: a fence gate state runs along x (faces north or south) */
 /* 0.9: note blocks and jukeboxes (core/music.c); 0.9.1: what they play is heard (app/sound.c) and still shows */
 #define NOTE_PITCHES 25
 enum { INSTR_HARP, INSTR_BASS_DRUM, INSTR_SNARE, INSTR_CLICKS, INSTR_BASS };

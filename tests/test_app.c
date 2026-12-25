@@ -405,6 +405,55 @@ static void wait_scene(void)
     for (i = 0; i < 20000 && app_backdrop() != 2; i++) frame(NULL);
     CHECK(app_backdrop() == 2);
 }
+/* 1.3.2 (PC): sharp block icons. The 3D blocks are listed, not drawn into the canvas, and what the menus draw over them
+ * later (a stack's count) is drawn on the canvas, so the screen puts it back on top; unmakeable recipes are dimmed */
+static void test_sharp132(void)
+{
+    const AppIcon *ic;
+    const uint16_t (*under)[256];
+    Sim *s;
+    int n, i, j, k, stone = -1, stair = -1, over = 0, white = 0, dim = 0, same = 1;
+    app_sharp_icons(1);
+    new_world(0);
+    load_world();
+    s = app_sim();
+    s->inv.s[0].item = B_STONE; s->inv.s[0].count = 37;
+    s->inv.s[1].item = B_COBBLE_STAIRS; s->inv.s[1].count = 1;
+    frame(NULL);
+    n = app_icons(&ic, &under);
+    for (i = 0; i < n; i++) {
+        if (ic[i].item == B_STONE && stone < 0) stone = i;
+        if (ic[i].item == B_COBBLE_STAIRS && stair < 0) stair = i;
+    }
+    CHECK(stone >= 0 && stair >= 0);                  /* both in the toolbar */
+    if (stone >= 0) for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
+        int x = ic[stone].x + i, y = ic[stone].y + j;
+        uint16_t p = top_px[y * 256 + x];
+        if (x < 0 || y < 0 || x >= 256 || y >= 192) continue;
+        if (p != under[stone][j * 16 + i]) { over++; white += (p & 0x7FFF) == 0x7FFF; }
+    }
+    CHECK(over > 0 && white > 0);                     /* "37" was drawn after the icon: it goes back on top */
+    if (stair >= 0) for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
+        int x = ic[stair].x + i, y = ic[stair].y + j;
+        if (x >= 0 && y >= 0 && x < 256 && y < 192) same &= top_px[y * 256 + x] == under[stair][j * 16 + i];
+    }
+    CHECK(same);                                      /* one of a stack shows no count, and the icon itself isn't in the canvas */
+    press(K_CRAFT);                                   /* Craft: what can't be made yet is dimmed */
+    tap(30, 12);                                      /* the Craft tab (the screen opens on the last one) */
+    frame(NULL);
+    n = app_icons(&ic, &under);
+    for (k = 0; k < n; k++) dim += ic[k].dim;
+    printf("  craft: %d icons, %d dimmed\n", n, dim);
+    CHECK(n > 10 && dim > 0);
+    press(K_CRAFT);
+    press(K_PAUSE);
+    tap(128, 158);                                    /* Save and Quit */
+    app_sharp_icons(0);
+    frame(NULL);
+    CHECK(!app_icons(&ic, &under));
+    printf("1.3.2 sharp icons: counts on top, unmakeable ones dimmed ok\n");
+}
+
 static void test_menus12(const Platform *p)
 {
     WorldInfo wi;
@@ -683,7 +732,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0x722D02C0u);   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x06EEEA0Au);   /* 1.4: was 722D02C0; items from 512, new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -2208,9 +2257,9 @@ static void item_screens(void)
     press(K_CRAFT);
     tap(22, 55);                                     /* Build */
     tap(60, 35);
-    for (i = 0; i < 11; i++) press(K_MDOWN);         /* 1.3: was 7; five rows of new stones and metal blocks */
+    for (i = 0; i < 20; i++) press(K_MDOWN);         /* 1.3: was 7; five rows of new stones and metal blocks. 1.4: was 11, a row to each stone */
     CHECK(app_item_shown() == B_GLOWSTONE);          /* its last row */
-    for (i = 0; i < 11; i++) press(K_MUP);
+    for (i = 0; i < 20; i++) press(K_MUP);
     CHECK(app_item_shown() == B_PLANKS);
     press(K_CRAFT);
 
@@ -2700,6 +2749,7 @@ int main(int argc, char **argv)
     test_looks097(&p);                               /* 0.9.7 */
     test_stores097(&p);                              /* 0.9.7 */
     test_menus12(&p);                                /* 1.2, the new menus */
+    if (!is_ds) test_sharp132();                     /* 1.3.2 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */
 
     printf("ALL APP TESTS PASSED (%s)\n", is_ds ? "ds layout" : "pc");

@@ -26,9 +26,10 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
         const Shape *sh;
         int n;
         if (!b->solid) continue;
-        if (b->shape == SHAPE_FENCE) sh = &FENCE_BOX;
+        if (b->shape == SHAPE_FENCE || b->shape == SHAPE_WALL || b->shape == SHAPE_GATE_X || b->shape == SHAPE_GATE_Z)
+            sh = &FENCE_BOX;                          /* 1.4: walls and shut gates stand as tall as fences */
         else if (j < y0) continue;                    /* the cell below counts only for a fence's top half */
-        else if (!b->shape) return 1;
+        else if (!b->shape || b->shape == SHAPE_BARS) return 1;   /* 1.4: bars stop you along their whole cell */
         else sh = &SHAPES[b->shape];                  /* slabs, stairs, doors: only their boxes */
         for (n = 0; n < sh->n; n++) {
             const uint8_t *q = sh->box[n];

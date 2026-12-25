@@ -9,7 +9,8 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <time.h>
-#define SUM13_PIN 0x1047D2C1u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
+#define SUM13_PIN 0x124E8C2Au          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
+#define SUM14_PIN 0x0800EBEAu          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
 
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
@@ -2642,7 +2643,7 @@ static void test_left081(void)
                 if (!loot[k].count) continue;
                 if (loot[k].item == I_COCOA_BEANS) { here++; if (loot[k].count != 1) odd++; continue; }
                 if (loot[k].item == I_DISC_13 || loot[k].item == I_DISC_CAT) continue;   /* 0.9: likewise only in empty slots */
-                h = h * 31u + (uint32_t)(k * 65536 + loot[k].item * 64 + loot[k].count);
+                h = h * 31u + (uint32_t)(k * 65536 + (loot[k].item >= I_STICK ? loot[k].item - I_STICK + 256 : loot[k].item) * 64 + loot[k].count);   /* 1.4: items as numbered before */
             }
             chests++; cocoa += here; with += here > 0;
         }
@@ -3522,7 +3523,8 @@ static void test_gen09(void)
         h = ov_crc32_blocks(h, s4);
     }
     /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
-    CHECK(h == 0x078B6D87u, "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    /* 1.4: was 078B6D87; the 98 building blocks moved non-default state ids again (gens 1 to 7 checked by name) */
+    CHECK(h == 0x40F7ADB1u, "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4628,7 +4630,8 @@ static void test_speed091(void)
     /* 0.9.4: 3 and 5 were A75ADFB8 and 81E004BF; thin snow over cave openings went, every other cell is the same */
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
     /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x60719DE7u && gh[3] == 0x67D9B806u && gh[4] == 0xD5ED94BCu,   /* 0.9.3: 3 and 5 were
+    /* 1.4: 3 and 5 were 60719DE7 and D5ED94BC; the building blocks moved non-default state ids (checked by name against 1.3.2) */
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x2E67C2E8u && gh[3] == 0x67D9B806u && gh[4] == 0x52C17688u,   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5303,7 +5306,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-        CHECK(nh == 0x4FCDABDEu, "0.9.4 the Nether's terrain is unchanged");   /* 1.3: was ACA7F84F; 27 new blocks moved the
+            CHECK(nh == 0x00156858u, "0.9.4 the Nether's terrain is unchanged");   /* 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
                                                  * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
@@ -5432,7 +5435,8 @@ static void test_dsi094(void)
     /* 1.3.1: DEECE3CC (was FF52968E): the TNT, note blocks and dispensers there are plain cubes now (see 0.8.2's check) */
     CHECK(mesh == 0xDEECE3CCu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x8DD2B0F8u, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 0.9.7: was 1FDA7426;
+    CHECK(blast == 0x36CA048Cu, "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+                                                     * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
 
@@ -5766,22 +5770,26 @@ static void test_tex096(void)
     static const int CUT[] = { T_GLASS, T_LEAVES, T_BIRCH_LEAVES, T_SPRUCE_LEAVES, T_DOOR_TOP, T_BIRCH_DOOR_TOP, T_SPRUCE_DOOR_TOP,
                                T_IRON_DOOR_TOP, T_TALL_GRASS, T_DANDELION, T_ROSE, T_DEAD_BUSH, T_SUGAR_CANE, T_BROWN_MUSHROOM,
                                T_RED_MUSHROOM, T_FERN, T_OAK_SAPLING, T_BIRCH_SAPLING, T_SPRUCE_SAPLING, T_TORCH, T_RTORCH_ON,
-                               T_RTORCH_OFF, T_TORCH_LEAN, T_LADDER, T_TRAPDOOR, T_COBWEB, T_SPAWNER, T_FIRE, T_BED_SIDE, T_WHEAT };
+                               T_RTORCH_OFF, T_TORCH_LEAN, T_LADDER, T_TRAPDOOR, T_COBWEB, T_SPAWNER, T_FIRE, T_BED_SIDE, T_WHEAT, T_IRON_BARS };
     static const int SOLID[] = { T_STONE, T_GRASS_TOP, T_GRASS_SIDE, T_DIRT, T_COBBLE, T_PLANKS, T_LOG_SIDE, T_LOG_TOP, T_SAND,
                                  T_WATER, T_BEDROCK, T_COAL_ORE, T_IRON_ORE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAPIS_ORE, T_REDSTONE_ORE,
                                  T_GRAVEL, T_SANDSTONE_SIDE, T_LAVA, T_OBSIDIAN, T_ICE, T_SNOW, T_BRICK, T_WOOL, T_MOSSY_COBBLE,
                                  T_IRON_BLOCK, T_GOLD_BLOCK, T_DIAMOND_BLOCK, T_LAPIS_BLOCK, T_DOOR_LOW, T_IRON_DOOR_LOW, T_CAKE_SIDE,
-                                 T_BOOKSHELF, T_TNT_SIDE, T_NOTE_BLOCK };
+                                 T_BOOKSHELF, T_TNT_SIDE, T_NOTE_BLOCK, T_STONE_BRICKS, T_CHISELED_STONE_BRICKS, T_TERRACOTTA,   /* 1.4 */
+                                 T_DYED_TERRACOTTA + 15, T_CUT_SANDSTONE, T_CHISELED_RED_SANDSTONE, T_PODZOL_SIDE, T_ROOTED_DIRT,
+                                 T_PATH_TOP, T_STRIPPED_SPRUCE, T_STRIPPED_OAK_TOP };
     static const item_t TOOLS[5][5] = {
         { I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_HOE, I_WOOD_SWORD }, { I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_HOE, I_STONE_SWORD },
         { I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD }, { I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD },
         { I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD } };
-    uint32_t sum = 0, sum13 = 0;                         /* 1.3: the textures and icons from 1.3 on have a checksum of their own */
+    uint32_t sum = 0, sum13 = 0, sum14 = 0;              /* 1.3: the textures and icons from 1.3 on have a checksum of their own (1.4's too) */
     int t, i, j, k, m, flat = 0, magenta = 0, clear_ok = 1, solid_ok = 1, empty = 0, alike = 0, tint_ok = 1;
     for (t = 0; t < T_COUNT; t++) {                     /* some variety in every texture: at least 4 colours (3 for thin ones) */
         int n = 0;
         tex_generate(t, px);
-        if (t < T_GRANITE) sum = ow_crc32(sum, px, sizeof(px)); else sum13 = ow_crc32(sum13, px, sizeof(px));
+        if (t < T_GRANITE) sum = ow_crc32(sum, px, sizeof(px));
+        else if (t <= T_TINTED_GLASS) sum13 = ow_crc32(sum13, px, sizeof(px));
+        else sum14 = ow_crc32(sum14, px, sizeof(px));
         for (i = 0; i < 256; i++) {
             magenta += px[i] == (uint16_t)(0x8000 | (31 << 10) | 31);
             if (!(px[i] & 0x8000)) continue;
@@ -5843,13 +5851,16 @@ static void test_tex096(void)
     tex_generate(T_SPONGE, b);
     for (k = 0, m = 0; k < 256; k++) m += a[k] != b[k];
     CHECK(m > 200, "the oak door has its own texture (it wore the sponge's)");
-    printf("  tex 0.9.6: %d textures, %d icons, checksum %08X (1.3's own: %08X)\n", T_COUNT, I_END - I_STICK, (unsigned)sum, (unsigned)sum13);
+    printf("  tex 0.9.6: %d textures, %d icons, checksum %08X (1.3's own: %08X, 1.4's: %08X)\n", T_COUNT, I_END - I_STICK, (unsigned)sum,
+           (unsigned)sum13, (unsigned)sum14);
     /* 0.9.7: was 11E70927 with 204 textures; the four huge mushroom textures were added at the end.
      * 1.2: was 22E1A94E; the six wall torch textures stand upright now (the mesh leans them).
      * 1.3.2: was 98134CE9 (1.3's own 1C50D924); stone (and the ores on it), dirt, sand, clay, wool, farmland, obsidian
-     * and Ashstone were redrawn clearer */
-    CHECK(sum == 0x88625BCFu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+     * and Ashstone were redrawn clearer.
+     * 1.4: was 88625BCF (1.3's own 1047D2C1); stone and dirt drawn finer, and the ores on stone with them */
+    CHECK(sum == 0xE669636Cu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
     CHECK(sum13 == SUM13_PIN, "1.3's textures and icons are the ones pinned");
+    CHECK(sum14 == SUM14_PIN, "1.4's textures are the ones pinned");
 }
 
 /* 0.9.7: difficulty, armour on every hurt, creatures' falls and drowning, mushrooms that spread, pop off and grow huge */
@@ -7099,6 +7110,103 @@ static void test_stones13(void)
 }
 
 /* 1.3.1: speed, room for textures, plain cubes and walking legs */
+/* 1.4: building shapes. Every new block is named, made and placed; stairs hang upside down; slabs make their stone;
+ * walls, bars and fences join what they should; gates swing; axes strip logs, shovels make paths */
+static uint32_t use_on(World *w, Sim *s, SimIn *in, item_t it, int32_t x, int32_t y, int32_t z)
+{
+    uint32_t ev;
+    s->inv.s[0].item = it; s->inv.s[0].count = (uint8_t)(it ? 1 : 0); s->inv.s[0].used = 0; in->sel = 0;
+    if (!aim_at(w, s, in, x, y, z)) return 0;
+    in->press = in->held = SIM_PLACE;
+    ev = sim_step(w, s, in);
+    in->press = in->held = 0;
+    step_n(w, s, in, 2);
+    return ev;
+}
+static void test_shapes14(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    char nm[96];
+    int b, i, k, bad_name = 0, no_recipe = 0, no_double = 0, bad_states = 0, round = 0, made = 0;
+    bid_t g;
+    registry_init();
+    for (b = B_STONE_BRICKS; b < B_COUNT; b++) {        /* named, an item, and made somewhere (or offered in Create) */
+        const ItemInfo *t = item_info((item_t)b);
+        int r, n = 0, in_list = 0;
+        if (!BLOCKS[b].name || !BLOCKS[b].id_name || !t || t->stack != 64) bad_name++;
+        for (r = 0; r < RECIPE_N; r++) if (RECIPES[r].out == b) n++;
+        for (k = 0; CREATIVE_ITEMS[k]; k++) in_list |= CREATIVE_ITEMS[k] == b;
+        if (!in_list) bad_name++;
+        if (n) made++;
+        else if (b != B_MOSSY_STONE_BRICKS && b != B_RED_SAND && b != B_PODZOL && b != B_ROOTED_DIRT && b != B_DIRT_PATH
+                 && !IS_STRIPPED_LOG(b) && b != B_CRACKED_STONE_BRICKS && b != B_SMOOTH_SANDSTONE && b != B_SMOOTH_RED_SANDSTONE
+                 && b != B_TERRACOTTA) { no_recipe++; printf("  no recipe for %s\n", BLOCKS[b].name); }
+    }
+    for (b = 1; b < B_COUNT; b++) {
+        int n = 0;
+        if (IS_SLAB(b) && slab_double((bid_t)b) == B_AIR) no_double++;
+        for (i = 0; i < STATE_COUNT; i++) n += state_base((bid_t)i) == b;
+        if ((IS_STAIRS(b) && n != 8) || (IS_GATE(b) && n != 8) || (IS_SLAB(b) && n != 2) || (IS_WALL(b) && n != 1)) bad_states++;
+    }
+    for (i = 0; i < STATE_COUNT; i++) { state_name((bid_t)i, nm, sizeof(nm)); round += state_from_name(nm) == i; }
+    printf("  shapes 1.4: %d blocks (%d made by a recipe), %d states of %d, %d recipes\n", B_COUNT - B_STONE_BRICKS, made,
+           STATE_COUNT, STATE_MAX, RECIPE_N);
+    CHECK(B_COUNT - B_STONE_BRICKS == 98 && !bad_name && !no_recipe && round == STATE_COUNT && STATE_COUNT <= STATE_MAX,
+          "1.4: 98 new blocks, each named, an item, offered in Create and made (but the few found or made in a furnace)");
+    CHECK(!no_double && !bad_states, "1.4: every slab doubles into its stone; stairs and gates have eight states, slabs two");
+    g = (bid_t)state_with(B_STONE_BRICK_STAIRS, "facing=north,half=top");
+    CHECK(BLOCKS[g].shape == SHAPE_STAIRS_N_TOP && BLOCKS[state_with(B_PLANK_STAIRS, "facing=west,half=top")].shape == SHAPE_STAIRS_W_TOP
+          && slab_double(B_STONE_SLAB) == B_SMOOTH_STONE && slab_double(B_TUFF_SLAB) == B_TUFF, "1.4: upside-down stairs, old and new");
+    CHECK(shape_joins(SHAPE_WALL, B_COBBLE_WALL, 0) && shape_joins(SHAPE_WALL, B_IRON_BARS, 1) && shape_joins(SHAPE_BARS, B_GRANITE_WALL, 2)
+          && shape_joins(SHAPE_FENCE, B_SPRUCE_FENCE, 3) && !shape_joins(SHAPE_FENCE, B_COBBLE_WALL, 0) && !shape_joins(SHAPE_WALL, B_FENCE, 0)
+          && shape_joins(SHAPE_BARS, B_STONE, 0) && !shape_joins(SHAPE_BARS, B_GLASS, 0)
+          && shape_joins(SHAPE_FENCE, B_OAK_GATE, 0) && !shape_joins(SHAPE_FENCE, B_OAK_GATE, 2)
+          && shape_joins(SHAPE_WALL, (bid_t)state_with(B_BIRCH_GATE, "facing=east,open=false"), 2), "1.4: what fences, walls and bars join");
+
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    memset(&in, 0, sizeof(in));
+    step_n(w, &s, &in, 2);
+    {   /* a gate: placed across the way, opened away from the player, walked through, shut */
+        uint32_t e1, e2, e3;
+        e1 = use_on(w, &s, &in, B_OAK_GATE, 8, 100, 5);
+        g = world_get(w, 8, 101, 5);
+        e2 = use_on(w, &s, &in, 0, 8, 101, 5);
+        k = world_get(w, 8, 101, 5);
+        e3 = use_on(w, &s, &in, 0, 8, 101, 5);
+        printf("  shapes 1.4: gate %s", BLOCKS[g].props); printf(", then %s", BLOCKS[k].props);
+        printf(", then %s\n", BLOCKS[world_get(w, 8, 101, 5)].props);
+        CHECK((e1 & SIM_EV_PLACED) && state_base(g) == B_OAK_GATE && BLOCKS[g].shape == SHAPE_GATE_X && BLOCKS[g].solid
+              && (e2 & SIM_EV_DOOR) && BLOCKS[k].shape == SHAPE_GATE_OPEN_S && !BLOCKS[k].solid
+              && (e3 & SIM_EV_DOOR) && world_get(w, 8, 101, 5) == g, "1.4: a gate goes across the path, swings away and shuts");
+    }
+    {   /* an axe strips a log lying along x; a shovel makes a path; a block on it turns it to dirt; a hoe loosens coarse dirt */
+        bid_t lx = (bid_t)state_with(B_BIRCH_LOG, "axis=x");
+        int stripped, path, back, loose;
+        world_set(w, 10, 101, 5, lx);
+        use_on(w, &s, &in, I_IRON_AXE, 10, 101, 5);
+        stripped = world_get(w, 10, 101, 5) == state_with(B_STRIPPED_BIRCH_LOG, "axis=x");
+        world_set(w, 6, 100, 4, B_GRASS);
+        use_on(w, &s, &in, I_IRON_SHOVEL, 6, 100, 4);
+        path = world_get(w, 6, 100, 4) == B_DIRT_PATH;
+        sim_set_block(w, &s, 6, 101, 4, B_STONE);
+        step_n(w, &s, &in, 4);
+        back = world_get(w, 6, 100, 4) == B_DIRT;
+        world_set(w, 7, 100, 6, B_COARSE_DIRT);
+        use_on(w, &s, &in, I_IRON_HOE, 7, 100, 6);
+        loose = world_get(w, 7, 100, 6) == B_DIRT;
+        CHECK(stripped && path && back && loose, "1.4: axe strips a log the way it lies, shovel makes a path (covered: dirt), hoe loosens");
+    }
+    free(w);
+}
+
 static void test_speed131(void)
 {
     Mob m;
@@ -7330,6 +7438,7 @@ int main(void)
     test_speed124();
     test_stones13();
     test_speed131();
+    test_shapes14();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
