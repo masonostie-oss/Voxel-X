@@ -815,8 +815,29 @@ static void draw_hand(const Scene *sc)
         }
         glEnd();
     } else if (sc->held >= I_STICK && sc->held < I_END) {   /* an item: its picture, held up at a slant */
+        static GLuint stub_tex;
+        static item_t stub_of;
         glEnable(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, icon_tex[sc->held - I_STICK]);
+        if (sc->held_worn) {                             /* 1.6.5: a worn-out tool's stub, drawn when it's first held */
+            if (!stub_tex) glGenTextures(1, &stub_tex);
+            glBindTexture(GL_TEXTURE_2D, stub_tex);
+            if (stub_of != sc->held) {
+                uint16_t px[256];
+                uint8_t rgba[256 * 4];
+                int i;
+                item_stub_icon(sc->held, px);
+                for (i = 0; i < 256; i++) {
+                    rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
+                    rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
+                    rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
+                    rgba[i * 4 + 3] = (uint8_t)((px[i] & 0x8000) ? 255 : 0);
+                }
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+                stub_of = sc->held;
+            }
+        } else glBindTexture(GL_TEXTURE_2D, icon_tex[sc->held - I_STICK]);
         glRotatef(-20.0f, 0, 1, 0);
         glColor3f(b, b, b);
         glBegin(GL_QUADS);
@@ -932,6 +953,7 @@ static void draw_world(const Scene *sc, int *quads)
     float far_d = (float)((w->radius - 1) * 16);
     float night = sc->dark / 11.0f;
     GLfloat fog[4];
+    float fog_s, fog_e;                             /* 1.6.5: where the fog starts and ends */
     SkyLook sky;                                    /* 0.9.6 */
     static int stale[SLOTS];
     static int32_t stale_d[SLOTS];
@@ -975,8 +997,15 @@ static void draw_world(const Scene *sc, int *quads)
     glAlphaFunc(GL_GREATER, 0.3f);
     glEnable(GL_FOG);
     glFogi(GL_FOG_MODE, GL_LINEAR);
-    glFogf(GL_FOG_START, sc->in_water == 2 ? 0.2f : sc->in_water ? 2.0f : far_d * 0.6f);
-    glFogf(GL_FOG_END, sc->in_water == 2 ? 3.0f : sc->in_water ? 24.0f : far_d * 1.15f);
+    fog_s = far_d * 0.6f; fog_e = far_d * 1.15f;
+    if (sc->underground && !sc->nether && sc->w && W_TALL(sc->w) && sc->ey < 0) {   /* 1.6.5: deep caves close in, a haze in the dark */
+        float d = (float)-sc->ey / (4096.0f * 64.0f);
+        if (d > 1) d = 1;
+        fog_s += (18.0f - fog_s) * d;
+        fog_e += (56.0f - fog_e) * d;
+    }
+    glFogf(GL_FOG_START, sc->in_water == 2 ? 0.2f : sc->in_water ? 2.0f : fog_s);
+    glFogf(GL_FOG_END, sc->in_water == 2 ? 3.0f : sc->in_water ? 24.0f : fog_e);
     glFogfv(GL_FOG_COLOR, fog);
     if (sky.show) draw_sky(&sky);                       /* 0.9.6 */
 
@@ -1044,8 +1073,8 @@ static void draw_world(const Scene *sc, int *quads)
     if (sky.show) {                                     /* 0.9.6: past the ground, and never under 96 blocks */
         int range = (int)far_d + 48 < 96 ? 96 : (int)far_d + 48 > 256 ? 256 : (int)far_d + 48;
         draw_clouds(sc, &sky, range);
-        glFogf(GL_FOG_START, sc->in_water == 2 ? 0.2f : sc->in_water ? 2.0f : far_d * 0.6f);
-        glFogf(GL_FOG_END, sc->in_water == 2 ? 3.0f : sc->in_water ? 24.0f : far_d * 1.15f);
+        glFogf(GL_FOG_START, sc->in_water == 2 ? 0.2f : sc->in_water ? 2.0f : fog_s);
+        glFogf(GL_FOG_END, sc->in_water == 2 ? 3.0f : sc->in_water ? 24.0f : fog_e);
     }
     if (sc->rain || sc->bolt) draw_weather(sc, ex, ey, ez);   /* 0.9 */
     glDisable(GL_TEXTURE_2D);

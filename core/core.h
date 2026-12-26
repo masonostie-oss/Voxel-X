@@ -412,6 +412,7 @@ typedef struct {
     uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
     uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
     uint32_t lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded (1.6.2: from W_SY0) */
+    uint32_t deep;                    /* 1.6.5: bit per section (from W_SY0) not made yet: plain stone in the dark until you come near */
     SecSlot *sec_tab[SECS_TALL];      /* 1.2.1: held in World.slots, not inline, so the DSi can keep a window of them */
     SecSlot **sec;                    /* 1.2.3: sec_tab + SEC_BELOW, so sec[sy] for sy -SEC_BELOW..; NULL = absent (air) */
     uint16_t tint[2][17 * 17];        /* 0.9.6: grass and leaf colours (RGB555) at each corner of its blocks, x fastest */
@@ -457,6 +458,12 @@ typedef struct World {
     int      y0, y1;                  /* 1.6.2: the world's lowest y and one past its highest (0 and 128 before 1.6) */
     SecPool  pool;                    /* 1.6.1: the pages packed sections are kept in */
     uint8_t  pool_short;              /* 1.6.2: a column waited for room in the pool (tried again when the centre moves) */
+    /* 1.6.5: deep land on demand. With the eye set (world_set_eye), a new section of a tall world's deep ground far under
+     * the eye loads as plain stone in the dark (Column.deep) and is made when the eye comes within DEEP_NEAR of it */
+    int32_t  eye_y;
+    uint8_t  eye_on, deep_on;         /* deep_on: a section is being made and its column's light is in steps */
+    int8_t   deep_sy;
+    int32_t  deep_cx, deep_cz;
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -464,6 +471,15 @@ void   world_init(World *w, void *mem, int radius, int chunks); /* mem: world_me
 void   world_reset(World *w, uint64_t seed, Save *save);   /* 1.6.2: its height from the save (0 to 127 without one) */
 void   world_set_height(World *w, int y0, int height);   /* 1.6.2: -96 and 384 for a tall world; frees what was loaded */
 void   world_set_center(World *w, int32_t cx, int32_t cz);
+/* 1.6.5: where the player's eyes are, so a tall world's deep ground far below can wait to be made. Never set (tests,
+ * the menu scene), every section is made as it loads */
+void   world_set_eye(World *w, int32_t y);
+#define SIM_DEEP  32                  /* a tick works from this far under the player up (Sim.area_y0) */
+#define DEEP_NEAR 56                  /* sections reaching within this far under y are made before a tick there (DEEP_LOW): what a
+                                       * tick reads (8 under SIM_DEEP) and the light that reaches it (15 more) */
+#define DEEP_LOW(y) (floor_shift((y) - DEEP_NEAR, 4))
+#define W_DEEP(w, cx) ((w)->gen >= 9 && W_TALL(w) && !IN_NETHER((cx) * 16))
+int    world_deep_ready(const World *w, int32_t cx, int32_t cz, int32_t y);   /* column made from DEEP_LOW(y) up, and lit */
 int    world_stream(World *w, int max_columns);  /* returns columns still missing */
 int    world_stream_part(World *w);              /* 0.8.1: one part of a column (a section, or its light); returns columns still missing */
 /* 0.9.4: loading by work units (about a microsecond of the DSi's time each), never by the clock, so it is the same on
@@ -945,6 +961,7 @@ typedef struct {
     uint8_t   bow_wait;
     uint16_t  spawner_wait;
     int32_t   area_cx, area_cz;       /* the loaded 3 x 3 columns this tick works in: around the player as the tick began (not saved) */
+    int32_t   area_y0;                /* 1.6.5: and from this y up (in a tall world's deep ground SIM_DEEP under the player, else its floor) */
     uint8_t   riding;                 /* 0.6.1: the pig the player sits on, index + 1 */
     uint8_t   last_hurt;              /* HURT_* */
     Fall      fall[FALL_MAX];

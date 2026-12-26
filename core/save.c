@@ -102,8 +102,8 @@ static void save_clear(Save *s)
     s->lv = lv; s->lv_cap = cap; s->secs = secs; s->secs_rows = rows;
 }
 
-/* 1.2.3: the regions' section tables, sized by the world's height in world.meta (-64 to 319 at most; 0 to 127 for every
- * world until 2.0). Sections outside it are kept as other records, as before */
+/* 1.2.3: the regions' section tables, sized by the world's height in world.meta (-96 to 287 at most since 1.6; 0 to 127 for
+ * worlds made before it). Sections outside it are kept as other records, as before */
 static int secs_setup(Save *s)
 {
     int lo = 0, rows = WORLD_SECS_Y, i;

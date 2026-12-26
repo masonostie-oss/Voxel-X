@@ -63,6 +63,7 @@ void world_set_height(World *w, int y0, int height)
         for (s = 0; s < w->win_n; s++) w->cols[i].sec[w->win_lo + s] = &w->slots[i * SECS_TALL + s];
     w->part_on = 0;
     w->pool_short = 0;
+    w->deep_on = 0;
     light_cancel(w);
 }
 
@@ -86,6 +87,8 @@ void world_reset(World *w, uint64_t seed, Save *save)
     w->damaged = w->newer = 0;
     w->part_on = 0;
     w->pool_short = 0;
+    w->deep_on = 0;
+    w->eye_on = 0;                                     /* 1.6.5: set again by whoever plays it */
     light_cancel(w);
 }
 
@@ -155,6 +158,7 @@ static void col_start(World *w, Column *c, int32_t cx, int32_t cz)
     c->cz = cz;
     c->unsaved = 0;
     c->lamps = 0;
+    c->deep = 0;
     for (sy = W_SY0(w); sy < W_SY1(w); sy++) { mesh_free(w, c->sec[sy]); sec_free(w, &c->sec[sy]->s); }   /* 1.6.2: its pages back first */
     tint_column(w, c);                        /* 0.9.6: its grass and leaf colours */
 }
@@ -168,6 +172,15 @@ static int col_room(World *w)
     return 0;
 }
 
+void world_set_eye(World *w, int32_t y) { w->eye_y = y; w->eye_on = 1; }
+
+/* 1.6.5: a new section of a tall world's deep ground waits when it lies more than a section under what a tick there
+ * needs (DEEP_LOW): the streaming makes that next section ahead of time, so walking down seldom waits for it */
+static int deep_waits(const World *w, const Column *c, int sy)
+{
+    return w->eye_on && W_DEEP(w, c->cx) && sy < DEEP_LOW(w->eye_y) - 1;
+}
+
 static void col_section(World *w, Column *c, int sy)
 {
     SecSlot *s = c->sec[sy];
@@ -177,6 +190,16 @@ static void col_section(World *w, Column *c, int sy)
     r = w->save ? save_load_section(w->save, c->cx, sy, c->cz, b) : SAVE_ABSENT;
     if (r == SAVE_DAMAGED) w->damaged++;
     if (r == SAVE_NEWER) w->newer++;
+    if (r != SAVE_OK && deep_waits(w, c, sy)) {   /* 1.6.5: far under the eye: plain stone in the dark until it's near */
+        int i;
+        for (i = 0; i < SEC_CELLS; i++) b[i] = B_STONE;
+        sec_pack(w, &s->s, b);
+        sec_light_fill(w, &s->s, 0);
+        memset(s->conn, 0, 6);                /* closed: nothing is seen through it */
+        s->dirty = 1;
+        c->deep |= 1u << (sy - W_SY0(w));
+        return;
+    }
     /* 0.9.4: a saved section may hold torches anywhere; a new one says where it may hold lamps. Its light is cleared
      * when the column's light begins (LIGHT_FRESH) */
     if (r != SAVE_OK ? gen_section(w->seed, w->gen, c->cx, sy, c->cz, b) : 1) c->lamps |= 1u << (sy - W_SY0(w));
@@ -213,6 +236,88 @@ static void col_finish(World *w, Column *c)
     col_lit(w, c);
 }
 
+/* ---- 1.6.5: deep land on demand ----
+ * A section that waited is made where it is: its blocks as a new one gets them, then its column's light again, adding
+ * to what is there (it was all dark stone, so nothing goes out). The light job is shared with the loading in parts, so
+ * one waits for the other. Made, it meshes again with what it touches */
+static int deep_gen(World *w, Column *c, int sy)
+{
+    static const int8_t D4[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+    static bid_t b[SEC_CELLS];
+    SecSlot *s = c->sec[sy];
+    int bit = sy - W_SY0(w), lamp = 0, i;
+    if (gen_section(w->seed, w->gen, c->cx, sy, c->cz, b)) lamp = 1 << bit;
+    if (sy == 0) for (i = 0; i < 5 * 256; i++) if (b[i] == B_BEDROCK) b[i] = B_STONE;   /* as col_section */
+    sec_pack(w, &s->s, b);
+    c->deep &= ~(1u << bit);
+    c->lamps |= (uint32_t)lamp;
+    memset(s->conn, 0x3F, 6);
+    s->dirty = 1;
+    if (sy + 1 < W_SY1(w)) c->sec[sy + 1]->dirty = 1;
+    if (sy > W_SY0(w)) c->sec[sy - 1]->dirty = 1;
+    for (i = 0; i < 4; i++) {
+        Column *n = world_column(w, c->cx + D4[i][0], c->cz + D4[i][1]);
+        if (n) { n->sec[sy]->dirty = 1; if (sy + 1 < W_SY1(w)) n->sec[sy + 1]->dirty = 1; }
+    }
+    return lamp;
+}
+
+static void deep_lit(World *w, Column *c, int sy)
+{
+    static const int8_t D4[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+    int k, i;
+    (void)sy;
+    for (k = W_SY0(w); k < W_SY1(w); k++) sec_light_compact(w, &c->sec[k]->s);   /* the light walked over takes no page */
+    for (i = 0; i < 4; i++) {
+        Column *n = world_column(w, c->cx + D4[i][0], c->cz + D4[i][1]);
+        if (n) for (k = W_SY0(w); k < W_SY1(w); k++) sec_light_compact(w, &n->sec[k]->s);
+    }
+    w->deep_on = 0;
+}
+
+/* the next section to make: the nearest column first, then its highest. need: only what a tick needs, in the 3 x 3
+ * around the centre from DEEP_LOW up; else what the eye wants, a section more */
+static Column *deep_next(const World *w, int need, int *osy)
+{
+    Column *best = NULL;
+    int bd = 1 << 30, dx, dz, r = need ? 1 : w->radius, lo;
+    if (!w->eye_on || w->pool.nfree < 4) return NULL;  /* room for the worst section, as a column has */
+    lo = DEEP_LOW(w->eye_y) - (need ? 0 : 1) - W_SY0(w);
+    if (lo < 0) lo = 0;
+    if (lo >= 32) return NULL;
+    for (dz = -r; dz <= r; dz++) for (dx = -r; dx <= r; dx++) {
+        Column *c = world_column(w, w->ccx + dx, w->ccz + dz);
+        uint32_t m;
+        int d = dx * dx + dz * dz, top = lo;
+        if (!c || d >= bd || !(m = c->deep >> lo)) continue;
+        while (m >>= 1) top++;
+        bd = d; best = c; *osy = W_SY0(w) + top;
+    }
+    return best;
+}
+
+/* made and lit in one go (the light job must be free) */
+static void deep_now(World *w, Column *c, int sy)
+{
+    int lamp = deep_gen(w, c, sy);
+    light_begin(w, c, lamp);
+    while (light_busy(w)) light_step(w, 1 << 20);
+    deep_lit(w, c, sy);
+}
+
+int world_deep_ready(const World *w, int32_t cx, int32_t cz, int32_t y)
+{
+    const Column *c = world_column(w, cx, cz);
+    int lo;
+    if (!c) return 0;
+    if (!c->deep && !w->deep_on) return 1;
+    lo = DEEP_LOW(y) - W_SY0(w);
+    if (lo < 0) lo = 0;
+    if (lo < 32 && (c->deep >> lo)) return 0;
+    if (w->deep_on && w->deep_cx == cx && w->deep_cz == cz && w->deep_sy >= DEEP_LOW(y)) return 0;   /* still being lit */
+    return 1;
+}
+
 static void load_column(World *w, Column *c, int32_t cx, int32_t cz)
 {
     int sy;
@@ -241,12 +346,12 @@ static int next_missing(const World *w, int32_t *ox, int32_t *oz)
 
 int world_missing(const World *w)
 {
-    int n = 0, dx, dz;
+    int n = 0, dx, dz, sy;
     if (w->pool_short) return 0;                        /* 1.6.2: the rest wait for room */
     for (dz = -w->radius; dz <= w->radius; dz++)
         for (dx = -w->radius; dx <= w->radius; dx++)
             n += !world_column(w, w->ccx + dx, w->ccz + dz);
-    return n;
+    return n + (deep_next(w, 1, &sy) != NULL);           /* 1.6.5: and deep ground a tick here needs */
 }
 
 /* a part-loaded column that has left the view is dropped; its slot stays unloaded */
@@ -256,20 +361,38 @@ static void drop_far_part(World *w)
     if (w->part_on && (dx < -w->radius || dx > w->radius || dz < -w->radius || dz > w->radius)) { w->part_on = 0; light_cancel(w); }
 }
 
-int world_stream(World *w, int max_columns)
+/* finish the column begun in parts, or the deep section being lit; 1 if there was one */
+static int jobs_finish(World *w)
 {
-    int32_t cx = 0, cz = 0;
-    drop_far_part(w);
-    if (w->part_on && max_columns > 0) {            /* finish the column already begun */
+    if (w->part_on) {
         Column *c = slot_for(w, w->part_cx, w->part_cz);
         while (w->part_sy < w->win_n) col_section(w, c, W_SY0(w) + w->part_sy++);   /* 1.6.2: part_sy counts from the lowest */
         if (w->part_sy == w->win_n) col_finish(w, c);     /* 0.9.4: or its light, already begun, runs to the end */
         else { while (light_busy(w)) light_step(w, 1 << 20); col_lit(w, c); }
         w->part_on = 0;
-        max_columns--;
+        return 1;
     }
-    while (max_columns-- > 0 && next_missing(w, &cx, &cz))
-        load_column(w, slot_for(w, cx, cz), cx, cz);
+    if (w->deep_on) {                               /* 1.6.5 */
+        while (light_busy(w)) light_step(w, 1 << 20);
+        deep_lit(w, slot_for(w, w->deep_cx, w->deep_cz), w->deep_sy);
+        return 1;
+    }
+    return 0;
+}
+
+int world_stream(World *w, int max_columns)
+{
+    int32_t cx = 0, cz = 0;
+    drop_far_part(w);
+    if (max_columns > 0 && jobs_finish(w)) max_columns--;   /* the column already begun */
+    while (max_columns-- > 0) {
+        int sy;
+        Column *d = deep_next(w, 1, &sy);           /* 1.6.5: deep ground a tick needs, then new columns, then the rest */
+        if (d) deep_now(w, d, sy);
+        else if (next_missing(w, &cx, &cz)) load_column(w, slot_for(w, cx, cz), cx, cz);
+        else if ((d = deep_next(w, 0, &sy)) != NULL) deep_now(w, d, sy);
+        else break;
+    }
     return world_missing(w);
 }
 
@@ -289,24 +412,53 @@ static int section_units(const World *w, int32_t cx, int sy, int32_t cz)
 }
 
 /* the units the next part takes; 0 when nothing is left to load */
+#define DEEP_UNITS (SECTION_UNITS_MAX + 600)        /* 1.6.5: a deep section and its light's start */
+#define DEEP_WAIT_UNITS 200                         /* and one that waits: 4,096 cells of stone packed */
 int world_part_units(World *w)
 {
     int32_t cx = 0, cz = 0;
+    int sy;
     drop_far_part(w);
-    if (!w->part_on) return next_missing(w, &cx, &cz) ? section_units(w, cx, W_SY0(w), cz) + 300 + TINT_UNITS(w) : 0;
-    if (w->part_sy < w->win_n) return section_units(w, w->part_cx, W_SY0(w) + w->part_sy, w->part_cz);
+    if (w->deep_on) return light_next_units(w);
+    if (!w->part_on) {
+        if (deep_next(w, 1, &sy)) return DEEP_UNITS;
+        if (next_missing(w, &cx, &cz)) return section_units(w, cx, W_SY0(w), cz) + 300 + TINT_UNITS(w);
+        return deep_next(w, 0, &sy) ? DEEP_UNITS : 0;
+    }
+    if (w->part_sy < w->win_n) {
+        const Column *c = slot_for(w, w->part_cx, w->part_cz);
+        if (deep_waits(w, c, W_SY0(w) + w->part_sy)) return DEEP_WAIT_UNITS;   /* 1.6.5 */
+        return section_units(w, w->part_cx, W_SY0(w) + w->part_sy, w->part_cz);
+    }
     if (w->part_sy == w->win_n) return 600;        /* the light's start */
     return light_next_units(w);
 }
 
 /* one part (a section, the start of the light, or up to units of its steps); returns the units it took */
+/* 1.6.5: a deep section made, then its light in steps */
+static int deep_start(World *w, Column *c, int sy)
+{
+    int u, lamp = deep_gen(w, c, sy);
+    u = SECTION_UNITS(c->sec[sy]->s.nonair);
+    w->deep_on = 1; w->deep_cx = c->cx; w->deep_cz = c->cz; w->deep_sy = (int8_t)sy;
+    return u + light_begin(w, c, lamp);
+}
+
 static int part_run(World *w, int units)
 {
     Column *c;
     int start = 0;
+    if (w->deep_on) {                                 /* 1.6.5 */
+        units -= light_step(w, units);
+        if (!light_busy(w)) deep_lit(w, slot_for(w, w->deep_cx, w->deep_cz), w->deep_sy);
+        return units;
+    }
     if (!w->part_on) {
         int32_t cx = 0, cz = 0;
-        if (!next_missing(w, &cx, &cz)) return 0;
+        int sy;
+        Column *d = deep_next(w, 1, &sy);
+        if (d) return deep_start(w, d, sy);
+        if (!next_missing(w, &cx, &cz)) return (d = deep_next(w, 0, &sy)) != NULL ? deep_start(w, d, sy) : 0;
         col_start(w, slot_for(w, cx, cz), cx, cz);
         if (!col_room(w)) return 0;
         w->part_on = 1;
@@ -320,6 +472,7 @@ static int part_run(World *w, int units)
         int sy = W_SY0(w) + w->part_sy++, u;
         col_section(w, c, sy);
         u = IN_NETHER(c->cx * 16) ? SECTION_UNITS_MAX - 600 : SECTION_UNITS(c->sec[sy]->s.nonair);
+        if (c->deep >> (sy - W_SY0(w)) & 1) u = DEEP_WAIT_UNITS;   /* 1.6.5: plain stone, nothing made */
         return u + start;
     }
     if (w->part_sy == w->win_n) { w->part_sy++; return light_begin(w, c, (int)(c->lamps | LIGHT_FRESH)); }
@@ -407,6 +560,10 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
     if (y < W_Y0(w) || y >= W_Y1(w) || id >= STATE_COUNT) return 0;
     c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
     if (!c) return 0;
+    if (c->deep & (1u << ((y >> 4) - W_SY0(w)))) {    /* 1.6.5: a change in deep ground that waited: made first */
+        jobs_finish(w);
+        if (c->deep & (1u << ((y >> 4) - W_SY0(w)))) deep_now(w, c, y >> 4);
+    }
     s = c->sec[y >> 4];
     i = CIDX(x & 15, y & 15, z & 15);
     was = sec_get(&s->s, i);

@@ -4,6 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.6.5, what 1.6 left out (2026-12-26)
+- **Deep land on demand:** in new worlds, the deep ground more than about 60 blocks under you is made only as you come near it. Walking or flying over new land takes about a quarter less loading work, on the DSi too. The land is the same either way, and so is every tick of the game: what happens around you never depends on whether the ground far below has been made yet.
+- **Fixed in deep caves:** items dropped under y -16 no longer vanish, monsters no longer vanish under -16, and monsters now come in caves below y 2 too.
+- **Worn-out tools in your hand:** the hand holds the stick with its nub, as the slot shows it.
+- **Fog in deep caves (PC):** the deeper you go, the closer the dark haze comes, down to about 56 blocks at -64.
+- Worlds from 1.6 open as they were. Replays from 1.6 don't play in 1.6.5, since what a tick reaches in a tall world changed.
+
 ### 1.6, deep ground (2026-12-25)
 - **Tall new worlds:** new worlds play from y -96 to 287, 384 blocks in all (96 below today's ground and 160 more above it). Worlds you already have keep their height, land and bedrock.
 - **New land (terrain 9):** wide level plains you can build on (in a test, 70 of 100 Plains plots were close to level, up from 38), hills that rise and level off, and mountains up to 240, with snow on their high slopes.

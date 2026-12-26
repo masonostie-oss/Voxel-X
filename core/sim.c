@@ -50,8 +50,17 @@ int sim_ready(const World *w, const Sim *s)
     int32_t cx = floor_shift(fx_floor(s->pl.x), 4), cz = floor_shift(fx_floor(s->pl.z), 4);
     int dx, dz;
     for (dz = -1; dz <= 1; dz++) for (dx = -1; dx <= 1; dx++)
-        if (!world_column(w, cx + dx, cz + dz)) return 0;
+        if (!world_deep_ready(w, cx + dx, cz + dz, fx_floor(s->pl.y))) return 0;   /* 1.6.5: loaded, its deep ground made */
     return 1;
+}
+
+/* 1.6.5: how low a tick works: in a tall world's deep ground SIM_DEEP under the player, so what waits to be made
+ * further down never changes a run */
+static int32_t area_floor(const World *w, const Sim *s)
+{
+    int32_t y = fx_floor(s->pl.y) - SIM_DEEP;
+    if (!W_DEEP(w, floor_shift(fx_floor(s->pl.x), 4)) || y < W_Y0(w)) return W_Y0(w);
+    return y;
 }
 
 item_t sim_held(const Sim *s)
@@ -312,7 +321,7 @@ static uint32_t drops_tick(World *w, Sim *s)
         if (!d->k.count) continue;
         if (++d->age >= DROP_AGE) { memset(d, 0, sizeof(*d)); continue; }
         if (d->wait) d->wait--;
-        if (!near_player(s, d->x, d->z)) continue;
+        if (!near_player(s, d->x, d->z) || fx_floor(d->y) < s->area_y0) continue;   /* 1.6.5: or under where the tick works */
         cy = fx_floor(d->y);
         top = block_top(world_get(w, fx_floor(d->x), cy, fx_floor(d->z)));
         if (top && d->y < FXI(cy) + top) {           /* inside a block (one was placed on it): pop out on top */
@@ -325,7 +334,7 @@ static uint32_t drops_tick(World *w, Sim *s)
             top = block_top(world_get(w, fx_floor(d->x), cy, fx_floor(d->z)));
             if (top && ny < FXI(cy) + top) { ny = FXI(cy) + top; d->vy = 0; }
             d->y = ny;
-            if (d->y < FXI(-16)) { memset(d, 0, sizeof(*d)); continue; }
+            if (d->y < FXI(W_Y0(w) - 16)) { memset(d, 0, sizeof(*d)); continue; }   /* 1.6.5: under the world's own floor, not 0's */
         }
         if (!d->wait && s->health) {
             fx32 dx = d->x - s->pl.x, dy = d->y - s->pl.y, dz = d->z - s->pl.z;
@@ -369,6 +378,8 @@ static int in_area(const Sim *s, int32_t x, int32_t z, int margin)     /* inside
     int32_t x0 = near_x0(s), z0 = near_z0(s);
     return x >= x0 + margin && x < x0 + 48 - margin && z >= z0 + margin && z < z0 + 48 - margin;
 }
+/* 1.6.5: and no lower than the tick works (Sim.area_y0) */
+static int in_area3(const Sim *s, int32_t x, int32_t y, int32_t z, int margin) { return y >= s->area_y0 && in_area(s, x, z, margin); }
 
 static int update_delay_of(bid_t id)
 {
@@ -403,7 +414,7 @@ static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     BlockTick *t;
     int i, d = 0;
     if (y < W_Y0(w) || y >= W_Y1(w)) return;
-    if (in_area(s, x, z, 0)) {                         /* loaded for sure: skip blocks that never update */
+    if (in_area3(s, x, y, z, 0)) {                     /* loaded for sure: skip blocks that never update */
         d = update_delay(world_get(w, x, y, z));
         if (!d) return;
     }
@@ -453,6 +464,7 @@ static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
 uint32_t sim_rand(Sim *s) { return rand_next(s); }
 uint32_t sim_mix(uint32_t h, uint32_t v) { return mix32(h, v); }
 int sim_in_area(const Sim *s, int32_t x, int32_t z, int margin) { return in_area(s, x, z, margin); }
+int sim_in_area3(const Sim *s, int32_t x, int32_t y, int32_t z, int margin) { return in_area3(s, x, y, z, margin); }
 int sim_set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id) { return set_block(w, s, x, y, z, id); }
 void sim_schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z) { schedule(w, s, x, y, z); }
 void sim_schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_t z) { schedule_around(w, s, x, y, z); }
@@ -681,7 +693,7 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         int32_t ly = y;
         bid_t at;
         if (y <= W_Y0(w) || !(open_cell(at = world_get(w, x, y - 1, z)) || BLOCKS[at].liquid)) return;
-        if (in_area(s, x, z, 1)) {
+        if (in_area3(s, x, y, z, 1)) {
             int i;
             for (i = 0; i < FALL_MAX && s->fall[i].id; i++) { }
             if (i < FALL_MAX) {
@@ -747,7 +759,7 @@ static uint32_t falls_tick(World *w, Sim *s)
         bid_t at;
         if (!f->id) continue;
         x = fx_floor(f->x); z = fx_floor(f->z);
-        if (!in_area(s, x, z, 1)) continue;             /* it waits in the air until the player is near */
+        if (!in_area3(s, x, fx_floor(f->y), z, 1)) continue;   /* it waits in the air until the player is near */
         if (f->id == B_TNT) { ev |= tnt_fall_tick(w, s, f); continue; }
         if (f->vx || f->vz) { sim_fall_slide(w, f, 0); x = fx_floor(f->x); z = fx_floor(f->z); }   /* 0.9.3: blown sideways */
         f->vy = fx_mul(f->vy - 164, 4014);               /* gravity 0.04 a tick, drag 0.98 */
@@ -780,7 +792,7 @@ static void updates_tick(World *w, Sim *s)
     fire_tick_begin();                                  /* 0.9 */
     for (i = 0; i < s->nticks; i++) {
         BlockTick t = s->tick[i];
-        if (in_area(s, t.x, t.z, 1)) {
+        if (in_area3(s, t.x, t.y, t.z, 1)) {
             if (!t.wait) {                              /* queued from afar: now it can be looked at */
                 t.wait = (uint16_t)update_delay(world_get(w, t.x, t.y, t.z));
                 if (!t.wait) continue;
@@ -2165,7 +2177,7 @@ static void grow_tick(World *w, Sim *s)
     for (cz = 0; cz < 3; cz++) for (cx = 0; cx < 3; cx++) for (c = cz * 3 + cx, sy = W_SY0(w); sy < W_SY1(w); sy++) for (k = 0; k < 3; k++) {
         uint32_t h = mix32(mix32(0x6A0E0000u ^ s->ticks, (uint32_t)(c * 64 + sy * 4 + k)), (uint32_t)s->area_cx ^ ((uint32_t)s->area_cz << 16));
         int32_t x = near_x0(s) + cx * 16 + (int32_t)(h & 15), y = sy * 16 + (int32_t)((h >> 4) & 15), z = near_z0(s) + cz * 16 + (int32_t)((h >> 8) & 15);
-        bid_t id = world_get(w, x, y, z);
+        bid_t id = y < s->area_y0 ? B_STONE : world_get(w, x, y, z);   /* 1.6.5: under where the tick works, nothing grows */
         int base = state_base(id);                      /* 0.9.1: looked up once (432 cells a tick) */
         if (IS_SAPLING(base)) sim_grow(w, s, x, y, z, h >> 12);
         else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !((h >> 12) & 3)) grow_stack(w, s, x, y, z, id);   /* 0.7.3 */
@@ -2192,7 +2204,7 @@ static void grow_tick(World *w, Sim *s)
                        ^ ((uint32_t)s->area_cx * 0xC2B2AE3Du) ^ ((uint32_t)s->area_cz * 0x27D4EB2Fu);
             q ^= q >> 15; q *= 0x2C1B3C6Du; q ^= q >> 12; q *= 0x297A2D39u; q ^= q >> 15;
             x = near_x0(s) + cx * 16 + (int32_t)(q & 15); y = sy * 16 + (int32_t)((q >> 4) & 15); z = near_z0(s) + cz * 16 + (int32_t)((q >> 8) & 15);
-            id = world_get(w, x, y, z);
+            id = y < s->area_y0 ? B_STONE : world_get(w, x, y, z);
             base = state_base(id);
             if (base == B_WHEAT || base == B_FARMLAND) sim_grow(w, s, x, y, z, q >> 12);
         }
@@ -2420,7 +2432,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     fx32 x0, z0, rbx = 0, rby = 0, rbz = 0;
     if (rode) { rbx = s->mob[rode - 1].b.x; rby = s->mob[rode - 1].b.y; rbz = s->mob[rode - 1].b.z; }   /* 0.9.3 */
     if (!(in->held & SIM_PAUSED) && !sim_ready(w, s)) return SIM_EV_STALL;
-    if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); }
+    if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); s->area_y0 = area_floor(w, s); }
     if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
     if (s->has_bed && sim_ready(w, s) && s->pl.x == FXI(s->bed_x) + 2048 && s->pl.y == FXI(s->bed_y) + 2048
         && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */

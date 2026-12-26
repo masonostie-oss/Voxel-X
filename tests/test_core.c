@@ -7442,6 +7442,124 @@ static int land_cell(bid_t id)
     return BLOCKS[id].solid && BLOCKS[id].opaque && !BLOCKS[id].liquid && WOOD_PART(b) == WP_NONE && b != B_ICE
         && b != B_BROWN_CAP && b != B_RED_CAP && b != B_MUSHROOM_STEM && b != B_PUMPKIN && b != B_CACTUS;
 }
+/* 1.6.5: deep land on demand: deep ground far under the eye waits as plain stone and is made as the eye comes near;
+ * a run is the same with it waiting or made; items and monsters stay in the deep caves */
+static int deep_count(const World *w)
+{
+    int i, n = 0;
+    uint32_t m;
+    for (i = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) for (m = w->cols[i].deep; m; m >>= 1) n += (int)(m & 1);
+    return n;
+}
+
+static void test_deep165(void)
+{
+    World *a = new_world(3, 4500), *b = new_world(3, 4500);
+    static Sim sa, sb;
+    SimIn in;
+    int i, k, waited = 0, most = 0, stalls = 0, deep_mobs = 0, made_ok = 1, diffs = 0, ldiffs = 0, ok;
+    int32_t X = 0, Z = 0, top = 0, floor_y = 0, x, y, z;
+    int wl = 0;
+    int32_t box[6];
+    uint64_t seed = 0;
+    for (i = 0; i < 60; i++) {                          /* a seed with a great cavern near the middle */
+        seed = 900 + (uint64_t)i;
+        g6_gen = 9;
+        if (g9_cavern(seed, 64, 64, &wl, box)) break;
+    }
+    X = (box[0] + box[3]) / 2; Z = (box[2] + box[5]) / 2;
+    for (k = 0; k < 2; k++) {
+        World *w = k ? b : a;
+        world_reset(w, seed, NULL);
+        world_set_height(w, TALL_Y0, TALL_HEIGHT);
+        w->gen = 9;
+        world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
+    }
+    top = gen_surface(seed, 9, X, Z);
+    world_set_eye(b, top + 2);
+    fill(a); fill(b);
+    waited = deep_count(b);
+    printf("  1.6.5: standing at %d, %d of 49 columns' 24 sections wait as plain stone (none when nothing says where the eye is: %d)\n",
+           (int)top + 2, waited, deep_count(a));
+    CHECK(waited >= 49 * 3 && !deep_count(a), "1.6.5: deep ground far under the eye waits to be made");
+    /* the same run, made at once or as the eye comes down */
+    for (y = box[4]; y > wl && !floor_y; y--)
+        if (world_get(a, X, y, Z) == B_AIR && world_get(a, X, y - 1, Z) != B_AIR) floor_y = y;
+    for (k = 0; k < 2; k++) {
+        Sim *s = k ? &sb : &sa;
+        sim_init(s, 0);
+        s->time = DAY_TICKS / 2;                          /* night: monsters about */
+        s->pl.x = FXI(X) + 2048; s->pl.y = FXI(top + 2); s->pl.z = FXI(Z) + 2048;
+    }
+    memset(&in, 0, sizeof(in));
+    for (i = 0; i < 1600; i++) {
+        int32_t py = top + 2 - (int32_t)((top + 2 - floor_y) * (i < 1200 ? i : 1200) / 1200);
+        for (k = 0; k < 2; k++) {
+            Sim *s = k ? &sb : &sa;
+            if (i % 8 == 0 || i < 1200) { s->pl.x = FXI(X) + 2048; s->pl.y = FXI(py); s->pl.z = FXI(Z) + 2048; s->pl.vy = 0; }
+        }
+        world_set_eye(b, fx_floor(sb.pl.y));
+        world_stream_units(b, 3000);                    /* a DSi frame's loading or so */
+        while (!sim_ready(b, &sb)) { world_stream_units(b, 3000); stalls++; }
+        sim_step(a, &sa, &in);
+        sim_step(b, &sb, &in);
+        if (deep_count(b) > most) most = deep_count(b);
+        if (sim_digest(&sa) != sim_digest(&sb)) { made_ok = 0; break; }
+    }
+    for (k = 0; k < MOB_MAX; k++) deep_mobs += sa.mob[k].health && sa.mob[k].b.y < 0;
+    printf("  1.6.5: walked down to %d over 1,600 ticks: the same run (%s), %d loading steps waited for\n",
+           (int)floor_y, made_ok ? "same" : "differs", stalls);
+    CHECK(made_ok && floor_y < 0, "1.6.5: a run is the same with deep ground made at once or as you come near");
+    /* made, it's the same land and light as made at once */
+    world_set_eye(b, TALL_Y0);
+    fill(b);
+    for (k = 0; k < 49; k++) {
+        int32_t cx = floor_shift(X, 4) - 3 + k % 7, cz = floor_shift(Z, 4) - 3 + k / 7;
+        const Column *ca = world_column(a, cx, cz), *cb = world_column(b, cx, cz);
+        if (!ca || !cb || cb->deep) { diffs++; continue; }
+        for (y = TALL_Y0; y < TALL_Y0 + TALL_HEIGHT; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+            diffs += sec_get(&ca->sec[y >> 4]->s, CIDX(x, y & 15, z)) != sec_get(&cb->sec[y >> 4]->s, CIDX(x, y & 15, z));
+            ldiffs += sec_light_get(&ca->sec[y >> 4]->s, CIDX(x, y & 15, z)) != sec_light_get(&cb->sec[y >> 4]->s, CIDX(x, y & 15, z));
+        }
+    }
+    printf("  1.6.5: all made: %d blocks and %d lights differ from land made at once\n", diffs, ldiffs);
+    CHECK(!diffs && !ldiffs, "1.6.5: deep ground made later is the same land, lit the same");
+    /* a change in deep ground that waited makes it first */
+    world_set_eye(b, top + 2);
+    world_set_center(b, floor_shift(X, 4) + 9, floor_shift(Z, 4));
+    fill(b);
+    {
+        Column *c = world_column(b, floor_shift(X, 4) + 12, floor_shift(Z, 4));
+        int bit = -5 - W_SY0(b);
+        ok = c && (c->deep >> bit & 1);
+        world_set(b, (floor_shift(X, 4) + 12) * 16 + 3, -77, Z, B_GLASS);
+        ok &= !(c->deep >> bit & 1) && world_get(b, (floor_shift(X, 4) + 12) * 16 + 3, -77, Z) == B_GLASS;
+    }
+    CHECK(ok, "1.6.5: changing deep ground that waited makes it first");
+    /* monsters come in deep caves (before, never under 2) */
+    {
+        static Sim sc;
+        int n = 0;
+        sim_init(&sc, 0);
+        sc.time = DAY_TICKS / 2;
+        sc.pl.x = FXI(X) + 2048; sc.pl.y = FXI(floor_y); sc.pl.z = FXI(Z) + 2048;
+        for (i = 0; i < 2400; i++) { sc.pl.x = FXI(X) + 2048; sc.pl.y = FXI(floor_y); sc.pl.z = FXI(Z) + 2048; sc.pl.vy = 0; sim_step(a, &sc, &in); }
+        for (k = 0; k < MOB_MAX; k++) n += sc.mob[k].health && sc.mob[k].kind >= MOB_ZOMBIE && sc.mob[k].b.y < FXI(0);
+        printf("  1.6.5: %d monsters about in a great cavern at %d after 2 minutes\n", n, (int)floor_y);
+        CHECK(n > 0, "1.6.5: monsters come in deep caves");
+    }
+    /* items dropped deep stay */
+    {
+        Drop *d;
+        int32_t dy = floor_y;
+        sim_drop_item(&sa, FXI(X + 6) + 2048, FXI(dy) + 2048, FXI(Z) + 2048, B_COBBLE, 1);   /* out of reach */
+        sa.pl.y = FXI(dy + 1);
+        for (i = 0; i < 40; i++) sim_step(a, &sa, &in);
+        for (d = NULL, k = 0; k < DROP_MAX; k++) if (sa.drop[k].k.count && sa.drop[k].k.item == B_COBBLE && fx_floor(sa.drop[k].y) < 0) d = &sa.drop[k];
+        CHECK(d != NULL, "1.6.5: an item dropped in a deep cave stays (it fell out of the world under -16 before)");
+    }
+}
+
 static void test_terrain163(void)
 {
     static bid_t out[SEC_CELLS];
@@ -8101,6 +8219,7 @@ int main(void)
     test_tall162();
     test_terrain163();
     test_tools164();
+    test_deep165();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

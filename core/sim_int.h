@@ -25,6 +25,7 @@ int      sim_sound_odds(const Sim *s, uint32_t salt, int n);   /* 1 time in n, f
 uint32_t sim_rand(Sim *s);
 uint32_t sim_mix(uint32_t h, uint32_t v);
 int      sim_in_area(const Sim *s, int32_t x, int32_t z, int margin);   /* inside the 3 x 3 columns, less margin */
+int      sim_in_area3(const Sim *s, int32_t x, int32_t y, int32_t z, int margin);   /* 1.6.5: and no lower than Sim.area_y0 */
 int      sim_set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);
 int      sim_snow_holds(bid_t below);   /* 0.9.4: can thin snow lie on this block? */
 void     sim_drop_item(Sim *s, fx32 x, fx32 y, fx32 z, item_t it, int n);

@@ -522,7 +522,7 @@ static void egg_hatch(World *w, Sim *s, const Arrow *a)
     Mob *c;
     int32_t x = fx_floor(a->x - a->vx / 4), y = fx_floor(a->y - a->vy / 4), z = fx_floor(a->z - a->vz / 4);
     (void)w;
-    if (sim_rand(s) % 8 || !sim_in_area(s, x, z, 2)) return;
+    if (sim_rand(s) % 8 || !sim_in_area3(s, x, y, z, 2)) return;
     if ((c = mob_new(s, MOB_CHICKEN, x, y, z)) != NULL) { c->b.x = a->x - a->vx / 4; c->b.z = a->z - a->vz / 4; }
 }
 
@@ -634,10 +634,10 @@ static uint32_t arrows_tick(World *w, Sim *s)
         int gone = 0;
         if (!a->age) continue;
         if (a->from == ARROW_BOBBER) { bobber_tick(w, s, a); continue; }   /* 0.8: it does not age */
-        if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 2) || ++a->age > 400 || a->y < FXI(W_Y0(w))) { memset(a, 0, sizeof(*a)); continue; }
+        if (!sim_in_area3(s, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z), 2) || ++a->age > 400 || a->y < FXI(W_Y0(w))) { memset(a, 0, sizeof(*a)); continue; }
         for (step = 0; step < 4 && !gone; step++) {
             a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
-            if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1)) { gone = 1; break; }
+            if (!sim_in_area3(s, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z), 1)) { gone = 1; break; }
             if (a->from == ARROW_SKELETON && skeleton_arrow_hit(s, a)) { gone = 1; break; }   /* 0.9 */
             if (a->from != ARROW_SKELETON && a->from != ARROW_FIREBALL) {
                 for (n = 0; n < MOB_MAX; n++) {
@@ -716,7 +716,7 @@ static Mob *mob_looked_at(World *w, Sim *s)
     for (i = 0; i < MOB_MAX; i++) {
         Mob *m = &s->mob[i];
         fx32 tm, hw;
-        if (!m->health || !sim_in_area(s, fx_floor(m->b.x), fx_floor(m->b.z), 2) || (IDX(s, m) + 1 == s->riding && !IS_VEHICLE(m->kind)))
+        if (!m->health || !sim_in_area3(s, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z), 2) || (IDX(s, m) + 1 == s->riding && !IS_VEHICLE(m->kind)))
             continue;                                   /* 0.9: the boat or cart the player sits in can still be used or hit */
         hw = mob_width(m);
         lo[0] = m->b.x - hw; lo[1] = m->b.y; lo[2] = m->b.z - hw;
@@ -1035,7 +1035,7 @@ static int in_pen(const World *w, const Sim *s, int32_t x0, int32_t y0, int32_t 
     qx[0] = x0; qy[0] = y0; qz[0] = z0;
     for (i = 0; i < n; i++) for (d = 0; d < 4; d++) {
         int32_t X = qx[i] + DX4[d], Z = qz[i] + DZ4[d], Y = -1, dy;
-        if (!sim_in_area(s, X, Z, 0)) return 0;          /* the edge of what is loaded: not known to be closed */
+        if (!sim_in_area3(s, X, qy[i] - 4, Z, 0)) return 0;   /* the edge of what is loaded: not known to be closed (1.6.5: or of the deep ground a tick works in) */
         for (dy = 1; dy >= -3 && Y < 0; dy--) {
             int32_t yy = qy[i] + dy;
             if (yy < W_Y0(w) + 1 || yy >= W_Y1(w) - 2) continue;
@@ -1077,9 +1077,9 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     /* far away: monsters go at once, animals once they are well out of reach; tame ones and saddled pigs stay */
     if (!keep) {
         int64_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z), lim = targets_player(m) ? 48 : 96;   /* 0.8.1: 64 bits, a Nether trip is far */
-        if (hx * hx + hz * hz > lim * lim || m->b.y < FXI(-16)) { mob_free(s, m); return 0; }
-    } else if (m->b.y < FXI(-16)) { mob_free(s, m); return 0; }
-    if (!sim_in_area(s, bx, bz, 3)) return 0;           /* out of the 3 x 3: it waits where it is */
+        if (hx * hx + hz * hz > lim * lim || m->b.y < FXI(W_Y0(w) - 16)) { mob_free(s, m); return 0; }   /* 1.6.5: the world's own floor, not 0's */
+    } else if (m->b.y < FXI(W_Y0(w) - 16)) { mob_free(s, m); return 0; }
+    if (!sim_in_area3(s, bx, fx_floor(m->b.y), bz, 3)) return 0;   /* out of the 3 x 3 (1.6.5: or under it): it waits where it is */
     pen_check(w, s, m);                                 /* 1.5: while near, now and then */
     m->age++;
     if (m->hurt) m->hurt--;
@@ -1327,7 +1327,7 @@ int mob_sheep_colour(const Sim *s, int32_t x, int32_t z)
 
 static void spawn_try(World *w, Sim *s, int group)
 {
-    int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top;
+    int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top, lo;
     int kind;
     Mob *m;
     x = px - 24 + (int32_t)(sim_rand(s) % 48);
@@ -1338,7 +1338,7 @@ static void spawn_try(World *w, Sim *s, int group)
         bid_t b = world_get(w, x, top, z);
         if (BLOCKS[b].solid || BLOCKS[b].liquid) break;
     }
-    if (top <= 1) return;
+    if (top <= (W_TALL(w) ? W_Y0(w) + 1 : 1) || top + 1 < s->area_y0) return;   /* 1.6.5: the tall world's own floor */
     if (group == GROUP_WATER) {                         /* squid: in open water two blocks deep */
         y = top - 1 - (int32_t)(sim_rand(s) % 3);
         if (BLOCKS[world_get(w, x, top, z)].liquid != LIQ_WATER || BLOCKS[world_get(w, x, y, z)].liquid != LIQ_WATER ||
@@ -1355,9 +1355,11 @@ static void spawn_try(World *w, Sim *s, int group)
         if (m && kind == MOB_SHEEP) m->extra = (uint8_t)(m->extra | mob_sheep_colour(s, x, z) << 4);   /* 0.8.1 */
         return;
     }
-    y = 2 + (int32_t)(sim_rand(s) % (uint32_t)(top + 16));   /* from deep caves up to just over the ground */
+    lo = W_TALL(w) ? W_Y0(w) + 6 : 2;                   /* 1.6.5: a tall world's deep caves too, over its bedrock */
+    if (lo < s->area_y0) lo = s->area_y0;               /* and no lower than the tick works */
+    y = lo + (int32_t)(sim_rand(s) % (uint32_t)(top + 18 - lo));   /* from deep caves up to just over the ground */
     if (y > top + 1) y = top + 1;
-    while (y > 2 && !BLOCKS[world_get(w, x, y - 1, z)].solid && !BLOCKS[world_get(w, x, y - 1, z)].liquid) y--;   /* down to a floor */
+    while (y > lo && !BLOCKS[world_get(w, x, y - 1, z)].solid && !BLOCKS[world_get(w, x, y - 1, z)].liquid) y--;   /* down to a floor */
     if (!free_cell(w, x, y, z)) return;
     if (y < 40 && slime_column(w->seed, floor_shift(x, 4), floor_shift(z, 4)) && sim_rand(s) % 3 == 0) {
         mob_new(s, MOB_SLIME, x, y, z);
@@ -1378,7 +1380,7 @@ static void spawners_tick(World *w, Sim *s)
         Dungeon d;
         fx32 sx, sy, sz;
         int n, near = 0, tries;
-        if (!gen_dungeon(w->seed, w->gen, pcx + i, pcz + j, &d) || !sim_in_area(s, d.x, d.z, 6)) continue;
+        if (!gen_dungeon(w->seed, w->gen, pcx + i, pcz + j, &d) || !sim_in_area3(s, d.x, d.y, d.z, 6)) continue;
         if (world_get(w, d.x, d.y, d.z) != B_SPAWNER) continue;
         sx = FXI(d.x) + 2048; sy = FXI(d.y); sz = FXI(d.z) + 2048;
         if (len3(s->pl.x - sx, s->pl.y - sy, s->pl.z - sz) > FXI(16)) continue;

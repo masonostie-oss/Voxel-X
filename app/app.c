@@ -19,7 +19,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.6"
+#define VERSION "1.6.5"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -1262,6 +1262,7 @@ static void start_game(void)
     if (A.readonly) toast("Made by a newer version: NOT saving");
     A.seen_damaged = 0;
     world_set_center(&A.w, floor_shift(fx_floor(A.sim.pl.x), 4), floor_shift(fx_floor(A.sim.pl.z), 4));
+    world_set_eye(&A.w, fx_floor(A.sim.pl.y));       /* 1.6.5: deep ground far under you waits to be made */
     A.load_total = world_missing(&A.w);
     lmap_reset();                                       /* 0.9.5 */
     A.playing = 1;
@@ -2361,6 +2362,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     cx = floor_shift(fx_floor(A.sim.pl.x), 4);
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
     world_set_center(&A.w, cx, cz);
+    world_set_eye(&A.w, fx_floor(A.sim.pl.y));       /* 1.6.5 */
     stream_and_mesh();
     if (map_mode() != 2 && !holding_map()) map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6);   /* 0.7.5; 0.8.3: a held map keeps its own picture */
 
@@ -4894,6 +4896,7 @@ void app_scene(Scene *s)
         s->notes = notes;
     }
     s->held = sim_held(&A.sim);
+    s->held_worn = s->held && SLOT_WORN(&A.sim.inv.s[A.sim.inv.sel % HOTBAR_N]);   /* 1.6.5 */
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
     s->fov = A.p.is_ds ? (A.spy ? 10 : A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
     if (A.spy && !A.p.is_ds) s->fov = 10;              /* 1.3: a spyglass (the Zoom key gives a quarter of the view) */
