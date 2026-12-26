@@ -330,8 +330,10 @@ static void compile(const World *w, const Column *col, int sy, const SecSlot *s,
             float l = lum(QUAD_LIGHT(q->light, dark)) * shade[QUAD_FACE(q)], lc[4];
             int tinted, smooth;
             SmoothCorner sm[4];
+            float lift;
             glColor3f(l, l, l);
             quad_corners(q, pos, uv);
+            lift = quad_cover(q) ? 1.0f / 64 : 0.0f;       /* 1.9: leaf litter and wildflowers just over the ground */
             tinted = tint_corners(col, t, pos, tc);         /* 0.9.6: grass and leaves take their biome's colour */
             smooth = w->smooth && !water && quad_smooth(w, col, sy, q, sm);
             for (k = 0; k < 4; k++)
@@ -340,7 +342,7 @@ static void compile(const World *w, const Column *col, int sy, const SecSlot *s,
                 if (tinted) glColor3f(lc[k] * (tc[k] & 31) / 31.0f, lc[k] * ((tc[k] >> 5) & 31) / 31.0f, lc[k] * ((tc[k] >> 10) & 31) / 31.0f);
                 else if (smooth) glColor3f(lc[k], lc[k], lc[k]);
                 glTexCoord2f(uv[k][0] * 0.25f, uv[k][1] * 0.25f);   /* quarter blocks */
-                glVertex3f(pos[k][0] * 0.25f, pos[k][1] * 0.25f, pos[k][2] * 0.25f);
+                glVertex3f(pos[k][0] * 0.25f, pos[k][1] * 0.25f + lift, pos[k][2] * 0.25f);
             }
         }
         glEnd();

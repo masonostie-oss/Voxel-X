@@ -667,7 +667,7 @@ void mesh_section(World *w, Column *c, int sy)
                         any = 1;
                         continue;
                     }
-                    if (f == 2 && (fn & FL_FLAT)) continue;   /* 0.7: wire lies here and is drawn in its place */
+                    if (f == 2 && (fn & FL_FLAT) && !IS_COVER_TEX(BLOCKS[n].tex[2])) continue;   /* 0.7: wire lies here and is drawn in its place */
                     if ((fn & FL_OPAQUE) || n == b) {
                         /* leaves keep their inner faces so canopies look full */
                         if (w->lean_mesh || !(IS_LEAVES(b) && n == b && SIGN[f] > 0)) continue;

@@ -400,6 +400,11 @@ typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
 #define QUAD_H(q)   ((q)->h & 127)
 #define QUAD_TEX(q) ((int)(q)->tex | ((q)->h & 128) << 1)
 static inline void quad_tex_set(Quad *q, int t) { q->tex = (uint8_t)t; q->h = (uint8_t)((q->h & 127) | (t >> 8 & 1) << 7); }
+/* 1.9: leaf litter and wildflowers lie on the ground with the ground showing between them: the ground's top is drawn
+ * under them, and the platforms lift their top a hair (cover_lift) so the two never fight. Wire and rails cover their
+ * whole block, so the top under them is left out as before */
+#define IS_COVER_TEX(t) ((t) >= T_LEAF_LITTER && (t) < T_WILDFLOWERS + 4)
+static inline int quad_cover(const Quad *q) { return (q->face & 7) == 2 && IS_COVER_TEX(QUAD_TEX(q)); }
 /* the light a quad shows with the sky dimmed by dark (0 day .. 11 night) */
 #define QUAD_LIGHT_(l, dark) ((((l) >> 4) - (dark)) > ((l) & 15) ? (((l) >> 4) - (dark)) : ((l) & 15))
 #define QUAD_LIGHT(l, dark) (QUAD_LIGHT_(l, dark) > 15 ? 15 : QUAD_LIGHT_(l, dark))   /* dark < 0 (the Nether) lifts it, up to 15 */

@@ -18,6 +18,7 @@
 #define BLOCK_V16  1024                 /* 1 block = 0.25 GL units */
 #define SIGN_RANGE 10                   /* 0.8.3: signs nearer than this many blocks show their writing, */
 #define SIGN_MOST  4                    /* only the nearest few, */
+#define COVER_LIFT 24                   /* leaf litter and wildflowers this far over the ground, 1/43 block */
 #define SIGN_QUADS 96                   /* and at most this many letters a frame (a quad each), out of the shared budget */
 
 static uint16_t top_px[256 * 192], bot_px[256 * 192];
@@ -329,7 +330,7 @@ static void sort_quads(int n, int dark, int most)
 
 static void draw_pass(int pass, int *budget)
 {
-    int i, k, last = -1, tk = 0, at = -1;
+    int i, k, last = -1, tk = 0, at = -1, lift;
     glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2) | POLY_FOG
                                  : POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(1) | POLY_FOG);
     for (i = 0; i < npick[pass] && *budget > 0; i++) {
@@ -349,6 +350,7 @@ static void draw_pass(int pass, int *budget)
             tk = tint_kind(last);
         }
         quad_corners(q, pos, uv);
+        lift = quad_cover(q) ? COVER_LIFT : 0;          /* 1.9: leaf litter and wildflowers just over the ground */
         glBegin(GL_QUADS);
         col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
         /* 0.9.6: biome colours from the column. A face a block or less across (leaves, mostly) takes one; a wider
@@ -359,14 +361,14 @@ static void draw_pass(int pass, int *budget)
             for (k = 0; k < 4; k++) {
                 GFX_COLOR = tint_mul(tt[(pos[k][2] >> 2) * TINT_N + (pos[k][0] >> 2)], m);
                 glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);
-                glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+                glVertex3v16(pos[k][0] << 8, (pos[k][1] << 8) + lift, pos[k][2] << 8);
             }
         } else {
             if (tk) col = tint_mul(v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)], lv_mul[col & 31]);
             GFX_COLOR = col;
             for (k = 0; k < 4; k++) {
                 glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */
-                glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+                glVertex3v16(pos[k][0] << 8, (pos[k][1] << 8) + lift, pos[k][2] << 8);
             }
         }
         --*budget;

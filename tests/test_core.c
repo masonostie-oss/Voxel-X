@@ -8336,6 +8336,49 @@ static void goon_in(SimIn *in, int t)
     if ((t / 60) % 4 == 1) in->held = in->press = SIM_BREAK;
     if (t % 150 == 7) in->press = SIM_PLACE;
 }
+/* 1.9: leaf litter and wildflowers show the ground between their leaves, so the ground's top is drawn under them
+ * (from 1.7.4 to 1.8 it was left out and the block looked see-through); wire and rails cover theirs, so it isn't */
+static void test_cover19(void)
+{
+    static const bid_t ON[] = { B_GRASS, B_DIRT, B_STONE, B_SAND };
+    World *w = new_world(2, 600);
+    int k, lean, flat;
+    world_reset(w, 7, NULL);
+    fill(w);
+    for (lean = 0; lean < 2; lean++) for (k = 0; k < 4; k++) for (flat = 0; flat < 4; flat++) {
+        static const char *const COVER[4] = { "leaf_litter[amount=1]", "wildflowers[amount=4]", "rail[shape=north_south]", "redstone_wire[power=0]" };
+        int32_t x = 3 + 2 * k, z = 4 + 2 * flat, y = gen_height(w->seed, x, z) + 6;
+        int cover = state_from_name(COVER[flat]), i, ground = 0, top = 0;
+        Column *c;
+        MeshChunk *m;
+        w->lean_mesh = (uint8_t)lean;
+        CHECK(cover > 0, "the covers are blocks");
+        world_set(w, x, y, z, ON[k]);
+        world_set(w, x, y + 1, z, (bid_t)cover);
+        while (world_mesh_near(w, 100)) { }
+        c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+        for (m = c->sec[y >> 4]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+            const Quad *q = &m->q[i];
+            uint8_t pos[4][3], uv[4][2];
+            int j, in = 1;
+            if (QUAD_FACE(q) != 2) continue;
+            quad_corners(q, pos, uv);
+            for (j = 0; j < 4; j++) if (pos[j][1] != ((y & 15) + 1) * 4) in = 0;
+            if (!in) continue;
+            if (QUAD_TEX(q) == BLOCKS[ON[k]].tex[2]) ground++;
+            if (QUAD_TEX(q) == BLOCKS[cover].tex[2]) top += quad_cover(q) == (flat < 2);
+        }
+        if (((y + 1) >> 4) != (y >> 4)) { world_set(w, x, y + 1, z, B_AIR); world_set(w, x, y, z, B_AIR); continue; }
+        CHECK(flat < 2 ? ground >= 1 : ground == 0, "the ground's top shows under leaf litter and wildflowers, not under wire and rails");
+        CHECK(top == 1 || flat == 3, "the cover is drawn once, lifted only when the ground shows under it");   /* wire draws as its joins */
+        world_set(w, x, y + 1, z, B_AIR);
+        world_set(w, x, y, z, B_AIR);
+    }
+    w->lean_mesh = 0;
+    free(w);
+    printf("ground under leaf litter ok\n");
+}
+
 static void test_goon184(void)
 {
     World *wa = goon_land(), *wb = goon_land();
@@ -9285,6 +9328,7 @@ int main(void)
     test_night183();
     test_night184();
     test_goon184();
+    test_cover19();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
