@@ -6,26 +6,9 @@
  * SPDX-License-Identifier: MIT */
 #include "gen6.h"
 
-/* our own colours, 0..255: grass, then leaves. Warm yellow-greens where it is dry and hot, deep greens where it
- * is wet, blue-greens where it is cold */
-static const uint8_t BIOME_RGB[BIOME_ALL][2][3] = {
-    { { 134, 186,  82 }, {  96, 158,  50 } },   /* plains */
-    { { 112, 178,  70 }, {  80, 150,  46 } },   /* forest */
-    { { 190, 182,  88 }, { 168, 162,  60 } },   /* desert: its edges */
-    { { 126, 178, 150 }, {  94, 156, 122 } },   /* snowy (version 2) */
-    { { 122, 168, 108 }, {  92, 144,  84 } },   /* mountains */
-    { { 128, 184,  86 }, {  92, 156,  54 } },   /* ocean */
-    { {  74, 172,  46 }, {  48, 148,  28 } },   /* rainforest */
-    { { 104, 122,  58 }, {  80, 102,  42 } },   /* swamp */
-    { { 150, 188,  66 }, { 118, 166,  40 } },   /* seasonal forest */
-    { { 184, 180,  84 }, { 160, 158,  58 } },   /* savanna */
-    { { 162, 178,  84 }, { 138, 156,  58 } },   /* shrubland */
-    { { 108, 164, 128 }, {  80, 140, 104 } },   /* taiga */
-    { { 124, 170, 148 }, {  96, 148, 124 } },   /* tundra */
-    { { 136, 176, 162 }, { 106, 154, 138 } },   /* ice desert */
-    { { 128, 184,  86 }, {  92, 156,  54 } },   /* river */
-    { { 140, 186,  84 }, { 104, 160,  52 } },   /* beach */
-};
+/* our own colours, 0..255: grass, then leaves, in each land's row (land.c). Warm yellow-greens where it is dry and
+ * hot, deep greens where it is wet, blue-greens where it is cold */
+#define BIOME_RGB(b) (LANDS[b].rgb)   /* 1.7.1: in the land's row */
 static const uint8_t CLASSIC_RGB[2][3] = { { 128, 186, 80 }, { 92, 158, 50 } };   /* classic worlds: one colour */
 
 static uint16_t rgb555(int r, int g, int b) { return (uint16_t)(0x8000 | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3)); }
@@ -49,11 +32,11 @@ void tint_column(const World *w, Column *c)
     for (j = 0; j < 5; j++) for (i = 0; i < 5; i++) {
         int b = w->gen >= 6 ? g6_grid_biome(w->seed, c->cx * 4 + i * 2 - 2, c->cz * 4 + j * 2 - 2)
                             : gen_biome_at(w->seed, w->gen, c->cx * 16 + i * 8 - 8, c->cz * 16 + j * 8 - 8);
-        bio[j][i] = (uint8_t)(b >= 0 && b < BIOME_ALL ? b : BIOME_PLAINS);
+        bio[j][i] = (uint8_t)(b >= 0 && b < LAND_ALL ? b : BIOME_PLAINS);
     }
     /* each of the column's 9 grid points averages the 9 about it (24 blocks across) */
     for (j = 0; j < 3; j++) for (i = 0; i < 5; i++) for (k = 0; k < 2; k++) for (ch = 0; ch < 3; ch++)
-        sum[j][i][k][ch] = (int16_t)(BIOME_RGB[bio[j][i]][k][ch] + BIOME_RGB[bio[j + 1][i]][k][ch] + BIOME_RGB[bio[j + 2][i]][k][ch]);
+        sum[j][i][k][ch] = (int16_t)(BIOME_RGB(bio[j][i])[k][ch] + BIOME_RGB(bio[j + 1][i])[k][ch] + BIOME_RGB(bio[j + 2][i])[k][ch]);
     for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) for (k = 0; k < 2; k++) for (ch = 0; ch < 3; ch++)
         pt[j][i][k][ch] = (int16_t)(((sum[j][i][k][ch] + sum[j][i + 1][k][ch] + sum[j][i + 2][k][ch]) * 455 + 2048) >> 12);   /* / 9 */
     /* each corner from its 4 grid points, straight lines between: down a row of grid points first (in 8ths), then

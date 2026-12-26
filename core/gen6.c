@@ -31,8 +31,8 @@ static inline uint32_t h3(uint64_t seed, int32_t x, int32_t y, int32_t z, uint32
     return h;
 }
 
-/* biome_snowy without a call: taiga, tundra and ice desert */
-#define snowy(b) ((1u << (b)) & ((1u << BIOME_TAIGA) | (1u << BIOME_TUNDRA) | (1u << BIOME_ICE_DESERT) | (1u << BIOME_SNOWY)))
+/* biome_snowy without a call (1.7.1: the land's row) */
+#define snowy(b) (LANDS[b].flags & LF_SNOWY)
 /* 0.9.5: a number from 0 to n - 1 from 16 bits of a hash, with no divide (the DSi has none) */
 static inline int pick(uint32_t r, int n) { return (int)(((r & 0xFFFFu) * (uint32_t)n) >> 16); }
 static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -414,27 +414,9 @@ static void tree_emit(const Tree *t, Emit *e)
     emit(e, x, h, z, B_DIRT, PUT_DIRT);
 }
 
-/* trees per 5 x 5 cell, in percent, by biome */
-static int tree_chance(int b)
-{
-    switch (b) {
-    case BIOME_RAINFOREST: return 70;
-    case BIOME_FOREST: return 60;
-    case BIOME_TAIGA: return 55;
-    case BIOME_SEASONAL_FOREST: return 40;
-    case BIOME_SWAMP: return 30;
-    case BIOME_SHRUBLAND: return 10;
-    case BIOME_TUNDRA: return 6;
-    case BIOME_SAVANNA: return 4;
-    case BIOME_PLAINS: return 3;
-    default: return 0;
-    }
-}
-
-static int grassy(int b)
-{
-    return b != BIOME_DESERT && b != BIOME_ICE_DESERT && b != BIOME_BEACH && b != BIOME_OCEAN && b != BIOME_RIVER;
-}
+/* trees per 5 x 5 cell, in percent, by land (1.7.1: its row) */
+static int tree_chance(int b) { return LANDS[b].trees; }
+static int grassy(int b) { return LANDS[b].flags & LF_GRASSY; }
 
 static int32_t floor5(int32_t v) { return v >= 0 ? v / 5 : -((-v + 4) / 5); }
 
@@ -519,13 +501,9 @@ static void surface(Col *k, uint64_t seed, int x, int z)
     k->top[z][x] = top; k->under[z][x] = under; k->udeep[z][x] = (uint8_t)ud; k->sdeep[z][x] = (uint8_t)sd;
 }
 
-static int plant_rate(int b, int what)   /* per mille: 0 tall grass and ferns, 1 flowers */
+static int plant_rate(int b, int what)   /* per mille: 0 tall grass and ferns, 1 flowers (1.7.1: the land's row) */
 {
-    static const int16_t R[BIOME_ALL][2] = {
-        [BIOME_PLAINS] = { 300, 15 }, [BIOME_FOREST] = { 110, 15 }, [BIOME_RAINFOREST] = { 300, 8 }, [BIOME_SWAMP] = { 90, 0 },
-        [BIOME_SEASONAL_FOREST] = { 140, 25 }, [BIOME_SAVANNA] = { 330, 8 }, [BIOME_SHRUBLAND] = { 160, 15 },
-        [BIOME_TAIGA] = { 110, 0 }, [BIOME_TUNDRA] = { 30, 0 } };
-    return R[b][what];
+    return what ? LANDS[b].flowers : LANDS[b].grass;
 }
 
 /* what grows on top of a column of the 16 x 16, if anything (before asking whether caves took its ground) */

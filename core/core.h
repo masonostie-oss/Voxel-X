@@ -511,6 +511,19 @@ int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 b
 enum { BIOME_RAINFOREST = BIOME_COUNT, BIOME_SWAMP, BIOME_SEASONAL_FOREST, BIOME_SAVANNA, BIOME_SHRUBLAND, BIOME_TAIGA,
        BIOME_TUNDRA, BIOME_ICE_DESERT, BIOME_RIVER, BIOME_BEACH, BIOME_ALL };
 int  gen_biome_at(uint64_t seed, int gen, int32_t x, int32_t z);   /* 0.9.5: that version's biome (plains for classic) */
+/* 1.7.1: one row for each land (land.c) */
+#define LAND_ALL BIOME_ALL
+enum { LF_SNOWY = 1, LF_DRY = 2, LF_WOLVES = 4, LF_GRASSY = 8 };   /* snow falls and still water freezes; no rain or snow;
+                                                                   * wolves can spawn; grass can carry trees and plants */
+typedef struct {
+    const char *name;
+    uint8_t flags;
+    uint8_t trees;                    /* terrain 6 on: trees per 5 x 5 cell, in percent */
+    int16_t grass, flowers;           /* terrain 6 on: tall grass and ferns, and flowers, per mille of grass tops */
+    uint8_t rgb[2][3];                /* grass, then leaves, 0..255 (tint.c) */
+} Land;
+extern const Land LANDS[LAND_ALL];
+const Land *land_of(int b);           /* any number: an unknown one is the Plains */
 int  biome_snowy(int b);                                          /* 0.9.5: snow falls and still water freezes */
 int  biome_dry(int b);                                            /* 0.9.5: no rain or snow */
 int  biome_wolves(int b);                                         /* 0.9.5: wolves can spawn */
