@@ -7911,20 +7911,21 @@ static void test_snow176(void)
 static void test_lands_dsi17(void)
 {
     World *w = new_world(2, 4500);                      /* Near: 24 blocks */
-    int b, worst = 0, worst_b = 0, over = 0, done = 0, g;
+    int b, worst = 0, worst_b = 0, over = 0, done = 0, g, bamboo = 0;
     ds_cull = 1;
     for (g = 10; g <= 10; g++)
     for (b = 0; b < LAND_ALL; b++) {
         int s, i, j, found = 0, yaw, most = 0;
         int32_t X = 0, Z = 0;
-        if (b == BIOME_SNOWY || b == BIOME_MOUNTAINS || b == BIOME_OCEAN || b == BIOME_RIVER || b == LAND_FROZEN_RIVER) continue;
+        int wet = b == BIOME_OCEAN || b == BIOME_RIVER || b == LAND_FROZEN_RIVER;   /* 1.7.7: stand on the water's top */
+        if (b == BIOME_SNOWY || b == BIOME_MOUNTAINS) continue;
         for (s = 0; s < 4 && !found; s++) for (j = -30; j <= 30 && !found; j++) for (i = -30; i <= 30 && !found; i++) {
             int32_t x = i * 96, z = j * 96;
             if (gen_biome_at(1000 + (uint64_t)s * 7919, g, x, z) == b && gen_biome_at(1000 + (uint64_t)s * 7919, g, x + 16, z + 16) == b
                 && gen_biome_at(1000 + (uint64_t)s * 7919, g, x - 16, z - 16) == b
-                && gen_surface(1000 + (uint64_t)s * 7919, g, x, z) >= SEA_LEVEL) { X = x; Z = z; found = 1 + s; }
+                && (wet ? gen_surface(1000 + (uint64_t)s * 7919, g, x, z) < SEA_LEVEL : gen_surface(1000 + (uint64_t)s * 7919, g, x, z) >= SEA_LEVEL)) { X = x; Z = z; found = 1 + s; }
         }
-        if (!found) continue;
+        if (!found) { printf("  1.7: no %s found for the DSi check\n", LANDS[b].name); continue; }
         world_reset(w, 1000 + (uint64_t)(found - 1) * 7919, NULL);
         world_set_height(w, TALL_Y0, TALL_HEIGHT);
         w->gen = (uint16_t)g; w->lean_mesh = 1;
@@ -7935,7 +7936,7 @@ static void test_lands_dsi17(void)
         {
             int top = W_Y1(w) - 1;
             fx32 ey;
-            while (top > W_Y0(w) && !BLOCKS[world_get(w, X, top, Z)].solid) top--;
+            while (top > W_Y0(w) && (wet ? world_get(w, X, top, Z) == B_AIR : !BLOCKS[world_get(w, X, top, Z)].solid)) top--;
             ey = FXI(top + 1) + 6554;
             for (yaw = 0; yaw < 65536; yaw += 8192) {
                 int n = ds_view_quads(w, FXI(X) + 2048, ey, FXI(Z) + 2048, (uint16_t)yaw);
@@ -7944,12 +7945,28 @@ static void test_lands_dsi17(void)
         }
         done++;
         if (most > worst) { worst = most; worst_b = b; }
+        if (b == LAND_BAMBOO_JUNGLE) bamboo = most;
         if (most >= 1386) { over++; printf("  1.7: %s's busiest DSi view is %d faces\n", LANDS[b].name, most); }
     }
     ds_cull = 0;
     w->lean_mesh = 0;
-    printf("  1.7: the DSi's busiest Near view (24 blocks) in %d lands of terrain 10: %d faces at most (%s; room for 1386)\n", done, worst, LANDS[worst_b].name);
-    CHECK(done >= 38 && !over, "1.7: every land's busiest DSi view fits");
+    printf("  1.7: the DSi's busiest Near view (24 blocks) in %d of terrain 10's 44 lands: %d faces at most (%s; room for 1386); the bamboo jungle %d\n", done, worst, LANDS[worst_b].name, bamboo);
+    CHECK(done == 44 && !over, "1.7: every land's busiest DSi view fits");
+    {                                                   /* 1.7.7: a stem of 12 bamboo is one face a side, not 12 */
+        int y, q = 0, k;
+        const MeshChunk *m;
+        world_reset(w, 77, NULL);
+        w->gen = 10;
+        world_set_center(w, 0, 0);
+        fill(w);
+        for (y = 48; y < 96; y++) { int32_t xx, zz; for (xx = 0; xx < 16; xx++) for (zz = 0; zz < 16; zz++) world_set(w, xx, y, zz, B_AIR); }
+        for (y = 64; y < 76; y++) world_set(w, 5, y, 5, B_BAMBOO);
+        while (world_mesh_step(w, 64)) { }
+        k = (64 - W_Y0(w)) / 16;
+        for (m = world_column(w, 0, 0)->sec[k]->mesh; m; m = m->next) q += m->n;
+        printf("  1.7.7: a stem of 12 bamboo (y 64 to 75) draws %d faces\n", q);
+        CHECK(q > 0 && q <= 8, "1.7.7: a bamboo stem draws one face a side");
+    }
     free(w);
 }
 

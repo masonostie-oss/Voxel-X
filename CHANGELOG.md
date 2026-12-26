@@ -4,6 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.7.7, what 1.7 left out (2026-12-26)
+- **Bamboo draws lighter:** a bamboo stem is drawn as one tall face a side instead of one for every block, as the plan had it. The bamboo jungle's busiest DSi view went from 1,267 faces to 819.
+- **The Create screen's map** shows each new land in its own colour: red badlands, purple-grey mushroom fields, white peaks, pale ice spikes, dark forests and the rest, instead of plain green.
+- **The DSi check covers all 44 lands now,** oceans and rivers too, standing on the water. The busiest view of any land is 1,170 faces of 1,386, in the old spruce forest.
+- The sound of the land plays in worlds of every kind, as in 1.7.
+- Worlds from 1.7 open as they were, and their land is the same.
+
 ### 1.7, every land (2026-12-26)
 - **New land (terrain 10):** new worlds have 44 lands, up from 12. New are meadows, sunflower plains, flower forests, birch and tall birch forests, dark forests, three kinds of jungle (with bamboo jungles), a savanna plateau and windswept savanna, three kinds of badlands, snowy taiga, old pine and old spruce forests, ice spikes, groves, snowy slopes, windswept hills, gravelly hills and windswept forests, jagged, frozen and stony peaks, snowy beaches, stony shores and mushroom fields. In a test, every land turned up within 6,000 blocks of the start in at least 9 seeds of 10, and no hot land lay beside snow.
 - **Ground of their own:** striped clay in the badlands, with spires in the eroded badlands and gold veins higher than anywhere else; red sand; podzol and coarse dirt under old forests; mycelium on the mushroom fields; packed ice (9 ice make 1) on frozen peaks, as slippery as ice and never melting; gravel, stone and snow where they belong.

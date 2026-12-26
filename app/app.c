@@ -19,7 +19,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.7"
+#define VERSION "1.7.7"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -4130,6 +4130,30 @@ static uint16_t biome_col(int b)
     case BIOME_SAVANNA: return COL(20, 20, 9);
     case BIOME_SHRUBLAND: return COL(15, 18, 9);
     case BIOME_MOUNTAINS: return COL(16, 17, 15);
+    /* 1.7.7: terrain 10's lands, each in the colour of its ground or its trees */
+    case LAND_MEADOW: return COL(14, 23, 10);
+    case LAND_SUNFLOWER_PLAINS: return COL(18, 22, 7);
+    case LAND_FLOWER_FOREST: return COL(13, 18, 9);
+    case LAND_BIRCH_FOREST: return COL(11, 19, 8);
+    case LAND_TALL_BIRCH: return COL(10, 18, 9);
+    case LAND_DARK_FOREST: return COL(5, 11, 3);
+    case LAND_JUNGLE: return COL(4, 19, 3);
+    case LAND_SPARSE_JUNGLE: return COL(9, 20, 6);
+    case LAND_BAMBOO_JUNGLE: return COL(12, 22, 4);
+    case LAND_SAVANNA_PLATEAU: case LAND_WINDSWEPT_SAVANNA: return COL(19, 18, 8);
+    case LAND_BADLANDS: case LAND_ERODED_BADLANDS: return COL(24, 13, 6);
+    case LAND_WOODED_BADLANDS: return COL(20, 14, 7);
+    case LAND_SNOWY_TAIGA: return COL(20, 24, 23);
+    case LAND_OLD_PINE: case LAND_OLD_SPRUCE: return COL(11, 15, 9);
+    case LAND_ICE_SPIKES: return COL(22, 27, 30);
+    case LAND_GROVE: return COL(24, 27, 26);
+    case LAND_SNOWY_SLOPES: case LAND_JAGGED_PEAKS: return COL(29, 30, 31);
+    case LAND_FROZEN_PEAKS: return COL(23, 26, 30);
+    case LAND_STONY_PEAKS: case LAND_STONY_SHORE: return COL(18, 18, 17);
+    case LAND_WINDSWEPT_HILLS: case LAND_WINDSWEPT_FOREST: return COL(12, 17, 11);
+    case LAND_GRAVELLY_HILLS: return COL(17, 16, 15);
+    case LAND_SNOWY_BEACH: return COL(27, 27, 25);
+    case LAND_MUSHROOM_FIELDS: return COL(18, 13, 19);
     default: return COL(12, 21, 8);
     }
 }

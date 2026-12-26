@@ -58,7 +58,8 @@ void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
         pos[i][a[2]] = (uint8_t)(pos[i][a[2]] + v);
         uv[i][0] = (uint8_t)(u0 + u);
         /* side faces: texture row 0 goes at the top of the block */
-        uv[i][1] = (uint8_t)((f == 2 || f == 3) ? v0 + v : fine ? 4 - v0 - v : h - v);
+        uv[i][1] = (uint8_t)((f == 2 || f == 3) ? v0 + v : fine ? 4 - v0 - v + (h > 4 ? (h + 3) / 4 * 4 : 0) : h - v);   /* 1.7.7: a tall
+                                                                 * fine face (bamboo) starts whole textures up, never below 0 */
         if (fine && f == 2 && (q->face & ~15)) {     /* 0.9: a rail: its texture turned, and maybe tilted up a block */
             int r = (q->face >> QUAD_ROT_SHIFT) & 3, t;
             while (r--) { t = uv[i][0]; uv[i][0] = uv[i][1]; uv[i][1] = (uint8_t)(4 - t); }
@@ -145,12 +146,17 @@ static int low_bit(uint32_t bits)
 
 /* slabs, stairs, doors, plants and flowing liquids: each face of each box, in quarter blocks. A face on
  * the edge of the cell is hidden by an opaque neighbour (or the same liquid); faces inside are always drawn */
+static uint8_t cell_light(const World *w, uint8_t l)   /* 1.7.7: a plant cell's light as the mesh keeps it */
+{
+    return w->lean_mesh ? (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15)) : l;
+}
+
 static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit, const uint32_t shp[18][18])
 {
     static const int STRIDE[3] = { 1, 18 * 18, 18 };
     uint8_t rail[8][6], back[10], corner[3][6];
     const uint8_t *box[10];
-    int x, y, z, f, i, nbox;
+    int x, y, z, f, i, nbox, run;
     /* 0.9.4: only the cells the face search marked as shaped (rows of bits, lowest x first: the same order as the
      * full walk over 4,096 cells it replaces); boxes are pointed at, not copied (each copy was a library call) */
     for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) {
@@ -168,6 +174,11 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
         if (bi->emit) l |= 15;
         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
         cell[0] = x; cell[1] = y; cell[2] = z;
+        run = 1;
+        if (blk[p] == B_BAMBOO) {                       /* 1.7.7: a bamboo stem as one tall face a side, not one a block */
+            if (y > 0 && blk[p - 324] == B_BAMBOO && cell_light(w, lit[p - 324]) == l) continue;   /* drawn from below */
+            while (y + run < 16 && blk[p + 324 * run] == B_BAMBOO && cell_light(w, lit[p + 324 * run]) == l) run++;
+        }
         nbox = sh->n;
         for (i = 0; i < sh->n; i++) { box[i] = sh->box[i]; back[i] = 6; }
         if (stairs_shaped(bi->shape)) {                 /* 1.4.1: stairs turn their corners by the stairs beside them */
@@ -224,7 +235,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 pos[a[1]] = cell[a[1]] * 4 + b[a[1]];
                 pos[a[2]] = cell[a[2]] * 4 + b[a[2]];
                 q.x = (uint8_t)pos[0]; q.y = (uint8_t)pos[1]; q.z = (uint8_t)pos[2];
-                q.w = (uint8_t)(b[3 + a[1]] - b[a[1]]); q.h = (uint8_t)(b[3 + a[2]] - b[a[2]]);
+                q.w = (uint8_t)(b[3 + a[1]] - b[a[1]]); q.h = (uint8_t)(b[3 + a[2]] - b[a[2]] + (a[2] == 1 ? 4 * (run - 1) : 0));
                 q.face = (uint8_t)(f | QUAD_FINE);
                 t9 = bi->tex[f];
                 if (bi->shape == SHAPE_FLAT && (t9 == T_WIRE_OFF || t9 == T_WIRE_ON))
