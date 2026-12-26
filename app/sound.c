@@ -680,7 +680,8 @@ typedef struct { int f, vol, lo, hi, range; } Play;
 static Play play_of(int id, int arg)
 {
     Play p;
-    int m = arg < MAT_COUNT ? arg : MAT_STONE, k = arg <= MOB_PIGMAN ? arg : MOB_PIG;
+    int m = (arg & 15) < MAT_COUNT ? arg & 15 : MAT_STONE, k = arg <= MOB_PIGMAN ? arg : MOB_PIG;
+    int wood = m == MAT_WOOD && (arg >> 4) < WOOD_N ? arg >> 4 : WOOD_OAK;   /* 1.5 sweep: each wood's own knock */
     p.f = -1; p.vol = 200; p.lo = 92; p.hi = 108; p.range = 16;
     switch (id) {
     case SND_STEP:   p.f = FX_STEP + m; p.vol = 70; break;
@@ -724,6 +725,9 @@ static Play play_of(int id, int arg)
         break;
     }
     default: break;                                /* SND_DISC: the director's */
+    }
+    if (wood != WOOD_OAK && id >= SND_STEP && id <= SND_PLACE) {   /* steps, digging, breaking and placing */
+        p.lo = p.lo * WOODS[wood].pitch / 128; p.hi = p.hi * WOODS[wood].pitch / 128;
     }
     return p;
 }

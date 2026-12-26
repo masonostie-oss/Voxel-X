@@ -98,7 +98,7 @@ static uint16_t mat_colour(int mat)                 /* when the block is gone an
 {
     static const uint16_t C[MAT_COUNT] = { COL(15, 15, 15), COL(18, 13, 7), COL(17, 12, 8), COL(9, 19, 6), COL(27, 25, 17),
                                            COL(24, 28, 30), COL(28, 28, 28), COL(30, 31, 31), COL(24, 24, 25) };
-    uint16_t c = C[mat >= 0 && mat < MAT_COUNT ? mat : 0];
+    uint16_t c = C[(mat & 15) < MAT_COUNT ? mat & 15 : 0];   /* 1.5 sweep: a wood rides in the high bits */
     int d = rr(5) - 2, r = (c & 31) + d, g = ((c >> 5) & 31) + d, b = ((c >> 10) & 31) + d;
     r = r < 0 ? 0 : r > 31 ? 31 : r; g = g < 0 ? 0 : g > 31 ? 31 : g; b = b < 0 ? 0 : b > 31 ? 31 : b;
     return COL(r, g, b);

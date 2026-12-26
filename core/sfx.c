@@ -22,7 +22,10 @@ void sim_sound_at(Sim *s, int id, fx32 x, fx32 y, fx32 z, int arg)
 
 void sim_sound_block(Sim *s, int id, bid_t b, int32_t x, int32_t y, int32_t z)
 {
-    sim_sound(s, id, x, y, z, sound_material(b));
+    int m = sound_material(b), w = WOOD_OF(state_base(b));
+    /* 1.5 sweep: a wood other than oak rides in the high bits, so each wood knocks at its own pitch (oak's stays MAT_WOOD) */
+    if (m == MAT_WOOD && w > WOOD_OAK && w < WOOD_N) m |= w << 4;
+    sim_sound(s, id, x, y, z, m);
 }
 
 int sim_sound_odds(const Sim *s, uint32_t salt, int n)
