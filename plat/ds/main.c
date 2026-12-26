@@ -27,6 +27,11 @@ static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
 static int tex_of(int t) { return (unsigned)t < T_COUNT ? tex_id[t] : tex_id[0]; }
 static int far_id[T_COUNT];             /* 1.9.5: each solid block picture at 8 x 8, for Far pictures Calm (0: none) */
 static int calm_on;                     /* this frame's Scene.calm */
+#ifdef TEX8                             /* 1.9 test build (TEX8=1): every solid block picture at 8 x 8, near ones too */
+#define CALM_DIST (-1)
+#else
+#define CALM_DIST (9 * 9)                /* Calm: sections farther than this (blocks, squared) */
+#endif
 static int font_id;                     /* 0.8.3: the sign font, 128 x 64 */
 static int crack_id[CRACK_STAGES], shadow_id;   /* 0.9.6: 11 more 16 x 16 textures, 5.5 KB */
 static int sky_id[2];                   /* 0.9.6: the sun and the moon, 16 x 16 */
@@ -336,6 +341,9 @@ static uint16_t item_tint(int t, uint16_t c)
 typedef struct { const Quad *q; uint16_t vi; } Pick;
 static Pick *picks[3];
 static int npick[3];
+#ifdef DRAW_LISTS
+static uint8_t vis_listed[MAX_VIS];     /* 1.9 test build: this visible section's lit faces come from its draw lists */
+#endif
 
 static void sort_quads(int n, int dark, int most)
 {
@@ -363,6 +371,9 @@ static void sort_quads(int n, int dark, int most)
             for (j = lo; j < hi; j++) {
                 const Quad *q = &c->q[j - b0];
                 p = QUAD_TEX(q) == T_WATER ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
+#ifdef DRAW_LISTS
+                if (p == PASS_LIT && vis_listed[i]) continue;   /* 1.9 test build */
+#endif
                 if (p == PASS_DARK && !dark) continue;
                 if (p == PASS_DARK && !quad_within(q, v->x, v->y, v->z, DARK_REACH)) continue;   /* 1.6.3: unlit walls
                                                          * fade to black by 12 blocks, so past that none is drawn (great caverns) */
@@ -398,7 +409,7 @@ static void draw_pass(int pass, int *budget)
             glTranslatef32(v->x / 4, v->y / 4, v->z / 4);
         }
         {
-            int t = QUAD_TEX(q), fa = calm_on && v->dist > 9 * 9 && (unsigned)t < T_COUNT && far_id[t];   /* 1.9.5 */
+            int t = QUAD_TEX(q), fa = calm_on && v->dist > CALM_DIST && (unsigned)t < T_COUNT && far_id[t];   /* 1.9.5 */
             if (t != last || fa != last_far) {
                 last = t;
                 last_far = fa;
@@ -994,6 +1005,200 @@ static void draw_sky(const Scene *sc, const SkyLook *k, int *budget)
     *budget -= (*budget < SKY_DS_MOST ? *budget : SKY_DS_MOST) - left;
 }
 
+#ifdef DRAW_LISTS
+/* 1.9 test build (make -f Makefile.ds DRAW_LISTS=1): ready-made draw lists. Each section's lit faces are kept as packed
+ * hardware commands, one list a picture and a face direction, which the hardware takes in by DMA (glCallList) instead of
+ * every corner being sent by hand each frame. A list holds no picture: the picture is bound before it, so pictures can
+ * change (texture packs) and the lists stay good. Lists are made again when the section changes, the sky's light
+ * changes, or it crosses the distances of Far pictures or Small plants, at most DL_PER_FRAME a frame, nearest first;
+ * until then a section is drawn as before. The whole lot can be thrown away at once (dl_drop_all). Each list counts as
+ * all its faces against the frame's 1,500, as the hardware may draw them all */
+#define DL_HASH 2048
+#define DL_PER_FRAME 4
+#ifndef DL_SHOWN
+#define DL_SHOWN 2                      /* a list's faces counted against the frame's 1,500: half, as the hardware drops the ones
+                                         * off screen (counting them all left the land beyond the nearest sections undrawn) */
+#endif
+#define DL_BYTES_MOST (2 * 1024 * 1024)
+typedef struct { uint16_t tex; uint8_t g; uint16_t quads; uint32_t *w; } DlSub;
+#define DL_GONE ((const SecSlot *)1)    /* a freed entry, so the entries after it in the table are still found */
+typedef struct {
+    const SecSlot *s;                   /* NULL: never used; DL_GONE: freed */
+    uint32_t rev, used, bytes;
+    int8_t dim; uint8_t far, plants;
+    uint16_t nsub;
+    DlSub *sub;
+} DlEntry;
+static DlEntry dl[DL_HASH];
+static uint32_t dl_frame, dl_bytes;
+static void dl_free(DlEntry *e)
+{
+    int i;
+    for (i = 0; i < e->nsub; i++) free(e->sub[i].w);
+    free(e->sub);
+    dl_bytes -= e->bytes;
+    memset(e, 0, sizeof(*e));
+    e->s = DL_GONE;
+}
+static int dl_live(const DlEntry *e) { return e->s && e->s != DL_GONE; }
+void dl_drop_all(void) { int i; for (i = 0; i < DL_HASH; i++) if (dl_live(&dl[i])) dl_free(&dl[i]); memset(dl, 0, sizeof(dl)); }
+static DlEntry *dl_slot(const SecSlot *s, int make)
+{
+    uint32_t h = (uint32_t)((uintptr_t)s >> 4) * 2654435761u >> 21, k;
+    DlEntry *spare = NULL;
+    for (k = 0; k < DL_HASH; k++) {
+        DlEntry *e = &dl[(h + k) & (DL_HASH - 1)];
+        if (e->s == s) return e;
+        if (e->s == DL_GONE) { if (!spare) spare = e; continue; }
+        if (!e->s) return make ? (spare ? spare : e) : NULL;
+    }
+    return make ? spare : NULL;
+}
+/* packed commands: up to four ids in a word, then their arguments */
+static uint32_t *dl_w, dl_n, dl_cap, dl_head, dl_ncmd, dl_args[8], dl_nargs;
+static void dl_flush(void)
+{
+    uint32_t i;
+    if (!dl_ncmd) return;
+    if (dl_n + 1 + dl_nargs <= dl_cap) {
+        dl_w[dl_n++] = dl_head;
+        for (i = 0; i < dl_nargs; i++) dl_w[dl_n++] = dl_args[i];
+    } else dl_cap = 0;                  /* out of room: the list is left out */
+    dl_head = dl_ncmd = dl_nargs = 0;
+}
+static void dl_cmd(uint32_t id, int nargs, uint32_t a, uint32_t b)
+{
+    if (dl_ncmd == 4 || dl_nargs + nargs > 8) dl_flush();
+    dl_head |= id << (dl_ncmd++ * 8);
+    if (nargs > 0) dl_args[dl_nargs++] = a;
+    if (nargs > 1) dl_args[dl_nargs++] = b;
+}
+static void dl_vertex(int u, int v, int x, int y, int z)
+{
+    dl_cmd(FIFO_TEX_COORD, 1, (uint32_t)(v & 0xFFFF) << 16 | (uint32_t)(u & 0xFFFF), 0);
+    dl_cmd(FIFO_VERTEX16, 2, (uint32_t)(y & 0xFFFF) << 16 | (uint32_t)(x & 0xFFFF), (uint32_t)(z & 0xFFFF));
+}
+static int dl_build(DlEntry *e, const Visible *v, int far, int plants)
+{
+    static uint16_t cnt[7][T_COUNT];
+    const SecSlot *s = v->s;
+    const MeshChunk *c;
+    int nch = 0, k, g, t, nsub = 0, j;
+    DlSub *sub;
+    memset(cnt, 0, sizeof(cnt));
+    for (c = s->mesh; c; c = c->next) nch++;
+    for (c = s->mesh, k = nch - 1; c; c = c->next, k--) for (g = 0; g < 7; g++) {
+        int b0 = k * QUADS_PER_CHUNK, lo = s->face_at[g], hi = g < 6 ? s->face_at[g + 1] : s->quads;
+        if (lo < b0) lo = b0;
+        if (hi > b0 + c->n) hi = b0 + c->n;
+        for (j = lo; j < hi; j++) {
+            const Quad *q = &c->q[j - b0];
+            t = QUAD_TEX(q);
+            if (t >= T_COUNT || t == T_WATER || q->light == 0) continue;
+            if (IS_NEAR_PLANT_TEX(t) && (IS_SMALL_PLANT_TEX(t) ? !plants : v->dist > PLANT_DIST)) continue;
+            if (!cnt[g][t]++) nsub++;
+        }
+    }
+    if (!(sub = (DlSub *)calloc((size_t)(nsub ? nsub : 1), sizeof(DlSub)))) return 0;
+    e->sub = sub; e->nsub = 0; e->bytes = 0;
+    for (g = 0; g < 7; g++) for (t = 0; t < T_COUNT; t++) {
+        int tk = tint_kind(t), uvs = far && far_id[t] ? 5 : 6;
+        if (!cnt[g][t]) continue;
+        dl_cap = 2 + (uint32_t)cnt[g][t] * 20;
+        if (!(dl_w = (uint32_t *)malloc(dl_cap * 4))) return 0;
+        dl_n = 1; dl_head = dl_ncmd = dl_nargs = 0;
+        dl_cmd(FIFO_BEGIN, 1, GL_QUADS, 0);
+        for (c = s->mesh, k = nch - 1; c; c = c->next, k--) {
+            int b0 = k * QUADS_PER_CHUNK, lo = s->face_at[g], hi = g < 6 ? s->face_at[g + 1] : s->quads;
+            if (lo < b0) lo = b0;
+            if (hi > b0 + c->n) hi = b0 + c->n;
+            for (j = lo; j < hi; j++) {
+                const Quad *q = &c->q[j - b0];
+                uint8_t pos[4][3], uv[4][2];
+                uint16_t col;
+                int i2;
+                if (QUAD_TEX(q) != t || q->light == 0) continue;
+                quad_corners(q, pos, uv);
+                col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
+                if (tk && ((q->face & QUAD_FINE) ? q->w > 4 || QUAD_H(q) > 4 : q->w > 1 || QUAD_H(q) > 1)) {
+                    const uint8_t *m = lv_mul[col & 31];
+                    const uint16_t *tt = v->col->tint[tk - 1];
+                    for (i2 = 0; i2 < 4; i2++) {
+                        dl_cmd(FIFO_COLOR, 1, tint_mul(tt[(pos[i2][2] >> 2) * TINT_N + (pos[i2][0] >> 2)], m), 0);
+                        dl_vertex(uv[i2][0] << uvs, uv[i2][1] << uvs, pos[i2][0] << 8, pos[i2][1] << 8, pos[i2][2] << 8);
+                    }
+                } else {
+                    if (tk) col = tint_mul(v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)], lv_mul[col & 31]);
+                    dl_cmd(FIFO_COLOR, 1, col, 0);
+                    for (i2 = 0; i2 < 4; i2++) dl_vertex(uv[i2][0] << uvs, uv[i2][1] << uvs, pos[i2][0] << 8, pos[i2][1] << 8, pos[i2][2] << 8);
+                }
+            }
+        }
+        dl_flush();
+        if (!dl_cap) { free(dl_w); return 0; }
+        dl_w[0] = dl_n - 1;
+        sub[e->nsub].tex = (uint16_t)(far && far_id[t] ? 0x8000 | t : t);
+        sub[e->nsub].g = (uint8_t)g;
+        sub[e->nsub].quads = cnt[g][t];
+        sub[e->nsub].w = dl_w;
+        e->nsub++;
+        e->bytes += dl_n * 4;
+    }
+    dl_bytes += e->bytes;
+    return 1;
+}
+/* which visible sections have their lists, making a few; drops lists of sections unseen for a while */
+static void dl_prepare(int n)
+{
+    int i, made = 0;
+    dl_frame++;
+    for (i = (int)(dl_frame % 16); i < DL_HASH; i += 16)   /* unseen for 4 seconds: let go (first, so this frame's finds hold) */
+        if (dl_live(&dl[i]) && dl_frame - dl[i].used > 120) dl_free(&dl[i]);
+    for (i = 0; i < n; i++) {
+        const Visible *v = &vis[i];
+        int far = calm_on && v->dist > CALM_DIST, plants = v->dist <= plant_dist;
+        DlEntry *e = dl_slot(v->s, 1);
+        vis_listed[i] = 0;
+        if (!e) continue;
+        if (e->s == v->s && (e->rev != v->s->rev || e->dim != sky_dim || e->far != far || e->plants != plants)) {
+            if (made >= DL_PER_FRAME) { e->used = dl_frame; continue; }
+            dl_free(e);
+        }
+        if (!dl_live(e)) {
+            if (made >= DL_PER_FRAME || dl_bytes > DL_BYTES_MOST) continue;
+            made++;
+            e->s = v->s; e->rev = v->s->rev; e->dim = (int8_t)sky_dim; e->far = (uint8_t)far; e->plants = (uint8_t)plants;
+            if (!dl_build(e, v, far, plants)) { dl_free(e); continue; }
+        }
+        e->used = dl_frame;
+        vis_listed[i] = 1;
+    }
+}
+static void dl_draw(int n, int *budget)
+{
+    int i, j, last = -1;
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(1) | POLY_FOG);
+    for (i = 0; i < n && *budget > 0; i++) {
+        const Visible *v = &vis[i];
+        const DlEntry *e;
+        int away[7], g;
+        if (!vis_listed[i] || !(e = dl_slot(v->s, 0))) continue;
+        for (g = 0; g < 7; g++) away[g] = g < 6 && face_away(g, v);
+        glPushMatrix();
+        glTranslatef32(v->x / 4, v->y / 4, v->z / 4);
+        for (j = 0; j < e->nsub; j++) {
+            const DlSub *u = &e->sub[j];
+            if (away[u->g]) continue;
+            if (u->quads / DL_SHOWN > *budget) break;
+            if (u->tex != last) { last = u->tex; glBindTexture(GL_TEXTURE_2D, last & 0x8000 ? far_id[last & 0x7FFF] : tex_of(last)); }
+            glCallList(u->w);
+            *budget -= u->quads / DL_SHOWN;
+        }
+        glPopMatrix(1);
+    }
+}
+#endif
+
 static int draw_world(const Scene *sc)
 {
     int n, budget = MAX_SUBMIT;
@@ -1004,6 +1209,9 @@ static int draw_world(const Scene *sc)
     sky_look(sc, &k);
     sky_dim = sc->dark;
     calm_on = sc->calm;                                 /* 1.9.5 */
+#ifdef TEX8
+    calm_on = 1;
+#endif
     plant_dist = sc->plant_reach > 0 && sc->plant_reach < 20 ? sc->plant_reach * sc->plant_reach : PLANT_DIST;   /* 1.9.2 */
     if (sc->bright != shade_bright) make_shade(sc->bright);
     if (sc->in_water == 2) { sky[0] = 24; sky[1] = 8; sky[2] = 1; }
@@ -1036,7 +1244,13 @@ static int draw_world(const Scene *sc)
     n = gather(sc);
     budget -= KEEP_FOR_THINGS;                  /* 0.7.6: the ground never crowds out creatures, drops and the hand */
     /* Unlit faces only matter away from open sky (caves, sealed rooms). */
+#ifdef DRAW_LISTS
+    dl_prepare(n);                              /* 1.9 test build */
+#endif
     sort_quads(n, (world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)) >> 4) < 15, budget);   /* 1.2.4 */
+#ifdef DRAW_LISTS
+    dl_draw(n, &budget);
+#endif
     draw_pass(PASS_LIT, &budget);
     draw_pass(PASS_DARK, &budget);
     if (budget < 0) budget = 0;

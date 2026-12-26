@@ -11,28 +11,31 @@ SPECS    := $(if $(PICOSPEC),-specs=$(PICOSPEC))
 VERSION  := $(shell sed -n 's/^\#define VERSION "\(.*\)"/\1/p' app/app.c)
 
 ARCH     := -mthumb -mcpu=arm946e-s+nofp
+# 1.9: test builds, each in its own folder: DRAW_LISTS=1 (ready-made draw lists), TEX8=1 (every block picture at 8 x 8)
+TEST     := $(if $(DRAW_LISTS),-lists)$(if $(TEX8),-8x8)
+EXTRA    := $(if $(DRAW_LISTS),-DDRAW_LISTS)$(if $(TEX8), -DTEX8)
 CFLAGS   := $(ARCH) -O2 -std=gnu2x -Wall -Wextra -Wno-format-truncation -ffunction-sections -fdata-sections \
-            -D__NDS__ -DARM9 -DLIGHT_Q=8192 -Iow-core -I$(BLOCKSDS)/libs/libnds/include $(SPECS)
+            -D__NDS__ -DARM9 -DLIGHT_Q=8192 -Iow-core -I$(BLOCKSDS)/libs/libnds/include $(SPECS) $(EXTRA)
 LDFLAGS  := $(ARCH) -L$(BLOCKSDS)/libs/libnds/lib -Wl,--gc-sections \
             -Wl,--start-group -lnds9 -lc -Wl,--end-group \
             -specs=$(BLOCKSDS)/sys/crts/ds_arm9.specs $(SPECS)
 
 SRC      := $(wildcard core/*.c) $(wildcard ow-core/*.c) ow-core/plat/ow_nds.c $(wildcard app/*.c) plat/ds/main.c
-OBJ      := $(patsubst %.c,build/ds/%.o,$(SRC))
+OBJ      := $(patsubst %.c,build/ds$(TEST)/%.o,$(SRC))
 
-all: build/Voxel-X.nds
+all: build/Voxel-X$(TEST).nds
 
-build/ds/%.o: %.c $(wildcard core/*.h) $(wildcard ow-core/*.h) ow-core/plat/ow_nds.h $(wildcard app/*.h)
+build/ds$(TEST)/%.o: %.c $(wildcard core/*.h) $(wildcard ow-core/*.h) ow-core/plat/ow_nds.h $(wildcard app/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/ds/Voxel-X.elf: $(OBJ)
+build/ds$(TEST)/Voxel-X.elf: $(OBJ)
 	$(CC) $(OBJ) $(LDFLAGS) -o $@
 
-build/Voxel-X.nds: build/ds/Voxel-X.elf plat/ds/icon.bmp
-	$(NDSTOOL) -c $@ -7 $(ARM7ELF) -9 $< -b plat/ds/icon.bmp "Voxel X;v$(VERSION);Ostie Works"
+build/Voxel-X$(TEST).nds: build/ds$(TEST)/Voxel-X.elf plat/ds/icon.bmp
+	$(NDSTOOL) -c $@ -7 $(ARM7ELF) -9 $< -b plat/ds/icon.bmp "Voxel X$(TEST);v$(VERSION);Ostie Works"
 
 clean:
-	rm -rf build/ds build/Voxel-X.nds
+	rm -rf build/ds* build/Voxel-X*.nds
 
 .PHONY: all clean
