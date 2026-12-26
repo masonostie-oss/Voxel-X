@@ -7907,6 +7907,52 @@ static void test_snow176(void)
     CHECK(coats[1] && coats[2] && coats[3] && coats[4], "1.7.6: wolves wear pale, black, brown and sandy coats by their land");
 }
 
+/* 1.7: the DSi's busiest view standing in each of terrain 10's lands, as plat/ds draws it, under its 1,386 faces */
+static void test_lands_dsi17(void)
+{
+    World *w = new_world(2, 4500);                      /* Near: 24 blocks */
+    int b, worst = 0, worst_b = 0, over = 0, done = 0, g;
+    ds_cull = 1;
+    for (g = 10; g <= 10; g++)
+    for (b = 0; b < LAND_ALL; b++) {
+        int s, i, j, found = 0, yaw, most = 0;
+        int32_t X = 0, Z = 0;
+        if (b == BIOME_SNOWY || b == BIOME_MOUNTAINS || b == BIOME_OCEAN || b == BIOME_RIVER || b == LAND_FROZEN_RIVER) continue;
+        for (s = 0; s < 4 && !found; s++) for (j = -30; j <= 30 && !found; j++) for (i = -30; i <= 30 && !found; i++) {
+            int32_t x = i * 96, z = j * 96;
+            if (gen_biome_at(1000 + (uint64_t)s * 7919, g, x, z) == b && gen_biome_at(1000 + (uint64_t)s * 7919, g, x + 16, z + 16) == b
+                && gen_biome_at(1000 + (uint64_t)s * 7919, g, x - 16, z - 16) == b
+                && gen_surface(1000 + (uint64_t)s * 7919, g, x, z) >= SEA_LEVEL) { X = x; Z = z; found = 1 + s; }
+        }
+        if (!found) continue;
+        world_reset(w, 1000 + (uint64_t)(found - 1) * 7919, NULL);
+        world_set_height(w, TALL_Y0, TALL_HEIGHT);
+        w->gen = (uint16_t)g; w->lean_mesh = 1;
+        world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
+        world_set_eye(w, gen_surface(1000 + (uint64_t)(found - 1) * 7919, g, X, Z));
+        fill(w);
+        while (world_mesh_step(w, 64)) { }
+        {
+            int top = W_Y1(w) - 1;
+            fx32 ey;
+            while (top > W_Y0(w) && !BLOCKS[world_get(w, X, top, Z)].solid) top--;
+            ey = FXI(top + 1) + 6554;
+            for (yaw = 0; yaw < 65536; yaw += 8192) {
+                int n = ds_view_quads(w, FXI(X) + 2048, ey, FXI(Z) + 2048, (uint16_t)yaw);
+                if (n > most) most = n;
+            }
+        }
+        done++;
+        if (most > worst) { worst = most; worst_b = b; }
+        if (most >= 1386) { over++; printf("  1.7: %s's busiest DSi view is %d faces\n", LANDS[b].name, most); }
+    }
+    ds_cull = 0;
+    w->lean_mesh = 0;
+    printf("  1.7: the DSi's busiest Near view (24 blocks) in %d lands of terrain 10: %d faces at most (%s; room for 1386)\n", done, worst, LANDS[worst_b].name);
+    CHECK(done >= 38 && !over, "1.7: every land's busiest DSi view fits");
+    free(w);
+}
+
 static void test_terrain163(void)
 {
     static bid_t out[SEC_CELLS];
@@ -8572,6 +8618,7 @@ int main(void)
     test_plants174();
     test_trees175();
     test_snow176();
+    test_lands_dsi17();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

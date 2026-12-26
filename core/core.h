@@ -224,7 +224,8 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
        BF_REPLACE = 4,    /* placing a block into it replaces it (tall grass) */
        BF_ATTACH = 8 };   /* 0.7: torches, wire, levers, buttons, plates, repeaters: they pop off when what holds them goes */
 #define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
-#define IS_NEAR_PLANT_TEX(t) (((t) >= T_TALL_GRASS && (t) <= T_PLANT_LAST) || (t) == T_FERN)   /* 0.9: the fern too */
+#define IS_NEAR_PLANT_TEX(t) (((t) >= T_TALL_GRASS && (t) <= T_PLANT_LAST) || (t) == T_FERN \
+                              || ((t) >= T_POPPY && (t) < T_BAMBOO))   /* 0.9: the fern too; 1.7.4: the new lands' plants (not bamboo) */
 /* 1.5: one table for the woods. A part a wood doesn't have yet is 0 (B_AIR) */
 enum { WOOD_OAK, WOOD_BIRCH, WOOD_SPRUCE, WOOD_JUNGLE, WOOD_ACACIA, WOOD_DARK_OAK, WOOD_N };
 enum { WP_LOG, WP_STRIPPED, WP_PLANKS, WP_LEAVES, WP_SAPLING, WP_SLAB, WP_STAIRS, WP_FENCE, WP_GATE, WP_DOOR,

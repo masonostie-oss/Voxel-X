@@ -771,7 +771,7 @@ static bid_t spring10(const Col *k, uint64_t seed, int b, int32_t X, int32_t Z, 
     uint32_t r2 = h3(seed, X, 19, Z, S_PLANT + 2);
     int q = pick(r2, 1000), H = k->c.h[i][j], shade = k->hi[i][j] > H, wood = LANDS[b].mix != MIX_BETA && LANDS[b].trees >= 30;
     *n = 1;
-    if (b == LAND_BAMBOO_JUNGLE ? q < 140 : (b == LAND_JUNGLE || b == BIOME_RAINFOREST) && q < 6) {
+    if (b == LAND_BAMBOO_JUNGLE ? q < 80 : (b == LAND_JUNGLE || b == BIOME_RAINFOREST) && q < 6) {
         *n = 6 + pick(r2 >> 16, 9);                     /* thickets of bamboo, 6 to 14 tall */
         return B_BAMBOO;
     }
