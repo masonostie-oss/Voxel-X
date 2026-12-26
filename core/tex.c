@@ -613,6 +613,24 @@ static uint16_t new14_px(int t, int x, int y)
         v = (vn(T_DIRT, x, y, 4) - 128) / 8 + ((int)(th(T_DIRT, x, y) % 7) - 3) * 2;
         return y == fr ? tone(96, 68, 44, v) : tone(134, 96, 66, q(v, 3));
     }
+    case T_MYCELIUM_TOP:                                /* 1.7.3: grey-violet threads over the earth, pale specks */
+        v = q((vn(t, x, y, 2) - 128) / 8, 4) + (int)(h % 7) - 3;
+        if (h % 9 == 0) return tone(196, 184, 196, (int)(h % 3) * 3);
+        if (h % 6 == 1) return tone(104, 86, 104, v / 2);
+        return tone(132, 112, 128, v);
+    case T_MYCELIUM_SIDE: {
+        int fr = 2 + (int)(th(t, x, 0) % 3);
+        if (y < fr) return (h % 4) ? tone(132, 112, 128, (int)(h % 5) * 3 - 6) : tone(104, 86, 104, 0);
+        v = (vn(T_DIRT, x, y, 4) - 128) / 8 + ((int)(th(T_DIRT, x, y) % 7) - 3) * 2;
+        return y == fr ? tone(108, 84, 70, v) : tone(134, 96, 66, q(v, 3));
+    }
+    case T_PACKED_ICE: {                                /* 1.7.3: ice pressed hard: pale, milky, with fine cracks */
+        int c = (x * 7 + y * 3 + (int)(th(t, x / 4, y / 4) % 5)) % 11;
+        v = (vn(t, x, y, 4) - 128) / 12;
+        if (c == 0) return tone(120, 160, 214, v);
+        if (h % 13 == 0) return tone(214, 232, 250, 0);
+        return tone(164, 196, 240, v);
+    }
     case T_COARSE_DIRT:                                 /* dirt full of grit and small stones */
         v = q((vn(t, x, y, 2) - 128) / 8, 4) + ((int)(h % 5) - 2) * 3;
         if (h % 6 == 0) return tone(118, 108, 100, (int)(h % 5) * 3 - 6);
@@ -812,6 +830,10 @@ void tex_generate(int t, uint16_t out[256])
             }
             out[y * 16 + x] = tonek(K, v);
         }
+        return;
+    }
+    if (t >= T_MYCELIUM_TOP && t <= T_PACKED_ICE) {     /* 1.7.3: drawn with the other earths */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) out[y * 16 + x] = new14_px(t, x, y);
         return;
     }
     if (t >= T_JUNGLE_SIDE) {                           /* 1.5 */

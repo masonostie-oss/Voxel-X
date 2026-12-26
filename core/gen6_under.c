@@ -955,6 +955,18 @@ void g9_ground(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
             }
         }
     }
+    if (GKEY == 2) {                                    /* 1.7.3: terrain 10's badlands hold gold well up, under the clay */
+        int bl = col->biome[8][8];
+        if (bl == LAND_BADLANDS || bl == LAND_WOODED_BADLANDS || bl == LAND_ERODED_BADLANDS) {
+            uint32_t rs = gen_hash(seed, cx, 0x10, cz, SALT_ORE + 11) | 1u;
+            for (t = 0; t < 20; t++) {
+                int vx = rnd(&rs, 16), vz = rnd(&rs, 16), vy = 32 + rnd(&rs, 49);
+                uint32_t vs = xs(&rs);
+                if (vy + 3 < oy || vy - 3 > oy + 15) continue;
+                vein(&o, cx * 16 + vx, vy, cz * 16 + vz, 8, vs, B_GOLD_ORE, cx * 16, oy, cz * 16, out);
+            }
+        }
+    }
     if (oy < 8) for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         bid_t *p = &out[CIDX(x, y, z)], sh = 0;
         if (oy + y >= 8 || (*p != B_STONE && !(sh = shale_of_ore(*p)))) continue;

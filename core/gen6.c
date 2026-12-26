@@ -10,7 +10,8 @@
 
 enum { S_WX = 6101, S_WZ, S_CONT = 6111, S_ERO = 6121, S_HILL = 6131, S_RIDGE = 6141, S_RIV = 6151, S_RWX = 6161, S_RWZ,
        S_TEMP = 6171, S_RAIN = 6181, S_D3 = 6191, S_JIT = 6201, S_GRAV = 6211, S_CLAY = 6221, S_PLANT = 6231, S_PATCH,
-       S_TREE = 6241, S_LEAF = 6251, S_MUSH = 6261, S_VAR = 6271, S_VAR2 = 6281 };   /* 1.7.2: S_VAR, S_VAR2 */
+       S_TREE = 6241, S_LEAF = 6251, S_MUSH = 6261, S_VAR = 6271, S_VAR2 = 6281,   /* 1.7.2: S_VAR, S_VAR2 */
+       S_SPIRE = 6291, S_BAND = 6301, S_SOIL = 6311 };   /* 1.7.3 */
 
 #define GN   9           /* grid points each way per column: x and z from -8 to 24, 4 apart */
 #define Y3_0 64          /* the 3D lattice: y 64 to 128, 8 apart */
@@ -371,6 +372,18 @@ static void col_rel(const Col *k, uint64_t seed, int x, int z, ColR *o)   /* x, 
              k->c.cx * 16 + x, k->c.cz * 16 + z, o);
 }
 
+/* 1.7.3: terrain 10's eroded badlands stand tall spires on plain ground, up to 30 blocks over it */
+static int spire(uint64_t seed, int32_t X, int32_t Z, const ColR *r)
+{
+    int32_t a, b;
+    if (!G10 || r->biome != LAND_ERODED_BADLANDS || r->amp16 || r->H2 < SEA_LEVEL + 3) return 0;
+    a = pn2(seed, X, Z, 3, S_SPIRE) + pn2(seed, X, Z, 2, S_SPIRE + 1) / 3;
+    if (a < 11000) return 0;
+    b = pn2(seed, X, Z, 6, S_SPIRE + 2);                 /* some stretches carry tall ones, some only stubs */
+    a = (a - 11000) / (b > 0 ? 400 : 850);
+    return a > 30 ? 30 : a;
+}
+
 static int top_rel(const Col *k, uint64_t seed, int x, int z, ColR *r)
 {
     Col3 c3;
@@ -378,7 +391,7 @@ static int top_rel(const Col *k, uint64_t seed, int x, int z, ColR *r)
     col_rel(k, seed, x, z, r);
     c3.H = r->H2; c3.amp16 = r->amp16;
     if (r->amp16) col3_blend(k->lat[gz][gx], k->lat[gz][gx + 1], k->lat[gz + 1][gx], k->lat[gz + 1][gx + 1], x & 3, z & 3, &c3);
-    return top3(&c3);
+    return top3(&c3) + spire(seed, k->c.cx * 16 + x, k->c.cz * 16 + z, r);
 }
 
 /* a point query, outside any column */
@@ -396,7 +409,7 @@ static int point(uint64_t seed, int32_t x, int32_t z, ColR *r)
         for (i = 0; i < 4; i++) for (j = 0; j < n; j++) c[i][j] = lat_val(seed, gx + (i & 1), j + (Y3_0 >> 3), gz + (i >> 1));
         col3_blend(c[0], c[1], c[2], c[3], x & 3, z & 3, &c3);
     }
-    return top3(&c3);
+    return top3(&c3) + spire(seed, x, z, r);
 }
 
 int g6_surface(uint64_t seed, int32_t x, int32_t z) { ColR r; return point(seed, x, z, &r); }
@@ -569,6 +582,7 @@ static void find_trees(Col *k, uint64_t seed)
         }
         if (kind == TK_BIG) { BigOak o; big_oak_shape(s ^ 0x5A5A5A5Au, &o); T = o.trunk + 3; }
         if (H < SEA_LEVEL + 2 || H >= (k->gen >= 2 ? 170 : 106) || H + T + 4 > Y_TOP - 1 || !grassy(r.biome)) continue;
+        if (k->gen >= 3 && r.biome == LAND_WOODED_BADLANDS && H < 88) continue;   /* 1.7.3: its wood grows only up high */
         for (d = 0; d < 4; d++) {                       /* no trees on stone cliffs */
             int nh = top_rel(k, seed, x + (d == 0) - (d == 1), z + (d == 2) - (d == 3), &rn);
             if (nh - H >= 3 || H - nh >= 3) steep = 1;
@@ -612,6 +626,43 @@ static void surface(Col *k, uint64_t seed, int x, int z)
     } else if (H >= 106) {
         top = under = B_STONE;                           /* bare peaks */
     }
+    if (G10 && H >= SEA_LEVEL) {                        /* 1.7.3: terrain 10, each land's own ground */
+        int32_t n = pn2(seed, X, Z, 3, S_SOIL), m = pn2(seed, X, Z, 2, S_SOIL + 1);
+        switch (b) {
+        case LAND_BADLANDS: case LAND_ERODED_BADLANDS: case LAND_WOODED_BADLANDS:
+            /* bands of coloured clay all the way down to the sea, red sand on the low flats, a grassy wood up high */
+            top = under = B_TERRACOTTA; ud = clampi(H - (SEA_LEVEL - 12), 3, 120); sd = 0;
+            if (b == LAND_WOODED_BADLANDS && H >= 88 && !steep) top = n > 4000 ? B_COARSE_DIRT : B_GRASS;
+            else if (!steep && H <= SEA_LEVEL + 6 + (int)(r & 3)) top = B_RED_SAND;
+            break;
+        case LAND_OLD_PINE: case LAND_OLD_SPRUCE:      /* the forest floor: podzol, worn bare in places */
+            if (!steep && H < 106) top = n > 9000 ? B_COARSE_DIRT : m < 6000 ? B_PODZOL : B_GRASS;
+            break;
+        case LAND_BAMBOO_JUNGLE:
+            if (!steep && n > 3000) top = B_PODZOL;
+            break;
+        case LAND_STONY_SHORE: top = under = B_STONE; sd = 0; break;
+        case LAND_MUSHROOM_FIELDS: top = B_MYCELIUM; under = B_DIRT; ud = 3; break;
+        case LAND_ICE_SPIKES: top = B_SNOW; under = B_DIRT; ud = 3; sd = 0; break;
+        case LAND_GRAVELLY_HILLS: if (n > -3000 || steep) { top = under = B_GRAVEL; ud = 3; } break;
+        case LAND_WINDSWEPT_HILLS: case LAND_WINDSWEPT_FOREST: if (!steep && n > 11000) top = under = B_STONE; break;
+        case LAND_WINDSWEPT_SAVANNA:
+            if (!steep && n > 12000) top = under = B_STONE;
+            else if (!steep && m > 6000) top = B_COARSE_DIRT;
+            break;
+        case LAND_GROVE:                                /* snow drifts in the open, snowy grass under the firs */
+            if (steep || n > 0) { top = B_SNOW; under = B_STONE; ud = 1; }
+            break;
+        case LAND_SNOWY_SLOPES: case LAND_JAGGED_PEAKS:  /* snow lies deep, the steepest crags stay bare */
+            if (!steep || b == LAND_SNOWY_SLOPES) { top = B_SNOW; under = steep ? B_STONE : B_SNOW; ud = 2; }
+            break;
+        case LAND_FROZEN_PEAKS:                          /* snow, with packed ice where the wind scoured it */
+            top = n > 5000 ? B_PACKED_ICE : B_SNOW; under = top == B_PACKED_ICE || m > 8000 ? B_PACKED_ICE : B_SNOW; ud = 2;
+            break;
+        case LAND_STONY_PEAKS: top = under = n > 12000 ? B_GRAVEL : B_STONE; break;
+        default: break;
+        }
+    }
     k->top[z][x] = top; k->under[z][x] = under; k->udeep[z][x] = (uint8_t)ud; k->sdeep[z][x] = (uint8_t)sd;
 }
 
@@ -649,7 +700,7 @@ static void plant(Col *k, uint64_t seed, int x, int z)
         } else if (q >= 40 && q < 55) { id = B_DEAD_BUSH; n = 1; }
         goto done;
     }
-    if (top != B_GRASS) return;
+    if (top != B_GRASS && !(G10 && top == B_PODZOL)) return;   /* 1.7.3: ferns on the podzol of old forests */
     n = 1;
     if (k->hi[i][j] > H && lo > H + 1 && BASE(b) != BIOME_PLAINS && BASE(b) != BIOME_SAVANNA && pick(r >> 16, 10) == 0)
         id = (r >> 28) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;           /* in the shade of a tree */
@@ -704,7 +755,7 @@ static Col *col_build(Col *k, uint64_t seed, int32_t cx, int32_t cz)
         k->snow[z][x] = 0;
         if (snowy(k->c.biome[z][x]) && H >= SEA_LEVEL) {
             if (hi > H) k->snow[z][x] = hi + 1 < Y_TOP ? 2 : 0;    /* on the tree's top */
-            else if (k->plant[z][x] == B_AIR && H + 1 < Y_TOP) k->snow[z][x] = 1;
+            else if (k->plant[z][x] == B_AIR && H + 1 < Y_TOP && k->top[z][x] != B_SNOW) k->snow[z][x] = 1;   /* 1.7.3: not on snow blocks */
         }
         if (k->snow[z][x] == 1 && k->top[z][x] == B_GRASS) { static bid_t sg; if (!sg) sg = (bid_t)state_with(B_GRASS, "snowy=true"); k->top[z][x] = sg; }
     }
@@ -735,13 +786,36 @@ static int floor_at(uint64_t seed, int32_t x, int y, int32_t z)
     return y == TALL_Y0 || (y <= TALL_Y0 + 4 && (int)(h3(seed, x, y, z, 0x9B0D) & 3) < TALL_Y0 + 5 - y);
 }
 
+/* 1.7.3: the badlands' bands: one table of 64 layers for each world, tipped a little by a slow wave */
+static bid_t band_tab[64];
+static uint64_t band_seed;
+static int band_ok;
+static bid_t band(uint64_t seed, int tilt, int y)
+{
+    if (!band_ok || band_seed != seed) {
+        static const bid_t COL[8] = { B_TERRACOTTA, B_ORANGE_TERRACOTTA, B_YELLOW_TERRACOTTA, B_BROWN_TERRACOTTA,
+                                      B_RED_TERRACOTTA, B_WHITE_TERRACOTTA, B_LIGHT_GRAY_TERRACOTTA, B_TERRACOTTA };
+        int i = 0;
+        while (i < 64) {                                /* runs of plain clay between coloured layers 1 to 3 thick */
+            uint32_t h = h3(seed, i, 0, 0, S_BAND);
+            int run = 1 + (int)(h & 3), c = (int)((h >> 4) % 10), j;
+            bid_t id = c < 3 ? B_TERRACOTTA : COL[1 + (c - 3) % 6];
+            if (id != B_TERRACOTTA && run > 3) run = 3;
+            for (j = 0; j < run && i < 64; j++) band_tab[i++] = id;
+        }
+        band_seed = seed; band_ok = 1;
+    }
+    return band_tab[(y + tilt) & 63];
+}
+
 static void land(const Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
 {
     int x, z, y, deep = G9 && oy <= TALL_Y0 + 4;
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         int H = k->c.h[z + 1][x + 1], amp = k->amp[z + 1][x + 1];
         bid_t top = k->top[z][x], under = k->under[z][x];
-        int ud = k->udeep[z][x], sd = ud + k->sdeep[z][x];
+        int ud = k->udeep[z][x], sd = ud + k->sdeep[z][x], tilt = 0, bands = G10 && under == B_TERRACOTTA;
+        if (bands) tilt = pn2(seed, k->c.cx * 16 + x, k->c.cz * 16 + z, 6, S_BAND + 1) / 5000;
         if (!amp || oy + 23 <= FLAT3) {                  /* plain ground: solid up to H */
             for (y = 0; y < 16; y++) {
                 int wy = oy + y, d = H - wy;
@@ -749,12 +823,15 @@ static void land(const Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
                 if (deep ? floor_at(seed, k->c.cx * 16 + x, wy, k->c.cz * 16 + z) : wy == 0 && !G9) id = B_BEDROCK;
                 else if (d >= 0) id = d == 0 ? top : d <= ud ? under : d <= sd ? B_SANDSTONE : B_STONE;
                 else id = wy <= SEA_LEVEL ? B_WATER : B_AIR;
+                if (bands && id == B_TERRACOTTA) id = band(seed, tilt, wy);
                 out[CIDX(x, y, z)] = id;
             }
         } else {                                         /* bent by the 3D noise: count the solid run above each cell */
             Col3 c3;
             int run = 8, ys = oy + 23, s, gx = (x + 8) >> 2, gz = (z + 8) >> 2;
             bid_t lower = top == B_STONE || top == B_SAND ? top : B_GRASS;   /* tops under an overhang */
+            if (G10 && (top == B_TERRACOTTA || top == B_RED_SAND || top == B_SNOW || top == B_PACKED_ICE || top == B_MYCELIUM
+                        || top == B_GRAVEL)) lower = top;  /* 1.7.3 */
             c3.H = k->h2[z + 1][x + 1]; c3.amp16 = amp;
             col3_blend(k->lat[gz][gx], k->lat[gz][gx + 1], k->lat[gz + 1][gx], k->lat[gz + 1][gx + 1], x & 3, z & 3, &c3);
             if (ys > (G9 ? 255 : WORLD_H - 1)) { ys = G9 ? 255 : WORLD_H - 1; run = 0; }   /* 1.6.3: terrain 9's lattice ends at 256 */
@@ -765,6 +842,7 @@ static void land(const Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
                     if (y == 0 && !G9) id = B_BEDROCK;
                     else if (s) id = run == 0 ? (y == H ? top : lower) : run <= ud ? under : run <= sd ? B_SANDSTONE : B_STONE;
                     else id = y <= SEA_LEVEL ? B_WATER : B_AIR;
+                    if (bands && id == B_TERRACOTTA) id = band(seed, tilt, y);
                     out[CIDX(x, y - oy, z)] = id;
                 }
                 run = s ? (run < 8 ? run + 1 : 8) : 0;

@@ -3541,7 +3541,7 @@ static void test_gen09(void)
     }
     /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
     /* 1.4: was 078B6D87; the 98 building blocks moved non-default state ids again (gens 1 to 7 checked by name) */
-    CHECK(h == 0xD9F83B74u,   /* 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    CHECK(h == 0xEAAABA44u,   /* 1.7.3: was D9F83B74, mycelium and packed ice moved state ids (same by name). 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4648,7 +4648,7 @@ static void test_speed091(void)
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
     /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
     /* 1.4: 3 and 5 were 60719DE7 and D5ED94BC; the building blocks moved non-default state ids (checked by name against 1.3.2) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xAC118C97u && gh[3] == 0x67D9B806u && gh[4] == 0xC041A8FCu,   /* 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xACC9072Eu && gh[3] == 0x67D9B806u && gh[4] == 0xC7A6EE55u,   /* 1.7.3: 3 and 5 were AC118C97 and C041A8FC (same by name). 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5323,7 +5323,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-            CHECK(nh == 0x88BFE242u, "0.9.4 the Nether's terrain is unchanged");   /* 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
+            CHECK(nh == 0x313FF9FEu, "0.9.4 the Nether's terrain is unchanged");   /* 1.7.3: was 88BFE242 (same by name). 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
                                                  * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
@@ -5453,7 +5453,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0xA388D117u,   /* 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0x56723458u,   /* 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -7594,6 +7594,83 @@ static void test_lands172(void)
     CHECK(!bad, "1.7.2: no hot land within 64 blocks of snow");
 }
 
+/* 1.7.3: terrain 10's ground: each land's top, the badlands' bands and spires, gold under the clay */
+static int top_of(uint64_t seed, int32_t x, int32_t z, bid_t *col, int *h)
+{
+    static bid_t sec[SEC_CELLS];
+    int sy, k, n = 0;
+    *h = -999;
+    for (sy = 17; sy >= -1; sy--) {
+        gen_section(seed, 10, x >> 4, sy, z >> 4, sec);
+        for (k = 15; k >= 0; k--) {
+            bid_t b = state_base(sec[CIDX(x & 15, k, z & 15)]);
+            if (*h == -999 && b && b != B_SNOW_LAYER && !(BLOCKS[b].flags & BF_PLANT) && b != B_TALL_GRASS && b != B_FERN
+                && !IS_LEAVES(b) && WOOD_PART(b) == WP_NONE && b != B_VINE) *h = sy * 16 + k;
+            if (*h != -999 && n < 64) col[n++] = b;
+        }
+        if (n >= 64) break;
+    }
+    return n;
+}
+
+static void test_ground173(void)
+{
+    static const int WANT[][3] = { { LAND_MUSHROOM_FIELDS, B_MYCELIUM, B_MYCELIUM }, { LAND_STONY_SHORE, B_STONE, B_STONE },
+                                   { LAND_SNOWY_SLOPES, B_SNOW, B_SNOW }, { LAND_OLD_SPRUCE, B_PODZOL, B_COARSE_DIRT },
+                                   { LAND_FROZEN_PEAKS, B_PACKED_ICE, B_SNOW }, { LAND_GRAVELLY_HILLS, B_GRAVEL, B_GRAVEL },
+                                   { LAND_BADLANDS, B_RED_SAND, B_TERRACOTTA } };   /* the land's own ground, or its second */
+    int got[7] = { 0 }, all[7] = { 0 }, s, i, j, w, kinds = 0, bands = 0, bcols = 0, gold = 0, spire = 0, old = 0;
+    bid_t col[64];
+    for (s = 0; s < 4; s++) for (j = -40; j <= 40; j++) for (i = -40; i <= 40; i++) {
+        uint64_t seed = 1000 + (uint64_t)s * 7919;
+        int32_t x = i * 48 + 5, z = j * 48 + 3;
+        int b = gen_biome_at(seed, 10, x, z), h, n, k;
+        for (w = 0; w < 7; w++) if (WANT[w][0] == b) break;
+        if (w == 7 && b != LAND_ERODED_BADLANDS && b != LAND_WOODED_BADLANDS) continue;
+        n = top_of(seed, x, z, col, &h);
+        if (w < 7 && h >= SEA_LEVEL && n && col[0] != B_ICE && col[0] != B_WATER) {   /* dry land only: cold lakes freeze over */
+            bid_t t = col[0] >= B_WHITE_TERRACOTTA && col[0] <= B_BLACK_TERRACOTTA ? B_TERRACOTTA : col[0];
+            all[w]++; got[w] += t == WANT[w][1] || t == WANT[w][2];
+        }
+        if (b == LAND_BADLANDS || b == LAND_ERODED_BADLANDS || b == LAND_WOODED_BADLANDS) {
+            int seen[16] = { 0 }, c = 0;
+            for (k = 0; k < n && k < 40; k++) if (col[k] >= B_TERRACOTTA && col[k] <= B_BLACK_TERRACOTTA && !seen[col[k] - B_TERRACOTTA]++) c++;
+            bcols++; bands += c >= 3;
+        }
+    }
+    for (w = 0; w < 7; w++) {
+        printf("  1.7.3: %s: %s%s%s on top at %d of %d dry columns\n", LANDS[WANT[w][0]].name, BLOCKS[WANT[w][1]].name, WANT[w][2] != WANT[w][1] ? " or " : "", WANT[w][2] != WANT[w][1] ? BLOCKS[WANT[w][2]].name : "", got[w], all[w]);
+        kinds += all[w] && got[w] * 2 >= all[w];
+    }
+    CHECK(kinds == 7, "1.7.3: each of seven lands mostly shows its own ground on top");
+    printf("  1.7.3: %d of %d badlands columns show 3 or more colours of clay\n", bands, bcols);
+    CHECK(bcols && bands * 3 >= bcols * 2, "1.7.3: the badlands show bands of coloured clay");
+    /* eroded badlands: spires rise up to 30 over the ground; gold lies from 32 to 80 in the badlands */
+    for (s = 0; s < 10 && (!spire || !gold); s++) for (j = -60; j <= 60; j++) for (i = -60; i <= 60; i++) {
+        uint64_t seed = 1000 + (uint64_t)s * 7919;
+        int32_t x = i * 64, z = j * 64, a, b2;
+        if (gen_biome_at(seed, 10, x, z) != LAND_ERODED_BADLANDS) continue;
+        for (b2 = -16; b2 < 16 && !spire; b2++) for (a = -16; a < 16; a++) {
+            int h = gen_surface(seed, 10, x + a, z + b2), lo = gen_surface(seed, 10, x + a + 12, z + b2);
+            if (h - lo >= 15 && h - lo <= 32) { spire = h - lo; break; }
+        }
+        if (!gold) {
+            static bid_t sec[SEC_CELLS];
+            int sy, c;
+            for (sy = 2; sy <= 4; sy++) {
+                gen_section(seed, 10, x >> 4, sy, z >> 4, sec);
+                for (c = 0; c < SEC_CELLS; c++) gold += sec[c] == B_GOLD_ORE;
+            }
+        }
+        if (spire && gold) break;
+    }
+    printf("  1.7.3: a spire %d over the ground near it; %d gold ore from 32 to 79 in one chunk of eroded badlands\n", spire, gold);
+    CHECK(spire >= 15, "1.7.3: eroded badlands stand spires 15 or more over the ground");
+    CHECK(gold > 0, "1.7.3: gold well up in the badlands");
+    old = BLOCKS[B_MYCELIUM].drop == B_DIRT && BLOCKS[B_PACKED_ICE].tool == TOOL_PICK && !BLOCKS[B_PACKED_ICE].liquid;
+    CHECK(old, "1.7.3: mycelium drops dirt, packed ice wants a pickaxe");
+}
+
 static void test_terrain163(void)
 {
     static bid_t out[SEC_CELLS];
@@ -8255,6 +8332,7 @@ int main(void)
     test_tools164();
     test_deep165();
     test_lands172();
+    test_ground173();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

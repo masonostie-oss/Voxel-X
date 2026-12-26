@@ -113,6 +113,7 @@ enum {
     /* 1.6.3: the shale ores, in the order of the stone ores' pictures (B_SHALE_ORE + SHALE_OF), and bone */
     B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,
     B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK,
+    B_MYCELIUM, B_PACKED_ICE,                          /* 1.7.3: ground of the new lands */
     B_COUNT
 };
 enum {
@@ -173,6 +174,7 @@ enum {
     T_VINE, T_LILY_PAD, T_COCOA,                        /* cocoa: 3, small to ripe */
     T_SHALE_ORE = T_COCOA + 3,                          /* 1.6.3: 9, the stone ores' dots over shale */
     T_BONE_SIDE = T_SHALE_ORE + 9, T_BONE_TOP,
+    T_MYCELIUM_TOP, T_MYCELIUM_SIDE, T_PACKED_ICE,     /* 1.7.3 */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).

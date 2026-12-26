@@ -482,6 +482,10 @@ BlockInfo BLOCKS[STATE_MAX] = {
     [B_SHALE_NITRE_ORE]   = CUBE("Shale nitre vein",  "deepslate_nitre_ore",    T_SHALE_ORE + 8, I_NITRE,      30, TOOL_PICK, 1),
     [B_BONE_BLOCK] = { "Bone block", "bone_block", NULL, 1, 1, 0, { T_BONE_SIDE, T_BONE_SIDE, T_BONE_TOP, T_BONE_TOP, T_BONE_SIDE, T_BONE_SIDE },
       B_BONE_BLOCK, 20, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+    /* 1.7.3: the mushroom islands' ground, and ice packed hard that never melts */
+    [B_MYCELIUM] = { "Mycelium", "mycelium", NULL, 1, 1, 0, { T_MYCELIUM_SIDE, T_MYCELIUM_SIDE, T_MYCELIUM_TOP, T_DIRT, T_MYCELIUM_SIDE, T_MYCELIUM_SIDE },
+      B_DIRT, 6, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
+    [B_PACKED_ICE] = CUBE("Packed ice", "packed_ice", T_PACKED_ICE, B_PACKED_ICE, 5, TOOL_PICK, 0),
 #undef CUBE
 };
 static const bid_t SHALE_ORES_OF[9] = { B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE,

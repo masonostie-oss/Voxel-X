@@ -1651,7 +1651,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         return 1;
     }
     if (t && t->tool == TOOL_SHOVEL) {                  /* 1.4: a shovel flattens grass or dirt into a path */
-        if ((base != B_GRASS && base != B_DIRT && base != B_PODZOL && base != B_COARSE_DIRT && base != B_ROOTED_DIRT)
+        if ((base != B_GRASS && base != B_DIRT && base != B_PODZOL && base != B_COARSE_DIRT && base != B_ROOTED_DIRT && base != B_MYCELIUM)
             || above != B_AIR || r->py < r->y) return 0;
         if (!set_block(w, s, r->x, r->y, r->z, B_DIRT_PATH)) return 0;
         *ev = SIM_EV_PLACED;

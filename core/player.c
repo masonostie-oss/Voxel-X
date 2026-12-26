@@ -193,7 +193,8 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
         /* 0.7.3: Beta's walking. Each tick the wanted direction adds a little speed, then friction takes a share away
          * after the move. On the ground friction is strong, so speed comes and goes quickly; on ice it is weak, and in
          * the air weaker still with a small push, so a jump keeps the speed it started with. The top speed is the same */
-        int ice = p->on_ground && state_base(world_get(w, fx_floor(p->x), fx_floor(p->y - 256), fx_floor(p->z))) == B_ICE;
+        bid_t under = p->on_ground ? state_base(world_get(w, fx_floor(p->x), fx_floor(p->y - 256), fx_floor(p->z))) : B_AIR;
+        int ice = under == B_ICE || under == B_PACKED_ICE;   /* 1.7.3: packed ice is as slippery */
         fx32 push = !p->on_ground ? AIR_PUSH : ice ? 443 : 1860;   /* air 0.091, ice 0.108, ground 0.454 of the top speed */
         keep = !p->on_ground ? 3727 : ice ? ICE_KEEP : 2236;      /* air 0.91, ice 0.98 x 0.91, ground 0.6 x 0.91 */
         p->vx += fx_mul(wx, push);
