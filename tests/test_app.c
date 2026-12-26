@@ -732,7 +732,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0x6B2F6940u);   /* 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x1EADDABAu);   /* 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -1101,6 +1101,7 @@ static void test_dsi094_app(void)
     world_set(w, sc.tx, sc.ty, sc.tz, state_from_name("bed[facing=south,part=foot]"));
     s->time = (s->time / 24000) * 24000 + 15000;
     CHECK(mob_add(s, MOB_ZOMBIE, sc.tx + 3, sc.ty + 1, sc.tz));
+    press(K_PLACE);                                  /* 1.8.2: the first use makes it the spawn point */
     press(K_PLACE);
     CHECK(app_toast() && !strcmp(app_toast(), "You may not rest now, there are monsters nearby"));
     for (i = 0; i < 4; i++) frame(NULL);
@@ -2403,10 +2404,17 @@ int main(int argc, char **argv)
         uint32_t t0 = s->time;
         world_set(w, tx, ty, tz, state_from_name("bed[facing=south,part=foot]"));
         s->time = (t0 / 24000) * 24000 + 1000;
+        press(K_PLACE);                              /* 1.8.2: the first use makes it the spawn point */
+        CHECK(app_toast() && !strcmp(app_toast(), "Spawn point set!"));
         press(K_PLACE);
         CHECK(app_toast() && !strcmp(app_toast(), "You can only sleep at night"));
         s->time = (t0 / 24000) * 24000 + 15000;
         press(K_PLACE);
+        s->ambush = 0;
+        {
+            int f;
+            for (f = 0; f < 400 && (s->sleeping || !app_toast() || strncmp(app_toast(), "Good morning", 12)); f++) frame(NULL);   /* 5 seconds asleep */
+        }
         CHECK(app_toast() && !strncmp(app_toast(), "Good morning", 12));
         CHECK(s->has_bed && s->bed_x == tx && s->bed_y == ty && s->bed_z == tz);
         printf("bed ok: %s\n", app_toast());

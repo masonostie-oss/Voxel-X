@@ -32,6 +32,7 @@ int rules_damage(const Sim *s, int dmg, int cause)
 /* as in Beta, worn armour takes its share of every hurt: falls, fire, lava, drowning, a wall, lightning, as well as
  * creatures, arrows, blasts and cactus. Only starving (which Beta lacks) goes through it, as in later versions */
 int rules_armor_guards(int cause) { return cause != HURT_STARVE; }
+int rules_sleep_ambush(const Sim *s) { (void)s; return 1; }   /* 1.8.2: World settings turn it off in 1.8.3 */
 
 /* starving stops at 5 hearts on Easy and half a heart on Normal (as before 0.9.7), and can kill on Hard */
 int rules_starve_floor(const Sim *s)

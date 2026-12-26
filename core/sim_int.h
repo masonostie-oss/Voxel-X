@@ -58,6 +58,9 @@ uint32_t rs_trapdoor_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z);    
 /* core/home.c (0.8): beds, ladders, paintings and trapdoors */
 int      home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev);  /* 1 if it was one of them (placed or not) */
 uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z);          /* SIM_EV_SLEPT or SIM_EV_NO_SLEEP */
+uint32_t home_campfire(World *w, Sim *s, int32_t x, int32_t y, int32_t z, item_t held);   /* 1.8.2: use: spawn, or light it */
+int      home_room_closed(const World *w, int32_t x, int32_t y, int32_t z);          /* 1.8.2: air round it shut in, 4,096 at most */
+void     sim_catch_up_sleep(World *w, Sim *s, uint32_t t);                           /* 1.8.2 */
 int      home_bed_other(const World *w, bid_t id, int32_t x, int32_t y, int32_t z, int32_t *ox, int32_t *oz);   /* the bed's other half */
 void     home_bed_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);   /* half a bed alone goes */
 void     home_wake(World *w, Sim *s);                  /* 0.8.3: just back to life on the bed: step off beside it, or the world's spawn */
@@ -139,6 +142,7 @@ void fall_pack(const Fall *f, uint8_t *o);
 void fall_unpack(Fall *f, const uint8_t *o);
 /* core/rules.c (0.9.7): difficulty, creatures' falls and drowning, mushrooms */
 int      rules_monster(int kind);                      /* a monster Peaceful takes away (not wolves) */
+int      rules_sleep_ambush(const Sim *s);            /* 1.8.2: something may wake you outside */
 int      rules_damage(const Sim *s, int dmg, int cause);   /* a hit on the player, scaled by the difficulty (0: none) */
 int      rules_armor_guards(int cause);                /* armour cuts it: everything but starving, as in Beta */
 int      rules_starve_floor(const Sim *s);             /* the health starving stops at (0: it can kill) */

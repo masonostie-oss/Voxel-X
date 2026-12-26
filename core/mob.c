@@ -1038,8 +1038,47 @@ static int group_of(int kind);
 /* (1.5's pen guard, which kept up to 8 penned animals in their slots, is gone: every animal now waits where it was) */
 #define PARK_GO   96                  /* an animal, vehicle or tame one farther than this goes to wait */
 #define PARK_BACK 80                  /* and comes back once the player is this near */
-void park_clear(Park *p) { p->n = 0; p->herd_n = 0; }
-void park_free(Park *p) { free(p->rec); free(p->herd); memset(p, 0, sizeof(*p)); }
+void park_clear(Park *p) { p->n = 0; p->herd_n = 0; p->away_n = 0; p->last_on = 0; }
+
+static int away_find(const Park *p, uint64_t key, uint32_t *at)
+{
+    uint32_t lo = 0, hi = p->away_n;
+    while (lo < hi) { uint32_t mid = (lo + hi) / 2; if (p->away[mid] < key) lo = mid + 1; else hi = mid; }
+    *at = lo;
+    return lo < p->away_n && p->away[lo] == key;
+}
+
+int park_set_away(Park *p, uint64_t key, uint32_t t)
+{
+    uint32_t at;
+    if (away_find(p, key, &at)) { p->away_t[at] = t; return 1; }
+    if (p->away_n == p->away_cap) {
+        uint32_t cap = p->away_cap < 64 ? 64 : p->away_cap + p->away_cap / 2;
+        uint64_t *k = (uint64_t *)realloc(p->away, sizeof(uint64_t) * cap);
+        uint32_t *tt;
+        if (!k) return 0;
+        p->away = k;
+        if (!(tt = (uint32_t *)realloc(p->away_t, sizeof(uint32_t) * cap))) return 0;
+        p->away_t = tt; p->away_cap = cap;
+    }
+    memmove(p->away + at + 1, p->away + at, sizeof(uint64_t) * (p->away_n - at));
+    memmove(p->away_t + at + 1, p->away_t + at, sizeof(uint32_t) * (p->away_n - at));
+    p->away[at] = key; p->away_t[at] = t;
+    p->away_n++;
+    return 1;
+}
+
+int park_take_away(Park *p, uint64_t key, uint32_t *t)
+{
+    uint32_t at;
+    if (!away_find(p, key, &at)) return 0;
+    *t = p->away_t[at];
+    memmove(p->away + at, p->away + at + 1, sizeof(uint64_t) * (p->away_n - at - 1));
+    memmove(p->away_t + at, p->away_t + at + 1, sizeof(uint32_t) * (p->away_n - at - 1));
+    p->away_n--;
+    return 1;
+}
+void park_free(Park *p) { free(p->rec); free(p->herd); free(p->away); free(p->away_t); memset(p, 0, sizeof(*p)); }
 void park_swap(Park *a, Park *b) { Park t = *a; *a = *b; *b = t; }
 static int park_room(Park *p, uint32_t n);
 int park_copy(Park *to, const Park *from)
@@ -1055,13 +1094,14 @@ int park_copy(Park *to, const Park *from)
     }
     if (from->herd_n) memcpy(to->herd, from->herd, sizeof(uint64_t) * from->herd_n);
     to->herd_n = from->herd_n;
+    { uint32_t i; for (i = 0; i < from->away_n; i++) if (!park_set_away(to, from->away[i], from->away_t[i])) { park_clear(to); return 0; } }
     return 1;
 }
 
 /* "PK", the creatures (u32 count, PARK_BYTES each), the herds' columns (u32 count, two i32 each) */
 uint32_t park_write(const Park *p, uint8_t *o)
 {
-    uint32_t n = 2 + 4 + p->n * PARK_BYTES + 4 + p->herd_n * 8, i;
+    uint32_t n = 2 + 4 + p->n * PARK_BYTES + 4 + p->herd_n * 8 + 4 + p->away_n * 12, i;
     if (!o) return n;
     o[0] = 'P'; o[1] = 'K';
     ow_w32(o + 2, p->n);
@@ -1069,6 +1109,11 @@ uint32_t park_write(const Park *p, uint8_t *o)
     o += 6 + p->n * PARK_BYTES;
     ow_w32(o, p->herd_n);
     for (i = 0; i < p->herd_n; i++) { ow_w32(o + 4 + i * 8, (uint32_t)(p->herd[i] >> 32)); ow_w32(o + 8 + i * 8, (uint32_t)p->herd[i]); }
+    o += 4 + p->herd_n * 8;                             /* 1.8.2: the columns away, and when they left */
+    ow_w32(o, p->away_n);
+    for (i = 0; i < p->away_n; i++) {
+        ow_w32(o + 4 + i * 12, (uint32_t)(p->away[i] >> 32)); ow_w32(o + 8 + i * 12, (uint32_t)p->away[i]); ow_w32(o + 12 + i * 12, p->away_t[i]);
+    }
     return n;
 }
 
@@ -1088,7 +1133,16 @@ int park_read(Park *p, const uint8_t *b, uint32_t len)
     }
     for (b += 10 + n * PARK_BYTES, i = 0; i < h; i++)
         if (!park_add_herd(p, (uint64_t)ow_r32(b + i * 8) << 32 | ow_r32(b + i * 8 + 4))) return 0;
-    return 1;
+    len -= 10 + n * PARK_BYTES + h * 8;
+    b += h * 8;
+    if (len >= 4) {                                     /* 1.8.2 */
+        uint32_t a2 = ow_r32(b);
+        if (a2 > (len - 4) / 12) return 0;
+        for (i = 0; i < a2; i++)
+            if (!park_set_away(p, (uint64_t)ow_r32(b + 4 + i * 12) << 32 | ow_r32(b + 8 + i * 12), ow_r32(b + 12 + i * 12))) return 0;
+        return (int)(10 + n * PARK_BYTES + h * 8 + 4 + a2 * 12);
+    }
+    return (int)(10 + n * PARK_BYTES + h * 8);
 }
 
 static int park_room(Park *p, uint32_t n)
@@ -1111,7 +1165,7 @@ int park_add_bytes(Park *p, const uint8_t *b)
     return 1;
 }
 
-static void park_pack(const Mob *m, uint16_t burn, uint16_t air, fx32 fall, uint8_t *o)
+static void park_pack(const Mob *m, uint16_t burn, uint16_t air, fx32 fall, uint32_t time, uint8_t *o)
 {
     Mob t = *m;
     t.ride = t.foe = 0;                                 /* nothing it pointed at comes along */
@@ -1119,6 +1173,7 @@ static void park_pack(const Mob *m, uint16_t burn, uint16_t air, fx32 fall, uint
     mobx_pack(&t, o + MOB_BYTES);
     ow_w16(o + MOB_BYTES + MOBX_BYTES, burn); ow_w16(o + MOB_BYTES + MOBX_BYTES + 2, air);
     ow_w32(o + MOB_BYTES + MOBX_BYTES + 4, (uint32_t)fall);
+    ow_w32(o + MOB_BYTES + MOBX_BYTES + 8, time);
 }
 
 /* this creature goes to wait; 0 if there is no memory for it (then it stays) */
@@ -1126,7 +1181,7 @@ static int park_put(World *w, Sim *s, Mob *m)
 {
     uint8_t b[PARK_BYTES];
     int i = IDX(s, m);
-    park_pack(m, s->mob_burn[i], s->mob_air[i], s->mob_fall[i], b);
+    park_pack(m, s->mob_burn[i], s->mob_air[i], s->mob_fall[i], s->time, b);
     if (!park_add_bytes(&w->park, b)) return 0;
     s->hash = sim_mix(s->hash, 0x9A000000u | m->kind);
     mob_free(s, m);
@@ -1233,7 +1288,7 @@ static void herds_tick(World *w, Sim *s)
                 s->mob_burn[slot] = 0; s->mob_air[slot] = 0; s->mob_fall[slot] = 0;
             } else {
                 uint8_t rec[PARK_BYTES];
-                park_pack(&m, 0, 0, 0, rec);
+                park_pack(&m, 0, 0, 0, s->time, rec);
                 if (!park_add_bytes(&w->park, rec)) return;
             }
         }
@@ -1272,6 +1327,13 @@ static void park_tick(World *w, Sim *s)
             s->mob_air[slot] = (uint16_t)ow_r16(r + MOB_BYTES + MOBX_BYTES + 2);
             s->mob_fall[slot] = (fx32)ow_r32(r + MOB_BYTES + MOBX_BYTES + 4);
             s->hash = sim_mix(s->hash, 0x9B000000u | m->kind);
+            {                                           /* 1.8.2: what the time away gave it: eggs laid, wool and moss back */
+                uint32_t away = s->time - ow_r32(r + MOB_BYTES + MOBX_BYTES + 8), eggs;
+                if (away > 100u * DAY_TICKS) away = 100u * DAY_TICKS;
+                if (m->kind == MOB_CHICKEN && (eggs = away / 9000u) > 0)
+                    sim_drop_item(s, m->b.x, m->b.y + 1024, m->b.z, I_EGG, (int)(eggs > 3 ? 3 : eggs));
+                if ((m->kind == MOB_SHEEP || m->kind == MOB_STAG) && away >= 2400u) m->flags &= (uint8_t)~MF_SHEARED;
+            }
         }
         p->n--;                                          /* the last takes its place */
         if (best != p->n) memcpy(p->rec + (size_t)best * PARK_BYTES, p->rec + (size_t)p->n * PARK_BYTES, PARK_BYTES);

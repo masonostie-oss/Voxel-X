@@ -529,6 +529,12 @@ BlockInfo BLOCKS[STATE_MAX] = {
     /* 1.7.6: drawn as a whole block, but a body sinks into it (unless it wears leather boots); a bucket takes it up */
     [B_POWDER_SNOW]    = { "Powder snow", "powder_snow", NULL, 0, 1, 0, { T_POWDER_SNOW, T_POWDER_SNOW, T_POWDER_SNOW, T_POWDER_SNOW, T_POWDER_SNOW, T_POWDER_SNOW },
       B_AIR, 3, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
+    /* 1.8.2: a campfire: use it to set your spawn. Rain leaves it burning; running water puts it out, and it still keeps
+     * your spawn until it is broken */
+    [B_CAMPFIRE]       = { "Campfire", "campfire", NULL, 1, 0, 15, { T_CAMPFIRE_SIDE, T_CAMPFIRE_SIDE, T_CAMPFIRE_TOP, T_CAMPFIRE_SIDE, T_CAMPFIRE_SIDE, T_CAMPFIRE_SIDE },
+      B_CAMPFIRE, 20, TOOL_AXE, 0, SHAPE_SLAB_LOW, 0, 0, 0 },
+    [B_CAMPFIRE_OUT]   = { "Campfire (out)", "campfire_out", NULL, 1, 0, 0, { T_CAMPFIRE_SIDE, T_CAMPFIRE_SIDE, T_CAMPFIRE_OUT_TOP, T_CAMPFIRE_SIDE, T_CAMPFIRE_SIDE, T_CAMPFIRE_SIDE },
+      B_CAMPFIRE, 20, TOOL_AXE, 0, SHAPE_SLAB_LOW, 0, 0, 0 },
 #undef CUBE
 };
 static const bid_t SHALE_ORES_OF[9] = { B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE,

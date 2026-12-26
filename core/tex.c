@@ -707,6 +707,29 @@ static uint16_t wood15_px(int t, int x, int y)
     }
 }
 
+/* 1.8.2: a campfire: logs crossed over ash, embers and a low flame when lit, grey cold ash when out; the side shows
+ * the logs' cut ends and bark */
+static uint16_t campfire18_px(int t, int x, int y)
+{
+    static const uint8_t BARK[3] = { 104, 74, 44 }, CUT[3] = { 170, 128, 78 }, ASH[3] = { 88, 84, 80 };
+    uint32_t h = th(t, x, y);
+    int v = (int)(h % 7) - 3;
+    if (t == T_CAMPFIRE_SIDE) {
+        if (y < 8) return tone(0, 0, 0, 0) | 0;        /* the upper half is empty: the slab shape shows only the low half */
+        if (y >= 14) return tonek(ASH, v - 6);
+        if (((x + 1) % 5) == 0) return tonek(CUT, v - 10);   /* a gap between logs */
+        if ((x % 5 == 1 || x % 5 == 2) && y >= 9 && y <= 12) return tonek(CUT, v + ((x + y) & 1 ? 4 : -2));   /* a log's cut end, its rings */
+        return tonek(BARK, v + (int)(th(t, x / 2, y) % 3) * 3 - 3);
+    } else {
+        int lx = x >= 3 && x <= 12 && (y == 4 || y == 5 || y == 10 || y == 11), ly = y >= 3 && y <= 12 && (x == 4 || x == 5 || x == 10 || x == 11);
+        int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
+        if (lx || ly) return tonek(BARK, v + ((lx && ly) ? 8 : 0));
+        if (t == T_CAMPFIRE_TOP && d < 36) return d < 12 ? tone(250, 220, 120, v) : tone(236, 132, 40, v);   /* the flame's heart */
+        if (t == T_CAMPFIRE_TOP && h % 9 == 0) return tone(220, 90, 30, v);   /* embers in the ash */
+        return tonek(ASH, v + (t == T_CAMPFIRE_OUT_TOP ? -4 : 0) + (int)(h % 11 == 0) * -12);
+    }
+}
+
 static uint16_t new14_px(int t, int x, int y)
 {
     static const uint8_t SANDK[3] = { 214, 200, 144 }, RED[3] = { 186, 100, 46 }, REDT[3] = { 192, 106, 52 };
@@ -1028,6 +1051,10 @@ void tex_generate(int t, uint16_t out[256])
     if (t >= T_POPPY && t <= T_BAMBOO) {                /* 1.7.4: flowers, tall plants, spring plants */
         for (y = 0; y < 16; y++) for (x = 0; x < 16; x++)
             out[y * 16 + x] = t >= T_LEAF_LITTER ? spring17_px(t, x, y) : t >= T_TALL_LOW ? tall17_px(t, x, y) : flower17_px(t, x, y);
+        return;
+    }
+    if (t >= T_CAMPFIRE_TOP && t <= T_CAMPFIRE_SIDE) {   /* 1.8.2 */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) out[y * 16 + x] = campfire18_px(t, x, y);
         return;
     }
     if ((t >= T_MYCELIUM_TOP && t <= T_PACKED_ICE) || t == T_POWDER_SNOW) {   /* 1.7.3: drawn with the other earths (1.7.6: powder snow) */

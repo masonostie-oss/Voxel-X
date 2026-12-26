@@ -2197,28 +2197,41 @@ static void test_home08(void)
         CHECK(home_place(w, &s, B_BED, &q, &ev) && !ev && world_get(w, 8, 101, 10) == B_AIR, "a bed needs room for both halves");
     }
 
-    /* sleeping: only at night, with no monster near; then morning, and the bed is home */
+    /* 1.8.2: the first use makes the bed the spawn point; sleep only at night, out in the open with no monster near;
+     * 5 seconds asleep, then morning */
     ok = aim_at(w, &s, &in, fx, fy, fz);
     in.press = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = 0;
-    CHECK(ok && (ev & SIM_EV_NO_SLEEP) && !(ev & SIM_EV_SLEPT) && !s.has_bed, "no sleeping by day");
-    s.time = 15000;
-    put_mob(&s, 0, MOB_ZOMBIE, 20, FXI(fx) + 2048, FXI(101), FXI(fz + 5) + 2048);
-    CHECK(home_sleep(w, &s, fx, fy, fz) == SIM_EV_NO_SLEEP && !s.has_bed && s.time == 15000, "no sleeping with a monster near");
-    s.mob[0].b.z = FXI(fz + 12);
+    CHECK(ok && !(ev & SIM_EV_SLEPT) && s.has_bed && !s.spawn_fire && s.bed_x == fx && s.bed_z == fz && !s.sleeping,
+          "1.8.2: the first use makes the bed the spawn point, by day too");
     in.press = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = 0;
-    CHECK((ev & SIM_EV_SLEPT) && s.has_bed && s.bed_x == fx && s.bed_y == fy && s.bed_z == fz
-          && s.time % DAY_TICKS < 5 && s.time >= DAY_TICKS, "slept until morning, and the bed is home");
+    CHECK((ev & SIM_EV_NO_SLEEP) && !s.sleeping, "no sleeping by day");
+    s.time = 15000;
+    put_mob(&s, 0, MOB_ZOMBIE, 20, FXI(fx) + 2048, FXI(101), FXI(fz + 5) + 2048);
+    CHECK(home_sleep(w, &s, fx, fy, fz) == SIM_EV_NO_SLEEP && !s.sleeping && s.time == 15000, "no sleeping out in the open with a monster near");
+    s.mob[0].b.z = FXI(fz + 40);
+    in.press = SIM_PLACE;
+    ev = sim_step(w, &s, &in);
+    in.press = 0;
+    s.ambush = 0;
+    {
+        int k, slept = 0, before = s.sleeping;
+        for (k = 0; k < SLEEP_TICKS + 5 && !slept; k++) slept = (sim_step(w, &s, &in) & SIM_EV_SLEPT) != 0;
+        CHECK(before && slept && k >= SLEEP_TICKS - 2 && s.has_bed && s.bed_x == fx && s.bed_y == fy && s.bed_z == fz
+              && s.time % DAY_TICKS < 5 && s.time >= DAY_TICKS, "1.8.2: 5 seconds asleep, then morning");
+    }
     memset(&s.mob[0], 0, sizeof(s.mob[0]));
     s.time = DAY_TICKS + 14000;
-    CHECK(home_sleep(w, &s, fx, fy, fz + 1) == SIM_EV_SLEPT && s.bed_z == fz && s.time == 2 * DAY_TICKS, "the head half works too");
+    home_sleep(w, &s, fx, fy, fz + 1);
+    s.ambush = 0;
+    step_n(w, &s, &in, SLEEP_TICKS + 2);
+    CHECK(s.bed_z == fz && s.time / DAY_TICKS == 2 && s.time % DAY_TICKS < SLEEP_TICKS, "the head half works too");
     sim_pack(&s, buf);
     sim_unpack(&t, buf);
     CHECK(t.has_bed && t.bed_x == fx && t.bed_y == fy && t.bed_z == fz && sim_digest(&t) == sim_digest(&s), "the bed is in the packed state");
-
     /* dying brings the player back on the bed */
     s.pl.x = FXI(0) + 2048; s.pl.z = FXI(0) + 2048;
     s.health = 0;
@@ -3552,7 +3565,7 @@ static void test_gen09(void)
     }
     /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
     /* 1.4: was 078B6D87; the 98 building blocks moved non-default state ids again (gens 1 to 7 checked by name) */
-    CHECK(h == 0xFDD4FF0Au,   /* 1.7.6: was 72173DD4 (1.7.4), state ids moved again (same by name). 1.7.4: was EAAABA44, the new plants moved state ids (same by name). 1.7.3: was D9F83B74, mycelium and packed ice moved state ids (same by name). 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    CHECK(h == 0x6BBE7D4Cu,   /* 1.8.2: was FDD4FF0A, the campfire moved state ids (same by name). 1.7.6: was 72173DD4 (1.7.4), state ids moved again (same by name). 1.7.4: was EAAABA44, the new plants moved state ids (same by name). 1.7.3: was D9F83B74, mycelium and packed ice moved state ids (same by name). 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4033,12 +4046,16 @@ static void test_weather09(void)
     weather_set(w, &u, 1, 1);
     world_set(w, 8, 101, 6, (bid_t)state_with(B_BED, "facing=south,part=foot"));
     world_set(w, 8, 101, 7, (bid_t)state_with(B_BED, "facing=south,part=head"));
-    ev = home_sleep(w, &u, 8, 101, 6);
-    CHECK(ev == SIM_EV_SLEPT && u.time == DAY_TICKS && !u.raining && !u.thundering && (int32_t)(u.rain_end - u.time) >= 12000,
+    home_sleep(w, &u, 8, 101, 6);                       /* 1.8.2: the first use sets the spawn, the next sleeps */
+    home_sleep(w, &u, 8, 101, 6);
+    u.ambush = 0;
+    step_n(w, &u, &in, SLEEP_TICKS + 2);
+    CHECK(u.sleeping == 0 && u.time / DAY_TICKS == 1 && u.time % DAY_TICKS < SLEEP_TICKS && !u.raining && !u.thundering && (int32_t)(u.rain_end - u.time) >= 12000,
           "sleeping through a thunderstorm ends it");
     u = s;
     u.time = 3000;
     weather_set(w, &u, 1, 0);
+    home_sleep(w, &u, 8, 101, 6);
     CHECK(home_sleep(w, &u, 8, 101, 6) == SIM_EV_NO_SLEEP, "plain rain by day is no time to sleep");
     world_set(w, 8, 101, 6, B_AIR); world_set(w, 8, 101, 7, B_AIR);
 
@@ -4659,7 +4676,7 @@ static void test_speed091(void)
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
     /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
     /* 1.4: 3 and 5 were 60719DE7 and D5ED94BC; the building blocks moved non-default state ids (checked by name against 1.3.2) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xC94EF53Eu && gh[3] == 0x67D9B806u && gh[4] == 0xF20A8476u,   /* 1.7.6: 3 and 5 moved again */   /* 1.7.4: 3 and 5 were ACC9072E and C7A6EE55 (same by name). 1.7.3: 3 and 5 were AC118C97 and C041A8FC (same by name). 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x431673FDu && gh[3] == 0x67D9B806u && gh[4] == 0x3E591F7Eu,   /* 1.8.2: 3 and 5 were C94EF53E and F20A8476 (same by name). 1.7.6: 3 and 5 moved again */   /* 1.7.4: 3 and 5 were ACC9072E and C7A6EE55 (same by name). 1.7.3: 3 and 5 were AC118C97 and C041A8FC (same by name). 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5334,7 +5351,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-            CHECK(nh == 0x7B2D0097u, "0.9.4 the Nether's terrain is unchanged");   /* 1.7.4: was 313FF9FE (same by name). 1.7.3: was 88BFE242 (same by name). 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
+            CHECK(nh == 0xF79DBA96u, "0.9.4 the Nether's terrain is unchanged");   /* 1.8.2: was 7B2D0097 (same by name). 1.7.4: was 313FF9FE (same by name). 1.7.3: was 88BFE242 (same by name). 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
                                                  * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
@@ -5464,7 +5481,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x9234A068u,   /* 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0xC39B3884u,   /* 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -7918,6 +7935,118 @@ static void test_snow176(void)
     CHECK(coats[1] && coats[2] && coats[3] && coats[4], "1.7.6: wolves wear pale, black, brown and sandy coats by their land");
 }
 
+/* 1.8.2: a campfire sets the spawn and keeps it when water puts it out; a closed, lit room is safe to sleep in; out in the
+ * open, about one night in ten something wakes you, and its first hit costs half a heart and can't kill */
+static void test_rest182(void)
+{
+    World *w = new_world(3, 4500);
+    Sim s;
+    SimIn in;
+    int x, y, z, k, amb = 0, safe, set, out, back, soft;
+    sim_init(&s, 0);
+    memset(&in, 0, sizeof(in));
+    world_reset(w, 5, NULL);
+    world_set_center(w, 0, 0);
+    fill(w);
+    for (z = -12; z < 12; z++) for (x = -12; x < 12; x++) { world_set(w, x, 100, z, B_GRASS); for (y = 101; y < 110; y++) world_set(w, x, y, z, B_AIR); }
+    fill(w);
+    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048; s.health = 20; s.food = 20; s.time = 1000;
+    sim_step(w, &s, &in);
+    world_set(w, 3, 101, 3, B_CAMPFIRE);
+    home_campfire(w, &s, 3, 101, 3, 0);
+    set = s.has_bed && s.spawn_fire && s.bed_x == 3 && s.say == SAY_SPAWN_SET;
+    world_set(w, 4, 101, 3, (bid_t)liquid_state(LIQ_WATER, 1));
+    sim_set_block(w, &s, 4, 102, 3, B_WATER);          /* a spring above it runs down beside the fire */
+    step_n(w, &s, &in, 40);
+    out = world_get(w, 3, 101, 3) == B_CAMPFIRE_OUT && s.has_bed && s.spawn_fire;
+    world_set(w, 4, 102, 3, B_AIR);
+    for (y = 101; y < 103; y++) world_set(w, 4, y, 3, B_AIR);
+    s.health = 0;
+    step_n(w, &s, &in, 3);
+    back = s.health && fx_floor(s.pl.x) >= 2 && fx_floor(s.pl.x) <= 4 && fx_floor(s.pl.z) >= 2 && fx_floor(s.pl.z) <= 4;
+    printf("  1.8.2: campfire spawn %d, put out by water and still the spawn %d, back to life beside it %d\n", set, out, back);
+    CHECK(set && out && back, "1.8.2: a campfire is the spawn, and stays it when water puts it out");
+    /* a stone room, a torch, a door: safe */
+    for (z = -8; z <= -4; z++) for (x = -8; x <= -4; x++) for (y = 101; y <= 104; y++)
+        world_set(w, x, y, z, (x == -8 || x == -4 || z == -8 || z == -4 || y == 104) ? B_STONE : B_AIR);
+    world_set(w, -6, 101, -4, (bid_t)state_with(B_DOOR, "facing=south,half=lower,open=false"));
+    world_set(w, -6, 102, -4, (bid_t)state_with(B_DOOR, "facing=south,half=upper,open=false"));
+    world_set(w, -7, 102, -7, B_TORCH);
+    world_set(w, -6, 101, -7, (bid_t)state_with(B_BED, "facing=south,part=foot"));
+    world_set(w, -6, 101, -6, (bid_t)state_with(B_BED, "facing=south,part=head"));
+    fill(w);
+    s.pl.x = FXI(-6) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-5) + 2048; s.time = 15000;
+    home_sleep(w, &s, -6, 101, -7);
+    home_sleep(w, &s, -6, 101, -7);
+    safe = s.sleeping && s.say == SAY_SLEEP_SAFE && !s.ambush && home_room_closed(w, -6, 102, -7);
+    s.sleeping = 0;
+    world_set(w, -6, 101, -4, B_AIR); world_set(w, -6, 102, -4, B_AIR);   /* the doorway open to the field: not closed */
+    safe = safe && !home_room_closed(w, -6, 102, -7);
+    /* out in the open: one in ten */
+    world_set(w, 6, 101, -6, (bid_t)state_with(B_BED, "facing=south,part=foot"));
+    world_set(w, 6, 101, -5, (bid_t)state_with(B_BED, "facing=south,part=head"));
+    s.time = 15000;
+    home_sleep(w, &s, 6, 101, -6);
+    for (k = 0; k < 400; k++) {
+        s.time = 15000; s.sleeping = 0; s.ambush = 0;
+        home_sleep(w, &s, 6, 101, -6);
+        amb += s.ambush;
+    }
+    s.sleeping = 0; s.ambush = 1; s.time = 15000; s.health = 1; s.food = 10;   /* too hungry to heal */
+    home_sleep(w, &s, 6, 101, -6);
+    s.ambush = 1;
+    memset(s.mob, 0, sizeof(s.mob));
+    step_n(w, &s, &in, SLEEP_TICKS + 2);
+    soft = s.soft_hit > 0 && s.health == 1;
+    for (k = 0; k < MOB_MAX; k++) if (s.mob[k].health) s.mob[k].b.x = s.pl.x + 1024, s.mob[k].b.z = s.pl.z;
+    for (k = 0; k < 200 && s.soft_hit; k++) sim_step(w, &s, &in);   /* until its first hit lands */
+    soft = soft && s.health == 1;
+    printf("  1.8.2: a closed lit room sleeps safe %d; out in the open %d of 400 nights woke to something; its hit can't kill %d\n", safe, amb, soft);
+    CHECK(safe && amb > 20 && amb < 70 && soft, "1.8.2: safe inside, one night in ten outside, and the wake-up hit can't kill");
+    free(w);
+}
+
+/* 1.8.2: a field of berry bushes left for a day grows as much as one watched for a day */
+static void test_catchup182(void)
+{
+    World *w = new_world(8, 4500);
+    Sim s;
+    SimIn in;
+    int run, x, z, y;
+    long sum[2] = { 0, 0 };
+    for (run = 0; run < 2; run++) {
+        sim_init(&s, 0);
+        memset(&in, 0, sizeof(in));
+        world_reset(w, 77, NULL);
+        world_set_center(w, 3, 0);
+        fill(w);
+        for (z = 0; z < 16; z++) for (x = 48; x < 64; x++) {
+            world_set(w, x, 100, z, B_GRASS);
+            for (y = 101; y < 116; y++) world_set(w, x, y, z, B_AIR);
+            if (!((x + z) & 1)) world_set(w, x, 101, z, (bid_t)state_with(B_SWEET_BERRY_BUSH, "age=0"));
+        }
+        for (z = 0; z < 16; z++) for (x = 136; x < 152; x++) { world_set(w, x, 100, z, B_GRASS); for (y = 101; y < 116; y++) world_set(w, x, y, z, B_AIR); }
+        fill(w);
+        s.pl.x = FXI(56) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.time = 0; s.health = 20; s.food = 20;
+        sim_step(w, &s, &in);
+        if (run == 0) { int k; for (k = 0; k < DAY_TICKS; k++) { s.pl.x = FXI(56) + 2048; s.pl.y = FXI(101); s.pl.vy = 0; s.food = 20; sim_step(w, &s, &in); } }
+        else {
+            s.pl.x = FXI(144) + 2048; s.pl.z = FXI(8) + 2048;   /* away, nine columns east */
+            sim_step(w, &s, &in);
+            s.time += DAY_TICKS;
+            s.pl.x = FXI(56) + 2048; s.pl.y = FXI(101); s.pl.vy = 0;
+            sim_step(w, &s, &in);
+        }
+        for (z = 0; z < 16; z++) for (x = 48; x < 64; x++) if (!((x + z) & 1)) {
+            bid_t id = world_get(w, x, 101, z);
+            if (state_base(id) == B_SWEET_BERRY_BUSH) sum[run] += BLOCKS[id].level;
+        }
+    }
+    printf("  1.8.2: 128 berry bushes after a day: watched %ld stages, away %ld\n", sum[0], sum[1]);
+    CHECK(sum[0] > 50 && sum[1] * 100 >= sum[0] * 90 && sum[1] * 100 <= sum[0] * 110, "1.8.2: a field left for a day grows as one watched");
+    free(w);
+}
+
 /* 1.8.1: new land comes with herds: walking east across terrain 10, a herd now and then, none nearer than 24 blocks
  * when it comes, the same every time */
 static void test_herds181(void)
@@ -8683,6 +8812,8 @@ int main(void)
     test_snow176();
     test_lands_dsi17();
     test_herds181();
+    test_catchup182();
+    test_rest182();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

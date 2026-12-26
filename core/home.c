@@ -64,12 +64,84 @@ void home_bed_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
         sim_drop_item(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, B_BED, 1);
 }
 
-/* the use button on a bed: at night with no monster near, sleep until morning; the bed becomes where the
- * player comes back to life */
+/* 1.8.2: is the air at x, y, z shut in? Fill outward through every cell that isn't solid (doors, trapdoors and gates
+ * count as walls, open or shut; glass is a wall); run out within 4,096 cells and it is, reach 4,096 or the open sky
+ * and it isn't. Up to two single cells open to the sky are allowed, for a chimney */
+#define ROOM_CELLS 4096
+static int room_wall(bid_t id)
+{
+    int b = state_base(id);
+    const BlockInfo *k = &BLOCKS[id];
+    return (k->solid && k->shape != SHAPE_FENCE && k->shape != SHAPE_BARS) || IS_DOOR(b) || IS_TRAPDOOR(b) || IS_GATE(b);
+}
+int home_room_closed(const World *w, int32_t x0, int32_t y0, int32_t z0)
+{
+    static int32_t q[ROOM_CELLS][3];
+    static uint32_t seen[ROOM_CELLS * 2];               /* cells already in, as a small open-addressed set */
+    int n = 0, head = 0, sky = 0, i;
+    memset(seen, 0, sizeof(seen));
+    if (room_wall(world_get(w, x0, y0, z0))) return 0;
+    q[n][0] = x0; q[n][1] = y0; q[n][2] = z0; n++;
+    while (head < n) {
+        int32_t x = q[head][0], y = q[head][1], z = q[head][2];
+        head++;
+        if (!room_wall(world_get(w, x, y + 1, z))) {    /* open to the sky straight up? */
+            int32_t k;
+            for (k = y + 1; k < W_Y1(w) && !room_wall(world_get(w, x, k, z)); k++) { }
+            if (k >= W_Y1(w)) {
+                int walled = room_wall(world_get(w, x + 1, y, z)) && room_wall(world_get(w, x - 1, y, z))
+                          && room_wall(world_get(w, x, y, z + 1)) && room_wall(world_get(w, x, y, z - 1));
+                if (!walled || ++sky > 2) return 0;     /* out under the sky, or a third chimney */
+                continue;                               /* a chimney: not followed up */
+            }
+        }
+        for (i = 0; i < 6; i++) {
+            int32_t nx = x + (i == 0) - (i == 1), ny = y + (i == 2) - (i == 3), nz = z + (i == 4) - (i == 5);
+            uint32_t key = ((uint32_t)nx * 73856093u) ^ ((uint32_t)ny * 19349663u) ^ ((uint32_t)nz * 83492791u), at;
+            if (ny < W_Y0(w) || ny >= W_Y1(w) || room_wall(world_get(w, nx, ny, nz))) continue;
+            for (at = key % (ROOM_CELLS * 2); seen[at]; at = (at + 1) % (ROOM_CELLS * 2)) {
+                int k = (int)seen[at] - 1;
+                if (q[k][0] == nx && q[k][1] == ny && q[k][2] == nz) break;
+            }
+            if (seen[at] || (nx == x0 && ny == y0 && nz == z0)) continue;
+            if (n == ROOM_CELLS) return 0;              /* too big to be a room */
+            q[n][0] = nx; q[n][1] = ny; q[n][2] = nz;
+            seen[at] = (uint32_t)++n;
+        }
+    }
+    return 1;
+}
+
+/* 1.8.2: the spawn point is set here: a bed or a campfire, the newest one wins */
+static void set_spawn(Sim *s, int fire, int32_t x, int32_t y, int32_t z)
+{
+    s->has_bed = 1; s->spawn_fire = (uint8_t)fire;
+    s->bed_x = x; s->bed_y = y; s->bed_z = z;
+    s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xBED30000u | (uint32_t)fire), (uint32_t)x), (uint32_t)z);
+}
+
+uint32_t home_campfire(World *w, Sim *s, int32_t x, int32_t y, int32_t z, item_t held)
+{
+    bid_t id = world_get(w, x, y, z);
+    if (id == B_CAMPFIRE_OUT) {
+        if (held != I_FLINT_STEEL) { s->say = SAY_FIRE_OUT; return 0; }   /* a cold campfire: light it first */
+        sim_set_block(w, s, x, y, z, B_CAMPFIRE);
+        return SIM_EV_LIT;
+    }
+    if (id != B_CAMPFIRE) return 0;
+    set_spawn(s, 1, x, y, z);
+    s->say = SAY_SPAWN_SET;
+    return 0;
+}
+
+/* the use button on a bed. The first use makes it the spawn point (with a word of warning outside at night); the next,
+ * at night, is sleep: 5 seconds, then morning. Inside a closed room with some light, nothing wakes you; outside, one
+ * night in ten something does, and its first hit costs half a heart and can't kill */
 uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
     int32_t fx = x, fz = z;
+    int inside;
     if (state_base(id) != B_BED) return 0;
     if (strstr(BLOCKS[id].props, "part=head") && !home_bed_other(w, id, x, y, z, &fx, &fz)) return 0;
     if (IN_NETHER(x)) {                                 /* 0.9: as in Beta, a bed used in the Nether is gone in a blast that sets fires */
@@ -78,14 +150,21 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         sim_set_block(w, s, x, y, z, B_AIR);
         return mob_explode(w, s, FXI(x) + 2048, FXI(y) + 2048, FXI(z) + 2048, 5, HURT_BLAST, 1);
     }
+    inside = home_room_closed(w, fx, y + 1, fz) && (world_light(w, fx, y + 1, fz) & 15) >= 1;
+    if (!s->has_bed || s->spawn_fire || s->bed_x != fx || s->bed_y != y || s->bed_z != fz) {
+        set_spawn(s, 0, fx, y, fz);
+        s->say = !inside && sim_bed_time(s) ? SAY_SPAWN_RISK : SAY_SPAWN_SET;
+        return 0;
+    }
     if (!sim_bed_time(s)                               /* 0.9: or a thunderstorm */
-        || mob_monster_near(s, FXI(fx) + 2048, FXI(y), FXI(fz) + 2048, 8)) return SIM_EV_NO_SLEEP;
-    s->has_bed = 1;
-    s->bed_x = fx; s->bed_y = y; s->bed_z = fz;
-    s->time = (s->time / DAY_TICKS + 1) * DAY_TICKS;   /* the next sunrise */
-    weather_clear(w, s);                                /* 0.9: and the rain is over */
-    s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xBED00000u), (uint32_t)fx), (uint32_t)fz);
-    return SIM_EV_SLEPT;
+        || (!inside && mob_monster_near(s, FXI(fx) + 2048, FXI(y), FXI(fz) + 2048, 8))) return SIM_EV_NO_SLEEP;
+    s->sleeping = 1;
+    s->ambush = !inside && rules_sleep_ambush(s) && sim_rand(s) % 10 == 0;
+    s->say = inside ? SAY_SLEEP_SAFE : SAY_SLEEP_RISK;
+    s->pl.x = FXI(fx) + 2048; s->pl.z = FXI(fz) + 2048; s->pl.y = FXI(y) + 2048 + 1024;   /* lying on the bed */
+    s->pl.vx = s->pl.vy = s->pl.vz = 0;
+    s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xBED00000u | s->ambush), (uint32_t)fx), (uint32_t)fz);
+    return 0;
 }
 
 /* 0.8.3: back to life at the bed. respawn() puts the player on the bed itself; once that ground is loaded they
@@ -102,6 +181,18 @@ void home_wake(World *w, Sim *s)
     bid_t id = world_get(w, s->bed_x, s->bed_y, s->bed_z);
     int32_t hx = s->bed_x, hz = s->bed_z, x, z;
     int half, i, j;
+    if (s->spawn_fire) {                                /* 1.8.2: beside the campfire, lit or out, while it stands */
+        if (id == B_CAMPFIRE || id == B_CAMPFIRE_OUT)
+            for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) for (half = 0; half < 2; half++) {
+                x = s->bed_x + i; z = s->bed_z + j;
+                if ((!i && !j) || !stand_spot(w, x, s->bed_y + half, z)) continue;
+                s->pl.x = FXI(x) + 2048; s->pl.y = FXI(s->bed_y + half); s->pl.z = FXI(z) + 2048;
+                s->fall_top = s->pl.y;
+                s->hash = sim_mix(s->hash, 0xBED40000u ^ (uint32_t)(half * 9 + j * 3 + i + 4));
+                return;
+            }
+        id = B_AIR;                                     /* gone or walled in: the world's spawn */
+    }
     if (state_base(id) == B_BED && home_bed_other(w, id, s->bed_x, s->bed_y, s->bed_z, &hx, &hz))
         for (half = 0; half < 2; half++) for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
             x = (half ? hx : s->bed_x) + i; z = (half ? hz : s->bed_z) + j;
@@ -111,7 +202,7 @@ void home_wake(World *w, Sim *s)
             s->hash = sim_mix(s->hash, 0xBED10000u ^ (uint32_t)(half * 9 + j * 3 + i + 4));
             return;
         }
-    s->has_bed = 0;
+    s->has_bed = 0; s->spawn_fire = 0;
     s->pl.x = FXI(s->spawn_x) + 2048; s->pl.y = FXI(s->spawn_y ? s->spawn_y : WORLD_H); s->pl.z = FXI(s->spawn_z) + 2048;
     s->fall_top = s->pl.y;
     s->hash = sim_mix(s->hash, 0xBED20000u);

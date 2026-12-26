@@ -120,6 +120,7 @@ enum {
     B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS,   /* 1.7.4: spring plants */
     B_SWEET_BERRY_BUSH, B_BAMBOO,
     B_POWDER_SNOW,                                     /* 1.7.6: snow you sink into */
+    B_CAMPFIRE, B_CAMPFIRE_OUT,                        /* 1.8.2: sets your spawn; water puts it out */
     B_COUNT
 };
 enum {
@@ -190,6 +191,7 @@ enum {
     T_BERRY_BUSH,                                      /* 4: its four ages */
     T_BAMBOO = T_BERRY_BUSH + 4,
     T_POWDER_SNOW,                                     /* 1.7.6 */
+    T_CAMPFIRE_TOP, T_CAMPFIRE_OUT_TOP, T_CAMPFIRE_SIDE,   /* 1.8.2 */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -432,8 +434,16 @@ typedef struct {
 
 /* 1.8.1: creatures that went far from the player wait here, as they were, until the player comes back near; a column's
  * herd comes once (herd: the columns that had theirs, sorted). From malloc, as long as needed; saved with the world */
-#define PARK_BYTES 61                 /* MOB_BYTES + MOBX_BYTES + burning 2 + breath 2 + falling 4 */
-typedef struct { uint8_t *rec; uint32_t n, cap; uint64_t *herd; uint32_t herd_n, herd_cap; } Park;
+#define PARK_BYTES 65                 /* MOB_BYTES + MOBX_BYTES + burning 2 + breath 2 + falling 4 + world time it left 4 */
+typedef struct {
+    uint8_t  *rec; uint32_t n, cap;
+    uint64_t *herd; uint32_t herd_n, herd_cap;
+    uint64_t *away; uint32_t *away_t; uint32_t away_n, away_cap;   /* 1.8.2: columns with growing things, and the world time they
+                                                                      * left the land the game runs (sorted by column) */
+    int32_t  last_cx, last_cz; uint8_t last_on;                    /* 1.8.2: last tick's 3 x 3 (not saved or packed) */
+} Park;
+int  park_set_away(Park *p, uint64_t key, uint32_t t);
+int  park_take_away(Park *p, uint64_t key, uint32_t *t);         /* 1 if it was away: t, and it is no longer */
 void park_clear(Park *p);             /* empty, keeping its memory */
 void park_free(Park *p);
 void park_swap(Park *a, Park *b);
@@ -441,7 +451,7 @@ int  park_copy(Park *to, const Park *from);   /* 0 = no memory (to is left empty
 int  park_add_bytes(Park *p, const uint8_t *rec);
 int  park_add_herd(Park *p, uint64_t key);
 uint32_t park_write(const Park *p, uint8_t *o);             /* 1.8.1: the save's bytes (o NULL: just the length) */
-int  park_read(Park *p, const uint8_t *b, uint32_t len);    /* 0 = damaged or no memory */
+int  park_read(Park *p, const uint8_t *b, uint32_t len);    /* the bytes read; 0 = damaged or no memory */
 
 typedef struct {
     int32_t cx, cz;
@@ -892,6 +902,8 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_SLEPT = 134217728, SIM_EV_NO_SLEEP = 268435456,              /* 0.8: slept the night through, could not sleep */
        SIM_EV_OPEN_SIGN = 536870912, SIM_EV_CAUGHT = 1073741824 };
 #define SIM_EV_EDGE 0x80000000u                       /* 1.2.3: held at the edge of the world */           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
+enum { SAY_NONE, SAY_SPAWN_SET, SAY_SPAWN_RISK, SAY_FIRE_OUT, SAY_SLEEP_SAFE, SAY_SLEEP_RISK, SAY_AMBUSH };   /* 1.8.2 */
+#define SLEEP_TICKS 100                               /* 1.8.2: 5 seconds asleep, then morning */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER, OPEN_STONECUTTER };   /* 1.4.1: a stonecutter's recipes */   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 20
 #define FOOD_MAX   20
@@ -1078,6 +1090,11 @@ typedef struct {
     uint8_t   nplayers;               /* 1.2: entries in player_list; entry 0 is pl (not hashed) */
     uint8_t   limited;                /* 1.2.3: a Limited world (EDGE_LIMITED); 0 = Unlimited. Hashed only when set */
     struct { uint32_t id; char name[PLAYER_NAME_MAX]; } player_list[PLAYERS_MAX];
+    uint8_t   sleeping;               /* 1.8.2: ticks asleep (0 awake); at SLEEP_TICKS it is morning (packed, saved and hashed) */
+    uint8_t   spawn_fire;             /* 1.8.2: has_bed's spot is a campfire, not a bed (packed, saved and hashed) */
+    uint8_t   ambush;                 /* 1.8.2: something waits to wake the player outside (packed, saved and hashed) */
+    uint16_t  soft_hit;               /* 1.8.2: ticks left in which a monster's hit costs half a heart and can't kill */
+    uint8_t   say;                    /* 1.8.2: SAY_*: this tick's word to the player (not saved, packed or hashed) */
     uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
@@ -1118,7 +1135,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 1 + MOB_MAX * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
                         + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
-                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1)   /* 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5)   /* 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

@@ -524,6 +524,9 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             for (i = 0; i < sim->nticks; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
         }
         n += park_write(pk, o + n);                     /* 1.8.1: the creatures waiting far away */
+        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = sim->sleeping; o[n + 3] = sim->spawn_fire; o[n + 4] = sim->ambush;   /* 1.8.2 */
+        ow_w16(o + n + 5, sim->soft_hit);
+        n += 7;
     }
     return n;
 }
@@ -734,7 +737,13 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                             sim->ent[k2].y = (int16_t)((sim->ent[k2].y & 0xFF) | (int8_t)hb[k2] * 256);
                                                                         for (hb += ne + 2, i = 0; i < nt2; i++)
                                                                             sim->tick[i].y = (int16_t)((sim->tick[i].y & 0xFF) | (int8_t)hb[i] * 256);
-                                                                        park_read(&s->park, p + q + 4 + ne + nt2, len - (q + 4 + ne + nt2));   /* 1.8.1 */
+                                                                        uint32_t pq = q + 4 + ne + nt2, pn;
+                                                                        if ((pn = (uint32_t)park_read(&s->park, p + pq, len - pq)) != 0 && pq + pn + 7 <= len
+                                                                            && p[pq + pn] == 'S' && p[pq + pn + 1] == 'L') {   /* 1.8.2 */
+                                                                            sim->sleeping = p[pq + pn + 2] < SLEEP_TICKS ? p[pq + pn + 2] : 0;
+                                                                            sim->spawn_fire = p[pq + pn + 3] ? 1 : 0; sim->ambush = p[pq + pn + 4] ? 1 : 0;
+                                                                            sim->soft_hit = (uint16_t)ow_r16(p + pq + pn + 5);
+                                                                        }
                                                                     }
                                                                 }
                                                             }

@@ -441,7 +441,8 @@ static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
     int was_sign = sign_facing(was, NULL) >= 0;
     if (!world_set(w, x, y, z, id)) return 0;
     s->hash = mix_edit(s->hash, x, y, z, id);
-    if (s->has_bed && x == s->bed_x && y == s->bed_y && z == s->bed_z && state_base(id) != B_BED) s->has_bed = 0;   /* 0.8: the bed is gone */
+    if (s->has_bed && x == s->bed_x && y == s->bed_y && z == s->bed_z
+        && (s->spawn_fire ? id != B_CAMPFIRE && id != B_CAMPFIRE_OUT : state_base(id) != B_BED)) s->has_bed = s->spawn_fire = 0;   /* 0.8: the bed is gone (1.8.2: or the campfire; put out, it stays) */
     schedule_around(w, s, x, y, z);
     fire_neighbour_changed(w, s, x, y, z);              /* 0.9 */
     if (BLOCKS[was].liquid == LIQ_WATER && BLOCKS[id].liquid != LIQ_WATER && y + 1 < W_Y1(w)) {
@@ -622,6 +623,11 @@ static void liquid_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
             id = now; lvl = BLOCKS[id].level;
         }
     }
+    if (liq == LIQ_WATER && lvl != 0)                   /* 1.8.2: running water puts a campfire out (rain doesn't) */
+        for (i = 0; i < 5; i++) {
+            int32_t nx = x + (i == 0) - (i == 1), nz = z + (i == 2) - (i == 3), ny = i == 4 ? y - 1 : y;
+            if (world_get(w, nx, ny, nz) == B_CAMPFIRE) set_block(w, s, nx, ny, nz, B_CAMPFIRE_OUT);
+        }
     below = world_get(w, x, y - 1, z);
     if (y > W_Y0(w) && (liquid_open(below) || (BLOCKS[below].liquid == liq && BLOCKS[below].level && BLOCKS[below].level != LIQ_FALLING))) {
         if (below != B_AIR && !BLOCKS[below].liquid) wash_away(w, s, x, y - 1, z, below, (bid_t)liquid_state(liq, LIQ_FALLING));
@@ -920,6 +926,11 @@ static uint32_t hurt(Sim *s, int dmg, int cause)
     if (rules_armor_guards(cause)) {                    /* 0.9.7: was creatures, arrows, blasts and cactus only */
         dmg = armor_cut(s, dmg);
         if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
+    }
+    if (s->soft_hit && cause >= HURT_MOB) {           /* 1.8.2: woken by it: half a heart, and never the last */
+        dmg = 1;
+        s->soft_hit = 0;
+        if (s->health <= 1) return SIM_EV_HURT;
     }
     s->last_hurt = (uint8_t)cause;
     stats_taken(dmg >= s->health ? s->health : dmg);    /* 0.9.7: counts only */
@@ -1797,6 +1808,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
         if (!in->down && IS_TRAPDOOR(base)) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
         if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
+        if (!in->down && (base == B_CAMPFIRE || base == B_CAMPFIRE_OUT)) return home_campfire(w, s, r.x, r.y, r.z, it);   /* 1.8.2 */
         if (!in->down && IS_SIGN(base)) {   /* 0.9.7: dye, glow, or write again */
             uint32_t sev = sign_use(w, s, k, it, r.x, r.y, r.z);
             if (sev) return sev;
@@ -2519,15 +2531,177 @@ static uint32_t edge_hold(Sim *s)
     return SIM_EV_EDGE;
 }
 
+
+/* ---- 1.8.2: time that catches up. A column with growing things that leaves the 3 x 3 the game runs keeps the world
+ * time it left (World.park.away); when it comes back, or when the player wakes, its plants get the turns they would
+ * have had, each turn played as it would have been, stopping once a plant is done: at most 64 a plant ---- */
+#define CATCH_MAX (100u * DAY_TICKS)   /* time caught up at most: 100 days */
+#define CATCH_TURNS 64
+static int growable(bid_t id, int base)
+{
+    return IS_SAPLING(base) || id == B_CACTUS || id == B_SUGAR_CANE || base == B_WHEAT || base == B_VINE
+        || (base == B_SWEET_BERRY_BUSH && BLOCKS[id].level < 3) || id == B_BAMBOO || (base == B_COCOA && BLOCKS[id].level < 2)
+        || id == B_BUDDING_AMETHYST;
+}
+
+/* one random turn of a growing cell, as grow_tick gives it (wheat's turn as the crop pick gives it) */
+static void grow_cell(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, int base, uint32_t h)
+{
+    if (base == B_WHEAT) sim_grow(w, s, x, y, z, h);
+    else if (IS_SAPLING(base)) sim_grow(w, s, x, y, z, h);
+    else if ((id == B_CACTUS || id == B_SUGAR_CANE) && !(h & 3)) grow_stack(w, s, x, y, z, id);
+    else if (base == B_VINE && !(h & 3)) vine_grow(w, s, x, y, z, id);
+    else if (base == B_SWEET_BERRY_BUSH && BLOCKS[id].level < 3 && h % 5 == 0 && lit_now(w, s, x, y + 1, z) >= 9)
+        set_block(w, s, x, y, z, berry_state(BLOCKS[id].level + 1));
+    else if (id == B_BAMBOO && !(h & 1)) bamboo_grow(w, s, x, y, z, 1);
+    else if (base == B_COCOA && BLOCKS[id].level < 2 && h % 5 == 0) set_block(w, s, x, y, z, cocoa_up(id));
+    else if (id == B_BUDDING_AMETHYST && y + 1 < W_Y1(w) && h % AMETHYST_GROW == 0) {
+        bid_t up = world_get(w, x, y + 1, z);
+        bid_t next = up == B_AIR ? B_SMALL_AMETHYST_BUD : up == B_SMALL_AMETHYST_BUD ? B_MEDIUM_AMETHYST_BUD
+                   : up == B_MEDIUM_AMETHYST_BUD ? B_LARGE_AMETHYST_BUD : up == B_LARGE_AMETHYST_BUD ? B_AMETHYST_CLUSTER : B_AIR;
+        if (next != B_AIR) set_block(w, s, x, y + 1, z, next);
+    }
+}
+
+/* the kinds a section lists include something that grows (1.6.1's palettes say it without a look at its cells) */
+static int section_grows(const Section *sec)
+{
+    int i;
+    switch (sec->bpb) {
+    case 0:  return growable(sec->one, state_base(sec->one));
+    case 4:  for (i = 0; i < 16; i++) if (growable(sec->pal16[i], state_base(sec->pal16[i]))) return 1; return 0;
+    case 8:  for (i = 0; i < sec->pal_n; i++) if (growable(sec->pal[i], state_base(sec->pal[i]))) return 1; return 0;
+    default: return 1;
+    }
+}
+
+static int column_grows(const World *w, const Column *c)
+{
+    int sy;
+    for (sy = W_SY0(w); sy < W_SY1(w); sy++) if (c->sec[sy] && section_grows(&c->sec[sy]->s)) return 1;
+    return 0;
+}
+
+/* t ticks of growth for the column's plants: the turns that fall while the sky gives light 9 or more, at noon */
+static void catch_up_column(World *w, Sim *s, int32_t cx, int32_t cz, uint32_t t)
+{
+    const Column *c = world_column(w, cx, cz);
+    uint32_t time0 = s->time, h0;
+    uint8_t rain0 = s->raining, thunder0 = s->thundering;
+    int sy, i;
+    if (!c || !c->loaded || !t) return;
+    if (t > CATCH_MAX) t = CATCH_MAX;
+    s->time = time0 / DAY_TICKS * DAY_TICKS + 6000;     /* a sunny noon for every turn: */
+    s->raining = s->thundering = 0;                     /* the nights and rain are left out of the turns instead */
+    h0 = mix32(0xCA7C0000u ^ time0, (uint32_t)cx * 0x9E3779B1u ^ (uint32_t)cz);
+    for (sy = W_SY0(w); sy < W_SY1(w); sy++) {
+        if (!c->sec[sy] || !section_grows(&c->sec[sy]->s)) continue;
+        for (i = 0; i < SEC_CELLS; i++) {
+            bid_t id = sec_get(&c->sec[sy]->s, i);
+            int base = state_base(id), rate, k, n;
+            int32_t x = cx * 16 + (i & 15), z = cz * 16 + ((i >> 4) & 15), y = sy * 16 + (i >> 8);
+            uint32_t h, turns;
+            if (!growable(id, base)) continue;
+            rate = base == B_WHEAT ? 1 : 3;              /* turns a cell gets in 4,096 ticks */
+            h = mix32(h0, (uint32_t)i * 0x85EBCA77u ^ (uint32_t)sy);
+            /* the turns that come while the sky lights plants enough (23 parts in 40 of a day), less the fifth of them
+             * grow_tick's pick gives a cell it has just had (measured in test_catchup182): 46 in 100 */
+            turns = (uint32_t)(((uint64_t)t * (uint32_t)rate * 46u) / 409600u);
+            if ((h % 409600u) < (uint32_t)(((uint64_t)t * (uint32_t)rate * 46u) % 409600u)) turns++;
+            n = turns > CATCH_TURNS ? CATCH_TURNS : (int)turns;
+            for (k = 0; k < n; k++) {
+                bid_t now = world_get(w, x, y, z);
+                if (now != id && !growable(now, state_base(now))) break;   /* a tree now, or gone */
+                id = now; base = state_base(id);
+                grow_cell(w, s, x, y, z, id, base, mix32(h, (uint32_t)k + 1));
+            }
+        }
+    }
+    s->time = time0; s->raining = rain0; s->thundering = thunder0;
+    s->hash = sim_mix(s->hash, 0xCA7C0000u ^ t);
+}
+
+/* each tick: columns leaving the 3 x 3 note the time; columns coming into it catch up */
+static void catch_up_area(World *w, Sim *s)
+{
+    Park *p = &w->park;
+    int i, j;
+    if (IN_NETHER(fx_floor(s->pl.x))) { p->last_on = 0; return; }
+    if (p->last_on && p->last_cx == s->area_cx && p->last_cz == s->area_cz) return;
+    if (p->last_on)
+        for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+            int32_t cx = p->last_cx + i, cz = p->last_cz + j;
+            const Column *c;
+            if (cx >= s->area_cx - 1 && cx <= s->area_cx + 1 && cz >= s->area_cz - 1 && cz <= s->area_cz + 1) continue;
+            if ((c = world_column(w, cx, cz)) && c->loaded && column_grows(w, c))
+                park_set_away(p, (uint64_t)(uint32_t)cx << 32 | (uint32_t)cz, s->time);
+        }
+    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        int32_t cx = s->area_cx + i, cz = s->area_cz + j;
+        uint32_t t0;
+        if (p->last_on && cx >= p->last_cx - 1 && cx <= p->last_cx + 1 && cz >= p->last_cz - 1 && cz <= p->last_cz + 1) continue;
+        if (park_take_away(p, (uint64_t)(uint32_t)cx << 32 | (uint32_t)cz, &t0)) catch_up_column(w, s, cx, cz, s->time - t0);
+    }
+    p->last_cx = s->area_cx; p->last_cz = s->area_cz; p->last_on = 1;
+}
+
+/* 1.8.2: after a sleep: the 3 x 3's plants and every furnace get the time that passed */
+static void furnace_tick(BlockEnt *e);
+void sim_catch_up_sleep(World *w, Sim *s, uint32_t t)
+{
+    int i, j;
+    uint32_t k;
+    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) catch_up_column(w, s, s->area_cx + i, s->area_cz + j, t);
+    for (i = 0; i < ENT_MAX; i++)
+        if (s->ent[i].kind == ENT_FURNACE) for (k = 0; k < t && k < 64u * 200u; k++) furnace_tick(&s->ent[i]);
+}
+
+/* 1.8.2: asleep, then morning: the time jumps to sunrise, the rain stops, the land near and the furnaces catch up; a
+ * hurt wakes the player at once, and so does what waits outside, if anything does */
+static uint32_t sleep_tick(World *w, Sim *s, int health0)
+{
+    uint32_t jump;
+    if (!s->sleeping) return 0;
+    if (s->health < health0 || !s->health || s->riding) { s->sleeping = 0; s->ambush = 0; return 0; }
+    if (++s->sleeping < SLEEP_TICKS) return 0;
+    s->sleeping = 0;
+    jump = (s->time / DAY_TICKS + 1) * DAY_TICKS - s->time;
+    s->time += jump;
+    weather_clear(w, s);
+    sim_catch_up_sleep(w, s, jump);
+    s->pl.y = FXI(s->bed_y) + 2048 + 1024;
+    if (s->ambush) {                                    /* outside: something is there when you wake */
+        int32_t bx = fx_floor(s->pl.x), by = fx_floor(s->pl.y), bz = fx_floor(s->pl.z), i;
+        static const int8_t D[4][2] = { { 2, 0 }, { -2, 0 }, { 0, 2 }, { 0, -2 } };
+        s->ambush = 0;
+        s->time = (s->time / DAY_TICKS) * DAY_TICKS - 600;   /* still the last of the night */
+        for (i = 0; i < 4; i++) {
+            Mob *m;
+            if (BLOCKS[world_get(w, bx + D[i][0], by, bz + D[i][1])].solid || BLOCKS[world_get(w, bx + D[i][0], by + 1, bz + D[i][1])].solid) continue;
+            if ((m = mob_add(s, MOB_ZOMBIE, bx + D[i][0], by, bz + D[i][1])) != NULL) { s->soft_hit = 200; s->say = SAY_AMBUSH; break; }
+        }
+        return 0;
+    }
+    s->hash = mix32(s->hash, 0xBED00001u ^ jump);
+    return SIM_EV_SLEPT;
+}
+
 uint32_t sim_step(World *w, Sim *s, const SimIn *in)
 {
     uint32_t ev = 0;
     TickInput t;
-    int pitch, i, open0, was_water, rode = s->riding;
+    int pitch, i, open0, was_water, rode = s->riding, health0 = s->health;
     fx32 x0, z0, rbx = 0, rby = 0, rbz = 0;
+    SimIn rest;
+    if (s->sleeping) {                                  /* 1.8.2: asleep, the player only looks about */
+        memset(&rest, 0, sizeof(rest));
+        rest.yaw = in->yaw; rest.pitch = in->pitch; rest.sel = in->sel; rest.held = (uint8_t)(in->held & SIM_PAUSED);
+        in = &rest;
+    }
+    s->say = SAY_NONE;
     if (rode) { rbx = s->mob[rode - 1].b.x; rby = s->mob[rode - 1].b.y; rbz = s->mob[rode - 1].b.z; }   /* 0.9.3 */
     if (!(in->held & SIM_PAUSED) && !sim_ready(w, s)) return SIM_EV_STALL;
-    if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); s->area_y0 = area_floor(w, s); }
+    if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); s->area_y0 = area_floor(w, s); catch_up_area(w, s); }
     if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
     if (s->has_bed && sim_ready(w, s) && s->pl.x == FXI(s->bed_x) + 2048 && s->pl.y == FXI(s->bed_y) + 2048
         && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
@@ -2657,6 +2831,8 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         }
     }
 
+    ev |= sleep_tick(w, s, health0);                    /* 1.8.2 */
+    if (s->soft_hit) s->soft_hit--;
     s->ticks++;
     s->time++;
     s->hash = mix32(mix32(mix32(s->hash, (uint32_t)s->pl.x), (uint32_t)s->pl.y), (uint32_t)s->pl.z);
@@ -2691,6 +2867,8 @@ uint32_t sim_digest(const Sim *s)
     h = mix32(h, s->food | ((uint32_t)s->tired << 8));
     h = mix32(mix_slots(h, s->armor, ARMOR_N), s->armor_carry);   /* 0.7.1 */
     if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
+    if (s->sleeping | s->spawn_fire | s->ambush | s->soft_hit)   /* 1.8.2: likewise */
+        h = mix32(h, s->sleeping | ((uint32_t)s->spawn_fire << 8) | ((uint32_t)s->ambush << 9) | ((uint32_t)s->soft_hit << 16));
     if (s->map_next) h = mix32(h, s->map_next);      /* 0.8.3: likewise only once a map has a number */
     if (s->burn) h = mix32(h, 0xF0000000u | s->burn);   /* 0.9: likewise only while the player burns */
     if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
@@ -2912,6 +3090,8 @@ void sim_pack(const Sim *s, uint8_t *o)
     for (i = 0; i < RS_BURN_MAX; i++) o[i] = (uint8_t)(s->rs_burn[i].y >> 8);
     o[RS_BURN_MAX] = (uint8_t)(s->bolt_y >> 8);
     o[RS_BURN_MAX + 1] = s->frost;                      /* 1.7.6 */
+    o[RS_BURN_MAX + 2] = s->sleeping; o[RS_BURN_MAX + 3] = s->spawn_fire; o[RS_BURN_MAX + 4] = s->ambush;   /* 1.8.2 */
+    ow_w16(o + RS_BURN_MAX + 5, s->soft_hit);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -3015,4 +3195,6 @@ void sim_unpack(Sim *s, const uint8_t *o)
     for (i = 0; i < RS_BURN_MAX; i++) s->rs_burn[i].y = (int16_t)((s->rs_burn[i].y & 0xFF) | (int8_t)o[i] * 256);
     s->bolt_y = (int16_t)((s->bolt_y & 0xFF) | (int8_t)o[RS_BURN_MAX] * 256);
     s->frost = o[RS_BURN_MAX + 1];                      /* 1.7.6 */
+    s->sleeping = o[RS_BURN_MAX + 2]; s->spawn_fire = o[RS_BURN_MAX + 3]; s->ambush = o[RS_BURN_MAX + 4];   /* 1.8.2 */
+    s->soft_hit = (uint16_t)ow_r16(o + RS_BURN_MAX + 5);
 }

@@ -1534,7 +1534,15 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_PORTAL) toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "The Ashlands" : "Back home");
     if ((ev & SIM_EV_EDGE) && !A.at_edge) toast(A.sim.limited ? "The edge of this Limited world" : "The edge of the world");   /* 1.2.3 */
     A.at_edge = (ev & SIM_EV_EDGE) != 0;
-    if (ev & SIM_EV_SLEPT) toast("Good morning! Your bed is your home now");   /* 0.8 */
+    if (ev & SIM_EV_SLEPT) toast("Good morning!");   /* 0.8; 1.8.2: the bed was home already */
+    switch (A.sim.say) {                            /* 1.8.2 */
+    case SAY_SPAWN_SET: toast("Spawn point set!"); break;
+    case SAY_SPAWN_RISK: toast("Spawn point set! Out here, sleep is a risk"); break;
+    case SAY_FIRE_OUT: toast("It's out: light it with flint and steel"); break;
+    case SAY_SLEEP_RISK: toast("Sleeping out in the open..."); break;
+    case SAY_AMBUSH: toast("Something woke you!"); break;
+    default: break;
+    }
     if (ev & SIM_EV_NO_SLEEP)
         toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "You can't sleep here"
               : sim_bed_time(&A.sim) ? "You may not rest now, there are monsters nearby" : "You can only sleep at night");
@@ -2452,6 +2460,14 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     }
 
     if (A.sim.frost) draw_frost(top, A.sim.frost);      /* 1.7.6 */
+    if (A.sim.sleeping) {                               /* 1.8.2: the eyes close, and open on the morning */
+        int k, n = top->w * top->h, f = A.sim.sleeping * 2 > SLEEP_TICKS ? 31 : A.sim.sleeping * 62 / SLEEP_TICKS;
+        for (k = 0; k < n; k++) {
+            uint16_t c = top->px[k];
+            int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
+            top->px[k] = (uint16_t)((r * (31 - f) / 31) | (g * (31 - f) / 31) << 5 | (b * (31 - f) / 31) << 10 | (c & 0x8000));
+        }
+    }
     /* crosshair and status */
     fill(top, top->w / 2 - 4, top->h / 2, 9, 1, COL(31, 31, 31));
     fill(top, top->w / 2, top->h / 2 - 4, 1, 9, COL(31, 31, 31));
@@ -2685,7 +2701,7 @@ static const item_t ITEM_ROWS[] = {
     B_RAW_IRON_BLOCK, B_RAW_GOLD_BLOCK, B_RAW_COPPER_BLOCK,
     GROUP(G_HOME),
     B_TABLE, B_FURNACE, B_STONECUTTER, B_CHEST, B_BED, B_JUKEBOX, B_NOTE_BLOCK, ROW,
-    B_TORCH, B_LAMP, B_JACK_O_LANTERN, ROW,
+    B_TORCH, B_LAMP, B_JACK_O_LANTERN, B_CAMPFIRE, ROW,
     B_LADDER, B_PAINTING, ROW,
     I_DISC_13, I_DISC_CAT,
     GROUP(G_COLOR),
