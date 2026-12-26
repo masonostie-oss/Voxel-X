@@ -30,9 +30,9 @@
 #define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
 #define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
 #define SEA_LEVEL    63
-#define GEN_VERSION  9                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+#define GEN_VERSION  10               /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
-                                       * 1.6: 9, tall, y -96 to 287 (GEN_TALL).
+                                       * 1.6: 9, tall, y -96 to 287 (GEN_TALL). 1.7: 10, terrain 9's land with about 40 lands.
                                        * Later terrains: the menu scene
                                        * (app/pano.h) is drawn from PANO_GEN: raise it, pick a place and make title-pic again */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
@@ -511,8 +511,18 @@ int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 b
 enum { BIOME_RAINFOREST = BIOME_COUNT, BIOME_SWAMP, BIOME_SEASONAL_FOREST, BIOME_SAVANNA, BIOME_SHRUBLAND, BIOME_TAIGA,
        BIOME_TUNDRA, BIOME_ICE_DESERT, BIOME_RIVER, BIOME_BEACH, BIOME_ALL };
 int  gen_biome_at(uint64_t seed, int gen, int32_t x, int32_t z);   /* 0.9.5: that version's biome (plains for classic) */
+/* 1.7.2: terrain 10's lands, after Beta's (made only by terrain 10; their rows say which of Beta's they follow where
+ * nothing of their own is set, Land.base) */
+enum { LAND_MEADOW = BIOME_ALL, LAND_SUNFLOWER_PLAINS, LAND_FLOWER_FOREST, LAND_BIRCH_FOREST, LAND_TALL_BIRCH, LAND_DARK_FOREST,
+       LAND_JUNGLE, LAND_SPARSE_JUNGLE, LAND_BAMBOO_JUNGLE, LAND_SAVANNA_PLATEAU, LAND_WINDSWEPT_SAVANNA,
+       LAND_BADLANDS, LAND_WOODED_BADLANDS, LAND_ERODED_BADLANDS, LAND_SNOWY_TAIGA, LAND_OLD_PINE, LAND_OLD_SPRUCE,
+       LAND_ICE_SPIKES, LAND_GROVE, LAND_SNOWY_SLOPES, LAND_WINDSWEPT_HILLS, LAND_GRAVELLY_HILLS, LAND_WINDSWEPT_FOREST,
+       LAND_JAGGED_PEAKS, LAND_FROZEN_PEAKS, LAND_STONY_PEAKS, LAND_SNOWY_BEACH, LAND_STONY_SHORE, LAND_FROZEN_RIVER,
+       LAND_MUSHROOM_FIELDS, LAND_ALL };
+/* 1.7.2: the trees a land grows (terrain 10): Beta's lands keep their own ways (MIX_BETA) */
+enum { MIX_BETA, MIX_OAK, MIX_FOREST, MIX_BIRCH, MIX_TALL_BIRCH, MIX_DARK, MIX_JUNGLE, MIX_BAMBOO, MIX_ACACIA, MIX_SPRUCE,
+       MIX_PINE, MIX_MIXED };
 /* 1.7.1: one row for each land (land.c) */
-#define LAND_ALL BIOME_ALL
 enum { LF_SNOWY = 1, LF_DRY = 2, LF_WOLVES = 4, LF_GRASSY = 8 };   /* snow falls and still water freezes; no rain or snow;
                                                                    * wolves can spawn; grass can carry trees and plants */
 typedef struct {
@@ -521,6 +531,8 @@ typedef struct {
     uint8_t trees;                    /* terrain 6 on: trees per 5 x 5 cell, in percent */
     int16_t grass, flowers;           /* terrain 6 on: tall grass and ferns, and flowers, per mille of grass tops */
     uint8_t rgb[2][3];                /* grass, then leaves, 0..255 (tint.c) */
+    uint8_t base;                     /* 1.7.2: the Beta land whose rules it follows where it has none of its own */
+    uint8_t mix;                      /* 1.7.2: its trees (MIX_*) */
 } Land;
 extern const Land LANDS[LAND_ALL];
 const Land *land_of(int b);           /* any number: an unknown one is the Plains */

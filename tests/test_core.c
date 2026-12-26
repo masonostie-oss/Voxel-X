@@ -7560,6 +7560,40 @@ static void test_deep165(void)
     }
 }
 
+/* 1.7.2: terrain 10's lands: every one turns up within 6,000 blocks of the start in 9 of 10 seeds, and no hot land lies
+ * within 64 blocks of a snowy one */
+static int hot_land(int b) { int B = LANDS[b].base; return B == BIOME_DESERT || B == BIOME_SAVANNA || B == BIOME_RAINFOREST; }
+static void test_lands172(void)
+{
+    static uint8_t seen[LAND_ALL];
+    int s, i, j, b, bad = 0, missing = 0, kinds = 0, rows = 1;
+    for (b = 0; b < LAND_ALL; b++) rows &= LANDS[b].name != NULL && LANDS[b].base < BIOME_ALL && LANDS[LANDS[b].base].base == LANDS[b].base;
+    CHECK(rows, "1.7.2: every land has a row, following one of Beta's");
+    for (s = 0; s < 10; s++) {
+        static uint8_t here[LAND_ALL];
+        memset(here, 0, sizeof(here));
+        for (j = -93; j <= 93; j++) for (i = -93; i <= 93; i++) {
+            int32_t x = i * 64, z = j * 64;
+            b = gen_biome_at(1000 + (uint64_t)s * 7919, 10, x, z);
+            here[b] = 1;
+            if (hot_land(b) && !(i & 3) && !(j & 3)) {
+                static const int8_t DX[8] = { 64, -64, 0, 0, 45, -45, 45, -45 }, DZ[8] = { 0, 0, 64, -64, 45, 45, -45, -45 };
+                int d;
+                for (d = 0; d < 8; d++) bad += (LANDS[gen_biome_at(1000 + (uint64_t)s * 7919, 10, x + DX[d], z + DZ[d])].flags & LF_SNOWY) != 0;
+            }
+        }
+        for (b = 0; b < LAND_ALL; b++) seen[b] += here[b];
+    }
+    for (b = 0; b < LAND_ALL; b++) {
+        if (b == BIOME_SNOWY || b == BIOME_MOUNTAINS) continue;   /* terrain 2's own */
+        kinds++;
+        if (seen[b] < 9) { printf("  %s in %d of 10 seeds\n", LANDS[b].name, seen[b]); missing++; }
+    }
+    printf("  1.7.2: terrain 10 has %d lands, each found within 6,000 blocks in 9 of 10 seeds but %d; %d hot spots beside snow\n", kinds, missing, bad);
+    CHECK(kinds >= 40 && !missing, "1.7.2: every land turns up within 6,000 blocks of the start in 9 of 10 seeds");
+    CHECK(!bad, "1.7.2: no hot land within 64 blocks of snow");
+}
+
 static void test_terrain163(void)
 {
     static bid_t out[SEC_CELLS];
@@ -8220,6 +8254,7 @@ int main(void)
     test_terrain163();
     test_tools164();
     test_deep165();
+    test_lands172();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
