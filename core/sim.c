@@ -2668,6 +2668,7 @@ static void catch_up_area(World *w, Sim *s)
 
 /* 1.8.2: after a sleep: the 3 x 3's plants and every furnace get the time that passed */
 static void furnace_tick(BlockEnt *e);
+static void ents_tick(World *w, Sim *s);
 void sim_catch_up_sleep(World *w, Sim *s, uint32_t t)
 {
     int i, j;
@@ -2835,6 +2836,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
+    ents_tick(w, s);                                    /* 1.9: far ones wait, near ones come back */
     ev |= falls_tick(w, s);
     rs_plates_tick(w, s);                               /* 0.7 */
     ev |= portal_tick(w, s);
@@ -3020,6 +3022,78 @@ static const uint8_t *get_slots(const uint8_t *o, Slot *k, int n)
     int i;
     for (i = 0; i < n; i++, o += 6) { k[i].item = (item_t)ow_r16(o); k[i].count = o[2]; k[i].pad = 0; k[i].used = (uint16_t)ow_r16(o + 4); }
     return o;
+}
+
+/* 1.9: chests, furnaces, signs and the rest more than ENT_GO blocks away (across the ground) wait in World.park, as they
+ * were, and come back once the player is within ENT_BACK, so a world can hold any number of them and the 1,024 in Sim
+ * are the ones near. ENT_GO is past the PC's farthest view, so a sign in sight keeps its words. A storage cart's record
+ * (off the map) stays. A furnace that comes back gets the ticks it was away, one by one until it has nothing left to
+ * do, so it gives what it would have given burning all along. Twice a second, from distances alone, so the PC and the
+ * DSi do it on the same tick */
+#define ENT_GO   192
+#define ENT_BACK 176
+static void ent_park_pack(const BlockEnt *e, uint32_t time, uint8_t *o)
+{
+    ow_w32(o, (uint32_t)e->x); ow_w32(o + 4, (uint32_t)e->z); o[8] = (uint8_t)e->y; o[9] = e->kind;
+    ow_w16(o + 10, e->burn); ow_w16(o + 12, e->burn_max); ow_w16(o + 14, e->cook);
+    o = put_slots(o + 16, e->s, CHEST_N);
+    o[0] = (uint8_t)(e->y >> 8);
+    ow_w32(o + 1, time);
+}
+static uint32_t ent_park_unpack(BlockEnt *e, const uint8_t *o)
+{
+    memset(e, 0, sizeof(*e));
+    e->x = (int32_t)ow_r32(o); e->z = (int32_t)ow_r32(o + 4); e->kind = o[9];
+    e->burn = (uint16_t)ow_r16(o + 10); e->burn_max = (uint16_t)ow_r16(o + 12); e->cook = (uint16_t)ow_r16(o + 14);
+    e->y = (int16_t)(o[8] | (int8_t)o[16 + CHEST_N * 6] * 256);
+    get_slots(o + 16, e->s, CHEST_N);
+    return ow_r32(o + 16 + CHEST_N * 6 + 1);
+}
+static void furnace_away(BlockEnt *e, uint32_t t)
+{
+    uint32_t k;
+    for (k = 0; k < t && k < 4000000u; k++) {
+        if (!e->burn && !e->cook) {                     /* cold: one tick shows whether it would ever light again */
+            BlockEnt was = *e;
+            furnace_tick(e);
+            if (!memcmp(&was, e, sizeof(was))) break;
+        } else furnace_tick(e);
+    }
+}
+static void ents_tick(World *w, Sim *s)
+{
+    Park *p = &w->park;
+    int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z);
+    uint32_t k;
+    int i, free_at = 0;
+    if (s->ticks % 10 != 7) return;
+    for (i = 0; i < ENT_MAX; i++) {
+        BlockEnt *e = &s->ent[i];
+        uint8_t r[PARK_ENT_BYTES];
+        int64_t dx, dz;
+        if (!e->kind || e->kind == ENT_CART) continue;
+        dx = e->x - px; dz = e->z - pz;
+        if (dx * dx + dz * dz <= (int64_t)ENT_GO * ENT_GO) continue;
+        ent_park_pack(e, s->time, r);
+        if (!park_add_ent(p, r)) break;                 /* no memory: it stays */
+        s->hash = sim_mix(s->hash, 0x9C000000u | e->kind);
+        memset(e, 0, sizeof(*e));
+    }
+    for (k = 0; k < p->ent_n; ) {
+        const uint8_t *r = p->ent + (size_t)k * PARK_ENT_BYTES;
+        int64_t dx = (int32_t)ow_r32(r) - px, dz = (int32_t)ow_r32(r + 4) - pz;
+        BlockEnt *e;
+        uint32_t left;
+        if (dx * dx + dz * dz > (int64_t)ENT_BACK * ENT_BACK) { k++; continue; }
+        while (free_at < ENT_MAX && s->ent[free_at].kind) free_at++;
+        if (free_at >= ENT_MAX) return;                 /* no room near: it waits on */
+        e = &s->ent[free_at];
+        left = ent_park_unpack(e, r);
+        if (e->kind == ENT_FURNACE) { furnace_away(e, s->time - left); furnace_look(w, e); }
+        s->hash = sim_mix(s->hash, 0x9D000000u | e->kind);
+        memmove(p->ent + (size_t)k * PARK_ENT_BYTES, p->ent + (size_t)(k + 1) * PARK_ENT_BYTES, (size_t)(p->ent_n - k - 1) * PARK_ENT_BYTES);
+        p->ent_n--;
+    }
 }
 
 void sim_pack(const Sim *s, uint8_t *o)

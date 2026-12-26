@@ -1048,7 +1048,7 @@ static int group_of(int kind);
 /* (1.5's pen guard, which kept up to 8 penned animals in their slots, is gone: every animal now waits where it was) */
 #define PARK_GO   96                  /* an animal, vehicle or tame one farther than this goes to wait */
 #define PARK_BACK 80                  /* and comes back once the player is this near */
-void park_clear(Park *p) { p->n = 0; p->herd_n = 0; p->away_n = 0; p->last_on = 0; }
+void park_clear(Park *p) { p->n = 0; p->herd_n = 0; p->away_n = 0; p->last_on = 0; p->ent_n = 0; }
 
 static int away_find(const Park *p, uint64_t key, uint32_t *at)
 {
@@ -1088,7 +1088,20 @@ int park_take_away(Park *p, uint64_t key, uint32_t *t)
     p->away_n--;
     return 1;
 }
-void park_free(Park *p) { free(p->rec); free(p->herd); free(p->away); free(p->away_t); memset(p, 0, sizeof(*p)); }
+void park_free(Park *p) { free(p->rec); free(p->herd); free(p->away); free(p->away_t); free(p->ent); memset(p, 0, sizeof(*p)); }
+/* 1.9: a block entity waiting far away */
+int park_add_ent(Park *p, const uint8_t *rec)
+{
+    if (p->ent_n >= p->ent_cap) {
+        uint32_t cap = p->ent_cap < 64 ? 64 : p->ent_cap + p->ent_cap / 2;
+        uint8_t *e = (uint8_t *)realloc(p->ent, (size_t)cap * PARK_ENT_BYTES);
+        if (!e) return 0;
+        p->ent = e; p->ent_cap = cap;
+    }
+    memcpy(p->ent + (size_t)p->ent_n * PARK_ENT_BYTES, rec, PARK_ENT_BYTES);
+    p->ent_n++;
+    return 1;
+}
 void park_swap(Park *a, Park *b) { Park t = *a; *a = *b; *b = t; }
 static int park_room(Park *p, uint32_t n);
 int park_copy(Park *to, const Park *from)
@@ -1105,13 +1118,14 @@ int park_copy(Park *to, const Park *from)
     if (from->herd_n) memcpy(to->herd, from->herd, sizeof(uint64_t) * from->herd_n);
     to->herd_n = from->herd_n;
     { uint32_t i; for (i = 0; i < from->away_n; i++) if (!park_set_away(to, from->away[i], from->away_t[i])) { park_clear(to); return 0; } }
+    { uint32_t i; for (i = 0; i < from->ent_n; i++) if (!park_add_ent(to, from->ent + (size_t)i * PARK_ENT_BYTES)) { park_clear(to); return 0; } }   /* 1.9 */
     return 1;
 }
 
 /* "PK", the creatures (u32 count, PARK_BYTES each), the herds' columns (u32 count, two i32 each) */
 uint32_t park_write(const Park *p, uint8_t *o)
 {
-    uint32_t n = 2 + 4 + p->n * PARK_BYTES + 4 + p->herd_n * 8 + 4 + p->away_n * 12, i;
+    uint32_t n = 2 + 4 + p->n * PARK_BYTES + 4 + p->herd_n * 8 + 4 + p->away_n * 12 + 4 + p->ent_n * PARK_ENT_BYTES, i;   /* 1.9: the block entities */
     if (!o) return n;
     o[0] = 'P'; o[1] = 'K';
     ow_w32(o + 2, p->n);
@@ -1124,6 +1138,9 @@ uint32_t park_write(const Park *p, uint8_t *o)
     for (i = 0; i < p->away_n; i++) {
         ow_w32(o + 4 + i * 12, (uint32_t)(p->away[i] >> 32)); ow_w32(o + 8 + i * 12, (uint32_t)p->away[i]); ow_w32(o + 12 + i * 12, p->away_t[i]);
     }
+    o += 4 + p->away_n * 12;                            /* 1.9: the block entities waiting far away */
+    ow_w32(o, p->ent_n);
+    if (p->ent_n) memcpy(o + 4, p->ent, (size_t)p->ent_n * PARK_ENT_BYTES);
     return n;
 }
 
@@ -1150,6 +1167,18 @@ int park_read(Park *p, const uint8_t *b, uint32_t len)
         if (a2 > (len - 4) / 12) return 0;
         for (i = 0; i < a2; i++)
             if (!park_set_away(p, (uint64_t)ow_r32(b + 4 + i * 12) << 32 | ow_r32(b + 8 + i * 12), ow_r32(b + 12 + i * 12))) return 0;
+        len -= 4 + a2 * 12;
+        b += 4 + a2 * 12;
+        if (len >= 4) {                                 /* 1.9: the block entities */
+            uint32_t e = ow_r32(b);
+            if (e > (len - 4) / PARK_ENT_BYTES) return 0;
+            for (i = 0; i < e; i++) {
+                const uint8_t *r = b + 4 + (size_t)i * PARK_ENT_BYTES;
+                if (!r[9] || r[9] > ENT_GRAVE2) continue;   /* a kind this build does not know: left out */
+                if (!park_add_ent(p, r)) return 0;
+            }
+            return (int)(10 + n * PARK_BYTES + h * 8 + 4 + a2 * 12 + 4 + e * PARK_ENT_BYTES);
+        }
         return (int)(10 + n * PARK_BYTES + h * 8 + 4 + a2 * 12);
     }
     return (int)(10 + n * PARK_BYTES + h * 8);

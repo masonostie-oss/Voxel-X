@@ -696,7 +696,7 @@ static void test_sim(World *a)
     int complete = 0, r;
     FILE *f;
     long size;
-    static uint8_t file[400000];             /* 0.8.3: the start state holds 1024 block entities, about 194 KB */
+    static uint8_t file[600000];             /* 0.8.3: the start state holds 1024 block entities, about 194 KB; 1.9: and 256 KB for what waits far away */
     Sim s;
     SimIn in;
 
@@ -8337,6 +8337,69 @@ static void goon_in(SimIn *in, int t)
     if ((t / 60) % 4 == 1) in->held = in->press = SIM_BREAK;
     if (t % 150 == 7) in->press = SIM_PLACE;
 }
+/* 1.9: chests, furnaces and signs far away wait in the world's own list and come back as they were; a furnace that
+ * waited gives exactly what one burning near you gives; 5,000 of them in one world save and load */
+static void test_ents19(void)
+{
+    World *wa = goon_land(), *wb = goon_land();
+    static Sim a, b;
+    static Save sv;
+    static Snap none;
+    static uint8_t want[5000 * PARK_ENT_BYTES];
+    WorldMeta m;
+    SimIn in;
+    int t, k, i, parked, fa = -1, fb = -1, ca = -1, cb = -1, furn_same, chest_same, n5000;
+    int32_t y = gen_surface(13, GEN_VERSION, 0, 0) + 1;
+    memset(&in, 0, sizeof(in));
+    sim_init(&a, 1);
+    a.time = 1000;
+    a.pl.x = FXI(0) + 2048; a.pl.y = FXI(y); a.pl.z = FXI(0) + 2048;
+    a.ent[0].kind = ENT_FURNACE; a.ent[0].x = 3; a.ent[0].y = (int16_t)y; a.ent[0].z = 3;
+    a.ent[0].s[FURN_IN].item = B_IRON_ORE; a.ent[0].s[FURN_IN].count = 20;
+    a.ent[0].s[FURN_FUEL].item = I_COAL; a.ent[0].s[FURN_FUEL].count = 2;
+    a.ent[1].kind = ENT_CHEST; a.ent[1].x = 5; a.ent[1].y = (int16_t)y; a.ent[1].z = 5;
+    a.ent[1].s[4].item = I_APPLE; a.ent[1].s[4].count = 7;
+    b = a;
+    b.ent[0].x += 400; b.ent[1].x += 400;               /* the same two, far off */
+    for (t = 0; t < 3500; t++) { sim_step(wa, &a, &in); sim_step(wb, &b, &in); }
+    parked = wb->park.ent_n == 2 && !b.ent[0].kind && !b.ent[1].kind && wa->park.ent_n == 0 && a.ent[0].kind == ENT_FURNACE;
+    for (k = 0; k < (int)wb->park.ent_n; k++) {          /* and now the player is near them */
+        uint8_t *r = wb->park.ent + (size_t)k * PARK_ENT_BYTES;
+        ow_w32(r, (uint32_t)((int32_t)ow_r32(r) - 400));
+    }
+    for (t = 0; t < 30; t++) { sim_step(wa, &a, &in); sim_step(wb, &b, &in); }
+    for (i = 0; i < ENT_MAX; i++) {
+        if (a.ent[i].kind == ENT_FURNACE) fa = i;
+        if (b.ent[i].kind == ENT_FURNACE) fb = i;
+        if (a.ent[i].kind == ENT_CHEST) ca = i;
+        if (b.ent[i].kind == ENT_CHEST) cb = i;
+    }
+    furn_same = fa >= 0 && fb >= 0 && !memcmp(&a.ent[fa], &b.ent[fb], sizeof(BlockEnt)) && a.ent[fa].s[FURN_OUT].count == 16;
+    chest_same = ca >= 0 && cb >= 0 && !memcmp(&a.ent[ca], &b.ent[cb], sizeof(BlockEnt)) && wb->park.ent_n == 0;
+    printf("  1.9 far block entities: waited %d, furnace the same %d (%d made), chest the same %d\n", parked, furn_same,
+           fa >= 0 ? a.ent[fa].s[FURN_OUT].count : -1, chest_same);
+    CHECK(parked && furn_same && chest_same, "1.9: far chests and furnaces wait and come back as they would have been");
+    memset(&m, 0, sizeof(m));                           /* 5,000 waiting chests, saved and read back */
+    m.seed = 13; strcpy(m.name, "Chests");
+    mkdir(TS_DIR "_ents", 0777); snap_put(&none, TS_DIR "_ents");
+    CHECK(save_create(&sv, TS_DIR "_ents", &m), "1.9: a world for 5,000 chests");
+    park_clear(&sv.park);
+    for (i = 0; i < 5000; i++) {
+        uint8_t *r = want + (size_t)i * PARK_ENT_BYTES;
+        memset(r, 0, PARK_ENT_BYTES);
+        ow_w32(r, (uint32_t)(1000 + i * 3)); ow_w32(r + 4, (uint32_t)(-2000 - i)); r[8] = 70; r[9] = ENT_CHEST;
+        ow_w16(r + 16, I_APPLE); r[18] = (uint8_t)(i % 64 + 1);
+        ow_w32(r + PARK_ENT_BYTES - 4, (uint32_t)i);
+        park_add_ent(&sv.park, r);
+    }
+    CHECK(save_checkpoint(&sv, wb, &b) && save_open(&sv, TS_DIR "_ents"), "1.9: saved and read back");
+    n5000 = sv.park.ent_n == 5000 && !memcmp(sv.park.ent, want, sizeof(want));
+    printf("  1.9 5,000 chests far away: saved and read back %d\n", n5000);
+    CHECK(n5000, "1.9: 5,000 chests waiting far away save and load");
+    park_free(&sv.park);
+    free(wa); free(wb);
+}
+
 static void test_goon184(void)
 {
     World *wa = goon_land(), *wb = goon_land();
@@ -9286,6 +9349,7 @@ int main(void)
     test_night183();
     test_night184();
     test_goon184();
+    test_ents19();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
