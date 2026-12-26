@@ -408,12 +408,23 @@ static void test_save(World *a, World *b)
     sim.armor[1].item = I_IRON_CHEST; sim.armor[1].count = 1; sim.armor[1].used = 5;   /* 0.7.1: what the player wears */
     sim.armor[3].item = I_DIAMOND_BOOTS; sim.armor[3].count = 1; sim.armor_carry = 13;
     sim.has_bed = 1; sim.bed_x = -7; sim.bed_y = 66; sim.bed_z = 9;   /* 0.8: slept in a bed */
+    {                                                   /* 1.8.1: a cow waiting far away, and a column whose herd came */
+        uint8_t rec[PARK_BYTES];
+        memset(rec, 0, sizeof(rec));
+        ow_w32(rec, (uint32_t)FXI(900)); rec[29] = MOB_COW; rec[30] = 7;
+        park_clear(&a->park);
+        park_add_bytes(&a->park, rec);
+        park_add_herd(&a->park, (uint64_t)(uint32_t)-5 << 32 | 9u);
+        s.live = &a->park;
+    }
     CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
     before = disk_state(b, TS_DIR, &q);
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
     CHECK(q.x == FXI(3) && q.y == FXI(-2) && q.yaw == 40000 && q.pitch == -1200, "player position");
     CHECK(world_get(b, 1, 70, 1) == log_x && world_get(b, -3, 70, -3) == log_x, "block state kept");
     CHECK(save_open(&s, TS_DIR) && inv_count(&s.sim.inv, B_LOG) == 200 && s.sim.inv.sel == 4, "inventory");
+    CHECK(s.park.n == 1 && s.park.rec[29] == MOB_COW && s.park.rec[30] == 7 && ow_r32(s.park.rec) == (uint32_t)FXI(900)
+          && s.park.herd_n == 1 && s.park.herd[0] == ((uint64_t)(uint32_t)-5 << 32 | 9u), "1.8.1: the creatures waiting far away are kept");
     CHECK(s.sim.portal == 37 && s.sim.port_cool == 1 && s.sim.port_build == 1, "time in a portal kept");
     CHECK(s.sim.armor[1].item == I_IRON_CHEST && s.sim.armor[1].used == 5 && s.sim.armor[3].item == I_DIAMOND_BOOTS
           && !s.sim.armor[0].count && s.sim.armor_carry == 13, "armor kept");
@@ -2507,13 +2518,13 @@ static void test_left081(void)
     s.ticks = 1000;
     {                                                   /* and the ones that spawn on their own get them: a grass plain */
         int col = 0, yy;
-        for (z = -16; z < 32; z++) for (x = -16; x < 32; x++) {
+        for (z = -40; z < 48; z++) for (x = -40; x < 48; x++) {   /* 1.8.1: they come 24 or more away, behind you */
             world_set(w, x, 100, z, B_GRASS);
             for (yy = 101; yy < WORLD_H; yy++) if (world_get(w, x, yy, z) != B_AIR) world_set(w, x, yy, z, B_AIR);
         }
         fill(w);
         STAND(8, 4);
-        for (i = 0; i < 6000 && sheep < 40; i++) {
+        for (i = 0; i < 40000 && sheep < 8; i++) {   /* 1.8.1: they come more seldom, and only out of sight */
             s.time = 1000; s.health = 20; s.food = 20;
             sim_step(w, &s, &in);
             for (k = 0; k < MOB_MAX; k++) {
@@ -5453,7 +5464,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0xE14AFDD6u,   /* 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0x9234A068u,   /* 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -7907,6 +7918,49 @@ static void test_snow176(void)
     CHECK(coats[1] && coats[2] && coats[3] && coats[4], "1.7.6: wolves wear pale, black, brown and sandy coats by their land");
 }
 
+/* 1.8.1: new land comes with herds: walking east across terrain 10, a herd now and then, none nearer than 24 blocks
+ * when it comes, the same every time */
+static void test_herds181(void)
+{
+    World *w = new_world(2, 4500);
+    Sim s;
+    SimIn in;
+    int k, i, run, herds[2] = { 0, 0 }, animals[2] = { 0, 0 }, near = 0;
+    uint32_t dig[2];
+    for (run = 0; run < 2; run++) {
+        sim_init(&s, 0);
+        memset(&in, 0, sizeof(in));
+        world_reset(w, 4242, NULL);
+        world_set_height(w, TALL_Y0, TALL_HEIGHT);
+        w->gen = 10;
+        for (k = 0; k < 40; k++) {
+            int32_t x = k * 16 + 8, z = 8;
+            world_set_center(w, floor_shift(x, 4), floor_shift(z, 4));
+            world_set_eye(w, gen_surface(4242, 10, x, z));
+            fill(w);
+            s.pl.x = FXI(x) + 2048; s.pl.z = FXI(z) + 2048; s.pl.y = FXI(gen_surface(4242, 10, x, z) + 1);
+            s.pl.vx = s.pl.vy = s.pl.vz = 0; s.pl.yaw = 16384;   /* looking east, the way it walks */
+            s.health = 20; s.food = 20; s.time = 1000;
+            for (i = 0; i < 20; i++) {
+                int before[MOB_MAX], m;
+                for (m = 0; m < MOB_MAX; m++) before[m] = s.mob[m].health != 0;
+                sim_step(w, &s, &in);
+                for (m = 0; m < MOB_MAX; m++) if (!before[m] && s.mob[m].health) {
+                    int64_t dx = fx_floor(s.mob[m].b.x) - fx_floor(s.pl.x), dz = fx_floor(s.mob[m].b.z) - fx_floor(s.pl.z);
+                    animals[run]++;
+                    if (dx * dx + dz * dz < 20 * 20) near++;
+                }
+            }
+        }
+        herds[run] = (int)w->park.herd_n;
+        dig[run] = sim_digest(&s);
+    }
+    printf("  1.8.1: walking 640 blocks east, %d herds, %d animals came (%d nearer than 20), the same twice %d\n",
+           herds[0], animals[0], near, dig[0] == dig[1] && herds[0] == herds[1] && animals[0] == animals[1]);
+    CHECK(herds[0] >= 2 && animals[0] >= 4 && !near && dig[0] == dig[1], "1.8.1: new land has herds, found, never next to you, the same every time");
+    free(w);
+}
+
 /* 1.7: the DSi's busiest view standing in each of terrain 10's lands, as plat/ds draws it, under its 1,386 faces */
 static void test_lands_dsi17(void)
 {
@@ -8350,32 +8404,24 @@ static void test_woods15(void)
     }
     CHECK(boat_ok, "1.5: a chest boat of jungle wood holds things, and breaks into its boat, its chest and what it held");
 
-    {   /* a penned animal stays: a cow in a fence ring is marked and kept when the player is far; with the gate open it isn't */
-        Mob *cow, *free_cow;
-        int32_t x, z;
-        int penned, freed, still, gone;
-        for (z = 12; z <= 18; z++) for (x = 8; x <= 14; x++) for (i = 101; i < 106; i++) world_set(w, x, i, z, 0);
-        for (z = 13; z <= 17; z++) for (x = 9; x <= 13; x++)
-            if (x == 9 || x == 13 || z == 13 || z == 17) sim_set_block(w, &s, x, 101, z, B_FENCE);
-        sim_set_block(w, &s, 11, 101, 13, (bid_t)state_with(B_OAK_GATE, "facing=south,open=false"));
+    {   /* 1.8.1: an animal far from you waits where it was, and comes back when you're near; a monster just goes */
+        Mob *cow, *zom;
+        int parked, back = 0, gone;
+        uint32_t k0 = w->park.n, k;
         memset(s.mob, 0, sizeof(s.mob));
         s.pl.x = FXI(4) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
         cow = mob_add(&s, MOB_COW, 11, 101, 15);
-        free_cow = mob_add(&s, MOB_COW, 2, 101, 20);
-        step_n(w, &s, &in, 205);
-        penned = cow && cow->health && (cow->size & MS_PENNED) && free_cow && !(free_cow->size & MS_PENNED);
-        sim_set_block(w, &s, 11, 101, 13, (bid_t)state_with(B_OAK_GATE, "facing=south,open=true"));
-        step_n(w, &s, &in, 105);
-        freed = !(cow->size & MS_PENNED);
-        sim_set_block(w, &s, 11, 101, 13, (bid_t)state_with(B_OAK_GATE, "facing=south,open=false"));
-        cow->b.x = FXI(11) + 2048; cow->b.z = FXI(15) + 2048;
-        step_n(w, &s, &in, 105);
-        cow->b.x += FXI(200); free_cow->b.x += FXI(200);   /* as good as a trip far away: the free cow goes, the penned one waits */
+        zom = mob_add(&s, MOB_ZOMBIE, 2, 101, 20);
+        step_n(w, &s, &in, 5);
+        cow->b.x += FXI(200); zom->b.x += FXI(200);    /* as good as a trip far away */
         step_n(w, &s, &in, 3);
-        still = cow->health != 0;
-        gone = !free_cow->health;
-        printf("  woods 1.5: penned %d, gate open frees it %d, kept far %d, the free cow gone %d\n", penned, freed, still, gone);
-        CHECK(penned && freed && still && gone, "1.5: a penned cow is kept when you go far, a free one isn't; an open gate ends the pen");
+        parked = !cow->health && w->park.n == k0 + 1 && w->park.rec[(size_t)k0 * PARK_BYTES + 29] == MOB_COW;
+        gone = !zom->health && w->park.n == k0 + 1;
+        if (parked) ow_w32(w->park.rec + (size_t)k0 * PARK_BYTES, (uint32_t)(FXI(11) + 2048));   /* and back near you */
+        step_n(w, &s, &in, 20);
+        for (k = 0; k < MOB_MAX; k++) back += s.mob[k].health && s.mob[k].kind == MOB_COW;
+        printf("  1.8.1: a far cow waits %d and comes back %d, a far zombie is gone %d\n", parked, back, gone);
+        CHECK(parked && gone && back == 1 && w->park.n == k0, "1.8.1: a far animal waits, comes back, and a monster goes");
     }
     printf("1.5 woods ok\n");
     free(w);
@@ -8636,6 +8682,7 @@ int main(void)
     test_trees175();
     test_snow176();
     test_lands_dsi17();
+    test_herds181();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

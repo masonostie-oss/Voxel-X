@@ -2741,7 +2741,7 @@ uint32_t sim_scripted(World *w, const char *record_to)
     slots_add(sp->inv.s, INV_N, I_APPLE, 2);
     sp->health = 14;
     sp->food = 12;
-    if (record_to) recording = rec_start(&rec, record_to, w->seed, w->gen, sp);
+    if (record_to) recording = rec_start(&rec, record_to, w->seed, w->gen, sp, &w->park);
     for (t = 0; t < 1200; t++) {
         in.press = 0; in.op = 0; in.a = in.b = 0; in.craft = 0;
         if (t < 600) {

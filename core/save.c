@@ -98,8 +98,10 @@ static void save_clear(Save *s)
     LevelRegion *lv = s->lv;
     SecLoc *secs = s->secs;
     int cap = s->lv_cap, rows = s->secs_rows;
+    Park pk = s->park;                                  /* 1.8.1: its memory is kept, emptied */
     memset(s, 0, sizeof(*s));
     s->lv = lv; s->lv_cap = cap; s->secs = secs; s->secs_rows = rows;
+    s->park = pk; park_clear(&s->park);
 }
 
 /* 1.2.3: the regions' section tables, sized by the world's height in world.meta (-96 to 287 at most since 1.6; 0 to 127 for
@@ -391,7 +393,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     const Player *p = &sim->pl;
     NameTab t;
     int i, pass, nent = 0;
-    if (!rec_room(12u * (uint32_t)nlv + PAY_MAX)) return 0;   /* 1.2.3: 0 = no room, and no commit */
+    const Park *pk = s->live ? s->live : &s->park;     /* 1.8.1: the world's, or as opened */
+    if (!rec_room(12u * (uint32_t)nlv + PAY_MAX + park_write(pk, NULL))) return 0;   /* 1.2.3: 0 = no room, and no commit */
     o = recbuf + HDR_LEN;
     ow_w32(o, s->seq);
     ow_w32(o + 4, (uint32_t)nlv);
@@ -520,6 +523,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             n += 2;
             for (i = 0; i < sim->nticks; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
         }
+        n += park_write(pk, o + n);                     /* 1.8.1: the creatures waiting far away */
     }
     return n;
 }
@@ -551,6 +555,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
     n = ow_r32(p + 4);
     if (n > len / 12 || 8 + 12 * n + 16 + (v2 ? 30 : 3) > len || !lv_room(s, (int)n)) return 0;   /* 1.2.3: no fixed most */
     sim_init(sim, s->meta.creative);
+    park_clear(&s->park);                               /* 1.8.1: this commit's own, if it has them */
     o = 8 + 12 * n;
     sim->pl.x = (fx32)ow_r32(p + o); sim->pl.y = (fx32)ow_r32(p + o + 4); sim->pl.z = (fx32)ow_r32(p + o + 8);
     sim->pl.yaw = (uint16_t)ow_r16(p + o + 12);
@@ -729,6 +734,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                             sim->ent[k2].y = (int16_t)((sim->ent[k2].y & 0xFF) | (int8_t)hb[k2] * 256);
                                                                         for (hb += ne + 2, i = 0; i < nt2; i++)
                                                                             sim->tick[i].y = (int16_t)((sim->tick[i].y & 0xFF) | (int8_t)hb[i] * 256);
+                                                                        park_read(&s->park, p + q + 4 + ne + nt2, len - (q + 4 + ne + nt2));   /* 1.8.1 */
                                                                     }
                                                                 }
                                                             }

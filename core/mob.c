@@ -4,6 +4,7 @@
  * at any view distance. SPDX-License-Identifier: MIT */
 #include "core.h"
 #include "sim_int.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define PL_HW 1229                    /* the player's box: half width and height (see player.c) */
@@ -326,18 +327,33 @@ void mob_hurt_env(Sim *s, Mob *m, int dmg)
 }
 void mob_remove(Sim *s, Mob *m) { mob_free(s, m); }
 
-static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
+/* 1.8.1: a free slot for a creature of this kind (its share of the 32 not full), or -1 */
+static int mob_slot(const Sim *s, int kind)
 {
     int i, n = 0;
-    Mob *m;
     for (i = 0; i < MOB_MAX; i++) n += s->mob[i].health && (!IS_VEHICLE(s->mob[i].kind) == !IS_VEHICLE(kind));
-    if (n >= (IS_VEHICLE(kind) ? VEHICLE_MAX : CREATURE_MAX)) return NULL;   /* 0.9.3: each has its own share */
+    if (n >= (IS_VEHICLE(kind) ? VEHICLE_MAX : CREATURE_MAX)) return -1;   /* 0.9.3: each has its own share */
     for (i = 0; i < MOB_MAX && s->mob[i].health; i++) { }
-    if (i == MOB_MAX) return NULL;
+    return i == MOB_MAX ? -1 : i;
+}
+
+static void mob_init(Sim *s, Mob *m, int kind, int32_t x, int32_t y, int32_t z);
+static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
+{
+    int i = mob_slot(s, kind);
+    Mob *m;
+    if (i < 0) return NULL;
     m = &s->mob[i];
-    memset(m, 0, sizeof(*m));
     s->mob_burn[i] = 0;                                 /* 0.9 */
     s->mob_air[i] = 0; s->mob_fall[i] = 0;              /* 0.9.7 */
+    mob_init(s, m, kind, x, y, z);
+    return m;
+}
+
+/* a new creature of this kind standing at the block x, y, z */
+static void mob_init(Sim *s, Mob *m, int kind, int32_t x, int32_t y, int32_t z)
+{
+    memset(m, 0, sizeof(*m));
     m->kind = (uint8_t)kind;
     m->size = 1;
     m->health = MOBS[kind].health;
@@ -351,7 +367,6 @@ static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z)
     m->b.yaw = (uint16_t)sim_rand(s);
     m->wait = (uint16_t)(20 + sim_rand(s) % 60);
     s->hash = sim_mix(s->hash, 0x5B000000u | (uint32_t)kind | ((uint32_t)x << 8));
-    return m;
 }
 
 /* ---- explosions ---- */
@@ -1019,59 +1034,249 @@ static void mob_fire(World *w, Sim *s, Mob *m)
 enum { GROUP_ANIMAL, GROUP_MONSTER, GROUP_WATER };
 static int group_of(int kind);
 
-/* 1.5: a pen. Fill outward from the animal's feet over every cell it could walk to (level, one up, or up to three
- * down); doors, gates, fences, walls, glass and liquids stop it, and it never stands on a fence's or wall's top.
- * Run out before 256 cells and it is in a pen; reach 256 or the edge of the loaded land and it is not. A stopgap
- * until 1.8 saves creatures with their land */
-#define PEN_CELLS 256
-#define PEN_KEPT  8
-static int pen_wall(bid_t id)
+/* ---- 1.8.1: creatures that wait far away ---- */
+/* (1.5's pen guard, which kept up to 8 penned animals in their slots, is gone: every animal now waits where it was) */
+#define PARK_GO   96                  /* an animal, vehicle or tame one farther than this goes to wait */
+#define PARK_BACK 80                  /* and comes back once the player is this near */
+void park_clear(Park *p) { p->n = 0; p->herd_n = 0; }
+void park_free(Park *p) { free(p->rec); free(p->herd); memset(p, 0, sizeof(*p)); }
+void park_swap(Park *a, Park *b) { Park t = *a; *a = *b; *b = t; }
+static int park_room(Park *p, uint32_t n);
+int park_copy(Park *to, const Park *from)
 {
-    const BlockInfo *b = &BLOCKS[id];
-    return b->liquid || b->shape == SHAPE_FENCE || b->shape == SHAPE_WALL || b->shape == SHAPE_GATE_X || b->shape == SHAPE_GATE_Z
-        || (b->solid && b->shape != SHAPE_SLAB_LOW && b->shape != SHAPE_PLATE);
-}
-static int pen_stand(const World *w, int32_t x, int32_t y, int32_t z)   /* room for a body, on something it can stand on */
-{
-    bid_t g = world_get(w, x, y - 1, z);
-    const BlockInfo *gb = &BLOCKS[g];
-    if (pen_wall(world_get(w, x, y, z)) || pen_wall(world_get(w, x, y + 1, z))) return 0;
-    if (gb->shape == SHAPE_FENCE || gb->shape == SHAPE_WALL || gb->shape == SHAPE_GATE_X || gb->shape == SHAPE_GATE_Z) return 0;
-    return gb->solid != 0;
-}
-static int in_pen(const World *w, const Sim *s, int32_t x0, int32_t y0, int32_t z0)
-{
-    static int32_t qx[PEN_CELLS], qy[PEN_CELLS], qz[PEN_CELLS];
-    static const int8_t DX4[4] = { 1, -1, 0, 0 }, DZ4[4] = { 0, 0, 1, -1 };
-    int n = 1, i, d, k;
-    qx[0] = x0; qy[0] = y0; qz[0] = z0;
-    for (i = 0; i < n; i++) for (d = 0; d < 4; d++) {
-        int32_t X = qx[i] + DX4[d], Z = qz[i] + DZ4[d], Y = -1, dy;
-        if (!sim_in_area3(s, X, qy[i] - 4, Z, 0)) return 0;   /* the edge of what is loaded: not known to be closed (1.6.5: or of the deep ground a tick works in) */
-        for (dy = 1; dy >= -3 && Y < 0; dy--) {
-            int32_t yy = qy[i] + dy;
-            if (yy < W_Y0(w) + 1 || yy >= W_Y1(w) - 2) continue;
-            if (dy == 1 && pen_wall(world_get(w, qx[i], qy[i] + 2, qz[i]))) continue;   /* no head room to step up */
-            if (pen_stand(w, X, yy, Z)) Y = yy;
-            else if (dy <= 0 && pen_wall(world_get(w, X, yy, Z))) break;   /* a wall in the way: no way down past it */
-        }
-        if (Y < 0) continue;
-        for (k = 0; k < n && (qx[k] != X || qy[k] != Y || qz[k] != Z); k++) ;
-        if (k < n) continue;
-        if (n == PEN_CELLS) return 0;
-        qx[n] = X; qy[n] = Y; qz[n] = Z; n++;
+    park_clear(to);
+    if (!park_room(to, from->n)) return 0;
+    if (from->n) memcpy(to->rec, from->rec, (size_t)from->n * PARK_BYTES);
+    to->n = from->n;
+    if (from->herd_n > to->herd_cap) {
+        uint64_t *h = (uint64_t *)realloc(to->herd, sizeof(uint64_t) * from->herd_n);
+        if (!h) { park_clear(to); return 0; }
+        to->herd = h; to->herd_cap = from->herd_n;
     }
+    if (from->herd_n) memcpy(to->herd, from->herd, sizeof(uint64_t) * from->herd_n);
+    to->herd_n = from->herd_n;
     return 1;
 }
-/* while it is near: once every 100 ticks, by its slot, so never two animals in one tick */
-static void pen_check(World *w, Sim *s, Mob *m)
+
+/* "PK", the creatures (u32 count, PARK_BYTES each), the herds' columns (u32 count, two i32 each) */
+uint32_t park_write(const Park *p, uint8_t *o)
 {
-    int i, kept = 0;
-    if (group_of(m->kind) != GROUP_ANIMAL || (m->flags & MF_TAMED) || (s->ticks + 100u - (uint32_t)IDX(s, m)) % 100u) return;
-    if (in_pen(w, s, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z))) {
-        for (i = 0; i < MOB_MAX; i++) kept += s->mob[i].health && s->mob[i].kind != MOB_SLIME && (s->mob[i].size & MS_PENNED) && &s->mob[i] != m;
-        if (kept < PEN_KEPT) m->size |= MS_PENNED;     /* 8 kept at most: creatures share their places */
-    } else m->size &= (uint8_t)~MS_PENNED;
+    uint32_t n = 2 + 4 + p->n * PARK_BYTES + 4 + p->herd_n * 8, i;
+    if (!o) return n;
+    o[0] = 'P'; o[1] = 'K';
+    ow_w32(o + 2, p->n);
+    if (p->n) memcpy(o + 6, p->rec, (size_t)p->n * PARK_BYTES);
+    o += 6 + p->n * PARK_BYTES;
+    ow_w32(o, p->herd_n);
+    for (i = 0; i < p->herd_n; i++) { ow_w32(o + 4 + i * 8, (uint32_t)(p->herd[i] >> 32)); ow_w32(o + 8 + i * 8, (uint32_t)p->herd[i]); }
+    return n;
+}
+
+int park_read(Park *p, const uint8_t *b, uint32_t len)
+{
+    uint32_t n, h, i;
+    park_clear(p);
+    if (len < 10 || b[0] != 'P' || b[1] != 'K') return 0;
+    n = ow_r32(b + 2);
+    if (n > (len - 10) / PARK_BYTES) return 0;
+    h = ow_r32(b + 6 + n * PARK_BYTES);
+    if (h > (len - 10 - n * PARK_BYTES) / 8) return 0;
+    for (i = 0; i < n; i++) {
+        const uint8_t *r = b + 6 + i * PARK_BYTES;
+        if (r[29] >= MOB_KINDS || !r[30]) continue;    /* a creature this build does not know: left out */
+        if (!park_add_bytes(p, r)) return 0;
+    }
+    for (b += 10 + n * PARK_BYTES, i = 0; i < h; i++)
+        if (!park_add_herd(p, (uint64_t)ow_r32(b + i * 8) << 32 | ow_r32(b + i * 8 + 4))) return 0;
+    return 1;
+}
+
+static int park_room(Park *p, uint32_t n)
+{
+    uint8_t *r;
+    uint32_t cap;
+    if (n <= p->cap) return 1;
+    cap = p->cap < 64 ? 64 : p->cap + p->cap / 2;
+    if (cap < n) cap = n;
+    if (!(r = (uint8_t *)realloc(p->rec, (size_t)cap * PARK_BYTES))) return 0;
+    p->rec = r; p->cap = cap;
+    return 1;
+}
+
+int park_add_bytes(Park *p, const uint8_t *b)
+{
+    if (!park_room(p, p->n + 1)) return 0;
+    memcpy(p->rec + (size_t)p->n * PARK_BYTES, b, PARK_BYTES);
+    p->n++;
+    return 1;
+}
+
+static void park_pack(const Mob *m, uint16_t burn, uint16_t air, fx32 fall, uint8_t *o)
+{
+    Mob t = *m;
+    t.ride = t.foe = 0;                                 /* nothing it pointed at comes along */
+    mob_pack(&t, o);
+    mobx_pack(&t, o + MOB_BYTES);
+    ow_w16(o + MOB_BYTES + MOBX_BYTES, burn); ow_w16(o + MOB_BYTES + MOBX_BYTES + 2, air);
+    ow_w32(o + MOB_BYTES + MOBX_BYTES + 4, (uint32_t)fall);
+}
+
+/* this creature goes to wait; 0 if there is no memory for it (then it stays) */
+static int park_put(World *w, Sim *s, Mob *m)
+{
+    uint8_t b[PARK_BYTES];
+    int i = IDX(s, m);
+    park_pack(m, s->mob_burn[i], s->mob_air[i], s->mob_fall[i], b);
+    if (!park_add_bytes(&w->park, b)) return 0;
+    s->hash = sim_mix(s->hash, 0x9A000000u | m->kind);
+    mob_free(s, m);
+    return 1;
+}
+
+static int herd_find(const Park *p, uint64_t key, uint32_t *at)
+{
+    uint32_t lo = 0, hi = p->herd_n;
+    while (lo < hi) { uint32_t mid = (lo + hi) / 2; if (p->herd[mid] < key) lo = mid + 1; else hi = mid; }
+    *at = lo;
+    return lo < p->herd_n && p->herd[lo] == key;
+}
+
+int park_add_herd(Park *p, uint64_t key)
+{
+    uint32_t at;
+    if (herd_find(p, key, &at)) return 1;
+    if (p->herd_n == p->herd_cap) {
+        uint32_t cap = p->herd_cap < 64 ? 64 : p->herd_cap + p->herd_cap / 2;
+        uint64_t *h = (uint64_t *)realloc(p->herd, sizeof(uint64_t) * cap);
+        if (!h) return 0;
+        p->herd = h; p->herd_cap = cap;
+    }
+    memmove(p->herd + at + 1, p->herd + at, sizeof(uint64_t) * (p->herd_n - at));
+    p->herd[at] = key;
+    p->herd_n++;
+    return 1;
+}
+
+#define HERD_KEY(cx, cz) ((uint64_t)(uint32_t)(cx) << 32 | (uint32_t)(cz))
+static int land_animal(int b, int kind, uint32_t r);
+static int wolf_coat_of(int b);
+static int free_cell(const World *w, int32_t x, int32_t y, int32_t z);
+
+/* the open-sky ground of a column cell for a herd, or -1 */
+static int32_t herd_ground(const World *w, int32_t x, int32_t z, int stag)
+{
+    int32_t top;
+    bid_t g;
+    for (top = W_Y1(w) - 2; top > W_Y0(w); top--) {
+        bid_t b = world_get(w, x, top, z);
+        if (BLOCKS[b].solid || BLOCKS[b].liquid) break;
+    }
+    g = world_get(w, x, top, z);
+    if (stag ? g != B_MYCELIUM : g != B_GRASS && g != B_PODZOL && g != B_COARSE_DIRT) return -1;
+    if (!free_cell(w, x, top + 1, z) || (world_light(w, x, top + 1, z) >> 4) < 13) return -1;   /* under the sky, not a roof */
+    return top + 1;
+}
+
+/* 1.8.1: new land comes with animals: one column in eight has a herd of 2 to 4 that fits it. It comes the first time the
+ * column is in the land the game runs around the player, its spot is 24 or more blocks off and not ahead of the player,
+ * so it is found, not seen arriving. All of it from the seed and the column, never the dice, so every machine agrees */
+static void herds_tick(World *w, Sim *s)
+{
+    int32_t i, j;
+    fx32 fx = fx_sin(s->pl.yaw), fz = fx_cos(s->pl.yaw);
+    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        int32_t cx = s->area_cx + i, cz = s->area_cz + j, x, z, y, k;
+        int64_t dx, dz, d2;
+        uint32_t h, at;
+        int n, kind, b, stag;
+        h = gen_hash(w->seed, cx, 0, cz, 0x4E8D1u);
+        if (h % 8 || IN_NETHER(cx * 16) || herd_find(&w->park, HERD_KEY(cx, cz), &at)) continue;
+        x = cx * 16 + 4 + (int32_t)(h >> 8 & 7); z = cz * 16 + 4 + (int32_t)(h >> 11 & 7);
+        dx = x - fx_floor(s->pl.x); dz = z - fx_floor(s->pl.z); d2 = dx * dx + dz * dz;
+        if (d2 < 24 * 24) continue;                     /* too near: later */
+        {                                               /* not within 60 degrees of where the player looks */
+            int64_t dot = (int64_t)fx * dx + (int64_t)fz * dz;
+            if (dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) continue;
+        }
+        if (!park_add_herd(&w->park, HERD_KEY(cx, cz))) return;   /* once only, whether or not a herd fits there */
+        b = gen_biome_at(w->seed, w->gen, x, z);
+        stag = w->gen >= 10 && b == LAND_MUSHROOM_FIELDS;
+        for (k = 0, y = -1; k < 8 && y < 0; k++) {     /* a few spots in the column: not in a tree, a pond or a house */
+            uint32_t r = gen_hash(w->seed, cx, -1 - k, cz, 0x4E8D3u);
+            if (k) { x = cx * 16 + 2 + (int32_t)(r % 12); z = cz * 16 + 2 + (int32_t)(r / 12 % 12); }
+            y = herd_ground(w, x, z, stag);
+        }
+        if (y < 0) continue;
+        if (stag) kind = MOB_STAG;
+        else {
+            kind = (int)(h >> 14 & 3);
+            if (w->gen >= 10) kind = land_animal(b, kind, h >> 16);
+            if (biome_wolves(b) && (h >> 20) % 5 == 0) kind = MOB_WOLF;
+        }
+        n = 2 + (int)((h >> 24) % 3);
+        for (k = 0; k < n; k++) {
+            uint32_t r = gen_hash(w->seed, cx, k + 1, cz, 0x4E8D2u);
+            int32_t ax = x + (int32_t)(r % 5) - 2, az = z + (int32_t)(r / 5 % 5) - 2, ay = herd_ground(w, ax, az, stag);
+            int slot;
+            Mob m;
+            if (ay < 0) { ax = x; az = z; ay = y; }
+            memset(&m, 0, sizeof(m));
+            m.kind = (uint8_t)kind; m.size = 1; m.health = MOBS[kind].health;
+            m.b.x = FXI(ax) + 2048; m.b.y = FXI(ay); m.b.z = FXI(az) + 2048;
+            m.b.yaw = (uint16_t)(r >> 8); m.wait = (uint16_t)(20 + (r >> 24) % 60);
+            if (kind == MOB_CHICKEN) m.timer = (uint16_t)(6000 + (r >> 4) % 6000);
+            if (kind == MOB_SHEEP) m.extra = (uint8_t)(m.extra | mob_sheep_colour(s, ax, az) << 4);
+            if (kind == MOB_WOLF && w->gen >= 10) m.extra = (uint8_t)(m.extra | wolf_coat_of(b) << 4);
+            s->hash = sim_mix(s->hash, 0x9C000000u | (uint32_t)kind | ((uint32_t)ax << 8));
+            if ((slot = mob_slot(s, kind)) >= 0) {
+                s->mob[slot] = m;
+                s->mob_burn[slot] = 0; s->mob_air[slot] = 0; s->mob_fall[slot] = 0;
+            } else {
+                uint8_t rec[PARK_BYTES];
+                park_pack(&m, 0, 0, 0, rec);
+                if (!park_add_bytes(&w->park, rec)) return;
+            }
+        }
+    }
+}
+
+/* 1.8.1: twice a second, the nearest waiting creatures within PARK_BACK whose land is loaded come back, while their
+ * share of the 32 slots has room; nothing is ever thrown away */
+static void park_tick(World *w, Sim *s)
+{
+    Park *p = &w->park;
+    int k;
+    if (s->ticks % 10 != 3 || IN_NETHER(fx_floor(s->pl.x))) return;
+    if (s->ticks % 20 == 13) herds_tick(w, s);
+    for (k = 0; k < 4; k++) {
+        uint32_t i, best = 0xFFFFFFFFu;
+        int64_t bd = (int64_t)PARK_BACK * PARK_BACK + 1;
+        int slot;
+        Mob *m;
+        for (i = 0; i < p->n; i++) {
+            const uint8_t *r = p->rec + (size_t)i * PARK_BYTES;
+            int32_t x = fx_floor((fx32)ow_r32(r)), y = fx_floor((fx32)ow_r32(r + 4)), z = fx_floor((fx32)ow_r32(r + 8));
+            int64_t dx = x - fx_floor(s->pl.x), dz = z - fx_floor(s->pl.z), d = dx * dx + dz * dz;
+            if (d >= bd || !sim_in_area3(s, x, y, z, 0)) continue;
+            bd = d; best = i;
+        }
+        if (best == 0xFFFFFFFFu) return;
+        {
+            const uint8_t *r = p->rec + (size_t)best * PARK_BYTES;
+            if ((slot = mob_slot(s, r[29])) < 0) return;
+            m = &s->mob[slot];
+            mob_unpack(m, r);
+            mobx_unpack(m, r + MOB_BYTES);
+            m->ride = m->foe = 0;
+            s->mob_burn[slot] = (uint16_t)ow_r16(r + MOB_BYTES + MOBX_BYTES);
+            s->mob_air[slot] = (uint16_t)ow_r16(r + MOB_BYTES + MOBX_BYTES + 2);
+            s->mob_fall[slot] = (fx32)ow_r32(r + MOB_BYTES + MOBX_BYTES + 4);
+            s->hash = sim_mix(s->hash, 0x9B000000u | m->kind);
+        }
+        p->n--;                                          /* the last takes its place */
+        if (best != p->n) memcpy(p->rec + (size_t)best * PARK_BYTES, p->rec + (size_t)p->n * PARK_BYTES, PARK_BYTES);
+        if (!m->health) memset(m, 0, sizeof(*m));
+    }
 }
 
 static uint32_t mob_tick(World *w, Sim *s, Mob *m)
@@ -1081,18 +1286,23 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     TickInput in;
     fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed, hw = mob_width(m), h = mob_height(m);
     int32_t bx = fx_floor(m->b.x), bz = fx_floor(m->b.z);
-    int target, walk, keep = ((m->flags & MF_TAMED) || (m->size & MS_PENNED)) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
+    int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
     fx32 vy0, y0;
     Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
 
-    /* far away: monsters go at once, animals once they are well out of reach; tame ones and saddled pigs stay */
+    /* far away: monsters go at once; 1.8.1: animals, vehicles and tame ones wait where they were (none ridden) */
+    if (IDX(s, m) + 1 != s->riding && m->kind != MOB_SLIME && (keep || group_of(m->kind) == GROUP_ANIMAL) && m->b.y >= FXI(W_Y0(w) - 16)) {
+        int64_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z);
+        if (hx * hx + hz * hz > (int64_t)PARK_GO * PARK_GO && park_put(w, s, m)) return 0;
+        if (hx * hx + hz * hz > (int64_t)PARK_GO * PARK_GO) keep = 1;   /* no room to wait: it stays */
+    }
+    if (!keep && group_of(m->kind) == GROUP_ANIMAL && m->kind != MOB_SLIME) keep = 1;
     if (!keep) {
         int64_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z), lim = targets_player(m) ? 48 : 96;   /* 0.8.1: 64 bits, a Nether trip is far */
         if (hx * hx + hz * hz > lim * lim || m->b.y < FXI(W_Y0(w) - 16)) { mob_free(s, m); return 0; }   /* 1.6.5: the world's own floor, not 0's */
     } else if (m->b.y < FXI(W_Y0(w) - 16)) { mob_free(s, m); return 0; }
     if (!sim_in_area3(s, bx, fx_floor(m->b.y), bz, 3)) return 0;   /* out of the 3 x 3 (1.6.5: or under it): it waits where it is */
-    pen_check(w, s, m);                                 /* 1.5: while near, now and then */
     m->age++;
     if (m->hurt) m->hurt--;
     if (m->cool) m->cool--;
@@ -1293,10 +1503,7 @@ static void count_mobs(const Sim *s, int n[3])
     n[0] = n[1] = n[2] = 0;
     for (i = 0; i < MOB_MAX; i++) {
         const Mob *m = &s->mob[i];
-        int64_t hx, hz;
         if (!m->health || IS_VEHICLE(m->kind)) continue;
-        hx = fx_floor(m->b.x) - fx_floor(s->pl.x); hz = fx_floor(m->b.z) - fx_floor(s->pl.z);
-        if (m->kind != MOB_SLIME && (m->size & MS_PENNED) && hx * hx + hz * hz > 96 * 96) continue;   /* 1.5: kept far away: not near you */
         n[group_of(m->kind)]++;
     }
 }
@@ -1371,9 +1578,19 @@ static void spawn_try(World *w, Sim *s, int group)
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top, lo;
     int kind;
     Mob *m;
-    x = px - 24 + (int32_t)(sim_rand(s) % 48);
-    z = pz - 24 + (int32_t)(sim_rand(s) % 48);
-    if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
+    if (group == GROUP_ANIMAL) {                        /* 1.8.1: old land fills up again slowly, 24 or more away, unseen */
+        fx32 fx = fx_sin(s->pl.yaw), fz = fx_cos(s->pl.yaw);
+        int32_t d2;
+        x = px - 32 + (int32_t)(sim_rand(s) % 64);
+        z = pz - 32 + (int32_t)(sim_rand(s) % 64);
+        d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+        if (!sim_in_area(s, x, z, 3) || d2 < 24 * 24) return;
+        if ((int64_t)fx * (x - px) + (int64_t)fz * (z - pz) > 0) return;   /* only behind the player */
+    } else {
+        x = px - 24 + (int32_t)(sim_rand(s) % 48);
+        z = pz - 24 + (int32_t)(sim_rand(s) % 48);
+        if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
+    }
     if (IN_NETHER(x)) { if (group == GROUP_MONSTER) nether_spawn(w, s, x, z); return; }
     for (top = W_Y1(w) - 2; top > W_Y0(w); top--) {           /* the ground under the open sky */
         bid_t b = world_get(w, x, top, z);
@@ -1475,12 +1692,19 @@ uint32_t mobs_tick(World *w, Sim *s)
     }
     ev |= arrows_tick(w, s);
     if (s->ticks % 20 == 7) {
+        int near = 0;
         count_mobs(s, n);
-        if (n[GROUP_ANIMAL] < ANIMALS_MAX && sim_sky_dark(s) < 6) spawn_try(w, s, GROUP_ANIMAL);   /* 0.9.3: rain dims it too */
+        for (i = 0; i < MOB_MAX; i++) {                 /* 1.8.1: animals within 48 */
+            const Mob *m = &s->mob[i];
+            int64_t dx = fx_floor(m->b.x) - fx_floor(s->pl.x), dz = fx_floor(m->b.z) - fx_floor(s->pl.z);
+            near += m->health && !IS_VEHICLE(m->kind) && group_of(m->kind) == GROUP_ANIMAL && dx * dx + dz * dz <= 48 * 48;
+        }
+        if (n[GROUP_ANIMAL] < ANIMALS_MAX && near < 4 && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL);   /* 1.8.1: by day, few about */
         if (n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
         if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER);
     }
     spawners_tick(w, s);
+    park_tick(w, s);                                    /* 1.8.1 */
     return ev;
 }
 

@@ -3671,7 +3671,7 @@ static void settings_screen(Canvas *bot, int back)
         else {
             char rp[SAVE_PATH_MAX + 16];
             snprintf(rp, sizeof(rp), "%s/replay.orp", A.save.dir);
-            A.recording = rec_start(&A.rec, rp, A.save.meta.seed, A.w.gen, &A.sim);
+            A.recording = rec_start(&A.rec, rp, A.save.meta.seed, A.w.gen, &A.sim, &A.w.park);
             /* a replay starts from the seed's own terrain, so earlier edits make it play back differently */
             toast(!A.recording ? "Could not start recording"
                   : world_has_edits() ? "Recording: edited world, may not replay"

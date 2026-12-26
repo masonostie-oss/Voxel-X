@@ -430,6 +430,19 @@ typedef struct {
                                        * order made; the newest MeshChunk is first and every older one is full (see mesh_at) */
 } SecSlot;
 
+/* 1.8.1: creatures that went far from the player wait here, as they were, until the player comes back near; a column's
+ * herd comes once (herd: the columns that had theirs, sorted). From malloc, as long as needed; saved with the world */
+#define PARK_BYTES 61                 /* MOB_BYTES + MOBX_BYTES + burning 2 + breath 2 + falling 4 */
+typedef struct { uint8_t *rec; uint32_t n, cap; uint64_t *herd; uint32_t herd_n, herd_cap; } Park;
+void park_clear(Park *p);             /* empty, keeping its memory */
+void park_free(Park *p);
+void park_swap(Park *a, Park *b);
+int  park_copy(Park *to, const Park *from);   /* 0 = no memory (to is left empty) */
+int  park_add_bytes(Park *p, const uint8_t *rec);
+int  park_add_herd(Park *p, uint64_t key);
+uint32_t park_write(const Park *p, uint8_t *o);             /* 1.8.1: the save's bytes (o NULL: just the length) */
+int  park_read(Park *p, const uint8_t *b, uint32_t len);    /* 0 = damaged or no memory */
+
 typedef struct {
     int32_t cx, cz;
     uint8_t loaded;
@@ -489,6 +502,7 @@ typedef struct World {
     uint8_t  eye_on, deep_on;         /* deep_on: a section is being made and its column's light is in steps */
     int8_t   deep_sy;
     int32_t  deep_cx, deep_cz;
+    Park     park;                    /* 1.8.1: creatures waiting far away, and the columns whose herd came */
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -1113,7 +1127,7 @@ item_t   sim_held_tool(const Sim *s); /* 1.6.4: the same, or 0 (a bare hand) for
 
 /* replay files: start state + SimIn stream (core/replay.c) */
 typedef struct { OwRecorder o; } Recorder;
-int  rec_start(Recorder *r, const char *path, uint64_t seed, uint16_t gen_version, const Sim *start);
+int  rec_start(Recorder *r, const char *path, uint64_t seed, uint16_t gen_version, const Sim *start, const Park *park);   /* 1.8.1: park may be NULL */
 void rec_tick(Recorder *r, const SimIn *in);
 int  rec_finish(Recorder *r, const Sim *end);       /* 1 = file complete */
 /* replays a file into a fresh world; *complete = trailer found and checked.
@@ -1129,7 +1143,7 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    20            /* the block/item set this build knows (20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    21            /* the block/item set this build knows (21: 1.8 creatures wait far away in the commit, so 1.7.7 opens these worlds read-only; 20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))
@@ -1179,6 +1193,8 @@ struct Save {
     Region    reg[REGION_CACHE];
     uint32_t  stamp;
     Sim       sim;                    /* player, inventory, health, time, chests and furnaces as last committed */
+    Park      park;                   /* 1.8.1: the waiting creatures as last committed (world_reset takes them) */
+    const Park *live;                 /* 1.8.1: then the world's, which every commit writes (NULL: park) */
     int       has_player;
     int       nxtra;                  /* extra records for the next checkpoint */
     struct { int type, sy; int32_t cx, cz; uint32_t len; uint8_t data[SAVE_XTRA_LEN]; } xtra[SAVE_XTRA_MAX];

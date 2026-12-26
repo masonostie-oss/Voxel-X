@@ -89,6 +89,8 @@ void world_reset(World *w, uint64_t seed, Save *save)
     w->pool_short = 0;
     w->deep_on = 0;
     w->eye_on = 0;                                     /* 1.6.5: set again by whoever plays it */
+    park_clear(&w->park);                              /* 1.8.1: the creatures waiting far away, as the save last had them */
+    if (save) { park_swap(&w->park, &save->park); park_clear(&save->park); save->live = &w->park; }
     light_cancel(w);
 }
 
