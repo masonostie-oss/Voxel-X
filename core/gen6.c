@@ -912,6 +912,15 @@ static Col *col_get(uint64_t seed, int32_t cx, int32_t cz)
 
 const G6Col *g6_col(uint64_t seed, int32_t cx, int32_t cz) { return &col_get(seed, cx, cz)->c; }
 
+/* 1.9: is the column's plan already made? Looks only, changes nothing (the loading's time estimates ask) */
+int gen6_col_cached(uint64_t seed, int32_t cx, int32_t cz)
+{
+    int i;
+    for (i = 0; i < NCOL; i++)
+        if (cols[i].c.ok && cols[i].c.seed == seed && cols[i].c.cx == cx && cols[i].c.cz == cz && cols[i].gen == COL_GEN) return 1;
+    return 0;
+}
+
 /* ---- a section ---- */
 /* 1.6.3: terrain 9's floor, ragged from -96 to -92 (the old terrains' bedrock lies at 0) */
 static int floor_at(uint64_t seed, int32_t x, int y, int32_t z)
@@ -992,16 +1001,45 @@ static int ground_ok(uint64_t seed, const Col *k, int oy, const bid_t out[SEC_CE
     return !g6_open(seed, k->c.cx * 16 + x, H, k->c.cz * 16 + z);
 }
 
-int gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+static void gen6_rest(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS], int *lamps_out);
+
+/* 1.9: a section in steps, so the DSi makes one a piece a frame: 0 the column's plan (once a column, the costliest),
+ * 1 the land, 2 the ground's ores and caves, 3 the carving, 4 the rest. Each step looks its column up again, so
+ * a step in between for other land changes nothing. gen6_section runs them in a row: the same blocks either way */
+int gen6_step(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS], int step, int *lamps)
 {
     Col *k = col_get(seed, cx, cz);
-    int oy = sy * 16, x, y, z, i, lamps = 0;
-    if (oy > k->c.maxh + 3 && oy > SEA_LEVEL) memset(out, 0, SEC_CELLS * sizeof(bid_t));   /* sky: only trees and snow */
-    else land(k, seed, oy, out);
-    if (G9) g9_ground(seed, cx, sy, cz, out);           /* 1.6.3 */
-    else g6_ores(seed, cx, sy, cz, out);
-    lamps |= g6_carve(seed, &k->c, sy, out);
-    k = col_get(seed, cx, cz);                          /* the under part may have asked for other columns */
+    int oy = sy * 16;
+    switch (step) {
+    case 0: return 1;
+    case 1:
+        if (oy > k->c.maxh + 3 && oy > SEA_LEVEL) memset(out, 0, SEC_CELLS * sizeof(bid_t));   /* sky: only trees and snow */
+        else land(k, seed, oy, out);
+        return 1;
+    case 2:
+        if (G9) g9_ground(seed, cx, sy, cz, out);       /* 1.6.3 */
+        else g6_ores(seed, cx, sy, cz, out);
+        return 1;
+    case 3:
+        *lamps |= g6_carve(seed, &k->c, sy, out);
+        return 1;
+    default: break;
+    }
+    gen6_rest(seed, cx, sy, cz, out, lamps);
+    return 0;
+}
+
+int gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    int lamps = 0, step = 0;
+    while (gen6_step(seed, cx, sy, cz, out, step, &lamps)) step++;
+    return lamps;
+}
+
+static void gen6_rest(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS], int *lamps_out)
+{
+    Col *k = col_get(seed, cx, cz);                     /* the under part may have asked for other columns */
+    int oy = sy * 16, x, y, z, i, lamps = *lamps_out;
 
     /* mushrooms on cave floors, in the dark */
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
@@ -1061,5 +1099,5 @@ int gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CE
     }
 
     lamps |= g6_springs(seed, cx, sy, cz, out);
-    return lamps;
+    *lamps_out = lamps;
 }

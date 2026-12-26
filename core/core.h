@@ -397,6 +397,7 @@ int    sec_pool_used(const struct World *w);   /* in half pages */
 /* One merged rectangle of faces. Coordinates are local to the section, in blocks;
  * a FINE quad (a face of a slab, stair or door) has them in quarter blocks instead. */
 /* light: high 4 bits sky light, low 4 bits block light; the renderer dims sky light at night */
+typedef struct { uint8_t step, lamps; } GenStep;   /* 1.9: see gen_section_step */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
 /* 1.3.1: a texture number has 9 bits. tex holds the low 8 and h's top bit the 9th (h is at most 64): read them with
  * QUAD_TEX and QUAD_H, never q->tex or q->h alone, and set both with quad_tex_set once h is in place */
@@ -504,6 +505,10 @@ typedef struct World {
     uint32_t lost_quads, lost_light;  /* pool overflow counters */
     int32_t  part_cx, part_cz;         /* 0.8.1: the column being loaded in parts, if part_on */
     uint8_t  part_on, part_sy;
+    uint8_t  gs_on; int8_t gs_sy;      /* 1.9: the section of it being made in steps, if gs_on */
+    int32_t  gs_cx, gs_cz;
+    GenStep  gs;
+    uint8_t  one_go;                   /* 1.9: load as 1.8 did (the speed test's second run): sections whole, light as counted */
     uint8_t  lean_mesh;               /* small screens: fewer light steps, plain leaves */
     uint32_t damaged, newer;          /* saved sections that were unreadable / from a newer build */
     uint32_t vis_frame;               /* 0.7.5: stamp of the last world_cull */
@@ -564,6 +569,10 @@ void    world_cull(World *w, int32_t ex, int32_t ey, int32_t ez);
 int     world_point_seen(const World *w, int32_t x, int32_t y, int32_t z);
 
 /* ---- terrain: a pure function of version, seed and position ---- */
+/* 1.9: making a section a step at a time: start with step and lamps 0 and call gen_section_step until it returns 0;
+ * lamps is then what gen_section returns */
+int  gen_plan_ready(uint64_t seed, int gen, int32_t cx, int32_t cz);
+int  gen_section_step(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS], GenStep *st);
 int  gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* 0.9.4: nonzero if it may hold a light-giving block */
 int  gen_height(uint64_t seed, int32_t x, int32_t z);              /* version 1 ground height */
 int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground height for that version */
