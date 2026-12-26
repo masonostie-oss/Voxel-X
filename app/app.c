@@ -133,6 +133,7 @@ static struct {
     int plants_near;                    /* 1.9.2: Small plants (setting): 0 Far, 1 Near */
     int steady;                         /* 1.9.3: Frame pace (setting, DSi): 0 Free, 1 Steady */
     int most_fps;                       /* 1.9.4: Most frames (setting, PC): 60, 120, 144 or Free */
+    int calm;                           /* 1.9.5: Far pictures (setting, DSi): 0 Sharp, 1 Calm */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
@@ -947,6 +948,7 @@ static void load_settings(void)
     A.plants_near = 0;                                  /* 1.9.2 */
     A.steady = 0;                                       /* 1.9.3 */
     A.most_fps = 1;                                     /* 1.9.4: 120, as before */
+    A.calm = 0;                                         /* 1.9.5 */
     A.moving = 1; A.user[0] = 0;                        /* 1.2 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     sound_set_surroundings(A.vol_amb);                  /* 1.7.6 */
@@ -990,6 +992,7 @@ static void load_settings(void)
         if (sscanf(line, "plants=%d", &v) == 1) A.plants_near = !!v;   /* 1.9.2 */
         if (sscanf(line, "pace=%d", &v) == 1) A.steady = !!v;   /* 1.9.3 */
         if (sscanf(line, "mostfps=%d", &v) == 1 && v >= 0 && v <= 3) A.most_fps = v;   /* 1.9.4 */
+        if (sscanf(line, "farpictures=%d", &v) == 1) A.calm = !!v;   /* 1.9.5 */
         if (sscanf(line, "movingmenu=%d", &v) == 1) A.moving = !!v;   /* 1.2 */
         if (!strncmp(line, "username=", 9)) {
             int i;
@@ -1046,7 +1049,7 @@ static void store_settings(void)
     fprintf(f, "clouds=%d\n", A.clouds);              /* 0.9.6 */
     if (!A.p.is_ds) fprintf(f, "smooth=%d\nmipmaps=%d\n", A.smooth, A.mipmaps);   /* 0.9.7; 1.3.2 */
     fprintf(f, "plants=%d\n", A.plants_near);         /* 1.9.2 */
-    if (A.p.is_ds) fprintf(f, "pace=%d\n", A.steady);   /* 1.9.3 */
+    if (A.p.is_ds) fprintf(f, "pace=%d\nfarpictures=%d\n", A.steady, A.calm);   /* 1.9.3; 1.9.5 */
     else fprintf(f, "mostfps=%d\n", A.most_fps);       /* 1.9.4 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
@@ -1074,7 +1077,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_SURROUND,                                  /* 1.7.6: the surroundings' volume */
        S_PLANTS,                                    /* 1.9.2: small plants far or near only */
        S_PACE,                                      /* 1.9.3: the DSi's frame pace */
-       S_MOSTFPS, S_COUNT };                        /* 1.9.4: the PC's most frames a second */
+       S_MOSTFPS,                                   /* 1.9.4: the PC's most frames a second */
+       S_FARPIC, S_COUNT };                         /* 1.9.5: the DSi's far pictures */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -1108,6 +1112,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* 1.9.2: small plants */
     ON_DSI,             /* 1.9.3: frame pace (the PC has vsync) */
     ON_PC,              /* 1.9.4: most frames a second (the DSi has its frame pace) */
+    ON_DSI,             /* 1.9.5: far pictures (the PC has smooth far textures) */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -1117,6 +1122,7 @@ static const char *const PLANTS_NAME[2] = { "Far", "Near" };        /* 1.9.2 */
 static const char *const PACE_NAME[2] = { "Free", "Steady" };       /* 1.9.3 */
 static const char *const FPS_NAME[4] = { "60", "120", "144", "Free" };   /* 1.9.4 */
 static const uint8_t FPS_MS[4] = { 16, 8, 7, 1 };
+static const char *const FARPIC_NAME[2] = { "Sharp", "Calm" };      /* 1.9.5 */
 static const char *const ONOFF_NAME[2] = { "On", "Off" };          /* 1.8: the DSi's particles */
 
 static int setting_shown(int k)
@@ -3382,6 +3388,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_GRAPHICS,                                       /* 1.9.2: small plants */
     CAT_GRAPHICS,                                       /* 1.9.3: frame pace */
     CAT_VIDEO,                                          /* 1.9.4: most frames, beside vsync */
+    CAT_GRAPHICS,                                       /* 1.9.5: far pictures */
 };
 /* 1.3.2: on the PC, Graphics holds the view and how the world is drawn, with Low, Medium and High at its top */
 static int setting_cat(int k)
@@ -3490,6 +3497,7 @@ static int setting_value(int k)
     case S_PLANTS: return A.plants_near;            /* 1.9.2 */
     case S_PACE: return A.steady;                   /* 1.9.3 */
     case S_MOSTFPS: return A.most_fps;              /* 1.9.4 */
+    case S_FARPIC: return A.calm;                   /* 1.9.5 */
     default:       return 0;
     }
 }
@@ -3561,6 +3569,9 @@ static int setting_row(Canvas *c, int ox, int k, int y)
         text(c, px + 3, y + 4, "Particles", COL(30, 30, 30), 1);
         if (A.p.is_ds) return segments(c, r, y, ONOFF_NAME, 2, v == FX_OFF) ? FX_OFF : FX_ALL;   /* 1.8 */
         return FX_ALL - segments(c, r, y, PART_NAME, 3, FX_ALL - v);
+    case S_FARPIC:                                      /* 1.9.5 */
+        text(c, px + 3, y + 4, "Far pictures", COL(30, 30, 30), 1);
+        return segments(c, r, y, FARPIC_NAME, 2, v);
     case S_MOSTFPS:                                     /* 1.9.4 */
         text(c, px + 3, y + 4, "Most frames", COL(30, 30, 30), 1);
         return segments(c, r, y, FPS_NAME, 4, v);
@@ -3735,6 +3746,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_PLANTS: A.plants_near = nv; break;       /* 1.9.2 */
     case S_PACE: A.steady = nv; break;              /* 1.9.3 */
     case S_MOSTFPS: A.most_fps = nv; break;         /* 1.9.4 */
+    case S_FARPIC: A.calm = nv; break;              /* 1.9.5 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -4104,6 +4116,7 @@ static int pano_app_scene(Scene *s)
     s->plant_reach = A.plants_near ? 10 : A.p.is_ds ? 20 : 0;   /* 1.9.2 */
     s->steady = A.p.is_ds && A.steady;                  /* 1.9.3 */
     s->frame_ms = FPS_MS[A.most_fps & 3];               /* 1.9.4 */
+    s->calm = A.p.is_ds && A.calm;                      /* 1.9.5 */
     s->bright = A.bright;
     s->cloud_add = (uint32_t)A.pano_ms / 50;
     s->tick_part = (A.pano_ms % 50) * FX_ONE / 50;
@@ -5106,6 +5119,7 @@ void app_scene(Scene *s)
     s->plant_reach = A.plants_near ? 10 : A.p.is_ds ? 20 : 0;   /* 1.9.2 */
     s->steady = A.p.is_ds && A.steady;                  /* 1.9.3 */
     s->frame_ms = FPS_MS[A.most_fps & 3];               /* 1.9.4 */
+    s->calm = A.p.is_ds && A.calm;                      /* 1.9.5 */
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;

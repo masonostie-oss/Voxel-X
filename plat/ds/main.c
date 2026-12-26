@@ -25,6 +25,8 @@ static Canvas top = { top_px, 256, 192 }, bot = { bot_px, 256, 192 };
 static int tex_id[T_COUNT], icon_id[I_END - I_STICK];
 /* 0.9.6: a texture's handle, or the first texture's for a number out of range, so a bad number never reads past tex_id */
 static int tex_of(int t) { return (unsigned)t < T_COUNT ? tex_id[t] : tex_id[0]; }
+static int far_id[T_COUNT];             /* 1.9.5: each solid block picture at 8 x 8, for Far pictures Calm (0: none) */
+static int calm_on;                     /* this frame's Scene.calm */
 static int font_id;                     /* 0.8.3: the sign font, 128 x 64 */
 static int crack_id[CRACK_STAGES], shadow_id;   /* 0.9.6: 11 more 16 x 16 textures, 5.5 KB */
 static int sky_id[2];                   /* 0.9.6: the sun and the moon, 16 x 16 */
@@ -85,6 +87,49 @@ static int tex_upload(int ss, int st, int param, const uint16_t *px)
     tex_bytes4 += (uint32_t)n / 2;
     if (!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16, ss, st, 0, param | (clear ? GL_TEXTURE_COLOR0_TRANSPARENT : 0), nib)) return 0;
     return glColorTableEXT(GL_TEXTURE_2D, 0, 16, 0, 0, pal);
+}
+
+/* 1.9.5: a solid 16 x 16 picture at 8 x 8, each texel the average of four, for far land (Far pictures Calm: far land
+ * flickers less). A 16-colour picture keeps its 16 colours (each texel the nearest) and shares its palette, so this
+ * takes 32 bytes of picture memory and no palette room; a fuller one takes 128. 0: none (not solid, or no room) */
+static int tex_far(const uint16_t *px, int near)
+{
+    static uint16_t q[64];
+    static uint8_t nib[32];
+    uint16_t pal[16];
+    int i, k, np = 0, x, y;
+    for (i = 0; i < 256; i++) if (!(px[i] & 0x8000)) return 0;
+    for (i = 0; i < 256 && np <= 16; i++) {         /* the palette tex_upload made, in its order */
+        for (k = 0; k < np && pal[k] != (px[i] & 0x7FFF); k++) { }
+        if (k == np) { if (np == 16) { np = 17; break; } pal[np++] = (uint16_t)(px[i] & 0x7FFF); }
+    }
+    for (y = 0; y < 8; y++) for (x = 0; x < 8; x++) {
+        int c[3] = { 0, 0, 0 }, dy, dx, ch;
+        for (dy = 0; dy < 2; dy++) for (dx = 0; dx < 2; dx++) {
+            int v = px[(y * 2 + dy) * 16 + x * 2 + dx];
+            for (ch = 0; ch < 3; ch++) c[ch] += (v >> (ch * 5)) & 31;
+        }
+        q[y * 8 + x] = (uint16_t)(0x8000 | ((c[0] + 2) / 4) | ((c[1] + 2) / 4) << 5 | ((c[2] + 2) / 4) << 10);
+    }
+    if (np > 16) {
+        DC_FlushRange(q, sizeof(q));
+        return glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_8, TEXTURE_SIZE_8, 0,
+                            TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, q);
+    }
+    memset(nib, 0, sizeof(nib));
+    for (i = 0; i < 64; i++) {
+        int best = 0, bd = 1 << 30;
+        for (k = 0; k < np; k++) {
+            int d = 0, ch;
+            for (ch = 0; ch < 3; ch++) { int e = ((q[i] >> (ch * 5)) & 31) - ((pal[k] >> (ch * 5)) & 31); d += e * e; }
+            if (d < bd) { bd = d; best = k; }
+        }
+        nib[i / 2] |= (uint8_t)(best << (i % 2 * 4));
+    }
+    DC_FlushRange(nib, sizeof(nib));
+    if (!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16, TEXTURE_SIZE_8, TEXTURE_SIZE_8, 0,
+                      TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, nib)) return 0;
+    return !!glAssignColorTable(GL_TEXTURE_2D, near);
 }
 
 static void gfx_setup(void)
@@ -162,6 +207,13 @@ static void gfx_setup(void)
         }
     }
     if (!ok) ow_nds_fatal("Voxel X", "Not enough texture memory.");
+    if (glGenTextures(T_COUNT, far_id))             /* 1.9.5: last, so they never take room the rest need */
+        for (t = 0; t < T_COUNT; t++) {
+            tex_generate(t, px);
+            glBindTexture(GL_TEXTURE_2D, far_id[t]);
+            if (!tex_far(px, tex_id[t])) far_id[t] = 0;
+        }
+    else memset(far_id, 0, sizeof(far_id));
 }
 
 #define MAX_R 3                         /* largest radius the DS front end supports */
@@ -331,7 +383,7 @@ static void sort_quads(int n, int dark, int most)
 
 static void draw_pass(int pass, int *budget)
 {
-    int i, k, last = -1, tk = 0, at = -1;
+    int i, k, last = -1, tk = 0, at = -1, last_far = 0, uvs = 6;
     glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2) | POLY_FOG
                                  : POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(1) | POLY_FOG);
     for (i = 0; i < npick[pass] && *budget > 0; i++) {
@@ -345,10 +397,15 @@ static void draw_pass(int pass, int *budget)
             glPushMatrix();
             glTranslatef32(v->x / 4, v->y / 4, v->z / 4);
         }
-        if (QUAD_TEX(q) != last) {
-            last = QUAD_TEX(q);
-            glBindTexture(GL_TEXTURE_2D, tex_of(last));
-            tk = tint_kind(last);
+        {
+            int t = QUAD_TEX(q), fa = calm_on && v->dist > 9 * 9 && (unsigned)t < T_COUNT && far_id[t];   /* 1.9.5 */
+            if (t != last || fa != last_far) {
+                last = t;
+                last_far = fa;
+                glBindTexture(GL_TEXTURE_2D, fa ? far_id[t] : tex_of(last));
+                tk = tint_kind(last);
+                uvs = fa ? 5 : 6;                       /* 8 texels a block, not 16 */
+            }
         }
         quad_corners(q, pos, uv);
         glBegin(GL_QUADS);
@@ -360,14 +417,14 @@ static void draw_pass(int pass, int *budget)
             const uint16_t *tt = v->col->tint[tk - 1];
             for (k = 0; k < 4; k++) {
                 GFX_COLOR = tint_mul(tt[(pos[k][2] >> 2) * TINT_N + (pos[k][0] >> 2)], m);
-                glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);
+                glTexCoord2t16(uv[k][0] << uvs, uv[k][1] << uvs);
                 glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
             }
         } else {
             if (tk) col = tint_mul(v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)], lv_mul[col & 31]);
             GFX_COLOR = col;
             for (k = 0; k < 4; k++) {
-                glTexCoord2t16(uv[k][0] << 6, uv[k][1] << 6);      /* quarter blocks: 4 texels */
+                glTexCoord2t16(uv[k][0] << uvs, uv[k][1] << uvs);   /* quarter blocks: 4 texels (1.9.5: 2 far, with Calm) */
                 glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
             }
         }
@@ -946,6 +1003,7 @@ static int draw_world(const Scene *sc)
 
     sky_look(sc, &k);
     sky_dim = sc->dark;
+    calm_on = sc->calm;                                 /* 1.9.5 */
     plant_dist = sc->plant_reach > 0 && sc->plant_reach < 20 ? sc->plant_reach * sc->plant_reach : PLANT_DIST;   /* 1.9.2 */
     if (sc->bright != shade_bright) make_shade(sc->bright);
     if (sc->in_water == 2) { sky[0] = 24; sky[1] = 8; sky[2] = 1; }

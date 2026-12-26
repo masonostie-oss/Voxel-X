@@ -133,6 +133,7 @@ typedef struct {
     int plant_reach;                  /* 1.9.2: small plants are drawn this many blocks out; 0 all of them (PC, Far) */
     int steady;                       /* 1.9.3 (DSi): Frame pace Steady: an even 30 or 20 frames a second */
     int frame_ms;                     /* 1.9.4 (PC): Most frames: a frame takes at least this long (16, 8, 7 or 1) */
+    int calm;                         /* 1.9.5 (DSi): Far pictures Calm: half-size block pictures past 9 blocks */
 } Scene;
 
 void app_init(const Platform *p);

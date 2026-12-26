@@ -1432,6 +1432,10 @@ static void test_plants192(const Platform *p)
         CHECK(setting("pace") == 1);
         tap(192, row_y(3));
         CHECK(setting("pace") == 0);
+        tap(240, row_y(4));                          /* 1.9.5: Far pictures, under Frame pace: Sharp, Calm */
+        CHECK(setting("farpictures") == 1);
+        tap(203, row_y(4));
+        CHECK(setting("farpictures") == 0);
         settings_back();
     } else {                                         /* the PC has vsync; 1.9.4: and Most frames, under view bobbing in Video */
         CHECK(setting("pace") == -99 && setting("mostfps") == 1);   /* 120 to start with, as before */
