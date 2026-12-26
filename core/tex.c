@@ -813,6 +813,10 @@ static uint16_t new14_px(int t, int x, int y)
         v = (vn(T_DIRT, x, y, 4) - 128) / 8 + ((int)(th(T_DIRT, x, y) % 7) - 3) * 2;
         return y == fr ? tone(108, 84, 70, v) : tone(134, 96, 66, q(v, 3));
     }
+    case T_POWDER_SNOW:                                 /* 1.7.6: like snow, a little bluer and grainier, soft shadows */
+        v = (vn(t, x, y, 3) - 128) / 10 + (int)(h % 5) - 2;
+        if (h % 11 == 0) return tone(206, 222, 240, -4);
+        return tone(236, 242, 250, q(v, 2));
     case T_PACKED_ICE: {                                /* 1.7.3: ice pressed hard: pale, milky, with fine cracks */
         int c = (x * 7 + y * 3 + (int)(th(t, x / 4, y / 4) % 5)) % 11;
         v = (vn(t, x, y, 4) - 128) / 12;
@@ -1021,12 +1025,12 @@ void tex_generate(int t, uint16_t out[256])
         }
         return;
     }
-    if (t >= T_POPPY && t < T_COUNT) {                  /* 1.7.4: flowers, tall plants, spring plants */
+    if (t >= T_POPPY && t <= T_BAMBOO) {                /* 1.7.4: flowers, tall plants, spring plants */
         for (y = 0; y < 16; y++) for (x = 0; x < 16; x++)
             out[y * 16 + x] = t >= T_LEAF_LITTER ? spring17_px(t, x, y) : t >= T_TALL_LOW ? tall17_px(t, x, y) : flower17_px(t, x, y);
         return;
     }
-    if (t >= T_MYCELIUM_TOP && t <= T_PACKED_ICE) {     /* 1.7.3: drawn with the other earths */
+    if ((t >= T_MYCELIUM_TOP && t <= T_PACKED_ICE) || t == T_POWDER_SNOW) {   /* 1.7.3: drawn with the other earths (1.7.6: powder snow) */
         for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) out[y * 16 + x] = new14_px(t, x, y);
         return;
     }
@@ -1895,6 +1899,16 @@ void item_icon(item_t it, uint16_t out[256])
             if ((y == 2 || y == 3) && (x == 3 || x == 12)) c = px(130, 130, 136);  /* the handle */
             if (y == 1 && x >= 4 && x <= 11) c = px(150, 150, 156);
             shade = 0;
+            break;
+        case I_VENISON: case I_COOKED_VENISON:            /* 1.7.6: a lean dark cut, no fat */
+            if ((x - 8) * (x - 8) * 3 + (y - 7) * (y - 7) * 2 < 90 - y * 2)
+                c = it == I_VENISON ? ((x * 5 + y) % 9 ? px(176, 60, 60) : px(140, 40, 44)) : ((x * 5 + y) % 9 ? px(122, 70, 40) : px(92, 50, 26));
+            if (c && y >= 12) c = it == I_VENISON ? px(150, 48, 50) : px(100, 56, 30);
+            break;
+        case I_POWDER_SNOW_BUCKET:                         /* 1.7.6: a bucket heaped with snow */
+            if (y >= 6 && y <= 14 && x >= 3 + (y - 6) / 4 && x <= 12 - (y - 6) / 4) c = (x == 3 + (y - 6) / 4 || x == 12 - (y - 6) / 4 || y == 14) ? px(110, 110, 116) : px(170, 170, 178);
+            if (y >= 3 && y <= 6 && (x - 8) * (x - 8) + (y - 6) * (y - 6) * 3 < 24) c = h16(x, y) % 5 ? px(244, 248, 252) : px(214, 224, 238);
+            if (y == 6 && x >= 3 && x <= 12) c = px(232, 238, 246);
             break;
         case I_PORKCHOP: case I_COOKED_PORKCHOP:          /* a chop with a strip of fat along one side */
             if ((x - 8) * (x - 8) * 2 + (y - 8) * (y - 8) * 3 < 80 + x * 2)

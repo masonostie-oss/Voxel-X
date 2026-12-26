@@ -682,6 +682,12 @@ static void surface(Col *k, uint64_t seed, int x, int z)
         case LAND_SNOWY_SLOPES: case LAND_JAGGED_PEAKS:  /* snow lies deep, the steepest crags stay bare */
             if (!steep || b == LAND_SNOWY_SLOPES) { top = B_SNOW; under = steep ? B_STONE : B_SNOW; ud = 2; }
             break;
+        default: break;
+        }
+        if ((b == LAND_SNOWY_SLOPES || b == LAND_GROVE) && !steep && pn2(seed, X, Z, 2, S_SOIL + 2) > 13000) {
+            top = under = B_POWDER_SNOW; ud = 2;         /* 1.7.6: pockets of powder snow, two deep, to fall into */
+        }
+        switch (b) {
         case LAND_FROZEN_PEAKS:                          /* snow, with packed ice where the wind scoured it */
             top = n > 5000 ? B_PACKED_ICE : B_SNOW; under = top == B_PACKED_ICE || m > 8000 ? B_PACKED_ICE : B_SNOW; ud = 2;
             break;

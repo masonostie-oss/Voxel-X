@@ -141,6 +141,9 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Acacia boat with a chest", "acacia_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Dark oak boat with a chest", "dark_oak_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Sweet berries", "sweet_berries", 64, TOOL_NONE, 0, 1, 0, 2, 0, 0, 0, 0 },   /* 1.7.4: one drumstick; planted, a bush */
+    { "Raw venison",   "venison",       64, TOOL_NONE, 0, 1, 0, 3, 0, 0, I_COOKED_VENISON, 0 },   /* 1.7.6: from the Stag */
+    { "Cooked venison", "cooked_venison", 64, TOOL_NONE, 0, 1, 0, 8, 0, 0, 0, 0 },
+    { "Powder snow bucket", "powder_snow_bucket", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, I_BUCKET },   /* 1.7.6 */
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -908,6 +911,7 @@ const item_t CREATIVE_ITEMS[] = {
     B_POPPY, B_BLUE_ORCHID, B_ALLIUM, B_AZURE_BLUET, B_RED_TULIP, B_ORANGE_TULIP, B_WHITE_TULIP, B_PINK_TULIP, B_OXEYE_DAISY,
     B_CORNFLOWER, B_LILY_OF_THE_VALLEY, B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,
     B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS, B_BAMBOO, I_SWEET_BERRIES,
+    I_VENISON, I_COOKED_VENISON, B_POWDER_SNOW, I_POWDER_SNOW_BUCKET,
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,

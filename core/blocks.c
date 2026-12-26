@@ -526,6 +526,9 @@ BlockInfo BLOCKS[STATE_MAX] = {
     [B_SWEET_BERRY_BUSH] = { "Sweet berry bush", "sweet_berry_bush", "age=0", 0, 0, 0, { T_BERRY_BUSH, T_BERRY_BUSH, T_BERRY_BUSH, T_BERRY_BUSH, T_BERRY_BUSH, T_BERRY_BUSH },
       B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
     [B_BAMBOO]         = PLANT("Bamboo",         "bamboo",         T_BAMBOO,         B_BAMBOO, 0),
+    /* 1.7.6: drawn as a whole block, but a body sinks into it (unless it wears leather boots); a bucket takes it up */
+    [B_POWDER_SNOW]    = { "Powder snow", "powder_snow", NULL, 0, 1, 0, { T_POWDER_SNOW, T_POWDER_SNOW, T_POWDER_SNOW, T_POWDER_SNOW, T_POWDER_SNOW, T_POWDER_SNOW },
+      B_AIR, 3, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
 #undef CUBE
 };
 static const bid_t SHALE_ORES_OF[9] = { B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE,

@@ -9,6 +9,7 @@
 /* the box being moved: the player's, or a creature's while body_move runs */
 static fx32 box_hw = HALF_W, box_h = HEIGHT;
 int body_through_lily;     /* 1.5: a boat slides over lily pads */
+int powder_floor = -1000000;   /* 1.7.6 */
 static int mover_player;   /* 0.9.4: the player is the body being moved (sneaking's rules are only the player's) */
 
 /* 0.8: as in Beta, a fence stops bodies as a whole cell one and a half blocks tall, so nothing jumps it */
@@ -26,7 +27,10 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
         const BlockInfo *b = &BLOCKS[id];
         const Shape *sh;
         int n;
-        if (!b->solid || (body_through_lily && id == B_LILY_PAD)) continue;
+        if (!b->solid || (body_through_lily && id == B_LILY_PAD)) {
+            if (id == B_POWDER_SNOW && mover_player && j >= y0 && j < powder_floor) return 1;   /* 1.7.6: leather boots walk on it */
+            continue;
+        }
         uint8_t corner[3][6];
         const uint8_t (*bx)[6];
         int nb;
@@ -244,6 +248,11 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
         return (hit_x ? 1 : 0) | (hit_z ? 2 : 0);
     }
     mx = p->vx; mz = p->vz;
+    if (!p->flying && in_kind(w, p, B_POWDER_SNOW)) {   /* 1.7.6: sinking in powder snow: slow every way, a jump climbs */
+        mx = fx_mul(mx, 2458); mz = fx_mul(mz, 2458); p->vx = mx; p->vz = mz;
+        if (in->jump) p->vy = 410;
+        else if (p->vy < -205) p->vy = -205;
+    }
     if (!p->flying && in_kind(w, p, B_SWEET_BERRY_BUSH)) {   /* 1.7.4: a berry bush holds you back: 0.8 across, 0.75 up and down */
         mx = fx_mul(mx, 3277); mz = fx_mul(mz, 3277); p->vx = mx; p->vz = mz;
         p->vy = fx_mul(p->vy, 3072);

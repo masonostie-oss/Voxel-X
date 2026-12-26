@@ -119,6 +119,7 @@ enum {
     B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,   /* 1.7.4: two blocks tall, as doors are */
     B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS,   /* 1.7.4: spring plants */
     B_SWEET_BERRY_BUSH, B_BAMBOO,
+    B_POWDER_SNOW,                                     /* 1.7.6: snow you sink into */
     B_COUNT
 };
 enum {
@@ -188,6 +189,7 @@ enum {
     T_BUSH = T_WILDFLOWERS + 4, T_FIREFLY_BUSH, T_CACTUS_FLOWER, T_SHORT_DRY_GRASS, T_TALL_DRY_GRASS,
     T_BERRY_BUSH,                                      /* 4: its four ages */
     T_BAMBOO = T_BERRY_BUSH + 4,
+    T_POWDER_SNOW,                                     /* 1.7.6 */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -567,6 +569,7 @@ enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_C
        MOB_SQUID, MOB_WOLF, MOB_SLIME,                /* 0.6.1: squid, wolves, slimes */
        MOB_GHAST, MOB_PIGMAN,                         /* 0.7: the Nether's creatures */
        MOB_BOAT, MOB_MINECART,                        /* 0.9: vehicles, kept with the creatures; they never spawn */
+       MOB_STAG,                                      /* 1.7.6: the Mossback Stag of the mushroom islands */
        MOB_KINDS };
 #define IS_VEHICLE(k) ((k) == MOB_BOAT || (k) == MOB_MINECART)
 /* 0.7: the Nether is part of the same world, far out along x, so it shares the save, the streaming and the rules.
@@ -674,7 +677,8 @@ int  player_tick(World *w, Player *p, const TickInput *in);   /* 0.9.4: 1 x, 2 z
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
 int  player_box_free(const World *w, fx32 x, fx32 y, fx32 z);   /* 0.9.3: the player's box there touches no block */
 int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);
-extern int body_through_lily;   /* 1.5: set while a boat moves */   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
+extern int body_through_lily;   /* 1.5: set while a boat moves */
+extern int powder_floor;        /* 1.7.6: powder snow under this height holds the body up (leather boots); set while the player moves */   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
 int player_in_web(World *w, const Player *p);   /* 0.7.3: touching a cobweb */
 int player_on_ladder(const World *w, const Player *p);   /* 0.8: feet in a ladder's cell */
 typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */
@@ -715,6 +719,7 @@ enum {
     I_BIRCH_BOAT, I_SPRUCE_BOAT, I_JUNGLE_BOAT, I_ACACIA_BOAT, I_DARK_OAK_BOAT,   /* 1.5: a boat of each wood (oak's is I_BOAT), */
     I_OAK_CHEST_BOAT, I_BIRCH_CHEST_BOAT, I_SPRUCE_CHEST_BOAT, I_JUNGLE_CHEST_BOAT, I_ACACIA_CHEST_BOAT, I_DARK_OAK_CHEST_BOAT,   /* and with a chest */
     I_SWEET_BERRIES,                                                    /* 1.7.4 */
+    I_VENISON, I_COOKED_VENISON, I_POWDER_SNOW_BUCKET,                  /* 1.7.6 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
@@ -902,7 +907,8 @@ typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2
 #define ARROW_MAX 16
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };   /* 16 and 32: mob.c's own */
 #define MS_PENNED 0x80                 /* 1.5: in size (a slime's alone), an animal in a pen: kept when you go far */
-enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4 };   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
+enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4, MX_STRIPED = 8 };   /* 1.7.6: a jungle spider */
+#define WOLF_COAT(m) (((m)->extra >> 4) & 7)   /* 1.7.6: 0 grey, 1 pale, 2 black, 3 brown, 4 sandy (new lands only) */   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
 /* 0.9: a minecart's kind sits in bits 4..5 of extra. A powered cart keeps its fuel (ticks) in timer and the way it pushes in
  * wx, wz; a storage cart keeps the id of its slots' record (an ENT_CART block entity) in wx */
 enum { CART_PLAIN, CART_STORAGE, CART_POWERED };
@@ -939,6 +945,7 @@ enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HU
        HURT_ARROW,                    /* 0.9.1: an arrow a dispenser shot */
        HURT_SUFFOCATE,                /* 0.9.3: the head inside a solid block */
        HURT_BUSH,                     /* 1.7.4: a berry bush's thorns */
+       HURT_FREEZE,                   /* 1.7.6: too long in powder snow */
        HURT_MOB = 16 };               /* HURT_MOB + MOB_* */
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;   /* pad: 0 a body part, 1 a detail (eyes, ears...), 2 a wool detail */
@@ -1056,6 +1063,7 @@ typedef struct {
     uint8_t   nplayers;               /* 1.2: entries in player_list; entry 0 is pl (not hashed) */
     uint8_t   limited;                /* 1.2.3: a Limited world (EDGE_LIMITED); 0 = Unlimited. Hashed only when set */
     struct { uint32_t id; char name[PLAYER_NAME_MAX]; } player_list[PLAYERS_MAX];
+    uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
 /* 0.9.7: difficulty, as in Beta: Peaceful (no monsters, slow healing, no hunger), Easy (monsters hit softer, starving
@@ -1095,7 +1103,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 1 + MOB_MAX * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
                         + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
-                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1)   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1)   /* 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

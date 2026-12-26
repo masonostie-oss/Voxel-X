@@ -833,6 +833,21 @@ static void hand_over(Sim *s, Slot *k, item_t it)     /* the held stack becomes 
 
 static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *solid)
 {
+    if (it == I_BUCKET && solid->hit && world_get(w, solid->x, solid->y, solid->z) == B_POWDER_SNOW) {   /* 1.7.6: scooped up */
+        if (!set_block(w, s, solid->x, solid->y, solid->z, B_AIR)) return 0;
+        hand_over(s, k, I_POWDER_SNOW_BUCKET);
+        return SIM_EV_BUCKET;
+    }
+    if (it == I_POWDER_SNOW_BUCKET) {                   /* 1.7.6: and set down again where a block could go */
+        int32_t x = solid->px, y = solid->py, z = solid->pz;
+        bid_t at;
+        if (!solid->hit || y < W_Y0(w) || y >= W_Y1(w)) return 0;
+        at = world_get(w, x, y, z);
+        if (!open_cell(at) && !(BLOCKS[at].flags & BF_REPLACE)) return 0;
+        if (!set_block(w, s, x, y, z, B_POWDER_SNOW)) return 0;
+        hand_over(s, k, I_BUCKET);
+        return SIM_EV_BUCKET;
+    }
     if (it == I_BUCKET) {
         RayHit r = player_raycast_liquid(w, &s->pl);
         bid_t id;
@@ -1824,7 +1839,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;
     }
-    if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
+    if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET || it == I_POWDER_SNOW_BUCKET) return use_bucket(w, s, k, it, &r);
     if (SLOT_WORN(k)) return 0;                         /* 1.6.4: a worn-out bow, rod, flint and steel or hoe does nothing */
     if (it == I_BOW) return bow_shoot(s);
     if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s);
@@ -2093,7 +2108,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     /* lava burns; cactus pricks anything leaning on it */
     if (s->ticks % 10 == 0) {
         int32_t x, y, z;
-        int lava = 0, prick = 0, berry = 0;
+        int lava = 0, prick = 0, berry = 0, powder = 0;
         for (y = fx_floor(p->y); y <= fx_floor(p->y + 7372); y++)
             for (z = fx_floor(p->z - 1485); z <= fx_floor(p->z + 1484); z++)
                 for (x = fx_floor(p->x - 1485); x <= fx_floor(p->x + 1484); x++) {
@@ -2102,7 +2117,15 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
                     if (inside && BLOCKS[id].liquid == LIQ_LAVA) lava = 1;
                     if (id == B_CACTUS) prick = 1;
                     if (inside && state_base(id) == B_SWEET_BERRY_BUSH && BLOCKS[id].level) berry = 1;
+                    if (inside && id == B_POWDER_SNOW) powder = 1;
                 }
+        {                                               /* 1.7.6: the cold creeps in, and after 7 seconds it hurts; any leather keeps it out */
+            int leather = 0, i;
+            for (i = 0; i < ARMOR_N; i++) leather |= s->armor[i].count && s->armor[i].item >= I_LEATHER_HELMET && s->armor[i].item <= I_LEATHER_BOOTS;
+            if (powder && !leather && !s->creative) s->frost = (uint8_t)(s->frost + 10 > FROST_FULL + 20 ? FROST_FULL + 20 : s->frost + 10);
+            else s->frost = (uint8_t)(s->frost > 20 ? s->frost - 20 : 0);
+            if (s->frost >= FROST_FULL && s->ticks % 40 == 0) *ev |= hurt(s, 1, HURT_FREEZE);
+        }
         if (lava) *ev |= hurt(s, LAVA_HURT, HURT_LAVA);
         else if (prick) *ev |= hurt(s, 1, HURT_CACTUS);
         else if (berry && !s->pl.flying && s->ticks % 20 == 0       /* 1.7.4: thorns scratch a body pushing through at a walk, */
@@ -2567,7 +2590,9 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     }
     x0 = s->pl.x; z0 = s->pl.z; was_water = s->pl.in_water;
     if (!s->riding) {
+        powder_floor = s->armor[3].count && s->armor[3].item == I_LEATHER_BOOTS && !t.down ? fx_floor(s->pl.y + 64) : -1000000;   /* 1.7.6 */
         if (player_tick(w, &s->pl, &t)) s->sprinting = 0;   /* 0.9.4: ran into a wall */
+        powder_floor = -1000000;
         sim_sound_feet(w, s, x0, z0, was_water);        /* 0.9.1 */
     }
     if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
@@ -2886,6 +2911,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += TICK_MAX;
     for (i = 0; i < RS_BURN_MAX; i++) o[i] = (uint8_t)(s->rs_burn[i].y >> 8);
     o[RS_BURN_MAX] = (uint8_t)(s->bolt_y >> 8);
+    o[RS_BURN_MAX + 1] = s->frost;                      /* 1.7.6 */
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2988,4 +3014,5 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += TICK_MAX;
     for (i = 0; i < RS_BURN_MAX; i++) s->rs_burn[i].y = (int16_t)((s->rs_burn[i].y & 0xFF) | (int8_t)o[i] * 256);
     s->bolt_y = (int16_t)((s->bolt_y & 0xFF) | (int8_t)o[RS_BURN_MAX] * 256);
+    s->frost = o[RS_BURN_MAX + 1];                      /* 1.7.6 */
 }

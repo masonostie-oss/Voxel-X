@@ -2110,6 +2110,24 @@ int app_uses_line(char *buf, size_t n)
 }
 
 /* worn armor, one short bar a piece: what is left of each */
+/* 1.7.6: frost creeping in from the screen's edges as the cold of powder snow builds, thicker toward the edge */
+static void draw_frost(Canvas *c, int frost)
+{
+    int x, y, reach = (c->h / 3) * (frost > FROST_FULL ? FROST_FULL : frost) / FROST_FULL;
+    if (reach < 1) return;
+    for (y = 0; y < c->h; y++) {
+        int dy = y < c->h - 1 - y ? y : c->h - 1 - y;
+        for (x = 0; x < c->w; x++) {
+            int dx = x < c->w - 1 - x ? x : c->w - 1 - x, d = dx < dy ? dx : dy;
+            uint32_t hsh;
+            if (d >= reach) { if (x < reach || x >= c->w - reach) continue; x = c->w - reach - 1; continue; }
+            hsh = ((uint32_t)x * 73856093u) ^ ((uint32_t)y * 19349663u);
+            hsh ^= hsh >> 13;
+            if ((int)(hsh % (uint32_t)reach) >= d) c->px[y * c->w + x] = (hsh & 16) ? COL(28, 30, 31) : COL(22, 26, 31);
+        }
+    }
+}
+
 static void draw_wear(Canvas *c, int x, int y)
 {
     static const char *const PIECE[ARMOR_N] = { "Helmet", "Chest", "Legs", "Boots" };
@@ -2425,6 +2443,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         if (buf[0]) centred(top, A.sim.creative ? HOT_Y - 9 : HOT_Y - 29, buf, COL(26, 30, 26), 1);   /* 0.7.6: above the hearts */
     }
 
+    if (A.sim.frost) draw_frost(top, A.sim.frost);      /* 1.7.6 */
     /* crosshair and status */
     fill(top, top->w / 2 - 4, top->h / 2, 9, 1, COL(31, 31, 31));
     fill(top, top->w / 2, top->h / 2 - 4, 1, 9, COL(31, 31, 31));
@@ -2673,7 +2692,7 @@ static const item_t ITEM_ROWS[] = {
     B_TERRACOTTA,
     GROUP(G_NATURE),
     B_GRASS, B_DIRT, B_SAND, B_GRAVEL, B_CLAY, B_SNOW, B_SNOW_LAYER, B_ICE, B_OBSIDIAN, B_BEDROCK, ROW,
-    B_DIRT_PATH, B_COARSE_DIRT, B_PODZOL, B_ROOTED_DIRT, B_RED_SAND, B_MYCELIUM, B_PACKED_ICE, ROW,   /* 1.7.3: the last two */                                   /* 1.4 */
+    B_DIRT_PATH, B_COARSE_DIRT, B_PODZOL, B_ROOTED_DIRT, B_RED_SAND, B_MYCELIUM, B_PACKED_ICE, B_POWDER_SNOW, ROW,   /* 1.7.3: the last three (1.7.6) */                                   /* 1.4 */
     B_LEAVES, B_BIRCH_LEAVES, B_SPRUCE_LEAVES, B_JUNGLE_LEAVES, B_ACACIA_LEAVES, B_DARK_OAK_LEAVES, ROW,
     B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, B_JUNGLE_SAPLING, B_ACACIA_SAPLING, B_DARK_OAK_SAPLING, ROW,
     B_VINE, B_LILY_PAD, ROW,                                                                       /* 1.5 */
@@ -2687,7 +2706,7 @@ static const item_t ITEM_ROWS[] = {
     B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD,
     B_LARGE_AMETHYST_BUD, B_AMETHYST_CLUSTER, ROW,   /* 1.3; 1.4.1: the buds */
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,
-    B_WATER, I_WATER_BUCKET, I_LAVA_BUCKET, B_SPONGE, B_COBWEB, B_SPAWNER, B_LOCKED_CHEST,
+    B_WATER, I_WATER_BUCKET, I_LAVA_BUCKET, I_POWDER_SNOW_BUCKET, B_SPONGE, B_COBWEB, B_SPAWNER, B_LOCKED_CHEST,
     GROUP(G_SPARK),
     I_REDSTONE, B_REDSTONE_TORCH, B_REPEATER, B_LEVER, B_BUTTON, B_STONE_PLATE, B_WOOD_PLATE, ROW,
     B_PISTON, B_STICKY_PISTON, B_DISPENSER, B_NOTE_BLOCK, B_TNT, ROW,
@@ -2703,7 +2722,7 @@ static const item_t ITEM_ROWS[] = {
     I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
     I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP, I_SPYGLASS,
     GROUP(G_FOOD),
-    I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, I_SWEET_BERRIES, ROW,
+    I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, I_SWEET_BERRIES, I_VENISON, I_COOKED_VENISON, ROW,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_RAW_FISH, I_COOKED_FISH, ROW,
     I_SEEDS, I_WHEAT, I_SUGAR, I_EGG, I_MILK_BUCKET, I_BOWL,
     GROUP(G_ITEMS),

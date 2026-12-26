@@ -152,4 +152,6 @@ void     stats_mined(int id);
 void     stats_dealt(int dmg);
 void     stats_kill(int kind);
 void     stats_taken(int dmg);
+int land_animal_test(int b, int kind, uint32_t r);   /* 1.7.6: the tests' look at the spawn rules */
+int wolf_coat_test(int b);
 #endif
