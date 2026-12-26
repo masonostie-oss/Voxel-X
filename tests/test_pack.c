@@ -1,0 +1,248 @@
+/* 1.9.7: texture packs: names, the frozen Classic, Retro's rules, the file reader, the starter pack.
+ * SPDX-License-Identifier: MIT */
+#include "../app/pack.h"
+#include "ow_crc.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failed;
+#define CHECK(c, what) do { if (!(c)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, what); failed = 1; } } while (0)
+
+static uint32_t rnd(void) { static uint32_t s = 0x19070u; s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+static const char *nm(int pic) { static char b[4][48]; static int k; k = (k + 1) & 3; return pic_name(pic, b[k]); }
+static int run(const char *cmd) { return system(cmd); }
+
+static uint8_t *load(const char *path, size_t *n)
+{
+    FILE *f = fopen(path, "rb");
+    uint8_t *b = (uint8_t *)malloc(1 << 20);
+    if (!f || !b) { printf("FAIL no %s\n", path); exit(1); }
+    *n = fread(b, 1, 1 << 20, f);
+    fclose(f);
+    return b;
+}
+static void store(const char *path, const void *d, size_t n)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f || fwrite(d, 1, n, f) != n || fclose(f)) { printf("FAIL can't write %s\n", path); exit(1); }
+}
+
+/* ---- names ---- */
+static void test_names(void)
+{
+    uint32_t sum = 0;
+    int i, j;
+    for (i = 0; i < PIC_COUNT; i++) {
+        char b[48];
+        const char *s;
+        pic_name(i, b);
+        s = strchr(b, '/');
+        if (!s || !s[1]) { printf("FAIL picture %d has no file name: add it at the end of the list in app/pack.c\n", i); failed = 1; continue; }
+        for (s++; *s; s++) CHECK((*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || *s == '_', b);
+        j = pic_find(b);
+        if (j != i) { printf("FAIL %s names pictures %d and %d\n", b, j, i); failed = 1; }
+        if (i < CLASSIC_T || (i >= PIC_ITEM && i < PIC_ITEM + CLASSIC_I - I_STICK) || i >= PIC_SUN) sum = ow_crc32(sum, b, strlen(b) + 1);
+    }
+    CHECK(pic_find("blocks/stoen") < 0 && pic_find("stone") < 0 && pic_find("items/stone") < 0, "an unknown name isn't found");
+    CHECK(sum == 0xFDD89E34u, "the names of 1.9.7's pictures never change (packs go by them)");
+    printf("  names: %d pictures, checksum %08X\n", PIC_COUNT, (unsigned)sum);
+}
+
+/* ---- Classic ---- */
+static void test_classic(void)
+{
+    uint32_t sum = 0;
+    int i;
+    for (i = 0; i < PIC_COUNT; i++) {
+        uint16_t px[256];
+        if ((i >= CLASSIC_T && i < PIC_ITEM) || (i >= PIC_ITEM + CLASSIC_I - I_STICK && i < PIC_SUN)) continue;
+        look_pixels(LOOK_CLASSIC, NULL, i, px);
+        sum = ow_crc32(sum, px, sizeof(px));
+    }
+    CHECK(sum == 0x02C420E2u, "Classic is 1.9's pictures, frozen");
+    printf("  Classic: checksum %08X\n", (unsigned)sum);
+}
+
+/* ---- the file reader ---- */
+static uint32_t kinds_px(int x, int y)                  /* the picture tests/pack/kinds.zip holds, saved many ways */
+{
+    if (x < 3 && y < 3) return 0;
+    return 0xFF000000u | (uint32_t)((x + y) / 8 * 85 % 256) << 16 | (uint32_t)(y / 4 * 85) << 8 | (uint32_t)(x / 4 * 85);
+}
+static void test_kinds(void)
+{
+    static const char *const RGB[8] = { "blocks/stone", "blocks/dirt", "blocks/sand", "blocks/gravel", "blocks/clay", "items/stick", "items/coal", "items/apple" };
+    static const char *const GREY[5] = { "blocks/ice", "blocks/snow", "sky/sun", "sky/moon", "blocks/lava" };
+    char err[PACK_ERR];
+    Pack *p = pack_open("tests/pack/kinds.zip", err);
+    int k, i;
+    if (!p) { printf("FAIL kinds.zip: %s\n", err); failed = 1; return; }
+    CHECK(!strcmp(p->name, "Every kind") && !strcmp(p->by, "The tests"), "pack.txt gives the name and who made it");
+    CHECK(p->n == 13 && p->size == 16, "every picture in it was read");
+    CHECK(p->odd == 1 && !strcmp(p->odd_name, "stoen.png"), "a name the game doesn't know is told");
+    for (k = 0; k < 13; k++) {
+        const char *name = k < 8 ? RGB[k] : GREY[k - 8];
+        const PackPic *c = &p->pic[pic_find(name)];
+        int bad = 0;
+        for (i = 0; c->px && i < 256; i++) {
+            uint32_t w = kinds_px(i & 15, i >> 4), g = (uint32_t)((i & 15) / 4 * 85), v = c->px[i];
+            if (k >= 8) w = (k == 9 && !g ? 0 : k == 10 && !(w >> 24) ? 0 : 0xFF000000u) | g << 16 | g << 8 | g;
+            if (k == 3) w |= 0xFF000000u;               /* saved without see-through dots: they come out black */
+            bad += v >> 24 != w >> 24 || (v >> 24 && v != w);
+        }
+        if (!c->px || bad) { printf("FAIL %s reads wrong (%d dots)\n", name, bad); failed = 1; }
+    }
+    pack_free(p);
+}
+
+static void refused(const char *path, const char *say)
+{
+    char err[PACK_ERR];
+    Pack *p = pack_open(path, err);
+    if (p || strcmp(err, say)) { printf("FAIL %s: \"%s\", not \"%s\"\n", path, p ? "accepted" : err, say); failed = 1; }
+    pack_free(p);
+}
+static void patch_crc(uint8_t *png) { uint32_t c = ow_crc32(0, png + 12, 17); png[29] = (uint8_t)(c >> 24); png[30] = (uint8_t)(c >> 16); png[31] = (uint8_t)(c >> 8); png[32] = (uint8_t)c; }
+
+static void test_refused(void)
+{
+    static uint32_t px[16 * 16];
+    char err[PACK_ERR];
+    uint8_t *f, *z;
+    size_t n, zn, i;
+    Pack *p;
+    CHECK(!run("rm -rf build/t_pack && mkdir -p build/t_pack/a/blocks build/t_pack/empty build/t_pack/odd/blocks"), "test folder");
+    for (i = 0; i < 256; i++) px[i] = 0xFF2040FFu;
+    f = png_write(px, 16, &n);
+    store("build/t_pack/a/blocks/stone.png", f, n);
+    p = pack_open("build/t_pack/a", err);
+    CHECK(p && p->n == 1 && !strcmp(p->name, "a"), "a pack with a single picture works");
+    if (p) {                                            /* and everything else comes from the main set */
+        uint16_t a[256], b[256];
+        int k, bad = 0;
+        for (k = 1; k < PIC_COUNT; k++) { look_pixels(LOOK_PACK, p, k, a); look_pixels(LOOK_MAIN, NULL, k, b); bad += memcmp(a, b, sizeof(a)) != 0; }
+        look_pixels(LOOK_PACK, p, T_STONE, a);
+        CHECK(!bad && a[0] == (0x8000 | 4 << 10 | 8 << 5 | 31), "one picture changes one picture");
+        pack_free(p);
+    }
+    f[19] = 20; patch_crc(f); store("build/t_pack/a/blocks/stone.png", f, n);
+    refused("build/t_pack/a", "stone.png is 20 by 16, it has to be square");
+    f[23] = 20; patch_crc(f); store("build/t_pack/a/blocks/stone.png", f, n);
+    refused("build/t_pack/a", "stone.png is 20 by 20, use 8, 16, 32, 64 or 128");
+    f[18] = f[22] = 1; f[19] = f[23] = 0; patch_crc(f); store("build/t_pack/a/blocks/stone.png", f, n);
+    refused("build/t_pack/a", "stone.png is 256 by 256, the most is 128 by 128");
+    store("build/t_pack/a/blocks/stone.png", "GIF89a, really", 14);
+    refused("build/t_pack/a", "stone.png isn't a PNG picture");
+    refused("build/t_pack/empty", "There are no pictures in it (blocks, items, sky)");
+    store("build/t_pack/odd/blocks/stoen.png", "x", 1);
+    refused("build/t_pack/odd", "No picture's name in it is one the game knows (stoen.png)");
+    refused("build/t_pack/none.zip", "It can't be read, or it's larger than 64 MB");
+    z = load("tests/pack/kinds.zip", &zn);
+    store("build/t_pack/cut.zip", z, zn - 30);
+    refused("build/t_pack/cut.zip", "The .zip is damaged");
+    for (i = 0; i + 13 < zn; i++) if (!memcmp(z + i, "Kinds/blocks/", 13)) { memcpy(z + i, "../ds/blocks/", 13); }
+    store("build/t_pack/out.zip", z, zn);
+    refused("build/t_pack/out.zip", "A name in it leads out of the pack");
+    free(z);
+    z = load("tests/pack/kinds.zip", &zn);              /* a list that says one picture unpacks to 100 MB */
+    for (i = 0; i + 46 < zn; i++) if (!memcmp(z + i, "PK\1\2", 4) && !memcmp(z + i + 46, "Kinds/items/", 12)) { z[i + 27] = 6; break; }
+    store("build/t_pack/big.zip", z, zn);
+    refused("build/t_pack/big.zip", "It unpacks to more than 64 MB");
+    free(z);
+    free(f);
+}
+
+/* 1,000 damaged files: each is refused, or still reads as whole pictures of an allowed size; never a crash */
+static void test_damaged(void)
+{
+    uint8_t *z, *f, *t;
+    size_t zn, n, i;
+    static uint32_t px[32 * 32];
+    char err[PACK_ERR];
+    int k, ok = 0, png_ok = 0;
+    z = load("tests/pack/kinds.zip", &zn);
+    t = (uint8_t *)malloc(zn > 8192 ? zn : 8192);
+    for (k = 0; k < 500; k++) {
+        size_t m = zn;
+        Pack *p;
+        memcpy(t, z, zn);
+        for (i = 0; i < 1 + rnd() % 4; i++) t[k % 3 == 0 ? zn - 1 - rnd() % (zn / 4) : rnd() % zn] = (uint8_t)rnd();
+        if (k % 7 == 0) m = rnd() % zn;
+        store("build/t_pack/hurt.zip", t, m);
+        p = pack_open("build/t_pack/hurt.zip", err);
+        CHECK(p || err[0], "a refused pack says why");
+        ok += p != NULL;
+        pack_free(p);
+    }
+    for (i = 0; i < 32 * 32; i++) px[i] = rnd() | 0xFF000000u;
+    f = png_write(px, 32, &n);
+    for (k = 0; k < 500; k++) {
+        size_t m = n;
+        int size = 0;
+        uint32_t *q;
+        memcpy(t, f, n);
+        t[rnd() % n] ^= (uint8_t)(1 + rnd() % 255);
+        if (k % 5 == 0) m = rnd() % n;
+        if (k % 5 == 1) {                               /* past the outer checks, into the unpacking: a true CRC over bad data */
+            uint32_t l = (uint32_t)t[33] << 24 | (uint32_t)t[34] << 16 | (uint32_t)t[35] << 8 | t[36], c;
+            memcpy(t, f, n);
+            t[41 + rnd() % 60] ^= (uint8_t)(1 + rnd() % 255);
+            if (l < n - 45) { c = ow_crc32(0, t + 37, l + 4); for (i = 0; i < 4; i++) t[41 + l + i] = (uint8_t)(c >> (24 - 8 * i)); }
+        }
+        q = png_read(t, m, &size, err);
+        CHECK(q ? size == 32 : err[0] != 0, "a refused PNG says why");
+        png_ok += q && memcmp(q, px, sizeof(px));       /* (bits nobody reads may change: then it's the same picture) */
+        free(q);
+    }
+    for (k = 0; k < 2000; k++) {                        /* and the unpacking alone, on noise */
+        static uint8_t in[256], out[1024];
+        for (i = 0; i < sizeof(in); i++) in[i] = (uint8_t)rnd();
+        in[0] = (uint8_t)((in[0] & ~7u) | (k & 1 ? 3 : 5));
+        CHECK(inflate_to(in, 1 + rnd() % 256, out, rnd() % 1024, NULL) <= 1024, "unpacking stays inside its buffer");
+    }
+    CHECK(!png_ok, "every damaged PNG is caught");
+    printf("  damaged files: 500 .zip (%d harmless), 500 PNG, all caught\n", ok);
+    free(z); free(f); free(t);
+}
+
+/* ---- the starter pack ---- */
+static void test_starter(int look, const char *name)
+{
+    char err[PACK_ERR], dir[64];
+    Pack *p;
+    int i, bad = 0, left = 0;
+    uint16_t a[256], b[256];
+    snprintf(dir, sizeof(dir), "build/t_pack/%s", name);
+    CHECK(pack_write(dir, name, look, NULL, err), err);
+    CHECK(!pack_write(dir, name, look, NULL, err), "a pack is never written over another");
+    p = pack_open(dir, err);
+    if (!p) { printf("FAIL starter %s: %s\n", name, err); failed = 1; return; }
+    for (i = 0; i < PIC_COUNT; i++) {
+        left += pic_from(i) >= 0;
+        look_pixels(look, NULL, i, a);
+        look_pixels(LOOK_PACK, p, i, b);
+        if (i > T_REPEATER && i < T_REPEATER + 8) continue;   /* turned ones: their stone's grain turns with them */
+        if (memcmp(a, b, sizeof(a))) { if (!bad++) printf("  %s differs\n", nm(i)); }
+    }
+    CHECK(!bad, "a starter pack looks exactly like the look it was made from, turned and joined pictures too");
+    CHECK(p->n == PIC_COUNT - left && !p->odd, "every other picture is in it");
+    printf("  starter pack from %s: %d pictures, %d made from others\n", name, p->n, left);
+    pack_free(p);
+}
+
+int main(void)
+{
+    registry_init();
+    test_names();
+    test_classic();
+    test_kinds();
+    test_refused();
+    test_damaged();
+    test_starter(LOOK_MAIN, "Voxel X");
+    test_starter(LOOK_CLASSIC, "Classic");
+    test_starter(LOOK_RETRO, "Retro");
+    if (failed) return 1;
+    printf("all pack tests passed\n");
+    return 0;
+}
