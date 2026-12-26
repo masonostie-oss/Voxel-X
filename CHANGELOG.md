@@ -9,7 +9,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Fixed in deep caves:** items dropped under y -16 no longer vanish, monsters no longer vanish under -16, and monsters now come in caves below y 2 too.
 - **Worn-out tools in your hand:** the hand holds the stick with its nub, as the slot shows it.
 - **Fog in deep caves (PC):** the deeper you go, the closer the dark haze comes, down to about 56 blocks at -64.
-- Worlds from 1.6 open as they were. Replays from 1.6 don't play in 1.6.5, since what a tick reaches in a tall world changed.
+- Worlds from 1.6 open as they were. Replays from 1.6 don't play in 1.6.5, since what a tick reaches in a tall world changed. The DSi program is 2,626 KB of 3,584.
 
 ### 1.6, deep ground (2026-12-25)
 - **Tall new worlds:** new worlds play from y -96 to 287, 384 blocks in all (96 below today's ground and 160 more above it). Worlds you already have keep their height, land and bedrock.
