@@ -1,0 +1,54 @@
+/* 1.9.8: a painted creature on Windows (core/skin.c). Included by main.c. SPDX-License-Identifier: MIT */
+#include "../../core/skin.h"
+
+/* a picture for each skin and kind of it, and the two flashes, made the first time one is seen */
+static GLuint skin_tex(int skin, int kind, int flash)
+{
+    static GLuint id[SKIN_N][6];
+    static uint8_t px[SKIN_W * SKIN_H], rgba[SKIN_W * SKIN_H * 4];
+    int at = flash ? 3 + flash : kind & 3, i;
+    uint16_t pal[16];
+    if (id[skin][at]) return id[skin][at];
+    skin_pixels(skin, px);
+    if (flash) skin_flash(flash, pal);
+    else skin_colours(skin, kind, pal);
+    for (i = 0; i < SKIN_W * SKIN_H; i++) {
+        uint16_t c = pal[px[i]];
+        rgba[i * 4] = (uint8_t)((c & 31) * 255 / 31);
+        rgba[i * 4 + 1] = (uint8_t)((c >> 5 & 31) * 255 / 31);
+        rgba[i * 4 + 2] = (uint8_t)((c >> 10 & 31) * 255 / 31);
+        rgba[i * 4 + 3] = 255;
+    }
+    glGenTextures(1, &id[skin][at]);
+    glBindTexture(GL_TEXTURE_2D, id[skin][at]);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, SKIN_W, SKIN_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    return id[skin][at];
+}
+
+/* called with the matrix on the creature and pictures off, and leaves them off */
+static int skin_draw(const Mob *m, float light)
+{
+    static const float SH[6] = { 0.65f, 0.8f, 1.0f, 0.5f, 0.7f, 0.7f };   /* as box16's */
+    SkinLook l;
+    int8_t pos[4][3];
+    int16_t uv[4][2];
+    int i, f, v;
+    if (!skin_look(m, &l)) return 0;
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, skin_tex(l.skin, l.kind, l.flash));
+    glBegin(GL_QUADS);
+    for (i = 0; i < l.n; i++) for (f = 0; f < 6; f++) {
+        if (!(l.p[i].faces >> f & 1)) continue;
+        skin_face(&l.p[i], f, pos, uv);
+        glColor3f(SH[f] * light, SH[f] * light, SH[f] * light);
+        for (v = 0; v < 4; v++) {
+            glTexCoord2f(uv[v][0] / (16.0f * SKIN_W), uv[v][1] / (16.0f * SKIN_H));
+            glVertex3f(pos[v][0] / 16.0f, pos[v][1] / 16.0f, pos[v][2] / 16.0f);
+        }
+    }
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+    return 1;
+}

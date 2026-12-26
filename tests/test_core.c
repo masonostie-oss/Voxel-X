@@ -2,6 +2,7 @@
 #include "../core/core.h"
 #include "../core/sim_int.h"
 #include "../core/gen6.h"
+#include "../core/skin.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 #define SUM13_PIN 0x124E8C2Au          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 #define SUM14_PIN 0xB7552A22u          /* 1.4.1: was 0800EBEA; 11 textures added after */          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
 
+#define SKIN_PIN 0x7FD9973Au               /* 1.9.8: the painted creatures */
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
 
@@ -9315,6 +9317,68 @@ static void test_numbers(void)
     printf("  numbers: %d in the list, all in range\n", n);
 }
 
+/* 1.9.8: painted creatures: every face painted once and inside the picture, the same body as the plain boxes have, and both
+ * legs of a pair step */
+static void test_skin198(void)
+{
+    static uint8_t px[SKIN_W * SKIN_H], at[SKIN_PARTS][6][2];
+    static const int KIND[SKIN_N] = { MOB_COW, MOB_ZOMBIE };
+    static const int FACES[SKIN_N] = { 58, 35 };            /* 96 and 54 as boxes */
+    uint32_t sum = 2166136261u;
+    int k, i, j, f, v, n, faces, plain, scale;
+    for (k = 0; k < SKIN_N; k++) {
+        const MobBox *bx;
+        SkinLook l, w;
+        Mob m;
+        uint16_t pal[4][16];
+        CHECK(skin_place(k, at), "a skin's faces fit its picture");
+        CHECK(skin_pixels(k, px) == 0, "every face of a skin is painted, once, to its size");
+        for (i = 0; i < SKIN_W * SKIN_H; i++) { CHECK(px[i] < 16, "at most 15 colours"); sum = (sum ^ px[i]) * 16777619u; }
+        for (j = 0; j < 4; j++) skin_colours(k, j, pal[j]);
+        for (i = 1; i < 16; i++) for (j = 1; j < i; j++) CHECK(pal[0][i] != pal[0][j], "no colour twice");
+        for (j = 1; j < 4; j++) CHECK(memcmp(pal[0], pal[j], sizeof(pal[0])) != 0, "a monster's kind has its own colours");
+        memset(&m, 0, sizeof(m));
+        m.kind = (uint8_t)KIND[k]; m.health = 10; m.b.on_ground = 1;
+        CHECK(skin_look(&m, &l) && l.skin == k && !l.flash, "it has a skin");
+        plain = mob_model_still(&m, &bx, &scale);
+        for (n = i = 0; i < plain; i++) if (!bx[i].pad) {
+            for (j = 0; j < l.n && memcmp(&bx[i], &l.p[j].b, 6); j++) { }
+            CHECK(j < l.n && !l.p[j].b.pad, "every plain body box is still there");
+            n++;
+        }
+        for (j = faces = 0; j < l.n; j++) {
+            n -= !l.p[j].b.pad;
+            for (f = 0; f < 6; f++) if (l.p[j].faces >> f & 1) {
+                int8_t pos[4][3];
+                int16_t uv[4][2];
+                int u0 = 9999, u1 = -1, v0 = 9999, v1 = -1, x, y;
+                faces++;
+                skin_face(&l.p[j], f, pos, uv);
+                for (v = 0; v < 4; v++) {
+                    if (uv[v][0] < u0) u0 = uv[v][0];
+                    if (uv[v][0] > u1) u1 = uv[v][0];
+                    if (uv[v][1] < v0) v0 = uv[v][1];
+                    if (uv[v][1] > v1) v1 = uv[v][1];
+                }
+                CHECK(u0 >= 0 && v0 >= 0 && u1 < SKIN_W * 16 && v1 < SKIN_H * 16, "a face lies on the picture");
+                for (y = v0 / 16; y <= v1 / 16; y++) for (x = u0 / 16; x <= u1 / 16; x++) CHECK(px[y * SKIN_W + x], "and on paint");
+            }
+        }
+        CHECK(n == 0 && faces == FACES[k], "no body box more, and the faces counted");
+        m.b.vz = 900; m.b.z = 1000;                          /* a quarter of a stride */
+        skin_look(&m, &w);
+        for (n = j = 0; j < l.n; j++) n += w.p[j].b.z0 != l.p[j].b.z0;
+        CHECK(n == (k == SKIN_COW ? 4 : 2), "all its legs step");
+        m.hurt = 5;
+        skin_look(&m, &w);
+        CHECK(w.flash == 1, "a hit shows");
+        m.kind = MOB_PIG;
+        CHECK(!skin_look(&m, &w), "the others stay as they are");
+    }
+    CHECK(sum == SKIN_PIN, "the painted pictures");
+    printf("  1.9.8 painted creatures ok: %d, checksum %08X\n", SKIN_N, (unsigned)sum);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -9394,6 +9458,7 @@ int main(void)
     test_goon184();
     test_ents19();
     test_cover19();
+    test_skin198();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
