@@ -94,7 +94,7 @@ enum { GAME_NUMBERS(N_) };
     M("Cow",      10, 1843, 5325, 410, 0, 0, I_LEATHER,   2) \
     M("Sheep",     8, 1843, 5325, 410, 0, 0, B_WOOL,      1) \
     M("Chicken",   4,  819, 2867, 380, 0, 0, I_FEATHER,   2) \
-    M("Zombie",   20, 1229, 7373, 470, 1, 3, I_FEATHER,   2) \
+    M("Zombie",   20, 1229, 7373, 470, 1, 3, I_SPOILED_MEAT, 2)   /* 1.8.3: our own spoiled meat, not feathers */ \
     M("Skeleton", 20, 1229, 7373, 470, 1, 0, I_ARROW,     2) \
     M("Creeper",  20, 1229, 6963, 450, 1, 0, I_GUNPOWDER, 2) \
     M("Spider",   16, 1434, 2048, 650, 1, 2, I_STRING,    2)   /* 0.7.3: about a bee's size (Beta's was 1.4 wide, 0.9 tall) */ \
@@ -105,7 +105,8 @@ enum { GAME_NUMBERS(N_) };
     M("Zombie Pigman", 20, 1229, 7373, 470, 0, 5, I_COOKED_PORKCHOP, 1)   /* leaves you be until one is hit */ \
     M("Boat",      5, 3072, 2458,   0, 0, 0, I_BOAT,      1)   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */ \
     M("Minecart",  5, 2007, 2867,   0, 0, 0, I_MINECART,  1)   /* 0.98 x 0.7 */ \
-    M("Mossback Stag", 10, 1843, 5734, 420, 0, 0, I_LEATHER, 2)   /* 1.7.6: a calm deer of the mushroom islands */
+    M("Mossback Stag", 10, 1843, 5734, 420, 0, 0, I_LEATHER, 2)   /* 1.7.6: a calm deer of the mushroom islands */ \
+    M("Vampire",  20, 1229, 7578, 540, 1, 4, I_FANG,      2)   /* 1.8.3: silent, quicker than a zombie, held back by light */
 
 /* armor points of a whole helmet, chestplate, leggings and boots: each takes a 25th off a hit */
 #define ARMOR_NUMBERS { 3, 8, 6, 3 }

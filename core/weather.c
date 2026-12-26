@@ -122,6 +122,11 @@ static uint32_t lightning_tick(World *w, Sim *s)
 uint32_t weather_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
+    if (!s->rules[RULE_WEATHER]) {                      /* 1.8.3: World settings: always fair */
+        if (s->raining || s->thundering) { s->raining = s->thundering = 0; s->hash = sim_mix(s->hash, 0x5A14FFFFu); }
+        if (s->bolt) s->bolt--;
+        return 0;
+    }
     if (spell_tick(w, s, &s->rain_end, &s->raining, 0)) s->hash = sim_mix(s->hash, 0x5A140000u | s->raining);
     if (spell_tick(w, s, &s->thunder_end, &s->thundering, 1)) s->hash = sim_mix(s->hash, 0x7404DE00u | s->thundering);
     if (s->bolt) s->bolt--;

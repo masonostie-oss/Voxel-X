@@ -96,14 +96,14 @@ const char *sim_death_text(int cause)
         "A Pig got you", "A Cow got you", "A Sheep got you", "A Chicken got you", "A Zombie got you",
         "A Skeleton got you", "A Creeper got you", "A Spider got you", "A Squid got you", "A Wolf got you", "A Slime got you",
         "A Ghast's fireball got you", "A Zombie Pigman got you", "A Boat got you", "A Minecart got you",
-        "A Mossback Stag got you" };
+        "A Mossback Stag got you", "A Vampire got you" };
     switch (cause) {
     case HURT_FALL:   return "You fell too far";
     case HURT_DROWN:  return "You ran out of air";
     case HURT_LAVA:   return "Lava burned you";
     case HURT_CACTUS: return "A cactus pricked you";
     case HURT_STARVE: return "You starved";
-    case HURT_BOOM:   return "A Creeper blew you up";
+    case HURT_BOOM:   return "A blast got you";   /* 1.8.3: no more Creepers */
     case HURT_SHOT:   return "A Skeleton's arrow got you";
     case HURT_FIRE:   return "You burned to death";    /* 0.9 */
     case HURT_BLAST:  return "You blew up";
@@ -196,9 +196,8 @@ static int dark_spot(const World *w, const Sim *s, int32_t x, int32_t y, int32_t
     int32_t i, j, k;
     /* 0.9.3: as in Beta, in a thunderstorm monsters see the sky as dark as 10 (5 light left), whatever the time */
     if (!((s->raining && s->thundering ? 10 : sky_dark(s->time)) >= 8 || !open_sky(w, x, y + 2, z))) return 0;
-    for (j = y - 2; j <= y + 2; j++) for (k = z - 3; k <= z + 3; k++) for (i = x - 3; i <= x + 3; i++)
-        if (BLOCKS[world_get(w, i, j, k)].emit >= 8) return 0;
-    return 1;
+    (void)i; (void)j; (void)k;
+    return (world_light(w, x, y, z) & 15) == 0;          /* 1.8.3: only in full darkness: any torch light at all keeps it safe */
 }
 
 /* ---- life and death ---- */
@@ -240,6 +239,7 @@ static void mob_die(Sim *s, Mob *m)
     if (m->kind == MOB_PIG && s->mob_burn[IDX(s, m)]) drop = I_COOKED_PORKCHOP;   /* 0.9: a pig that burns to death, as in Beta */
     if (drop) sim_drop_item(s, x, y, z, drop, n);
     if (m->kind == MOB_SKELETON) sim_drop_item(s, x, y, z, I_BONE, (int)(sim_rand(s) % 3));
+    if (kind == MOB_VAMPIRE && sim_rand(s) % 20 == 0) sim_drop_item(s, x, y, z, I_GOLD_NUGGET, 1);   /* 1.8.3: now and then */
     if (m->kind == MOB_STAG) sim_drop_item(s, x, y, z, s->mob_burn[IDX(s, m)] ? I_COOKED_VENISON : I_VENISON, 1 + (int)(sim_rand(s) % 3));   /* 1.7.6 */
     if (m->extra & MX_SADDLE) sim_drop_item(s, x, y, z, I_SADDLE, 1);
     s->hash = sim_mix(s->hash, 0xDE000000u | m->kind);
@@ -297,7 +297,7 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
         m->b.yaw = (uint16_t)(yaw_toward(kx, kz) + (int)(sim_rand(s) % 8192) - 4096);
     }
     s->hash = sim_mix(s->hash, 0xDA000000u | (uint32_t)dmg);
-    if (dmg >= m->health && by && (m->kind == MOB_ZOMBIE || m->kind == MOB_SKELETON || m->kind == MOB_CREEPER
+    if (dmg >= m->health && by && (m->kind == MOB_ZOMBIE || m->kind == MOB_SKELETON || m->kind == MOB_CREEPER || m->kind == MOB_VAMPIRE
                                    || m->kind == MOB_SPIDER || m->kind == MOB_PIGMAN))
         sim_achieve(s, ACH_MONSTER);                    /* 0.9.3: Beta's monsters (not slimes or ghasts) */
     if (by) {                                           /* 0.9.7: statistics, counts only */
@@ -636,7 +636,7 @@ static int skeleton_arrow_hit(Sim *s, const Arrow *a)
         int creeper;
         if (!m->health || !inside_mob(m, a->x, a->y, a->z) || (m->kind == MOB_SKELETON && a->age < 4)) continue;
         x = m->b.x; y = m->b.y + mob_height(m) / 2; z = m->b.z;
-        creeper = m->kind == MOB_CREEPER;
+        creeper = m->kind == MOB_CREEPER || m->kind == MOB_VAMPIRE;   /* 1.8.3: the Vampire leaves the disc now */
         mob_damage(s, m, 4, a->vx / 5, a->vz / 5, 0);
         if (creeper && !m->health) sim_drop_item(s, x, y, z, sim_rand(s) % 2 ? I_DISC_CAT : I_DISC_13, 1);
         return 1;
@@ -684,6 +684,8 @@ static uint32_t arrows_tick(World *w, Sim *s)
                        a->y > s->pl.y && a->y < s->pl.y + PL_H) {
                 if (a->from == ARROW_FIREBALL) { ev |= explode(w, s, a->x, a->y, a->z, 1, HURT_MOB + MOB_GHAST); gone = 1; break; }
                 ev |= sim_hurt(s, SKELETON_HURT, HURT_SHOT);
+                if (a->pad == ARROW_KIND_DESERT && !s->creative) s->fx_noheal = 400;   /* 1.8.3: food heals nothing for 20 s */
+                if (a->pad == ARROW_KIND_SNOW && !s->creative) s->fx_slow = 200;       /* 1.8.3: slowed for 10 s */
                 s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
                 gone = 1;
             }
@@ -869,7 +871,11 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
         } else return 0;
         break;
     case MOB_WOLF:
-        if (m->flags & MF_TAMED) {
+        if ((m->flags & MF_TAMED) && m->health < WOLF_HEALTH && (it == I_SPOILED_MEAT || it == I_PORKCHOP || it == I_COOKED_PORKCHOP
+                                                              || it == I_VENISON || it == I_COOKED_VENISON)) {   /* 1.8.3: meat heals, spoiled too */
+            if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+            m->health = (uint8_t)(m->health + 4 > WOLF_HEALTH ? WOLF_HEALTH : m->health + 4);
+        } else if (m->flags & MF_TAMED) {
             m->flags ^= MF_SIT;
             m->foe = 0; m->extra &= (uint8_t)~MX_PATH;
         } else if (it == I_BONE && !(m->flags & MF_ANGRY)) {
@@ -1353,6 +1359,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
 
+    if (m->kind == MOB_CREEPER) { mob_free(s, m); return 0; }   /* 1.8.3: Creepers are gone, with nothing left behind */
     /* far away: monsters go at once; 1.8.1: animals, vehicles and tame ones wait where they were (none ridden) */
     if (IDX(s, m) + 1 != s->riding && m->kind != MOB_SLIME && (keep || group_of(m->kind) == GROUP_ANIMAL) && m->b.y >= FXI(W_Y0(w) - 16)) {
         int64_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z);
@@ -1372,7 +1379,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     if (IS_VEHICLE(m->kind)) return ride_tick(w, s, m);   /* 0.9: boats and minecarts (ride.c) */
     /* 0.9.1: a creature's own noise now and then (about every 20 seconds; a ghast or an angry one more often); squid are
      * silent. From the tick and its slot, not the rng, so the game runs the same */
-    if (m->kind != MOB_SQUID && sim_sound_odds(s, (uint32_t)IDX(s, m) * 0x9E37u + m->kind, (m->flags & MF_ANGRY) || m->kind == MOB_GHAST ? 160 : 400))
+    if (m->kind != MOB_SQUID && m->kind != MOB_VAMPIRE && sim_sound_odds(s, (uint32_t)IDX(s, m) * 0x9E37u + m->kind, (m->flags & MF_ANGRY) || m->kind == MOB_GHAST ? 160 : 400))
         sim_sound_at(s, SND_MOB_IDLE, m->b.x, m->b.y, m->b.z, m->kind);
     memset(&in, 0, sizeof(in));
     dist = len3(dx, dy, dz);
@@ -1421,11 +1428,16 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         m->b.yaw = steer(w, s, m, p->x, p->y, p->z);
         in.fwd = 1;
         if (m->kind == MOB_CREEPER && m->fuse) in.fwd = 0;
+        if (m->kind == MOB_VAMPIRE) {                   /* 1.8.3: it won't step into light of 8 or more: a torch holds it back */
+            fx32 ax = m->b.x + fx_mul(fx_sin(m->b.yaw), hw + 2048), az = m->b.z + fx_mul(fx_cos(m->b.yaw), hw + 2048);
+            if ((world_light(w, fx_floor(ax), fx_floor(m->b.y) + 1, fx_floor(az)) & 15) >= 8) in.fwd = 0;
+        }
         if (m->kind == MOB_SKELETON && dist < FXI(6) && m->cool) in.fwd = 0;
         if (melee_dmg(m) && !m->cool) {                 /* within arm's reach: a hit */
             fx32 hd = len3(dx, 0, dz);
             if (hd < hw + PL_HW + 2048 && dy > -FXI(2) && dy < FXI(2) - 1024 + h / 2) {
                 ev |= sim_hurt(s, melee_dmg(m), HURT_MOB + m->kind);
+                if (m->kind == MOB_ZOMBIE && MONSTER_KIND(m) == MK_DESERT && !s->creative) s->fx_hunger = 600;   /* 1.8.3: 30 seconds hungry */
                 s->pl.vx += fx_sin(m->b.yaw) * 2 / 5; s->pl.vz += fx_cos(m->b.yaw) * 2 / 5;
                 if (s->pl.on_ground) s->pl.vy = 1400;
                 m->cool = 20;
@@ -1448,8 +1460,11 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             fx32 ax = dx, az = dz, ay = dy + FXI(1) - 6000, hd = len3(dx, 0, dz), l;
             ay += hd / 5;                                   /* aim a little high: the arrow drops */
             l = len3(ax, ay, az);
-            if (l > 0) arrow_new(s, m->b.x, m->b.y + 6000, m->b.z,
-                                 (fx32)((int64_t)ax * 6554 / l), (fx32)((int64_t)ay * 6554 / l), (fx32)((int64_t)az * 6554 / l), ARROW_SKELETON);
+            if (l > 0) {
+                Arrow *ar = arrow_new(s, m->b.x, m->b.y + 6000, m->b.z,
+                                      (fx32)((int64_t)ax * 6554 / l), (fx32)((int64_t)ay * 6554 / l), (fx32)((int64_t)az * 6554 / l), ARROW_SKELETON);
+                if (ar) ar->pad = (uint8_t)(MONSTER_KIND(m) == MK_DESERT ? ARROW_KIND_DESERT : MONSTER_KIND(m) == MK_SNOW ? ARROW_KIND_SNOW : 0);   /* 1.8.3 */
+            }
             m->cool = (uint8_t)(40 + sim_rand(s) % 20);
             sim_sound_at(s, SND_BOW, m->b.x, m->b.y, m->b.z, 0);   /* 0.9.1 */
         }
@@ -1509,6 +1524,15 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             fx32 ahead = hw + 1024;
             fx32 fx = m->b.x + fx_mul(fx_sin(m->b.yaw), ahead), fz = m->b.z + fx_mul(fx_cos(m->b.yaw), ahead);
             if (solid_at(w, fx, m->b.y + 256, fz)) {
+                int32_t dxb = fx_floor(fx), dyb = fx_floor(m->b.y + 256), dzb = fx_floor(fz);
+                if (m->kind == MOB_ZOMBIE && target && sim_difficulty(s) == DIFF_HARD && s->rules[RULE_GRIEF]
+                    && IS_WOOD_DOOR(state_base(world_get(w, dxb, dyb, dzb)))) {   /* 1.8.3: on Hard, a zombie breaks a wooden door */
+                    if (++m->fuse >= 120) {
+                        m->fuse = 0;
+                        sim_set_block(w, s, dxb, dyb, dzb, B_AIR);
+                        sim_sound_at(s, SND_BREAK, fx, m->b.y, fz, MAT_WOOD);
+                    }
+                }
                 if (m->kind == MOB_SPIDER) { m->b.vy = 700; s->mob_fall[IDX(s, m)] = 0; }   /* 0.9.7: climbing breaks a fall */
                 else if (!solid_at(w, fx, m->b.y + FXI(1) + 256, fz)) in.jump = 1;
             }
@@ -1542,7 +1566,8 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     /* sunlight burns zombies and skeletons; lava burns everything */
     if (m->age % 20 == 0) {
         m->flags &= (uint8_t)~MF_BURNING;
-        if ((m->kind == MOB_ZOMBIE || m->kind == MOB_SKELETON) && sky_dark(s->time) == 0 && !m->b.in_water &&
+        if ((m->kind == MOB_SKELETON || m->kind == MOB_VAMPIRE || (m->kind == MOB_ZOMBIE && MONSTER_KIND(m) != MK_DESERT))   /* 1.8.3 */
+            && sky_dark(s->time) == 0 && !m->b.in_water &&
             open_sky(w, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z))
             && sim_bed_time(s) == 0 && sim_rain_at(w, s, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z)) != 1) {   /* 0.9: rain puts it out; a thunderstorm is too dark */
             m->flags |= MF_BURNING;
@@ -1709,9 +1734,19 @@ static void spawn_try(World *w, Sim *s, int group)
         mob_new(s, MOB_SLIME, x, y, z);
         return;
     }
-    if (!dark_spot(w, s, x, y, z)) return;
+    if (!dark_spot(w, s, x, y, z) || home_room_owned(w, x, y, z)) return;   /* 1.8.3: never out of thin air in your own closed room */
     kind = MOB_ZOMBIE + (int)(sim_rand(s) % 4);
-    mob_new(s, kind, x, y, z);                          /* 0.7.3: no spider jockeys; a skeleton can't ride a bee-sized spider */
+    if (kind == MOB_CREEPER) kind = MOB_VAMPIRE;        /* 1.8.3: the Vampire comes in its place */
+    if (kind == MOB_VAMPIRE && sim_difficulty(s) == DIFF_EASY && s->time / DAY_TICKS < 2) kind = MOB_ZOMBIE;   /* Easy: none before the third night */
+    m = mob_new(s, kind, x, y, z);                      /* 0.7.3: no spider jockeys; a skeleton can't ride a bee-sized spider */
+    if (m && (kind == MOB_ZOMBIE || kind == MOB_SKELETON || kind == MOB_VAMPIRE)) {   /* 1.8.3: dusty in deserts, pale in snow */
+        int b = gen_biome_at(w->seed, w->gen, x, z), mk = MK_PLAIN;
+        if (BASE_LAND(b) == BIOME_DESERT || b == LAND_BADLANDS || b == LAND_WOODED_BADLANDS || b == LAND_ERODED_BADLANDS) mk = MK_DESERT;
+        else if (biome_snowy(b)) mk = MK_SNOW;
+        if (kind == MOB_VAMPIRE && sim_difficulty(s) == DIFF_HARD && sim_rand(s) % 20 == 0) mk = MK_ELDER;   /* the rare Elder */
+        if (mk == MK_ELDER) m->health = 40;
+        m->extra = (uint8_t)((m->extra & ~0x30) | mk << 4);
+    }
 }
 
 static void spawners_tick(World *w, Sim *s)
@@ -1762,10 +1797,10 @@ uint32_t mobs_tick(World *w, Sim *s)
             near += m->health && !IS_VEHICLE(m->kind) && group_of(m->kind) == GROUP_ANIMAL && dx * dx + dz * dz <= 48 * 48;
         }
         if (n[GROUP_ANIMAL] < ANIMALS_MAX && near < 4 && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL);   /* 1.8.1: by day, few about */
-        if (n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
+        if (n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful && s->rules[RULE_MONSTERS]) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
         if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER);
     }
-    spawners_tick(w, s);
+    if (s->rules[RULE_MONSTERS]) spawners_tick(w, s);   /* 1.8.3: World settings: no monsters at all */
     park_tick(w, s);                                    /* 1.8.1 */
     return ev;
 }
@@ -1858,7 +1893,7 @@ void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24] <= ARROW_BOBBER ? o[24] : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER ? (o[25] <= BOB_WATER ? o[25] : 0) : o[25] == ARROW_DISPENSED ? ARROW_DISPENSED : 0;   /* 0.9.3: a dispenser's shot stays one */ a->age = (uint16_t)ow_r16(o + 26);
+    a->from = o[24] <= ARROW_BOBBER ? o[24] : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER ? (o[25] <= BOB_WATER ? o[25] : 0) : o[25] <= ARROW_KIND_SNOW ? o[25] : 0;   /* 0.9.3: a dispenser's shot stays one */ a->age = (uint16_t)ow_r16(o + 26);
 }
 
 void fall_pack(const Fall *f, uint8_t *o)
@@ -1937,6 +1972,12 @@ static const MobBox SKELETON[]= { BX(-3, 0, -1, -1, 12, 1, 24, 24, 24), BX(1, 0,
 static const MobBox CREEPER[] = { BX(-4, 6, -2, 4, 18, 2, 8, 22, 6),   BX(-4, 18, -4, 4, 26, 4, 9, 24, 7),
                                   BX(-4, 0, 2, 4, 6, 6, 6, 18, 5),     BX(-4, 0, -6, 4, 6, -2, 6, 18, 5),
                                   BD(-3, 22, 4, -2, 23, 5, 1, 3, 1),   BD(2, 22, 4, 3, 23, 5, 1, 3, 1) };   /* just two small eyes: it leaves in 1.8 */
+/* 1.8.3: the Vampire: the zombie's build in a dark red cloak, a pale face, red eyes and two white fangs */
+static const MobBox VAMPIRE[] = { BX(-4, 0, -2, 0, 12, 2, 5, 4, 8),     BX(0, 0, -2, 4, 12, 2, 4, 3, 7),
+                                  BX(-4, 12, -2, 4, 24, 2, 14, 2, 6),   BX(-4, 24, -4, 4, 32, 4, 26, 24, 26),
+                                  BX(-8, 20, -2, -4, 24, 10, 12, 2, 5), BX(4, 20, -2, 8, 24, 10, 11, 2, 5),
+                                  BD(-3, 28, 4, -1, 30, 5, 31, 2, 2),   BD(1, 28, 4, 3, 30, 5, 31, 2, 2),
+                                  BD(-2, 25, 4, -1, 26, 5, 31, 31, 31), BD(1, 25, 4, 2, 26, 5, 31, 31, 31) };
 static const MobBox SPIDER[]  = { BX(-3, 2, -4, 3, 6, 1, 6, 5, 5),     BX(-2, 2, 1, 2, 6, 5, 8, 6, 6),     /* 0.7.3: half size */
                                   BX(-6, 2, -2, 6, 3, 2, 5, 4, 4),
                                   BD(-2, 4, 5, -1, 5, 6, 28, 4, 4),    BD(1, 4, 5, 2, 5, 6, 28, 4, 4) };   /* 1.5: red eyes */
@@ -2043,7 +2084,7 @@ static int walk_model(const Mob *m, const MobBox **out, int n)
     case MOB_WOLF: if (!(m->flags & MF_SIT)) { legs = LEGS_WOLF; nl = 4; } break;
     case MOB_CHICKEN: legs = LEGS_TWO; nl = 2; break;
     case MOB_CREEPER: legs = LEGS_CREEPER; nl = 2; break;
-    case MOB_ZOMBIE: case MOB_SKELETON: case MOB_PIGMAN: two = 1; break;
+    case MOB_ZOMBIE: case MOB_SKELETON: case MOB_PIGMAN: case MOB_VAMPIRE: two = 1; break;
     default: return n;
     }
     if (n + two > (int)(sizeof(anim) / sizeof(anim[0]))) return n;
@@ -2104,6 +2145,27 @@ static const MobBox *coat(const MobBox *in, int n, int c, int sit)
     return o;
 }
 
+/* 1.8.3: a monster's kind, in its colours: dusty and tan in the desert, pale and frosted in the snow, the Elder darker */
+static const MobBox *kinded(const MobBox *in, int n, int kind, int which)
+{
+    static MobBox made[3][4][16];
+    static const int8_t K[4][3] = { { 0, 0, 0 }, { 6, 3, -4 }, { 4, 6, 8 }, { -6, -4, -3 } };
+    MobBox *o;
+    int i, c;
+    if (kind <= 0 || kind > 3 || n > 16) return in;
+    o = made[which][kind];
+    if (!o[0].x1) for (i = 0; i < n; i++) {
+        o[i] = in[i];
+        if (in[i].r == 31 && in[i].g < 8) continue;    /* red eyes stay red */
+        for (c = 0; c < 3; c++) {
+            int v = (c == 0 ? in[i].r : c == 1 ? in[i].g : in[i].b) + K[kind][c];
+            v = v < 1 ? 1 : v > 31 ? 31 : v;
+            if (c == 0) o[i].r = (uint8_t)v; else if (c == 1) o[i].g = (uint8_t)v; else o[i].b = (uint8_t)v;
+        }
+    }
+    return o;
+}
+
 int mob_model(const Mob *m, const MobBox **out, int *scale)
 {
     int n = mob_model_still(m, out, scale);
@@ -2119,8 +2181,9 @@ int mob_model_still(const Mob *m, const MobBox **out, int *scale)
     case MOB_SHEEP:    if (m->flags & MF_SHEARED) { *out = SHORN; return NB(SHORN); }
                        *out = sheep_model(m->extra >> 4); return NB(SHEEP);
     case MOB_CHICKEN:  *out = CHICKEN;  return NB(CHICKEN);
-    case MOB_ZOMBIE:   *out = ZOMBIE;   return NB(ZOMBIE);
-    case MOB_SKELETON: *out = SKELETON; return NB(SKELETON);
+    case MOB_ZOMBIE:   *out = kinded(ZOMBIE, NB(ZOMBIE), MONSTER_KIND(m), 0);   return NB(ZOMBIE);
+    case MOB_SKELETON: *out = kinded(SKELETON, NB(SKELETON), MONSTER_KIND(m), 1); return NB(SKELETON);
+    case MOB_VAMPIRE:  *out = kinded(VAMPIRE, NB(VAMPIRE), MONSTER_KIND(m), 2);   return NB(VAMPIRE);   /* 1.8.3 */
     case MOB_CREEPER:  *out = CREEPER;  return NB(CREEPER);
     case MOB_SPIDER:   if (m->extra & MX_STRIPED) { *out = SPIDER_JUNGLE; return NB(SPIDER_JUNGLE); }   /* 1.7.6 */
                        *out = SPIDER;   return NB(SPIDER);

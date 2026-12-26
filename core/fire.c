@@ -149,6 +149,7 @@ static int fire_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
         return 1;
     }
     if (!forever && !ENC[below] && age == 15 && sim_rand(s) % 4 == 0) { sim_set_block(w, s, x, y, z, B_AIR); return 1; }
+    if (!s->rules[RULE_FIRE]) return 1;                 /* 1.8.3: World settings: fire doesn't spread */
     catch_fire(w, s, x + 1, y, z, 300, age);
     catch_fire(w, s, x - 1, y, z, 300, age);
     catch_fire(w, s, x, y - 1, z, 250, age);

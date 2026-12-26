@@ -27,7 +27,8 @@ enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_ACH,                                           /* 0.9.3: achievements */
        ST_STATS,
        ST_PROFILE, ST_TYPE,
-       ST_UNLIMIT };                                     /* 1.2.3: make a Limited world Unlimited */                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
+       ST_UNLIMIT,
+       ST_RULES };                                     /* 1.2.3: make a Limited world Unlimited */                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
 
 #define MAX_ENTRIES 96
 #define FOCUS_MAX 160                   /* 0.9.2: focusable areas a screen keeps for the d-pad */
@@ -86,6 +87,8 @@ static struct {
     int pano, pano_ms, pano_fade;     /* 1.2: the scene behind the menus: how far it is (PANO_*), its clock, its fade in */
     int moving;                       /* 1.2: it moves (a setting) */
     int new_diff;                     /* 0.9.7: the New World screen's difficulty (DIFF_*) */
+    uint8_t new_rules[8];             /* 1.8.3: and its World settings (RULE_*) */
+    int rules_back;                   /* 1.8.3: the screen World settings goes back to */
 
     /* game */
     int playing, tick_acc, since_save, load_total;
@@ -1376,21 +1379,12 @@ static void create_world(void)
     start_game();
     if (!A.save.has_player) {                           /* a new world: saved with the first checkpoint */
         sim_set_difficulty(&A.sim, A.new_diff);         /* 0.9.7 */
+        memcpy(A.sim.rules, A.new_rules, RULE_N);       /* 1.8.3 */
         A.sim.port_ratio = PORT_RATIO_NEW;              /* 1.2: new worlds travel 4:1 to the Ashlands; older ones keep 8:1 */
     }
 }
 
 static void screen_tick(int op, int a, int b, int craft);
-/* 0.9.7: the pause menu's difficulty button, which steps Peaceful, Easy, Normal, Hard and round again. It goes through
- * the Sim (OP_DIFFICULTY), so a replay that is recording keeps it */
-static void difficulty_button(Canvas *bot, int x, int y, int w, int h)
-{
-    char buf[32];
-    int d = sim_difficulty(&A.sim);
-    snprintf(buf, sizeof(buf), "Difficulty: %s", difficulty_name(d));
-    if (button(bot, x, y, w, h, buf)) screen_tick(OP_DIFFICULTY, (d + 1) & 3, 0, 0);
-}
-
 static void open_world(const char *folder)
 {
     char root[SAVE_PATH_MAX], dir[SAVE_PATH_MAX];
@@ -2746,14 +2740,14 @@ static const item_t ITEM_ROWS[] = {
     I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
     I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP, I_SPYGLASS,
     GROUP(G_FOOD),
-    I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, I_SWEET_BERRIES, I_VENISON, I_COOKED_VENISON, ROW,
+    I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, I_SWEET_BERRIES, I_VENISON, I_COOKED_VENISON, I_SPOILED_MEAT, ROW,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_RAW_FISH, I_COOKED_FISH, ROW,
     I_SEEDS, I_WHEAT, I_SUGAR, I_EGG, I_MILK_BUCKET, I_BOWL,
     GROUP(G_ITEMS),
     I_STICK, I_COAL, I_CHARCOAL, I_FLINT, I_BRICK, I_CLAY_BALL, I_SNOWBALL, ROW,
     I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, I_COPPER_INGOT, I_EMERALD, ROW,
-    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_NITRE, I_AMETHYST_SHARD, ROW,                                              /* 1.3 */
-    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_GUNPOWDER, ROW,
+    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_NITRE, I_AMETHYST_SHARD, I_GOLD_NUGGET, ROW,                               /* 1.3; 1.8.3 the nugget */
+    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_GUNPOWDER, I_FANG, ROW,
     I_PAPER, I_BOOK,
     ROWS_END
 };
@@ -4236,6 +4230,7 @@ static void new_world_begin(void)
     seed_random();
     A.new_creative = A.new_terrain = A.new_limited = 0;
     A.new_diff = DIFF_NORMAL;
+    memcpy(A.new_rules, RULE_START, RULE_N);            /* 1.8.3 */
     A.new_field = A.p.is_ds ? 0 : 1;
     set_state(ST_NEW);
 }
@@ -4443,8 +4438,9 @@ static void new_screen(const Input *in, Canvas *top, Canvas *bot, int back)
         smap_draw(top, (256 - SMAP_N * 2) / 2, 26, 2);
         label(top, 166, "The land around your start", COL(20, 22, 24));
     }
-    if (button(bot, x, 166, 72, 22, "Back") || (back && !in->ch)) { open_worlds(); return; }
-    if (button_lit(bot, x + 76, 166, w - 76, 22, "Create world", 1)) {
+    if (button(bot, x, 166, 52, 22, "Back") || (back && !in->ch)) { open_worlds(); return; }
+    if (button(bot, x + 56, 166, 90, 22, "World settings")) { A.rules_back = ST_NEW; set_state(ST_RULES); return; }   /* 1.8.3 */
+    if (button_lit(bot, x + 150, 166, w - 150, 22, "Create world", 1)) {
         if (!name_ok(A.new_name)) snprintf(A.new_name, sizeof(A.new_name), "New world");
         create_world();
     }
@@ -4536,6 +4532,41 @@ static void world_screen(Canvas *bot, int back)
 }
 
 /* 1.2.3: a Limited world opened up to Unlimited, for good */
+/* 1.8.3: World settings: the difficulty and the world's rules, all as the game always was until you change them.
+ * Made with the New World screen, or changed in play from the pause menu (through the Sim, so a replay keeps it).
+ * The DSi leaves out fire and weather: they stay as they are there */
+static void rules_screen(Canvas *bot, int back)
+{
+    static const char *const ONOFF[2] = { "Off", "On" };
+    static const struct { uint8_t rule, ds; const char *name; } ROWS[RULE_N] = {
+        { RULE_MONSTERS, 1, "Monsters" }, { RULE_KEEP, 1, "Keep things on death" }, { RULE_AMBUSH, 1, "Ambush in the open" },
+        { RULE_GRIEF, 1, "Zombies break doors" }, { RULE_HUNGER, 1, "Hunger" }, { RULE_FIRE, 0, "Fire spreads" },
+        { RULE_WEATHER, 0, "Weather" } };
+    const char *diff[4];
+    int w = page_w(bot), x = (bot->w - w) / 2, r = x + w - 3, cx = x + w - 104, y = 22, h = 16, i, v, play = A.rules_back == ST_PAUSE;
+    uint8_t *rules = play ? A.sim.rules : A.new_rules;
+    for (i = 0; i < 4; i++) diff[i] = difficulty_name(i);
+    label(bot, 6, "World settings", COL(31, 31, 31));
+    row_bg(bot, x, y, w, h + 2);
+    text(bot, x + 5, y + (h + 2 - 10) / 2, "Difficulty", COL(30, 30, 30), 1);
+    v = choose(bot, x + 70, r, y + 1, h, diff, 4, play ? sim_difficulty(&A.sim) : A.new_diff);
+    if (play) { if (v != sim_difficulty(&A.sim)) screen_tick(OP_DIFFICULTY, v, 0, 0); }
+    else A.new_diff = v;
+    y += h + 4;
+    for (i = 0; i < RULE_N; i++) {
+        if (A.p.is_ds && !ROWS[i].ds) continue;
+        row_bg(bot, x, y, w, h + 2);
+        text(bot, x + 5, y + (h + 2 - 10) / 2, ROWS[i].name, COL(30, 30, 30), 1);
+        v = choose(bot, cx, r, y + 1, h, ONOFF, 2, rules[ROWS[i].rule] ? 1 : 0);
+        if (v != (rules[ROWS[i].rule] ? 1 : 0)) {
+            if (play) screen_tick(OP_RULE, ROWS[i].rule, v, 0);
+            else rules[ROWS[i].rule] = (uint8_t)v;
+        }
+        y += h + 4;
+    }
+    if (button(bot, x, 168, w, 20, "Back") || back) set_state(A.rules_back);
+}
+
 static void unlimit_screen(Canvas *bot, int back)
 {
     char full[SAVE_PATH_MAX], dir[SAVE_PATH_MAX + 32];
@@ -4698,6 +4729,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 
     case ST_DELETE: delete_screen(bot, back); break;
     case ST_UNLIMIT: unlimit_screen(bot, back); break;
+    case ST_RULES: rules_screen(bot, back); break;     /* 1.8.3 */
 
     case ST_MESSAGE:
         for (i = 0; i < 3; i++) label(bot, 70 + i * 16, A.msg[i], COL(31, 31, 31));
@@ -4729,7 +4761,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 
     case ST_PAUSE:
         label(bot, 14, "Paused - world saved", COL(31, 31, 31));
-        difficulty_button(bot, BX, 30, BW, 24);       /* 0.9.7 */
+        if (button(bot, BX, 30, BW, 24, "World settings")) { A.rules_back = ST_PAUSE; set_state(ST_RULES); }   /* 1.8.3: the difficulty is there now */
         if (button(bot, BX, 62, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);
         else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
         else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
@@ -4880,6 +4912,11 @@ static void surroundings_frame(int32_t x, int32_t y, int32_t z, int sky, int net
         lvl[k] = (uint8_t)(v > 100 ? 100 : v);
     }
     lvl[5] = 0;
+    for (k = 0; k < MOB_MAX; k++) {                     /* 1.8.3: fair warning: the crickets go quiet when a Vampire is near */
+        const Mob *m = &A.sim.mob[k];
+        int32_t dx = fx_floor(m->b.x) - x, dz = fx_floor(m->b.z) - z;
+        if (m->health && m->kind == MOB_VAMPIRE && dx * dx + dz * dz < 20 * 20) lvl[2] = 0;
+    }
     sound_surroundings(lvl);
 }
 

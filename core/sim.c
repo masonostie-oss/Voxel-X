@@ -32,6 +32,7 @@ void sim_init(Sim *s, int creative)
     int i;
     memset(s, 0, sizeof(*s));
     s->creative = (uint8_t)creative;
+    memcpy(s->rules, RULE_START, RULE_N);             /* 1.8.3: World settings as the game always was */
     s->health = HEALTH_MAX;
     s->air = AIR_MAX;
     s->food = FOOD_MAX;
@@ -967,6 +968,7 @@ static uint32_t eat(Sim *s)
     if (!t || !t->food || s->creative || (s->food >= FOOD_MAX && !(golden && s->health < HEALTH_MAX))) return 0;
     s->food = (uint8_t)(s->food + t->food > FOOD_MAX ? FOOD_MAX : s->food + t->food);
     if (golden) s->health = HEALTH_MAX;
+    if (k->item == I_SPOILED_MEAT && sim_rand(s) % 3 == 0) s->fx_hunger = 600;   /* 1.8.3: one bite in three: hungry for 30 s */
     if (!--k->count) {
         memset(k, 0, sizeof(*k));
         if (t->left) { k->item = t->left; k->count = 1; }   /* 0.7.1: stew leaves its bowl */
@@ -1978,6 +1980,9 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     case OP_DIFFICULTY:                                 /* 0.9.7: from the pause menu, so a replay changes it too */
         if (in->a < DIFF_COUNT && in->a != s->difficulty) { s->difficulty = in->a; s->hash = mix32(s->hash, 0xD1F00000u | in->a); }
         return;
+    case OP_RULE:                                       /* 1.8.3: also through the Sim, so a replay changes it too */
+        if (in->a < RULE_N && in->b <= 1 && s->rules[in->a] != in->b) { s->rules[in->a] = in->b; s->hash = mix32(s->hash, 0x52550000u | in->a << 8 | in->b); }
+        return;
     case OP_SORT: if (in->a == 1) pocket_sort(s); else chest_sort(s); return;   /* 0.9.7 the chest; 1.1 a = 1: the pockets */
     case OP_MATCH: chest_match(s); return;
     case OP_EAT: eat(s); return;
@@ -2159,16 +2164,24 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
         } else if (s->burn && p->in_water != LIQ_LAVA && !(--s->burn % 20)) *ev |= hurt(s, 1, HURT_FIRE);
     }
     rules_player_tick(s);                               /* 0.9.7: Peaceful heals and keeps the food full */
+    /* 1.8.3: what monsters left on you, and the World setting for hunger */
+    if (s->fx_hunger) { s->fx_hunger--; s->tired = (uint16_t)(s->tired + 25); }   /* about a point of food in 2 s */
+    if (s->fx_slow) s->fx_slow--;
+    if (s->fx_noheal) s->fx_noheal--;
+    if (!s->rules[RULE_HUNGER]) { s->tired = 0; if (s->food < FOOD_MAX) s->food = FOOD_MAX; }
     /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
     while (s->tired >= HUNGER_COST) { s->tired = (uint16_t)(s->tired - HUNGER_COST); if (s->food) s->food--; }
     if (s->ticks % HEAL_EVERY == 0 && s->health) {
-        if (s->food >= HEAL_FOOD && s->health < HEALTH_MAX) { s->health++; s->tired = (uint16_t)(s->tired + HEAL_TIRED); }
+        if (s->food >= HEAL_FOOD && s->health < HEALTH_MAX && !s->fx_noheal) { s->health++; s->tired = (uint16_t)(s->tired + HEAL_TIRED); }
         else if (!s->food && s->health > rules_starve_floor(s)) *ev |= hurt(s, 1, HURT_STARVE);   /* 0.9.7: the floor by difficulty */
     }
     if (!s->health) {                                   /* everything carried stays where the player fell */
         /* 0.9.7: a stats hook for deaths (cause s->last_hurt) can go here */
-        spill(s, p->x, p->y + 2048, p->z, s->inv.s, INV_N, 40);
-        spill(s, p->x, p->y + 2048, p->z, s->armor, ARMOR_N, 40);   /* 0.7.1 */
+        if (!s->rules[RULE_KEEP]) {                     /* 1.8.3: World settings: keep your things */
+            spill(s, p->x, p->y + 2048, p->z, s->inv.s, INV_N, 40);
+            spill(s, p->x, p->y + 2048, p->z, s->armor, ARMOR_N, 40);   /* 0.7.1 */
+        }
+        s->fx_hunger = s->fx_slow = s->fx_noheal = 0;
         respawn(s);
         *ev |= SIM_EV_DIED;
     }
@@ -2765,8 +2778,10 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     x0 = s->pl.x; z0 = s->pl.z; was_water = s->pl.in_water;
     if (!s->riding) {
         powder_floor = s->armor[3].count && s->armor[3].item == I_LEATHER_BOOTS && !t.down ? fx_floor(s->pl.y + 64) : -1000000;   /* 1.7.6 */
+        player_slowed = s->fx_slow != 0;               /* 1.8.3 */
         if (player_tick(w, &s->pl, &t)) s->sprinting = 0;   /* 0.9.4: ran into a wall */
         powder_floor = -1000000;
+        player_slowed = 0;
         sim_sound_feet(w, s, x0, z0, was_water);        /* 0.9.1 */
     }
     if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
@@ -2869,6 +2884,8 @@ uint32_t sim_digest(const Sim *s)
     if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
     if (s->sleeping | s->spawn_fire | s->ambush | s->soft_hit)   /* 1.8.2: likewise */
         h = mix32(h, s->sleeping | ((uint32_t)s->spawn_fire << 8) | ((uint32_t)s->ambush << 9) | ((uint32_t)s->soft_hit << 16));
+    if (s->fx_hunger | s->fx_slow | s->fx_noheal) h = mix32(mix32(h, s->fx_hunger | (uint32_t)s->fx_slow << 16), s->fx_noheal);   /* 1.8.3 */
+    if (memcmp(s->rules, RULE_START, RULE_N)) { int r; for (r = 0; r < RULE_N; r++) h = mix32(h, 0x80000000u | (uint32_t)r << 8 | s->rules[r]); }
     if (s->map_next) h = mix32(h, s->map_next);      /* 0.8.3: likewise only once a map has a number */
     if (s->burn) h = mix32(h, 0xF0000000u | s->burn);   /* 0.9: likewise only while the player burns */
     if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
@@ -3092,6 +3109,8 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[RS_BURN_MAX + 1] = s->frost;                      /* 1.7.6 */
     o[RS_BURN_MAX + 2] = s->sleeping; o[RS_BURN_MAX + 3] = s->spawn_fire; o[RS_BURN_MAX + 4] = s->ambush;   /* 1.8.2 */
     ow_w16(o + RS_BURN_MAX + 5, s->soft_hit);
+    ow_w16(o + RS_BURN_MAX + 7, s->fx_hunger); ow_w16(o + RS_BURN_MAX + 9, s->fx_slow); ow_w16(o + RS_BURN_MAX + 11, s->fx_noheal);   /* 1.8.3 */
+    memcpy(o + RS_BURN_MAX + 13, s->rules, 8);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -3197,4 +3216,6 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->frost = o[RS_BURN_MAX + 1];                      /* 1.7.6 */
     s->sleeping = o[RS_BURN_MAX + 2]; s->spawn_fire = o[RS_BURN_MAX + 3]; s->ambush = o[RS_BURN_MAX + 4];   /* 1.8.2 */
     s->soft_hit = (uint16_t)ow_r16(o + RS_BURN_MAX + 5);
+    s->fx_hunger = (uint16_t)ow_r16(o + RS_BURN_MAX + 7); s->fx_slow = (uint16_t)ow_r16(o + RS_BURN_MAX + 9); s->fx_noheal = (uint16_t)ow_r16(o + RS_BURN_MAX + 11);   /* 1.8.3 */
+    memcpy(s->rules, o + RS_BURN_MAX + 13, 8);
 }

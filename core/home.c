@@ -74,7 +74,7 @@ static int room_wall(bid_t id)
     const BlockInfo *k = &BLOCKS[id];
     return (k->solid && k->shape != SHAPE_FENCE && k->shape != SHAPE_BARS) || IS_DOOR(b) || IS_TRAPDOOR(b) || IS_GATE(b);
 }
-int home_room_closed(const World *w, int32_t x0, int32_t y0, int32_t z0)
+static int room_fill(const World *w, int32_t x0, int32_t y0, int32_t z0, int *owned)
 {
     static int32_t q[ROOM_CELLS][3];
     static uint32_t seen[ROOM_CELLS * 2];               /* cells already in, as a small open-addressed set */
@@ -98,7 +98,14 @@ int home_room_closed(const World *w, int32_t x0, int32_t y0, int32_t z0)
         for (i = 0; i < 6; i++) {
             int32_t nx = x + (i == 0) - (i == 1), ny = y + (i == 2) - (i == 3), nz = z + (i == 4) - (i == 5);
             uint32_t key = ((uint32_t)nx * 73856093u) ^ ((uint32_t)ny * 19349663u) ^ ((uint32_t)nz * 83492791u), at;
-            if (ny < W_Y0(w) || ny >= W_Y1(w) || room_wall(world_get(w, nx, ny, nz))) continue;
+            bid_t nid;
+            if (ny < W_Y0(w) || ny >= W_Y1(w)) continue;
+            nid = world_get(w, nx, ny, nz);
+            {                                           /* 1.8.3: a door, a bed or a campfire makes the room someone's */
+                int nb = state_base(nid);
+                if (owned && (IS_DOOR(nb) || IS_TRAPDOOR(nb) || IS_GATE(nb) || nb == B_BED || nb == B_CAMPFIRE || nb == B_CAMPFIRE_OUT)) *owned = 1;
+            }
+            if (room_wall(nid)) continue;
             for (at = key % (ROOM_CELLS * 2); seen[at]; at = (at + 1) % (ROOM_CELLS * 2)) {
                 int k = (int)seen[at] - 1;
                 if (q[k][0] == nx && q[k][1] == ny && q[k][2] == nz) break;
@@ -111,6 +118,9 @@ int home_room_closed(const World *w, int32_t x0, int32_t y0, int32_t z0)
     }
     return 1;
 }
+
+int home_room_closed(const World *w, int32_t x, int32_t y, int32_t z) { return room_fill(w, x, y, z, NULL); }
+int home_room_owned(const World *w, int32_t x, int32_t y, int32_t z) { int o = 0; return room_fill(w, x, y, z, &o) && o; }
 
 /* 1.8.2: the spawn point is set here: a bed or a campfire, the newest one wins */
 static void set_spawn(Sim *s, int fire, int32_t x, int32_t y, int32_t z)

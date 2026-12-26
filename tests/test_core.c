@@ -2816,6 +2816,7 @@ static void test_bugs082(void)
     fill(w);
     arena(w, 0);
     sim_init(&s, 0);
+    s.rules[RULE_MONSTERS] = 0;                         /* 1.8.3: these checks are about blocks; a Vampire at night would get in the way */
     s.time = 1000;
     s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.yaw = 32768; s.fall_top = s.pl.y;
     memset(&in, 0, sizeof(in));
@@ -4012,20 +4013,7 @@ static void test_weather09(void)
     CHECK(u.mob[2].health == 15 && (u.mob[2].flags & MF_BURNING), "a zombie is hurt and burns");
     CHECK(u.mob[3].health == 10, "nothing far away is hurt");
 
-    /* 5. a charged creeper blows twice as hard */
-    for (k = 0; k < 2; k++) {
-        int gone = 0, x, z;
-        arena(w, 0);
-        u = s;
-        u.health = 20;
-        put_mob(&u, 0, MOB_CREEPER, 20, FXI(8) + 2048, FXI(101), FXI(4) + 2048);
-        u.mob[0].fuse = 29;
-        if (k) u.mob[0].extra = MX_CHARGED;
-        step_n(w, &u, &in, 1);
-        for (z = -6; z < 24; z++) for (x = -6; x < 24; x++) gone += world_get(w, x, 100, z) != B_STONE;
-        burnt[k] = gone;
-    }
-    CHECK(burnt[0] > 0 && burnt[1] > burnt[0] * 3, "a charged creeper's blast is far bigger");
+    /* 5. (a charged creeper's bigger blast: gone with the Creeper in 1.8.3) */
     arena(w, 0);
 
     /* 6. no burning in the sun while it rains; a zombie in a dry clear day still burns */
@@ -4530,14 +4518,14 @@ static void test_music09(void)
         free(w2);
     }
 
-    /* 4. a creeper killed by a skeleton's arrow leaves a music disc */
+    /* 4. a creeper killed by a skeleton's arrow leaves a music disc; 1.8.3: a Vampire now */
     memset(s.drop, 0, sizeof(s.drop)); memset(s.arrow, 0, sizeof(s.arrow)); memset(s.mob, 0, sizeof(s.mob));
     STAND(-4, 2);
-    put_mob(&s, 0, MOB_CREEPER, 3, FXI(2) + 2048, FXI(101), FXI(9) + 2048);
+    put_mob(&s, 0, MOB_VAMPIRE, 3, FXI(2) + 2048, FXI(101), FXI(9) + 2048);
     s.arrow[0].x = FXI(2) + 2048; s.arrow[0].y = FXI(101) + 3000; s.arrow[0].z = FXI(7);
     s.arrow[0].vz = 2400; s.arrow[0].from = ARROW_SKELETON; s.arrow[0].age = 5;
     for (i = 0; i < 6 && s.mob[0].health; i++) sim_step(w, &s, &in);
-    CHECK(!s.mob[0].health && drops_of(&s, I_DISC_13) + drops_of(&s, I_DISC_CAT) == 1, "a creeper shot dead by a skeleton drops a disc");
+    CHECK(!s.mob[0].health && drops_of(&s, I_DISC_13) + drops_of(&s, I_DISC_CAT) == 1, "1.8.3: a Vampire shot dead by a skeleton drops a disc");
     /* 5. now and then a dungeon chest holds one */
     for (i = 0; i < 2000; i++) {
         int here = 0;
@@ -5010,12 +4998,13 @@ static void test_left093(void)
                 sim_step(w, u, &in);
                 for (k = 0; k < MOB_MAX; k++) {
                     m = &u->mob[k];
-                    born[r] += !was[k] && m->health && m->kind >= MOB_ZOMBIE && m->kind <= MOB_ZOMBIE + 3;   /* zombie, skeleton, creeper, spider */
+                    born[r] += !was[k] && m->health && ((m->kind >= MOB_ZOMBIE && m->kind <= MOB_ZOMBIE + 3) || m->kind == MOB_VAMPIRE)   /* zombie, skeleton, spider, Vampire */
+                        && world_light(w, fx_floor(m->b.x), fx_floor(m->b.y) + 1, fx_floor(m->b.z)) >> 4 == 15;   /* 1.8.3: under the open sky */
                 }
             }
         }
-        printf("  0.9.3 monsters born in 600 ticks by day: %d in a thunderstorm, %d in clear weather\n", born[0], born[1]);
-        CHECK(born[0] >= born[1] + 4, "a daytime thunderstorm lets monsters spawn under the open sky");
+        printf("  0.9.3 monsters born under the open sky in 600 ticks by day: %d in a thunderstorm, %d in clear weather\n", born[0], born[1]);
+        CHECK(born[0] >= born[1] + 2, "a daytime thunderstorm lets monsters spawn under the open sky");
     }
     free(w);
 }
@@ -5481,7 +5470,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0xC39B3884u,   /* 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0x8A1F184Cu,   /* 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -7937,6 +7926,142 @@ static void test_snow176(void)
 
 /* 1.8.2: a campfire sets the spawn and keeps it when water puts it out; a closed, lit room is safe to sleep in; out in the
  * open, about one night in ten something wakes you, and its first hit costs half a heart and can't kill */
+/* 1.8.3: the Vampire in the Creeper's place; monsters only in full darkness, never out of thin air in your own closed
+ * room; desert and snow kinds and what their hits do; and the World settings rules */
+static void test_night183(void)
+{
+    World *w = new_world(3, 4500);
+    static Sim s, t;
+    static Save sv;
+    static Snap none;
+    WorldMeta m;
+    SimIn in;
+    int x, y, z, i, k, r, born[2][MOB_KINDS], lit = 0, owned, nodoor, open, keep, full, ruled, spoiled = 0, walked[2], kept;
+    uint32_t h0;
+    memset(&in, 0, sizeof(in));
+    world_reset(w, 9, NULL);
+    world_set_center(w, 0, 0);
+    fill(w);
+    for (z = -40; z < 40; z++) for (x = -40; x < 40; x++) { world_set(w, x, 100, z, B_GRASS); for (y = 101; y < 110; y++) world_set(w, x, y, z, B_AIR); }
+    fill(w);
+    /* 1. a night on open grass, with and without monsters in the World settings */
+    memset(born, 0, sizeof(born));
+    for (r = 0; r < 2; r++) {
+        sim_init(&s, 0);
+        sim_set_difficulty(&s, DIFF_NORMAL);
+        s.rules[RULE_MONSTERS] = (uint8_t)!r;
+        s.creative = 1; s.time = 15000 + 3 * DAY_TICKS;
+        s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+        sim_step(w, &s, &in);
+        for (i = 0; i < 3000; i++) {
+            uint8_t was[MOB_MAX];
+            for (k = 0; k < MOB_MAX; k++) was[k] = s.mob[k].health;
+            sim_step(w, &s, &in);
+            for (k = 0; k < MOB_MAX; k++) if (!was[k] && s.mob[k].health && s.mob[k].kind < MOB_KINDS) born[r][s.mob[k].kind]++;
+            if (i % 200 == 199) memset(s.mob, 0, sizeof(s.mob));
+            s.time = 15000 + 3 * DAY_TICKS;
+        }
+    }
+    printf("  1.8.3: a night's monsters: %d zombies, %d skeletons, %d spiders, %d Vampires, %d Creepers; with monsters off %d\n",
+           born[0][MOB_ZOMBIE], born[0][MOB_SKELETON], born[0][MOB_SPIDER], born[0][MOB_VAMPIRE], born[0][MOB_CREEPER],
+           born[1][MOB_ZOMBIE] + born[1][MOB_SKELETON] + born[1][MOB_SPIDER] + born[1][MOB_VAMPIRE] + born[1][MOB_CREEPER]);
+    CHECK(born[0][MOB_VAMPIRE] > 0 && born[0][MOB_ZOMBIE] > 0 && !born[0][MOB_CREEPER], "1.8.3: the Vampire comes in the Creeper's place");
+    CHECK(!(born[1][MOB_ZOMBIE] + born[1][MOB_SKELETON] + born[1][MOB_SPIDER] + born[1][MOB_VAMPIRE]), "1.8.3: World settings: no monsters at all");
+    /* 2. a torch holds a Vampire back: it never steps into light of 8 or more */
+    sim_init(&s, 0);
+    s.time = 15000; s.health = 20; s.food = 20;
+    s.pl.x = FXI(14) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    world_set(w, 6, 101, 0, B_TORCH);
+    fill(w);
+    put_mob(&s, 0, MOB_VAMPIRE, 20, FXI(-4) + 2048, FXI(101), FXI(0) + 2048);
+    for (i = 0; i < 300; i++) {
+        sim_step(w, &s, &in);
+        s.time = 15000; s.health = 20;
+        if (s.mob[0].health && (world_light(w, fx_floor(s.mob[0].b.x), fx_floor(s.mob[0].b.y), fx_floor(s.mob[0].b.z)) & 15) >= 8) lit++;
+    }
+    printf("  1.8.3: a Vampire 300 ticks beside a torch: %d ticks in its light, alive %d\n", lit, s.mob[0].health > 0);
+    CHECK(!lit && s.mob[0].health, "1.8.3: a torch holds a Vampire back");
+    world_set(w, 6, 101, 0, B_AIR);
+    fill(w);
+    /* 3. your own closed room: walls, a roof and a door; or a bed or a campfire */
+    for (z = 20; z <= 24; z++) for (x = 20; x <= 24; x++) for (y = 101; y <= 104; y++)
+        world_set(w, x, y, z, (x == 20 || x == 24 || z == 20 || z == 24 || y == 104) ? B_STONE : B_AIR);
+    nodoor = !home_room_owned(w, 22, 101, 22) && home_room_closed(w, 22, 101, 22);
+    world_set(w, 22, 101, 24, (bid_t)state_with(B_DOOR, "facing=south,half=lower,open=false"));
+    world_set(w, 22, 102, 24, (bid_t)state_with(B_DOOR, "facing=south,half=upper,open=false"));
+    owned = home_room_owned(w, 22, 101, 22);
+    world_set(w, 22, 101, 24, B_AIR); world_set(w, 22, 102, 24, B_AIR);
+    open = !home_room_owned(w, 22, 101, 22);
+    world_set(w, 21, 101, 21, B_CAMPFIRE);
+    owned = owned && !home_room_owned(w, 22, 101, 22);   /* open to the field again: nobody's room, campfire or not */
+    world_set(w, 22, 101, 24, B_STONE); world_set(w, 22, 102, 24, B_STONE);
+    owned = owned && home_room_owned(w, 22, 101, 22);    /* closed, with a campfire */
+    printf("  1.8.3: rooms: walls only %d, with a door %d, open %d\n", nodoor, owned, open);
+    CHECK(nodoor && owned && open, "1.8.3: a closed room with a door, a bed or a campfire is someone's");
+    /* 4. a desert zombie's hit leaves you hungry; a snow skeleton's arrow slows you */
+    sim_init(&s, 0);
+    sim_set_difficulty(&s, DIFF_NORMAL);
+    s.rules[RULE_MONSTERS] = 0;
+    s.time = 15000; s.health = 20; s.food = 20;
+    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    put_mob(&s, 0, MOB_ZOMBIE, 20, FXI(1) + 2048, FXI(101), FXI(0) + 2048);
+    s.mob[0].extra = (uint8_t)(MK_DESERT << 4);
+    for (i = 0; i < 200 && s.health == 20; i++) { sim_step(w, &s, &in); s.time = 15000; }
+    k = s.health < 20 && s.fx_hunger > 0;
+    for (r = 0; r < 2; r++) {
+        sim_init(&t, 0);
+        t.rules[RULE_MONSTERS] = 0;
+        t.time = 1000; t.health = 20; t.food = 20;
+        t.pl.x = FXI(-30) + 2048; t.pl.y = FXI(101); t.pl.z = FXI(-30) + 2048; t.pl.yaw = 0;
+        sim_step(w, &t, &in);
+        t.fx_slow = r ? 200 : 0;
+        in.fwd = 1;
+        for (i = 0; i < 40; i++) sim_step(w, &t, &in);
+        in.fwd = 0;
+        walked[r] = abs(t.pl.z - (FXI(-30) + 2048)) + abs(t.pl.x - (FXI(-30) + 2048));
+    }
+    printf("  1.8.3: a desert zombie's hit: hungry %d; walked in 2 s %d, slowed %d (1/4096 blocks)\n", k, walked[0], walked[1]);
+    CHECK(k, "1.8.3: a desert zombie's hit makes you hungry");
+    CHECK(walked[0] > FXI(4) && walked[1] * 10 > walked[0] * 5 && walked[1] * 10 < walked[0] * 7, "1.8.3: a snow skeleton's arrow slows you to about 0.6");
+    for (i = 0; i < 60; i++) {
+        s.food = 10; s.fx_hunger = 0;
+        s.inv.sel = 0; s.inv.s[0].item = I_SPOILED_MEAT; s.inv.s[0].count = 1;
+        in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
+        spoiled += s.fx_hunger > 0;
+    }
+    printf("  1.8.3: spoiled meat: hungry after %d of 60 bites\n", spoiled);
+    CHECK(spoiled >= 10 && spoiled <= 32, "1.8.3: spoiled meat leaves you hungry one bite in three");
+    /* 5. World settings: keep your things, no hunger, changed in play through the Sim */
+    sim_init(&s, 0);
+    s.time = 1000; s.health = 20; s.food = 20;
+    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    sim_step(w, &s, &in);
+    h0 = sim_digest(&s);
+    in.op = OP_RULE; in.a = RULE_KEEP; in.b = 1; sim_step(w, &s, &in);
+    in.a = RULE_HUNGER; in.b = 0; sim_step(w, &s, &in);
+    in.a = RULE_N; in.b = 1; sim_step(w, &s, &in);       /* no such rule: nothing */
+    in.op = 0; in.a = in.b = 0;
+    ruled = s.rules[RULE_KEEP] == 1 && s.rules[RULE_HUNGER] == 0 && sim_digest(&s) != h0;
+    s.inv.s[3].item = B_DIRT; s.inv.s[3].count = 5;
+    s.health = 0;
+    step_n(w, &s, &in, 3);
+    keep = s.health > 0 && s.inv.s[3].item == B_DIRT && s.inv.s[3].count == 5 && !drops_of(&s, B_DIRT);
+    s.food = 3;
+    step_n(w, &s, &in, 2);
+    full = s.food == FOOD_MAX;
+    printf("  1.8.3: World settings: changed in play %d, things kept on death %d, never hungry %d\n", ruled, keep, full);
+    CHECK(ruled && keep && full, "1.8.3: World settings change in play and do what they say");
+    /* 6. the World settings and the effects are saved */
+    s.fx_slow = 77; s.fx_noheal = 33; s.fx_hunger = 11;
+    memset(&m, 0, sizeof(m));
+    m.seed = 9; strcpy(m.name, "Rules");
+    mkdir(TS_DIR "_rules", 0777); snap_put(&none, TS_DIR "_rules");
+    kept = save_create(&sv, TS_DIR "_rules", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, TS_DIR "_rules")
+        && !memcmp(sv.sim.rules, s.rules, RULE_N) && sv.sim.fx_slow == 77 && sv.sim.fx_noheal == 33 && sv.sim.fx_hunger == 11;
+    CHECK(kept, "1.8.3: World settings and effects come back from the save");
+    free(w);
+}
+
 static void test_rest182(void)
 {
     World *w = new_world(3, 4500);
@@ -8814,6 +8939,7 @@ int main(void)
     test_herds181();
     test_catchup182();
     test_rest182();
+    test_night183();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

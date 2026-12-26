@@ -12,7 +12,7 @@ const char *difficulty_name(int d) { return d >= 0 && d < DIFF_COUNT ? DIFF_NAME
 /* as in Beta, Peaceful takes away the monsters (zombie pigmen and slimes too), never wolves */
 int rules_monster(int kind)
 {
-    return kind == MOB_ZOMBIE || kind == MOB_SKELETON || kind == MOB_CREEPER || kind == MOB_SPIDER
+    return kind == MOB_ZOMBIE || kind == MOB_SKELETON || kind == MOB_CREEPER || kind == MOB_VAMPIRE || kind == MOB_SPIDER
         || kind == MOB_SLIME || kind == MOB_GHAST || kind == MOB_PIGMAN;
 }
 
@@ -32,7 +32,8 @@ int rules_damage(const Sim *s, int dmg, int cause)
 /* as in Beta, worn armour takes its share of every hurt: falls, fire, lava, drowning, a wall, lightning, as well as
  * creatures, arrows, blasts and cactus. Only starving (which Beta lacks) goes through it, as in later versions */
 int rules_armor_guards(int cause) { return cause != HURT_STARVE; }
-int rules_sleep_ambush(const Sim *s) { (void)s; return 1; }   /* 1.8.2: World settings turn it off in 1.8.3 */
+int rules_sleep_ambush(const Sim *s) { return s->rules[RULE_AMBUSH] != 0; }   /* 1.8.3: a World setting */
+const uint8_t RULE_START[RULE_N] = { 1, 0, 1, 1, 1, 1, 1 };
 
 /* starving stops at 5 hearts on Easy and half a heart on Normal (as before 0.9.7), and can kill on Hard */
 int rules_starve_floor(const Sim *s)

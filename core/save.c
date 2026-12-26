@@ -524,9 +524,12 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             for (i = 0; i < sim->nticks; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
         }
         n += park_write(pk, o + n);                     /* 1.8.1: the creatures waiting far away */
-        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = sim->sleeping; o[n + 3] = sim->spawn_fire; o[n + 4] = sim->ambush;   /* 1.8.2 */
-        ow_w16(o + n + 5, sim->soft_hit);
-        n += 7;
+        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = 19;      /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings */
+        o[n + 3] = sim->sleeping; o[n + 4] = sim->spawn_fire; o[n + 5] = sim->ambush;
+        ow_w16(o + n + 6, sim->soft_hit);
+        ow_w16(o + n + 8, sim->fx_hunger); ow_w16(o + n + 10, sim->fx_slow); ow_w16(o + n + 12, sim->fx_noheal);
+        memcpy(o + n + 14, sim->rules, 8);
+        n += 22;
     }
     return n;
 }
@@ -738,11 +741,16 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                         for (hb += ne + 2, i = 0; i < nt2; i++)
                                                                             sim->tick[i].y = (int16_t)((sim->tick[i].y & 0xFF) | (int8_t)hb[i] * 256);
                                                                         uint32_t pq = q + 4 + ne + nt2, pn;
-                                                                        if ((pn = (uint32_t)park_read(&s->park, p + pq, len - pq)) != 0 && pq + pn + 7 <= len
-                                                                            && p[pq + pn] == 'S' && p[pq + pn + 1] == 'L') {   /* 1.8.2 */
-                                                                            sim->sleeping = p[pq + pn + 2] < SLEEP_TICKS ? p[pq + pn + 2] : 0;
-                                                                            sim->spawn_fire = p[pq + pn + 3] ? 1 : 0; sim->ambush = p[pq + pn + 4] ? 1 : 0;
-                                                                            sim->soft_hit = (uint16_t)ow_r16(p + pq + pn + 5);
+                                                                        if ((pn = (uint32_t)park_read(&s->park, p + pq, len - pq)) != 0 && pq + pn + 3 <= len
+                                                                            && p[pq + pn] == 'S' && p[pq + pn + 1] == 'L' && p[pq + pn + 2] >= 19
+                                                                            && pq + pn + 3 + p[pq + pn + 2] <= len) {   /* 1.8.2, 1.8.3 */
+                                                                            const uint8_t *q3 = p + pq + pn + 3;
+                                                                            int r;
+                                                                            sim->sleeping = q3[0] < SLEEP_TICKS ? q3[0] : 0;
+                                                                            sim->spawn_fire = q3[1] ? 1 : 0; sim->ambush = q3[2] ? 1 : 0;
+                                                                            sim->soft_hit = (uint16_t)ow_r16(q3 + 3);
+                                                                            sim->fx_hunger = (uint16_t)ow_r16(q3 + 5); sim->fx_slow = (uint16_t)ow_r16(q3 + 7); sim->fx_noheal = (uint16_t)ow_r16(q3 + 9);
+                                                                            for (r = 0; r < RULE_N; r++) sim->rules[r] = q3[11 + r] ? 1 : 0;
                                                                         }
                                                                     }
                                                                 }

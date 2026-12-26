@@ -1932,6 +1932,19 @@ void item_icon(item_t it, uint16_t out[256])
                 c = it == I_VENISON ? ((x * 5 + y) % 9 ? px(176, 60, 60) : px(140, 40, 44)) : ((x * 5 + y) % 9 ? px(122, 70, 40) : px(92, 50, 26));
             if (c && y >= 12) c = it == I_VENISON ? px(150, 48, 50) : px(100, 56, 30);
             break;
+        case I_FANG:                                      /* 1.8.3: a long white tooth, curved, darker at its root */
+            if (x >= 6 + (14 - y) / 5 && x <= 9 + (14 - y) / 5 - (y < 6 ? 1 : 0) && y >= 2 && y <= 14 && !(y < 4 && x > 7 + (14 - y) / 5))
+                c = y > 11 ? px(200, 186, 160) : x == 6 + (14 - y) / 5 ? px(210, 210, 204) : px(244, 242, 234);
+            break;
+        case I_GOLD_NUGGET:                               /* 1.8.3: a small rough lump of gold */
+            if ((x - 8) * (x - 8) + (y - 9) * (y - 9) * 2 < 14 + (int)(h16(x, y) % 6))
+                c = (x + y) % 5 == 0 ? px(255, 246, 160) : y > 9 ? px(200, 150, 30) : px(240, 200, 60);
+            break;
+        case I_SPOILED_MEAT:                              /* 1.8.3: a grey-green cut of meat, gone off */
+            if ((x - 8) * (x - 8) * 3 + (y - 8) * (y - 8) * 2 < 96 - y * 2)
+                c = h16(x, y) % 7 == 0 ? px(84, 110, 60) : (x * 3 + y) % 8 ? px(140, 100, 86) : px(110, 120, 80);
+            if (c && y >= 12) c = px(112, 82, 70);
+            break;
         case I_POWDER_SNOW_BUCKET:                         /* 1.7.6: a bucket heaped with snow */
             if (y >= 6 && y <= 14 && x >= 3 + (y - 6) / 4 && x <= 12 - (y - 6) / 4) c = (x == 3 + (y - 6) / 4 || x == 12 - (y - 6) / 4 || y == 14) ? px(110, 110, 116) : px(170, 170, 178);
             if (y >= 3 && y <= 6 && (x - 8) * (x - 8) + (y - 6) * (y - 6) * 3 < 24) c = h16(x, y) % 5 ? px(244, 248, 252) : px(214, 224, 238);

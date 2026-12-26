@@ -595,6 +595,7 @@ enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_C
        MOB_GHAST, MOB_PIGMAN,                         /* 0.7: the Nether's creatures */
        MOB_BOAT, MOB_MINECART,                        /* 0.9: vehicles, kept with the creatures; they never spawn */
        MOB_STAG,                                      /* 1.7.6: the Mossback Stag of the mushroom islands */
+       MOB_VAMPIRE,                                   /* 1.8.3: in place of the Creeper, which no longer comes */
        MOB_KINDS };
 #define IS_VEHICLE(k) ((k) == MOB_BOAT || (k) == MOB_MINECART)
 /* 0.7: the Nether is part of the same world, far out along x, so it shares the save, the streaming and the rules.
@@ -703,6 +704,7 @@ void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 heigh
 int  player_box_free(const World *w, fx32 x, fx32 y, fx32 z);   /* 0.9.3: the player's box there touches no block */
 int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);
 extern int body_through_lily;   /* 1.5: set while a boat moves */
+extern int player_slowed;       /* 1.8.3: set while the player moves, from Sim.fx_slow */
 extern int powder_floor;        /* 1.7.6: powder snow under this height holds the body up (leather boots); set while the player moves */   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
 int player_in_web(World *w, const Player *p);   /* 0.7.3: touching a cobweb */
 int player_on_ladder(const World *w, const Player *p);   /* 0.8: feet in a ladder's cell */
@@ -745,6 +747,7 @@ enum {
     I_OAK_CHEST_BOAT, I_BIRCH_CHEST_BOAT, I_SPRUCE_CHEST_BOAT, I_JUNGLE_CHEST_BOAT, I_ACACIA_CHEST_BOAT, I_DARK_OAK_CHEST_BOAT,   /* and with a chest */
     I_SWEET_BERRIES,                                                    /* 1.7.4 */
     I_VENISON, I_COOKED_VENISON, I_POWDER_SNOW_BUCKET,                  /* 1.7.6 */
+    I_FANG, I_GOLD_NUGGET, I_SPOILED_MEAT,                              /* 1.8.3: the Vampire's, and a zombie's */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
@@ -877,7 +880,8 @@ enum { SIM_BREAK = 1, SIM_PLACE = 2, SIM_FLY = 4, SIM_PAUSED = 8,   /* PAUSED: m
 /* screen actions, one per tick. Slots: 0..35 the inventory, SLOT_C + i the open chest or furnace */
 enum { OP_NONE, OP_MOVE, OP_MOVE1, OP_HALF, OP_EAT, OP_PICK, OP_CLOSE, OP_DROP, OP_TEXT,   /* 0.8: OP_TEXT types a into the open sign (8 rubs out, 10 next line) */
        OP_DIFFICULTY,                /* 0.9.7: the world's difficulty becomes a (DIFF_*), from the pause menu */
-       OP_SORT, OP_MATCH };            /* 0.9.7: sort the open chest; move every stack whose item the chest already holds into it */
+       OP_SORT, OP_MATCH,              /* 0.9.7: sort the open chest; move every stack whose item the chest already holds into it */
+       OP_RULE };                      /* 1.8.3: World settings: rule a (RULE_*) becomes b (0 off, 1 on), from the pause menu */
 #define SLOT_C 64
 typedef struct {
     int8_t   fwd, strafe;
@@ -902,6 +906,9 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
        SIM_EV_SLEPT = 134217728, SIM_EV_NO_SLEEP = 268435456,              /* 0.8: slept the night through, could not sleep */
        SIM_EV_OPEN_SIGN = 536870912, SIM_EV_CAUGHT = 1073741824 };
 #define SIM_EV_EDGE 0x80000000u                       /* 1.2.3: held at the edge of the world */           /* opened a sign to write on, caught a fish */   /* 0.7: a lever or button, went through a portal, lit a portal */
+/* 1.8.3: World settings: on the New World screen and in the pause menu, one byte each in the world's record */
+enum { RULE_MONSTERS, RULE_KEEP, RULE_AMBUSH, RULE_GRIEF, RULE_HUNGER, RULE_FIRE, RULE_WEATHER, RULE_N };
+extern const uint8_t RULE_START[RULE_N];          /* 1, 0, 1, 1, 1, 1, 1: as the game always was */
 enum { SAY_NONE, SAY_SPAWN_SET, SAY_SPAWN_RISK, SAY_FIRE_OUT, SAY_SLEEP_SAFE, SAY_SLEEP_RISK, SAY_AMBUSH };   /* 1.8.2 */
 #define SLEEP_TICKS 100                               /* 1.8.2: 5 seconds asleep, then morning */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER, OPEN_STONECUTTER };   /* 1.4.1: a stonecutter's recipes */   /* 0.9: a dispenser's 9 slots */
@@ -935,6 +942,9 @@ typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };   /* 16 and 32: mob.c's own */
 #define MS_PENNED 0x80                 /* 1.5: in size (a slime's alone), an animal in a pen: kept when you go far */
 enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4, MX_STRIPED = 8 };   /* 1.7.6: a jungle spider */
+/* 1.8.3: a zombie's, skeleton's or Vampire's kind, in extra bits 4..5: dusty in deserts, pale in snow, and the Elder Vampire */
+enum { MK_PLAIN, MK_DESERT, MK_SNOW, MK_ELDER };
+#define MONSTER_KIND(m) (((m)->extra >> 4) & 3)
 #define WOLF_COAT(m) (((m)->extra >> 4) & 7)   /* 1.7.6: 0 grey, 1 pale, 2 black, 3 brown, 4 sandy (new lands only) */   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
 /* 0.9: a minecart's kind sits in bits 4..5 of extra. A powered cart keeps its fuel (ticks) in timer and the way it pushes in
  * wx, wz; a storage cart keeps the id of its slots' record (an ENT_CART block entity) in wx */
@@ -958,6 +968,8 @@ enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, 
  * left of the bite, when a reel-in catches it (the bobber dips while vz > 0) */
 enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
 #define BOBBER_BITING(a) ((a)->from == ARROW_BOBBER && (a)->pad == BOB_WATER && (a)->vz > 0)
+#define ARROW_KIND_DESERT 2             /* 1.8.3: pad of a desert skeleton's arrow (food heals nothing for a while) */
+#define ARROW_KIND_SNOW 3               /* 1.8.3: and a snow skeleton's (slows) */
 #define ARROW_DISPENSED 1               /* 0.9.1: pad of an arrow, snowball or egg a dispenser shot: it hits the player too,
                                           * and no creature takes it for the player's */
 /* 0.6.1: sand or gravel on its way down. 0.9: one with id B_TNT is primed TNT, which never lands as a block:
@@ -1095,6 +1107,8 @@ typedef struct {
     uint8_t   ambush;                 /* 1.8.2: something waits to wake the player outside (packed, saved and hashed) */
     uint16_t  soft_hit;               /* 1.8.2: ticks left in which a monster's hit costs half a heart and can't kill */
     uint8_t   say;                    /* 1.8.2: SAY_*: this tick's word to the player (not saved, packed or hashed) */
+    uint16_t  fx_hunger, fx_slow, fx_noheal;   /* 1.8.3: ticks left: hungry, slowed, no healing from food (packed, saved, hashed) */
+    uint8_t   rules[8];               /* 1.8.3: World settings, RULE_* (packed, saved; hashed when not as they start) */
     uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
@@ -1135,7 +1149,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 1 + MOB_MAX * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
                         + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
-                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5)   /* 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8)   /* 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

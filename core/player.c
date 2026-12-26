@@ -10,6 +10,7 @@
 static fx32 box_hw = HALF_W, box_h = HEIGHT;
 int body_through_lily;     /* 1.5: a boat slides over lily pads */
 int powder_floor = -1000000;   /* 1.7.6 */
+int player_slowed;             /* 1.8.3: a snow skeleton's arrow: the player walks at 0.6 for a while */
 static int mover_player;   /* 0.9.4: the player is the body being moved (sneaking's rules are only the player's) */
 
 /* 0.8: as in Beta, a fence stops bodies as a whole cell one and a half blocks tall, so nothing jumps it */
@@ -197,6 +198,7 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
     if (p->in_water && !p->flying) speed = p->in_water == LIQ_LAVA ? speed / 4 : speed / 2;
     if (in->fwd && in->strafe) speed = fx_mul(speed, 2896);    /* 1/sqrt(2) */
     if (mover_player && in->down && !p->flying) speed = fx_mul(speed, PL_SNEAK);   /* 0.9.4 */
+    if (mover_player && player_slowed && !p->flying) speed = speed * 3 / 5;   /* 1.8.3 */
 
     /* forward = (sin, cos), right = (-cos, sin) */
     wx = fx_mul(speed, s * in->fwd - c * in->strafe);

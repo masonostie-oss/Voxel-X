@@ -553,6 +553,29 @@ static void test_menus12(const Platform *p)
     CHECK(app_world_info("build/t_app/saves", "world3", &wi) && wi.m.gen_version == 1 && sc.w->gen == 1);
     press(K_PAUSE);
     tap(128, 158);
+    /* 1.8.3: World settings, from the New World screen and from the pause menu */
+    {
+        const char *cl;
+        int c0 = app_text_clipped(&cl);
+        create_open();
+        tap(100, 177);                               /* World settings */
+        frame(NULL);
+        tap(170, 51);                                /* Monsters: Off */
+        tap(128, 178);                               /* Back */
+        create_go();
+        load_world();
+        CHECK(app_sim()->rules[RULE_MONSTERS] == 0 && app_sim()->rules[RULE_HUNGER] == 1);
+        press(K_PAUSE);
+        tap(128, 42);                                /* World settings */
+        frame(NULL);
+        tap(230, 51);                                /* Monsters: On */
+        frame(NULL); frame(NULL);
+        tap(128, 178);                               /* Back to the pause menu */
+        CHECK(app_sim()->rules[RULE_MONSTERS] == 1);
+        CHECK(app_text_clipped(&cl) == c0);
+        tap(128, 158);
+        printf("1.8.3 World settings ok: monsters off for a new world, back on from the pause menu\n");
+    }
     /* the scene behind the menus. DSi: a picture that is part of the program (make test's title_pic check looks at it); PC: the camera turns, unless the
      * setting holds it still */
     wait_scene();
