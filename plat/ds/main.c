@@ -19,6 +19,7 @@
 #define BLOCK_V16  1024                 /* 1 block = 0.25 GL units */
 #define SIGN_RANGE 10                   /* 0.8.3: signs nearer than this many blocks show their writing, */
 #define SIGN_MOST  4                    /* only the nearest few, */
+#define COVER_LIFT 24                   /* 1.9: leaf litter and wildflowers this far over the ground, 1/43 block */
 #define SIGN_QUADS 96                   /* and at most this many letters a frame (a quad each), out of the shared budget */
 
 static uint16_t top_px[256 * 192], bot_px[256 * 192];
@@ -395,7 +396,7 @@ static void sort_quads(int n, int dark, int most)
 
 static void draw_pass(int pass, int *budget)
 {
-    int i, k, last = -1, tk = 0, at = -1, last_far = 0, uvs = 6;
+    int i, k, last = -1, tk = 0, at = -1, last_far = 0, uvs = 6, lift;
     glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2) | POLY_FOG
                                  : POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(1) | POLY_FOG);
     for (i = 0; i < npick[pass] && *budget > 0; i++) {
@@ -420,6 +421,7 @@ static void draw_pass(int pass, int *budget)
             }
         }
         quad_corners(q, pos, uv);
+        lift = quad_cover(q) ? COVER_LIFT : 0;          /* 1.9: leaf litter and wildflowers just over the ground */
         glBegin(GL_QUADS);
         col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
         /* 0.9.6: biome colours from the column. A face a block or less across (leaves, mostly) takes one; a wider
@@ -430,14 +432,14 @@ static void draw_pass(int pass, int *budget)
             for (k = 0; k < 4; k++) {
                 GFX_COLOR = tint_mul(tt[(pos[k][2] >> 2) * TINT_N + (pos[k][0] >> 2)], m);
                 glTexCoord2t16(uv[k][0] << uvs, uv[k][1] << uvs);
-                glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+                glVertex3v16(pos[k][0] << 8, (pos[k][1] << 8) + lift, pos[k][2] << 8);
             }
         } else {
             if (tk) col = tint_mul(v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)], lv_mul[col & 31]);
             GFX_COLOR = col;
             for (k = 0; k < 4; k++) {
                 glTexCoord2t16(uv[k][0] << uvs, uv[k][1] << uvs);   /* quarter blocks: 4 texels (1.9.5: 2 far, with Calm) */
-                glVertex3v16(pos[k][0] << 8, pos[k][1] << 8, pos[k][2] << 8);
+                glVertex3v16(pos[k][0] << 8, (pos[k][1] << 8) + lift, pos[k][2] << 8);
             }
         }
         --*budget;
@@ -1126,12 +1128,12 @@ static int dl_build(DlEntry *e, const Visible *v, int far, int plants)
                     const uint16_t *tt = v->col->tint[tk - 1];
                     for (i2 = 0; i2 < 4; i2++) {
                         dl_cmd(FIFO_COLOR, 1, tint_mul(tt[(pos[i2][2] >> 2) * TINT_N + (pos[i2][0] >> 2)], m), 0);
-                        dl_vertex(uv[i2][0] << uvs, uv[i2][1] << uvs, pos[i2][0] << 8, pos[i2][1] << 8, pos[i2][2] << 8);
+                        dl_vertex(uv[i2][0] << uvs, uv[i2][1] << uvs, pos[i2][0] << 8, (pos[i2][1] << 8) + (quad_cover(q) ? COVER_LIFT : 0), pos[i2][2] << 8);
                     }
                 } else {
                     if (tk) col = tint_mul(v->col->tint[tk - 1][(pos[0][2] >> 2) * TINT_N + (pos[0][0] >> 2)], lv_mul[col & 31]);
                     dl_cmd(FIFO_COLOR, 1, col, 0);
-                    for (i2 = 0; i2 < 4; i2++) dl_vertex(uv[i2][0] << uvs, uv[i2][1] << uvs, pos[i2][0] << 8, pos[i2][1] << 8, pos[i2][2] << 8);
+                    for (i2 = 0; i2 < 4; i2++) dl_vertex(uv[i2][0] << uvs, uv[i2][1] << uvs, pos[i2][0] << 8, (pos[i2][1] << 8) + (quad_cover(q) ? COVER_LIFT : 0), pos[i2][2] << 8);
                 }
             }
         }
