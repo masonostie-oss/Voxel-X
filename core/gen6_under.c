@@ -16,6 +16,8 @@
 #define SALT_CAVERN 0x6AB1u
 #define SALT_FOSSIL 0x6AC3u
 #define G9 (g6_gen >= 9)        /* 1.6.3: terrain 9, from -96 to 287 */
+#define GKEY (g6_gen >= 10 ? 2 : G9)   /* 1.7.2: which land a cache entry holds: terrain 10's lands differ from 9's */
+#define BASE(b) (LANDS[b].base)   /* 1.7.2: the Beta land a land follows */
 #define CAVE_LO9 (-88)          /* its worm caves reach down to here, */
 #define CAVE_HI9 230            /* and up to here */
 #define LAVA9 (-80)             /* and hold lava from here down (the older terrains: from 10) */
@@ -296,7 +298,7 @@ static const CaveSys *cave_get(uint64_t seed, int32_t cx, int32_t cz)
     CaveSys *c;
     if (w >= 0) {
         c = &cave_pool[w];
-        if (c->ok && c->seed == seed && c->cx == cx && c->cz == cz && c->g9 == G9) return c;
+        if (c->ok && c->seed == seed && c->cx == cx && c->cz == cz && c->g9 == GKEY) return c;
     }
     for (w = i = 0; i < CAVE_POOL; i++) {
         int32_t dx, dz, d;
@@ -304,14 +306,14 @@ static const CaveSys *cave_get(uint64_t seed, int32_t cx, int32_t cz)
         if (!c->ok) { w = i; break; }
         dx = c->cx - cx; dz = c->cz - cz;
         d = (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz);
-        if (c->seed != seed || c->g9 != G9) d = 0x7FFFFFFF;
+        if (c->seed != seed || c->g9 != GKEY) d = 0x7FFFFFFF;
         if (d > far) { far = d; w = i; }
     }
     c = &cave_pool[w];
     if (c->ok && cave_idx[(c->cx & 15) | ((c->cz & 15) << 4)] == w + 1) cave_idx[(c->cx & 15) | ((c->cz & 15) << 4)] = 0;
     c->ok = 0;
     cave_build(seed, cx, cz, c);
-    c->seed = seed; c->cx = cx; c->cz = cz; c->ok = 1; c->g9 = G9;
+    c->seed = seed; c->cx = cx; c->cz = cz; c->ok = 1; c->g9 = GKEY;
     cave_idx[k] = (uint8_t)(w + 1);
     return c;
 }
@@ -473,6 +475,7 @@ static int sea_skin_lo(HSrc *s, int x, int z)
 static int sandy(HSrc *s, int x, int z, int h)
 {
     int b = s->c ? s->c->biome[z][x] : g6_biome(s->seed, s->x0 + x, s->z0 + z);
+    b = BASE(b);
     return b == BIOME_DESERT || b == BIOME_BEACH || b == BIOME_ICE_DESERT || h < SEA_LEVEL + 3;
 }
 
@@ -504,7 +507,7 @@ enum { LAKE_NONE, LAKE_WATER, LAKE_LAVA };
 typedef struct { uint64_t seed; int32_t cx, cz; int ok, kind, freeze, g9; int32_t x0, z0; int y0; uint16_t b[8][16]; } Lake;
 static Lake lake_cache[16];
 
-static int lake_bad_biome(int b) { return b == BIOME_OCEAN || b == BIOME_RIVER || b == BIOME_BEACH || b == BIOME_SWAMP; }
+static int lake_bad_biome(int b) { b = BASE(b); return b == BIOME_OCEAN || b == BIOME_RIVER || b == BIOME_BEACH || b == BIOME_SWAMP; }
 
 static void lake_build(uint64_t seed, int32_t cx, int32_t cz, Lake *L)
 {
@@ -576,10 +579,10 @@ static void lake_build(uint64_t seed, int32_t cx, int32_t cz, Lake *L)
 static const Lake *lake_get(uint64_t seed, int32_t cx, int32_t cz)   /* cx, cz even */
 {
     Lake *L = &lake_cache[((cx >> 1) & 3) | (((cz >> 1) & 3) << 2)];
-    if (L->ok && L->seed == seed && L->cx == cx && L->cz == cz && L->g9 == G9) return L;
+    if (L->ok && L->seed == seed && L->cx == cx && L->cz == cz && L->g9 == GKEY) return L;
     L->ok = 0;
     lake_build(seed, cx, cz, L);
-    L->seed = seed; L->cx = cx; L->cz = cz; L->ok = 1; L->g9 = G9;
+    L->seed = seed; L->cx = cx; L->cz = cz; L->ok = 1; L->g9 = GKEY;
     return L;
 }
 
@@ -622,7 +625,7 @@ static const uint16_t *open_mask(uint64_t seed, int32_t cx, int sy, int32_t cz, 
     int i, n, y, z;
     for (i = 0; i < 4; i++) {
         o = &open_cache[i];
-        if (o->ok && o->seed == seed && o->cx == cx && o->cz == cz && o->sy == sy && o->g9 == G9) return o->m;
+        if (o->ok && o->seed == seed && o->cx == cx && o->cz == cz && o->sy == sy && o->g9 == GKEY) return o->m;
     }
     n = lakes_near(seed, cx, cz, lk);                   /* first: building a lake looks up ground heights */
     o = &open_cache[open_next++ & 3];
@@ -641,7 +644,7 @@ static const uint16_t *open_mask(uint64_t seed, int32_t cx, int sy, int32_t cz, 
             o->m[(y << 4) | z] |= (uint16_t)(sh >= 0 ? b << sh : b >> -sh);
         }
     }
-    o->seed = seed; o->cx = cx; o->cz = cz; o->sy = sy; o->ok = 1; o->g9 = G9;
+    o->seed = seed; o->cx = cx; o->cz = cz; o->sy = sy; o->ok = 1; o->g9 = GKEY;
     return o->m;
 }
 
@@ -651,7 +654,7 @@ int g6_open(uint64_t seed, int32_t x, int y, int32_t z)
     const uint16_t *m;
     int32_t cx = floor_shift(x, 4), cz = floor_shift(z, 4);
     if (G9 ? y < TALL_Y0 + 1 || y >= TALL_Y0 + TALL_HEIGHT : y < 1 || y >= WORLD_H) return 0;
-    if (last && last->ok && last->cx == cx && last->cz == cz && last->sy == floor_shift(y, 4) && last->seed == seed && last->g9 == G9) m = last->m;
+    if (last && last->ok && last->cx == cx && last->cz == cz && last->sy == floor_shift(y, 4) && last->seed == seed && last->g9 == GKEY) m = last->m;
     else {
         m = open_mask(seed, cx, floor_shift(y, 4), cz, NULL);
         last = (const OpenMask *)((const char *)m - offsetof(OpenMask, m));
@@ -908,7 +911,7 @@ static void fossil(uint64_t seed, const G6Col *col, int oy, bid_t out[SEC_CELLS]
 {
     uint32_t r = gen_hash(seed, col->cx, 0x0F, col->cz, SALT_FOSSIL) | 1u;
     int b = col->biome[8][8], len, x0, z0, y0, along, i, k;
-    if ((b != BIOME_DESERT && b != BIOME_SWAMP) || rnd(&r, 12)) return;
+    if ((BASE(b) != BIOME_DESERT && BASE(b) != BIOME_SWAMP) || rnd(&r, 12)) return;
     len = 6 + rnd(&r, 5); along = rnd(&r, 2);
     x0 = along ? 3 + rnd(&r, 16 - len - 5) : 4 + rnd(&r, 8);
     z0 = along ? 4 + rnd(&r, 8) : 3 + rnd(&r, 16 - len - 5);
@@ -949,6 +952,18 @@ void g9_ground(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
                 if (ok->high && col->maxh < ok->high) continue;   /* this column's own ground decides */
                 if (vy + reach < oy || vy - reach > oy + 15 || vx + reach < 0 || vx - reach > 15 || vz + reach < 0 || vz - reach > 15) continue;
                 vein(&o, cx * 16 + vx, vy, cz * 16 + vz, ok->n, e->vs[n], ok->id, cx * 16, oy, cz * 16, out);
+            }
+        }
+    }
+    if (GKEY == 2) {                                    /* 1.7.3: terrain 10's badlands hold gold well up, under the clay */
+        int bl = col->biome[8][8];
+        if (bl == LAND_BADLANDS || bl == LAND_WOODED_BADLANDS || bl == LAND_ERODED_BADLANDS) {
+            uint32_t rs = gen_hash(seed, cx, 0x10, cz, SALT_ORE + 11) | 1u;
+            for (t = 0; t < 20; t++) {
+                int vx = rnd(&rs, 16), vz = rnd(&rs, 16), vy = 32 + rnd(&rs, 49);
+                uint32_t vs = xs(&rs);
+                if (vy + 3 < oy || vy - 3 > oy + 15) continue;
+                vein(&o, cx * 16 + vx, vy, cz * 16 + vz, 8, vs, B_GOLD_ORE, cx * 16, oy, cz * 16, out);
             }
         }
     }
@@ -1063,10 +1078,10 @@ int g6_dungeon(uint64_t seed, int32_t cx, int32_t cz, Dungeon *d)
     DunEnt *e;
     if (h % 8 != 0) return 0;
     e = &dun_cache[(cx & 1) | ((cz & 3) << 1)];
-    if (!e->ok || e->seed != seed || e->cx != cx || e->cz != cz || e->g9 != G9) {
+    if (!e->ok || e->seed != seed || e->cx != cx || e->cz != cz || e->g9 != GKEY) {
         e->ok = 0;
         e->has = dun_build(seed, cx, cz, h, &e->d);
-        e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1; e->g9 = G9;
+        e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1; e->g9 = GKEY;
     }
     if (e->has) *d = e->d;
     return e->has;

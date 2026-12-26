@@ -36,4 +36,7 @@ int song_pick(uint32_t seed, int nether, int night, int creative);
 void sound_init(int rate);                     /* synthesize the effects; rate is the output rate */
 void sound_mix(int16_t *out, int frames);      /* mono output, called by the platform */
 void sound_set_volume(int master, int music, int effects);   /* 0..100 each */
+void sound_surroundings(const uint8_t lvl[6]);   /* 1.7.6: wind, birds, crickets, frogs, waves, cave air: 0..100 each */
+void sound_set_surroundings(int vol);           /* 1.7.6: their own slider, 0..100 */
+int  sound_surroundings_on(void);              /* 1.7.6: how many of them play (two at most) */
 #endif

@@ -41,10 +41,10 @@ int sound_material(bid_t id)
     if (IS_WOOL(b) || b == B_CACTUS || b == B_CAKE || b == B_COBWEB || b == B_BED) return MAT_CLOTH;
     if (b == B_SNOW || b == B_SNOW_LAYER) return MAT_SNOW;
     if (b == B_SAND || b == B_SOUL_SAND || b == B_RED_SAND) return MAT_SAND;
-    if (b == B_GLASS || b == B_ICE || b == B_GLOWSTONE || b == B_PORTAL || b == B_TINTED_GLASS || b == B_AMETHYST_BLOCK
+    if (b == B_GLASS || b == B_ICE || b == B_PACKED_ICE || b == B_GLOWSTONE || b == B_PORTAL || b == B_TINTED_GLASS || b == B_AMETHYST_BLOCK
         || b == B_BUDDING_AMETHYST || b == B_AMETHYST_CLUSTER || IS_BUD(b) || b == B_GLASS_PANE) return MAT_GLASS;   /* 1.3: amethyst rings like glass */
     if (b == B_DIRT || b == B_GRAVEL || b == B_CLAY || b == B_FARMLAND || b == B_PODZOL || b == B_COARSE_DIRT
-        || b == B_ROOTED_DIRT || b == B_DIRT_PATH) return MAT_GRAVEL;   /* 1.4 */
+        || b == B_ROOTED_DIRT || b == B_DIRT_PATH || b == B_MYCELIUM) return MAT_GRAVEL;   /* 1.4 */
     if (b == B_GRASS || IS_LEAVES(b) || (BLOCKS[id].flags & BF_PLANT) || b == B_TNT || b == B_SPONGE || b == B_WHEAT
         || b == B_SUGAR_CANE || b == B_FERN || b == B_VINE || b == B_LILY_PAD) return MAT_GRASS;   /* 1.5: vines and lily pads rustle */
     if (b == B_IRON_BLOCK || b == B_GOLD_BLOCK || b == B_DIAMOND_BLOCK || b == B_IRON_DOOR || b == B_SPAWNER

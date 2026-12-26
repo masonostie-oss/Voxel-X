@@ -732,7 +732,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0x48F49275u);   /* 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x6B2F6940u);   /* 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -763,6 +763,22 @@ static void test_sound091(void)
     for (i = nz = 0; i < 4; i++) { sound_mix(out, 16384); for (k = 0; k < 16384; k++) nz += out[k] != 0; }
     CHECK(nz > 8000);
     sound_music(SM_QUIET, 0, 0, 0);
+    {                                                       /* 1.7.6: the surroundings: six loops of 8 KB or less, two at once */
+        static const uint8_t ALL[6] = { 30, 90, 80, 70, 60, 50 }, NONE[6] = { 0 };
+        int big = 0, a;
+        for (a = 0; a < 6; a++) {
+            const int16_t *pcm = sound_fx_pcm(sound_fx_count() - 6 + a, &len, &rate);
+            big += !pcm || len * 2 > 8192;
+        }
+        CHECK(!big && !strcmp(sound_fx_name(sound_fx_count() - 6), "wind") && !strcmp(sound_fx_name(sound_fx_count() - 1), "cave air"));
+        sound_surroundings(ALL);
+        CHECK(sound_surroundings_on() == 2);
+        for (i = nz = 0; i < 2; i++) { sound_mix(out, 16384); for (k = 0; k < 16384; k++) nz += out[k] != 0; }
+        CHECK(nz > 8000);
+        sound_surroundings(NONE);
+        CHECK(sound_surroundings_on() == 0);
+        printf("sound 1.7.6: the surroundings' six loops at 8 KB or less, two playing at once\n");
+    }
     printf("sound 0.9.1: %d effects, %u KB, events ok\n", sound_fx_count(), (unsigned)(sound_fx_bytes() + 1023) / 1024);
     free(wm); free(dm); free(w); free(d);
 }
@@ -1624,7 +1640,8 @@ static void test_sky096(void)
     CHECK(tint_corners(&col[0], T_GRASS_TOP, pos, tc) && tint_corners(&col[0], T_FERN, pos, tc) && tint_corners(&col[0], T_LEAVES, pos, tc));
     CHECK(!tint_corners(&col[0], T_STONE, pos, tc) && !tint_corners(&col[0], T_GRASS_SIDE, pos, tc));
     CHECK(!tint_corners(&col[0], T_BIRCH_LEAVES, pos, tc) && !tint_corners(&col[0], T_SPRUCE_LEAVES, pos, tc));   /* their own colours */
-    for (i = 0; i < T_COUNT; i++) CHECK(!!tint_kind(i) == (i == T_GRASS_TOP || i == T_TALL_GRASS || i == T_FERN || i == T_LEAVES));
+    for (i = 0; i < T_COUNT; i++) CHECK(!!tint_kind(i) == (i == T_GRASS_TOP || i == T_TALL_GRASS || i == T_FERN || i == T_LEAVES
+                                        || (i >= T_TALL_LOW + 8 && i < T_TALL_LOW + 12)));   /* 1.7.4: long grass and large fern */
     CHECK(tint_plain(T_STONE) == 0xFFFF && tint_plain(T_LEAVES) == col[0].tint[1][0] && tint_plain(T_FERN) == col[0].tint[0][0]);   /* held, dropped */
     memset(seen, 0, sizeof(seen));
     for (v = 5; v <= 6; v++) {

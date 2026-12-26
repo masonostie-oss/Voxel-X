@@ -88,6 +88,7 @@ enum { GAME_NUMBERS(N_) };
 
 /* M(name, health in half hearts, half its width, its height, walking speed (all three in 4096ths), attacks on sight, half
  * hearts a hit of its own costs, what it drops, at most how many), in the order of the MOB_ numbers in core.h */
+#define FROST_FULL 140                /* 1.7.6: ticks of cold before powder snow hurts (7 seconds) */
 #define MOB_NUMBERS(M) \
     M("Pig",      10, 1843, 3686, 410, 0, 0, I_PORKCHOP,  2) \
     M("Cow",      10, 1843, 5325, 410, 0, 0, I_LEATHER,   2) \
@@ -103,7 +104,8 @@ enum { GAME_NUMBERS(N_) };
     M("Ghast",    10, 8192,16384, 260, 1, 0, I_GUNPOWDER, 2)   /* 0.7: the Nether */ \
     M("Zombie Pigman", 20, 1229, 7373, 470, 0, 5, I_COOKED_PORKCHOP, 1)   /* leaves you be until one is hit */ \
     M("Boat",      5, 3072, 2458,   0, 0, 0, I_BOAT,      1)   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */ \
-    M("Minecart",  5, 2007, 2867,   0, 0, 0, I_MINECART,  1)   /* 0.98 x 0.7 */
+    M("Minecart",  5, 2007, 2867,   0, 0, 0, I_MINECART,  1)   /* 0.98 x 0.7 */ \
+    M("Mossback Stag", 10, 1843, 5734, 420, 0, 0, I_LEATHER, 2)   /* 1.7.6: a calm deer of the mushroom islands */
 
 /* armor points of a whole helmet, chestplate, leggings and boots: each takes a 25th off a hit */
 #define ARMOR_NUMBERS { 3, 8, 6, 3 }

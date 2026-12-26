@@ -208,9 +208,9 @@ int gen_biome_at(uint64_t seed, int gen, int32_t x, int32_t z)
     return gen >= 2 ? gen_biome(seed, x, z) : BIOME_PLAINS;
 }
 
-int biome_snowy(int b) { return b == BIOME_SNOWY || b == BIOME_TAIGA || b == BIOME_TUNDRA || b == BIOME_ICE_DESERT; }
-int biome_dry(int b) { return b == BIOME_DESERT; }
-int biome_wolves(int b) { return b == BIOME_FOREST || b == BIOME_SNOWY || b == BIOME_TAIGA; }   /* as in Beta: forest and taiga */
+int biome_snowy(int b) { return (land_of(b)->flags & LF_SNOWY) != 0; }     /* 1.7.1: from the land's row */
+int biome_dry(int b) { return (land_of(b)->flags & LF_DRY) != 0; }
+int biome_wolves(int b) { return (land_of(b)->flags & LF_WOLVES) != 0; }   /* as in Beta: forest and taiga */
 
 int gen_surface(uint64_t seed, int gen, int32_t x, int32_t z)
 {

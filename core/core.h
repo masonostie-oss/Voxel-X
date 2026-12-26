@@ -30,9 +30,9 @@
 #define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
 #define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
 #define SEA_LEVEL    63
-#define GEN_VERSION  9                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+#define GEN_VERSION  10               /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
-                                       * 1.6: 9, tall, y -96 to 287 (GEN_TALL).
+                                       * 1.6: 9, tall, y -96 to 287 (GEN_TALL). 1.7: 10, terrain 9's land with about 40 lands.
                                        * Later terrains: the menu scene
                                        * (app/pano.h) is drawn from PANO_GEN: raise it, pick a place and make title-pic again */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
@@ -113,6 +113,13 @@ enum {
     /* 1.6.3: the shale ores, in the order of the stone ores' pictures (B_SHALE_ORE + SHALE_OF), and bone */
     B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,
     B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK,
+    B_MYCELIUM, B_PACKED_ICE,                          /* 1.7.3: ground of the new lands */
+    B_POPPY, B_BLUE_ORCHID, B_ALLIUM, B_AZURE_BLUET, B_RED_TULIP, B_ORANGE_TULIP, B_WHITE_TULIP, B_PINK_TULIP,
+    B_OXEYE_DAISY, B_CORNFLOWER, B_LILY_OF_THE_VALLEY,   /* 1.7.4: flowers of the new lands */
+    B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,   /* 1.7.4: two blocks tall, as doors are */
+    B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS,   /* 1.7.4: spring plants */
+    B_SWEET_BERRY_BUSH, B_BAMBOO,
+    B_POWDER_SNOW,                                     /* 1.7.6: snow you sink into */
     B_COUNT
 };
 enum {
@@ -173,6 +180,16 @@ enum {
     T_VINE, T_LILY_PAD, T_COCOA,                        /* cocoa: 3, small to ripe */
     T_SHALE_ORE = T_COCOA + 3,                          /* 1.6.3: 9, the stone ores' dots over shale */
     T_BONE_SIDE = T_SHALE_ORE + 9, T_BONE_TOP,
+    T_MYCELIUM_TOP, T_MYCELIUM_SIDE, T_PACKED_ICE,     /* 1.7.3 */
+    T_POPPY, T_BLUE_ORCHID, T_ALLIUM, T_AZURE_BLUET, T_RED_TULIP, T_ORANGE_TULIP, T_WHITE_TULIP, T_PINK_TULIP,
+    T_OXEYE_DAISY, T_CORNFLOWER, T_LILY_OF_THE_VALLEY,   /* 1.7.4 */
+    T_TALL_LOW,                                        /* 1.7.4: 12: each tall plant's lower half, then its upper (sunflower .. large fern) */
+    T_LEAF_LITTER = T_TALL_LOW + 12,                   /* 1.7.4: 4: one to four clumps */
+    T_WILDFLOWERS = T_LEAF_LITTER + 4,                 /* 4 */
+    T_BUSH = T_WILDFLOWERS + 4, T_FIREFLY_BUSH, T_CACTUS_FLOWER, T_SHORT_DRY_GRASS, T_TALL_DRY_GRASS,
+    T_BERRY_BUSH,                                      /* 4: its four ages */
+    T_BAMBOO = T_BERRY_BUSH + 4,
+    T_POWDER_SNOW,                                     /* 1.7.6 */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -207,7 +224,8 @@ enum { BF_FALLS = 1,      /* sand, gravel: falls when nothing holds it up */
        BF_REPLACE = 4,    /* placing a block into it replaces it (tall grass) */
        BF_ATTACH = 8 };   /* 0.7: torches, wire, levers, buttons, plates, repeaters: they pop off when what holds them goes */
 #define T_PLANT_LAST T_RED_MUSHROOM   /* the DS draws plant textures (T_TALL_GRASS..this) near the eye only */
-#define IS_NEAR_PLANT_TEX(t) (((t) >= T_TALL_GRASS && (t) <= T_PLANT_LAST) || (t) == T_FERN)   /* 0.9: the fern too */
+#define IS_NEAR_PLANT_TEX(t) (((t) >= T_TALL_GRASS && (t) <= T_PLANT_LAST) || (t) == T_FERN \
+                              || ((t) >= T_POPPY && (t) < T_BAMBOO))   /* 0.9: the fern too; 1.7.4: the new lands' plants (not bamboo) */
 /* 1.5: one table for the woods. A part a wood doesn't have yet is 0 (B_AIR) */
 enum { WOOD_OAK, WOOD_BIRCH, WOOD_SPRUCE, WOOD_JUNGLE, WOOD_ACACIA, WOOD_DARK_OAK, WOOD_N };
 enum { WP_LOG, WP_STRIPPED, WP_PLANKS, WP_LEAVES, WP_SAPLING, WP_SLAB, WP_STAIRS, WP_FENCE, WP_GATE, WP_DOOR,
@@ -234,6 +252,10 @@ extern uint8_t WOOD_OF_[], WOOD_PART_[];  /* by default state id, filled by regi
 #define IS_LOG(b)    (WOOD_PART(b) == WP_LOG)   /* default states only */
 #define IS_WOOD_DOOR(b) (WOOD_PART(b) == WP_DOOR)  /* 0.7.3: one of each wood */
 #define IS_DOOR(b)   (IS_WOOD_DOOR(b) || (b) == B_IRON_DOOR)                        /* 0.7.1 */
+#define IS_TALL_PLANT(b) ((b) >= B_SUNFLOWER && (b) <= B_LARGE_FERN)               /* 1.7.4: two blocks, half=lower and half=upper */
+#define IS_TALL_FLOWER(b) ((b) >= B_SUNFLOWER && (b) <= B_PEONY)                  /* bone meal drops another */
+bid_t tall_upper(bid_t b);                                                         /* 1.7.4: a tall plant's upper half */
+
 #define IS_BUTTON(b) ((b) == B_BUTTON || WOOD_PART(b) == WP_BUTTON)   /* B_BUTTON is stone */
 #define IS_WOOD_PLATE(b) (WOOD_PART(b) == WP_PLATE)
 #define IS_PLATE(b)  ((b) == B_STONE_PLATE || IS_WOOD_PLATE(b))
@@ -251,7 +273,10 @@ extern uint8_t WOOD_OF_[], WOOD_PART_[];  /* by default state id, filled by regi
 #define IS_STRIPPED_LOG(b) (WOOD_PART(b) == WP_STRIPPED)         /* 1.4: default states only */
 /* 1.5: the new woods' trees (core/tree.c). put gets each block: TP_LEAF fills air, TP_LOG goes anywhere above the ground,
  * TP_BRANCH into air, leaves or plants, TP_ROOT is a big trunk's first log, which may sit in the ground */
-enum { TS_JUNGLE, TS_JUNGLE_BIG, TS_ACACIA, TS_DARK_OAK, TS_DARK_OAK_BIG };
+enum { TS_JUNGLE, TS_JUNGLE_BIG, TS_ACACIA, TS_DARK_OAK, TS_DARK_OAK_BIG,
+       TS_GIANT_SPRUCE, TS_GIANT_PINE,                 /* 1.7.5: on 2 by 2 trunks, in old spruce and pine forests (and four saplings) */
+       TS_FALLEN_OAK, TS_FALLEN_BIRCH, TS_FALLEN_SPRUCE, TS_FALLEN_JUNGLE,   /* 1.7.5: a log on its side by its stump */
+       TS_ICE_SPIKE, TS_BOULDER };                     /* 1.7.5: not trees, but placed as trees are */
 enum { TP_LEAF, TP_LOG, TP_BRANCH, TP_ROOT };
 typedef void (*TreePut)(void *ctx, int x, int y, int z, bid_t id, int how);
 void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ctx);   /* h: the ground under it */
@@ -511,6 +536,31 @@ int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 b
 enum { BIOME_RAINFOREST = BIOME_COUNT, BIOME_SWAMP, BIOME_SEASONAL_FOREST, BIOME_SAVANNA, BIOME_SHRUBLAND, BIOME_TAIGA,
        BIOME_TUNDRA, BIOME_ICE_DESERT, BIOME_RIVER, BIOME_BEACH, BIOME_ALL };
 int  gen_biome_at(uint64_t seed, int gen, int32_t x, int32_t z);   /* 0.9.5: that version's biome (plains for classic) */
+/* 1.7.2: terrain 10's lands, after Beta's (made only by terrain 10; their rows say which of Beta's they follow where
+ * nothing of their own is set, Land.base) */
+enum { LAND_MEADOW = BIOME_ALL, LAND_SUNFLOWER_PLAINS, LAND_FLOWER_FOREST, LAND_BIRCH_FOREST, LAND_TALL_BIRCH, LAND_DARK_FOREST,
+       LAND_JUNGLE, LAND_SPARSE_JUNGLE, LAND_BAMBOO_JUNGLE, LAND_SAVANNA_PLATEAU, LAND_WINDSWEPT_SAVANNA,
+       LAND_BADLANDS, LAND_WOODED_BADLANDS, LAND_ERODED_BADLANDS, LAND_SNOWY_TAIGA, LAND_OLD_PINE, LAND_OLD_SPRUCE,
+       LAND_ICE_SPIKES, LAND_GROVE, LAND_SNOWY_SLOPES, LAND_WINDSWEPT_HILLS, LAND_GRAVELLY_HILLS, LAND_WINDSWEPT_FOREST,
+       LAND_JAGGED_PEAKS, LAND_FROZEN_PEAKS, LAND_STONY_PEAKS, LAND_SNOWY_BEACH, LAND_STONY_SHORE, LAND_FROZEN_RIVER,
+       LAND_MUSHROOM_FIELDS, LAND_ALL };
+/* 1.7.2: the trees a land grows (terrain 10): Beta's lands keep their own ways (MIX_BETA) */
+enum { MIX_BETA, MIX_OAK, MIX_FOREST, MIX_BIRCH, MIX_TALL_BIRCH, MIX_DARK, MIX_JUNGLE, MIX_BAMBOO, MIX_ACACIA, MIX_SPRUCE,
+       MIX_PINE, MIX_MIXED };
+/* 1.7.1: one row for each land (land.c) */
+enum { LF_SNOWY = 1, LF_DRY = 2, LF_WOLVES = 4, LF_GRASSY = 8 };   /* snow falls and still water freezes; no rain or snow;
+                                                                   * wolves can spawn; grass can carry trees and plants */
+typedef struct {
+    const char *name;
+    uint8_t flags;
+    uint8_t trees;                    /* terrain 6 on: trees per 5 x 5 cell, in percent */
+    int16_t grass, flowers;           /* terrain 6 on: tall grass and ferns, and flowers, per mille of grass tops */
+    uint8_t rgb[2][3];                /* grass, then leaves, 0..255 (tint.c) */
+    uint8_t base;                     /* 1.7.2: the Beta land whose rules it follows where it has none of its own */
+    uint8_t mix;                      /* 1.7.2: its trees (MIX_*) */
+} Land;
+extern const Land LANDS[LAND_ALL];
+const Land *land_of(int b);           /* any number: an unknown one is the Plains */
 int  biome_snowy(int b);                                          /* 0.9.5: snow falls and still water freezes */
 int  biome_dry(int b);                                            /* 0.9.5: no rain or snow */
 int  biome_wolves(int b);                                         /* 0.9.5: wolves can spawn */
@@ -520,6 +570,7 @@ enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_C
        MOB_SQUID, MOB_WOLF, MOB_SLIME,                /* 0.6.1: squid, wolves, slimes */
        MOB_GHAST, MOB_PIGMAN,                         /* 0.7: the Nether's creatures */
        MOB_BOAT, MOB_MINECART,                        /* 0.9: vehicles, kept with the creatures; they never spawn */
+       MOB_STAG,                                      /* 1.7.6: the Mossback Stag of the mushroom islands */
        MOB_KINDS };
 #define IS_VEHICLE(k) ((k) == MOB_BOAT || (k) == MOB_MINECART)
 /* 0.7: the Nether is part of the same world, far out along x, so it shares the save, the streaming and the rules.
@@ -627,7 +678,8 @@ int  player_tick(World *w, Player *p, const TickInput *in);   /* 0.9.4: 1 x, 2 z
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
 int  player_box_free(const World *w, fx32 x, fx32 y, fx32 z);   /* 0.9.3: the player's box there touches no block */
 int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);
-extern int body_through_lily;   /* 1.5: set while a boat moves */   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
+extern int body_through_lily;   /* 1.5: set while a boat moves */
+extern int powder_floor;        /* 1.7.6: powder snow under this height holds the body up (leather boots); set while the player moves */   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
 int player_in_web(World *w, const Player *p);   /* 0.7.3: touching a cobweb */
 int player_on_ladder(const World *w, const Player *p);   /* 0.8: feet in a ladder's cell */
 typedef struct { int hit; int32_t x, y, z; int32_t px, py, pz; fx32 hy; } RayHit;   /* hy: height where the ray hit */
@@ -667,6 +719,8 @@ enum {
     I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_COPPER_INGOT, I_EMERALD, I_NITRE, I_AMETHYST_SHARD, I_SPYGLASS,   /* 1.3 */
     I_BIRCH_BOAT, I_SPRUCE_BOAT, I_JUNGLE_BOAT, I_ACACIA_BOAT, I_DARK_OAK_BOAT,   /* 1.5: a boat of each wood (oak's is I_BOAT), */
     I_OAK_CHEST_BOAT, I_BIRCH_CHEST_BOAT, I_SPRUCE_CHEST_BOAT, I_JUNGLE_CHEST_BOAT, I_ACACIA_CHEST_BOAT, I_DARK_OAK_CHEST_BOAT,   /* and with a chest */
+    I_SWEET_BERRIES,                                                    /* 1.7.4 */
+    I_VENISON, I_COOKED_VENISON, I_POWDER_SNOW_BUCKET,                  /* 1.7.6 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
@@ -854,7 +908,8 @@ typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2
 #define ARROW_MAX 16
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };   /* 16 and 32: mob.c's own */
 #define MS_PENNED 0x80                 /* 1.5: in size (a slime's alone), an animal in a pen: kept when you go far */
-enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4 };   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
+enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4, MX_STRIPED = 8 };   /* 1.7.6: a jungle spider */
+#define WOLF_COAT(m) (((m)->extra >> 4) & 7)   /* 1.7.6: 0 grey, 1 pale, 2 black, 3 brown, 4 sandy (new lands only) */   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
 /* 0.9: a minecart's kind sits in bits 4..5 of extra. A powered cart keeps its fuel (ticks) in timer and the way it pushes in
  * wx, wz; a storage cart keeps the id of its slots' record (an ENT_CART block entity) in wx */
 enum { CART_PLAIN, CART_STORAGE, CART_POWERED };
@@ -890,6 +945,8 @@ enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HU
        HURT_LIGHTNING,                /* 0.9: struck by lightning */
        HURT_ARROW,                    /* 0.9.1: an arrow a dispenser shot */
        HURT_SUFFOCATE,                /* 0.9.3: the head inside a solid block */
+       HURT_BUSH,                     /* 1.7.4: a berry bush's thorns */
+       HURT_FREEZE,                   /* 1.7.6: too long in powder snow */
        HURT_MOB = 16 };               /* HURT_MOB + MOB_* */
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;   /* pad: 0 a body part, 1 a detail (eyes, ears...), 2 a wool detail */
@@ -1007,6 +1064,7 @@ typedef struct {
     uint8_t   nplayers;               /* 1.2: entries in player_list; entry 0 is pl (not hashed) */
     uint8_t   limited;                /* 1.2.3: a Limited world (EDGE_LIMITED); 0 = Unlimited. Hashed only when set */
     struct { uint32_t id; char name[PLAYER_NAME_MAX]; } player_list[PLAYERS_MAX];
+    uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
 /* 0.9.7: difficulty, as in Beta: Peaceful (no monsters, slow healing, no hunger), Easy (monsters hit softer, starving
@@ -1046,7 +1104,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 1 + MOB_MAX * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
                         + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
-                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1)   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1)   /* 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

@@ -422,6 +422,195 @@ static uint16_t sandstone_px(int t, int x, int y, const uint8_t *k, int face)   
 }
 
 /* ---- 1.5: the new woods, and the trapdoors and signs the old woods lacked ---- */
+/* ---- 1.7.4: the new lands' flowers and tall plants ---- */
+#define GRASS_R 156   /* the same as the tinted plants' below */
+#define GRASS_G 186
+#define GRASS_B 128
+static int dist2(int x, int y, int cx, int cy) { return (x - cx) * (x - cx) + (y - cy) * (y - cy); }
+static uint16_t stem_px(int t, int x, int y, int sx, int y0)   /* a stem down the middle from y0, two leaves low */
+{
+    if (x == sx && y >= y0) return rgb(54, 124, 42);
+    if (y == 11 && (x == sx - 1 || x == sx + 1)) return rgb(72, 150, 52);
+    if (y == 10 && (x == sx - 2 || x == sx + 2)) return rgb(54, 124, 42);
+    (void)t;
+    return 0;
+}
+static uint16_t tulip_px(int t, int x, int y, int r, int g, int b)   /* a cup with three points over broad leaves */
+{
+    if (y >= 3 && y <= 7 && x >= 5 && x <= 9) {
+        int point = y == 3 && (x == 5 || x == 7 || x == 9), side = x == 5 || x == 9;
+        if (y > 3 || point) return tone(r, g, b, side ? -14 : x == 6 ? 10 : (int)(th(t, x, y) % 3) * 3 - 3);
+    }
+    if (y >= 11 && ((x >= 4 && x <= 6 && x - 4 >= 13 - y) || (x >= 8 && x <= 10 && 10 - x >= 13 - y))) return rgb(70, 146, 56);
+    return stem_px(t, x, y, 7, 8) ? rgb(54, 124, 42) : 0;
+}
+static uint16_t flower17_px(int t, int x, int y)
+{
+    uint32_t h = th(t, x, y);
+    int d;
+    switch (t) {
+    case T_POPPY:                                       /* a red cup with a black middle */
+        d = dist2(x, y, 7, 5);
+        if (d <= 1) return rgb(30, 24, 20);
+        if (d <= 8 && y <= 7) return (x + y) % 4 ? tone(220, 32, 30, (int)(h % 3) * 4 - 4) : rgb(170, 18, 20);
+        return stem_px(t, x, y, 7, 8);
+    case T_BLUE_ORCHID: {                               /* pale blue petals in a loose bunch on a bent stem */
+        static const int8_t C[3][2] = { { 5, 4 }, { 9, 3 }, { 8, 7 } };
+        int k;
+        for (k = 0; k < 3; k++) if (dist2(x, y, C[k][0], C[k][1]) <= 2) return dist2(x, y, C[k][0], C[k][1]) == 0 ? rgb(230, 240, 255) : tone(70, 170, 240, (int)(h % 3) * 4 - 4);
+        if ((x == 7 && y >= 9) || (x == 6 && y == 8) || (x == 8 && y == 6)) return rgb(54, 124, 42);
+        return stem_px(t, x, y, 7, 15);
+    }
+    case T_ALLIUM:                                      /* a purple ball high on a long stem */
+        d = dist2(x, y, 7, 4);
+        if (d <= 9) return (h % 4 == 0) ? rgb(236, 170, 250) : tone(170, 86, 214, d > 5 ? -14 : (int)(h % 3) * 3);
+        return stem_px(t, x, y, 7, 7);
+    case T_AZURE_BLUET: {                               /* low tufts of small white flowers with yellow eyes */
+        static const int8_t C[4][2] = { { 4, 8 }, { 8, 6 }, { 11, 9 }, { 7, 10 } };
+        int k;
+        for (k = 0; k < 4; k++) {
+            d = dist2(x, y, C[k][0], C[k][1]);
+            if (d == 0) return rgb(238, 210, 70);
+            if (d == 1) return tone(236, 236, 240, (int)(h % 3) * 3 - 3);
+        }
+        if (y >= 11 && (x + y) % 3 != 0 && x >= 3 && x <= 12 && th(t, x, 0) % 3) return rgb(64, 140, 50);
+        return 0;
+    }
+    case T_RED_TULIP:    return tulip_px(t, x, y, 214, 40, 34);
+    case T_ORANGE_TULIP: return tulip_px(t, x, y, 236, 124, 32);
+    case T_WHITE_TULIP:  return tulip_px(t, x, y, 230, 234, 232);
+    case T_PINK_TULIP:   return tulip_px(t, x, y, 240, 156, 190);
+    case T_OXEYE_DAISY:                                 /* white petals round a yellow middle */
+        d = dist2(x, y, 7, 5);
+        if (d <= 1) return d ? rgb(230, 180, 30) : rgb(250, 214, 60);
+        if (d <= 9 && (x == 7 || y == 5 || x - 7 == y - 5 || x - 7 == 5 - y || d <= 4)) return tone(240, 240, 236, d > 5 ? -8 : (int)(h % 3) * 2);
+        return stem_px(t, x, y, 7, 8);
+    case T_CORNFLOWER:                                  /* a spiky blue head */
+        d = dist2(x, y, 7, 5);
+        if (d <= 1) return rgb(40, 60, 150);
+        if (d <= 8 && ((x + y) & 1 || d <= 4)) return tone(70, 110, 230, (int)(h % 3) * 4 - 4);
+        return stem_px(t, x, y, 7, 8);
+    case T_LILY_OF_THE_VALLEY: {                        /* a stem bending over, small white bells under it */
+        if (y >= 3 && y <= 15 && x == 6) return rgb(54, 124, 42);
+        if (y == 3 && x >= 7 && x <= 10) return rgb(54, 124, 42);
+        if ((x == 8 || x == 10) && (y == 4 || y == 5)) return y == 5 ? rgb(220, 220, 214) : rgb(250, 250, 246);
+        if (x == 7 && (y == 6 || y == 7)) return y == 7 ? rgb(220, 220, 214) : rgb(250, 250, 246);
+        if (y >= 7 && ((x >= 3 && x <= 5 && x - 3 >= (15 - y) / 3) || (x >= 7 && x <= 10 && 10 - x >= (15 - y) / 3 && y >= 10))) return rgb(70, 150, 58);
+        return 0;
+    }
+    }
+    return rgb(255, 0, 255);
+}
+
+/* 1.7.4: spring plants, the berry bush and bamboo */
+static uint16_t spring17_px(int t, int x, int y)
+{
+    uint32_t h = th(t, x, y);
+    int d, k;
+    if (t >= T_LEAF_LITTER && t < T_WILDFLOWERS + 4) {  /* flat: one to four clumps, each a quarter of the block */
+        int n = (t - T_LEAF_LITTER) & 3, q = (x >= 8) + 2 * (y >= 8), order[4] = { 0, 3, 1, 2 }, lx = x & 7, ly = y & 7;
+        for (k = 0; k <= n; k++) if (order[k] == q) break;
+        if (k > n) return 0;
+        if (t < T_WILDFLOWERS) {                        /* fallen leaves, brown, rust and old gold */
+            static const uint8_t K[4][3] = { { 150, 92, 44 }, { 176, 120, 52 }, { 122, 70, 36 }, { 190, 150, 70 } };
+            const uint8_t *c = K[th(t, x / 2, y / 2) % 4];
+            if (dist2(lx, ly, 3, 4) > 11 || th(t, x, y + 7) % 5 == 0) return 0;
+            return tone(c[0], c[1], c[2], (int)(h % 3) * 4 - 4);
+        }
+        d = dist2(lx, ly, 3, 3);                        /* small yellow and white flowers on green stalks */
+        if (d <= 1) return (q & 1) ? tone(250, 214, 60, (int)(h % 3) * 4 - 4) : tone(240, 240, 236, (int)(h % 3) * 3 - 6);
+        if (d == 2) return rgb(230, 170, 40);
+        if ((lx == 3 && ly > 4) || (ly == 6 && (lx == 2 || lx == 4)) || (lx == 6 && ly >= 5)) return rgb(70, 146, 56);
+        return 0;
+    }
+    if (t >= T_BERRY_BUSH && t < T_BERRY_BUSH + 4) {    /* a dark green bush, bigger with age, red berries when ripe */
+        int age = t - T_BERRY_BUSH, top = age == 0 ? 10 : age == 1 ? 6 : 2;
+        int wide = (x < 8 ? 7 - x : x - 8) <= 2 + (y - top) / 2 + age;
+        if (y < top || !wide || th(t, x, y / 2) % 5 == 0) return 0;
+        if (age >= 2 && th(t, x / 2, y / 2) % (age == 3 ? 3 : 6) == 0 && (x + y) % 2) return age == 3 ? rgb(196, 24, 36) : rgb(120, 150, 60);
+        return tone(42, 104, 58, (int)(h % 5) * 3 - 6 - (y > 13 ? 10 : 0));
+    }
+    switch (t) {
+    case T_BUSH: case T_FIREFLY_BUSH: {                 /* a low round shrub; the firefly bush with lit specks in it */
+        int in = dist2(x, y, 7, 9) <= 40 && y >= 3 && th(t, x, y / 2) % 6;
+        if (t == T_FIREFLY_BUSH && in && h % 23 == 0) return rgb(238, 250, 140);
+        if (in) return tone(t == T_BUSH ? 70 : 56, t == T_BUSH ? 140 : 116, t == T_BUSH ? 50 : 62, (int)(h % 5) * 3 - 6 + (y < 7 ? 6 : 0));
+        if ((x == 7 || x == 8) && y >= 13) return rgb(92, 70, 40);
+        return 0;
+    }
+    case T_CACTUS_FLOWER:                               /* a pink bloom sitting on a cactus */
+        if (y >= 9 && y <= 15 && (x < 8 ? 7 - x : x - 8) <= (y - 8) / 2 + 1) return tone(236, 120, 170, y > 13 ? -14 : (int)(h % 3) * 4 - 4);
+        if (y >= 7 && y < 9 && x >= 6 && x <= 9) return rgb(250, 210, 90);
+        return 0;
+    case T_SHORT_DRY_GRASS: case T_TALL_DRY_GRASS: {    /* straw-coloured blades */
+        int col = x, hgt = (t == T_SHORT_DRY_GRASS ? 3 : 7) + (int)(th(t, col, 1) % (t == T_SHORT_DRY_GRASS ? 5 : 9)), up = 15 - y;
+        if (th(t, col, 0) % 3 == 0) return 0;
+        if (up < hgt) return tone(196, 170, 104, (up < 2 ? -18 : up - 4) + ((col & 1) ? -10 : 2));
+        return 0;
+    }
+    case T_BAMBOO:                                      /* a jointed green stem, a leaf now and then */
+        if (x == 7 || x == 8) return y % 8 == 0 ? rgb(120, 150, 60) : x == 7 ? tone(110, 170, 64, (int)(h % 3) * 2) : rgb(84, 136, 48);
+        if ((y == 2 && x >= 9 && x <= 12 && x - 9 <= 3) || (y == 3 && x >= 10 && x <= 13)) return rgb(92, 160, 56);
+        if ((y == 10 && x >= 3 && x <= 6) || (y == 11 && x >= 2 && x <= 5)) return rgb(92, 160, 56);
+        return 0;
+    }
+    return rgb(255, 0, 255);
+}
+static uint16_t tall17_px(int t, int x, int y)
+{
+    int k = (t - T_TALL_LOW) / 2, top = (t - T_TALL_LOW) & 1, d;
+    uint32_t h = th(t, x, y);
+    if (k == 4) {                                       /* long grass (tinted): blades from the ground, tapering at the top */
+        int col = x & 15, hgt = top ? 4 + (int)(th(t, col, 1) % 12) : 16, up = 15 - y;
+        if (th(t - top, col, 0) % 4 == 0) return 0;
+        if (up < hgt && !(top && up == hgt - 1 && (col & 1)))
+            return tone(GRASS_R, GRASS_G, GRASS_B, (top ? up : up / 2 - 8) + ((col & 1) ? -8 : 2) + (int)(h % 3) - 1);
+        return 0;
+    }
+    if (k == 5) {                                       /* large fern (tinted): fronds arching out, leaflets every other row */
+        int yy = top ? y : y + 16, sl = 7 - (31 - yy) / 4, sr = 8 + (31 - yy) / 4, e = 99, f;
+        if (!top || y >= 3) { f = x < 7 ? 7 - x : x > 8 ? x - 8 : 0; e = f; }
+        f = x > sl ? x - sl : sl - x; if (f < e) e = f;
+        f = x > sr ? x - sr : sr - x; if (f < e) e = f;
+        if (e == 0) return tone(GRASS_R, GRASS_G, GRASS_B, -18);
+        if (e <= 2 && y % 2 == 0) return tone(GRASS_R, GRASS_G, GRASS_B, e == 2 ? 6 : -4 + (int)(h % 3));
+        return 0;
+    }
+    if (!top) {                                         /* the lower half: a stem in leaves, thick for the sunflower */
+        if (k == 0) {
+            if (x == 7 || x == 8) return tone(x == 7 ? 70 : 54, x == 7 ? 140 : 118, x == 7 ? 46 : 38, y % 5 == 0 ? -12 : (int)(h % 3) * 3);
+            if ((y == 5 || y == 11) && x >= 3 && x <= 12 && (x < 7 ? 7 - x : x - 8) <= 4 - (y == 11))
+                return tone(80, 156, 54, (x < 7 ? 7 - x : x - 8) > 2 ? -10 : (int)(h % 3) * 3);
+            return 0;
+        }
+        d = (x < 8 ? 7 - x : x - 8);
+        if (x == 7 || x == 8) return rgb(58, 120, 40);
+        if (d <= 2 + y / 3 && th(t, x, y / 2) % 5 > 1) return tone(64, 138, 50, (int)(h % 5) * 3 - 6 - (y > 12 ? 8 : 0));
+        return 0;
+    }
+    switch (k) {
+    case 0:                                             /* the sunflower's head, a gold ring round a brown disc */
+        if (y >= 12 && (x == 7 || x == 8)) return rgb(70, 140, 46);
+        d = dist2(x, y, 7, 6);
+        if (d <= 5) return (h % 3) ? rgb(96, 60, 26) : rgb(124, 82, 34);
+        if (d <= 20) return tone(250, 206, 40, d > 14 ? -12 : (int)(h % 3) * 3);
+        return 0;
+    case 1: case 2: case 3: {                           /* lilac, rose bush, peony: blooms in a leafy top */
+        static const uint8_t K[3][3] = { { 200, 150, 226 }, { 214, 34, 40 }, { 236, 170, 210 } };
+        const uint8_t *c = K[k - 1];
+        int leafy = (x < 8 ? 7 - x : x - 8) <= 6 - (15 - y) / 3 && y >= 3;
+        int bloom = k == 1 ? (y >= 1 && y <= 11 && (x < 8 ? 7 - x : x - 8) * 2 <= y + 1 && th(t, x, y) % 6)   /* a cone of small flowers */
+                  : k == 2 ? ((dist2(x, y, 5, 6) <= 2 || dist2(x, y, 10, 4) <= 2 || dist2(x, y, 8, 10) <= 2))
+                           : (dist2(x, y, 7, 5) <= 8 || dist2(x, y, 11, 9) <= 3);
+        if (bloom) return tone(c[0], c[1], c[2], (int)(h % 4) * 4 - 6);
+        if (leafy && th(t, x, y / 2) % 4) return tone(64, 138, 50, (int)(h % 5) * 3 - 6);
+        if (x == 7 || x == 8) return rgb(58, 120, 40);
+        return 0;
+    }
+    }
+    return rgb(255, 0, 255);
+}
+
 static uint16_t leaf_px(int t, int x, int y, int r, int g, int b, int holes);
 static const struct { uint8_t plank[3], bark[3], bare[3], leaf[3]; uint8_t grooves; } WOOD15[3] = {
     { { 168, 118, 80 }, {  88,  68,  36 }, { 178, 132,  90 }, {  58, 130,  38 }, 2 },   /* jungle: reddish boards, mossy bark */
@@ -613,6 +802,28 @@ static uint16_t new14_px(int t, int x, int y)
         v = (vn(T_DIRT, x, y, 4) - 128) / 8 + ((int)(th(T_DIRT, x, y) % 7) - 3) * 2;
         return y == fr ? tone(96, 68, 44, v) : tone(134, 96, 66, q(v, 3));
     }
+    case T_MYCELIUM_TOP:                                /* 1.7.3: grey-violet threads over the earth, pale specks */
+        v = q((vn(t, x, y, 2) - 128) / 8, 4) + (int)(h % 7) - 3;
+        if (h % 9 == 0) return tone(196, 184, 196, (int)(h % 3) * 3);
+        if (h % 6 == 1) return tone(104, 86, 104, v / 2);
+        return tone(132, 112, 128, v);
+    case T_MYCELIUM_SIDE: {
+        int fr = 2 + (int)(th(t, x, 0) % 3);
+        if (y < fr) return (h % 4) ? tone(132, 112, 128, (int)(h % 5) * 3 - 6) : tone(104, 86, 104, 0);
+        v = (vn(T_DIRT, x, y, 4) - 128) / 8 + ((int)(th(T_DIRT, x, y) % 7) - 3) * 2;
+        return y == fr ? tone(108, 84, 70, v) : tone(134, 96, 66, q(v, 3));
+    }
+    case T_POWDER_SNOW:                                 /* 1.7.6: like snow, a little bluer and grainier, soft shadows */
+        v = (vn(t, x, y, 3) - 128) / 10 + (int)(h % 5) - 2;
+        if (h % 11 == 0) return tone(206, 222, 240, -4);
+        return tone(236, 242, 250, q(v, 2));
+    case T_PACKED_ICE: {                                /* 1.7.3: ice pressed hard: pale, milky, with fine cracks */
+        int c = (x * 7 + y * 3 + (int)(th(t, x / 4, y / 4) % 5)) % 11;
+        v = (vn(t, x, y, 4) - 128) / 12;
+        if (c == 0) return tone(120, 160, 214, v);
+        if (h % 13 == 0) return tone(214, 232, 250, 0);
+        return tone(164, 196, 240, v);
+    }
     case T_COARSE_DIRT:                                 /* dirt full of grit and small stones */
         v = q((vn(t, x, y, 2) - 128) / 8, 4) + ((int)(h % 5) - 2) * 3;
         if (h % 6 == 0) return tone(118, 108, 100, (int)(h % 5) * 3 - 6);
@@ -666,7 +877,7 @@ static uint16_t leaf_px(int t, int x, int y, int r, int g, int b, int holes)
  * leaves keep their own colours, as in Beta. The tint multiplies a texel by tint/255 */
 int tex_tinted(int t)
 {
-    if (t == T_GRASS_TOP || t == T_TALL_GRASS || t == T_FERN) return 1;
+    if (t == T_GRASS_TOP || t == T_TALL_GRASS || t == T_FERN || (t >= T_TALL_LOW + 8 && t < T_TALL_LOW + 12)) return 1;   /* 1.7.4: long grass, large fern */
     if (t == T_LEAVES) return 2;
     return 0;
 }
@@ -812,6 +1023,15 @@ void tex_generate(int t, uint16_t out[256])
             }
             out[y * 16 + x] = tonek(K, v);
         }
+        return;
+    }
+    if (t >= T_POPPY && t <= T_BAMBOO) {                /* 1.7.4: flowers, tall plants, spring plants */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++)
+            out[y * 16 + x] = t >= T_LEAF_LITTER ? spring17_px(t, x, y) : t >= T_TALL_LOW ? tall17_px(t, x, y) : flower17_px(t, x, y);
+        return;
+    }
+    if ((t >= T_MYCELIUM_TOP && t <= T_PACKED_ICE) || t == T_POWDER_SNOW) {   /* 1.7.3: drawn with the other earths (1.7.6: powder snow) */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) out[y * 16 + x] = new14_px(t, x, y);
         return;
     }
     if (t >= T_JUNGLE_SIDE) {                           /* 1.5 */
@@ -1680,6 +1900,16 @@ void item_icon(item_t it, uint16_t out[256])
             if (y == 1 && x >= 4 && x <= 11) c = px(150, 150, 156);
             shade = 0;
             break;
+        case I_VENISON: case I_COOKED_VENISON:            /* 1.7.6: a lean dark cut, no fat */
+            if ((x - 8) * (x - 8) * 3 + (y - 7) * (y - 7) * 2 < 90 - y * 2)
+                c = it == I_VENISON ? ((x * 5 + y) % 9 ? px(176, 60, 60) : px(140, 40, 44)) : ((x * 5 + y) % 9 ? px(122, 70, 40) : px(92, 50, 26));
+            if (c && y >= 12) c = it == I_VENISON ? px(150, 48, 50) : px(100, 56, 30);
+            break;
+        case I_POWDER_SNOW_BUCKET:                         /* 1.7.6: a bucket heaped with snow */
+            if (y >= 6 && y <= 14 && x >= 3 + (y - 6) / 4 && x <= 12 - (y - 6) / 4) c = (x == 3 + (y - 6) / 4 || x == 12 - (y - 6) / 4 || y == 14) ? px(110, 110, 116) : px(170, 170, 178);
+            if (y >= 3 && y <= 6 && (x - 8) * (x - 8) + (y - 6) * (y - 6) * 3 < 24) c = h16(x, y) % 5 ? px(244, 248, 252) : px(214, 224, 238);
+            if (y == 6 && x >= 3 && x <= 12) c = px(232, 238, 246);
+            break;
         case I_PORKCHOP: case I_COOKED_PORKCHOP:          /* a chop with a strip of fat along one side */
             if ((x - 8) * (x - 8) * 2 + (y - 8) * (y - 8) * 3 < 80 + x * 2)
                 c = (x + y > 19) ? px(240, 230, 210) : it == I_PORKCHOP ? px(232, 130, 130) : px(150, 90, 50);
@@ -1829,6 +2059,15 @@ void item_icon(item_t it, uint16_t out[256])
                 if (y == 6 && x >= 6 && x <= 10) c = px(230, 200, 80);   /* a gold band on the cover */
             }
             break;
+        case I_SWEET_BERRIES: {                            /* 1.7.4: a few red berries on a twig */
+            static const int8_t B[5][2] = { { 5, 9 }, { 9, 8 }, { 7, 11 }, { 11, 11 }, { 8, 5 } };
+            int k2;
+            for (k2 = 0; k2 < 5; k2++) {
+                int r2 = (x - B[k2][0]) * (x - B[k2][0]) + (y - B[k2][1]) * (y - B[k2][1]);
+                if (r2 <= 3) c = r2 == 0 && k2 & 1 ? px(250, 140, 140) : r2 >= 2 ? px(150, 16, 28) : px(206, 30, 44);
+            }
+            if (!c && ((x == 8 && y >= 2 && y <= 4) || (y == 2 && (x == 9 || x == 10)))) c = px(70, 110, 40);
+        } break;
         case I_COOKIE: {                                   /* 0.9: a round biscuit with chocolate chips */
             int r2 = (x - 8) * (x - 8) + (y - 8) * (y - 8);
             if (r2 < 34) c = r2 > 22 ? px(168, 108, 50) : px(206, 146, 76);

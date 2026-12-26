@@ -94,7 +94,8 @@ const char *sim_death_text(int cause)
     static const char *KILLED[MOB_KINDS] = {
         "A Pig got you", "A Cow got you", "A Sheep got you", "A Chicken got you", "A Zombie got you",
         "A Skeleton got you", "A Creeper got you", "A Spider got you", "A Squid got you", "A Wolf got you", "A Slime got you",
-        "A Ghast's fireball got you", "A Zombie Pigman got you", "A Boat got you", "A Minecart got you" };
+        "A Ghast's fireball got you", "A Zombie Pigman got you", "A Boat got you", "A Minecart got you",
+        "A Mossback Stag got you" };
     switch (cause) {
     case HURT_FALL:   return "You fell too far";
     case HURT_DROWN:  return "You ran out of air";
@@ -108,6 +109,8 @@ const char *sim_death_text(int cause)
     case HURT_LIGHTNING: return "Lightning struck you";   /* 0.9 */
     case HURT_ARROW:  return "An arrow got you";      /* 0.9.1: from a dispenser */
     case HURT_SUFFOCATE: return "You suffocated in a wall";   /* 0.9.3 */
+    case HURT_BUSH: return "You were pricked to death by a berry bush";   /* 1.7.4 */
+    case HURT_FREEZE: return "You froze to death";   /* 1.7.6 */
     }
     if (cause >= HURT_MOB && cause < HURT_MOB + MOB_KINDS) return KILLED[cause - HURT_MOB];
     return "You died";
@@ -236,6 +239,7 @@ static void mob_die(Sim *s, Mob *m)
     if (m->kind == MOB_PIG && s->mob_burn[IDX(s, m)]) drop = I_COOKED_PORKCHOP;   /* 0.9: a pig that burns to death, as in Beta */
     if (drop) sim_drop_item(s, x, y, z, drop, n);
     if (m->kind == MOB_SKELETON) sim_drop_item(s, x, y, z, I_BONE, (int)(sim_rand(s) % 3));
+    if (m->kind == MOB_STAG) sim_drop_item(s, x, y, z, s->mob_burn[IDX(s, m)] ? I_COOKED_VENISON : I_VENISON, 1 + (int)(sim_rand(s) % 3));   /* 1.7.6 */
     if (m->extra & MX_SADDLE) sim_drop_item(s, x, y, z, I_SADDLE, 1);
     s->hash = sim_mix(s->hash, 0xDE000000u | m->kind);
     mob_free(s, m);
@@ -820,6 +824,14 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
         if (!s->creative && ++k->used >= item_info(I_SHEARS)->uses) { k->used = item_info(I_SHEARS)->uses; *ev |= SIM_EV_TOOL_BROKE; }
         *ev |= SIM_EV_PICKED;
         break;
+    case MOB_STAG:                                      /* 1.7.6: shears take its moss and mushrooms; no milk */
+        if (it != I_SHEARS || (m->flags & MF_SHEARED)) return 0;
+        sim_drop_item(s, m->b.x, m->b.y + FXI(1), m->b.z, B_RED_MUSHROOM, 3);
+        sim_drop_item(s, m->b.x, m->b.y + FXI(1), m->b.z, B_BROWN_MUSHROOM, 2);
+        m->flags |= MF_SHEARED;
+        if (!s->creative && ++k->used >= item_info(I_SHEARS)->uses) { k->used = item_info(I_SHEARS)->uses; *ev |= SIM_EV_TOOL_BROKE; }
+        *ev |= SIM_EV_PICKED;
+        break;
     case MOB_COW:
         if (it != I_BUCKET) return 0;
         if (s->creative) { *ev |= SIM_EV_BUCKET; return 1; }
@@ -1240,6 +1252,11 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             int32_t gx = fx_floor(m->b.x), gy = fx_floor(m->b.y) - 1, gz = fx_floor(m->b.z);
             if (world_get(w, gx, gy, gz) == B_GRASS && sim_set_block(w, s, gx, gy, gz, B_DIRT)) m->flags &= (uint8_t)~MF_SHEARED;
         }
+        if (m->kind == MOB_STAG && (m->flags & MF_SHEARED) && m->b.on_ground && !(m->extra & MX_PATH)
+            && sim_mix(0x57A60000u ^ s->ticks, (uint32_t)IDX(s, m)) % 1000 == 0) {   /* 1.7.6: it grazes, and its moss grows back */
+            bid_t g = world_get(w, fx_floor(m->b.x), fx_floor(m->b.y) - 1, fx_floor(m->b.z));
+            if (g == B_MYCELIUM || g == B_GRASS) m->flags &= (uint8_t)~MF_SHEARED;   /* the ground is left as it was */
+        }
     }
     if (m->kind == MOB_SLIME && target && !m->cool) {    /* a slime hurts by touching */
         fx32 hd = len3(dx, 0, dz);
@@ -1325,6 +1342,30 @@ int mob_sheep_colour(const Sim *s, int32_t x, int32_t z)
     return (h / 100) % 500 == 0 ? 6 : 0;
 }
 
+/* 1.7.6: in new lands the animals fit where they live: no pigs on snow or peaks, more sheep in hills and meadows, more
+ * chickens in jungles; a wolf's coat by its land */
+#define BASE_LAND(b) (land_of(b)->base)
+static int land_animal(int b, int kind, uint32_t r)
+{
+    int snowy = (land_of(b)->flags & LF_SNOWY) || b == LAND_STONY_PEAKS;
+    if (b == LAND_MEADOW || b == LAND_WINDSWEPT_HILLS || b == LAND_GRAVELLY_HILLS || b == LAND_WINDSWEPT_FOREST || b == LAND_SNOWY_SLOPES
+        || b == LAND_GROVE) { if (r % 2 == 0) kind = MOB_SHEEP; }
+    else if (BASE_LAND(b) == BIOME_RAINFOREST) { if (r % 2 == 0) kind = MOB_CHICKEN; }
+    if (snowy && kind == MOB_PIG) kind = MOB_SHEEP;
+    return kind;
+}
+static int wolf_coat_of(int b)
+{
+    if (land_of(b)->flags & LF_SNOWY) return b == LAND_OLD_PINE || b == LAND_OLD_SPRUCE ? 2 : 1;
+    if (b == LAND_OLD_PINE || b == LAND_OLD_SPRUCE) return 2;
+    if (BASE_LAND(b) == BIOME_SAVANNA) return 4;
+    if (BASE_LAND(b) == BIOME_FOREST || BASE_LAND(b) == BIOME_SEASONAL_FOREST || BASE_LAND(b) == BIOME_TAIGA) return 3;
+    return 0;
+}
+
+int land_animal_test(int b, int kind, uint32_t r) { return land_animal(b, kind, r); }   /* for the tests */
+int wolf_coat_test(int b) { return wolf_coat_of(b); }
+
 static void spawn_try(World *w, Sim *s, int group)
 {
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top, lo;
@@ -1348,11 +1389,18 @@ static void spawn_try(World *w, Sim *s, int group)
     }
     if (group == GROUP_ANIMAL) {
         int b = gen_biome_at(w->seed, w->gen, x, z);   /* 0.9.5 */
+        if (w->gen >= 10 && b == LAND_MUSHROOM_FIELDS) {   /* 1.7.6: the mushroom islands keep only the Stag */
+            if (world_get(w, x, top, z) != B_MYCELIUM || !free_cell(w, x, top + 1, z)) return;
+            mob_new(s, MOB_STAG, x, top + 1, z);
+            return;
+        }
         if (world_get(w, x, top, z) != B_GRASS || !free_cell(w, x, top + 1, z)) return;
         kind = (int)(sim_rand(s) % 4);
+        if (w->gen >= 10) kind = land_animal(b, kind, sim_rand(s));   /* 1.7.6: animals fit their land */
         if (biome_wolves(b) && sim_rand(s) % 5 == 0) kind = MOB_WOLF;   /* wolves keep to the woods and the snow */
         m = mob_new(s, kind, x, top + 1, z);
         if (m && kind == MOB_SHEEP) m->extra = (uint8_t)(m->extra | mob_sheep_colour(s, x, z) << 4);   /* 0.8.1 */
+        if (m && kind == MOB_WOLF && w->gen >= 10) m->extra = (uint8_t)(m->extra | wolf_coat_of(b) << 4);   /* 1.7.6 */
         return;
     }
     lo = W_TALL(w) ? W_Y0(w) + 6 : 2;                   /* 1.6.5: a tall world's deep caves too, over its bedrock */
@@ -1361,6 +1409,23 @@ static void spawn_try(World *w, Sim *s, int group)
     if (y > top + 1) y = top + 1;
     while (y > lo && !BLOCKS[world_get(w, x, y - 1, z)].solid && !BLOCKS[world_get(w, x, y - 1, z)].liquid) y--;   /* down to a floor */
     if (!free_cell(w, x, y, z)) return;
+    if (w->gen >= 10) {                                 /* 1.7.6 */
+        int b = gen_biome_at(w->seed, w->gen, x, z), n = 0, i;
+        if (b == LAND_MUSHROOM_FIELDS) return;          /* no monsters on the mushroom islands, above or below */
+        if (b == BIOME_SWAMP && y >= top && sky_dark(s->time) >= 4 && sim_rand(s) % 3 == 0) {   /* swamp slimes, dusk to dawn */
+            for (i = 0; i < MOB_MAX; i++) n += s->mob[i].health && s->mob[i].kind == MOB_SLIME;
+            if (n < 3 && (world_get(w, x, y - 1, z) == B_GRASS || world_get(w, x, y - 1, z) == B_DIRT)) {
+                Mob *sl = mob_new(s, MOB_SLIME, x, y, z);
+                if (sl) { sl->size = (uint8_t)(1 << (sim_rand(s) % 3)); sl->health = (uint8_t)mob_max_health(sl); }
+            }
+            return;
+        }
+        if (dark_spot(w, s, x, y, z) && (BASE_LAND(b) == BIOME_RAINFOREST) && sim_rand(s) % 4 == 0) {   /* the jungle's striped spider */
+            Mob *sp = mob_new(s, MOB_SPIDER, x, y, z);
+            if (sp) sp->extra |= MX_STRIPED;
+            return;
+        }
+    }
     if (y < 40 && slime_column(w->seed, floor_shift(x, 4), floor_shift(z, 4)) && sim_rand(s) % 3 == 0) {
         mob_new(s, MOB_SLIME, x, y, z);
         return;
@@ -1589,6 +1654,23 @@ static const MobBox CREEPER[] = { BX(-4, 6, -2, 4, 18, 2, 8, 22, 6),   BX(-4, 18
 static const MobBox SPIDER[]  = { BX(-3, 2, -4, 3, 6, 1, 6, 5, 5),     BX(-2, 2, 1, 2, 6, 5, 8, 6, 6),     /* 0.7.3: half size */
                                   BX(-6, 2, -2, 6, 3, 2, 5, 4, 4),
                                   BD(-2, 4, 5, -1, 5, 6, 28, 4, 4),    BD(1, 4, 5, 2, 5, 6, 28, 4, 4) };   /* 1.5: red eyes */
+/* 1.7.6: the jungle's spider: the same bee-sized spider, gold with dark bands */
+static const MobBox SPIDER_JUNGLE[] = { BX(-3, 2, -4, 3, 6, 1, 20, 16, 4), BX(-2, 2, 1, 2, 6, 5, 6, 5, 3),
+                                  BX(-6, 2, -2, 6, 3, 2, 5, 4, 3),
+                                  BD(-2, 4, 5, -1, 5, 6, 28, 4, 4),    BD(1, 4, 5, 2, 5, 6, 28, 4, 4),
+                                  BD(-3, 6, -3, 3, 7, -2, 4, 3, 2),    BD(-3, 6, -1, 3, 7, 0, 4, 3, 2) };   /* bands over its back */
+/* 1.7.6: the Mossback Stag: slim, brown, antlers, a white tail; on its back moss and mushrooms (the last four boxes,
+ * gone once it is shorn) */
+static const MobBox STAG[]    = { BX(-5, 11, -8, 5, 19, 7, 18, 11, 6),  BX(-3, 17, 7, 3, 23, 13, 19, 12, 7),
+                                  BX(-4, 0, 3, -2, 11, 5, 15, 9, 5),   BX(2, 0, 3, 4, 11, 5, 15, 9, 5),
+                                  BX(-4, 0, -7, -2, 11, -5, 15, 9, 5), BX(2, 0, -7, 4, 11, -5, 15, 9, 5),
+                                  BD(-2, 17, 13, 2, 20, 16, 13, 8, 4),                                         /* muzzle */
+                                  BD(-3, 21, 13, -2, 22, 14, 2, 2, 3), BD(2, 21, 13, 3, 22, 14, 2, 2, 3),     /* eyes */
+                                  BD(-3, 23, 9, -2, 28, 10, 27, 23, 17), BD(2, 23, 9, 3, 28, 10, 27, 23, 17), /* antlers */
+                                  BD(-6, 26, 9, -3, 27, 10, 27, 23, 17), BD(3, 26, 9, 6, 27, 10, 27, 23, 17),
+                                  BD(-1, 15, -9, 1, 18, -8, 29, 28, 25),                                       /* tail */
+                                  BD(-5, 19, -7, 5, 20, 6, 9, 17, 6),  BD(-3, 20, -5, 1, 21, 2, 8, 15, 5),    /* moss */
+                                  BD(-3, 20, 3, -1, 22, 5, 26, 6, 6),  BD(1, 20, -4, 3, 21, -2, 20, 14, 9) }; /* mushrooms */
 static const MobBox SQUID[]   = { BX(-6, 6, -6, 6, 18, 6, 5, 9, 17),   BX(-5, 4, -5, 5, 6, 5, 4, 7, 14),
                                   BD(-5, 0, -5, -2, 4, -2, 4, 7, 14),  BD(2, 0, -5, 5, 4, -2, 4, 7, 14),      /* tentacles */
                                   BD(-5, 0, 2, -2, 4, 5, 4, 7, 14),    BD(2, 0, 2, 5, 4, 5, 4, 7, 14),
@@ -1671,7 +1753,7 @@ static int walk_model(const Mob *m, const MobBox **out, int n)
     int nl = 0, two = 0, i, step, lift, moving;
     fx32 along;
     switch (m->kind) {
-    case MOB_PIG: case MOB_COW: case MOB_SHEEP: legs = LEGS_FOUR; nl = 4; break;
+    case MOB_PIG: case MOB_COW: case MOB_SHEEP: case MOB_STAG: legs = LEGS_FOUR; nl = 4; break;
     case MOB_WOLF: if (!(m->flags & MF_SIT)) { legs = LEGS_WOLF; nl = 4; } break;
     case MOB_CHICKEN: legs = LEGS_TWO; nl = 2; break;
     case MOB_CREEPER: legs = LEGS_CREEPER; nl = 2; break;
@@ -1714,6 +1796,28 @@ static int walk_model(const Mob *m, const MobBox **out, int n)
     return n;
 }
 
+/* 1.7.6: a wolf's coat by where it was born (only its look): grey, pale, black, brown or sandy. The grey fur's boxes
+ * take the coat's colour at their own brightness; eyes, nose and collar stay */
+static const MobBox *coat(const MobBox *in, int n, int c, int sit)
+{
+    static MobBox made[2][5][24];
+    static const uint8_t K[5][3] = { { 25, 25, 24 }, { 30, 30, 29 }, { 7, 7, 8 }, { 18, 12, 7 }, { 26, 21, 13 } };
+    MobBox *o;
+    int i;
+    if (c <= 0 || c > 4 || n > 24) return in;
+    o = made[sit][c];
+    if (!o[0].x1) for (i = 0; i < n; i++) {
+        o[i] = in[i];
+        if (in[i].r >= 18 && in[i].r == in[i].g + 0 && in[i].r - in[i].b <= 1) {   /* the grey fur */
+            o[i].r = (uint8_t)(K[c][0] * in[i].r / 25); o[i].g = (uint8_t)(K[c][1] * in[i].g / 25); o[i].b = (uint8_t)(K[c][2] * in[i].b / 25);
+            if (o[i].r > 31) o[i].r = 31;
+            if (o[i].g > 31) o[i].g = 31;
+            if (o[i].b > 31) o[i].b = 31;
+        }
+    }
+    return o;
+}
+
 int mob_model(const Mob *m, const MobBox **out, int *scale)
 {
     int n = mob_model_still(m, out, scale);
@@ -1732,10 +1836,12 @@ int mob_model_still(const Mob *m, const MobBox **out, int *scale)
     case MOB_ZOMBIE:   *out = ZOMBIE;   return NB(ZOMBIE);
     case MOB_SKELETON: *out = SKELETON; return NB(SKELETON);
     case MOB_CREEPER:  *out = CREEPER;  return NB(CREEPER);
-    case MOB_SPIDER:   *out = SPIDER;   return NB(SPIDER);
+    case MOB_SPIDER:   if (m->extra & MX_STRIPED) { *out = SPIDER_JUNGLE; return NB(SPIDER_JUNGLE); }   /* 1.7.6 */
+                       *out = SPIDER;   return NB(SPIDER);
+    case MOB_STAG:     *out = STAG;     return (m->flags & MF_SHEARED) ? NB(STAG) - 4 : NB(STAG);   /* 1.7.6: its moss last */
     case MOB_SQUID:    *out = SQUID;    return NB(SQUID);
-    case MOB_WOLF:     if (m->flags & MF_SIT) { *out = WOLF_SIT; return (m->flags & MF_TAMED) ? NB(WOLF_SIT) : NB(WOLF_SIT) - 1; }
-                       *out = WOLF; return (m->flags & MF_TAMED) ? NB(WOLF) : NB(WOLF) - 1;
+    case MOB_WOLF:     if (m->flags & MF_SIT) { *out = coat(WOLF_SIT, NB(WOLF_SIT), WOLF_COAT(m), 1); return (m->flags & MF_TAMED) ? NB(WOLF_SIT) : NB(WOLF_SIT) - 1; }
+                       *out = coat(WOLF, NB(WOLF), WOLF_COAT(m), 0); return (m->flags & MF_TAMED) ? NB(WOLF) : NB(WOLF) - 1;
     case MOB_SLIME:    *out = SLIME;    *scale = m->size ? m->size : 1; return 3;
     case MOB_GHAST:    *out = GHAST;    *scale = 4; return 7;
     case MOB_PIGMAN:   *out = PIGMAN;   return NB(PIGMAN);

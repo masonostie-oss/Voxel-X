@@ -20,6 +20,7 @@ enum {
     FX_TOOL_BREAK, FX_PORTAL, FX_PORTAL_GO, FX_RUMBLE, FX_FLINT,
     FX_HARP, FX_BASS, FX_BASSDRUM, FX_SNARE, FX_STICKS,
     FX_DRIP, FX_DEEP,                          /* 1.6.4: a drip in a wet cave, the low rumble near a lava lake */
+    FX_AMB_WIND, FX_AMB_BIRDS, FX_AMB_CRICKETS, FX_AMB_FROGS, FX_AMB_WAVES, FX_AMB_CAVE,   /* 1.7.6: the surroundings' loops */
     FX_COUNT
 };
 
@@ -32,7 +33,8 @@ static const char *const FX_NAME[] = {
     "explode", "fuse", "fire", "lava", "fizz", "splash", "swim", "water", "rain", "thunder",
     "door open", "door shut", "click", "piston", "bow", "whoosh", "arrow hit", "eat", "pop",
     "tool break", "portal", "portal go", "rumble", "flint",
-    "harp", "bass", "bass drum", "snare", "sticks", "drip", "deep rumble" };
+    "harp", "bass", "bass drum", "snare", "sticks", "drip", "deep rumble",
+    "wind", "birds", "crickets", "frogs", "waves", "cave air" };
 
 /* the rate each is made at, and its length in ms: low rates for low sounds keep the memory down */
 static const uint16_t FX_RATE[] = {
@@ -44,7 +46,8 @@ static const uint16_t FX_RATE[] = {
     8192, 11025, 11025, 11025, 11025, 11025, 11025, 11025, 11025, 6000,
     11025, 11025, 16384, 11025, 11025, 11025, 11025, 11025, 16384,
     11025, 4096, 6000, 6000, 11025,
-    11025, 6000, 8192, 11025, 16384, 16384, 4096 };
+    11025, 6000, 8192, 11025, 16384, 16384, 4096,
+    4096, 8192, 8192, 4096, 4096, 4096 };              /* 1.7.6: each loop 8 KB at most */
 static const uint16_t FX_MS[] = {
     120, 130, 120, 130, 130, 110, 110, 140, 160,
     260, 280, 240, 220, 240, 420, 200, 240, 340,
@@ -54,7 +57,8 @@ static const uint16_t FX_MS[] = {
     1400, 700, 500, 160, 420, 480, 300, 420, 500, 2200,
     340, 260, 50, 260, 300, 340, 150, 240, 60,
     280, 1200, 1100, 420, 150,
-    800, 700, 300, 240, 80, 220, 2400 };
+    800, 700, 300, 240, 80, 220, 2400,
+    1000, 500, 500, 1000, 1000, 1000 };
 
 typedef char fx_tables_match[(sizeof(FX_NAME) / sizeof(FX_NAME[0]) == FX_COUNT && sizeof(FX_RATE) / 2 == FX_COUNT
                                && sizeof(FX_MS) / 2 == FX_COUNT) ? 1 : -1];
@@ -532,6 +536,46 @@ static void make_fx(int f)
         bubble(6, 1700, 30, 20000);
         bubble(70, 2300, 12, 5000);
         break;
+    case FX_AMB_WIND: case FX_AMB_WAVES: case FX_AMB_CAVE: {   /* 1.7.6: soft noise loops, their ends blended */
+        int i, x = smp(120);
+        if (f == FX_AMB_WIND) { hiss(0, 1000, 300, 0, 0, 260, 520, 70, 0, 12000); hiss(0, 1000, 500, 0, 1, 700, 380, 40, 0, 5000); }
+        else if (f == FX_AMB_WAVES) { hiss(0, 1000, 450, 300, 0, 900, 500, 60, 0, 14000); hiss(80, 700, 200, 250, 2, 1500, 1500, 60, 0, 3000); }
+        else { hiss(0, 1000, 0, 0, 1, 140, 160, 120, 0, 10000); hiss(0, 1000, 0, 0, 0, 90, 90, 80, 0, 6000); }
+        N -= x;
+        for (i = 0; i < x; i++) acc[i] = (int32_t)(((int64_t)acc[i] * i + (int64_t)acc[N + i] * (x - i)) / x);
+        break;
+    }
+    case FX_AMB_BIRDS: {                           /* 1.7.6: two or three chirps rising and falling, room to breathe */
+        int c, i;
+        for (c = 0; c < 3; c++) {
+            int at = smp(30 + c * 140 + (int)rnd(40)), len = smp(50 + (int)rnd(40)), hz0 = 2600 + (int)rnd(900), hz1 = hz0 + 900 - (int)rnd(1800);
+            uint32_t ph = 0;
+            for (i = 0; i < len && at + i < N; i++) {
+                int32_t env = i < len / 4 ? i * 4096 / (len / 4) : (len - i) * 4096 / (len - len / 4), hz = hz0 + (hz1 - hz0) * i / len;
+                ph += inc_of(hz * 16);
+                acc[at + i] += SIN[ph >> 22] * env / 4096 * 8000 / 32768 * ((i / (len / 6 + 1)) & 1 ? 1 : 2);
+            }
+        }
+        break;
+    }
+    case FX_AMB_CRICKETS: {                        /* 1.7.6: bursts of quick high pulses */
+        int i;
+        uint32_t ph = 0;
+        for (i = 0; i < N; i++) {
+            int t = i * 1000 / R, burst = t % 250 < 90, pulse = (t % 20) < 9;
+            ph += inc_of(4300 * 16);
+            if (burst && pulse) acc[i] += SIN[ph >> 22] / 6;
+        }
+        break;
+    }
+    case FX_AMB_FROGS: {                           /* 1.7.6: a croak or two, low and throaty */
+        int c;
+        for (c = 0; c < 2; c++) {
+            int at = 60 + c * 420 + (int)rnd(120), k2;
+            for (k2 = 0; k2 < 7; k2++) bubble(at + k2 * 22, 160 + (int)rnd(40), 18, 9000);
+        }
+        break;
+    }
     case FX_DEEP:                                  /* 1.6.4: far under the ground: a slow low roll, with now and then a pop */
         hiss(0, 2400, 700, 700, 0, 90, 60, 120, 0, 24000);
         hiss(200, 1800, 400, 500, 0, 160, 110, 90, 0, 10000);
@@ -615,6 +659,22 @@ static void make_all(void)
 #define NVOICE 16
 typedef struct { const int16_t *pcm; uint32_t len, pos, step; int32_t vol; int on, loop; } Voice;
 static Voice voices[NVOICE], rain;
+/* 1.7.6: the surroundings: six loops, each at a level the app asks for, the two loudest playing; birds and frogs come
+ * and go at random so their loops never sound like loops */
+#define AMB_N 6
+static Voice amb[AMB_N];
+static int amb_want[AMB_N], amb_now[AMB_N], amb_gap[AMB_N], vol_amb = 80;
+void sound_surroundings(const uint8_t lvl[6])
+{
+    int i, a = -1, b = -1;
+    for (i = 0; i < AMB_N; i++) {                   /* the two loudest */
+        if (a < 0 || lvl[i] > lvl[a]) { b = a; a = i; }
+        else if (b < 0 || lvl[i] > lvl[b]) b = i;
+    }
+    for (i = 0; i < AMB_N; i++) amb_want[i] = (i == a || i == b) ? (lvl[i] > 100 ? 100 : lvl[i]) : 0;
+}
+void sound_set_surroundings(int v) { vol_amb = v < 0 ? 0 : v > 100 ? 100 : v; }
+int sound_surroundings_on(void) { int i, n = 0; for (i = 0; i < AMB_N; i++) n += amb_want[i] > 0; return n; }
 static int out_rate, inited;
 static int vol_master = 100, vol_music = 70, vol_fx = 100;
 static fx32 lis_x, lis_y, lis_z;
@@ -691,7 +751,7 @@ typedef struct { int f, vol, lo, hi, range; } Play;
 static Play play_of(int id, int arg)
 {
     Play p;
-    int m = (arg & 15) < MAT_COUNT ? arg & 15 : MAT_STONE, k = arg <= MOB_PIGMAN ? arg : MOB_PIG;
+    int m = (arg & 15) < MAT_COUNT ? arg & 15 : MAT_STONE, k = arg <= MOB_PIGMAN ? arg : arg == MOB_STAG ? MOB_COW : MOB_PIG;   /* 1.7.6: the Stag lows */
     int wood = m == MAT_WOOD && (arg >> 4) < WOOD_N ? arg >> 4 : WOOD_OAK;   /* 1.5 sweep: each wood's own knock */
     p.f = -1; p.vol = 200; p.lo = 92; p.hi = 108; p.range = 16;
     switch (id) {
@@ -827,6 +887,7 @@ void sound_events(const SoundEv *e, int n)
 
 void sound_init(int rate)
 {
+    int k;
     out_rate = rate > 0 ? rate : 16384;
     if (!fx_mem) make_all();
     memset(voices, 0, sizeof(voices));
@@ -835,6 +896,15 @@ void sound_init(int rate)
         rain.pcm = fx[FX_RAIN].pcm; rain.len = fx[FX_RAIN].len;
         rain.step = (uint32_t)(((uint64_t)fx[FX_RAIN].rate << 16) / (uint32_t)out_rate);
         rain.loop = 1; rain.on = 1;
+    }
+    for (k = 0; k < AMB_N; k++) {                   /* 1.7.6 */
+        Fx *e = &fx[FX_AMB_WIND + k];
+        memset(&amb[k], 0, sizeof(amb[k]));
+        amb_now[k] = amb_want[k] = 0; amb_gap[k] = 0;
+        if (!e->len) continue;
+        amb[k].pcm = e->pcm; amb[k].len = e->len;
+        amb[k].step = (uint32_t)(((uint64_t)e->rate << 16) / (uint32_t)out_rate);
+        amb[k].loop = 1; amb[k].on = 1;
     }
     bg_on = disc_on = 0;
     gap = (uint32_t)out_rate;
@@ -874,6 +944,22 @@ void sound_mix(int16_t *out, int frames)
             int any = 0;
             for (j = 0; j < NVOICE; j++) if (voices[j].on) { mix_voice(&voices[j], sum, n); any = 1; }
             if (rain_lvl && rain.on) { rain.vol = rain_lvl * 110 / 100; mix_voice(&rain, sum, n); any = 1; }
+            for (j = 0; j < AMB_N; j++) {           /* 1.7.6: the surroundings, under the effects' slider and their own */
+                int gated = j == 1 || j == 3;       /* birds, frogs */
+                amb_now[j] += (amb_want[j] - amb_now[j] + (amb_want[j] > amb_now[j] ? 7 : -7)) / 8;   /* a smooth fade */
+                if (!amb_now[j] || !amb[j].on || !vol_amb) continue;
+                if (gated) {                        /* a pass, then a quiet spell of a second to three */
+                    if (amb_gap[j] > 0) { amb_gap[j] -= n; continue; }
+                    if (amb[j].pos + (uint32_t)n * amb[j].step >= (amb[j].len - 1) << 16) {
+                        amb[j].pos = 0;
+                        amb[j].step = (uint32_t)(((uint64_t)fx[FX_AMB_WIND + j].rate << 16) / (uint32_t)out_rate) * vary(90, 112) >> 16;
+                        amb_gap[j] = out_rate * (10 + (int)(mrand() % 20)) / 10;
+                    }
+                }
+                amb[j].vol = amb_now[j] * vol_amb / 100 * 60 / 100;
+                mix_voice(&amb[j], sum, n);
+                any = 1;
+            }
             /* 0.9.4: the same (sum * fxg) >> 16 without a 64-bit multiply (a library call a sample on the DSi):
              * fxg is 0..256, so with sum = hi * 65536 + lo (lo 0..65535) it is hi * fxg + (lo * fxg >> 16) exactly;
              * and with no effect playing the sum is all 0 and stays 0 */

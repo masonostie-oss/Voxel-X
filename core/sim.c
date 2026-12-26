@@ -502,7 +502,13 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
         for (i = 0; i < 4; i++) if (BLOCKS[world_get(w, x + D[i][0], y, z + D[i][1])].solid) return 0;
         return b == B_SAND || b == B_CACTUS;
     }
-    if (plant == B_DEAD_BUSH) return b == B_SAND;
+    if (plant == B_DEAD_BUSH || plant == B_SHORT_DRY_GRASS || plant == B_TALL_DRY_GRASS)   /* 1.7.4: on dry ground of any kind */
+        return b == B_SAND || b == B_RED_SAND || (b >= B_TERRACOTTA && b <= B_BLACK_TERRACOTTA)
+            || (plant != B_DEAD_BUSH && (b == B_GRASS || b == B_DIRT || b == B_COARSE_DIRT || b == B_PODZOL));
+    if (plant == B_CACTUS_FLOWER) return b == B_CACTUS || (BLOCKS[below].solid && BLOCKS[below].opaque);   /* 1.7.4 */
+    if (plant == B_BAMBOO)                              /* 1.7.4: on bamboo, or on earth, sand or gravel */
+        return b == B_BAMBOO || b == B_GRASS || b == B_DIRT || b == B_PODZOL || b == B_COARSE_DIRT || b == B_ROOTED_DIRT
+            || b == B_MYCELIUM || b == B_SAND || b == B_RED_SAND || b == B_GRAVEL;
     if (plant == B_WHEAT) return b == B_FARMLAND;       /* 0.8 */
     if (plant == B_SNOW_LAYER) return sim_snow_holds(below);   /* 0.9.4: as in Beta, leaves hold it too */
     if (plant == B_BROWN_MUSHROOM || plant == B_RED_MUSHROOM || plant == B_AMETHYST_CLUSTER || IS_BUD(plant))   /* 1.3: a cluster too (1.4.1: buds) */
@@ -515,7 +521,12 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
             if (BLOCKS[world_get(w, x + D[i][0], y - 1, z + D[i][1])].liquid == LIQ_WATER) return 1;
         return 0;
     }
-    return b == B_GRASS || b == B_DIRT;
+    if (IS_TALL_PLANT(plant)) {                         /* 1.7.4: the top stands on its own lower half, the lower half under its top */
+        bid_t here = world_get(w, x, y, z);
+        if (here == tall_upper(plant)) return b == plant && below != tall_upper(plant);
+        if (state_base(here) == plant && state_base(world_get(w, x, y + 1, z)) != plant) return 0;
+    }
+    return b == B_GRASS || b == B_DIRT || b == B_PODZOL || b == B_COARSE_DIRT || b == B_ROOTED_DIRT || b == B_MYCELIUM;   /* 1.7.4: the new earths too */
 }
 
 static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait);
@@ -526,7 +537,8 @@ static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
     if (state_base(id) == B_WHEAT) {                    /* 0.8 */
         if (!s->creative) crop_drops(s, id, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048);
     } else if ((BLOCKS[id].flags & (BF_PLANT | BF_ATTACH)) && BLOCKS[id].drop && !s->creative
-               && id != B_SNOW_LAYER) {                  /* 0.9.4: as in Beta, thin snow that pops off or washes away leaves nothing */
+               && id != B_SNOW_LAYER                     /* 0.9.4: as in Beta, thin snow that pops off or washes away leaves nothing */
+               && !(IS_TALL_PLANT(state_base(id)) && id == tall_upper((bid_t)state_base(id)))) {   /* 1.7.4: a tall plant's lower half gives it */
         Slot k;
         k.item = BLOCKS[id].drop; k.count = 1; k.pad = 0; k.used = 0;
         drop_spawn(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, &k, 10);
@@ -821,6 +833,21 @@ static void hand_over(Sim *s, Slot *k, item_t it)     /* the held stack becomes 
 
 static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *solid)
 {
+    if (it == I_BUCKET && solid->hit && world_get(w, solid->x, solid->y, solid->z) == B_POWDER_SNOW) {   /* 1.7.6: scooped up */
+        if (!set_block(w, s, solid->x, solid->y, solid->z, B_AIR)) return 0;
+        hand_over(s, k, I_POWDER_SNOW_BUCKET);
+        return SIM_EV_BUCKET;
+    }
+    if (it == I_POWDER_SNOW_BUCKET) {                   /* 1.7.6: and set down again where a block could go */
+        int32_t x = solid->px, y = solid->py, z = solid->pz;
+        bid_t at;
+        if (!solid->hit || y < W_Y0(w) || y >= W_Y1(w)) return 0;
+        at = world_get(w, x, y, z);
+        if (!open_cell(at) && !(BLOCKS[at].flags & BF_REPLACE)) return 0;
+        if (!set_block(w, s, x, y, z, B_POWDER_SNOW)) return 0;
+        hand_over(s, k, I_BUCKET);
+        return SIM_EV_BUCKET;
+    }
     if (it == I_BUCKET) {
         RayHit r = player_raycast_liquid(w, &s->pl);
         bid_t id;
@@ -1243,7 +1270,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     /* broken ice leaves water (unless there is nothing under it) */
     if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && !IN_NETHER(x) && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
     stats_mined(state_base(id));                        /* 0.9.7: counts only */
-    if (IS_DOOR(state_base(id))) {                      /* a door is two blocks: the other half goes too */
+    if (IS_DOOR(state_base(id)) || IS_TALL_PLANT(state_base(id))) {   /* a door is two blocks: the other half goes too (1.7.4: a tall plant too) */
         int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
         if (state_base(world_get(w, x, oy, z)) == state_base(id)) set_block(w, s, x, oy, z, B_AIR);
     }
@@ -1617,6 +1644,26 @@ static uint32_t eat_cake(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_
 /* a hoe tills grass or dirt, seeds go on farmland, bone meal ripens wheat or grows a sapling.
  * Returns 1 if the click was used, with its events in *ev */
 static bid_t cocoa_up(bid_t id);
+/* 1.7.4: a berry bush of that age; bamboo grows on its top, up to 10 to 14 tall by where it stands */
+static bid_t berry_state(int age)
+{
+    char p[8];
+    snprintf(p, sizeof(p), "age=%d", age);
+    return (bid_t)state_with(B_SWEET_BERRY_BUSH, p);
+}
+static int bamboo_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int n)
+{
+    int32_t low = y;
+    int most = 10 + (int)(mix32((uint32_t)x * 0x9E3779B1u, (uint32_t)z) % 5u), grew = 0;
+    while (low > W_Y0(w) && world_get(w, x, low - 1, z) == B_BAMBOO) low--;
+    while (y + 1 < W_Y1(w) && world_get(w, x, y + 1, z) == B_BAMBOO) y++;
+    while (n-- > 0 && y - low + 1 < most && y + 1 < W_Y1(w) && world_get(w, x, y + 1, z) == B_AIR) {
+        if (!set_block(w, s, x, y + 1, z, B_BAMBOO)) break;
+        y++; grew++;
+    }
+    return grew;
+}
+
 static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint32_t *ev)
 {
     bid_t there = world_get(w, r->x, r->y, r->z), above = world_get(w, r->x, r->y + 1, r->z);
@@ -1651,7 +1698,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         return 1;
     }
     if (t && t->tool == TOOL_SHOVEL) {                  /* 1.4: a shovel flattens grass or dirt into a path */
-        if ((base != B_GRASS && base != B_DIRT && base != B_PODZOL && base != B_COARSE_DIRT && base != B_ROOTED_DIRT)
+        if ((base != B_GRASS && base != B_DIRT && base != B_PODZOL && base != B_COARSE_DIRT && base != B_ROOTED_DIRT && base != B_MYCELIUM)
             || above != B_AIR || r->py < r->y) return 0;
         if (!set_block(w, s, r->x, r->y, r->z, B_DIRT_PATH)) return 0;
         *ev = SIM_EV_PLACED;
@@ -1667,7 +1714,10 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         wear(s, ev);
         return 1;
     }
-    if (it == I_SEEDS) {
+    if (it == I_SWEET_BERRIES) {                        /* 1.7.4: berries planted on earth grow a bush; anywhere else they are eaten */
+        if (r->py != r->y + 1 || above != B_AIR || !plant_ground(w, B_SWEET_BERRY_BUSH, r->x, r->y + 1, r->z)) return 0;
+        if (!set_block(w, s, r->x, r->y + 1, r->z, B_SWEET_BERRY_BUSH)) return 0;
+    } else if (it == I_SEEDS) {
         if (base != B_FARMLAND || r->py != r->y + 1 || above != B_AIR) return 0;
         if (!set_block(w, s, r->x, r->y + 1, r->z, wheat_state(0))) return 0;
     } else if (it == I_BONE_MEAL) {
@@ -1675,6 +1725,13 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         else if (IS_SAPLING(base)) grow_tree(w, s, r->x, r->y, r->z, base, rand_next(s));   /* used even with no room, as in Beta */
         else if (base == B_COCOA && BLOCKS[there].level < 2) set_block(w, s, r->x, r->y, r->z, cocoa_up(there));   /* 1.5: a size up */
         else if (base == B_GRASS) bone_meal_grass(w, s, r->x, r->y, r->z);   /* 0.8.1 */
+        else if (base == B_SWEET_BERRY_BUSH && BLOCKS[there].level < 3)   /* 1.7.4: a berry bush an age older */
+            set_block(w, s, r->x, r->y, r->z, berry_state(BLOCKS[there].level + 1));
+        else if (base == B_BAMBOO) {                    /* 1.7.4: bamboo one or two higher, never past its height */
+            if (!bamboo_grow(w, s, r->x, r->y, r->z, 1 + (int)(rand_next(s) & 1))) return 0;
+        }
+        else if (IS_TALL_FLOWER(base))                  /* 1.7.4: a tall flower gives another */
+            sim_drop_item(s, r->x * FX_ONE + FX_ONE / 2, r->y * FX_ONE + FX_ONE / 2, r->z * FX_ONE + FX_ONE / 2, (item_t)base, 1);
         else if (base == B_BROWN_MUSHROOM || base == B_RED_MUSHROOM) {   /* 0.9.7: a huge mushroom, or nothing (kept) */
             if (!rules_huge_mushroom(w, s, r->x, r->y, r->z, rand_next(s))) return 0;
         } else return 0;
@@ -1754,6 +1811,12 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
             s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
             return SIM_EV_OPEN_TABLE;
         }
+        if (base == B_SWEET_BERRY_BUSH && (BLOCKS[there].level == 3 || (BLOCKS[there].level == 2 && it != I_BONE_MEAL))) {
+            int n = BLOCKS[there].level == 3 ? 2 + (int)(rand_next(s) & 1) : 1 + (int)(rand_next(s) & 1);   /* 1.7.4: picked, it */
+            if (!set_block(w, s, r.x, r.y, r.z, (bid_t)state_with(B_SWEET_BERRY_BUSH, "age=1"))) return 0;   /* starts over */
+            sim_drop_item(s, FXI(r.x) + 2048, FXI(r.y) + 2048, FXI(r.z) + 2048, I_SWEET_BERRIES, n);
+            return SIM_EV_PLACED;
+        }
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
             if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && gen_dungeon_chest(w->seed, w->gen, r.x, r.y, r.z)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
@@ -1776,7 +1839,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;
     }
-    if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET) return use_bucket(w, s, k, it, &r);
+    if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET || it == I_POWDER_SNOW_BUCKET) return use_bucket(w, s, k, it, &r);
     if (SLOT_WORN(k)) return 0;                         /* 1.6.4: a worn-out bow, rod, flint and steel or hoe does nothing */
     if (it == I_BOW) return bow_shoot(s);
     if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s);
@@ -1809,6 +1872,14 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         }
     }
     if (IS_SIGN_POST(it)) return place_sign(w, s, &r, k);   /* 0.8; 1.5: of any wood */
+    if ((it == B_LEAF_LITTER || it == B_WILDFLOWERS) && state_base(world_get(w, r.x, r.y, r.z)) == it
+        && BLOCKS[world_get(w, r.x, r.y, r.z)].level < 4) {   /* 1.7.4: one more clump in the same block */
+        char p[12];
+        snprintf(p, sizeof(p), "amount=%d", BLOCKS[world_get(w, r.x, r.y, r.z)].level + 1);
+        if (!set_block(w, s, r.x, r.y, r.z, (bid_t)state_with(it, p))) return 0;
+        if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+        return SIM_EV_PLACED;
+    }
     there = world_get(w, r.px, r.py, r.pz);
     if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
     if (rs) {
@@ -1819,6 +1890,14 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         return SIM_EV_PLACED;
     }
     if ((BLOCKS[it].flags & BF_PLANT) && !plant_ground(w, it, r.px, r.py, r.pz)) return 0;
+    if (IS_TALL_PLANT(it)) {                            /* 1.7.4: two blocks, as a door is */
+        bid_t up = world_get(w, r.px, r.py + 1, r.pz);
+        if (r.py + 1 >= W_Y1(w) || (up != B_AIR && !(BLOCKS[up].flags & BF_REPLACE))) return 0;
+        if (!set_block(w, s, r.px, r.py, r.pz, it)) return 0;
+        set_block(w, s, r.px, r.py + 1, r.pz, tall_upper(it));
+        if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+        return SIM_EV_PLACED;
+    }
     if (it == B_CAKE && !BLOCKS[world_get(w, r.px, r.py - 1, r.pz)].solid) return 0;   /* 0.8: a cake stands on something */
     if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
     if (r.py < W_Y0(w) || r.py >= W_Y1(w)) return 0;
@@ -2029,7 +2108,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     /* lava burns; cactus pricks anything leaning on it */
     if (s->ticks % 10 == 0) {
         int32_t x, y, z;
-        int lava = 0, prick = 0;
+        int lava = 0, prick = 0, berry = 0, powder = 0;
         for (y = fx_floor(p->y); y <= fx_floor(p->y + 7372); y++)
             for (z = fx_floor(p->z - 1485); z <= fx_floor(p->z + 1484); z++)
                 for (x = fx_floor(p->x - 1485); x <= fx_floor(p->x + 1484); x++) {
@@ -2037,9 +2116,20 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
                     int inside = player_overlaps_block(p, x, y, z);
                     if (inside && BLOCKS[id].liquid == LIQ_LAVA) lava = 1;
                     if (id == B_CACTUS) prick = 1;
+                    if (inside && state_base(id) == B_SWEET_BERRY_BUSH && BLOCKS[id].level) berry = 1;
+                    if (inside && id == B_POWDER_SNOW) powder = 1;
                 }
+        {                                               /* 1.7.6: the cold creeps in, and after 7 seconds it hurts; any leather keeps it out */
+            int leather = 0, i;
+            for (i = 0; i < ARMOR_N; i++) leather |= s->armor[i].count && s->armor[i].item >= I_LEATHER_HELMET && s->armor[i].item <= I_LEATHER_BOOTS;
+            if (powder && !leather && !s->creative) s->frost = (uint8_t)(s->frost + 10 > FROST_FULL + 20 ? FROST_FULL + 20 : s->frost + 10);
+            else s->frost = (uint8_t)(s->frost > 20 ? s->frost - 20 : 0);
+            if (s->frost >= FROST_FULL && s->ticks % 40 == 0) *ev |= hurt(s, 1, HURT_FREEZE);
+        }
         if (lava) *ev |= hurt(s, LAVA_HURT, HURT_LAVA);
         else if (prick) *ev |= hurt(s, 1, HURT_CACTUS);
+        else if (berry && !s->pl.flying && s->ticks % 20 == 0       /* 1.7.4: thorns scratch a body pushing through at a walk, */
+                 && (p->vx > 200 || p->vx < -200 || p->vz > 200 || p->vz < -200)) *ev |= hurt(s, 1, HURT_BUSH);   /* not one sneaking */
     }
     {                                                   /* 0.9: fire hurts and sets the player alight for 15 seconds (lava 30),
                                                          * burning hurts once a second, and water puts it out, as in Beta */
@@ -2190,6 +2280,9 @@ static void grow_tick(World *w, Sim *s)
         else if (state_base(id) == B_FIRE) schedule(w, s, x, y, z);   /* 0.9.1: a fire left out of a full update list gets its turn back */
         else if (base == B_LOCKED_CHEST) set_block(w, s, x, y, z, B_AIR);   /* 0.9.3: as in Beta, its first random tick takes it */
         else if (base == B_VINE && !((h >> 12) & 3)) vine_grow(w, s, x, y, z, id);   /* 1.5 */
+        else if (base == B_SWEET_BERRY_BUSH && BLOCKS[id].level < 3 && (h >> 12) % 5 == 0 && lit_now(w, s, x, y + 1, z) >= 9)
+            set_block(w, s, x, y, z, berry_state(BLOCKS[id].level + 1));   /* 1.7.4 */
+        else if (id == B_BAMBOO && !((h >> 12) & 1)) bamboo_grow(w, s, x, y, z, 1);   /* 1.7.4: twice as quick as cane */
         else if (base == B_COCOA && BLOCKS[id].level < 2 && (h >> 12) % 5 == 0) set_block(w, s, x, y, z, cocoa_up(id));
         else if (id == B_BUDDING_AMETHYST && y + 1 < W_Y1(w) && (h >> 12) % AMETHYST_GROW == 0) {   /* 1.3: a cluster on top */
             bid_t up = world_get(w, x, y + 1, z);                   /* 1.4.1: through three buds, small to large, first */
@@ -2270,16 +2363,17 @@ static void grow15_put(void *ctx, int x, int y, int z, bid_t id, int how)
 static int grow_tree15(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind, uint32_t r)
 {
     Grow15 g;
-    int w8 = WOOD_OF(kind), shape = w8 == WOOD_JUNGLE ? TS_JUNGLE : w8 == WOOD_ACACIA ? TS_ACACIA : TS_DARK_OAK, i;
+    int w8 = WOOD_OF(kind), shape = w8 == WOOD_JUNGLE ? TS_JUNGLE : w8 == WOOD_ACACIA ? TS_ACACIA : w8 == WOOD_SPRUCE ? -1 : TS_DARK_OAK, i;
     int32_t ox = x, oz = z;
     if (w8 != WOOD_ACACIA) for (i = 0; i < 4; i++) {    /* the square it is part of, if any */
         int32_t ax = x - (i & 1), az = z - (i >> 1);
         if (state_base(world_get(w, ax, y, az)) == kind && state_base(world_get(w, ax + 1, y, az)) == kind
             && state_base(world_get(w, ax, y, az + 1)) == kind && state_base(world_get(w, ax + 1, y, az + 1)) == kind) {
-            ox = ax; oz = az; shape = w8 == WOOD_JUNGLE ? TS_JUNGLE_BIG : TS_DARK_OAK_BIG;
+            ox = ax; oz = az; shape = w8 == WOOD_JUNGLE ? TS_JUNGLE_BIG : w8 == WOOD_SPRUCE ? TS_GIANT_SPRUCE : TS_DARK_OAK_BIG;
             break;
         }
     }
+    if (shape < 0) return 0;                            /* 1.7.5: a spruce sapling alone grows the old way */
     if (!in_area(s, ox, oz, tree_reach(shape) + 1) || y + tree_height(shape, r) >= W_Y1(w)) return 0;
     g.w = w; g.s = s; g.place = 0; g.ok = 1; g.sap = kind;
     tree_shape(shape, r, ox, y - 1, oz, grow15_put, &g);
@@ -2287,7 +2381,7 @@ static int grow_tree15(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int ki
     g.place = 1;
     for (i = 0; i < 4; i++) {                           /* the saplings go, the ground under them turns to dirt */
         int32_t ax = ox + (i & 1), az = oz + (i >> 1);
-        if (i && shape != TS_JUNGLE_BIG && shape != TS_DARK_OAK_BIG) break;
+        if (i && shape != TS_JUNGLE_BIG && shape != TS_DARK_OAK_BIG && shape != TS_GIANT_SPRUCE) break;
         if (state_base(world_get(w, ax, y, az)) == kind) set_block(w, s, ax, y, az, B_AIR);
         if (state_base(world_get(w, ax, y - 1, az)) == B_GRASS) set_block(w, s, ax, y - 1, az, B_DIRT);
     }
@@ -2305,6 +2399,7 @@ static int grow_tree(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int kind
     if (kind == B_SPRUCE_SAPLING) trunk += 2;
     if (kind == B_BIRCH_SAPLING) trunk += 1;
     if (WOOD_OF(kind) >= WOOD_JUNGLE) return grow_tree15(w, s, x, y, z, kind, r);   /* 1.5 */
+    if (kind == B_SPRUCE_SAPLING && grow_tree15(w, s, x, y, z, kind, r)) return 1;   /* 1.7.5: four in a square grow a giant */
     /* 0.9.3: a tree only grows where all of it lands in the 3 x 3 columns (a big oak reaches 5 out, others 2), or what it
      * could place would depend on the view distance; the sapling waits for the player to come nearer */
     if (kind == B_OAK_SAPLING && (r >> 8) % 10 == 0) return in_area(s, x, z, 5) && grow_big_oak(w, s, x, y, z, r * 0x9E3779B1u);   /* 0.9: as in Beta */
@@ -2495,7 +2590,9 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     }
     x0 = s->pl.x; z0 = s->pl.z; was_water = s->pl.in_water;
     if (!s->riding) {
+        powder_floor = s->armor[3].count && s->armor[3].item == I_LEATHER_BOOTS && !t.down ? fx_floor(s->pl.y + 64) : -1000000;   /* 1.7.6 */
         if (player_tick(w, &s->pl, &t)) s->sprinting = 0;   /* 0.9.4: ran into a wall */
+        powder_floor = -1000000;
         sim_sound_feet(w, s, x0, z0, was_water);        /* 0.9.1 */
     }
     if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
@@ -2814,6 +2911,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += TICK_MAX;
     for (i = 0; i < RS_BURN_MAX; i++) o[i] = (uint8_t)(s->rs_burn[i].y >> 8);
     o[RS_BURN_MAX] = (uint8_t)(s->bolt_y >> 8);
+    o[RS_BURN_MAX + 1] = s->frost;                      /* 1.7.6 */
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -2916,4 +3014,5 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += TICK_MAX;
     for (i = 0; i < RS_BURN_MAX; i++) s->rs_burn[i].y = (int16_t)((s->rs_burn[i].y & 0xFF) | (int8_t)o[i] * 256);
     s->bolt_y = (int16_t)((s->bolt_y & 0xFF) | (int8_t)o[RS_BURN_MAX] * 256);
+    s->frost = o[RS_BURN_MAX + 1];                      /* 1.7.6 */
 }

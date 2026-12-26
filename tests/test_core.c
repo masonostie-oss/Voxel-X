@@ -3541,7 +3541,7 @@ static void test_gen09(void)
     }
     /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
     /* 1.4: was 078B6D87; the 98 building blocks moved non-default state ids again (gens 1 to 7 checked by name) */
-    CHECK(h == 0xD9F83B74u,   /* 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    CHECK(h == 0xFDD4FF0Au,   /* 1.7.6: was 72173DD4 (1.7.4), state ids moved again (same by name). 1.7.4: was EAAABA44, the new plants moved state ids (same by name). 1.7.3: was D9F83B74, mycelium and packed ice moved state ids (same by name). 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4648,7 +4648,7 @@ static void test_speed091(void)
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
     /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
     /* 1.4: 3 and 5 were 60719DE7 and D5ED94BC; the building blocks moved non-default state ids (checked by name against 1.3.2) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xAC118C97u && gh[3] == 0x67D9B806u && gh[4] == 0xC041A8FCu,   /* 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xC94EF53Eu && gh[3] == 0x67D9B806u && gh[4] == 0xF20A8476u,   /* 1.7.6: 3 and 5 moved again */   /* 1.7.4: 3 and 5 were ACC9072E and C7A6EE55 (same by name). 1.7.3: 3 and 5 were AC118C97 and C041A8FC (same by name). 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5323,7 +5323,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-            CHECK(nh == 0x88BFE242u, "0.9.4 the Nether's terrain is unchanged");   /* 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
+            CHECK(nh == 0x7B2D0097u, "0.9.4 the Nether's terrain is unchanged");   /* 1.7.4: was 313FF9FE (same by name). 1.7.3: was 88BFE242 (same by name). 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
                                                  * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
@@ -5453,7 +5453,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0xA388D117u,   /* 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0xE14AFDD6u,   /* 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -5864,7 +5864,7 @@ static void test_tex096(void)
     CHECK(clear_ok && solid_ok, "cut-out textures keep see-through texels; whole cubes have none");
     CHECK(!empty, "every item has an icon with some shading");
     CHECK(!alike && m > 40, "pickaxe, axe, shovel, hoe and sword icons differ; coal and charcoal differ");
-    CHECK(tint_ok && k == 4 && tex_tinted(T_GRASS_TOP) == 1 && tex_tinted(T_LEAVES) == 2 && !tex_tinted(T_BIRCH_LEAVES)
+    CHECK(tint_ok && k == 8 && tex_tinted(T_GRASS_TOP) == 1   /* 1.7.4: and long grass and large fern, both halves */ && tex_tinted(T_LEAVES) == 2 && !tex_tinted(T_BIRCH_LEAVES)
           && !tex_tinted(T_GRASS_SIDE), "grass top, tall grass, fern and oak leaves are the tinted ones, pale grey-green");
     tex_generate(T_DOOR_LOW, a);
     tex_generate(T_SPONGE, b);
@@ -7560,6 +7560,399 @@ static void test_deep165(void)
     }
 }
 
+/* 1.7.2: terrain 10's lands: every one turns up within 6,000 blocks of the start in 9 of 10 seeds, and no hot land lies
+ * within 64 blocks of a snowy one */
+static int hot_land(int b) { int B = LANDS[b].base; return B == BIOME_DESERT || B == BIOME_SAVANNA || B == BIOME_RAINFOREST; }
+static void test_lands172(void)
+{
+    static uint8_t seen[LAND_ALL];
+    int s, i, j, b, bad = 0, missing = 0, kinds = 0, rows = 1;
+    for (b = 0; b < LAND_ALL; b++) rows &= LANDS[b].name != NULL && LANDS[b].base < BIOME_ALL && LANDS[LANDS[b].base].base == LANDS[b].base;
+    CHECK(rows, "1.7.2: every land has a row, following one of Beta's");
+    for (s = 0; s < 10; s++) {
+        static uint8_t here[LAND_ALL];
+        memset(here, 0, sizeof(here));
+        for (j = -93; j <= 93; j++) for (i = -93; i <= 93; i++) {
+            int32_t x = i * 64, z = j * 64;
+            b = gen_biome_at(1000 + (uint64_t)s * 7919, 10, x, z);
+            here[b] = 1;
+            if (hot_land(b) && !(i & 3) && !(j & 3)) {
+                static const int8_t DX[8] = { 64, -64, 0, 0, 45, -45, 45, -45 }, DZ[8] = { 0, 0, 64, -64, 45, 45, -45, -45 };
+                int d;
+                for (d = 0; d < 8; d++) bad += (LANDS[gen_biome_at(1000 + (uint64_t)s * 7919, 10, x + DX[d], z + DZ[d])].flags & LF_SNOWY) != 0;
+            }
+        }
+        for (b = 0; b < LAND_ALL; b++) seen[b] += here[b];
+    }
+    for (b = 0; b < LAND_ALL; b++) {
+        if (b == BIOME_SNOWY || b == BIOME_MOUNTAINS) continue;   /* terrain 2's own */
+        kinds++;
+        if (seen[b] < 9) { printf("  %s in %d of 10 seeds\n", LANDS[b].name, seen[b]); missing++; }
+    }
+    printf("  1.7.2: terrain 10 has %d lands, each found within 6,000 blocks in 9 of 10 seeds but %d; %d hot spots beside snow\n", kinds, missing, bad);
+    CHECK(kinds >= 40 && !missing, "1.7.2: every land turns up within 6,000 blocks of the start in 9 of 10 seeds");
+    CHECK(!bad, "1.7.2: no hot land within 64 blocks of snow");
+}
+
+/* 1.7.3: terrain 10's ground: each land's top, the badlands' bands and spires, gold under the clay */
+static int top_of(uint64_t seed, int32_t x, int32_t z, bid_t *col, int *h)
+{
+    static bid_t sec[SEC_CELLS];
+    int sy, k, n = 0;
+    *h = -999;
+    for (sy = 17; sy >= -1; sy--) {
+        gen_section(seed, 10, x >> 4, sy, z >> 4, sec);
+        for (k = 15; k >= 0; k--) {
+            bid_t b = state_base(sec[CIDX(x & 15, k, z & 15)]);
+            if (*h == -999 && b && b != B_SNOW_LAYER && !(BLOCKS[b].flags & BF_PLANT) && b != B_TALL_GRASS && b != B_FERN
+                && !IS_LEAVES(b) && WOOD_PART(b) == WP_NONE && b != B_VINE) *h = sy * 16 + k;
+            if (*h != -999 && n < 64) col[n++] = b;
+        }
+        if (n >= 64) break;
+    }
+    return n;
+}
+
+static void test_ground173(void)
+{
+    static const int WANT[][3] = { { LAND_MUSHROOM_FIELDS, B_MYCELIUM, B_MYCELIUM }, { LAND_STONY_SHORE, B_STONE, B_STONE },
+                                   { LAND_SNOWY_SLOPES, B_SNOW, B_SNOW }, { LAND_OLD_SPRUCE, B_PODZOL, B_COARSE_DIRT },
+                                   { LAND_FROZEN_PEAKS, B_PACKED_ICE, B_SNOW }, { LAND_GRAVELLY_HILLS, B_GRAVEL, B_GRAVEL },
+                                   { LAND_BADLANDS, B_RED_SAND, B_TERRACOTTA } };   /* the land's own ground, or its second */
+    int got[7] = { 0 }, all[7] = { 0 }, s, i, j, w, kinds = 0, bands = 0, bcols = 0, gold = 0, spire = 0, old = 0;
+    bid_t col[64];
+    for (s = 0; s < 4; s++) for (j = -40; j <= 40; j++) for (i = -40; i <= 40; i++) {
+        uint64_t seed = 1000 + (uint64_t)s * 7919;
+        int32_t x = i * 48 + 5, z = j * 48 + 3;
+        int b = gen_biome_at(seed, 10, x, z), h, n, k;
+        for (w = 0; w < 7; w++) if (WANT[w][0] == b) break;
+        if (w == 7 && b != LAND_ERODED_BADLANDS && b != LAND_WOODED_BADLANDS) continue;
+        n = top_of(seed, x, z, col, &h);
+        if (w < 7 && h >= SEA_LEVEL && n && col[0] != B_ICE && col[0] != B_WATER) {   /* dry land only: cold lakes freeze over */
+            bid_t t = col[0] >= B_WHITE_TERRACOTTA && col[0] <= B_BLACK_TERRACOTTA ? B_TERRACOTTA : col[0];
+            all[w]++; got[w] += t == WANT[w][1] || t == WANT[w][2];
+        }
+        if (b == LAND_BADLANDS || b == LAND_ERODED_BADLANDS || b == LAND_WOODED_BADLANDS) {
+            int seen[16] = { 0 }, c = 0;
+            for (k = 0; k < n && k < 40; k++) if (col[k] >= B_TERRACOTTA && col[k] <= B_BLACK_TERRACOTTA && !seen[col[k] - B_TERRACOTTA]++) c++;
+            bcols++; bands += c >= 3;
+        }
+    }
+    for (w = 0; w < 7; w++) {
+        printf("  1.7.3: %s: %s%s%s on top at %d of %d dry columns\n", LANDS[WANT[w][0]].name, BLOCKS[WANT[w][1]].name, WANT[w][2] != WANT[w][1] ? " or " : "", WANT[w][2] != WANT[w][1] ? BLOCKS[WANT[w][2]].name : "", got[w], all[w]);
+        kinds += all[w] && got[w] * 2 >= all[w];
+    }
+    CHECK(kinds == 7, "1.7.3: each of seven lands mostly shows its own ground on top");
+    printf("  1.7.3: %d of %d badlands columns show 3 or more colours of clay\n", bands, bcols);
+    CHECK(bcols && bands * 3 >= bcols * 2, "1.7.3: the badlands show bands of coloured clay");
+    /* eroded badlands: spires rise up to 30 over the ground; gold lies from 32 to 80 in the badlands */
+    for (s = 0; s < 10 && (!spire || !gold); s++) for (j = -60; j <= 60; j++) for (i = -60; i <= 60; i++) {
+        uint64_t seed = 1000 + (uint64_t)s * 7919;
+        int32_t x = i * 64, z = j * 64, a, b2;
+        if (gen_biome_at(seed, 10, x, z) != LAND_ERODED_BADLANDS) continue;
+        for (b2 = -16; b2 < 16 && !spire; b2++) for (a = -16; a < 16; a++) {
+            int h = gen_surface(seed, 10, x + a, z + b2), lo = gen_surface(seed, 10, x + a + 12, z + b2);
+            if (h - lo >= 15 && h - lo <= 32) { spire = h - lo; break; }
+        }
+        if (!gold) {
+            static bid_t sec[SEC_CELLS];
+            int sy, c;
+            for (sy = 2; sy <= 4; sy++) {
+                gen_section(seed, 10, x >> 4, sy, z >> 4, sec);
+                for (c = 0; c < SEC_CELLS; c++) gold += sec[c] == B_GOLD_ORE;
+            }
+        }
+        if (spire && gold) break;
+    }
+    printf("  1.7.3: a spire %d over the ground near it; %d gold ore from 32 to 79 in one chunk of eroded badlands\n", spire, gold);
+    CHECK(spire >= 15, "1.7.3: eroded badlands stand spires 15 or more over the ground");
+    CHECK(gold > 0, "1.7.3: gold well up in the badlands");
+    old = BLOCKS[B_MYCELIUM].drop == B_DIRT && BLOCKS[B_PACKED_ICE].tool == TOOL_PICK && !BLOCKS[B_PACKED_ICE].liquid;
+    CHECK(old, "1.7.3: mycelium drops dirt, packed ice wants a pickaxe");
+}
+
+/* 1.7.4: the new flowers and the tall plants: two blocks that come and go together, dyes, and where they grow */
+static void test_plants174(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    uint32_t ev;
+    int i, k, dyes = 0, seen[B_BAMBOO - B_POPPY + 1] = { 0 }, kinds = 0, old = 0, halves = 1, sx, sz, sd;
+    static bid_t sec[SEC_CELLS];
+    for (k = B_POPPY; k <= B_PEONY; k++) {             /* every flower gives a dye */
+        for (i = 0; i < RECIPE_N; i++) if (RECIPES[i].in[0] == k && !RECIPES[i].in[1] && dye_color(RECIPES[i].out) >= 0) { dyes++; break; }
+    }
+    CHECK(dyes == B_PEONY - B_POPPY + 1, "1.7.4: every new flower makes a dye");
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 1);
+    for (k = 0; k < 6; k++) world_set(w, 8, 100, 6 + k, k & 1 ? B_PODZOL : B_GRASS);
+    sim_init(&s, 0);
+    s.time = 1000;
+    memset(&in, 0, sizeof(in));
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(3) + 2048;
+    step_n(w, &s, &in, 2);
+    s.inv.s[0].item = B_SUNFLOWER; s.inv.s[0].count = 2;
+    CHECK(aim_at(w, &s, &in, 8, 100, 6), "1.7.4: aim at the grass");
+    in.sel = 0; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0;
+    CHECK((ev & SIM_EV_PLACED) && world_get(w, 8, 101, 6) == B_SUNFLOWER && world_get(w, 8, 102, 6) == tall_upper(B_SUNFLOWER)
+          && s.inv.s[0].count == 1, "1.7.4: a sunflower stands two blocks tall from one item");
+    s.inv.s[1].item = I_BONE_MEAL; s.inv.s[1].count = 1;
+    CHECK(aim_at(w, &s, &in, 8, 101, 6), "1.7.4: aim at the sunflower");
+    in.sel = 1; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    step_n(w, &s, &in, 2);
+    CHECK(count_item(&s, B_SUNFLOWER) == 2, "1.7.4: bone meal on a tall flower gives another");
+    CHECK(dig_out(w, &s, &in, 8, 102, 6) && world_get(w, 8, 101, 6) == B_AIR, "1.7.4: breaking its top takes the whole plant");
+    step_n(w, &s, &in, 40);
+    CHECK(count_item(&s, B_SUNFLOWER) == 3, "1.7.4: and gives the one sunflower back");
+    world_set(w, 8, 101, 7, B_PEONY); world_set(w, 8, 102, 7, tall_upper(B_PEONY));   /* on podzol */
+    sim_set_block(w, &s, 8, 101, 7, B_AIR);
+    step_n(w, &s, &in, 4);
+    CHECK(world_get(w, 8, 102, 7) == B_AIR, "1.7.4: a top left with nothing under it falls");
+    /* terrain 10 grows all of them; terrains 1 to 9 none */
+    for (sd = 0; sd < 6; sd++) for (sz = -12; sz <= 12; sz++) for (sx = -12; sx <= 12; sx++) {
+        int g = sd < 4 ? 10 : sd + 4, sy, c;   /* seeds 0 to 3 in terrain 10, then terrains 8 and 9 */
+        uint64_t seed = 1000 + (uint64_t)sd * 7919;
+        int32_t cx = sx * 23, cz = sz * 23;
+        int b = gen_biome_at(seed, g, cx * 16 + 8, cz * 16 + 8), H = gen_surface(seed, g, cx * 16 + 8, cz * 16 + 8);
+        if (g == 10 && (LANDS[b].flowers == 0 && LANDS[b].grass == 0)) continue;
+        for (sy = (H >> 4) - 1; sy <= (H >> 4) + 1; sy++) {
+            gen_section(seed, g, cx, sy, cz, sec);
+            for (c = 0; c < SEC_CELLS; c++) {
+                bid_t id = sec[c], base = state_base(id);
+                if (base < B_POPPY || base > B_BAMBOO) continue;
+                if (g != 10) { old++; continue; }
+                if (!seen[base - B_POPPY]++) kinds++;
+                if (IS_TALL_PLANT(base) && id == base) {     /* a lower half: its top is over it */
+                    int y = (c >> 8) & 15;
+                    if (y < 15 && sec[c + 256] != tall_upper(base)) halves = 0;
+                }
+            }
+        }
+    }
+    for (k = 0; k <= B_BAMBOO - B_POPPY; k++) if (!seen[k]) printf("  1.7.4: no %s found\n", BLOCKS[B_POPPY + k].name);
+    printf("  1.7.4: terrain 10 grows %d of the %d new plants in 2,500 chunks; terrains 8 and 9 grow %d\n", kinds, B_BAMBOO - B_POPPY + 1, old);
+    CHECK(kinds == B_BAMBOO - B_POPPY + 1 && !old, "1.7.4: terrain 10 grows every new plant, the old terrains none");
+    /* berries: planted, grown with bone meal, picked; the bush holds you back; bamboo grows; litter piles up */
+    for (k = 0; k < 6; k++) world_set(w, 8, 101, 6 + k, B_AIR), world_set(w, 8, 102, 6 + k, B_AIR);
+    s.inv.s[2].item = I_SWEET_BERRIES; s.inv.s[2].count = 1;
+    s.inv.s[3].item = I_BONE_MEAL; s.inv.s[3].count = 9;
+    CHECK(aim_at(w, &s, &in, 8, 100, 8), "1.7.4: aim at the ground");
+    in.sel = 2; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    CHECK(world_get(w, 8, 101, 8) == B_SWEET_BERRY_BUSH && !s.inv.s[2].count, "1.7.4: sweet berries plant a bush");
+    CHECK(aim_at(w, &s, &in, 8, 101, 8), "1.7.4: aim at the bush");
+    for (k = 0; k < 3; k++) { in.sel = 3; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
+    CHECK(BLOCKS[world_get(w, 8, 101, 8)].level == 3, "1.7.4: bone meal grows it to ripe");
+    in.sel = 4; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    step_n(w, &s, &in, 40);
+    k = count_item(&s, I_SWEET_BERRIES);
+    CHECK(k >= 2 && k <= 3 && BLOCKS[world_get(w, 8, 101, 8)].level == 1, "1.7.4: a ripe bush gives 2 or 3 berries and starts over");
+    {
+        fx32 z0;
+        int hp = s.health, t;
+        for (t = 0; t < 10; t++) world_set(w, 16, 101, t, (bid_t)state_with(B_SWEET_BERRY_BUSH, "age=3"));   /* a hedge along +z */
+        s.pl.x = FXI(16) + 2048; s.pl.z = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.vx = s.pl.vz = 0;
+        in.yaw = 0; in.pitch = 0; in.fwd = 1;       /* walk +z through the bush */
+        z0 = s.pl.z;
+        for (t = 0; t < 30; t++) sim_step(w, &s, &in);
+        in.fwd = 0;
+        CHECK(s.pl.z - z0 > 0 && s.health < hp, "1.7.4: walking through a berry bush scratches");
+        printf("  1.7.4: 30 ticks walking into a berry bush went %d/16 of a block, health %d to %d\n", (int)((s.pl.z - z0) * 16 / FX_ONE), hp, s.health);
+    }
+    world_set(w, 9, 100, 9, B_GRASS); world_set(w, 10, 100, 9, B_GRASS);
+    world_set(w, 9, 101, 9, B_BAMBOO);
+    s.pl.x = FXI(9) + 2048; s.pl.z = FXI(5) + 2048; s.pl.y = FXI(101); step_n(w, &s, &in, 2);
+    CHECK(aim_at(w, &s, &in, 9, 101, 9), "1.7.4: aim at the bamboo");
+    for (k = 0; k < 3; k++) { in.sel = 3; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
+    CHECK(world_get(w, 9, 102, 9) == B_BAMBOO && world_get(w, 9, 104, 9) == B_BAMBOO, "1.7.4: bone meal grows bamboo");
+    world_set(w, 10, 101, 9, B_LEAF_LITTER);
+    s.inv.s[5].item = B_LEAF_LITTER; s.inv.s[5].count = 5;
+    CHECK(aim_at(w, &s, &in, 10, 101, 9), "1.7.4: aim at the leaf litter");
+    for (k = 0; k < 5; k++) { in.sel = 5; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
+    CHECK(BLOCKS[world_get(w, 10, 101, 9)].level == 4 && s.inv.s[5].count == 2, "1.7.4: leaf litter piles up to four clumps in a block");
+    CHECK(halves, "1.7.4: every tall plant in new land has its top");
+}
+
+/* 1.7.5: giant spruces and pines, fallen trees, ice spikes and mossy boulders in terrain 10; four spruce saplings */
+static void test_trees175(void)
+{
+    static Sim s;
+    static bid_t sec[SEC_CELLS];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int sd, sx, sz, giant = 0, fallen = 0, spike = 0, boulder = 0, tallest = 0, k, old = 0;
+    bid_t sx_ = (bid_t)state_with(B_SPRUCE_LOG, "axis=x"), ox_ = (bid_t)state_with(B_LOG, "axis=x"), oz_ = (bid_t)state_with(B_LOG, "axis=z");
+    for (sd = 0; sd < 6; sd++) for (sz = -14; sz <= 14; sz++) for (sx = -14; sx <= 14; sx++) {
+        int g = sd < 4 ? 10 : 9, sy, c;
+        uint64_t seed = 1000 + (uint64_t)(sd & 3) * 7919;
+        int32_t cx = sx * 19, cz = sz * 19;
+        int b = gen_biome_at(seed, g, cx * 16 + 8, cz * 16 + 8), H = gen_surface(seed, g, cx * 16 + 8, cz * 16 + 8);
+        if (g == 10 && b != LAND_ICE_SPIKES && b != LAND_OLD_SPRUCE && b != LAND_OLD_PINE && LANDS[b].trees < 30) continue;
+        for (sy = (H >> 4) - 1; sy <= (H >> 4) + 2; sy++) {
+            int top = 0;
+            gen_section(seed, g, cx, sy, cz, sec);
+            for (c = 0; c < SEC_CELLS; c++) {
+                bid_t id = sec[c];
+                int x = c & 15, z = (c >> 4) & 15, y = c >> 8;
+                if (sy * 16 + y < H - 6) continue;
+                if (g == 9) { old += id == B_PACKED_ICE || (id == B_MOSSY_COBBLE && sy * 16 + y > 50) || id == sx_; continue; }
+                if (id == B_SPRUCE_LOG && x < 15 && z < 15 && sec[c + 1] == B_SPRUCE_LOG && sec[c + 16] == B_SPRUCE_LOG && sec[c + 17] == B_SPRUCE_LOG) giant++;
+                if (id == sx_ || id == ox_ || id == oz_ || id == (bid_t)state_with(B_SPRUCE_LOG, "axis=z")
+                    || id == (bid_t)state_with(B_BIRCH_LOG, "axis=x") || id == (bid_t)state_with(B_BIRCH_LOG, "axis=z")) fallen++;
+                if (id == B_PACKED_ICE && b == LAND_ICE_SPIKES) { spike++; if (sy * 16 + y > top) top = sy * 16 + y; }
+                if (id == B_MOSSY_COBBLE && sy * 16 + y > 50) boulder++;
+            }
+            if (top - H > tallest) tallest = top - H;
+        }
+    }
+    printf("  1.7.5: in terrain 10 %d giant trunk cells, %d fallen log cells, %d packed ice in spikes (the tallest %d over the ground), %d boulder cells; terrain 9 %d\n",
+           giant, fallen, spike, tallest, boulder, old);
+    CHECK(giant && fallen && spike && boulder && !old, "1.7.5: terrain 10 has giant spruces, fallen trees, ice spikes and mossy boulders; terrain 9 none");
+    CHECK(tallest >= 10 && tallest <= 32, "1.7.5: ice spikes stand up to 30 over the snow");
+    /* four spruce saplings grow a giant spruce */
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 1);
+    for (k = 0; k < 4; k++) { world_set(w, 4 + (k & 1), 100, 4 + (k >> 1), B_GRASS); world_set(w, 4 + (k & 1), 101, 4 + (k >> 1), B_SPRUCE_SAPLING); }
+    for (k = 0; k < 40; k++) { int32_t y; for (y = 102; y < 140; y++) world_set(w, 4 + (k % 8) - 2, y, 4 + (k / 8) - 2, B_AIR); }
+    sim_init(&s, 0);
+    memset(&in, 0, sizeof(in));
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    step_n(w, &s, &in, 2);
+    s.inv.s[0].item = I_BONE_MEAL; s.inv.s[0].count = 9;
+    CHECK(aim_at(w, &s, &in, 5, 101, 4), "1.7.5: aim at a sapling");
+    for (k = 0; k < 9 && world_get(w, 5, 101, 4) != B_SPRUCE_LOG; k++) { in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
+    CHECK(world_get(w, 4, 101, 4) == B_SPRUCE_LOG && world_get(w, 5, 101, 5) == B_SPRUCE_LOG && world_get(w, 4, 110, 5) == B_SPRUCE_LOG,
+          "1.7.5: four spruce saplings in a square grow a giant spruce");
+}
+
+/* 1.7.6: powder snow (sinking, leather boots, the cold, buckets) and the new creatures */
+static void test_snow176(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    uint32_t ev;
+    int i, k, hp, shrooms = 0, venison = 0, coats[5] = { 0 }, pigs_snow = 0;
+    fx32 y0;
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    for (k = 0; k < 9; k++) { world_set(w, 7 + k % 3, 100, 7 + k / 3, B_POWDER_SNOW); world_set(w, 7 + k % 3, 99, 7 + k / 3, B_POWDER_SNOW); world_set(w, 7 + k % 3, 98, 7 + k / 3, B_STONE); }
+    sim_init(&s, 0);
+    s.time = 1000;
+    memset(&in, 0, sizeof(in));
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    y0 = s.pl.y;
+    for (k = 0; k < 20; k++) sim_step(w, &s, &in);
+    CHECK(s.pl.y < y0 && s.pl.y > y0 - FXI(2) - 2048, "1.7.6: you sink into powder snow, slowly");
+    hp = s.health;
+    for (k = 0; k < 260; k++) sim_step(w, &s, &in);
+    printf("  1.7.6: 14 s in powder snow: frost %d, health %d to %d (y %d, at feet %d)\n", s.frost, hp, s.health, s.pl.y * 16 / FX_ONE, world_get(w, 8, fx_floor(s.pl.y), 8));
+    CHECK(s.frost >= FROST_FULL && s.health < hp, "1.7.6: the cold builds, and after 7 seconds it hurts");
+    s.armor[0].item = I_LEATHER_HELMET; s.armor[0].count = 1;
+    for (k = 0; k < 100; k++) sim_step(w, &s, &in);
+    CHECK(s.frost == 0, "1.7.6: any leather keeps the cold out");
+    s.armor[0].count = 0; s.armor[0].item = 0;
+    s.armor[3].item = I_LEATHER_BOOTS; s.armor[3].count = 1;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.pl.vy = 0;
+    for (k = 0; k < 40; k++) sim_step(w, &s, &in);
+    CHECK(s.pl.y == FXI(101) && s.pl.on_ground, "1.7.6: leather boots walk on powder snow");
+    s.armor[3].count = 0; s.armor[3].item = 0;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    s.inv.s[0].item = I_BUCKET; s.inv.s[0].count = 1;
+    CHECK(aim_at(w, &s, &in, 8, 100, 7), "1.7.6: aim at the powder snow");
+    in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    CHECK(s.inv.s[0].item == I_POWDER_SNOW_BUCKET && world_get(w, 8, 100, 7) == B_AIR, "1.7.6: a bucket scoops up powder snow");
+    world_set(w, 8, 100, 6, B_STONE);
+    CHECK(aim_at(w, &s, &in, 8, 100, 6), "1.7.6: aim at the stone");
+    in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    CHECK(s.inv.s[0].item == I_BUCKET && world_get(w, 8, 101, 6) == B_POWDER_SNOW, "1.7.6: and sets it down again");
+    /* the Stag: shears give five mushrooms, its moss grows back when it grazes, it gives leather and venison */
+    arena(w, 0);
+    for (k = 0; k < 400; k++) world_set(w, -6 + k % 20, 100, -6 + k / 20, B_MYCELIUM);
+    fill(w);
+    memset(s.drop, 0, sizeof(s.drop)); memset(s.mob, 0, sizeof(s.mob));
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    put_mob(&s, 0, MOB_STAG, 10, s.pl.x, FXI(101), s.pl.z + FXI(1) + 2048); s.mob[0].wait = 400;
+    in.yaw = 0; in.pitch = -6000;
+    s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1; s.inv.s[0].used = 0;
+    in.sel = 0; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0;
+    CHECK(ev & SIM_EV_PICKED, "1.7.6: the shears were used on the Stag");
+    for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.item == B_RED_MUSHROOM || s.drop[i].k.item == B_BROWN_MUSHROOM) shrooms += s.drop[i].k.count;
+    CHECK(shrooms == 5 && (s.mob[0].flags & MF_SHEARED), "1.7.6: shears on a Mossback Stag give 5 mushrooms");
+    for (k = 0; k < 6000 && (s.mob[0].flags & MF_SHEARED); k++) { s.pl.x = FXI(8) + 2048; s.pl.z = FXI(-4); sim_step(w, &s, &in); }
+    CHECK(!(s.mob[0].flags & MF_SHEARED) && world_get(w, fx_floor(s.mob[0].b.x), 100, fx_floor(s.mob[0].b.z)) == B_MYCELIUM,
+          "1.7.6: its moss grows back as it grazes, and the ground stays");
+    memset(s.drop, 0, sizeof(s.drop));
+    s.mob[0].health = 1; s.mob[0].hurt = 0;
+    mob_hurt_env(&s, &s.mob[0], 5);
+    for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.item == I_VENISON) venison += s.drop[i].k.count;
+    CHECK(venison >= 1, "1.7.6: a Stag gives venison");
+    /* spawns in terrain 10: Stags on the islands and no monsters there; coats; striped spiders; swamp slimes; no pigs on snow */
+    {
+        int b, kind, r;
+        for (r = 0; r < 64; r++) {
+            if (land_animal_test(LAND_SNOWY_SLOPES, MOB_PIG, (uint32_t)r) == MOB_PIG) pigs_snow++;
+        }
+        for (b = 0; b < LAND_ALL; b++) coats[wolf_coat_test(b)]++;
+        kind = land_animal_test(LAND_JUNGLE, MOB_PIG, 0);
+        CHECK(kind == MOB_CHICKEN, "1.7.6: chickens in the jungles");
+    }
+    CHECK(!pigs_snow, "1.7.6: no pigs on snowy slopes");
+    CHECK(coats[1] && coats[2] && coats[3] && coats[4], "1.7.6: wolves wear pale, black, brown and sandy coats by their land");
+}
+
+/* 1.7: the DSi's busiest view standing in each of terrain 10's lands, as plat/ds draws it, under its 1,386 faces */
+static void test_lands_dsi17(void)
+{
+    World *w = new_world(2, 4500);                      /* Near: 24 blocks */
+    int b, worst = 0, worst_b = 0, over = 0, done = 0, g;
+    ds_cull = 1;
+    for (g = 10; g <= 10; g++)
+    for (b = 0; b < LAND_ALL; b++) {
+        int s, i, j, found = 0, yaw, most = 0;
+        int32_t X = 0, Z = 0;
+        if (b == BIOME_SNOWY || b == BIOME_MOUNTAINS || b == BIOME_OCEAN || b == BIOME_RIVER || b == LAND_FROZEN_RIVER) continue;
+        for (s = 0; s < 4 && !found; s++) for (j = -30; j <= 30 && !found; j++) for (i = -30; i <= 30 && !found; i++) {
+            int32_t x = i * 96, z = j * 96;
+            if (gen_biome_at(1000 + (uint64_t)s * 7919, g, x, z) == b && gen_biome_at(1000 + (uint64_t)s * 7919, g, x + 16, z + 16) == b
+                && gen_biome_at(1000 + (uint64_t)s * 7919, g, x - 16, z - 16) == b
+                && gen_surface(1000 + (uint64_t)s * 7919, g, x, z) >= SEA_LEVEL) { X = x; Z = z; found = 1 + s; }
+        }
+        if (!found) continue;
+        world_reset(w, 1000 + (uint64_t)(found - 1) * 7919, NULL);
+        world_set_height(w, TALL_Y0, TALL_HEIGHT);
+        w->gen = (uint16_t)g; w->lean_mesh = 1;
+        world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
+        world_set_eye(w, gen_surface(1000 + (uint64_t)(found - 1) * 7919, g, X, Z));
+        fill(w);
+        while (world_mesh_step(w, 64)) { }
+        {
+            int top = W_Y1(w) - 1;
+            fx32 ey;
+            while (top > W_Y0(w) && !BLOCKS[world_get(w, X, top, Z)].solid) top--;
+            ey = FXI(top + 1) + 6554;
+            for (yaw = 0; yaw < 65536; yaw += 8192) {
+                int n = ds_view_quads(w, FXI(X) + 2048, ey, FXI(Z) + 2048, (uint16_t)yaw);
+                if (n > most) most = n;
+            }
+        }
+        done++;
+        if (most > worst) { worst = most; worst_b = b; }
+        if (most >= 1386) { over++; printf("  1.7: %s's busiest DSi view is %d faces\n", LANDS[b].name, most); }
+    }
+    ds_cull = 0;
+    w->lean_mesh = 0;
+    printf("  1.7: the DSi's busiest Near view (24 blocks) in %d lands of terrain 10: %d faces at most (%s; room for 1386)\n", done, worst, LANDS[worst_b].name);
+    CHECK(done >= 38 && !over, "1.7: every land's busiest DSi view fits");
+    free(w);
+}
+
 static void test_terrain163(void)
 {
     static bid_t out[SEC_CELLS];
@@ -8220,6 +8613,12 @@ int main(void)
     test_terrain163();
     test_tools164();
     test_deep165();
+    test_lands172();
+    test_ground173();
+    test_plants174();
+    test_trees175();
+    test_snow176();
+    test_lands_dsi17();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

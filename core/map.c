@@ -31,14 +31,14 @@ static int colour_of_base(int b)
     if (b == B_GRASS) return MC_GRASS;
     if (b == B_SAND || b == B_GRAVEL || b == B_SOUL_SAND) return MC_SAND;
     if (IS_WOOL(b) || b == B_BED || b == B_COBWEB || b == B_SPONGE) return MC_CLOTH;
-    if (b == B_ICE) return MC_ICE;
+    if (b == B_ICE || b == B_PACKED_ICE) return MC_ICE;   /* 1.7.3: packed ice */
     if (b == B_IRON_BLOCK || b == B_GOLD_BLOCK || b == B_DIAMOND_BLOCK || b == B_IRON_DOOR || b == B_COPPER_BLOCK
         || b == B_EMERALD_BLOCK) return MC_IRON;                 /* 1.3: copper and emerald blocks too */
     if (IS_LEAVES(b) || b == B_CACTUS || b == B_PUMPKIN || b == B_JACK_O_LANTERN || b == B_WHEAT) return MC_FOLIAGE;
     if (b == B_SNOW || b == B_SNOW_LAYER) return MC_SNOW;
     if (b == B_CLAY) return MC_CLAY;
     if (b == B_DIRT || b == B_FARMLAND || b == B_BROWN_CAP) return MC_DIRT;   /* 0.9.7: huge mushrooms */
-    if (b == B_PODZOL || b == B_COARSE_DIRT || b == B_ROOTED_DIRT || b == B_DIRT_PATH || b == B_RED_SAND
+    if (b == B_PODZOL || b == B_MYCELIUM || b == B_COARSE_DIRT || b == B_ROOTED_DIRT || b == B_DIRT_PATH || b == B_RED_SAND
         || (b >= B_RED_SANDSTONE && b <= B_BLACK_TERRACOTTA)) return MC_DIRT;   /* 1.4: earth, red sandstone, terracotta */
     if (b == B_RED_SANDSTONE_STAIRS || b == B_SMOOTH_RED_SANDSTONE_STAIRS || b == B_RED_SANDSTONE_SLAB || b == B_SMOOTH_RED_SANDSTONE_SLAB
         || b == B_CUT_RED_SANDSTONE_SLAB || b == B_RED_SANDSTONE_WALL) return MC_DIRT;
