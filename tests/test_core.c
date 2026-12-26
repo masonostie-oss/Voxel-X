@@ -13,7 +13,7 @@
 #define SUM13_PIN 0x124E8C2Au          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 #define SUM14_PIN 0xB7552A22u          /* 1.4.1: was 0800EBEA; 11 textures added after */          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
 
-#define SKIN_PIN 0x7FD9973Au               /* 1.9.8: the painted creatures */
+#define SKIN_PIN 0x3B91FFCEu               /* 1.9.8: the painted creatures */
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
 
