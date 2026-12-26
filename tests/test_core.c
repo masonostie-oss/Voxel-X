@@ -3541,7 +3541,7 @@ static void test_gen09(void)
     }
     /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
     /* 1.4: was 078B6D87; the 98 building blocks moved non-default state ids again (gens 1 to 7 checked by name) */
-    CHECK(h == 0xEAAABA44u,   /* 1.7.3: was D9F83B74, mycelium and packed ice moved state ids (same by name). 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    CHECK(h == 0xF4687837u,   /* 1.7.4: was EAAABA44, the new plants moved state ids (same by name). 1.7.3: was D9F83B74, mycelium and packed ice moved state ids (same by name). 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4648,7 +4648,7 @@ static void test_speed091(void)
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
     /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
     /* 1.4: 3 and 5 were 60719DE7 and D5ED94BC; the building blocks moved non-default state ids (checked by name against 1.3.2) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xACC9072Eu && gh[3] == 0x67D9B806u && gh[4] == 0xC7A6EE55u,   /* 1.7.3: 3 and 5 were AC118C97 and C041A8FC (same by name). 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x05345BA4u && gh[3] == 0x67D9B806u && gh[4] == 0xA9A6E82Au,   /* 1.7.4: 3 and 5 were ACC9072E and C7A6EE55 (same by name). 1.7.3: 3 and 5 were AC118C97 and C041A8FC (same by name). 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -5323,7 +5323,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-            CHECK(nh == 0x313FF9FEu, "0.9.4 the Nether's terrain is unchanged");   /* 1.7.3: was 88BFE242 (same by name). 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
+            CHECK(nh == 0x8B2E0D5Bu, "0.9.4 the Nether's terrain is unchanged");   /* 1.7.4: was 313FF9FE (same by name). 1.7.3: was 88BFE242 (same by name). 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
                                                  * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
@@ -5453,7 +5453,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x56723458u,   /* 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0xDC39BD75u,   /* 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -5864,7 +5864,7 @@ static void test_tex096(void)
     CHECK(clear_ok && solid_ok, "cut-out textures keep see-through texels; whole cubes have none");
     CHECK(!empty, "every item has an icon with some shading");
     CHECK(!alike && m > 40, "pickaxe, axe, shovel, hoe and sword icons differ; coal and charcoal differ");
-    CHECK(tint_ok && k == 4 && tex_tinted(T_GRASS_TOP) == 1 && tex_tinted(T_LEAVES) == 2 && !tex_tinted(T_BIRCH_LEAVES)
+    CHECK(tint_ok && k == 8 && tex_tinted(T_GRASS_TOP) == 1   /* 1.7.4: and long grass and large fern, both halves */ && tex_tinted(T_LEAVES) == 2 && !tex_tinted(T_BIRCH_LEAVES)
           && !tex_tinted(T_GRASS_SIDE), "grass top, tall grass, fern and oak leaves are the tinted ones, pale grey-green");
     tex_generate(T_DOOR_LOW, a);
     tex_generate(T_SPONGE, b);
@@ -7671,6 +7671,73 @@ static void test_ground173(void)
     CHECK(old, "1.7.3: mycelium drops dirt, packed ice wants a pickaxe");
 }
 
+/* 1.7.4: the new flowers and the tall plants: two blocks that come and go together, dyes, and where they grow */
+static void test_plants174(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    uint32_t ev;
+    int i, k, dyes = 0, seen[B_LARGE_FERN - B_POPPY + 1] = { 0 }, kinds = 0, old = 0, halves = 1, sx, sz, sd;
+    static bid_t sec[SEC_CELLS];
+    for (k = B_POPPY; k <= B_PEONY; k++) {             /* every flower gives a dye */
+        for (i = 0; i < RECIPE_N; i++) if (RECIPES[i].in[0] == k && !RECIPES[i].in[1] && dye_color(RECIPES[i].out) >= 0) { dyes++; break; }
+    }
+    CHECK(dyes == B_PEONY - B_POPPY + 1, "1.7.4: every new flower makes a dye");
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 1);
+    for (k = 0; k < 6; k++) world_set(w, 8, 100, 6 + k, k & 1 ? B_PODZOL : B_GRASS);
+    sim_init(&s, 0);
+    s.time = 1000;
+    memset(&in, 0, sizeof(in));
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(3) + 2048;
+    step_n(w, &s, &in, 2);
+    s.inv.s[0].item = B_SUNFLOWER; s.inv.s[0].count = 2;
+    CHECK(aim_at(w, &s, &in, 8, 100, 6), "1.7.4: aim at the grass");
+    in.sel = 0; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0;
+    CHECK((ev & SIM_EV_PLACED) && world_get(w, 8, 101, 6) == B_SUNFLOWER && world_get(w, 8, 102, 6) == tall_upper(B_SUNFLOWER)
+          && s.inv.s[0].count == 1, "1.7.4: a sunflower stands two blocks tall from one item");
+    s.inv.s[1].item = I_BONE_MEAL; s.inv.s[1].count = 1;
+    CHECK(aim_at(w, &s, &in, 8, 101, 6), "1.7.4: aim at the sunflower");
+    in.sel = 1; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
+    step_n(w, &s, &in, 2);
+    CHECK(count_item(&s, B_SUNFLOWER) == 2, "1.7.4: bone meal on a tall flower gives another");
+    CHECK(dig_out(w, &s, &in, 8, 102, 6) && world_get(w, 8, 101, 6) == B_AIR, "1.7.4: breaking its top takes the whole plant");
+    step_n(w, &s, &in, 40);
+    CHECK(count_item(&s, B_SUNFLOWER) == 3, "1.7.4: and gives the one sunflower back");
+    world_set(w, 8, 101, 7, B_PEONY); world_set(w, 8, 102, 7, tall_upper(B_PEONY));   /* on podzol */
+    sim_set_block(w, &s, 8, 101, 7, B_AIR);
+    step_n(w, &s, &in, 4);
+    CHECK(world_get(w, 8, 102, 7) == B_AIR, "1.7.4: a top left with nothing under it falls");
+    /* terrain 10 grows all of them; terrains 1 to 9 none */
+    for (sd = 0; sd < 6; sd++) for (sz = -12; sz <= 12; sz++) for (sx = -12; sx <= 12; sx++) {
+        int g = sd < 4 ? 10 : sd + 4, sy, c;   /* seeds 0 to 3 in terrain 10, then terrains 8 and 9 */
+        uint64_t seed = 1000 + (uint64_t)sd * 7919;
+        int32_t cx = sx * 23, cz = sz * 23;
+        int b = gen_biome_at(seed, g, cx * 16 + 8, cz * 16 + 8), H = gen_surface(seed, g, cx * 16 + 8, cz * 16 + 8);
+        if (g == 10 && (LANDS[b].flowers == 0 && LANDS[b].grass == 0)) continue;
+        for (sy = (H >> 4) - 1; sy <= (H >> 4) + 1; sy++) {
+            gen_section(seed, g, cx, sy, cz, sec);
+            for (c = 0; c < SEC_CELLS; c++) {
+                bid_t id = sec[c], base = state_base(id);
+                if (base < B_POPPY || base > B_LARGE_FERN) continue;
+                if (g != 10) { old++; continue; }
+                if (!seen[base - B_POPPY]++) kinds++;
+                if (IS_TALL_PLANT(base) && id == base) {     /* a lower half: its top is over it */
+                    int y = (c >> 8) & 15;
+                    if (y < 15 && sec[c + 256] != tall_upper(base)) halves = 0;
+                }
+            }
+        }
+    }
+    for (k = 0; k <= B_LARGE_FERN - B_POPPY; k++) if (!seen[k]) printf("  1.7.4: no %s found\n", BLOCKS[B_POPPY + k].name);
+    printf("  1.7.4: terrain 10 grows %d of the %d new plants in 2,500 chunks; terrains 8 and 9 grow %d\n", kinds, B_LARGE_FERN - B_POPPY + 1, old);
+    CHECK(kinds == B_LARGE_FERN - B_POPPY + 1 && !old, "1.7.4: terrain 10 grows every new plant, the old terrains none");
+    CHECK(halves, "1.7.4: every tall plant in new land has its top");
+}
+
 static void test_terrain163(void)
 {
     static bid_t out[SEC_CELLS];
@@ -8333,6 +8400,7 @@ int main(void)
     test_deep165();
     test_lands172();
     test_ground173();
+    test_plants174();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

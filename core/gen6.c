@@ -671,6 +671,56 @@ static int plant_rate(int b, int what)   /* per mille: 0 tall grass and ferns, 1
     return what ? LANDS[b].flowers : LANDS[b].grass;
 }
 
+/* 1.7.4: terrain 10's flowers, from each land's own list. Beta's own five lands keep the rose and the dandelion */
+static bid_t flower10(uint64_t seed, int b, int32_t X, int32_t Z, uint32_t r)
+{
+    static const bid_t PLAIN[] = { B_DANDELION, B_POPPY, B_DANDELION, B_POPPY, B_AZURE_BLUET, B_OXEYE_DAISY, B_CORNFLOWER },
+        MEADOW[] = { B_ALLIUM, B_AZURE_BLUET, B_OXEYE_DAISY, B_CORNFLOWER, B_POPPY, B_DANDELION },
+        WOOD[] = { B_POPPY, B_DANDELION, B_POPPY, B_LILY_OF_THE_VALLEY },
+        ALL[] = { B_DANDELION, B_POPPY, B_BLUE_ORCHID, B_ALLIUM, B_AZURE_BLUET, B_RED_TULIP, B_ORANGE_TULIP, B_WHITE_TULIP,
+                  B_PINK_TULIP, B_OXEYE_DAISY, B_CORNFLOWER, B_LILY_OF_THE_VALLEY },
+        HILL[] = { B_POPPY, B_DANDELION, B_CORNFLOWER }, WARM[] = { B_DANDELION, B_POPPY };
+    const bid_t *list = WARM;
+    int n = 2;
+#define USE(a) (list = (a), n = (int)(sizeof(a) / sizeof((a)[0])))
+    if (b == BIOME_RAINFOREST || b == BIOME_SEASONAL_FOREST || b == BIOME_SHRUBLAND || b == BIOME_TUNDRA || b == BIOME_ICE_DESERT)
+        return (r >> 31) ? B_DANDELION : B_ROSE;
+    switch (b) {
+    case BIOME_SWAMP: return B_BLUE_ORCHID;
+    case LAND_MEADOW: USE(MEADOW); break;
+    case LAND_FLOWER_FOREST: USE(ALL); break;
+    case BIOME_PLAINS: case LAND_SUNFLOWER_PLAINS:      /* tulips grow in patches of one colour */
+        if (pn2(seed, X, Z, 4, S_PATCH + 3) > 9000) return (bid_t)(B_RED_TULIP + (h3(seed, X >> 4, 17, Z >> 4, S_PATCH) & 3));
+        USE(PLAIN); break;
+    case BIOME_FOREST: case LAND_BIRCH_FOREST: case LAND_TALL_BIRCH: case LAND_DARK_FOREST: USE(WOOD); break;
+    case LAND_WINDSWEPT_HILLS: case LAND_GRAVELLY_HILLS: case LAND_WINDSWEPT_FOREST: USE(HILL); break;
+    default: break;
+    }
+#undef USE
+    return list[pick(r >> 16, n)];
+}
+
+/* 1.7.4: which of terrain 10's lands grow two-block plants, and of what */
+static bid_t tall10(int b, uint32_t r, int what)   /* what: 0 tall grass, 1 fern, 2 flower */
+{
+    int q = pick(r >> 9, 12);
+    if (what == 2) {
+        if (b == LAND_SUNFLOWER_PLAINS) return q < 6 ? B_SUNFLOWER : B_AIR;
+        if (b == LAND_FLOWER_FOREST) return q < 3 ? (bid_t)(B_LILAC + q) : B_AIR;
+        if (b == BIOME_FOREST || b == LAND_BIRCH_FOREST || b == LAND_DARK_FOREST) return q < 1 ? (bid_t)(B_LILAC + pick(r >> 4, 3)) : B_AIR;
+        if (b == LAND_MEADOW) return q < 1 ? B_PEONY : B_AIR;
+        return B_AIR;
+    }
+    if (what == 1) {
+        int old = b == LAND_OLD_PINE || b == LAND_OLD_SPRUCE;
+        if (BASE(b) == BIOME_TAIGA || BASE(b) == BIOME_RAINFOREST) return q < (old ? 5 : 2) ? B_LARGE_FERN : B_AIR;
+        return B_AIR;
+    }
+    if (b == BIOME_PLAINS || b == LAND_SUNFLOWER_PLAINS || b == LAND_MEADOW || BASE(b) == BIOME_SAVANNA || BASE(b) == BIOME_RAINFOREST)
+        return q < 2 ? B_LONG_GRASS : B_AIR;
+    return B_AIR;
+}
+
 /* what grows on top of a column of the 16 x 16, if anything (before asking whether caves took its ground) */
 static void plant(Col *k, uint64_t seed, int x, int z)
 {
@@ -706,11 +756,22 @@ static void plant(Col *k, uint64_t seed, int x, int z)
         id = (r >> 28) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;           /* in the shade of a tree */
     else if (!snowy(b) && pick(h3(seed, X >> 3, 15, Z >> 3, S_PATCH), 100) == 0 && pick(r >> 16, 6) == 0)
         id = B_PUMPKIN;                                                  /* a few pumpkin patches */
-    else if ((int)q < plant_rate(b, 0))
+    else if ((int)q < plant_rate(b, 0)) {
         id = (BASE(b) == BIOME_TAIGA || BASE(b) == BIOME_TUNDRA) ? (pick(r >> 16, 3) ? B_FERN : B_TALL_GRASS)
            : BASE(b) == BIOME_RAINFOREST && pick(r >> 16, 3) == 0 ? B_FERN : B_TALL_GRASS;
-    else if ((int)q < plant_rate(b, 0) + plant_rate(b, 1))
+        if (G10) {                                       /* 1.7.4 */
+            bid_t t = tall10(b, h3(seed, X, 18, Z, S_PLANT + 1), id == B_FERN);
+            if (t != B_AIR) { id = t; n = 2; }
+        }
+    } else if ((int)q < plant_rate(b, 0) + plant_rate(b, 1) + (G10 && b == BIOME_SWAMP ? 10 : 0)) {   /* 1.7.4: orchids in terrain 10's swamps */
         id = (r >> 24) & 1 ? B_DANDELION : B_ROSE;
+        if (G10) {                                       /* 1.7.4: a hash of its own, apart from the one that chose a flower */
+            uint32_t r2 = h3(seed, X, 18, Z, S_PLANT + 1);
+            bid_t t = tall10(b, r2, 2);
+            if (t != B_AIR) { id = t; n = 2; }
+            else id = flower10(seed, b, X, Z, r2);
+        }
+    }
 done:
     if (id != B_AIR && lo > H + n) { k->plant[z][x] = id; k->ph[z][x] = (uint8_t)n; }
 }
@@ -886,7 +947,7 @@ int gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CE
         bid_t id = k->plant[z][x];
         if (id == B_AIR || H + n < oy || H + 1 > oy + 15) continue;
         if (n > 1 ? g6_open(seed, cx * 16 + x, H, cz * 16 + z) : !ground_ok(seed, k, oy, out, x, H, z)) continue;
-        for (i = 1; i <= n; i++) if (H + i >= oy && H + i < oy + 16) out[CIDX(x, H + i - oy, z)] = id;
+        for (i = 1; i <= n; i++) if (H + i >= oy && H + i < oy + 16) out[CIDX(x, H + i - oy, z)] = i == 2 && IS_TALL_PLANT(id) ? tall_upper(id) : id;
         if (id == B_BROWN_MUSHROOM) lamps = 1;
     }
 

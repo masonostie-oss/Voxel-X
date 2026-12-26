@@ -114,6 +114,9 @@ enum {
     B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,
     B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK,
     B_MYCELIUM, B_PACKED_ICE,                          /* 1.7.3: ground of the new lands */
+    B_POPPY, B_BLUE_ORCHID, B_ALLIUM, B_AZURE_BLUET, B_RED_TULIP, B_ORANGE_TULIP, B_WHITE_TULIP, B_PINK_TULIP,
+    B_OXEYE_DAISY, B_CORNFLOWER, B_LILY_OF_THE_VALLEY,   /* 1.7.4: flowers of the new lands */
+    B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,   /* 1.7.4: two blocks tall, as doors are */
     B_COUNT
 };
 enum {
@@ -175,7 +178,10 @@ enum {
     T_SHALE_ORE = T_COCOA + 3,                          /* 1.6.3: 9, the stone ores' dots over shale */
     T_BONE_SIDE = T_SHALE_ORE + 9, T_BONE_TOP,
     T_MYCELIUM_TOP, T_MYCELIUM_SIDE, T_PACKED_ICE,     /* 1.7.3 */
-    T_COUNT
+    T_POPPY, T_BLUE_ORCHID, T_ALLIUM, T_AZURE_BLUET, T_RED_TULIP, T_ORANGE_TULIP, T_WHITE_TULIP, T_PINK_TULIP,
+    T_OXEYE_DAISY, T_CORNFLOWER, T_LILY_OF_THE_VALLEY,   /* 1.7.4 */
+    T_TALL_LOW,                                        /* 1.7.4: 12: each tall plant's lower half, then its upper (sunflower .. large fern) */
+    T_COUNT = T_TALL_LOW + 12
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -236,6 +242,10 @@ extern uint8_t WOOD_OF_[], WOOD_PART_[];  /* by default state id, filled by regi
 #define IS_LOG(b)    (WOOD_PART(b) == WP_LOG)   /* default states only */
 #define IS_WOOD_DOOR(b) (WOOD_PART(b) == WP_DOOR)  /* 0.7.3: one of each wood */
 #define IS_DOOR(b)   (IS_WOOD_DOOR(b) || (b) == B_IRON_DOOR)                        /* 0.7.1 */
+#define IS_TALL_PLANT(b) ((b) >= B_SUNFLOWER && (b) <= B_LARGE_FERN)               /* 1.7.4: two blocks, half=lower and half=upper */
+#define IS_TALL_FLOWER(b) ((b) >= B_SUNFLOWER && (b) <= B_PEONY)                  /* bone meal drops another */
+bid_t tall_upper(bid_t b);                                                         /* 1.7.4: a tall plant's upper half */
+
 #define IS_BUTTON(b) ((b) == B_BUTTON || WOOD_PART(b) == WP_BUTTON)   /* B_BUTTON is stone */
 #define IS_WOOD_PLATE(b) (WOOD_PART(b) == WP_PLATE)
 #define IS_PLATE(b)  ((b) == B_STONE_PLATE || IS_WOOD_PLATE(b))

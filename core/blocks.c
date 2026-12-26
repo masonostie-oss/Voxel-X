@@ -486,6 +486,31 @@ BlockInfo BLOCKS[STATE_MAX] = {
     [B_MYCELIUM] = { "Mycelium", "mycelium", NULL, 1, 1, 0, { T_MYCELIUM_SIDE, T_MYCELIUM_SIDE, T_MYCELIUM_TOP, T_DIRT, T_MYCELIUM_SIDE, T_MYCELIUM_SIDE },
       B_DIRT, 6, TOOL_SHOVEL, 0, SHAPE_CUBE, 0, 0, 0 },
     [B_PACKED_ICE] = CUBE("Packed ice", "packed_ice", T_PACKED_ICE, B_PACKED_ICE, 5, TOOL_PICK, 0),
+    /* 1.7.4: the new lands' flowers, each with a dye of its own; Beta's rose stays in Beta's own lands */
+    [B_POPPY]          = PLANT("Poppy",          "poppy",          T_POPPY,          B_POPPY, 0),
+    [B_BLUE_ORCHID]    = PLANT("Blue orchid",    "blue_orchid",    T_BLUE_ORCHID,    B_BLUE_ORCHID, 0),
+    [B_ALLIUM]         = PLANT("Allium",         "allium",         T_ALLIUM,         B_ALLIUM, 0),
+    [B_AZURE_BLUET]    = PLANT("Azure bluet",    "azure_bluet",    T_AZURE_BLUET,    B_AZURE_BLUET, 0),
+    [B_RED_TULIP]      = PLANT("Red tulip",      "red_tulip",      T_RED_TULIP,      B_RED_TULIP, 0),
+    [B_ORANGE_TULIP]   = PLANT("Orange tulip",   "orange_tulip",   T_ORANGE_TULIP,   B_ORANGE_TULIP, 0),
+    [B_WHITE_TULIP]    = PLANT("White tulip",    "white_tulip",    T_WHITE_TULIP,    B_WHITE_TULIP, 0),
+    [B_PINK_TULIP]     = PLANT("Pink tulip",     "pink_tulip",     T_PINK_TULIP,     B_PINK_TULIP, 0),
+    [B_OXEYE_DAISY]    = PLANT("Oxeye daisy",    "oxeye_daisy",    T_OXEYE_DAISY,    B_OXEYE_DAISY, 0),
+    [B_CORNFLOWER]     = PLANT("Cornflower",     "cornflower",     T_CORNFLOWER,     B_CORNFLOWER, 0),
+    [B_LILY_OF_THE_VALLEY] = PLANT("Lily of the valley", "lily_of_the_valley", T_LILY_OF_THE_VALLEY, B_LILY_OF_THE_VALLEY, 0),
+    /* 1.7.4: two blocks tall, the lower half here and the upper as a state; grass and fern give nothing back */
+    [B_SUNFLOWER]      = { "Sunflower",  "sunflower",  "half=lower", 0, 0, 0, { T_TALL_LOW, T_TALL_LOW, T_TALL_LOW, T_TALL_LOW, T_TALL_LOW, T_TALL_LOW },
+      B_SUNFLOWER, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    [B_LILAC]          = { "Lilac",      "lilac",      "half=lower", 0, 0, 0, { T_TALL_LOW + 2, T_TALL_LOW + 2, T_TALL_LOW + 2, T_TALL_LOW + 2, T_TALL_LOW + 2, T_TALL_LOW + 2 },
+      B_LILAC, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    [B_ROSE_BUSH]      = { "Rose bush",  "rose_bush",  "half=lower", 0, 0, 0, { T_TALL_LOW + 4, T_TALL_LOW + 4, T_TALL_LOW + 4, T_TALL_LOW + 4, T_TALL_LOW + 4, T_TALL_LOW + 4 },
+      B_ROSE_BUSH, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    [B_PEONY]          = { "Peony",      "peony",      "half=lower", 0, 0, 0, { T_TALL_LOW + 6, T_TALL_LOW + 6, T_TALL_LOW + 6, T_TALL_LOW + 6, T_TALL_LOW + 6, T_TALL_LOW + 6 },
+      B_PEONY, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    [B_LONG_GRASS]     = { "Long grass", "long_grass", "half=lower", 0, 0, 0, { T_TALL_LOW + 8, T_TALL_LOW + 8, T_TALL_LOW + 8, T_TALL_LOW + 8, T_TALL_LOW + 8, T_TALL_LOW + 8 },
+      B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT | BF_REPLACE },
+    [B_LARGE_FERN]     = { "Large fern", "large_fern", "half=lower", 0, 0, 0, { T_TALL_LOW + 10, T_TALL_LOW + 10, T_TALL_LOW + 10, T_TALL_LOW + 10, T_TALL_LOW + 10, T_TALL_LOW + 10 },
+      B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT | BF_REPLACE },
 #undef CUBE
 };
 static const bid_t SHALE_ORES_OF[9] = { B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE,
@@ -1242,6 +1267,20 @@ static void wood_copy_states(int from, int to, int p)
     }
 }
 /* 1.5: a log the player puts down is marked, so a felled tree never takes it */
+/* 1.7.4: each tall plant's upper half, drawn with the next picture; a flower's top gives the flower back */
+static bid_t tall_up[B_LARGE_FERN - B_SUNFLOWER + 1];
+static void tall_states(void)
+{
+    int k;
+    for (k = 0; k <= B_LARGE_FERN - B_SUNFLOWER; k++) {
+        BlockInfo *b = add_state((bid_t)(B_SUNFLOWER + k), "half=upper");
+        tex_all(b, T_TALL_LOW + k * 2 + 1);
+        tall_up[k] = (bid_t)(b - BLOCKS);
+    }
+}
+
+bid_t tall_upper(bid_t b) { return IS_TALL_PLANT(b) ? tall_up[b - B_SUNFLOWER] : b; }
+
 static void placed_log_states(void)
 {
     static const char *const AX[3] = { "axis=y,placed=true", "axis=x,placed=true", "axis=z,placed=true" };
@@ -1330,6 +1369,7 @@ void registry_init(void)
     shapes141_states();                                 /* 1.4.1 */
     shapes15_states();                                  /* 1.5 */
     placed_log_states();
+    tall_states();                                      /* 1.7.4 */
     block_tables();
 }
 

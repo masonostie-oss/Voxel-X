@@ -732,7 +732,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0x0367B9B1u);   /* 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x1EF6D2C5u);   /* 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -1624,7 +1624,8 @@ static void test_sky096(void)
     CHECK(tint_corners(&col[0], T_GRASS_TOP, pos, tc) && tint_corners(&col[0], T_FERN, pos, tc) && tint_corners(&col[0], T_LEAVES, pos, tc));
     CHECK(!tint_corners(&col[0], T_STONE, pos, tc) && !tint_corners(&col[0], T_GRASS_SIDE, pos, tc));
     CHECK(!tint_corners(&col[0], T_BIRCH_LEAVES, pos, tc) && !tint_corners(&col[0], T_SPRUCE_LEAVES, pos, tc));   /* their own colours */
-    for (i = 0; i < T_COUNT; i++) CHECK(!!tint_kind(i) == (i == T_GRASS_TOP || i == T_TALL_GRASS || i == T_FERN || i == T_LEAVES));
+    for (i = 0; i < T_COUNT; i++) CHECK(!!tint_kind(i) == (i == T_GRASS_TOP || i == T_TALL_GRASS || i == T_FERN || i == T_LEAVES
+                                        || (i >= T_TALL_LOW + 8 && i < T_TALL_LOW + 12)));   /* 1.7.4: long grass and large fern */
     CHECK(tint_plain(T_STONE) == 0xFFFF && tint_plain(T_LEAVES) == col[0].tint[1][0] && tint_plain(T_FERN) == col[0].tint[0][0]);   /* held, dropped */
     memset(seen, 0, sizeof(seen));
     for (v = 5; v <= 6; v++) {

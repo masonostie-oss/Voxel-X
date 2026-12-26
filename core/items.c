@@ -227,6 +227,7 @@ int item_from_name(const char *name)
 int item_icon_tex(item_t it)
 {
     if (it == B_REPEATER) return T_REPEATER;            /* its arrow, seen from above */
+    if (IS_TALL_PLANT(it)) return BLOCKS[it].tex[4] + 1;   /* 1.7.4: a tall plant shows its top */
     return it > B_AIR && it < B_COUNT ? BLOCKS[it].tex[4] : -1;
 }
 
@@ -704,6 +705,15 @@ NUM_TABLE Recipe RECIPES[] = {
     R1(B_BONE_BLOCK,           1, 1, I_BONE_MEAL, 9),
     R1(I_BONE_MEAL,            9, 0, B_BONE_BLOCK, 1),
     R1(B_PACKED_ICE,           1, 1, B_ICE, 9),               /* 1.7.3: nine ice pressed into one */
+    /* 1.7.4: a dye from each new flower, two from a tall one */
+    R1(I_ROSE_RED,             1, 0, B_POPPY, 1),          R1(I_LIGHT_BLUE_DYE,       1, 0, B_BLUE_ORCHID, 1),
+    R1(I_MAGENTA_DYE,          1, 0, B_ALLIUM, 1),         R1(I_LIGHT_GRAY_DYE,       1, 0, B_AZURE_BLUET, 1),
+    R1(I_ROSE_RED,             1, 0, B_RED_TULIP, 1),      R1(I_ORANGE_DYE,           1, 0, B_ORANGE_TULIP, 1),
+    R1(I_LIGHT_GRAY_DYE,       1, 0, B_WHITE_TULIP, 1),    R1(I_PINK_DYE,             1, 0, B_PINK_TULIP, 1),
+    R1(I_LIGHT_GRAY_DYE,       1, 0, B_OXEYE_DAISY, 1),    R1(I_LAPIS,                1, 0, B_CORNFLOWER, 1),
+    R1(I_BONE_MEAL,            1, 0, B_LILY_OF_THE_VALLEY, 1),
+    R1(I_DANDELION_YELLOW,     2, 0, B_SUNFLOWER, 1),      R1(I_MAGENTA_DYE,          2, 0, B_LILAC, 1),
+    R1(I_ROSE_RED,             2, 0, B_ROSE_BUSH, 1),      R1(I_PINK_DYE,             2, 0, B_PEONY, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -890,6 +900,8 @@ const item_t CREATIVE_ITEMS[] = {
     B_STRIPPED_SPRUCE_BARK, B_STRIPPED_JUNGLE_BARK, B_STRIPPED_ACACIA_BARK, B_STRIPPED_DARK_OAK_BARK, B_VINE, B_LILY_PAD,
     B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,   /* 1.6.3 */
     B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK, B_MYCELIUM, B_PACKED_ICE,
+    B_POPPY, B_BLUE_ORCHID, B_ALLIUM, B_AZURE_BLUET, B_RED_TULIP, B_ORANGE_TULIP, B_WHITE_TULIP, B_PINK_TULIP, B_OXEYE_DAISY,
+    B_CORNFLOWER, B_LILY_OF_THE_VALLEY, B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,

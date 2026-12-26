@@ -515,7 +515,12 @@ static int plant_ground(const World *w, bid_t plant, int32_t x, int32_t y, int32
             if (BLOCKS[world_get(w, x + D[i][0], y - 1, z + D[i][1])].liquid == LIQ_WATER) return 1;
         return 0;
     }
-    return b == B_GRASS || b == B_DIRT;
+    if (IS_TALL_PLANT(plant)) {                         /* 1.7.4: the top stands on its own lower half, the lower half under its top */
+        bid_t here = world_get(w, x, y, z);
+        if (here == tall_upper(plant)) return b == plant && below != tall_upper(plant);
+        if (state_base(here) == plant && state_base(world_get(w, x, y + 1, z)) != plant) return 0;
+    }
+    return b == B_GRASS || b == B_DIRT || b == B_PODZOL || b == B_COARSE_DIRT || b == B_ROOTED_DIRT || b == B_MYCELIUM;   /* 1.7.4: the new earths too */
 }
 
 static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait);
@@ -526,7 +531,8 @@ static void wash_away(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
     if (state_base(id) == B_WHEAT) {                    /* 0.8 */
         if (!s->creative) crop_drops(s, id, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048);
     } else if ((BLOCKS[id].flags & (BF_PLANT | BF_ATTACH)) && BLOCKS[id].drop && !s->creative
-               && id != B_SNOW_LAYER) {                  /* 0.9.4: as in Beta, thin snow that pops off or washes away leaves nothing */
+               && id != B_SNOW_LAYER                     /* 0.9.4: as in Beta, thin snow that pops off or washes away leaves nothing */
+               && !(IS_TALL_PLANT(state_base(id)) && id == tall_upper((bid_t)state_base(id)))) {   /* 1.7.4: a tall plant's lower half gives it */
         Slot k;
         k.item = BLOCKS[id].drop; k.count = 1; k.pad = 0; k.used = 0;
         drop_spawn(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, &k, 10);
@@ -1243,7 +1249,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     /* broken ice leaves water (unless there is nothing under it) */
     if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && !IN_NETHER(x) && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
     stats_mined(state_base(id));                        /* 0.9.7: counts only */
-    if (IS_DOOR(state_base(id))) {                      /* a door is two blocks: the other half goes too */
+    if (IS_DOOR(state_base(id)) || IS_TALL_PLANT(state_base(id))) {   /* a door is two blocks: the other half goes too (1.7.4: a tall plant too) */
         int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
         if (state_base(world_get(w, x, oy, z)) == state_base(id)) set_block(w, s, x, oy, z, B_AIR);
     }
@@ -1675,6 +1681,8 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         else if (IS_SAPLING(base)) grow_tree(w, s, r->x, r->y, r->z, base, rand_next(s));   /* used even with no room, as in Beta */
         else if (base == B_COCOA && BLOCKS[there].level < 2) set_block(w, s, r->x, r->y, r->z, cocoa_up(there));   /* 1.5: a size up */
         else if (base == B_GRASS) bone_meal_grass(w, s, r->x, r->y, r->z);   /* 0.8.1 */
+        else if (IS_TALL_FLOWER(base))                  /* 1.7.4: a tall flower gives another */
+            sim_drop_item(s, r->x * FX_ONE + FX_ONE / 2, r->y * FX_ONE + FX_ONE / 2, r->z * FX_ONE + FX_ONE / 2, (item_t)base, 1);
         else if (base == B_BROWN_MUSHROOM || base == B_RED_MUSHROOM) {   /* 0.9.7: a huge mushroom, or nothing (kept) */
             if (!rules_huge_mushroom(w, s, r->x, r->y, r->z, rand_next(s))) return 0;
         } else return 0;
@@ -1819,6 +1827,14 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         return SIM_EV_PLACED;
     }
     if ((BLOCKS[it].flags & BF_PLANT) && !plant_ground(w, it, r.px, r.py, r.pz)) return 0;
+    if (IS_TALL_PLANT(it)) {                            /* 1.7.4: two blocks, as a door is */
+        bid_t up = world_get(w, r.px, r.py + 1, r.pz);
+        if (r.py + 1 >= W_Y1(w) || (up != B_AIR && !(BLOCKS[up].flags & BF_REPLACE))) return 0;
+        if (!set_block(w, s, r.px, r.py, r.pz, it)) return 0;
+        set_block(w, s, r.px, r.py + 1, r.pz, tall_upper(it));
+        if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+        return SIM_EV_PLACED;
+    }
     if (it == B_CAKE && !BLOCKS[world_get(w, r.px, r.py - 1, r.pz)].solid) return 0;   /* 0.8: a cake stands on something */
     if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
     if (r.py < W_Y0(w) || r.py >= W_Y1(w)) return 0;
