@@ -62,7 +62,7 @@ void classic_sky(int moon, uint16_t out[256]);
 void classic_crack(int stage, uint16_t out[256]);
 
 /* tex_retro.c: 0 if Retro doesn't draw it */
-#define RETRO_COLOURS 32
+#define RETRO_COLOURS 36
 extern const uint8_t RETRO_RGB[RETRO_COLOURS][3];
 int  retro_pic(int pic, uint16_t out[64]);
 

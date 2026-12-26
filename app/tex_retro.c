@@ -1,8 +1,8 @@
 /* 1.9.7: Retro: an old handheld game, bold and cheerful. Every picture is 8 x 8 and drawn by hand here, in one palette of
- * 32 colours for the whole look (pack.h). The rules it keeps, checked by tests/test_pack.c: at most 8 colours a picture;
+ * 36 colours for the whole look (pack.h). The rules it keeps, checked by tests/test_pack.c: at most 8 colours a picture;
  * a shape of its own for every ore and tool, not only a colour; no noise: each dot is a crack, a grain, a leaf.
  *
- * A picture is 8 rows of 8 letters. 0 to 5 and a to z are the palette's 32 colours, '.' is see-through, '_' is the rock
+ * A picture is 8 rows of 8 letters. 0 to 9 and a to z are the palette's 36 colours, '.' is see-through, '_' is the rock
  * round an ore, and A to F are the colours its line in the list names, so one drawing serves a whole family (every wool,
  * every kind of planks). Our own drawings, from the look of the things themselves; none from anyone's pack.
  * SPDX-License-Identifier: MIT */
@@ -17,13 +17,14 @@ const uint8_t RETRO_RGB[RETRO_COLOURS][3] = {
     { 32, 72, 56 }, { 48, 120, 56 }, { 104, 176, 64 }, { 176, 216, 88 },                      /* m n o p: greens */
     { 32, 40, 104 }, { 48, 88, 192 }, { 96, 160, 240 },                                       /* q r s: blues */
     { 24, 104, 120 }, { 64, 184, 184 }, { 184, 240, 240 },                                    /* t u v: teal to ice */
-    { 72, 40, 104 }, { 136, 72, 184 }, { 200, 112, 216 }, { 248, 176, 208 }                   /* w x y z: purples to pink */
+    { 72, 40, 104 }, { 136, 72, 184 }, { 200, 112, 216 }, { 248, 176, 208 },                  /* w x y z: purples to pink */
+    { 128, 128, 136 }, { 96, 64, 40 }, { 56, 104, 208 }, { 72, 64, 88 }                       /* 6 7 8 9: next to stone, dirt, water and shale, so big walls and lakes stay calm */
 };
 
 /* ---------------------------------------------------------------- drawings that serve many pictures */
 /* ground and rock: calm, a few marks */
-static const char STONE[]   = "BBBBBBBB BBAABBBB BBBABBBB BBBBBBBC BBBBBBBB BCBBBBBB BBBBBAAB BBBBBBBB";
-static const char DIRT[]    = "BBBBBBBB BAABBBCB BABBBBBB BBBBBBBB BBBBBAAB BCBBBBAB BBBBBBBB BBBBBBBB";
+static const char STONE[]   = "BBBBBBAA AABBBBBB BBBBBBBB BBBAABBB BBBBAAAB BBBBBBBB BBBBBBBB ABBBBBBA";
+static const char DIRT[]    = "BBBBBBBB ABBBBBBA BBBBBBAA BBBBBBBB BBAABBBB BBABBBBB BBBBBBAB BBBBBBBB";
 static const char SAND[]    = "BBBBBBBB BBABBBBB BBBBBBAB BBBBBBBB CBBBABBB BBBBBBBB BABBBBBA BBBBCBBB";
 static const char COBBLE[]  = "ACCBACCA CBBBABBB BBBBABBA ABBAACCB CAACCBBB BACBBBBA BABBBBAC AABBBACB";
 static const char SPECKLE[] = "BBCBBABB BBBBBBBC ABBCBBBB BBBBBBAB BCBBABBB BBBABBBB BBCBBBCB ABBBBBBB";
@@ -91,14 +92,14 @@ static const char FACE_FL[] = "........ ..B.B... .BCBCB.. ..BAB... .BCBCB.. ..Bn
 typedef struct { int16_t pic; char ramp[7]; const char *p; } Art;
 static const Art ART[] = {
     /* ground */
-    { T_STONE, "234", STONE }, { T_DIRT, "abc", DIRT }, { T_COARSE_DIRT, "", "bcbabb3b abbbcbba bb3bbabb cbbabbbc babbcb3b bb3bbbab abbcbabb bcabb3bc" },
+    { T_STONE, "634", STONE }, { T_DIRT, "7bc", DIRT }, { T_COARSE_DIRT, "", "bcbabb3b abbbcbba bb3bbabb cbbabbbc babbcb3b bb3bbbab abbcbabb bcabb3bc" },
     { T_GRASS_TOP, "", "55554555 55555554 45555555 55555455 55455555 55555555 45555545 55554555" },
-    { T_GRASS_SIDE, "", "pooopoop oooooooo nonoonon bnbnnbnb bbbbbbbb bcbbbbbb bbbbbaab bbbbbbab" },
-    { T_GRASS_SNOW, "", "55555555 55555555 45455454 b4b44b4b bbbbbbbb bcbbbbbb bbbbbaab bbbbbbab" },
+    { T_GRASS_SIDE, "", "pooopoop oooooooo nonoonon bnbnnbnb bbbbbbbb b77bbbbb bbbbbb7b 7bbbbbbb" },
+    { T_GRASS_SNOW, "", "55555555 55555555 45455454 b4b44b4b bbbbbbbb b77bbbbb bbbbbb7b 7bbbbbbb" },
     { T_PODZOL_TOP, "", "iibiiiai ibiidiib aiiibiii iidiiiai iiaiibii biiiiidi iibiaiii iiiiibii" },
-    { T_PODZOL_SIDE, "", "iidiiiid iiiaiiii aibiibia baibbaib bbbbbbbb bcbbbbbb bbbbbaab bbbbbbab" },
+    { T_PODZOL_SIDE, "", "iidiiiid iiiaiiii aibiibia baibbaib bbbbbbbb b77bbbbb bbbbbb7b 7bbbbbbb" },
     { T_MYCELIUM_TOP, "", "33x33333 3333y3x3 x3333333 333x3343 34333x33 33333333 3x33y33x 33334333" },
-    { T_MYCELIUM_SIDE, "", "33y33343 3x3333x3 x3x33x3x bxbxxbxb bbbbbbbb bcbbbbbb bbbbbaab bbbbbbab" },
+    { T_MYCELIUM_SIDE, "", "33y33343 3x3333x3 x3x33x3x bxbxxbxb bbbbbbbb b77bbbbb bbbbbb7b 7bbbbbbb" },
     { T_PATH_TOP, "", "ccccdccc cdcccccc ccccccbc cccdcccc bccccccc cccccdcc cdccbccc cccccccc" },
     { T_PATH_SIDE, "", "cccdcccc bcbbccbc bbbbbbbb bbbbbbbb bccbbbbb bbbbbbbb bbbbbaab bbbbbbbb" },
     { T_ROOTED_DIRT, "", "bbdbbbab bbdbbdbb bbbddbbb abbbdbbb bbbdbbdb bcbdbddb bbdbbdba bbdbbbbb" },
@@ -116,12 +117,12 @@ static const Art ART[] = {
     { T_NETHERRACK, "", "ffgffaff faffffgf ffaaffff gfffaffg ffffffaa affgffff faafffgf ffffafff" },
     { T_SOUL_SAND, "", "bbbbbbbb b0bbb00b b00bb0bb bbbbbbbb bbbabbbb bb000bbb b00000bb bbbabbab" },
     { T_GLOWSTONE, "", "cllkcklc lllkcklk kkkccckc cccllkcc klcllkck llkkkckl lkccccll cckllkcc" },
-    { T_WATER, "", "rrrrrrrr rrsssrrr rrrrrrrr rrrrrrrr rrrrrrrr srrrrrss rrrrrrrr rrrrrrrr" },
+    { T_WATER, "", "rrrrrrrr 888rrrr8 rrrrrrrr rrrr88rr rrrrrrrr rrrrrrrr r8888rrr rrrrrrrr" },
     { T_LAVA, "", "jjkkjjgg jkllkjjg jjkkjjjj gjjjjgjj ggjjgggj jjjggkkj kkjjjkll lkjjjjkk" },
     /* rock */
     { T_COBBLE, "134", COBBLE }, { T_COBBLED_SHALE, "012", COBBLE },
     { T_MOSSY_COBBLE, "", "1oon144n o33n1n33 n3331331 1331no43 oo143333 n14333on n1n33n1o 11nnn143" },
-    { T_SHALE, "", "11121111 22111112 11111111 00110001 11111211 12221111 11111111 10000110" },
+    { T_SHALE, "", "11111199 99111111 11111111 11111111 19991111 11111100 11111111 91111119" },
     { T_POLISHED_SHALE, "012", POLISH }, { T_SHALE_BRICKS, "012", SBRICKS }, { T_SHALE_TILES, "", "32202110 22201110 22201110 00000000 21103220 11102220 11102220 00000000" }, { T_CHISELED_SHALE, "012", CARVED },
     { T_CRACKED_SHALE_BRICKS, "012", CRACKED },
     { T_CRACKED_SHALE_TILES, "", "32202010 20201100 02201110 00000000 21103200 10102022 01102220 00000000" },
@@ -167,7 +168,7 @@ static const Art ART[] = {
     /* woods: oak, birch, spruce, jungle, acacia, dark oak */
     { T_PLANKS, "bcd", PLANKS }, { T_BIRCH_PLANKS, "ce5", PLANKS }, { T_SPRUCE_PLANKS, "abc", PLANKS }, { T_JUNGLE_PLANKS, "bdh", PLANKS },
     { T_ACACIA_PLANKS, "fij", PLANKS }, { T_DARK_OAK_PLANKS, "0ab", PLANKS },
-    { T_LOG_SIDE, "abc", BARK }, { T_SPRUCE_SIDE, "0ab", BARK }, { T_JUNGLE_SIDE, "", "cbccdbcc cbccdbcc dbcbccnc dbcbncbc ccbcdcbc nbccdbcc cbccnbcc cbccdbcc" },
+    { T_LOG_SIDE, "", "baabcaab baabcaab caabbaac caabbaab baaabaab baabcaab bbabcaab baabbaab" }, { T_SPRUCE_SIDE, "0ab", BARK }, { T_JUNGLE_SIDE, "", "cbccdbcc cbccdbcc dbcbccnc dbcbncbc ccbcdcbc nbccdbcc cbccnbcc cbccdbcc" },
     { T_ACACIA_SIDE, "123", BARK }, { T_DARK_OAK_SIDE, "", "101aa01a 101a101a a0110a01 a01a0a01 1a0110a0 1a01a010 101a1011 101aa01a" },
     { T_BIRCH_SIDE, "", "55545554 50054555 55545000 45555554 55500555 55545554 40055550 55545554" },
     { T_LOG_TOP, "bcd", RINGS }, { T_JUNGLE_LOG_TOP, "bdh", RINGS }, { T_ACACIA_LOG_TOP, "2ij", RINGS }, { T_DARK_OAK_LOG_TOP, "0ab", RINGS },
@@ -219,7 +220,7 @@ static const Art ART[] = {
     { T_DYED_WOOL + 12, "mno", WOOL }, { T_DYED_WOOL + 13, "fgh", WOOL }, { T_DYED_WOOL + 14, "001", WOOL },
     { T_TERRACOTTA, "bi", CLAYS }, { T_DYED_TERRACOTTA, "e4", CLAYS }, { T_DYED_TERRACOTTA + 1, "ij", CLAYS }, { T_DYED_TERRACOTTA + 2, "xh", CLAYS },
     { T_DYED_TERRACOTTA + 3, "x3", CLAYS }, { T_DYED_TERRACOTTA + 4, "ck", CLAYS }, { T_DYED_TERRACOTTA + 5, "bo", CLAYS }, { T_DYED_TERRACOTTA + 6, "ih", CLAYS },
-    { T_DYED_TERRACOTTA + 7, "a1", CLAYS }, { T_DYED_TERRACOTTA + 8, "b3", CLAYS }, { T_DYED_TERRACOTTA + 9, "2t", CLAYS }, { T_DYED_TERRACOTTA + 10, "fx", CLAYS },
+    { T_DYED_TERRACOTTA + 7, "9a", CLAYS }, { T_DYED_TERRACOTTA + 8, "b3", CLAYS }, { T_DYED_TERRACOTTA + 9, "2t", CLAYS }, { T_DYED_TERRACOTTA + 10, "fx", CLAYS },
     { T_DYED_TERRACOTTA + 11, "aq", CLAYS }, { T_DYED_TERRACOTTA + 12, "ab", CLAYS }, { T_DYED_TERRACOTTA + 13, "bn", CLAYS }, { T_DYED_TERRACOTTA + 14, "bg", CLAYS },
     { T_DYED_TERRACOTTA + 15, "a0", CLAYS },
     { T_BED_FOOT, "", "55555555 ghgghggg gggggggg gggghggh ghgggggg gggggggg gggghggh ffffffff" },
@@ -439,7 +440,7 @@ static const Art ART[] = {
     { PIC_CRACK + 9, "", "0..0..00 .000.00. .00.00.0 0.000.00 000.000. 0..00.0. 00.00.00 0.00.0.0" },
 };
 
-static int colour(char c) { return c >= '0' && c <= '5' ? c - '0' : c >= 'a' && c <= 'z' ? c - 'a' + 6 : -1; }
+static int colour(char c) { return c >= '0' && c <= '5' ? c - '0' : c >= '6' && c <= '9' ? c - '6' + 32 : c >= 'a' && c <= 'z' ? c - 'a' + 6 : -1; }
 
 int retro_pic(int pic, uint16_t out[64])
 {
