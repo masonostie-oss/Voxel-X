@@ -763,6 +763,22 @@ static void test_sound091(void)
     for (i = nz = 0; i < 4; i++) { sound_mix(out, 16384); for (k = 0; k < 16384; k++) nz += out[k] != 0; }
     CHECK(nz > 8000);
     sound_music(SM_QUIET, 0, 0, 0);
+    {                                                       /* 1.7.6: the surroundings: six loops of 8 KB or less, two at once */
+        static const uint8_t ALL[6] = { 30, 90, 80, 70, 60, 50 }, NONE[6] = { 0 };
+        int big = 0, a;
+        for (a = 0; a < 6; a++) {
+            const int16_t *pcm = sound_fx_pcm(sound_fx_count() - 6 + a, &len, &rate);
+            big += !pcm || len * 2 > 8192;
+        }
+        CHECK(!big && !strcmp(sound_fx_name(sound_fx_count() - 6), "wind") && !strcmp(sound_fx_name(sound_fx_count() - 1), "cave air"));
+        sound_surroundings(ALL);
+        CHECK(sound_surroundings_on() == 2);
+        for (i = nz = 0; i < 2; i++) { sound_mix(out, 16384); for (k = 0; k < 16384; k++) nz += out[k] != 0; }
+        CHECK(nz > 8000);
+        sound_surroundings(NONE);
+        CHECK(sound_surroundings_on() == 0);
+        printf("sound 1.7.6: the surroundings' six loops at 8 KB or less, two playing at once\n");
+    }
     printf("sound 0.9.1: %d effects, %u KB, events ok\n", sound_fx_count(), (unsigned)(sound_fx_bytes() + 1023) / 1024);
     free(wm); free(dm); free(w); free(d);
 }

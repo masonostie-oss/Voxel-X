@@ -108,6 +108,7 @@ static struct {
     int worst_run, worst;               /* 0.7.4: the slowest frame in this and the last FPS count, in ms */
     int map;                            /* 0.7.5: the minimap: 0 small, 1 large, 2 off */
     int vol_master, vol_music, vol_fx;  /* 0.9.1: 0..100 each */
+    int vol_amb;                        /* 1.7.6: the surroundings, 0..100 */
     uint32_t ach;                       /* 0.9.3: achievements earned (bit per ACH_*), kept in settings.txt for every world */
     Stats stats, stats_all;             /* 0.9.7: this world's statistics (stats.txt in its folder) and every world's (data folder) */
     int stat_tab, stat_all, stat_page;  /* 0.9.7: the Statistics screen's tab, which set it shows, its page */
@@ -929,6 +930,7 @@ static void load_settings(void)
     A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = 32;
     A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
     A.vol_master = 100; A.vol_music = 70; A.vol_fx = 100;   /* 0.9.1 */
+    A.vol_amb = 80;                                     /* 1.7.6 */
     A.pad_look = 3; A.pad_invert = 0; A.pad_rumble = 1;     /* 0.9.2 */
     A.autojump = A.p.is_ds; A.toggle_sneak = 0; A.bobbing = 0; A.toggle_sprint = 0;   /* 1.1 */   /* 0.9.4: the DSi's thumb on the d-pad can't reach A */
     A.load_map = 1;                                     /* 0.9.5 */
@@ -938,6 +940,7 @@ static void load_settings(void)
     A.mipmaps = 1;                                      /* 1.3.2 */
     A.moving = 1; A.user[0] = 0;                        /* 1.2 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
+    sound_set_surroundings(A.vol_amb);                  /* 1.7.6 */
     app_keys_default();
     settings_path(path, sizeof(path));
     f = fopen(path, "r");
@@ -958,6 +961,7 @@ static void load_settings(void)
         if (sscanf(line, "master=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_master = v;   /* 0.9.1 */
         if (sscanf(line, "music=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_music = v;
         if (sscanf(line, "effects=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_fx = v;
+        if (sscanf(line, "surroundings=%d", &v) == 1 && v >= 0 && v <= 100) A.vol_amb = v;   /* 1.7.6 */
         {                                               /* 0.9.3 */
             unsigned u;
             if (sscanf(line, "achievements=%x", &u) == 1) A.ach = u & ((1u << ACH_COUNT) - 1);
@@ -991,6 +995,7 @@ static void load_settings(void)
     }
     fclose(f);
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
+    sound_set_surroundings(A.vol_amb);                  /* 1.7.6 */
     {   /* 0.9.2: a fixed key in the file goes back to its default, and two actions on one key both do; the rest
          * stay (0.9 reset them all). A default that lands on a kept key sends that one back too; it settles in
          * a few rounds, and should it not, every key goes back */
@@ -1020,6 +1025,7 @@ static void store_settings(void)
     fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
     fprintf(f, "fov=%d\nbright=%d\nhand=%d\nvsync=%d\nfullscreen=%d\nmap=%d\n", A.fov, A.bright, A.hand, A.vsync, A.fullscreen, A.map);
     fprintf(f, "master=%d\nmusic=%d\neffects=%d\n", A.vol_master, A.vol_music, A.vol_fx);   /* 0.9.1 */
+    fprintf(f, "surroundings=%d\n", A.vol_amb);        /* 1.7.6 */
     fprintf(f, "achievements=%x\n", (unsigned)A.ach);  /* 0.9.3 */
     fprintf(f, "autojump=%d\ntogglesneak=%d\nbobbing=%d\n", A.autojump, A.toggle_sneak, A.bobbing);   /* 0.9.4 */
     fprintf(f, "togglesprint=%d\n", A.toggle_sprint);   /* 1.1 */
@@ -1049,7 +1055,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_CLOUDS,                                    /* 0.9.6: clouds off, flat or 3D (PC) */
        S_SMOOTH,
        S_MOVING,                                    /* 0.9.7: smooth lighting (PC) */
-       S_MIPMAPS, S_COUNT };                        /* 1.3.2: smooth far textures (PC) */
+       S_MIPMAPS,                                   /* 1.3.2: smooth far textures (PC) */
+       S_SURROUND, S_COUNT };                       /* 1.7.6: the surroundings' volume */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -1079,6 +1086,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC,              /* 0.9.7: smooth lighting (the DSi draws flat: more quads than it can send, see the guide) */
     ON_PC | ON_DSI,     /* 1.2: the scene behind the menus moves */
     ON_PC,              /* 1.3.2: smooth far textures (the DSi has no mipmaps) */
+    ON_PC | ON_DSI,     /* 1.7.6: the surroundings' volume */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -3319,6 +3327,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_WORLD,                                          /* 0.9.7: smooth lighting (Video is full) */
     CAT_WORLD,                                          /* 1.2: moving menus (Video is full) */
     CAT_GRAPHICS,                                       /* 1.3.2: smooth far textures */
+    CAT_AUDIO,                                          /* 1.7.6: surroundings */
 };
 /* 1.3.2: on the PC, Graphics holds the view and how the world is drawn, with Low, Medium and High at its top */
 static int setting_cat(int k)
@@ -3410,6 +3419,7 @@ static int setting_value(int k)
     case S_MASTER: return A.vol_master;             /* 0.9.1 */
     case S_MUSIC:  return A.vol_music;
     case S_EFFECTS: return A.vol_fx;
+    case S_SURROUND: return A.vol_amb;            /* 1.7.6 */
     case S_PAD_LOOK: return A.pad_look;             /* 0.9.2 */
     case S_PAD_INVERT: return A.pad_invert;
     case S_RUMBLE: return A.pad_rumble;
@@ -3496,8 +3506,8 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_CLOUDS:                                      /* 0.9.6 */
         text(c, px + 3, y + 4, "Clouds", COL(30, 30, 30), 1);
         return segments(c, r, y, CLOUDS_NAME, 3, v);
-    case S_MASTER: case S_MUSIC: case S_EFFECTS:     /* 0.9.1 */
-        snprintf(buf, sizeof(buf), "%s: %d%%", k == S_MASTER ? "Master" : k == S_MUSIC ? "Music" : "Effects", v);
+    case S_MASTER: case S_MUSIC: case S_EFFECTS: case S_SURROUND:   /* 0.9.1; 1.7.6 surroundings */
+        snprintf(buf, sizeof(buf), "%s: %d%%", k == S_MASTER ? "Master" : k == S_MUSIC ? "Music" : k == S_SURROUND ? "Surroundings" : "Effects", v);
         text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
         return slider(c, r - 78, y, v, 0, 100, 10);
     default:                                            /* parity check: an action */
@@ -3640,6 +3650,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_MASTER: A.vol_master = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;   /* 0.9.1 */
     case S_MUSIC:  A.vol_music = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;
     case S_EFFECTS: A.vol_fx = nv; sound_set_volume(A.vol_master, A.vol_music, A.vol_fx); break;
+    case S_SURROUND: A.vol_amb = nv; sound_set_surroundings(A.vol_amb); break;   /* 1.7.6 */
     case S_PAD_LOOK: A.pad_look = nv; break;        /* 0.9.2 */
     case S_PAD_INVERT: A.pad_invert = nv; break;
     case S_RUMBLE: A.pad_rumble = nv; break;
@@ -4792,6 +4803,46 @@ static void cave_sounds(int32_t x, int32_t y, int32_t z, int sky)
     if (A.frame - last_lava < 120 && A.frame % 150 == 0) sound_cave(1, lx, ly, lz);
 }
 
+/* 1.7.6: the surroundings: each land's own mix of wind, birds by day, crickets by night, frogs, waves and cave air,
+ * from the lands at the player and 12 blocks round, so it fades as you walk from one to the next. Under the ground
+ * there is cave air alone, louder where the sky's light gets in: near an opening */
+static void surroundings_frame(int32_t x, int32_t y, int32_t z, int sky, int nether)
+{
+    static int tick;
+    static uint8_t lvl[6];
+    static const int8_t DX[5] = { 0, 12, -12, 0, 0 }, DZ[5] = { 0, 0, 0, 12, -12 };
+    int k, add[6] = { 0 }, night = sky_dark(A.sim.time) >= 6, wet = 100 - A.rain_lvl;
+    if (tick++ % 10) { sound_surroundings(lvl); return; }
+    if (nether) { memset(lvl, 0, sizeof(lvl)); sound_surroundings(lvl); return; }
+    if (sky <= 3 && y < SEA_LEVEL + 8) {                /* under the ground */
+        memset(lvl, 0, sizeof(lvl));
+        lvl[5] = (uint8_t)(35 + sky * 18);
+        sound_surroundings(lvl);
+        return;
+    }
+    for (k = 0; k < 5; k++) {
+        int b = gen_biome_at(A.w.seed, A.w.gen, x + DX[k], z + DZ[k]);
+        const Land *l = land_of(b);
+        int base = l->base;
+        add[0] += 10 + ((l->flags & LF_SNOWY) || base == BIOME_MOUNTAINS || base == BIOME_DESERT || base == BIOME_BEACH ? 30 : 0);
+        if ((l->flags & LF_GRASSY) && !(l->flags & LF_SNOWY)) {
+            if (!night) add[1] += l->trees >= 10 ? 60 : 25;
+            else add[2] += base == BIOME_PLAINS || base == BIOME_SAVANNA ? 70 : 50;
+        }
+        if (base == BIOME_SWAMP) add[3] += night ? 70 : 30;
+        else if (base == BIOME_RIVER) add[3] += night ? 20 : 0;
+        if ((base == BIOME_OCEAN || base == BIOME_BEACH) && y < SEA_LEVEL + 20) add[4] += 70;
+    }
+    add[0] += y > 90 ? (y - 90) * 2 * 5 : 0;
+    for (k = 0; k < 6; k++) {
+        int v = add[k] / 5;
+        if (k == 1 || k == 2 || k == 3) v = v * wet / 100;   /* rain hushes the creatures */
+        lvl[k] = (uint8_t)(v > 100 ? 100 : v);
+    }
+    lvl[5] = 0;
+    sound_surroundings(lvl);
+}
+
 static void sound_frame(void)
 {
     if (A.playing) {
@@ -4800,9 +4851,12 @@ static void sound_frame(void)
         cave_sounds(x, y, z, sky);
         sound_music(SM_WORLD, nether, !nether && (sky_dark(A.sim.time) >= 6 || !sky), A.sim.creative);
         sound_rain(nether ? 0 : A.rain_lvl * (30 + sky * 70 / 15) / 100);
+        surroundings_frame(x, y, z, sky, nether);       /* 1.7.6 */
     } else {
+        static const uint8_t NONE[6] = { 0 };
         sound_music(SM_TITLE, 0, 0, 0);
         sound_rain(0);
+        sound_surroundings(NONE);
     }
 }
 
