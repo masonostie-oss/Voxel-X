@@ -106,6 +106,7 @@ typedef struct {
     const Arrow *arrows;              /* ARROW_MAX arrows in flight; age 0 = empty */
     const Fall *falls;                /* FALL_MAX falling sand and gravel; id 0 = empty (0.6.1) */
     item_t held;                      /* 0.7.3: what the hand holds, 0 = the bare hand */
+    int held_worn;                    /* 1.6.5: and it is worn out: the hand holds its stub */
     int swing;                        /* 0.7.3: how far through a swing the hand is, 0..4095; 0 = at rest */
     int fov;                          /* 0.7.4: field of view top to bottom, in degrees (the DSi keeps 70; 0.7.5: 20 zoomed) */
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */

@@ -768,7 +768,18 @@ static void draw_hand(const Scene *sc, int *budget)
         *budget -= 6;
     } else if (sc->held >= I_STICK && sc->held < I_END) {
         int S = K / 4;
-        glBindTexture(GL_TEXTURE_2D, icon_id[sc->held - I_STICK]);
+        static int stub_id[I_END - I_STICK];           /* 1.6.5: a worn-out tool's stub, made the first time it's held */
+        if (sc->held_worn && !stub_id[sc->held - I_STICK]) {
+            static uint16_t px[256];
+            int id = 0;
+            item_stub_icon(sc->held, px);
+            DC_FlushRange(px, sizeof(px));
+            if (glGenTextures(1, &id)) {
+                glBindTexture(GL_TEXTURE_2D, id);
+                if (tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px)) stub_id[sc->held - I_STICK] = id;
+            }
+        }
+        glBindTexture(GL_TEXTURE_2D, sc->held_worn && stub_id[sc->held - I_STICK] ? stub_id[sc->held - I_STICK] : icon_id[sc->held - I_STICK]);
         glRotateYi(-1820);                             /* 20 degrees */
         glBegin(GL_QUADS);
         GFX_COLOR = shade[0][l];
