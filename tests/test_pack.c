@@ -206,6 +206,56 @@ static void test_damaged(void)
     free(z); free(f); free(t);
 }
 
+/* ---- Retro's own rules ---- */
+static int solid(int pic) { uint16_t a[256]; int i; look_pixels(LOOK_MAIN, NULL, pic, a); for (i = 0; i < 256; i++) if (!(a[i] & 0x8000)) return 0; return 1; }
+static void small4(const uint16_t px[64], int c[16][4])   /* 4 by 4: each the average of four dots, and how many are drawn */
+{
+    int i, k;
+    memset(c, 0, 16 * sizeof(c[0]));
+    for (i = 0; i < 64; i++) if (px[i] & 0x8000) {
+        int *o = c[i / 16 * 4 + (i & 7) / 2];
+        for (k = 0; k < 3; k++) o[k] += (px[i] >> (5 * k) & 31) * 255 / 31;
+        o[3]++;
+    }
+    for (i = 0; i < 16; i++) for (k = 0; k < 3; k++) if (c[i][3]) c[i][k] /= c[i][3];
+}
+static void test_retro(void)
+{
+    /* the few that may look alike from far off: they are alike */
+    static const int16_t ALIKE[][2] = { { T_SHALE_TILES, T_CRACKED_SHALE_TILES } };
+    static int all[PIC_COUNT][16][4];
+    static uint8_t have[PIC_COUNT], face[T_COUNT];
+    int i, j, k, m, most = 0, pairs = 0;
+    for (i = 0; i < PIC_COUNT; i++) {
+        uint16_t px[64], seen[64];
+        int n = 0;
+        if (!retro_pic(i, px)) { if (pic_from(i) < 0) { printf("FAIL Retro has no %s\n", nm(i)); failed = 1; } continue; }
+        have[i] = 1;
+        for (j = 0; j < 64; j++) {
+            if (!(px[j] & 0x8000)) continue;
+            for (k = 0; k < RETRO_COLOURS; k++) if ((px[j] & 0x7FFF) == ((RETRO_RGB[k][2] >> 3) << 10 | (RETRO_RGB[k][1] >> 3) << 5 | RETRO_RGB[k][0] >> 3)) break;
+            CHECK(k < RETRO_COLOURS, "Retro stays in its palette");
+            for (m = 0; m < n && seen[m] != px[j]; m++) {}
+            if (m == n) seen[n++] = px[j];
+        }
+        if (n > 8) { printf("FAIL Retro's %s has %d colours\n", nm(i), n); failed = 1; }
+        if (n > most) most = n;
+        if (solid(i)) for (j = 0; j < 64; j++) if (!(px[j] & 0x8000)) { printf("FAIL Retro's %s has a hole\n", nm(i)); failed = 1; break; }
+        small4(px, all[i]);
+    }
+    for (i = 1; i < B_COUNT; i++) if (BLOCKS[i].shape == SHAPE_CUBE && BLOCKS[i].opaque) { face[BLOCKS[i].tex[5]] = 1; face[BLOCKS[i].tex[4]] = 1; }
+    for (i = 0; i < T_COUNT; i++) for (j = i + 1; j < T_COUNT; j++) {   /* the sides of whole blocks */
+        int d = 0;
+        if (!have[i] || !have[j] || !face[i] || !face[j]) continue;
+        for (k = 0; k < 16; k++) for (m = 0; m < 3; m++) { int e = all[i][k][m] - all[j][k][m]; d += e * e; }
+        if (d >= 48 * 10 * 10) continue;
+        for (k = 0; k < (int)(sizeof(ALIKE) / sizeof(ALIKE[0])) && !(ALIKE[k][0] == i && ALIKE[k][1] == j); k++) {}
+        if (k == (int)(sizeof(ALIKE) / sizeof(ALIKE[0]))) { printf("FAIL Retro's %s and %s look alike from far off (%d)\n", nm(i), nm(j), d / 48); failed = 1; }
+        else pairs++;
+    }
+    printf("  Retro: at most %d colours a picture, %d pairs allowed to look alike\n", most, pairs);
+}
+
 /* ---- the starter pack ---- */
 static void test_starter(int look, const char *name)
 {
@@ -236,6 +286,7 @@ int main(void)
     registry_init();
     test_names();
     test_classic();
+    test_retro();
     test_kinds();
     test_refused();
     test_damaged();
