@@ -1382,7 +1382,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     Platform p;
     char exe[256];
-    int frames = 0, fps_ms = 0, quads = 0;
+    int frames = 0, fps_ms = 0, quads = 0, frame_ms;   /* 1.9.4: frame_ms: the shortest frame, from Most frames */
     uint8_t mouse_was[5] = { 0, 0, 0, 0, 0 };
     (void)prev; (void)cmd;
 
@@ -1418,7 +1418,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 
     ow_win_show(&win, show);
 
-    for (;;) {
+    for (frame_ms = 8;;) {                          /* 1.9.4: Most frames sets frame_ms */
         Input in;
         Scene sc;
         int ms, k;
@@ -1426,7 +1426,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 
         if (!ow_win_pump(&win)) break;
         audio_pump();
-        ms = ow_win_elapsed(&win, 8);
+        ms = ow_win_elapsed(&win, frame_ms);            /* 1.9.4: Most frames (was always 8 ms) */
         if (!ms) continue;
 
         /* 1.3.2: the menus and HUD are drawn a whole number of screen pixels to each of theirs, so every pixel is the same
@@ -1477,6 +1477,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         glViewport(0, 0, win_w, win_h);
         app_scene(&sc);
         set_mipmaps(sc.mipmaps);                        /* 1.3.2 */
+        frame_ms = sc.frame_ms > 0 ? sc.frame_ms : 8;   /* 1.9.4: from the next frame */
         if (sc.draw3d) { draw_world(&sc, &quads); draw_veil(sc.veil); }
         else glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         draw_overlay();

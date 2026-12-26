@@ -1433,7 +1433,18 @@ static void test_plants192(const Platform *p)
         tap(192, row_y(3));
         CHECK(setting("pace") == 0);
         settings_back();
-    } else CHECK(setting("pace") == -99);            /* the PC has vsync */
+    } else {                                         /* the PC has vsync; 1.9.4: and Most frames, under view bobbing in Video */
+        CHECK(setting("pace") == -99 && setting("mostfps") == 1);   /* 120 to start with, as before */
+        tap_settings();
+        tab(0);
+        tap(159, row_y(5));                          /* 60, 120, 144, Free */
+        CHECK(setting("mostfps") == 0);
+        tap(237, row_y(5));
+        CHECK(setting("mostfps") == 3);
+        tap(182, row_y(5));
+        CHECK(setting("mostfps") == 1);
+        settings_back();
+    }
     printf("1.9.2 small plants ok: far or near, saved, in the world\n");
 }
 
