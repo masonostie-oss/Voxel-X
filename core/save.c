@@ -524,7 +524,10 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             for (i = 0; i < sim->nticks; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
         }
         n += park_write(pk, o + n);                     /* 1.8.1: the creatures waiting far away */
-        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = 44;      /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings; 1.8.4: the grave */
+        int nk = 0;
+        for (i = 0; i < MOB_MAX; i++) nk += sim->mob[i].health != 0;
+        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = (uint8_t)(45 + nk);   /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings;
+                                                        * 1.8.4: the grave, then each kept creature's own slot */
         o[n + 3] = sim->sleeping; o[n + 4] = sim->spawn_fire; o[n + 5] = sim->ambush;
         ow_w16(o + n + 6, sim->soft_hit);
         ow_w16(o + n + 8, sim->fx_hunger); ow_w16(o + n + 10, sim->fx_slow); ow_w16(o + n + 12, sim->fx_noheal);
@@ -532,9 +535,40 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         o[n + 22] = sim->has_grave;
         ow_w32(o + n + 23, (uint32_t)sim->grave_x); ow_w32(o + n + 27, (uint32_t)sim->grave_y); ow_w32(o + n + 31, (uint32_t)sim->grave_z);
         ow_w32(o + n + 35, (uint32_t)sim->stood_x); ow_w32(o + n + 39, (uint32_t)sim->stood_y); ow_w32(o + n + 43, (uint32_t)sim->stood_z);
-        n += 47;
+        o[n + 47] = (uint8_t)nk;
+        for (i = 0, nk = 0; i < MOB_MAX; i++) if (sim->mob[i].health) o[n + 48 + nk++] = (uint8_t)i;
+        n += 48 + nk;
     }
     return n;
+}
+
+/* 1.8.4: the kept creatures back in their own slots (they are read packed together, in slot order), so creatures that
+ * come later take the same free slots as they would have, and the game goes on as if never saved. Riders and foes
+ * (kept as packed numbers) follow them. Nothing is moved if the list doesn't fit what was read */
+static void mob_slots(Sim *sim, const uint8_t *slot, int n)
+{
+    static Mob m[MOB_MAX];
+    uint16_t burn[MOB_MAX], air[MOB_MAX];
+    fx32 fall[MOB_MAX];
+    uint32_t used = 0;
+    int i, k = 0;
+    for (i = 0; i < MOB_MAX && sim->mob[i].health; i++) k++;
+    if (k != n || n > MOB_MAX) return;
+    for (i = 0; i < n; i++) {
+        if (slot[i] >= MOB_MAX || (used >> slot[i] & 1) || (i && slot[i] <= slot[i - 1])) return;
+        used |= 1u << slot[i];
+    }
+    memcpy(m, sim->mob, sizeof(m)); memcpy(burn, sim->mob_burn, sizeof(burn)); memcpy(air, sim->mob_air, sizeof(air)); memcpy(fall, sim->mob_fall, sizeof(fall));
+    memset(sim->mob, 0, sizeof(sim->mob)); memset(sim->mob_burn, 0, sizeof(sim->mob_burn));
+    memset(sim->mob_air, 0, sizeof(sim->mob_air)); memset(sim->mob_fall, 0, sizeof(sim->mob_fall));
+    for (i = 0; i < n; i++) {
+        Mob *d = &sim->mob[slot[i]];
+        *d = m[i];
+        d->ride = d->ride && d->ride <= n ? (uint8_t)(slot[d->ride - 1] + 1) : 0;
+        d->foe = d->foe && d->foe <= n ? (uint8_t)(slot[d->foe - 1] + 1) : 0;
+        sim->mob_burn[slot[i]] = burn[i]; sim->mob_air[slot[i]] = air[i]; sim->mob_fall[slot[i]] = fall[i];
+    }
+    sim->riding = sim->riding && sim->riding <= n ? (uint8_t)(slot[sim->riding - 1] + 1) : 0;
 }
 
 /* reads slots into k (count entries); 0 = damaged */
@@ -760,6 +794,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                                 sim->grave_x = (int32_t)ow_r32(q3 + 20); sim->grave_y = (int32_t)ow_r32(q3 + 24); sim->grave_z = (int32_t)ow_r32(q3 + 28);
                                                                                 sim->stood_x = (int32_t)ow_r32(q3 + 32); sim->stood_y = (int32_t)ow_r32(q3 + 36); sim->stood_z = (int32_t)ow_r32(q3 + 40);
                                                                             }
+                                                                            if (p[pq + pn + 2] >= 45 && p[pq + pn + 2] == 45 + q3[44]) mob_slots(sim, q3 + 45, q3[44]);   /* 1.8.4 */
                                                                         }
                                                                     }
                                                                 }

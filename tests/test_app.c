@@ -93,10 +93,10 @@ static int setting(const char *key)
  * right. A row's middle toggles a switch; a slider has - at x 174-187, its bar from 190 to 235 and + at 238-251;
  * segmented values end at x 252 */
 static int row_y(int row) { return 24 + row * 21 + 9; }
-/* 0.9.4: tabs 20 apart (was 24). 1.3.2: the PC has Graphics second, so its eight are 18 apart; cat counts the DSi's
- * order (Video, Controls, Map, World, Audio, then the PC's Gamepad and Keys) */
-static void tab(int cat) { if (is_ds) tap(29, 33 + cat * 20); else { int j = cat >= 1 ? cat + 1 : cat; tap(29, 32 + j * 18); } }
-static void tab_graphics(void) { tap(29, 32 + 18); }   /* 1.3.2 (PC) */
+/* 0.9.4: tabs 20 apart (was 24). 1.3.2: the PC has Graphics second, so its eight are 18 apart; 1.8: so has the
+ * DSi, its six still 20 apart. cat counts Video, Controls, Map, World, Audio, then the PC's Gamepad and Keys */
+static void tab(int cat) { int j = cat >= 1 ? cat + 1 : cat; if (is_ds) tap(29, 33 + j * 20); else tap(29, 32 + j * 18); }
+static void tab_graphics(void) { if (is_ds) tap(29, 33 + 20); else tap(29, 32 + 18); }   /* 1.3.2 (PC); 1.8 (DSi) */
 static void tap_row(int row) { tap(140, row_y(row)); }
 static void row_minus(int row) { tap(182, row_y(row)); }
 static void row_plus(int row) { tap(246, row_y(row)); }
@@ -1141,6 +1141,8 @@ static void test_dsi094_app(void)
     tap(128, 174);                                   /* Back */
     tap(128, 130);                                   /* Settings */
     for (i = 0; i < 6; i++) { tab(i); frame(NULL); }
+    tab_graphics();                                  /* 1.8: the DSi's Graphics page too */
+    frame(NULL);
     settings_back();
     CHECK(!app_wants_mouse());
     tap(128, 158);                                   /* Save and Quit */
@@ -1443,7 +1445,28 @@ static void test_fx096(const Platform *p)
         tap(176, row_y(2));
         CHECK(setting("particles") == FX_ALL);
         settings_back();
-    } else CHECK(setting("particles") == -99);       /* the DSi has none: always its few */
+    } else {                                         /* 1.8: the DSi's Graphics page: its few particles or none, flat clouds or none */
+        CHECK(setting("particles") != FX_OFF);       /* on to start with */
+        tap_settings();
+        tab_graphics();
+        tap(240, row_y(0));                          /* Particles: On, Off */
+        CHECK(setting("particles") == FX_OFF);
+        tap(208, row_y(1));                          /* Clouds: Off, Flat */
+        CHECK(setting("clouds") == 0);
+        dump("build/t_app/graphics185_dsi.raw", bot_px);
+        settings_back();
+        app_init(p);                                 /* read back */
+        frame(NULL);
+        CHECK(!sc.clouds);                           /* the scene behind the title has none either */
+        tap_settings();
+        tab_graphics();
+        tap(214, row_y(0));
+        CHECK(setting("particles") == FX_ALL);
+        tap(240, row_y(1));
+        CHECK(setting("clouds") == 1);
+        settings_back();
+        printf("1.8 dsi graphics page ok: particles and clouds can be turned off\n");
+    }
 
     new_world(0);
     load_world();

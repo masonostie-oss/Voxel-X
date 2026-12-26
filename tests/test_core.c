@@ -435,13 +435,14 @@ static void test_save(World *a, World *b)
           && s.sim.drop[1].k.item == B_DOOR && !s.sim.drop[2].k.count, "hunger and items on the ground kept");
     CHECK(s.sim.health == 9 && s.sim.air == 120 && s.sim.time == 30000 && s.sim.spawn_y == 71 && s.sim.rng == 777,
           "health, time and spawn kept");
-    CHECK(s.sim.mob[0].kind == MOB_SHEEP && s.sim.mob[0].health == 5 && s.sim.mob[0].flags == MF_SHEARED
-          && s.sim.mob[0].b.x == FXI(4) + 7 && s.sim.mob[0].b.yaw == 1234 && s.sim.mob[0].wait == 33 && s.sim.mob[0].cool == 9
-          && !s.sim.mob[3].health && s.sim.arrow[0].vz == -900 && s.sim.arrow[0].age == 12 && s.sim.arrow[0].from == 1
+    /* 1.8.4: each in its own slot (they were packed together before) */
+    CHECK(s.sim.mob[2].kind == MOB_SHEEP && s.sim.mob[2].health == 5 && s.sim.mob[2].flags == MF_SHEARED
+          && s.sim.mob[2].b.x == FXI(4) + 7 && s.sim.mob[2].b.yaw == 1234 && s.sim.mob[2].wait == 33 && s.sim.mob[2].cool == 9
+          && !s.sim.mob[0].health && !s.sim.mob[3].health && s.sim.arrow[0].vz == -900 && s.sim.arrow[0].age == 12 && s.sim.arrow[0].from == 1
           && s.sim.bow_wait == 4 && s.sim.spawner_wait == 321, "creatures and arrows kept");
-    CHECK(s.sim.mob[1].kind == MOB_WOLF && (s.sim.mob[1].flags & MF_TAMED) && (s.sim.mob[1].flags & MF_SIT)
-          && s.sim.mob[1].timer == 4321 && s.sim.mob[1].wx == FXI(7) && s.sim.mob[1].wz == -FXI(3)
-          && s.sim.mob[2].kind == MOB_PIG && s.sim.mob[2].extra == MX_SADDLE && s.sim.mob[1].foe == 3 && s.sim.riding == 3
+    CHECK(s.sim.mob[6].kind == MOB_WOLF && (s.sim.mob[6].flags & MF_TAMED) && (s.sim.mob[6].flags & MF_SIT)
+          && s.sim.mob[6].timer == 4321 && s.sim.mob[6].wx == FXI(7) && s.sim.mob[6].wz == -FXI(3)
+          && s.sim.mob[9].kind == MOB_PIG && s.sim.mob[9].extra == MX_SADDLE && s.sim.mob[6].foe == 10 && s.sim.riding == 10
           && s.sim.last_hurt == HURT_LAVA, "tame wolf, saddle, riding and last hurt kept (0.6.1)");
     {
         int k, got = 0;
@@ -8351,10 +8352,18 @@ static void test_goon184(void)
     a.inv.s[0].item = B_DIRT; a.inv.s[0].count = 64; a.inv.s[1].item = I_IRON_PICK; a.inv.s[1].count = 1;
     b = a;
     for (t = 0; t < 600; t++) { goon_in(&in, t); sim_step(wa, &a, &in); sim_step(wb, &b, &in); }
+    for (k = 0, na = 0; k < MOB_MAX; k++) if (a.mob[k].health && ++na == 2) break;   /* a gap among the creatures' slots, as one gone leaves */
+    if (k < MOB_MAX) { memset(&a.mob[k], 0, sizeof(Mob)); memset(&b.mob[k], 0, sizeof(Mob)); }
+    na = 0;
     memset(&m, 0, sizeof(m));
     m.seed = 13; strcpy(m.name, "Go on");
     mkdir(TS_DIR "_goon", 0777); snap_put(&none, TS_DIR "_goon");
     CHECK(save_create(&sv, TS_DIR "_goon", &m) && save_checkpoint(&sv, wb, &b) && save_open(&sv, TS_DIR "_goon"), "1.8.4: saved and read back");
+    {                                                   /* each creature comes back in its own slot */
+        int same = 1;
+        for (k = 0; k < MOB_MAX; k++) same &= (a.mob[k].health != 0) == (sv.sim.mob[k].health != 0) && (!a.mob[k].health || a.mob[k].b.x == sv.sim.mob[k].b.x);
+        CHECK(same, "1.8.4: a save keeps each creature in its own slot, so new ones take the same free slots after it");
+    }
     b = sv.sim;                                         /* what Studio-X's tape keeps for itself: */
     b.ticks = a.ticks; b.pl.vx = a.pl.vx; b.pl.vy = a.pl.vy; b.pl.vz = a.pl.vz; b.pl.on_ground = a.pl.on_ground; b.pl.flying = a.pl.flying;
     b.pl.in_water = a.pl.in_water; b.break_wait = a.break_wait; b.place_wait = a.place_wait; b.sprinting = a.sprinting;
@@ -8371,6 +8380,23 @@ static void test_goon184(void)
         }
         sim_step(wa, &a, &in); sim_step(wb, &b, &in);
         if (a.pl.x != b.pl.x || a.pl.y != b.pl.y || a.pl.z != b.pl.z || a.health != b.health || a.food != b.food || a.tired != b.tired || a.rng != b.rng) first = t;
+        {                                               /* and every creature, wherever its slot */
+            int p, q, same = 1;
+            for (p = 0; p < MOB_MAX; p++) if (a.mob[p].health) {
+                static uint8_t ma[MOB_BYTES], mb[MOB_BYTES], xa[MOBX_BYTES], xb[MOBX_BYTES];
+                int found = 0;
+                mob_pack(&a.mob[p], ma); mobx_pack(&a.mob[p], xa);
+                for (q = 0; q < MOB_MAX && !found; q++) if (b.mob[q].health) {
+                    mob_pack(&b.mob[q], mb); mobx_pack(&b.mob[q], xb);
+                    found = !memcmp(ma, mb, MOB_BYTES) && !memcmp(xa, xb, MOBX_BYTES) && a.mob_burn[p] == b.mob_burn[q] && a.mob_fall[p] == b.mob_fall[q];
+                }
+                if (!found) {
+                    if (first < 0) printf("TMP tick %d mob %d kind %d differs\n", t, p, a.mob[p].kind);
+                    same = 0;
+                }
+            }
+            if (!same && first < 0) first = t;
+        }
     }
     for (k = 0; k < MOB_MAX; k++) { na += a.mob[k].health != 0; nb += b.mob[k].health != 0; }
     if (first >= 0) printf("  1.8.4: from a save, the game first went another way at tick %d: rng %08X %08X, health %d %d, food %d %d, tired %d %d, creatures %d %d\n",

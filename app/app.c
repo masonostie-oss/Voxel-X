@@ -1033,7 +1033,7 @@ static void store_settings(void)
     fprintf(f, "autojump=%d\ntogglesneak=%d\nbobbing=%d\n", A.autojump, A.toggle_sneak, A.bobbing);   /* 0.9.4 */
     fprintf(f, "togglesprint=%d\n", A.toggle_sprint);   /* 1.1 */
     fprintf(f, "loadmap=%d\n", A.load_map);          /* 0.9.5 */
-    if (!A.p.is_ds) fprintf(f, "particles=%d\n", A.particles);   /* 0.9.6 */
+    fprintf(f, "particles=%d\n", A.particles);        /* 0.9.6; 1.8: the DSi's too */
     fprintf(f, "clouds=%d\n", A.clouds);              /* 0.9.6 */
     if (!A.p.is_ds) fprintf(f, "smooth=%d\nmipmaps=%d\n", A.smooth, A.mipmaps);   /* 0.9.7; 1.3.2 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
@@ -1084,8 +1084,8 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* 1.1: toggle sprint */
     ON_PC | ON_DSI,     /* view bobbing */
     ON_PC | ON_DSI,     /* 0.9.5: the loading map */
-    ON_PC,              /* 0.9.6: particles (the DSi always shows a few) */
-    ON_PC,              /* 0.9.6: clouds (the DSi always draws its few flat ones) */
+    ON_PC | ON_DSI,     /* 0.9.6: particles; 1.8: the DSi's few, or off */
+    ON_PC | ON_DSI,     /* 0.9.6: clouds; 1.8: the DSi's few flat ones, or off */
     ON_PC,              /* 0.9.7: smooth lighting (the DSi draws flat: more quads than it can send, see the guide) */
     ON_PC | ON_DSI,     /* 1.2: the scene behind the menus moves */
     ON_PC,              /* 1.3.2: smooth far textures (the DSi has no mipmaps) */
@@ -1095,6 +1095,7 @@ static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
 static const char *const PART_NAME[3] = { "All", "Fewer", "Off" };   /* 0.9.6: FX_ALL, FX_FEWER, FX_OFF */
 static const char *const CLOUDS_NAME[3] = { "Off", "Flat", "3D" };   /* 0.9.6 */
+static const char *const ONOFF_NAME[2] = { "On", "Off" };          /* 1.8: the DSi's particles */
 
 static int setting_shown(int k)
 {
@@ -1480,7 +1481,7 @@ static void rumble(int level, int ms)
 }
 
 /* 0.9.6: how many particles: the PC's setting, the DSi's own few */
-static int fx_level(void) { return A.p.is_ds ? FX_DSI : A.particles; }
+static int fx_level(void) { return A.p.is_ds ? (A.particles == FX_OFF ? FX_OFF : FX_DSI) : A.particles; }   /* 1.8: or none */
 
 static int step_sim(const SimIn *in)
 {
@@ -3350,8 +3351,8 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_PAD, CAT_PAD, CAT_PAD,                          /* 0.9.2: stick look, invert, vibration */
     CAT_CONTROLS, CAT_CONTROLS, CAT_CONTROLS, CAT_VIDEO,   /* 0.9.4: auto-jump, toggle sneak; 1.1 toggle sprint; view bobbing */
     CAT_MAP,                                            /* 0.9.5: the loading map */
-    CAT_WORLD,                                          /* 0.9.6: particles (Video is full on PC: eight rows) */
-    CAT_WORLD,                                          /* 0.9.6: clouds (Video is full) */
+    CAT_GRAPHICS,                                       /* 0.9.6: particles; 1.8: Graphics on the DSi too */
+    CAT_GRAPHICS,                                       /* 0.9.6: clouds; 1.8: Graphics on the DSi too */
     CAT_WORLD,                                          /* 0.9.7: smooth lighting (Video is full) */
     CAT_WORLD,                                          /* 1.2: moving menus (Video is full) */
     CAT_GRAPHICS,                                       /* 1.3.2: smooth far textures */
@@ -3360,7 +3361,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
 /* 1.3.2: on the PC, Graphics holds the view and how the world is drawn, with Low, Medium and High at its top */
 static int setting_cat(int k)
 {
-    if (!A.p.is_ds && (k == S_VIEW || k == S_PARTICLES || k == S_CLOUDS || k == S_SMOOTH)) return CAT_GRAPHICS;
+    if (!A.p.is_ds && (k == S_VIEW || k == S_SMOOTH)) return CAT_GRAPHICS;
     return SETTING_CAT[k];
 }
 enum { PRESET_LOW, PRESET_MEDIUM, PRESET_HIGH, PRESET_CUSTOM };
@@ -3530,9 +3531,11 @@ static int setting_row(Canvas *c, int ox, int k, int y)
         return segments(c, r, y, MAP_NAME, 3, v);
     case S_PARTICLES:                                   /* 0.9.6 */
         text(c, px + 3, y + 4, "Particles", COL(30, 30, 30), 1);
+        if (A.p.is_ds) return segments(c, r, y, ONOFF_NAME, 2, v == FX_OFF) ? FX_OFF : FX_ALL;   /* 1.8 */
         return FX_ALL - segments(c, r, y, PART_NAME, 3, FX_ALL - v);
     case S_CLOUDS:                                      /* 0.9.6 */
         text(c, px + 3, y + 4, "Clouds", COL(30, 30, 30), 1);
+        if (A.p.is_ds) return segments(c, r, y, CLOUDS_NAME, 2, v != 0);   /* 1.8: flat or off */
         return segments(c, r, y, CLOUDS_NAME, 3, v);
     case S_MASTER: case S_MUSIC: case S_EFFECTS: case S_SURROUND:   /* 0.9.1; 1.7.6 surroundings */
         snprintf(buf, sizeof(buf), "%s: %d%%", k == S_MASTER ? "Master" : k == S_MUSIC ? "Music" : k == S_SURROUND ? "Surroundings" : "Effects", v);
@@ -3626,7 +3629,7 @@ static void settings_screen(Canvas *bot, int back)
             j++;
         }
     }
-    if (A.set_tab == CAT_GRAPHICS) {                    /* 1.3.2: Low, Medium, High, or Custom when anything else is picked */
+    if (A.set_tab == CAT_GRAPHICS && !A.p.is_ds) {      /* 1.3.2: Low, Medium, High, or Custom when anything else is picked */
         int y = SET_ROW_Y(row), was = preset_now(), pick;
         fill(bot, ox + SET_PX, y, SET_PW, SET_ROW_H, COL(4, 4, 5));
         text(bot, ox + SET_PX + 3, y + 4, "Preset", COL(30, 30, 30), 1);
@@ -5055,7 +5058,7 @@ void app_scene(Scene *s)
     s->ms = (uint32_t)A.ms_total;
     s->time = A.sim.time;                               /* 0.9.6: the sky */
     s->tick_part = t > FX_ONE - 1 ? FX_ONE - 1 : t < 0 ? 0 : t;
-    s->clouds = A.p.is_ds ? 1 : A.clouds;
+    s->clouds = A.p.is_ds ? A.clouds != 0 : A.clouds;   /* 1.8: the DSi's can be off */
     s->mipmaps = !A.p.is_ds && A.mipmaps;               /* 1.3.2 */
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;

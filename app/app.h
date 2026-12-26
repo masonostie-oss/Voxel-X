@@ -284,7 +284,7 @@ int  sound_voices(void);                     /* voices playing */
 /* 0.9.6: digging cracks, particles and creature shadows (app/fx.c). Drawing only: they read the World and the Sim
  * (its sound events, creatures and drops) and never write them, and their random numbers are their own.
  * Quads come as corners relative to the eye in 1/4096 blocks along the world's axes, like weather_quads */
-enum { FX_OFF, FX_FEWER, FX_ALL, FX_DSI };          /* the PC's Particles setting; the DSi always has its own few */
+enum { FX_OFF, FX_FEWER, FX_ALL, FX_DSI };          /* the Particles setting; the DSi has its own few, or none (1.8) */
 #define FX_PART_PC 400                    /* particles at most: PC (All; Fewer keeps a third), */
 #define FX_PART_DS 36                     /* the DSi */
 #define FX_SHADOW_PC 32                   /* shadows at most, nearest first */

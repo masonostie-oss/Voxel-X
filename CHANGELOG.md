@@ -18,6 +18,8 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Bats** come out of cave mouths at dusk and go back in by day.
 - **The Frost Construct:** stack two snow blocks and put a pumpkin on top. It throws snowballs at the monsters it sees (they only push), leaves thin snow where it walks, and melts in hot land.
 - **Igloos (terrain 11):** new worlds have igloos in open snowy land, with a torch, a table and a furnace inside. Half have a ladder under a trapdoor down to a stone brick cellar with a chest of loot and an empty cage.
+- **A Graphics page on the DSi:** particles and clouds are settings there now too, and each can be turned off.
+- **Saving keeps each creature in its place** in the game's list, so a world saved and opened again goes on exactly as it would have.
 - Worlds from 1.7.7 open as they were and keep their land; igloos come only in new worlds. Once a world is played in 1.8, older versions open it read-only. Replays from 1.7.7 don't play in 1.8. The DSi program is 2,768 KB of 3,584.
 
 ### 1.7.7, what 1.7 left out (2026-12-26)
