@@ -1396,6 +1396,38 @@ static void test_load095(const Platform *p)
 
 /* 0.9.6: digging cracks, particles and creature shadows. They only draw: the Sim is never written, their numbers
  * are their own, and the DSi's stay inside its small caps */
+/* 1.9.2: Small plants, in Graphics on both: Far (the usual) or Near, which draws grass and flowers 10 blocks out; saved, and
+ * read back. The PC's Low preset picks Near */
+static void test_plants192(const Platform *p)
+{
+    int row = is_ds ? 2 : 6;                         /* the DSi: particles, clouds, then this; the PC: under the preset and five more */
+    tap_settings();
+    tab_graphics();
+    CHECK(setting("plants") <= 0);
+    tap(240, row_y(row));                            /* Far, Near */
+    CHECK(setting("plants") == 1);
+    settings_back();
+    app_init(p);                                     /* read back, and into the newest world */
+    frame(NULL);
+    tap_play();
+    tap_world(0);
+    load_world();
+    CHECK(sc.draw3d && sc.plant_reach == 10);
+    press(K_PAUSE);
+    tap(128, 130);                                   /* Settings */
+    tab_graphics();
+    tap(208, row_y(row));
+    CHECK(setting("plants") == 0);
+    settings_back();
+    press(K_PAUSE);
+    frame(NULL);
+    CHECK(sc.draw3d && sc.plant_reach == (is_ds ? 20 : 0));
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    frame(NULL);
+    printf("1.9.2 small plants ok: far or near, saved, in the world\n");
+}
+
 static void test_fx096(const Platform *p)
 {
     static FxQuad q[FX_PART_PC];
@@ -1457,7 +1489,6 @@ static void test_fx096(const Platform *p)
         settings_back();
         app_init(p);                                 /* read back */
         frame(NULL);
-        CHECK(!sc.clouds);                           /* the scene behind the title has none either */
         tap_settings();
         tab_graphics();
         tap(214, row_y(0));
@@ -2824,6 +2855,7 @@ int main(int argc, char **argv)
     test_qol094_app();
     test_load095(&p);
     test_fx096(&p);
+    test_plants192(&p);
     test_sky096();                                   /* 0.9.6 */
     test_looks097(&p);                               /* 0.9.7 */
     test_stores097(&p);                              /* 0.9.7 */

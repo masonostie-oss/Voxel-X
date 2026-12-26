@@ -130,6 +130,7 @@ typedef struct {
     int hold;                         /* 1.2 (DSi, with draw3d 0): keep showing the last 3D frame, do not draw a new one */
     int auto_view;                    /* 1.2.4 (DSi): the view's reach is the Auto view's (ViewAuto), not Near's or Far's */
     int mipmaps;                      /* 1.3.2 (PC): smooth far textures */
+    int plant_reach;                  /* 1.9.2: small plants are drawn this many blocks out; 0 all of them (PC, Far) */
 } Scene;
 
 void app_init(const Platform *p);

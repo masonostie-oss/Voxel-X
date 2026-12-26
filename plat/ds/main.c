@@ -265,6 +265,7 @@ static void fog_setup(int r)
 enum { PASS_LIT, PASS_DARK, PASS_WATER };
 #define DARK_REACH 12                  /* 1.6.3: no unlit face farther than this */
 static int sky_dim;                    /* Scene.dark for this frame */
+static int plant_dist = PLANT_DIST;    /* 1.9.2: small plants are drawn in sections nearer than this (Small plants) */
 
 /* 0.9.6: a biome colour (RGB555) times a grey light level: m is lv_mul[level], each channel times level / 31 */
 static inline uint16_t tint_mul(uint16_t t, const uint8_t *m)
@@ -315,7 +316,8 @@ static void sort_quads(int n, int dark, int most)
                                                          * fade to black by 12 blocks, so past that none is drawn (great caverns) */
                 if (npick[p] >= (p == PASS_WATER ? MAX_SUBMIT : most)) continue;
                 if (!faces_eye(q, v)) continue;
-                if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */
+                if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && v->dist > (IS_SMALL_PLANT_TEX(QUAD_TEX(q)) ? plant_dist : PLANT_DIST)) continue;   /* grass and
+                                                         * flowers: near only; 0.9: ferns; 1.9.2: Small plants sets how near */
                 if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
                 if (!quad_view_in(&qview, &v->qb, q)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
                 picks[p][npick[p]].q = q;
@@ -944,6 +946,7 @@ static int draw_world(const Scene *sc)
 
     sky_look(sc, &k);
     sky_dim = sc->dark;
+    plant_dist = sc->plant_reach > 0 && sc->plant_reach < 20 ? sc->plant_reach * sc->plant_reach : PLANT_DIST;   /* 1.9.2 */
     if (sc->bright != shade_bright) make_shade(sc->bright);
     if (sc->in_water == 2) { sky[0] = 24; sky[1] = 8; sky[2] = 1; }
     else if (sc->in_water) { sky[0] = 2; sky[1] = 5; sky[2] = 12; }

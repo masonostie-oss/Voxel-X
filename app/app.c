@@ -130,6 +130,7 @@ static struct {
     int clouds;                         /* 0.9.6: 0 off, 1 flat, 2 3D (setting, PC) */
     int smooth;                         /* 0.9.7: smooth lighting (setting, PC; the DSi draws flat) */
     int mipmaps;                        /* 1.3.2: smooth far textures (setting, PC): mipmaps, so far land doesn't shimmer */
+    int plants_near;                    /* 1.9.2: Small plants (setting): 0 Far, 1 Near */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
@@ -941,6 +942,7 @@ static void load_settings(void)
     A.clouds = 2;                                       /* 0.9.6 */
     A.smooth = 1;                                       /* 0.9.7 */
     A.mipmaps = 1;                                      /* 1.3.2 */
+    A.plants_near = 0;                                  /* 1.9.2 */
     A.moving = 1; A.user[0] = 0;                        /* 1.2 */
     sound_set_volume(A.vol_master, A.vol_music, A.vol_fx);
     sound_set_surroundings(A.vol_amb);                  /* 1.7.6 */
@@ -981,6 +983,7 @@ static void load_settings(void)
         if (sscanf(line, "clouds=%d", &v) == 1 && v >= 0 && v <= 2) A.clouds = v;   /* 0.9.6 */
         if (sscanf(line, "smooth=%d", &v) == 1) A.smooth = !!v;   /* 0.9.7 */
         if (sscanf(line, "mipmaps=%d", &v) == 1) A.mipmaps = !!v;   /* 1.3.2 */
+        if (sscanf(line, "plants=%d", &v) == 1) A.plants_near = !!v;   /* 1.9.2 */
         if (sscanf(line, "movingmenu=%d", &v) == 1) A.moving = !!v;   /* 1.2 */
         if (!strncmp(line, "username=", 9)) {
             int i;
@@ -1036,6 +1039,7 @@ static void store_settings(void)
     fprintf(f, "particles=%d\n", A.particles);        /* 0.9.6; 1.8: the DSi's too */
     fprintf(f, "clouds=%d\n", A.clouds);              /* 0.9.6 */
     if (!A.p.is_ds) fprintf(f, "smooth=%d\nmipmaps=%d\n", A.smooth, A.mipmaps);   /* 0.9.7; 1.3.2 */
+    fprintf(f, "plants=%d\n", A.plants_near);         /* 1.9.2 */
     if (!A.p.is_ds) fprintf(f, "pad_look=%d\npad_invert=%d\nrumble=%d\n", A.pad_look, A.pad_invert, A.pad_rumble);   /* 0.9.2 */
     if (!A.p.is_ds) {                                   /* 0.9: the DSi's buttons are fixed */
         int a;
@@ -1059,7 +1063,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_SMOOTH,
        S_MOVING,                                    /* 0.9.7: smooth lighting (PC) */
        S_MIPMAPS,                                   /* 1.3.2: smooth far textures (PC) */
-       S_SURROUND, S_COUNT };                       /* 1.7.6: the surroundings' volume */
+       S_SURROUND,                                  /* 1.7.6: the surroundings' volume */
+       S_PLANTS, S_COUNT };                         /* 1.9.2: small plants far or near only */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -1090,11 +1095,13 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* 1.2: the scene behind the menus moves */
     ON_PC,              /* 1.3.2: smooth far textures (the DSi has no mipmaps) */
     ON_PC | ON_DSI,     /* 1.7.6: the surroundings' volume */
+    ON_PC | ON_DSI,     /* 1.9.2: small plants */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
 static const char *const PART_NAME[3] = { "All", "Fewer", "Off" };   /* 0.9.6: FX_ALL, FX_FEWER, FX_OFF */
 static const char *const CLOUDS_NAME[3] = { "Off", "Flat", "3D" };   /* 0.9.6 */
+static const char *const PLANTS_NAME[2] = { "Far", "Near" };        /* 1.9.2 */
 static const char *const ONOFF_NAME[2] = { "On", "Off" };          /* 1.8: the DSi's particles */
 
 static int setting_shown(int k)
@@ -3357,6 +3364,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_WORLD,                                          /* 1.2: moving menus (Video is full) */
     CAT_GRAPHICS,                                       /* 1.3.2: smooth far textures */
     CAT_AUDIO,                                          /* 1.7.6: surroundings */
+    CAT_GRAPHICS,                                       /* 1.9.2: small plants */
 };
 /* 1.3.2: on the PC, Graphics holds the view and how the world is drawn, with Low, Medium and High at its top */
 static int setting_cat(int k)
@@ -3367,13 +3375,13 @@ static int setting_cat(int k)
 enum { PRESET_LOW, PRESET_MEDIUM, PRESET_HIGH, PRESET_CUSTOM };
 static const char *const PRESET_NAME[4] = { "Low", "Medium", "High", "Custom" };
 /* view, particles, clouds, smooth lighting, smooth far textures; Medium is how a new game starts */
-static const uint8_t PRESET[3][5] = { { 4, FX_FEWER, 1, 0, 0 }, { 6, FX_ALL, 2, 1, 1 }, { 10, FX_ALL, 2, 1, 1 } };
+static const uint8_t PRESET[3][6] = { { 4, FX_FEWER, 1, 0, 0, 1 }, { 6, FX_ALL, 2, 1, 1, 0 }, { 10, FX_ALL, 2, 1, 1, 0 } };   /* 1.9.2: and small plants */
 static int preset_now(void)
 {
     int i;
     for (i = 0; i < 3; i++)
         if (A.view == PRESET[i][0] && A.particles == PRESET[i][1] && A.clouds == PRESET[i][2] && A.smooth == PRESET[i][3]
-            && A.mipmaps == PRESET[i][4]) return i;
+            && A.mipmaps == PRESET[i][4] && A.plants_near == PRESET[i][5]) return i;
     return PRESET_CUSTOM;
 }
 static const char *const DSVIEW_NAME[3] = { "24", "32", "Auto" };   /* 1.2.4: Auto keeps 30 frames a second */
@@ -3462,6 +3470,7 @@ static int setting_value(int k)
     case S_SMOOTH: return A.smooth;                 /* 0.9.7 */
     case S_MOVING: return A.moving;                 /* 1.2 */
     case S_MIPMAPS: return A.mipmaps;               /* 1.3.2 */
+    case S_PLANTS: return A.plants_near;            /* 1.9.2 */
     default:       return 0;
     }
 }
@@ -3533,6 +3542,9 @@ static int setting_row(Canvas *c, int ox, int k, int y)
         text(c, px + 3, y + 4, "Particles", COL(30, 30, 30), 1);
         if (A.p.is_ds) return segments(c, r, y, ONOFF_NAME, 2, v == FX_OFF) ? FX_OFF : FX_ALL;   /* 1.8 */
         return FX_ALL - segments(c, r, y, PART_NAME, 3, FX_ALL - v);
+    case S_PLANTS:                                      /* 1.9.2 */
+        text(c, px + 3, y + 4, "Small plants", COL(30, 30, 30), 1);
+        return segments(c, r, y, PLANTS_NAME, 2, v);
     case S_CLOUDS:                                      /* 0.9.6 */
         text(c, px + 3, y + 4, "Clouds", COL(30, 30, 30), 1);
         if (A.p.is_ds) return segments(c, r, y, CLOUDS_NAME, 2, v != 0);   /* 1.8: flat or off */
@@ -3637,7 +3649,7 @@ static void settings_screen(Canvas *bot, int back)
         if (pick != was && pick != PRESET_CUSTOM) {
             const uint8_t *p = PRESET[pick];
             int view = A.view;
-            A.view = p[0]; A.particles = p[1]; A.clouds = p[2]; A.mipmaps = p[4];
+            A.view = p[0]; A.particles = p[1]; A.clouds = p[2]; A.mipmaps = p[4]; A.plants_near = p[5];
             if (A.smooth != p[3]) { A.smooth = p[3]; smooth_apply(); }
             if (view != A.view && A.settings_back == ST_PAUSE) toast("View changes when you next open a world");
             store_settings();
@@ -3695,6 +3707,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_SMOOTH: A.smooth = nv; smooth_apply(); break;   /* 0.9.7 */
     case S_MOVING: A.moving = nv; break;            /* 1.2 */
     case S_MIPMAPS: A.mipmaps = nv; break;          /* 1.3.2 */
+    case S_PLANTS: A.plants_near = nv; break;       /* 1.9.2 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -4061,6 +4074,7 @@ static int pano_app_scene(Scene *s)
     s->pitch = -500;
     s->clouds = A.clouds;
     s->mipmaps = !A.p.is_ds && A.mipmaps;               /* 1.3.2 */
+    s->plant_reach = A.plants_near ? 10 : A.p.is_ds ? 20 : 0;   /* 1.9.2 */
     s->bright = A.bright;
     s->cloud_add = (uint32_t)A.pano_ms / 50;
     s->tick_part = (A.pano_ms % 50) * FX_ONE / 50;
@@ -5060,6 +5074,7 @@ void app_scene(Scene *s)
     s->tick_part = t > FX_ONE - 1 ? FX_ONE - 1 : t < 0 ? 0 : t;
     s->clouds = A.p.is_ds ? A.clouds != 0 : A.clouds;   /* 1.8: the DSi's can be off */
     s->mipmaps = !A.p.is_ds && A.mipmaps;               /* 1.3.2 */
+    s->plant_reach = A.plants_near ? 10 : A.p.is_ds ? 20 : 0;   /* 1.9.2 */
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;
     s->arrows = A.sim.arrow;

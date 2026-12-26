@@ -249,7 +249,7 @@ static void gl_setup(void)
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, TH, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         }
     }
-    lists = glGenLists(SLOTS * 2);
+    lists = glGenLists(SLOTS * 3);                  /* 1.9.2: the ground, water, and small plants */
     sky_setup();                                    /* 0.9.6 */
 }
 
@@ -295,6 +295,12 @@ static float corner_lum(const SmoothCorner *k, int dark, int flat)
 
 /* 0.7.3: sort the quads by texture once (a counting sort), then build both lists in one walk each.
  * 0.9.7: with smooth lighting each corner of a block's face takes its own light (quad_smooth) */
+/* 1.9.2: water 0 is the ground without small plants, 1 the water, 2 the small plants alone (Small plants: Near draws them
+ * only near) */
+static int list_has(int t, int water)
+{
+    return t == T_WATER ? water == 1 : IS_SMALL_PLANT_TEX(t) ? water == 2 : water == 0;
+}
 static void compile(const World *w, const Column *col, int sy, const SecSlot *s, GLuint list, int water, int dark)
 {
     static const float shade[6] = { 0.80f, 0.80f, 1.00f, 0.50f, 0.65f, 0.65f };
@@ -306,7 +312,7 @@ static void compile(const World *w, const Column *col, int sy, const SecSlot *s,
     memset(start, 0, sizeof(start));
     for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
         t = QUAD_TEX(&c->q[i]);                         /* 1.3.1: 9 bits */
-        if (t < T_COUNT && (t == T_WATER) == water) { start[t + 1]++; n++; }
+        if (t < T_COUNT && list_has(t, water)) { start[t + 1]++; n++; }
     }
     if (n > order_cap) {
         const Quad **o = (const Quad **)realloc((void *)order, sizeof(*order) * (size_t)n);
@@ -316,7 +322,7 @@ static void compile(const World *w, const Column *col, int sy, const SecSlot *s,
     for (t = 0; t < T_COUNT; t++) { start[t + 1] += start[t]; fill[t] = start[t]; }
     if (n) for (c = s->mesh; c; c = c->next) for (i = 0; i < c->n; i++) {
         t = QUAD_TEX(&c->q[i]);
-        if (t < T_COUNT && (t == T_WATER) == water) order[fill[t]++] = &c->q[i];
+        if (t < T_COUNT && list_has(t, water)) order[fill[t]++] = &c->q[i];
     }
     glNewList(list, GL_COMPILE);
     for (t = 0; n && t < T_COUNT; t++) {
@@ -1043,8 +1049,9 @@ static void draw_world(const Scene *sc, int *quads)
         /* the sections around the eye are always rebuilt at once: they hold the player's own edits */
         if (i && stale_d[i] > 24 * 24 && usec_now() - t0 > 5000) break;
         fresh = !(cache_ok[id] && cache_col[id] == c->serial);
-        compile(w, c, ID_SY(id), s, lists + id * 2, 0, sc->dark);   /* 0.9.7: the world and section, for smooth lighting */
-        compile(w, c, ID_SY(id), s, lists + id * 2 + 1, 1, sc->dark);
+        compile(w, c, ID_SY(id), s, lists + id * 3, 0, sc->dark);   /* 0.9.7: the world and section, for smooth lighting */
+        compile(w, c, ID_SY(id), s, lists + id * 3 + 1, 1, sc->dark);
+        compile(w, c, ID_SY(id), s, lists + id * 3 + 2, 2, sc->dark);   /* 1.9.2 */
         cache_rev[id] = s->rev;
         cache_dark[id] = (signed char)key;
         cache_col[id] = c->serial;
@@ -1057,7 +1064,11 @@ static void draw_world(const Scene *sc, int *quads)
             Column *c = &w->cols[ID_COL(visible[i])];
             glPushMatrix();
             glTranslatef(c->cx * 16 - ex, ID_SY(visible[i]) * 16 - ey, c->cz * 16 - ez);
-            glCallList(lists + visible[i] * 2 + pass);
+            glCallList(lists + visible[i] * 3 + pass);
+            if (!pass) {                                 /* 1.9.2: the small plants, unless they're too far for Small plants */
+                float px = c->cx * 16 + 8 - ex, py = ID_SY(visible[i]) * 16 + 8 - ey, pz = c->cz * 16 + 8 - ez;
+                if (!sc->plant_reach || px * px + py * py + pz * pz <= (float)(sc->plant_reach * sc->plant_reach)) glCallList(lists + visible[i] * 3 + 2);
+            }
             glPopMatrix();
         }
     }
