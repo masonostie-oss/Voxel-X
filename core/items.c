@@ -703,7 +703,7 @@ NUM_TABLE Recipe RECIPES[] = {
     /* 1.6.3 */
     R1(B_BONE_BLOCK,           1, 1, I_BONE_MEAL, 9),
     R1(I_BONE_MEAL,            9, 0, B_BONE_BLOCK, 1),
-    R1(B_ICE,                  9, 0, B_PACKED_ICE, 1),        /* 1.7.3 */
+    R1(B_PACKED_ICE,           1, 1, B_ICE, 9),               /* 1.7.3: nine ice pressed into one */
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
