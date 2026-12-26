@@ -3,7 +3,6 @@
 #include "core.h"
 
 #include "prof.h"
-#ifdef TIMING
 uint32_t (*prof_clock)(void);
 uint32_t prof_us[P_N];
 static int gen_section_t(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
@@ -17,7 +16,6 @@ static void mesh_section_t(World *w, Column *c, int sy) { PROF(P_MESH, mesh_sect
 #define light_step light_step_t
 #define tint_column tint_column_t
 #define mesh_section mesh_section_t
-#endif
 #include <string.h>
 
 size_t world_mem_size(int radius, int chunks)

@@ -5,6 +5,7 @@
 #include "../app/pano.h"
 #include "../app/audio.h"
 #include "../core/sim_int.h"
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2438,6 +2439,70 @@ static void item_screens(void)
     printf("1.2.5 item screens: craft by tap, needs a table, parts, Ready, quick make, other way, creative slots\n");
 }
 
+/* 1.9: the DSi's speed test plays by itself in a world of its own, writes speedtest.txt, shows its results until a
+ * button, and leaves the worlds and the statistics as they were */
+static int count_worlds(void)
+{
+    DIR *d = opendir("build/t_app/saves");
+    struct dirent *e;
+    int n = 0;
+    while (d && (e = readdir(d)) != NULL) if (e->d_name[0] != '.') n++;
+    if (d) closedir(d);
+    return n;
+}
+static long file_size(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    long n;
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END); n = ftell(f); fclose(f);
+    return n;
+}
+static void test_speedtest19(const Platform *p)
+{
+    int worlds, i;
+    long stats;
+    char line[400];
+    FILE *f;
+    Input in;
+    app_init(p);
+    frame(NULL);
+    worlds = count_worlds();
+    stats = file_size("build/t_app/stats.txt");
+    remove("build/t_app/speedtest.txt");
+    tap_settings();
+    tab(3);                                          /* World: parity check and its line, moving menus, then this */
+    tap(232, row_y(3));                              /* Speed test: Run */
+    for (i = 0; i < 30000 && file_size("build/t_app/speedtest.txt") < 0; i++) frame(NULL);
+    CHECK(file_size("build/t_app/speedtest.txt") > 0);
+    CHECK(count_worlds() == worlds);
+    CHECK(file_size("build/t_app/speedtest") < 0 && !opendir("build/t_app/speedtest"));
+    CHECK(file_size("build/t_app/stats.txt") == stats);
+    f = fopen("build/t_app/speedtest.txt", "r");
+    CHECK(f);
+    i = 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (strstr(line, "now, Walk:") || strstr(line, "now, Run:") || strstr(line, "now, Fly new:") || strstr(line, "now, Fly back:")
+            || strstr(line, "as 1.8, Walk:") || strstr(line, "as 1.8, Fly back:")) i++;
+        if (strstr(line, "stopped")) i = -100;
+    }
+    fclose(f);
+    CHECK(i == 6);
+    for (i = 0; i < 20; i++) frame(NULL);            /* the results stay */
+    CHECK(!app_wants_mouse());
+    {
+        FILE *g = fopen("build/t_app/speedtest.raw", "wb");
+        CHECK(g);
+        fwrite(bot_px, 2, 256 * 192, g);
+        fclose(g);
+    }
+    memset(&in, 0, sizeof(in));
+    in.pressed = K_OK;
+    frame(&in);
+    settings_back();
+    printf("speed test ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -2890,6 +2955,7 @@ int main(int argc, char **argv)
     test_looks097(&p);                               /* 0.9.7 */
     test_stores097(&p);                              /* 0.9.7 */
     test_menus12(&p);                                /* 1.2, the new menus */
+    if (is_ds) test_speedtest19(&p);                 /* 1.9 */
     if (!is_ds) test_sharp132();                     /* 1.3.2 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */
 

@@ -20,7 +20,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.8"
+#define VERSION "1.9"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -29,7 +29,8 @@ enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_STATS,
        ST_PROFILE, ST_TYPE,
        ST_UNLIMIT,
-       ST_RULES };                                     /* 1.2.3: make a Limited world Unlimited */                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
+       ST_RULES,
+       ST_SPEEDTEST };                                 /* 1.9: the speed test's results */                                     /* 1.2.3: make a Limited world Unlimited */                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
 
 #define MAX_ENTRIES 96
 #define FOCUS_MAX 160                   /* 0.9.2: focusable areas a screen keeps for the d-pad */
@@ -47,10 +48,10 @@ static struct {
     uint8_t latch;                    /* SIM_* presses waiting for the next tick */
     int state, settings_back, msg_back;
     int frame, ms_total;
-    int dirty, shown_state;           /* which canvases changed this frame */
+    int dirty, shown_state;           /* which canvases changed this frame (1 top, 2 bottom; 1.9: 8, only its map) */
     int readonly;                     /* world holds data from a newer build: never overwrite it */
     uint32_t seen_damaged;
-    uint32_t top_sig, bot_sig;
+    uint32_t top_sig, bot_sig, map_sig;
 
     /* input / widgets */
     const Input *in;
@@ -135,6 +136,7 @@ static struct {
     int steady;                         /* 1.9.3: Frame pace (setting, DSi): 0 Free, 1 Steady */
     int most_fps;                       /* 1.9.4: Most frames (setting, PC): 60, 120, 144 or Free */
     int calm;                           /* 1.9.5: Far pictures (setting, DSi): 0 Sharp, 1 Calm */
+    int old_way;                        /* 1.9: the speed test's second run: the DSi as 1.8 did it, to compare */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
@@ -167,9 +169,18 @@ static void fill(Canvas *c, int x, int y, int w, int h, uint16_t col)
     if (y < 0) { h += y; y = 0; }
     if (x + w > c->w) w = c->w - x;
     if (y + h > c->h) h = c->h - y;
+    if (w <= 0) return;
     for (j = 0; j < h; j++) {
         uint16_t *p = c->px + (y + j) * c->w + x;
-        for (i = 0; i < w; i++) p[i] = col;
+        int n = w;
+        if (n >= 8) {                                 /* 1.9: two pixels a store, which the DSi does in one go */
+            uint32_t two = col | (uint32_t)col << 16, *q;
+            if ((uintptr_t)p & 2) { *p++ = col; n--; }
+            for (q = (uint32_t *)(void *)p, i = n >> 1; i > 0; i--) *q++ = two;
+            p += n & ~1;
+            n &= 1;
+        }
+        for (i = 0; i < n; i++) p[i] = col;
     }
 }
 
@@ -579,6 +590,14 @@ static int button_lit(Canvas *c, int x, int y, int w, int h, const char *label, 
 static int button(Canvas *c, int x, int y, int w, int h, const char *label)
 {
     return button_lit(c, x, y, w, h, label, 0);
+}
+
+/* 1.9: a button that is already on the screen as it should be: only its tap */
+static int button_hit(int x, int y, int w, int h)
+{
+    int on, hit = hit_area(x, y, w, h, &on);
+    if (hit) sound_click();
+    return hit;
 }
 
 /* 0.9.2: a small button whose tap area is bigger than its face (w by h around it), for the stylus */
@@ -1079,7 +1098,8 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_PLANTS,                                    /* 1.9.2: small plants far or near only */
        S_PACE,                                      /* 1.9.3: the DSi's frame pace */
        S_MOSTFPS,                                   /* 1.9.4: the PC's most frames a second */
-       S_FARPIC, S_COUNT };                         /* 1.9.5: the DSi's far pictures */
+       S_FARPIC,                                    /* 1.9.5: the DSi's far pictures */
+       S_SPEEDTEST, S_COUNT };                      /* 1.9: the speed test (from the title) */
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -1114,6 +1134,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_DSI,             /* 1.9.3: frame pace (the PC has vsync) */
     ON_PC,              /* 1.9.4: most frames a second (the DSi has its frame pace) */
     ON_DSI,             /* 1.9.5: far pictures (the PC has smooth far textures) */
+    ON_DSI,             /* 1.9: the speed test (from the title) */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -1132,7 +1153,7 @@ static int setting_shown(int k)
     if (k == S_FULL && !A.p.set_fullscreen) return 0;
     if (k == S_VSYNC && !A.p.set_vsync) return 0;
     if (k == S_RECORD) return A.settings_back == ST_PAUSE;
-    if (k == S_PARITY) return A.settings_back == ST_TITLE;
+    if (k == S_PARITY || k == S_SPEEDTEST) return A.settings_back == ST_TITLE;
     return 1;
 }
 
@@ -1415,6 +1436,7 @@ static void create_world(void)
 }
 
 static void screen_tick(int op, int a, int b, int craft);
+static void bench_start(void);
 static void open_world(const char *folder)
 {
     char root[SAVE_PATH_MAX], dir[SAVE_PATH_MAX];
@@ -2323,64 +2345,17 @@ static void draw_dial(Canvas *c, int x, int y, item_t it)
 }
 
 static uint32_t mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+static uint32_t prof_screens0;                  /* 1.9: when this frame's screens began (speed test) */
 
-#ifdef TIMING
-/* 1.9: the timing build. Each second: every part's average and worst in tenths of a ms, the whole frame's last */
-static uint32_t prof_screens0, prof_sum[P_N + 1], prof_max[P_N + 1], prof_frames, prof_rev;
-static uint16_t prof_avg_show[P_N + 1], prof_max_show[P_N + 1];
-void app_prof_frame(uint32_t frame_us)
-{
-    uint32_t parts = 0;
-    int k;
-    for (k = 0; k < P_N; k++) if (k != P_OTHER) parts += prof_us[k];
-    prof_us[P_OTHER] = frame_us > parts ? frame_us - parts : 0;
-    for (k = 0; k <= P_N; k++) {
-        uint32_t v = k == P_N ? frame_us : prof_us[k];
-        prof_sum[k] += v;
-        if (v > prof_max[k]) prof_max[k] = v;
-        if (k < P_N) prof_us[k] = 0;
-    }
-    prof_frames++;
-}
-static void prof_publish(void)
-{
-    int k;
-    if (!prof_frames) return;
-    for (k = 0; k <= P_N; k++) {
-        uint32_t a = prof_sum[k] / prof_frames / 100, m = prof_max[k] / 100;
-        prof_avg_show[k] = (uint16_t)(a > 9999 ? 9999 : a);
-        prof_max_show[k] = (uint16_t)(m > 9999 ? 9999 : m);
-        prof_sum[k] = prof_max[k] = 0;
-    }
-    prof_frames = 0;
-    prof_rev++;
-}
-static void prof_draw(Canvas *c)
-{
-    static const char *const NAME[P_N + 1] = { "land", "light", "colours", "faces", "game", "saving", "screens", "scene",
-                                               "drawing", "the rest", "frame" };
-    char buf[48];
-    int k;
-    text(c, 3, 13, "ms a frame: average, worst", COL(31, 31, 22), 1);
-    for (k = 0; k <= P_N; k++) {
-        snprintf(buf, sizeof(buf), "%-8s %3d.%d %4d.%d", NAME[k], prof_avg_show[k] / 10, prof_avg_show[k] % 10,
-                 prof_max_show[k] / 10, prof_max_show[k] % 10);
-        text(c, 3, 23 + k * 9, buf, k == P_N ? COL(31, 31, 22) : COL(31, 31, 31), 1);
-    }
-}
-#endif
 
 /* The DS keeps its canvases between frames and only redraws what changed. */
 static void game_redraw(Canvas *top, Canvas *bot, int fresh)
 {
-    uint32_t t = 2166136261u, b = 2166136261u;
+    uint32_t t = 2166136261u, b = 2166136261u, m = 2166136261u;
     const char *s;
     int i;
     if (A.show_fps) t = mix(mix(mix(mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads), A.w.lost_light), A.w.lost_quads), (uint32_t)A.worst);
     t = mix(t, (uint32_t)A.readonly);
-#ifdef TIMING
-    t = mix(t, prof_rev);
-#endif
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
     t = mix(mix(mix(mix(t, A.sim.health), A.sim.food), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
     t = mix(t, (uint32_t)sim_armor(&A.sim));
@@ -2388,21 +2363,28 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     for (i = 0; i < HOTBAR_N; i++)
         b = mix(mix(mix(b, A.sim.inv.s[i].item), A.sim.inv.s[i].count), A.sim.inv.s[i].used);
     b = mix(b, (uint32_t)(A.in->ptr_down | (A.was_down << 1)));
-    /* 0.7.5: map, coordinates, facing and wear; the map redraws when you move a block or a column changes */
-    b = mix(mix(mix(mix(b, (uint32_t)map_mode()), (uint32_t)A.zoom_on), map_gen), ((A.sim.pl.yaw + 1024) >> 11));
+    /* 0.7.5: map, coordinates, facing and wear; the map redraws when you move a block or a column changes. 1.9: on the
+     * DSi those (in m) redraw only the map and the coordinates, not the whole bottom screen */
+    b = mix(mix(b, (uint32_t)map_mode()), (uint32_t)A.zoom_on);
+    m = mix(mix(m, map_gen), ((A.sim.pl.yaw + 1024) >> 11));
     if (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK) b = mix(b, (uint32_t)dial_angle(sim_held(&A.sim)) >> 10);   /* 0.8 */
     if (holding_map()) {                                /* 0.8.3: the held map redraws when it learns something */
         const MapData *hm = held_map();
         b = mix(mix(b, held_map_id()), hm ? hm->rev : 0);
     }
-    b = mix(mix(mix(b, (uint32_t)fx_floor(A.sim.pl.x)), (uint32_t)fx_floor(A.sim.pl.y)), (uint32_t)fx_floor(A.sim.pl.z));
+    m = mix(mix(mix(m, (uint32_t)fx_floor(A.sim.pl.x)), (uint32_t)fx_floor(A.sim.pl.y)), (uint32_t)fx_floor(A.sim.pl.z));
     for (i = 0; i < ARMOR_N; i++) b = mix(mix(b, A.sim.armor[i].item), A.sim.armor[i].used);
+    if (!A.p.is_ds || holding_map() || A.old_way) b = mix(b, m);   /* a held map shows where you are on it */
     A.dirty = (fresh || !A.p.is_ds || t != A.top_sig ? 1 : 0) | (fresh || !A.p.is_ds || b != A.bot_sig ? 2 : 0);
+    if (!(A.dirty & 2) && m != A.map_sig) A.dirty |= 2 | 8;     /* 8: only the map and the coordinates changed */
     A.top_sig = t;
     A.bot_sig = b;
+    A.map_sig = m;
     if (A.p.is_ds) {
         if (A.dirty & 1) memset(top->px, 0, (size_t)top->w * top->h * 2);
-        if (A.dirty & 2) fill(bot, 0, 0, bot->w, bot->h, COL(4, 5, 6));
+        if (A.dirty & 8) {
+            fill(bot, 112, 7, 82, 21, COL(4, 5, 6));    /* the coordinates; draw_map fills its own frame */
+        } else if (A.dirty & 2) fill(bot, 0, 0, bot->w, bot->h, COL(4, 5, 6));
     }
 }
 
@@ -2502,22 +2484,23 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     A.since_save += ms;
     if (A.since_save > 60000) { int saved; PROF(P_SAVE, saved = checkpoint()); if (saved) toast("Saved"); }
 
-#ifdef TIMING
     prof_screens0 = prof_clock ? prof_clock() : 0;
-#endif
     game_redraw(top, bot, fresh);
     if (A.p.is_ds) {
+        int whole = ((A.dirty & 2) && !(A.dirty & 8)) || A.old_way;   /* 1.9: the buttons and the rest only when they change */
         A.focus = -1;                                   /* no d-pad focus in game */
-        if (button(bot, 6, 6, 56, 22, "Menu")) open_menu = 1;
-        if (button(bot, 64, 6, 46, 22, A.zoom_on ? "Zoom*" : "Zoom")) A.zoom_on = !A.zoom_on;   /* 0.7.5 */
-        if (button(bot, 194, 6, 56, 22, "Items")) open_craft = 1;
+        if (whole ? button(bot, 6, 6, 56, 22, "Menu") : button_hit(6, 6, 56, 22)) open_menu = 1;
+        if (whole ? button(bot, 64, 6, 46, 22, A.zoom_on ? "Zoom*" : "Zoom") : button_hit(64, 6, 46, 22)) A.zoom_on = !A.zoom_on;   /* 0.7.5 */
+        if (whole ? button(bot, 194, 6, 56, 22, "Items") : button_hit(194, 6, 56, 22)) open_craft = 1;
         A.focus = -1;
         if (A.dirty & 2) {
             snprintf(buf, sizeof(buf), "%d %d", (int)fx_floor(A.sim.pl.x), (int)fx_floor(A.sim.pl.z));
             text(bot, 113, 8, buf, COL(26, 28, 30), 1);          /* where you are, x and z, */
             snprintf(buf, sizeof(buf), "Y %d  %s", (int)fx_floor(A.sim.pl.y), facing());
             text(bot, 113, 18, buf, COL(26, 28, 30), 1);         /* then height and facing */
-            if (map_mode() == 2) {                      /* map off: the old hints */
+            if (!whole) {                               /* 1.9: only the map, and the coordinates above */
+                if (map_mode() != 2) draw_map(bot, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h(), map_mode() == 1 ? 2 : 1);
+            } else if (map_mode() == 2) {                      /* map off: the old hints */
                 centred(bot, 62, "Drag here to look", COL(20, 22, 24), 1);
                 centred(bot, 82, A.sim.creative ? "R break   L place   A jump" : "Hold R dig   L place/use", COL(16, 18, 20), 1);
                 centred(bot, 96, "X / Y change slot", COL(16, 18, 20), 1);
@@ -2580,13 +2563,10 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         toast_draw(top, A.p.is_ds ? 168 : A.sim.creative ? 152 : HOT_Y - 42);
     }
     if (A.dirty & 1) draw_status(top);
-    if (A.dirty & 2) draw_hotbar(bot);
-    if ((A.dirty & 2) && (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK))   /* 0.8: its dial, beside the hotbar */
+    if ((A.dirty & 2) && !(A.dirty & 8)) draw_hotbar(bot);
+    if ((A.dirty & 2) && !(A.dirty & 8) && (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK))   /* 0.8: its dial, beside the hotbar */
         draw_dial(bot, hot_x(bot) + HOTBAR_N * 20 + 4, HOT_Y + 1, sim_held(&A.sim));
-#ifdef TIMING
     if (prof_clock) prof_us[P_SCREENS] += prof_clock() - prof_screens0;
-    if (A.show_fps && A.p.is_ds) prof_draw(top);
-#endif
 
     if (in->pressed & K_PAUSE) open_menu = 1;
     if (in->pressed & K_CRAFT) open_craft = 1;
@@ -3446,6 +3426,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_GRAPHICS,                                       /* 1.9.3: frame pace */
     CAT_VIDEO,                                          /* 1.9.4: most frames, beside vsync */
     CAT_GRAPHICS,                                       /* 1.9.5: far pictures */
+    CAT_WORLD,                                          /* 1.9: the speed test */
 };
 /* 1.3.2: on the PC, Graphics holds the view and how the world is drawn, with Low, Medium and High at its top */
 static int setting_cat(int k)
@@ -3658,8 +3639,8 @@ static int setting_row(Canvas *c, int ox, int k, int y)
         snprintf(buf, sizeof(buf), "%s: %d%%", k == S_MASTER ? "Master" : k == S_MUSIC ? "Music" : k == S_SURROUND ? "Surroundings" : "Effects", v);
         text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
         return slider(c, r - 78, y, v, 0, 100, 10);
-    default:                                            /* parity check: an action */
-        text(c, px + 3, y + 4, "Parity check", COL(30, 30, 30), 1);
+    default:                                            /* parity check, speed test: an action */
+        text(c, px + 3, y + 4, k == S_SPEEDTEST ? "Speed test" : "Parity check", COL(30, 30, 30), 1);
         return button(c, r - 40, y + 1, 40, 16, "Run");
     }
 }
@@ -3776,11 +3757,12 @@ static void settings_screen(Canvas *bot, int back)
         int v;
         if (!setting_shown(k) || setting_cat(k) != A.set_tab) continue;
         v = setting_row(bot, ox, k, SET_ROW_Y(row));
-        if (k == S_PARITY ? v : v != setting_value(k)) { pressed = k; nv = v; }
+        if (k == S_PARITY || k == S_SPEEDTEST ? v : v != setting_value(k)) { pressed = k; nv = v; }
         row++;
-        if (k == S_PARITY || k == S_RECORD) {           /* a line on what it does */
+        if (k == S_PARITY || k == S_RECORD || k == S_SPEEDTEST) {   /* a line on what it does */
             label_at(bot, ox + SET_PX + 4, SET_ROW_Y(row) + 4,
-                 k == S_PARITY ? "Runs the PC and DSi match check" : "Keeps replay.orp in this world",
+                 k == S_PARITY ? "Runs the PC and DSi match check" : k == S_SPEEDTEST ? "Plays by itself, about 3 minutes"
+                 : "Keeps replay.orp in this world",
                  COL(22, 22, 23));
             row++;                                      /* 0.9.6: the next row goes below it (Particles) */
         }
@@ -3856,7 +3838,8 @@ static void settings_screen(Canvas *bot, int back)
     default: break;
     }
     /* 0.7.5: kept at once, not only on Back, so closing the window or turning the DSi off keeps the change */
-    if (pressed >= 0 && pressed != S_RECORD && pressed != S_PARITY) store_settings();
+    if (pressed == S_SPEEDTEST) bench_start();
+    if (pressed >= 0 && pressed != S_RECORD && pressed != S_PARITY && pressed != S_SPEEDTEST) store_settings();
     if (A.state != ST_SETTINGS) return;
     if (button(bot, ox + SET_TAB_X, 168, SET_TAB_W, 20, "Back") || back) {
         store_settings();
@@ -4760,6 +4743,219 @@ static void delete_screen(Canvas *bot, int back)
     else if (r == 2) message(ST_WORLDS, "World deleted. Other files", "in its folder were kept.", "");
 }
 
+
+/* ---------------------------------------------------------------- 1.9: the speed test (DSi, Settings > World, from the title)
+ * It plays by itself in a world of its own (the data folder's speedtest, never in the worlds list, deleted after): the
+ * same seed, start and route every time, timed by the game's ticks so a slow frame does not change where it goes. Walk
+ * 15 s, run 15 s, fly 20 s over new land, then 20 s back. Then it all again the way 1.8 did it (old_way), from a new
+ * world, to compare. Each frame adds into a few totals; nothing is written until the end: speedtest.txt beside
+ * settings.txt, and one still results screen until a button is pressed */
+#define BENCH_SEED 20261226u
+#define BENCH_PARTS 4
+static const char *const BENCH_PART[BENCH_PARTS] = { "Walk", "Run", "Fly new", "Fly back" };
+static const uint16_t BENCH_TICKS[BENCH_PARTS] = { 300, 300, 400, 400 };
+typedef struct {
+    uint32_t frames, ms, worst, over33, over50;
+    uint32_t part[P_N];                    /* microseconds in each part, all frames */
+    uint32_t slow[P_N], slow_n;            /* and in the frames over 33 ms */
+    uint32_t worst_part[P_N];              /* the worst frame's */
+    int32_t x0, z0, x1, y1, z1;            /* where the part began and ended */
+} BenchRes;
+static struct {
+    int on, pass, part, done, stopped, frames_in, stuck;
+    fx32 last_z;
+    uint32_t part_tick, settle_ms;
+    uint32_t pend[P_N];                    /* the last frame's parts, until its length is known */
+    int have_pend;
+    BenchRes r[2][BENCH_PARTS];
+    Stats keep_all;
+    char file[SAVE_PATH_MAX];
+} B;
+
+static void bench_world(void)
+{
+    char dir[SAVE_PATH_MAX];
+    WorldMeta m;
+    app_world_delete(A.p.data_dir, "speedtest");          /* a test cut short last time */
+    path_join(dir, sizeof(dir), A.p.data_dir, "speedtest");
+    memset(&m, 0, sizeof(m));
+    m.seed = BENCH_SEED; m.creative = 1; m.gen_version = GEN_VERSION;
+    snprintf(m.name, sizeof(m.name), "Speed test");
+    if (MKDIR(dir) || !save_create(&A.save, dir, &m)) {
+        B.on = 0;
+        prof_clock = NULL;
+        message(ST_SETTINGS, "Could not make the test world.", "Check the SD card.", "");
+        return;
+    }
+    start_game();
+    B.part = -1; B.settle_ms = 0; B.have_pend = 0; B.frames_in = 0;
+}
+
+static void bench_start(void)
+{
+    memset(&B, 0, sizeof(B));
+    B.on = 1;
+    B.keep_all = A.stats_all;                            /* the test's walking and flying don't count in your statistics */
+    prof_clock = A.p.usec;
+    A.old_way = 0;
+    bench_world();
+}
+
+static void bench_write(void)
+{
+    FILE *f;
+    char all[SAVE_PATH_MAX];
+    int pass, k, j;
+    static const char *const PN[P_N] = { "land", "light", "colours", "faces", "game", "saving", "screens", "scene",
+                                         "drawing", "the rest" };
+    path_join(B.file, sizeof(B.file), A.p.data_dir, "speedtest.txt");
+    if ((f = fopen(B.file, "a")) == NULL) return;
+    fprintf(f, "Voxel X %s speed test%s\n", VERSION, B.stopped ? " (stopped early)" : "");
+    fprintf(f, "view %d, particles %s, clouds %s, small plants %s, frame pace %s, far pictures %s, brightness %s\n",
+            A.ds_view, A.particles == FX_OFF ? "off" : "on", A.clouds ? "on" : "off", PLANTS_NAME[A.plants_near],
+            PACE_NAME[A.steady], FARPIC_NAME[A.calm], BRIGHT_NAME[A.bright]);
+    for (pass = 0; pass < 2; pass++) for (k = 0; k < BENCH_PARTS; k++) {
+        const BenchRes *r = &B.r[pass][k];
+        if (!r->frames) continue;
+        fprintf(f, "%s, %s: %u frames, %u.%u fps, %u ms a frame, worst %u ms, %u over 33 ms, %u over 50 ms\n",
+                pass ? "as 1.8" : "now", BENCH_PART[k], (unsigned)r->frames, (unsigned)(r->frames * 1000u / (r->ms ? r->ms : 1)),
+                (unsigned)(r->frames * 10000u / (r->ms ? r->ms : 1) % 10), (unsigned)(r->ms / r->frames), (unsigned)r->worst,
+                (unsigned)r->over33, (unsigned)r->over50);
+        fprintf(f, "  from %d %d to %d %d %d\n", (int)r->x0, (int)r->z0, (int)r->x1, (int)r->y1, (int)r->z1);
+        fprintf(f, "  ms a frame in each part (all frames / frames over 33 ms / the worst frame):");
+        for (j = 0; j < P_N; j++)
+            fprintf(f, " %s %u.%u/%u.%u/%u.%u", PN[j], (unsigned)(r->part[j] / r->frames / 1000), (unsigned)(r->part[j] / r->frames / 100 % 10),
+                    (unsigned)(r->slow_n ? r->slow[j] / r->slow_n / 1000 : 0), (unsigned)(r->slow_n ? r->slow[j] / r->slow_n / 100 % 10 : 0),
+                    (unsigned)(r->worst_part[j] / 1000), (unsigned)(r->worst_part[j] / 100 % 10));
+        fprintf(f, "\n");
+    }
+    fprintf(f, "\n");
+    fclose(f);
+    A.stats_all = B.keep_all;                            /* as it was before the test */
+    stats_paths(NULL, all, sizeof(all));
+    stats_save(&A.stats_all, all);
+}
+
+static void bench_end_world(void)
+{
+    leave_game();
+    if (A.playing) { A.playing = 0; world_reset(&A.w, 0, NULL); set_state(ST_TITLE); }   /* not saved: it goes anyway */
+    app_world_delete(A.p.data_dir, "speedtest");
+}
+
+static void bench_finish(int stopped)
+{
+    B.stopped = stopped;
+    bench_end_world();
+    A.old_way = 0;
+    prof_clock = NULL;
+    B.on = 0;
+    B.done = 1;
+    bench_write();
+    set_state(ST_SPEEDTEST);
+}
+
+/* the frame before this one took ms: its parts go into the part of the route it was in */
+static void bench_record(int ms)
+{
+    BenchRes *r;
+    int k;
+    if (!B.have_pend) memset(B.pend, 0, sizeof(B.pend));   /* a platform that doesn't time its frames */
+    if (B.part < 0 || B.part >= BENCH_PARTS || B.frames_in < 2) { B.have_pend = 0; return; }
+    r = &B.r[B.pass][B.part];
+    if (!r->frames) { r->x0 = fx_floor(A.sim.pl.x); r->z0 = fx_floor(A.sim.pl.z); }
+    r->x1 = fx_floor(A.sim.pl.x); r->y1 = fx_floor(A.sim.pl.y); r->z1 = fx_floor(A.sim.pl.z);
+    r->frames++;
+    r->ms += (uint32_t)ms;
+    for (k = 0; k < P_N; k++) r->part[k] += B.pend[k];
+    if ((uint32_t)ms > r->worst) { r->worst = (uint32_t)ms; memcpy(r->worst_part, B.pend, sizeof(r->worst_part)); }
+    if (ms > 33) { r->over33++; r->slow_n++; for (k = 0; k < P_N; k++) r->slow[k] += B.pend[k]; }
+    if (ms > 50) r->over50++;
+    B.have_pend = 0;
+}
+
+void app_prof_frame(uint32_t frame_us)
+{
+    uint32_t parts = 0;
+    int k;
+    for (k = 0; k < P_N; k++) if (k != P_OTHER) parts += prof_us[k];
+    prof_us[P_OTHER] = frame_us > parts ? frame_us - parts : 0;
+    if (B.on) { memcpy(B.pend, prof_us, sizeof(B.pend)); B.have_pend = 1; }
+    memset(prof_us, 0, sizeof(prof_us));
+}
+
+/* this frame's buttons, as the route says; any button or touch of yours stops it */
+static void bench_input(Input *in, int ms)
+{
+    Sim *s = &A.sim;
+    uint32_t t;
+    int stop = (in->pressed || (in->ptr_down && !A.was_down)) && (A.state == ST_GAME || A.state == ST_LOADING) && B.part >= 0;
+    bench_record(ms);
+    memset(in, 0, sizeof(*in));
+    if (stop) { bench_finish(1); return; }
+    if (A.state != ST_GAME) return;
+    B.frames_in++;
+    if (B.part < 0) {                                    /* the start: all the land around made and drawn first */
+        B.settle_ms += (uint32_t)ms;
+        s->pl.flying = 0;
+        if ((world_missing(&A.w) || B.settle_ms < 5000) && B.settle_ms < 30000) return;
+        B.part = 0; B.part_tick = s->ticks; B.frames_in = 0;
+        A.since_save = 0;
+    }
+    t = s->ticks - B.part_tick;
+    if (t >= BENCH_TICKS[B.part]) {
+        if (++B.part == BENCH_PARTS) {                   /* this run is done */
+            if (B.pass == 0) { bench_end_world(); B.pass = 1; A.old_way = 1; bench_world(); }
+            else bench_finish(0);
+            return;
+        }
+        B.part_tick = s->ticks; t = 0; B.frames_in = 0;
+        if (B.part == 2) {                               /* up into the air, high over everything */
+            s->pl.flying = 1;
+            s->pl.y += FXI(30);
+            s->pl.vy = 0;
+        }
+    }
+    in->held = K_UP;
+    if (B.part >= 1) in->held |= K_SPRINT;
+    if (B.part <= 1) {                                   /* along the ground, jumping up steps; a wall or a tree: up over it */
+        s->pl.flying = 0; s->pl.yaw = 0;
+        if (t % 20 == 10) in->pressed = in->held |= K_JUMP;
+        if (s->pl.z - B.last_z < FX_ONE / 64) B.stuck++; else B.stuck = 0;
+        if (B.stuck >= 20 && s->pl.vy == 0) { s->pl.y += FXI(4); s->pl.z += FX_ONE / 2; B.stuck = 0; }
+        B.last_z = s->pl.z;
+    }
+    else { s->pl.flying = 1; s->pl.yaw = (uint16_t)(B.part == 2 ? 16384 : 49152); s->pl.vy = 0; }
+    s->pl.pitch = 0;
+}
+
+static void speedtest_screen(Canvas *bot)
+{
+    char buf[64];
+    int pass, k, y = 6;
+    label(bot, y, B.stopped ? "Speed test (stopped early)" : "Speed test results", COL(31, 31, 22)); y += 12;
+    snprintf(buf, sizeof(buf), "Voxel X %s, view %d", VERSION, A.ds_view);
+    label(bot, y, buf, COL(24, 24, 26)); y += 14;
+    text(bot, 4, y, "            fps worst >33 >50 most", COL(22, 26, 30), 1); y += 10;
+    for (pass = 0; pass < 2; pass++) {
+        text(bot, 4, y, pass ? "As 1.8 did it" : "Now", COL(31, 28, 12), 1); y += 10;
+        for (k = 0; k < BENCH_PARTS; k++) {
+            static const char *const SHORT[P_N] = { "land", "light", "colour", "faces", "game", "save", "screen", "scene", "draw", "rest" };
+            const BenchRes *r = &B.r[pass][k];
+            uint32_t most = 0, j, *from = r->slow_n ? (uint32_t *)r->slow : (uint32_t *)r->part;
+            for (j = 1; j < P_N; j++) if (from[j] > from[most]) most = j;
+            if (!r->frames) snprintf(buf, sizeof(buf), "%-9s  -", BENCH_PART[k]);
+            else snprintf(buf, sizeof(buf), "%-9s %3u %4u %4u %3u %s", BENCH_PART[k], (unsigned)(r->frames * 1000u / (r->ms ? r->ms : 1)),
+                          (unsigned)r->worst, (unsigned)r->over33, (unsigned)r->over50, SHORT[most]);
+            text(bot, 4, y, buf, COL(30, 30, 30), 1); y += 10;
+        }
+        y += 2;
+    }
+    label(bot, 151, "most: the biggest part of the slow frames", COL(18, 20, 22));
+    label(bot, 163, "Saved in voxel-x/speedtest.txt", COL(22, 22, 23));
+    label(bot, 176, "Press any button", COL(31, 31, 22));
+}
+
 static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 {
     char buf[96], full[SAVE_PATH_MAX];
@@ -4888,6 +5084,10 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     case ST_DELETE: delete_screen(bot, back); break;
     case ST_UNLIMIT: unlimit_screen(bot, back); break;
     case ST_RULES: rules_screen(bot, back); break;     /* 1.8.3 */
+    case ST_SPEEDTEST:                                 /* 1.9: until a button or a tap */
+        speedtest_screen(bot);
+        if (in->pressed || A.released) { set_state(ST_SETTINGS); A.settings_back = ST_TITLE; }
+        break;
 
     case ST_MESSAGE:
         for (i = 0; i < 3; i++) label(bot, 70 + i * 16, A.msg[i], COL(31, 31, 31));
@@ -5101,6 +5301,7 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     pad_merge(in);                                      /* 0.9.2: the controller, as keys */
     nav_repeat(ms);
     in = &A.min;
+    if (B.on) bench_input(&A.min, ms);                  /* 1.9: the speed test plays by itself */
     A.in = in;
     A.frame++;
     n_sharp = 0;                                        /* 1.3.2 */
@@ -5246,9 +5447,6 @@ int app_text_clipped(const char **last) { if (last) *last = clip_last; return cl
 void app_set_fps(int fps, int quads)
 {
     A.fps = fps; A.quads = quads; A.worst = A.worst_run; A.worst_run = 0;
-#ifdef TIMING
-    prof_publish();
-#endif
 }
 
 /* ---------------------------------------------------------------- 0.8.3: sign writing and the fishing line for the DSi */

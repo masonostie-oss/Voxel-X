@@ -165,9 +165,7 @@ const char *app_username(void);       /* 1.2 */
 int  app_dirty(void);                 /* bit 0 top, bit 1 bottom changed (DS) */
 void app_suspend(void);               /* save now: lid close, focus loss, exit */
 void app_set_fps(int fps, int quads);
-#ifdef TIMING
-void app_prof_frame(uint32_t frame_us);   /* 1.9: the timing build: a frame's time, before the wait for the screen */
-#endif
+void app_prof_frame(uint32_t frame_us);   /* 1.9: the speed test: a frame's time, before the wait for the screen */
 Sim *app_sim(void);                   /* 0.7.3: for the tests */
 const Stats *app_stats(int all);      /* 0.9.7: for the tests: this world's statistics, or (all) every world's */
 const MapData *app_held_map(void);    /* 0.8.3: for the tests: the map in the hand, NULL if none (or blank) */
