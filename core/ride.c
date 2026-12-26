@@ -43,12 +43,12 @@ static void rails_init(void)
 
 static int solid_cube(const World *w, int32_t x, int32_t y, int32_t z)
 {
-    bid_t id = y >= 0 && y < WORLD_H ? world_get(w, x, y, z) : B_AIR;
+    bid_t id = y >= W_Y0(w) && y < W_Y1(w) ? world_get(w, x, y, z) : B_AIR;
     return BLOCKS[id].solid && BLOCKS[id].opaque;
 }
 static int rail_at(const World *w, int32_t x, int32_t y, int32_t z)
 {
-    return y >= 0 && y < WORLD_H && IS_RAIL(state_base(world_get(w, x, y, z)));
+    return y >= W_Y0(w) && y < W_Y1(w) && IS_RAIL(state_base(world_get(w, x, y, z)));
 }
 static int track_near(const World *w, int32_t x, int32_t y, int32_t z)   /* a rail here, a block up or a block down */
 {
@@ -221,7 +221,7 @@ static int chain_at(const World *w, int32_t x, int32_t y, int32_t z, int dir, in
 {
     bid_t id;
     int s2;
-    if (y < 0 || y >= WORLD_H) return 0;
+    if (y < W_Y0(w) || y >= W_Y1(w)) return 0;
     id = world_get(w, x, y, z);
     if (state_base(id) != B_POWERED_RAIL || !rs_on(id)) return 0;
     s2 = BLOCKS[id].level;
@@ -251,7 +251,7 @@ static int power_part_near(const World *w, int32_t x, int32_t y, int32_t z)   /*
     int k;
     for (k = 0; k < 6; k++) {
         int b;
-        if (y + D[k][1] < 0 || y + D[k][1] >= WORLD_H) continue;
+        if (y + D[k][1] < W_Y0(w) || y + D[k][1] >= W_Y1(w)) continue;
         b = state_base(world_get(w, x + D[k][0], y + D[k][1], z + D[k][2]));
         if (b == B_WIRE || b == B_REDSTONE_TORCH || b == B_LEVER || IS_BUTTON(b) || IS_PLATE(b) || b == B_REPEATER || b == B_DETECTOR_RAIL)
             return 1;
@@ -441,7 +441,7 @@ int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
         Rail rl;
         if (!r->hit) return 0;
         if (BLOCKS[world_get(w, r->x, r->y, r->z)].flags & BF_REPLACE) { x = r->x; y = r->y; z = r->z; }
-        if (y < 1 || y >= WORLD_H) return 1;
+        if (y < W_Y0(w) + 1 || y >= W_Y1(w)) return 1;
         there = world_get(w, x, y, z);
         if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 1;
         if (!solid_cube(w, x, y - 1, z)) return 1;      /* a rail lies on a whole block */
@@ -455,7 +455,7 @@ int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
         RayHit lr = player_raycast_liquid(w, &s->pl);
         int32_t cid = 0;
         if (!(in->press & SIM_PLACE)) return 1;
-        if (!lr.hit || lr.y + 1 >= WORLD_H || !sim_in_area(s, lr.x, lr.z, 1)) return 1;
+        if (!lr.hit || lr.y + 1 >= W_Y1(w) || !sim_in_area(s, lr.x, lr.z, 1)) return 1;
         if (IS_CHEST_BOAT(it) && !(cid = new_cart_ent(s))) { *ev |= SIM_EV_FULL; return 1; }
         m = mob_add(s, MOB_BOAT, lr.x, lr.y + 1, lr.z);
         if (!m) { BlockEnt *e = cart_ent(s, cid); if (e) memset(e, 0, sizeof(*e)); *ev |= SIM_EV_FULL; return 1; }
@@ -636,7 +636,7 @@ static uint32_t boat_tick(World *w, Sim *s, Mob *m)
     fx32 sp;
     for (j = 0; j < 5; j++) {                           /* how many fifths of it sit in water */
         fx32 y = b->y + BOAT_H * (2 * j + 1) / 10 - 512;
-        if (y >= 0 && y < FXI(WORLD_H) && BLOCKS[world_get(w, fx_floor(b->x), fx_floor(y), fx_floor(b->z))].liquid == LIQ_WATER) n++;
+        if (y >= FXI(W_Y0(w)) && y < FXI(W_Y1(w)) && BLOCKS[world_get(w, fx_floor(b->x), fx_floor(y), fx_floor(b->z))].liquid == LIQ_WATER) n++;
     }
     if (n < 5) b->vy += 164 * (2 * n - 5) / 5;
     else { if (b->vy < 0) b->vy /= 2; b->vy += 29; }

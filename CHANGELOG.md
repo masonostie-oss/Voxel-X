@@ -4,6 +4,23 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.6, deep ground (2026-12-25)
+- **Tall new worlds:** new worlds play from y -96 to 287, 384 blocks in all (96 below today's ground and 160 more above it). Worlds you already have keep their height, land and bedrock.
+- **New land (terrain 9):** wide level plains you can build on (in a test, 70 of 100 Plains plots were close to level, up from 38), hills that rise and level off, and mountains up to 240, with snow on their high slopes.
+- **Shale below:** from 0 down the ground is shale, mixing with stone for the first 8 blocks. It digs 1.5 times slower than stone, not twice as slow. Every ore has a shale version that gives the same and needs the same pickaxe.
+- **Ores by depth:** coal highest, around 88 and up into mountains; copper around 40; iron around 0 and again high in peaks; gold around -28; lapis around -16; Spark around -60; diamonds around -72, 8 blocks above the lava, so the best place to mine is also a safe one; emeralds under high ground. Diamonds are as common at -72 as they were at 8.
+- **Caves of every size:** many winding caves, down to -88, with lava only from -80 down. Now and then a great cavern: rooms with pillars and a lake, in about 4 areas of 10 (128 by 128 blocks each). They never join each other, and caves stop short of their water, so no water hangs in the air. The bottom 32 blocks stay plain.
+- **Bigger geodes** (1 in 3 is two or three times as wide), **fossils** deep under deserts and swamps, and a new **bone block** (9 bone meal make 1, and back). **Swamp oaks** have vines.
+- **Monster dungeons** in new land hold zombies or skeletons, since our spiders are harmless.
+- **Worn-out tools stay:** a tool that wears out becomes a stick with a nub of its head, that digs and hits like a bare hand. Bows, shears, rods and flint and steel stay too, and do nothing until mended. Worn-out armour stays on but protects nothing.
+- **Repair at the crafting table:** show the thing in Craft and press Repair. A pickaxe or axe costs 2 of what its head was made of, a sword, shovel or hoe 1, a bow or rod 1 string, shears or flint and steel 1 iron, and armour half of a new piece. Each one gives back its share, so you can mend part way.
+- **Cave sounds:** drips where water lies near a cave's ceiling, and a low rumble near lava, made by our own code.
+- **Clouds** float at 192 in tall worlds, so peaks don't always stick through them.
+- **The menu's scene** moved to the new land: the same river, under a far higher mountain.
+- **DSi:** unlit walls farther than 12 blocks are left out, as they'd be black anyway, so a great cavern draws fewer faces than a forest. New worlds no longer start you on a tree's top.
+- **Under the hood:** sections store only what's in them (one kind of block takes no space, up to 16 kinds take 4 bits a block), so the DSi's loaded land takes about a quarter of the memory it did, and a tall world's 49 columns fit in under 3 MB.
+- Worlds from 1.5.1 open as they were and keep their land. Once a world holds a new block, older versions open it read-only, and a tall world opens read-only in 1.5.1 and before. Replays from 1.5.1 don't play in 1.6. The DSi program is 2,614 KB of 3,584.
+
 ### 1.5.1, what 1.5 left out (2026-12-25)
 - **Wood picker:** Craft's Build group starts with a row of the six logs. Pick one and the list shows that wood's planks, slabs, stairs, fences, doors and the rest, instead of all six at once. It starts on the wood you're holding.
 - **Each wood knocks in its own voice:** steps, digging, breaking and placing on birch, spruce, jungle, acacia and dark oak each sound a little higher or lower than oak.
@@ -108,7 +125,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - New worlds can be **Limited**, 3,000 by 3,000 blocks, or **Unlimited**, on a new World row of the create world screen. A Limited world's own screen says so, and offers to make it Unlimited (it asks first, and it can't be undone).
 - Every world now has an edge: 1,500 blocks out each way in a Limited world, 250,000 in an Unlimited one, short of where the numbers stop working. You're held inside it, with a message the first time you reach it. The Ashlands get a matching edge at the world's portal ratio, so a portal always lands inside it on either side. Worlds from before are Unlimited.
 - Saves no longer stop at 1,024 regions (about 16,000 by 16,000 blocks explored): the list of regions grows as you explore.
-- Under the hood: worlds can be 384 tall (y -64 to 319) in memory and in saves; they still play 128 tall until 2.0. The section window is in place and holds the whole 128 blocks on the DSi and the PC, so nothing is dropped yet; it starts following you when worlds grow taller. Four big tables moved from the program to memory taken as the game runs, so the DSi program is about 580 KB smaller (2,861 KB of the 3,584 it may take).
+- Under the hood: worlds can be 384 tall (y -64 to 319 then; 1.6 made it -96 to 287) in memory and in saves; they still play 128 tall until 2.0. The section window is in place and holds the whole 128 blocks on the DSi and the PC, so nothing is dropped yet; it starts following you when worlds grow taller. Four big tables moved from the program to memory taken as the game runs, so the DSi program is about 580 KB smaller (2,861 KB of the 3,584 it may take).
 - Worlds from 1.0 to 1.2.2 open unchanged; once 1.2.3 opens a world, 1.2.2 opens it read-only. Replays from 1.2.2 still play.
 
 ### 1.2.2, room for taller worlds (2026-12-24)
@@ -244,7 +261,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.6:** terrain 8 for new worlds: big caves, high peaks, the deep shale layer with its own ores, bigger geodes and fossils.
 - **1.7:** every land biome and its plants.
 - **1.8:** Vampires in place of Creepers, new desert and snow monsters, the campfire spawn, safe sleep with the bed ambush, a quick night, and world settings.
 - **1.9:** a DSi speed pass on tall worlds, the DSi's section window following you up and down a tall world, and trial conversions of old worlds.

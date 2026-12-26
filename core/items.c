@@ -197,6 +197,7 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_STONE].smelt = B_SMOOTH_STONE;          /* 1.4.1 */
     BLOCK_ITEMS[B_DEEPSLATE_BRICKS].smelt = B_CRACKED_DEEPSLATE_BRICKS;
     BLOCK_ITEMS[B_DEEPSLATE_TILES].smelt = B_CRACKED_DEEPSLATE_TILES;
+    for (i = B_SHALE_ORE; i < B_SHALE_ORE + 9; i++) BLOCK_ITEMS[i].smelt = BLOCK_ITEMS[ore_of_shale((bid_t)i)].smelt;   /* 1.6.3 */
 }
 
 const ItemInfo *item_info(item_t it)
@@ -699,6 +700,9 @@ NUM_TABLE Recipe RECIPES[] = {
     R2(I_OAK_CHEST_BOAT, 1, 0, I_BOAT, 1, B_CHEST, 1), R2(I_BIRCH_CHEST_BOAT, 1, 0, I_BIRCH_BOAT, 1, B_CHEST, 1),
     R2(I_SPRUCE_CHEST_BOAT, 1, 0, I_SPRUCE_BOAT, 1, B_CHEST, 1), R2(I_JUNGLE_CHEST_BOAT, 1, 0, I_JUNGLE_BOAT, 1, B_CHEST, 1),
     R2(I_ACACIA_CHEST_BOAT, 1, 0, I_ACACIA_BOAT, 1, B_CHEST, 1), R2(I_DARK_OAK_CHEST_BOAT, 1, 0, I_DARK_OAK_BOAT, 1, B_CHEST, 1),
+    /* 1.6.3 */
+    R1(B_BONE_BLOCK,           1, 1, I_BONE_MEAL, 9),
+    R1(I_BONE_MEAL,            9, 0, B_BONE_BLOCK, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -753,6 +757,50 @@ void craft_take(Inventory *inv, int r)
                 n -= take;
             }
         } else inv_take(inv, RECIPES[r].in[i], n);
+    }
+}
+
+/* 1.6.4: repair at the crafting table, with what the thing was made of. A tool costs one less than a new one (2 for a
+ * pickaxe or axe, 1 for a sword, shovel or hoe), a bow or rod 1 string, shears or flint and steel 1 iron, armour half a
+ * new piece, rounded up. Each one put in gives back its share. Returns the cost, 0 for a thing that is not repaired */
+int repair_info(item_t it, item_t *mat)
+{
+    const ItemInfo *t = item_info(it);
+    static const item_t TIER_MAT[5] = { B_PLANKS, B_COBBLE, I_IRON_INGOT, I_DIAMOND, I_GOLD_INGOT };
+    static const item_t ARMOR_MAT[5] = { I_LEATHER, I_IRON_INGOT, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND };
+    static const uint8_t ARMOR_COST[4] = { 3, 4, 4, 2 };   /* helmet 5, chestplate 8, leggings 7, boots 4 when new */
+    if (!t || !t->uses) return 0;
+    if (it == I_BOW || it == I_FISHING_ROD) { *mat = I_STRING; return 1; }
+    if (it == I_SHEARS || it == I_FLINT_STEEL) { *mat = I_IRON_INGOT; return 1; }
+    if (t->tool == TOOL_ARMOR && it >= I_LEATHER_HELMET && it <= I_DIAMOND_BOOTS) {
+        *mat = ARMOR_MAT[(it - I_LEATHER_HELMET) / 4];
+        return ARMOR_COST[(it - I_LEATHER_HELMET) % 4];
+    }
+    if (t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL || t->tool == TOOL_SWORD || t->tool == TOOL_HOE) {
+        int m = ((it >= I_GOLD_PICK && it <= I_GOLD_SWORD) || it == I_GOLD_HOE) ? 4 : t->tier >= 1 && t->tier <= 4 ? t->tier - 1 : 0;
+        *mat = TIER_MAT[m];
+        return t->tool == TOOL_PICK || t->tool == TOOL_AXE ? 2 : 1;
+    }
+    return 0;
+}
+
+/* how many of mat a repair can use now, and how much each gives back */
+int repair_count(const Inventory *inv, item_t mat)
+{
+    int w, n = 0;
+    if (mat != B_PLANKS) return inv_count(inv, mat);
+    for (w = 0; w < WOOD_N; w++) n += inv_count(inv, WOOD_BLOCK(w, WP_PLANKS));   /* planks of any wood */
+    return n;
+}
+void repair_take(Inventory *inv, item_t mat, int n)
+{
+    int w;
+    if (mat != B_PLANKS) { inv_take(inv, mat, n); return; }
+    for (w = 0; w < WOOD_N && n > 0; w++) {
+        item_t pl = WOOD_BLOCK(w, WP_PLANKS);
+        int have = inv_count(inv, pl), take = have < n ? have : n;
+        inv_take(inv, pl, take);
+        n -= take;
     }
 }
 
@@ -839,6 +887,8 @@ const item_t CREATIVE_ITEMS[] = {
     B_SPRUCE_TRAPDOOR, B_SPRUCE_SIGN, B_OAK_BARK, B_BIRCH_BARK,
     B_SPRUCE_BARK, B_JUNGLE_BARK, B_ACACIA_BARK, B_DARK_OAK_BARK, B_STRIPPED_OAK_BARK, B_STRIPPED_BIRCH_BARK,
     B_STRIPPED_SPRUCE_BARK, B_STRIPPED_JUNGLE_BARK, B_STRIPPED_ACACIA_BARK, B_STRIPPED_DARK_OAK_BARK, B_VINE, B_LILY_PAD,
+    B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,   /* 1.6.3 */
+    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK,
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,

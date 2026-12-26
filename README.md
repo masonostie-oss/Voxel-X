@@ -1,10 +1,10 @@
 # Voxel X
 
 **A block-building game that runs the same world on a Windows PC and a Nintendo DSi.**
-Version 1.5.1 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
+Version 1.6 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
 
 [![build](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml/badge.svg)](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml)
-![version](https://img.shields.io/badge/version-1.5.1-green)
+![version](https://img.shields.io/badge/version-1.6-green)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Nintendo%20DSi-lightgrey)
 
@@ -37,7 +37,7 @@ What changed in each version, and what is planned: [`CHANGELOG.md`](CHANGELOG.md
 
 ## Status
 
-Voxel X 1.5.1 is the latest version, after 1.0, the first release, 1.1 (fixes), 1.2 (our own names), 1.2.1, 1.2.2, 1.2.3 (Limited or Unlimited worlds), 1.2.4 (a quicker DSi), 1.2.5 (new item screens), 1.3 (new stones and ores), 1.3.1 (faster new land, walking legs), 1.3.2 (a sharper PC), 1.4 (building shapes), 1.4.1 (the gaps and extras) and 1.5 (new woods): Beta 1.7.3-style survival, on Windows and on the Nintendo DSi, with every Beta 1.7.3 block, item, creature and system in, and the extras listed in [`docs/FEATURES.md`](docs/FEATURES.md). The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
+Voxel X 1.6 is the latest version, after 1.0, the first release, 1.1 (fixes), 1.2 (our own names), 1.2.1, 1.2.2, 1.2.3 (Limited or Unlimited worlds), 1.2.4 (a quicker DSi), 1.2.5 (new item screens), 1.3 (new stones and ores), 1.3.1 (faster new land, walking legs), 1.3.2 (a sharper PC), 1.4 (building shapes), 1.4.1 (the gaps and extras), 1.5 (new woods) and 1.5.1 (the wood picker): new worlds are tall now, from -96 to 287 (1.6, deep ground). It is Beta 1.7.3-style survival, on Windows and on the Nintendo DSi, with every Beta 1.7.3 block, item, creature and system in, and the extras listed in [`docs/FEATURES.md`](docs/FEATURES.md). The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
 
 Next is 2.0, built through 1.2 to 1.9; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
 
@@ -90,7 +90,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim 55FF4030` from 1.5, `4208B6E8` in 1.4.1, `06EEEA0A` in 1.4, `722D02C0` in 1.3 to 1.3.2, `85BD1238` from 1.1 to 1.2.5; it changes whenever blocks or the scripted run change). Both must be identical on every machine; if either differs, the machines no longer agree.
+- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim 48F49275` from 1.6, `55FF4030` in 1.5 and 1.5.1, `4208B6E8` in 1.4.1, `06EEEA0A` in 1.4, `722D02C0` in 1.3 to 1.3.2, `85BD1238` from 1.1 to 1.2.5; it changes whenever blocks or the scripted run change). Both must be identical on every machine; if either differs, the machines no longer agree.
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core

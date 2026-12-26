@@ -171,7 +171,7 @@ static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, an
 static ViewAuto view_auto;             /* 1.2.4: the Auto view */
 static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
 static QuadView qview;                    /* 1.2.4: the same, as tables (quad_view_in) */
-#define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * WORLD_SECS_Y)
+#define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * SECS_TALL)   /* 1.6.2: a tall world's 24 */
 static Visible vis[MAX_VIS];
 
 
@@ -182,7 +182,7 @@ static int gather(const Scene *sc)
     for (i = 0; i < w->dim * w->dim; i++) {
         const Column *c = &w->cols[i];
         if (!c->loaded) continue;
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        for (sy = W_SY0(w); sy < W_SY1(w); sy++) {
             const SecSlot *s = c->sec[sy];
             Visible v;
             int32_t dx, dy, dz;
@@ -263,6 +263,7 @@ static void fog_setup(int r)
 }
 
 enum { PASS_LIT, PASS_DARK, PASS_WATER };
+#define DARK_REACH 12                  /* 1.6.3: no unlit face farther than this */
 static int sky_dim;                    /* Scene.dark for this frame */
 
 /* 0.9.6: a biome colour (RGB555) times a grey light level: m is lv_mul[level], each channel times level / 31 */
@@ -310,6 +311,8 @@ static void sort_quads(int n, int dark, int most)
                 const Quad *q = &c->q[j - b0];
                 p = QUAD_TEX(q) == T_WATER ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
                 if (p == PASS_DARK && !dark) continue;
+                if (p == PASS_DARK && !quad_within(q, v->x, v->y, v->z, DARK_REACH)) continue;   /* 1.6.3: unlit walls
+                                                         * fade to black by 12 blocks, so past that none is drawn (great caverns) */
                 if (npick[p] >= (p == PASS_WATER ? MAX_SUBMIT : most)) continue;
                 if (!faces_eye(q, v)) continue;
                 if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && v->dist > PLANT_DIST) continue;   /* grass and flowers: near only; 0.9: ferns */

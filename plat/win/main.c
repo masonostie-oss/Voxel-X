@@ -33,7 +33,10 @@ static uint8_t tex_mip[T_COUNT];                     /* 1.3.2: has its smaller c
 static int mip_on;
 static GLuint crack_gl[CRACK_STAGES], shadow_gl;   /* 0.9.6 */
 static GLuint paint_gl[PAINT_KINDS];                 /* 0.9.7: each painting whole, 16 texels a block (rows past 48 unused) */
-#define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * WORLD_SECS_Y)
+#define SLOTS ((2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1) * SECS_TALL)   /* 1.6.2: a tall world's 24 */
+#define SEC_ID(i, sy) ((i) * SECS_TALL + (sy) + SEC_BELOW)
+#define ID_COL(id)    ((id) / SECS_TALL)
+#define ID_SY(id)     ((id) % SECS_TALL - SEC_BELOW)
 static uint32_t cache_rev[SLOTS];
 /* 0.7.3: what each display list holds now, so a stale list can still be drawn until it is rebuilt */
 static uint32_t cache_col[SLOTS];   /* Column.serial the list was built from */
@@ -985,9 +988,9 @@ static void draw_world(const Scene *sc, int *quads)
     for (i = 0; i < w->dim * w->dim; i++) {
         Column *c = &w->cols[i];
         if (!c->loaded) continue;
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+        for (sy = W_SY0(w); sy < W_SY1(w); sy++) {
             SecSlot *s = c->sec[sy];
-            int id = i * WORLD_SECS_Y + sy, mine;
+            int id = SEC_ID(i, sy), mine;
             fx32 vx = FXI(c->cx * 16 + 8) - sc->ex, vy = FXI(sy * 16 + 8) - sc->ey, vz = FXI(c->cz * 16 + 8) - sc->ez;
             if (!s->quads || !WORLD_SEEN(w, s)) continue;     /* 0.7.5: hidden behind solid ground */
             if (!view_visible(vx, vy, vz, sc->yaw, sc->pitch, tan_x, tan_y)) continue;
@@ -1006,13 +1009,13 @@ static void draw_world(const Scene *sc, int *quads)
     t0 = usec_now();
     for (i = 0; i < nstale; i++) {
         int id = stale[i], fresh;
-        Column *c = &w->cols[id / WORLD_SECS_Y];
-        SecSlot *s = c->sec[id % WORLD_SECS_Y];
+        Column *c = &w->cols[ID_COL(id)];
+        SecSlot *s = c->sec[ID_SY(id)];
         /* the sections around the eye are always rebuilt at once: they hold the player's own edits */
         if (i && stale_d[i] > 24 * 24 && usec_now() - t0 > 5000) break;
         fresh = !(cache_ok[id] && cache_col[id] == c->serial);
-        compile(w, c, id % WORLD_SECS_Y, s, lists + id * 2, 0, sc->dark);   /* 0.9.7: the world and section, for smooth lighting */
-        compile(w, c, id % WORLD_SECS_Y, s, lists + id * 2 + 1, 1, sc->dark);
+        compile(w, c, ID_SY(id), s, lists + id * 2, 0, sc->dark);   /* 0.9.7: the world and section, for smooth lighting */
+        compile(w, c, ID_SY(id), s, lists + id * 2 + 1, 1, sc->dark);
         cache_rev[id] = s->rev;
         cache_dark[id] = (signed char)key;
         cache_col[id] = c->serial;
@@ -1022,9 +1025,9 @@ static void draw_world(const Scene *sc, int *quads)
     for (pass = 0; pass < 2; pass++) {
         if (pass) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE); }
         for (i = 0; i < n; i++) {
-            Column *c = &w->cols[visible[i] / WORLD_SECS_Y];
+            Column *c = &w->cols[ID_COL(visible[i])];
             glPushMatrix();
-            glTranslatef(c->cx * 16 - ex, (visible[i] % WORLD_SECS_Y) * 16 - ey, c->cz * 16 - ez);
+            glTranslatef(c->cx * 16 - ex, ID_SY(visible[i]) * 16 - ey, c->cz * 16 - ez);
             glCallList(lists + visible[i] * 2 + pass);
             glPopMatrix();
         }

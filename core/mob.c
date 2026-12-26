@@ -166,7 +166,7 @@ static int solid_at(const World *w, fx32 x, fx32 y, fx32 z) { return BLOCKS[worl
 /* nothing that stops light between here and the sky */
 static int open_sky(const World *w, int32_t x, int32_t y, int32_t z)
 {
-    for (; y < WORLD_H; y++) {
+    for (; y < W_Y1(w); y++) {
         bid_t b = world_get(w, x, y, z);
         if (BLOCKS[b].opaque || BLOCKS[b].liquid) return 0;
     }
@@ -391,13 +391,13 @@ static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int 
     sim_blast_begin(s, cx, cy, cz, r);                 /* 0.9.4 */
     for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
         int r2 = i * i + j * j + k * k;
-        if (cy + j < 1 || cy + j >= WORLD_H) continue;
+        if (cy + j < W_Y0(w) + 1 || cy + j >= W_Y1(w)) continue;
         if (r2 <= in || (r2 <= edge && sim_rand(s) % 2)) sim_blast_block(w, s, cx + i, cy + j, cz + k);
     }
     sim_blast_end();
     if (flaming)
         for (j = -r; j <= r; j++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
-            if (i * i + j * j + k * k > edge || cy + j < 1 || cy + j >= WORLD_H) continue;
+            if (i * i + j * j + k * k > edge || cy + j < W_Y0(w) + 1 || cy + j >= W_Y1(w)) continue;
             if (world_get(w, cx + i, cy + j, cz + k) == B_AIR && BLOCKS[world_get(w, cx + i, cy + j - 1, cz + k)].opaque
                 && sim_rand(s) % 3 == 0) fire_place(w, s, cx + i, cy + j, cz + k, 0);
         }
@@ -485,7 +485,7 @@ uint32_t bow_shoot(Sim *s)
     if (!s->creative) {
         if (!inv_count(&s->inv, I_ARROW)) return SIM_EV_NO_ITEM;
         inv_take(&s->inv, I_ARROW, 1);
-        if (++k->used >= item_info(I_BOW)->uses) { memset(k, 0, sizeof(*k)); ev = SIM_EV_TOOL_BROKE; }   /* 0.8.3: say so */
+        if (++k->used >= item_info(I_BOW)->uses) { k->used = item_info(I_BOW)->uses; ev = SIM_EV_TOOL_BROKE; }   /* 0.8.3: say so; 1.6.4: kept, worn out */
     }
     look_dir(p, &dx, &dy, &dz);
     arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 5 / 2, dy * 5 / 2, dz * 5 / 2, ARROW_PLAYER);   /* 2.5 blocks a tick */
@@ -538,7 +538,7 @@ static int bobber_of(const Sim *s)
 
 static int liquid_at(const World *w, fx32 x, fx32 y, fx32 z)
 {
-    if (y < 0 || y >= FXI(WORLD_H)) return LIQ_NONE;
+    if (y < FXI(W_Y0(w)) || y >= FXI(W_Y1(w))) return LIQ_NONE;
     return BLOCKS[world_get(w, fx_floor(x), fx_floor(y), fx_floor(z))].liquid;
 }
 
@@ -567,7 +567,7 @@ static void bobber_tick(World *w, Sim *s, Arrow *a)
 {
     int step, liq;
     fx32 ddx = a->x - s->pl.x, ddz = a->z - s->pl.z;
-    if (sim_held(s) != I_FISHING_ROD || !sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1) || a->y < 0 ||
+    if (sim_held(s) != I_FISHING_ROD || !sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1) || a->y < FXI(W_Y0(w)) ||
         ddx > FXI(32) || ddx < -FXI(32) || ddz > FXI(32) || ddz < -FXI(32)) { memset(a, 0, sizeof(*a)); return; }
     if (a->pad == BOB_WATER) {
         if (liquid_at(w, a->x, a->y - 512, a->z) != LIQ_WATER) { a->pad = BOB_FLYING; a->vx = a->vz = 0; a->vy = 0; return; }
@@ -583,12 +583,12 @@ static void bobber_tick(World *w, Sim *s, Arrow *a)
     }
     for (step = 0; step < 4; step++) {
         a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
-        if (a->y >= FXI(WORLD_H)) continue;
+        if (a->y >= FXI(W_Y1(w))) continue;
         liq = liquid_at(w, a->x, a->y, a->z);
         if (liq == LIQ_LAVA) { memset(a, 0, sizeof(*a)); return; }
         if (liq == LIQ_WATER) {                         /* it bobs at the top of the water */
             int32_t y = fx_floor(a->y);
-            while (y + 1 < WORLD_H && BLOCKS[world_get(w, fx_floor(a->x), y + 1, fx_floor(a->z))].liquid == LIQ_WATER) y++;
+            while (y + 1 < W_Y1(w) && BLOCKS[world_get(w, fx_floor(a->x), y + 1, fx_floor(a->z))].liquid == LIQ_WATER) y++;
             a->y = FXI(y) + FX_ONE - 512;
             a->vx = 100 + (fx32)(sim_rand(s) % 500); a->vy = 0; a->vz = 0;
             a->pad = BOB_WATER;
@@ -634,7 +634,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
         int gone = 0;
         if (!a->age) continue;
         if (a->from == ARROW_BOBBER) { bobber_tick(w, s, a); continue; }   /* 0.8: it does not age */
-        if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 2) || ++a->age > 400 || a->y < 0) { memset(a, 0, sizeof(*a)); continue; }
+        if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 2) || ++a->age > 400 || a->y < FXI(W_Y0(w))) { memset(a, 0, sizeof(*a)); continue; }
         for (step = 0; step < 4 && !gone; step++) {
             a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
             if (!sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1)) { gone = 1; break; }
@@ -668,7 +668,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
                 s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
                 gone = 1;
             }
-            if (!gone && a->y < FXI(WORLD_H) && solid_at(w, a->x, a->y, a->z)) {
+            if (!gone && a->y < FXI(W_Y1(w)) && solid_at(w, a->x, a->y, a->z)) {
                 if (a->from == ARROW_FIREBALL || a->from == ARROW_FIREBALL_BACK) {   /* 0.7: a fireball bursts where it lands */
                     ev |= explode(w, s, a->x - a->vx / 4, a->y - a->vy / 4, a->z - a->vz / 4, 1, HURT_MOB + MOB_GHAST);
                     gone = 1;
@@ -776,7 +776,7 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
 {
     const Player *p = &s->pl;
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    const ItemInfo *t = k->count && !SLOT_WORN(k) ? item_info(k->item) : NULL;   /* 1.6.4: a worn-out tool hits as a hand */
     Mob *hit;
     int dmg = HAND_HURT, weapon = t && (t->tool == TOOL_SWORD || t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL);
     if (fireball_back(w, s, ev)) return 1;
@@ -789,7 +789,7 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
         *ev |= SIM_EV_HIT;
         if (weapon && t->uses && !s->creative) {        /* a sword wears 1 a hit, other tools 2; 0.8.3: nothing else wears */
             k->used = (uint16_t)(k->used + (t->tool == TOOL_SWORD ? 1 : 2));
-            if (k->used >= t->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
+            if (k->used >= t->uses) { k->used = t->uses; *ev |= SIM_EV_TOOL_BROKE; }
         }
         if (!s->creative) s->tired = (uint16_t)(s->tired + ATTACK_TIRED);
     }
@@ -801,7 +801,7 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
 int mob_use(World *w, Sim *s, uint32_t *ev)
 {
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    item_t it = k->count ? k->item : 0;
+    item_t it = k->count && !SLOT_WORN(k) ? k->item : 0;   /* 1.6.4: worn-out shears shear nothing */
     Mob *m = mob_looked_at(w, s);
     if (!m) return 0;
     switch (m->kind) {
@@ -817,7 +817,7 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
         if (it != I_SHEARS || (m->flags & MF_SHEARED)) return 0;
         sim_drop_item(s, m->b.x, m->b.y + FXI(1), m->b.z, (item_t)WOOL_OF(m->extra >> 4), 1 + (int)(sim_rand(s) % 3));
         m->flags |= MF_SHEARED;
-        if (!s->creative && ++k->used >= item_info(I_SHEARS)->uses) { memset(k, 0, sizeof(*k)); *ev |= SIM_EV_TOOL_BROKE; }
+        if (!s->creative && ++k->used >= item_info(I_SHEARS)->uses) { k->used = item_info(I_SHEARS)->uses; *ev |= SIM_EV_TOOL_BROKE; }
         *ev |= SIM_EV_PICKED;
         break;
     case MOB_COW:
@@ -882,7 +882,7 @@ static int stand_ok(const World *w, int32_t x, int32_t y, int32_t z, int c)
 {
     int i;
     bid_t g;
-    if (y < 1 || y + c >= WORLD_H) return 0;
+    if (y < W_Y0(w) + 1 || y + c >= W_Y1(w)) return 0;
     for (i = 0; i < c; i++) if (!passable(w, x, y + i, z)) return 0;
     g = world_get(w, x, y - 1, z);
     return (BLOCKS[g].solid && !IS_DOOR(state_base(g)) && g != B_CACTUS) || BLOCKS[world_get(w, x, y, z)].liquid == LIQ_WATER;
@@ -906,20 +906,20 @@ static int path_step(const World *w, const Sim *s, const Mob *m, int32_t tx, int
         if (dd < best_d || (dd == best_d && cur == best)) { best_d = dd; best = cur; }
         if (dd == 0 && y >= ty - 2 && y <= ty + 2) break;   /* there */
         for (dir = 0; dir < 4; dir++) {
-            int nx = cx + D[dir][0], nz = cz + D[dir][1], n, dy, ny = -1;
+            int nx = cx + D[dir][0], nz = cz + D[dir][1], n, dy, ny = NO_Y;   /* 1.6.2: heights below 0 are real */
             int32_t X, Z;
             if (nx < 0 || nz < 0 || nx >= PATH_N || nz >= PATH_N) continue;
             n = nz * PATH_N + nx;
             if (from[n] >= 0) continue;
             X = ox + nx; Z = oz + nz;
-            for (dy = 0; dy >= -3 && ny < 0; dy = dy == 0 ? 1 : dy == 1 ? -1 : dy - 1) {
+            for (dy = 0; dy >= -3 && ny == NO_Y; dy = dy == 0 ? 1 : dy == 1 ? -1 : dy - 1) {
                 int k, clear = 1;
                 if (!stand_ok(w, X, y + dy, Z, c)) continue;
                 if (dy > 0 && !passable(w, ox + cx, y + c, oz + cz)) continue;   /* room to jump */
                 for (k = y + dy + c; k < y + c && clear; k++) clear = passable(w, X, k, Z);   /* the way down is open */
                 if (clear) ny = y + dy;
             }
-            if (ny < 0) continue;
+            if (ny == NO_Y) continue;
             feet[n] = (int16_t)ny; from[n] = (int16_t)cur; queue[tail++] = (int16_t)n;
         }
     }
@@ -1038,7 +1038,7 @@ static int in_pen(const World *w, const Sim *s, int32_t x0, int32_t y0, int32_t 
         if (!sim_in_area(s, X, Z, 0)) return 0;          /* the edge of what is loaded: not known to be closed */
         for (dy = 1; dy >= -3 && Y < 0; dy--) {
             int32_t yy = qy[i] + dy;
-            if (yy < 1 || yy >= WORLD_H - 2) continue;
+            if (yy < W_Y0(w) + 1 || yy >= W_Y1(w) - 2) continue;
             if (dy == 1 && pen_wall(world_get(w, qx[i], qy[i] + 2, qz[i]))) continue;   /* no head room to step up */
             if (pen_stand(w, X, yy, Z)) Y = yy;
             else if (dy <= 0 && pen_wall(world_get(w, X, yy, Z))) break;   /* a wall in the way: no way down past it */
@@ -1210,7 +1210,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         m->b.flying = 1;
         if (target) m->fuse = (uint8_t)(dy > FXI(2) ? 1 : dy < -FXI(4) ? 0 : 2);
         else if (!m->wait) m->fuse = (uint8_t)(sim_rand(s) % 3);
-        in.jump = m->fuse == 1 && m->age % 4 == 0 && gy < WORLD_H - 12;
+        in.jump = m->fuse == 1 && m->age % 4 == 0 && gy < W_Y1(w) - 12;
         in.down = m->fuse == 0 && m->age % 4 == 0 && !solid_at(w, m->b.x, m->b.y - FXI(2), m->b.z);
         body_move(w, &m->b, &in, hw, h, speed);
     } else if (m->kind == MOB_SQUID) {
@@ -1334,7 +1334,7 @@ static void spawn_try(World *w, Sim *s, int group)
     z = pz - 24 + (int32_t)(sim_rand(s) % 48);
     if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
     if (IN_NETHER(x)) { if (group == GROUP_MONSTER) nether_spawn(w, s, x, z); return; }
-    for (top = WORLD_H - 2; top > 0; top--) {           /* the ground under the open sky */
+    for (top = W_Y1(w) - 2; top > W_Y0(w); top--) {           /* the ground under the open sky */
         bid_t b = world_get(w, x, top, z);
         if (BLOCKS[b].solid || BLOCKS[b].liquid) break;
     }

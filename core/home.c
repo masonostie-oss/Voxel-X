@@ -27,7 +27,7 @@ static int face_of(const RayHit *r)                   /* the side of the aimed-a
 static int room(const World *w, int32_t x, int32_t y, int32_t z)
 {
     bid_t b;
-    if (y < 0 || y >= WORLD_H) return 0;
+    if (y < W_Y0(w) || y >= W_Y1(w)) return 0;
     b = world_get(w, x, y, z);
     return b == B_AIR || BLOCKS[b].liquid || (BLOCKS[b].flags & BF_REPLACE);
 }
@@ -94,7 +94,7 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 static int stand_spot(const World *w, int32_t x, int32_t y, int32_t z)
 {
     const BlockInfo *f = &BLOCKS[world_get(w, x, y - 1, z)], *a = &BLOCKS[world_get(w, x, y, z)], *b = &BLOCKS[world_get(w, x, y + 1, z)];
-    return y >= 1 && y + 1 < WORLD_H && f->solid && !f->liquid && !a->solid && !a->liquid && !b->solid && !b->liquid;
+    return y >= W_Y0(w) + 1 && y + 1 < W_Y1(w) && f->solid && !f->liquid && !a->solid && !a->liquid && !b->solid && !b->liquid;
 }
 
 void home_wake(World *w, Sim *s)
@@ -136,7 +136,7 @@ static int paint_fits(const World *w, const Sim *s, int k, int d, int32_t ax, in
     int u, v;
     for (v = 0; v < PAINT_H[k]; v++) for (u = 0; u < PAINT_W[k]; u++) {
         int32_t x = ax + u * RX[d], y = ay + v, z = az + u * RZ[d];
-        if (y < 0 || y >= WORLD_H || !sim_in_area(s, x, z, 0)) return 0;
+        if (y < W_Y0(w) || y >= W_Y1(w) || !sim_in_area(s, x, z, 0)) return 0;
         if (!(u < w0 && v < h0) && !room(w, x, y, z)) return 0;
         if (!wall(w, x - DX[d], y, z - DZ[d])) return 0;
     }

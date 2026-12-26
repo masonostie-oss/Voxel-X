@@ -62,12 +62,12 @@ static bid_t at(int x, int y, int z, const Column **col)
 {
     const Column *c = *col;
     const Section *s;
-    if (y < 0 || y >= WORLD_H) return B_AIR;
+    if (y < W_Y0(R.w) || y >= W_Y1(R.w)) return B_AIR;
     if (!c || c->cx != (x >> 4) || c->cz != (z >> 4)) c = *col = world_column(R.w, x >> 4, z >> 4);
     if (!c) return B_AIR;
     if (!c->sec[y >> 4]) return B_AIR;             /* 1.2.1: sections are pointers (a window may leave some out) */
     s = &c->sec[y >> 4]->s;
-    return s->nonair ? s->blocks[CIDX(x & 15, y & 15, z & 15)] : B_AIR;
+    return s->nonair ? sec_get(s, CIDX(x & 15, y & 15, z & 15)) : B_AIR;
 }
 
 static int solid_at(int x, int y, int z)
@@ -314,6 +314,7 @@ int main(int argc, char **argv)
     w.lean_mesh = 1;
     world_reset(&w, PANO_SEED, NULL);
     w.gen = PANO_GEN;
+    if (PANO_GEN >= GEN_TALL) world_set_height(&w, TALL_Y0, TALL_HEIGHT);   /* 1.6.4 */
     world_set_center(&w, (PANO_X >> 4) + (fx_sin(PANO_STILL_YAW) > 0 ? RADIUS : -RADIUS),
                      (PANO_Z >> 4) + (fx_cos(PANO_STILL_YAW) > 0 ? RADIUS : -RADIUS));
     while (world_stream_units(&w, 100000)) ;

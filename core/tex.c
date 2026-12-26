@@ -127,13 +127,17 @@ static const uint8_t ORE_COL[9][3][3] = {                              /* light,
     { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } } };
 /* lump shapes, as bits of a 4x3 box (bit = row * 4 + col): a round lump, two crooked ones, a small one, a cross */
 static const uint16_t LUMP[5] = { 0x6F6, 0x673, 0xE72, 0x073, 0x272 };
+static uint16_t new_stone_px(int t, int x, int y);
+/* the rock an ore sits in: stone, or 1.6.3's shale */
+static uint16_t ore_rock(int shale, int x, int y) { return shale ? new_stone_px(T_SHALE, x, y) : stone_px(x, y); }
 static void ore_tex(int t, uint16_t out[256])
 {
     static const uint8_t OF[] = { T_COAL_ORE, T_IRON_ORE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAPIS_ORE, T_REDSTONE_ORE,
                                   T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE };
     uint8_t m[256];
-    int o = 0, i, x, y;
-    while (OF[o] != t) o++;
+    int o = 0, i, x, y, sh9 = t >= T_SHALE_ORE && t < T_SHALE_ORE + 9;
+    if (sh9) o = t - T_SHALE_ORE;                       /* 1.6.3: the same dots over shale */
+    else while (OF[o] != t) o++;
     memset(m, 0, sizeof(m));
     for (i = 0; i < 6; i++) {
         int sh, b;
@@ -147,7 +151,7 @@ static void ore_tex(int t, uint16_t out[256])
         int dn = m[((y + 1) & 15) * 16 + x], rt = m[y * 16 + ((x + 1) & 15)];
         const uint8_t (*k)[3] = ORE_COL[o];
         uint16_t c;
-        if (!m[y * 16 + x]) c = (up || lf) ? retone(stone_px(x, y), -22) : stone_px(x, y);   /* the lump's shadow */
+        if (!m[y * 16 + x]) c = (up || lf) ? retone(ore_rock(sh9, x, y), -22) : ore_rock(sh9, x, y);   /* the lump's shadow */
         else if (!up || !lf) c = (!dn || !rt) ? tonek(k[1], 0) : speck(t, x, y, k[0][0], k[0][1], k[0][2], 4);
         else if (!dn || !rt) c = tonek(k[2], 0);
         else c = speck(t, x, y, k[1][0], k[1][1], k[1][2], 6);
@@ -788,8 +792,26 @@ void tex_generate(int t, uint16_t out[256])
 {
     int x, y;
     if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE
-        || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE) {
+        || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE || (t >= T_SHALE_ORE && t < T_SHALE_ORE + 9)) {
         ore_tex(t, out);
+        return;
+    }
+    if (t == T_BONE_SIDE || t == T_BONE_TOP) {          /* 1.6.3: bone, cream with fine lines along it; the end shows rings */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+            static const uint8_t K[3] = { 228, 222, 196 };
+            int v = (int)(th(t, x, y) % 5) * 2 - 4, d;
+            if (t == T_BONE_SIDE) {
+                if (x == 0 || x == 15) v -= 22;
+                else if (x == 5 || x == 10) v -= 10;
+                if (th(t, x, y / 3) % 9 == 0) v -= 12;  /* small pits */
+            } else {
+                d = (x < 8 ? 7 - x : x - 8) > (y < 8 ? 7 - y : y - 8) ? (x < 8 ? 7 - x : x - 8) : (y < 8 ? 7 - y : y - 8);
+                if (d == 7) v -= 22;
+                else if (d == 4) v -= 10;
+                else if (d <= 1) v -= 18 + (int)(th(t, x, y) % 3) * 4;   /* the hollow middle */
+            }
+            out[y * 16 + x] = tonek(K, v);
+        }
         return;
     }
     if (t >= T_JUNGLE_SIDE) {                           /* 1.5 */
@@ -1480,6 +1502,48 @@ static const char *const LUMP16[16] = {
     ".dmmmmmmmmLmmd..", ".dmmLmmmmmmmmmd.", "..dmmmmmLmmmmd..", "..ddmmmmmmmmd...",
     "....ddmmmmdd....", "......dddd......", "................", "................" };
 
+static const uint8_t TOOL_MAT[5][3][3] = {
+    { { 196, 158, 100 }, { 160, 122, 74 }, { 104, 76, 42 } },        /* wood */
+    { { 156, 156, 160 }, { 112, 112, 116 }, { 62, 62, 66 } },        /* stone */
+    { { 248, 248, 252 }, { 208, 208, 214 }, { 128, 128, 136 } },     /* iron */
+    { { 222, 255, 252 }, { 96, 228, 220 }, { 28, 140, 142 } },       /* diamond */
+    { { 255, 248, 160 }, { 244, 206, 52 }, { 170, 126, 14 } } };     /* gold */
+#define TIERED(t) ((t)->tool == TOOL_PICK || (t)->tool == TOOL_AXE || (t)->tool == TOOL_SHOVEL || (t)->tool == TOOL_SWORD || (t)->tool == TOOL_HOE)
+static int tool_mat(item_t it, const ItemInfo *t)
+{
+    if ((it >= I_GOLD_PICK && it <= I_GOLD_SWORD) || it == I_GOLD_HOE) return 4;
+    return t->tier >= 1 && t->tier <= 4 ? t->tier - 1 : 0;
+}
+
+/* 1.6.4: a worn-out tool: the handle and a nub of its head, in the head's colour; anything else worn out (a bow,
+ * shears, a rod, flint and steel, armour) its own picture, dimmed and cracked */
+void item_stub_icon(item_t it, uint16_t out[256])
+{
+    const ItemInfo *t = item_info(it);
+    int x, y;
+    if (!t || it < I_STICK) { memset(out, 0, 256 * sizeof(uint16_t)); return; }
+    if (TIERED(t)) {
+        const uint8_t (*k)[3] = TOOL_MAT[tool_mat(it, t)];
+        uint16_t h = px(150, 112, 66), H = px(92, 66, 34);
+        memset(out, 0, 256 * sizeof(uint16_t));
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+            int u = x - y, w = x + y, dx = x - 10, dy = y - 5;
+            if ((w == 15 || w == 16) && u >= -13 && u <= 3) out[y * 16 + x] = w == 15 ? h : H;
+            if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && !(dx && dy && dx == -dy))
+                out[y * 16 + x] = dx + dy < 0 ? px(k[0][0], k[0][1], k[0][2]) : dx + dy > 0 ? px(k[2][0], k[2][1], k[2][2]) : px(k[1][0], k[1][1], k[1][2]);
+        }
+        return;
+    }
+    item_icon(it, out);
+    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+        uint16_t *p = &out[y * 16 + x];
+        int cx = 7 + ((y & 3) < 2 ? (y & 3) : 4 - (y & 3));   /* a crack zigzagging down the middle */
+        if (!(*p & 0x8000)) continue;
+        *p = (uint16_t)(0x8000 | (((*p >> 1) & 0x3DEF) + ((*p >> 2) & 0x1CE7)));   /* three quarters as bright */
+        if (x == cx && y >= 2 && y <= 13) *p = px(20, 16, 14);
+    }
+}
+
 void item_icon(item_t it, uint16_t out[256])
 {
     const ItemInfo *t = item_info(it);
@@ -1487,16 +1551,8 @@ void item_icon(item_t it, uint16_t out[256])
     memset(out, 0, 256 * sizeof(uint16_t));
     if (!t || it < I_STICK) return;
     if (dye_color(it) >= 0 && it != I_INK_SAC && it != I_LAPIS) { dye_icon(it, out); return; }   /* 0.8 */
-    if (t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL || t->tool == TOOL_SWORD || t->tool == TOOL_HOE) {
-        static const uint8_t MAT[5][3][3] = {
-            { { 196, 158, 100 }, { 160, 122, 74 }, { 104, 76, 42 } },        /* wood */
-            { { 156, 156, 160 }, { 112, 112, 116 }, { 62, 62, 66 } },        /* stone */
-            { { 248, 248, 252 }, { 208, 208, 214 }, { 128, 128, 136 } },     /* iron */
-            { { 222, 255, 252 }, { 96, 228, 220 }, { 28, 140, 142 } },       /* diamond */
-            { { 255, 248, 160 }, { 244, 206, 52 }, { 170, 126, 14 } } };     /* gold */
-        int m = t->tier >= 1 && t->tier <= 4 ? t->tier - 1 : 0;
-        if ((it >= I_GOLD_PICK && it <= I_GOLD_SWORD) || it == I_GOLD_HOE) m = 4;
-        tool_icon(t->tool, MAT[m], out);
+    if (TIERED(t)) {
+        tool_icon(t->tool, TOOL_MAT[tool_mat(it, t)], out);
         return;
     }
     if (t->tool == TOOL_ARMOR) {                          /* 0.7.1: a helmet, chestplate, leggings or boots, in the material's colour */

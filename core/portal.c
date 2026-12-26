@@ -13,7 +13,7 @@ static int frame_ok(const World *w, int32_t x, int32_t y, int32_t z, int ax)
 {
     int i, j;
     int32_t dx = ax ? 1 : 0, dz = ax ? 0 : 1;
-    if (y < 1 || y + 3 >= WORLD_H) return 0;
+    if (y < W_Y0(w) + 1 || y + 3 >= W_Y1(w)) return 0;
     for (i = 0; i < 2; i++) {
         if (world_get(w, x + dx * i, y - 1, z + dz * i) != B_OBSIDIAN) return 0;
         if (world_get(w, x + dx * i, y + 3, z + dz * i) != B_OBSIDIAN) return 0;
@@ -150,28 +150,28 @@ uint32_t portal_tick(World *w, Sim *s)
 /* the first tick the land on the far side is loaded: stand by a portal near there, or build one */
 void portal_arrive(World *w, Sim *s)
 {
-    int32_t x = fx_floor(s->pl.x), z = fx_floor(s->pl.z), y, bx, by = -1, bz, i, j, k;
+    int32_t x = fx_floor(s->pl.x), z = fx_floor(s->pl.z), y, bx, by = NO_Y, bz, i, j, k;   /* 1.6.2: NO_Y, none found */
     int nether = IN_NETHER(x), best = 1 << 30;
     s->port_build = 0;
     for (k = -12; k <= 12; k++) for (i = -12; i <= 12; i++)   /* the nearest portal within 12 blocks */
-        for (y = 1; y < WORLD_H - 1; y++) {
+        for (y = W_Y0(w) + 1; y < W_Y1(w) - 1; y++) {
             int d;
             if (!is_portal(world_get(w, x + i, y, z + k)) || is_portal(world_get(w, x + i, y - 1, z + k))) continue;
             d = i * i + k * k + (y - fx_floor(s->pl.y)) * (y - fx_floor(s->pl.y));
             if (d < best) { best = d; bx = x + i; by = y; bz = z + k; }
         }
-    if (by < 0) {                                       /* none: build a frame along x, with room around it */
+    if (by == NO_Y) {                                   /* none: build a frame along x, with room around it */
         if (nether) {
             y = fx_floor(s->pl.y);
             if (y < 40) y = 40;
             if (y > 100) y = 100;
         } else {
-            for (y = WORLD_H - 6; y > 2; y--) {
+            for (y = W_Y1(w) - 6; y > W_Y0(w) + 2; y--) {
                 bid_t g = world_get(w, x, y - 1, z);
                 if (BLOCKS[g].solid && !BLOCKS[g].liquid) break;
                 if (BLOCKS[g].liquid) break;
             }
-            if (y > WORLD_H - 6) y = WORLD_H - 6;
+            if (y > W_Y1(w) - 6) y = W_Y1(w) - 6;
         }
         for (k = -1; k <= 1; k++) for (i = -1; i <= 2; i++) for (j = -1; j <= 3; j++) {
             bid_t b;

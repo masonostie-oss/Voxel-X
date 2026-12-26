@@ -204,7 +204,8 @@ int gen_biome(uint64_t seed, int32_t x, int32_t z)
 /* 0.9.5 */
 int gen_biome_at(uint64_t seed, int gen, int32_t x, int32_t z)
 {
-    return gen >= 6 ? g6_biome(seed, x, z) : gen >= 2 ? gen_biome(seed, x, z) : BIOME_PLAINS;
+    if (gen >= 6) { g6_gen = gen; return g6_biome(seed, x, z); }   /* 1.6.3: terrain 9's land differs */
+    return gen >= 2 ? gen_biome(seed, x, z) : BIOME_PLAINS;
 }
 
 int biome_snowy(int b) { return b == BIOME_SNOWY || b == BIOME_TAIGA || b == BIOME_TUNDRA || b == BIOME_ICE_DESERT; }
@@ -213,7 +214,7 @@ int biome_wolves(int b) { return b == BIOME_FOREST || b == BIOME_SNOWY || b == B
 
 int gen_surface(uint64_t seed, int gen, int32_t x, int32_t z)
 {
-    if (gen >= 6) return g6_surface(seed, x, z);
+    if (gen >= 6) { g6_gen = gen; return g6_surface(seed, x, z); }
     return gen >= 2 ? gen2_height(seed, x, z, NULL) : gen_height(seed, x, z);
 }
 
@@ -594,7 +595,7 @@ int gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d)
 {
     uint32_t h = hash3(seed, cx, 0x0D06, cz, 4441), h2;
     int i;
-    if (gen >= 6) return g6_dungeon(seed, cx, cz, d);   /* 0.9.5 */
+    if (gen >= 6) { g6_gen = gen; return g6_dungeon(seed, cx, cz, d); }   /* 0.9.5 */
     if (gen < 4 || h % 8 != 0) return 0;
     h2 = hash3(seed, cx, 0x0D07, cz, 4443);
     d->x = cx * 16 + 3 + (int32_t)((h >> 4) % 10);
@@ -715,9 +716,24 @@ static void nether_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t 
 
 /* 0.9.4: returns nonzero when the section may hold a block that gives light, so a new column's light looks for
  * lamps only there: the Nether's lava sea and glowstone, the overworld's cave lava (y 10 and under) and brown mushrooms */
+/* 1.6.2: a tall world's sections outside 0 to 127 on terrains before 9 (only tests make those) and in the Ashlands:
+ * stone down to a ragged bedrock floor at -96 to -92, air above 127; the Ashlands keep 0 to 127, solid below and open
+ * above. 1.6.3: terrain 9 makes its own deep ground and high land */
+static void tall_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    int i;
+    if (sy >= WORLD_SECS_Y) { for (i = 0; i < SEC_CELLS; i++) out[i] = B_AIR; return; }
+    for (i = 0; i < SEC_CELLS; i++) {
+        int wy = sy * SEC_N + (i >> 8);
+        uint32_t h = hash3(seed, cx * 16 + (i & 15), wy, cz * 16 + ((i >> 4) & 15), 2311);
+        out[i] = IN_NETHER(cx * 16) || wy == TALL_Y0 || (wy <= TALL_Y0 + 4 && h % 4 < (uint32_t)(TALL_Y0 + 5 - wy)) ? B_BEDROCK : B_STONE;
+    }
+}
+
 int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int lamps = 0;
+    if ((sy < 0 || sy >= WORLD_SECS_Y) && (gen < 9 || IN_NETHER(cx * 16))) { tall_section(seed, cx, sy, cz, out); return 0; }   /* 1.6.2 */
     if (IN_NETHER(cx * 16)) {
         nether_section(seed, cx, sy, cz, out);
         if (gen >= 6) g6_nether(seed, cx, sy, cz, out);   /* 0.9.5: fire and mushrooms, new worlds only */

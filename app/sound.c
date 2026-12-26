@@ -19,6 +19,7 @@ enum {
     FX_DOOR_OPEN, FX_DOOR_SHUT, FX_CLICK, FX_PISTON, FX_BOW, FX_WHOOSH, FX_ARROW_HIT, FX_EAT, FX_POP,
     FX_TOOL_BREAK, FX_PORTAL, FX_PORTAL_GO, FX_RUMBLE, FX_FLINT,
     FX_HARP, FX_BASS, FX_BASSDRUM, FX_SNARE, FX_STICKS,
+    FX_DRIP, FX_DEEP,                          /* 1.6.4: a drip in a wet cave, the low rumble near a lava lake */
     FX_COUNT
 };
 
@@ -31,7 +32,7 @@ static const char *const FX_NAME[] = {
     "explode", "fuse", "fire", "lava", "fizz", "splash", "swim", "water", "rain", "thunder",
     "door open", "door shut", "click", "piston", "bow", "whoosh", "arrow hit", "eat", "pop",
     "tool break", "portal", "portal go", "rumble", "flint",
-    "harp", "bass", "bass drum", "snare", "sticks" };
+    "harp", "bass", "bass drum", "snare", "sticks", "drip", "deep rumble" };
 
 /* the rate each is made at, and its length in ms: low rates for low sounds keep the memory down */
 static const uint16_t FX_RATE[] = {
@@ -43,7 +44,7 @@ static const uint16_t FX_RATE[] = {
     8192, 11025, 11025, 11025, 11025, 11025, 11025, 11025, 11025, 6000,
     11025, 11025, 16384, 11025, 11025, 11025, 11025, 11025, 16384,
     11025, 4096, 6000, 6000, 11025,
-    11025, 6000, 8192, 11025, 16384 };
+    11025, 6000, 8192, 11025, 16384, 16384, 4096 };
 static const uint16_t FX_MS[] = {
     120, 130, 120, 130, 130, 110, 110, 140, 160,
     260, 280, 240, 220, 240, 420, 200, 240, 340,
@@ -53,7 +54,7 @@ static const uint16_t FX_MS[] = {
     1400, 700, 500, 160, 420, 480, 300, 420, 500, 2200,
     340, 260, 50, 260, 300, 340, 150, 240, 60,
     280, 1200, 1100, 420, 150,
-    800, 700, 300, 240, 80 };
+    800, 700, 300, 240, 80, 220, 2400 };
 
 typedef char fx_tables_match[(sizeof(FX_NAME) / sizeof(FX_NAME[0]) == FX_COUNT && sizeof(FX_RATE) / 2 == FX_COUNT
                                && sizeof(FX_MS) / 2 == FX_COUNT) ? 1 : -1];
@@ -526,6 +527,16 @@ static void make_fx(int f)
         knock(60, 900, 100, 6, 12000);
         knock(260, 850, 100, 6, 12000);
         break;
+    case FX_DRIP:                                  /* 1.6.4: a drop falling into a pool: a tick, then a bright plink that falls */
+        knock(0, 3800, 70, 2, 9000);
+        bubble(6, 1700, 30, 20000);
+        bubble(70, 2300, 12, 5000);
+        break;
+    case FX_DEEP:                                  /* 1.6.4: far under the ground: a slow low roll, with now and then a pop */
+        hiss(0, 2400, 700, 700, 0, 90, 60, 120, 0, 24000);
+        hiss(200, 1800, 400, 500, 0, 160, 110, 90, 0, 10000);
+        for (k = 0; k < 3; k++) bubble(400 + (int)rnd(1500), 120 + (int)rnd(60), 40, 9000);
+        break;
     case FX_FLINT:                                 /* a scrape and sparks */
         hiss(0, 60, 2, 20, 2, 3200, 4500, 60, 20, 24000);
         for (k = 0; k < 4; k++) knock(20 + (int)rnd(90), 3300 + (int)rnd(1800), 100, 3, 9000);
@@ -779,6 +790,13 @@ int sound_disc(int32_t *x, int32_t *y, int32_t *z)
 void sound_disc_stop(void) { disc_on = 0; }
 
 void sound_click(void) { if (inited) play(FX_CLICK, 70, 52000); }
+
+/* 1.6.4: the caves' own sounds, which the app picks (they are not part of the game): a drip, or the deep rumble */
+void sound_cave(int deep, int32_t x, int32_t y, int32_t z)
+{
+    int32_t v = near(x, y, z, deep ? 24 : 16);
+    if (v) play(deep ? FX_DEEP : FX_DRIP, (deep ? 150 : 110) * v / 256, vary(deep ? 90 : 85, deep ? 108 : 118));
+}
 
 void sound_events(const SoundEv *e, int n)
 {

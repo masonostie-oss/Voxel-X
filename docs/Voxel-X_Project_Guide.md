@@ -83,6 +83,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.4.1 | Gaps and extras: smooth stone from a furnace, gates on power, cracked shale, amethyst buds, glass panes, stairs that turn corners (worked out from neighbours, not stored), the tuff set, the stonecutter (recipes with table 2); recipes past 255 craftable (SimIn.craft 16 bits); STATE_MAX 2048 | On main (72a64aa) |
 | 1.5 | New woods: one wood table for six woods, bark, trapdoors and signs for all, terrain 8 trees (giant jungle, acacia, dark oak), vines, lily pads, cocoa, boats and chest boats, whole trees fall, pen guard, monster models, dungeon chest saplings, DSi trunk trim; REPLAY_VERSION 21 | On main (91802ac) |
 | 1.5.1 | What 1.5 left out: the wood picker in Craft, a knock per wood; swamp vines moved to 1.6 | On branch sweep-1.5 |
+| 1.6 | Deep ground: packed sections (1.6.1), tall new worlds -96 to 287 (1.6.2), terrain 9 with level plains, peaks to 240, shale and its ores, an ore table by depth, great caverns that never leak, fossils, big geodes and swamp vines (1.6.3), worn-out tools kept and repaired at the table, cave sounds, clouds at 192, the menu scene on new land (1.6.4); REPLAY_VERSION 22 | On branch deep-1.6 |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---

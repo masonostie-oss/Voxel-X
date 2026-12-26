@@ -19,7 +19,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.5.1"
+#define VERSION "1.6"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -410,13 +410,27 @@ static void item_icon_at(Canvas *c, int x, int y, item_t it, int dim)
     }
 }
 
+/* 1.6.4: a slot's picture: a worn-out tool shows as its stub */
+static void slot_icon_at(Canvas *c, int x, int y, const Slot *k)
+{
+    static item_t last;
+    static uint16_t px[256];
+    int i, j;
+    if (!SLOT_WORN(k)) { item_icon_at(c, x, y, k->item, 0); return; }
+    if (k->item != last) { item_stub_icon(k->item, px); last = k->item; }
+    for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
+        uint16_t p = px[j * 16 + i];
+        if ((p & 0x8000) && x + i >= 0 && y + j >= 0 && x + i < c->w && y + j < c->h) c->px[(y + j) * c->w + x + i] = p;
+    }
+}
+
 /* an item stack in a box of size sz (18 or 20), with its count and, for a worn tool, how much is left */
 static void draw_slot(Canvas *c, int x, int y, int sz, const Slot *k, int hi, int counts)
 {
     fill(c, x, y, sz, sz, hi ? COL(31, 31, 31) : COL(4, 4, 4));
     fill(c, x + 1 + hi, y + 1 + hi, sz - 2 - 2 * hi, sz - 2 - 2 * hi, COL(10, 10, 11));
     if (!k || !k->count) return;
-    item_icon_at(c, x + (sz - 16) / 2, y + (sz - 16) / 2, k->item, 0);
+    slot_icon_at(c, x + (sz - 16) / 2, y + (sz - 16) / 2, k);
     if (counts && k->count > 1) {
         char n[8];
         snprintf(n, sizeof(n), "%d", k->count);
@@ -1193,7 +1207,7 @@ static void smooth_apply(void)
     A.w.smooth = (uint8_t)(!A.p.is_ds && A.smooth);
     if (!A.w.cols) return;
     for (i = 0; i < A.w.dim * A.w.dim; i++) if (A.w.cols[i].loaded)
-        for (sy = 0; sy < WORLD_SECS_Y; sy++) A.w.cols[i].sec[sy]->dirty = 1;
+        for (sy = W_SY0(&A.w); sy < W_SY1(&A.w); sy++) A.w.cols[i].sec[sy]->dirty = 1;
 }
 
 static void spawn(uint64_t seed, int gen, Player *p)
@@ -1258,9 +1272,19 @@ static void finish_loading(void)
 {
     int32_t x = fx_floor(A.sim.pl.x), z = fx_floor(A.sim.pl.z);
     if (!A.save.has_player) {
-        int y;
-        for (y = WORLD_H - 1; y > 0; y--)
-            if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
+        int y, k;
+        for (k = 0; k < 16; k++, x += 2) {              /* 1.6.3: not on a tree's top: a few steps on to open ground */
+            bid_t b;
+            for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w); y--)   /* 1.6.2 */
+                if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
+            b = state_base(world_get(&A.w, x, y, z));
+            if (!IS_LEAVES(b) && WOOD_PART(b) == WP_NONE) break;
+        }
+        if (k == 16) {                                  /* all trees: the first spot, as before */
+            x -= 32;
+            for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w); y--) if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
+        }
+        A.sim.pl.x = FXI(x) + 2048;
         A.sim.pl.y = FXI(y + 1);
         A.sim.fall_top = A.sim.pl.y;
         A.sim.spawn_x = x; A.sim.spawn_y = y + 1; A.sim.spawn_z = z;
@@ -1494,7 +1518,7 @@ static int step_sim(const SimIn *in)
     }
     notes_after_tick();
     if (ev & SIM_EV_ATE) toast("Ate");
-    if (ev & SIM_EV_TOOL_BROKE) toast("Your tool broke");
+    if (ev & SIM_EV_TOOL_BROKE) toast("Worn out: repair it at a crafting table");   /* 1.6.4: it stays, as a stub */
     if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
     if ((ev & SIM_EV_RIDE) && A.sim.riding) toast("Riding - sneak to get off");   /* 0.9.1: not on getting out */
     if (ev & SIM_EV_LIT) toast("The portal is lit");
@@ -1790,7 +1814,8 @@ static void draw_status(Canvas *top)
  * The map shows the top block of each spot from above, north up, one pixel a block (two on the DSi's large
  * map). Each column's 256 top colours are kept and redone only when that column changes, a few a frame. */
 #define MAP_C 9                             /* columns kept each way: covers the largest map */
-typedef struct { int32_t cx, cz; uint32_t serial, sum; uint8_t ok; uint8_t h[256]; uint16_t c[256]; } MapCol;
+typedef struct { int32_t cx, cz; uint32_t serial, sum; uint8_t ok; int16_t h[256]; uint16_t c[256]; } MapCol;   /* 1.6.2: h 16-bit */
+#define NO_TOP (-32768)                     /* 1.6.2: no block in the column (heights below 0 are real now) */
 static MapCol map_cols[MAP_C * MAP_C];
 static uint16_t tex_avg[T_COUNT];           /* each texture's average colour, from its opaque pixels */
 static uint32_t map_gen;                    /* goes up whenever a column's colours are redone */
@@ -1826,19 +1851,19 @@ static void map_build(MapCol *m, const Column *c)
 {
     int i;
     for (i = 0; i < 256; i++) {
-        int sy, y = -1;
+        int sy, y = NO_TOP;
         bid_t id = B_AIR;
-        for (sy = WORLD_SECS_Y - 1; sy >= 0 && y < 0; sy--) {
-            const bid_t *blk = c->sec[sy]->s.blocks;
+        for (sy = W_SY1(&A.w) - 1; sy >= W_SY0(&A.w) && y == NO_TOP; sy--) {
+            const Section *blk = &c->sec[sy]->s;
             int k;
             if (!c->sec[sy]->s.nonair) continue;
             for (k = 15; k >= 0; k--) {             /* 0.8.1: read the section straight, not a world lookup a cell */
-                id = blk[CIDX(i & 15, k, i >> 4)];
+                id = sec_get(blk, CIDX(i & 15, k, i >> 4));
                 if (id != B_AIR) { y = sy * 16 + k; break; }
             }
         }
-        m->h[i] = (uint8_t)(y < 0 ? 0 : y);
-        m->c[i] = y < 0 ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
+        m->h[i] = (int16_t)(y == NO_TOP ? W_Y0(&A.w) : y);
+        m->c[i] = y == NO_TOP ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
     }
     m->cx = c->cx; m->cz = c->cz; m->serial = c->serial; m->sum = col_sum(c); m->ok = 1;
     map_gen++;
@@ -1957,20 +1982,20 @@ static struct {
     uint16_t c[LMAP_DIM * LMAP_DIM][LMAP_N * LMAP_N];
 } lmap;
 
-/* the height of the column's top block at lx, lz (-1 when it is all air), and the block */
+/* the height of the column's top block at lx, lz (NO_TOP when it is all air), and the block */
 static int col_top(const Column *c, int lx, int lz, bid_t *id)
 {
     int sy, k;
-    for (sy = WORLD_SECS_Y - 1; sy >= 0; sy--) {
-        const bid_t *blk = c->sec[sy]->s.blocks;
+    for (sy = W_SY1(&A.w) - 1; sy >= W_SY0(&A.w); sy--) {
+        const Section *blk = &c->sec[sy]->s;
         if (!c->sec[sy]->s.nonair) continue;
         for (k = 15; k >= 0; k--) {
-            bid_t b = blk[CIDX(lx, k, lz)];
+            bid_t b = sec_get(blk, CIDX(lx, k, lz));
             if (b != B_AIR) { *id = b; return sy * 16 + k; }
         }
     }
     *id = B_AIR;
-    return -1;
+    return NO_TOP;
 }
 
 static void lmap_reset(void)
@@ -1999,7 +2024,7 @@ static void lmap_update(int missing)
                     uint16_t col;
                     y = col_top(c, lx, lz, &id);
                     yn = col_top(c, lx, lz - 1, &idn);
-                    col = y < 0 ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
+                    col = y == NO_TOP ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
                     if (y != yn) col = shade(col, y > yn ? 3 : -3);   /* sunlit from the north, like the minimap */
                     lmap.c[n][b * LMAP_N + a] = col;
                 }
@@ -2069,7 +2094,8 @@ static void uses_text(char *buf, size_t n)
     const Slot *k = &A.sim.inv.s[A.sim.inv.sel];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     buf[0] = 0;
-    if (t && t->uses) snprintf(buf, n, "Uses left: %d/%d", t->uses - k->used, t->uses);
+    if (t && t->uses && k->used >= t->uses) snprintf(buf, n, "Uses left: 0 (worn out)");   /* 1.6.4: repaired at a table */
+    else if (t && t->uses) snprintf(buf, n, "Uses left: %d/%d", t->uses - k->used, t->uses);
 }
 
 /* 1.3: the DSi's shorter line beside the small map, "left: 120/250" (it cut "Uses left" one letter too far in) */
@@ -2651,6 +2677,8 @@ static const item_t ITEM_ROWS[] = {
     B_VINE, B_LILY_PAD, ROW,                                                                       /* 1.5 */
     B_TALL_GRASS, B_FERN, B_DEAD_BUSH, B_DANDELION, B_ROSE, B_SUGAR_CANE, B_CACTUS, B_PUMPKIN, B_BROWN_MUSHROOM, B_RED_MUSHROOM, ROW,
     B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, ROW,
+    B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,   /* 1.6.3 */
+    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK, ROW,
     B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD,
     B_LARGE_AMETHYST_BUD, B_AMETHYST_CLUSTER, ROW,   /* 1.3; 1.4.1: the buds */
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,
@@ -2787,7 +2815,7 @@ static void slot_look(Canvas *c, int x, int y, int sz, const Slot *k, uint16_t c
 {
     tile(c, x, y, sz, col, ring);
     if (!k || !k->count) return;
-    item_icon_at(c, x + (sz - 17) / 2, y + (sz - 17) / 2, k->item, 0);
+    slot_icon_at(c, x + (sz - 17) / 2, y + (sz - 17) / 2, k);
     if (counts && k->count > 1) {
         char n[8];
         snprintf(n, sizeof(n), "%d", k->count);
@@ -2835,6 +2863,29 @@ static int other_way(int r)
     return k;
 }
 
+/* 1.6.4: the most worn one of a thing you carry or wear that a repair can mend (slot, INV_N up for armour), or -1 */
+static int repair_slot(item_t it)
+{
+    item_t mat;
+    int i, best = -1, most = 0;
+    if (!repair_info(it, &mat)) return -1;
+    for (i = 0; i < INV_N + ARMOR_N; i++) {
+        const Slot *k = i < INV_N ? &A.sim.inv.s[i] : &A.sim.armor[i - INV_N];
+        if (k->count && k->item == it && k->used > most) { most = k->used; best = i; }
+    }
+    return best;
+}
+static void repair_button(Canvas *c, int x, int y, int w, int h, item_t it)
+{
+    item_t mat = 0;
+    int n = repair_slot(it), cost = repair_info(it, &mat), have = repair_count(&A.sim.inv, mat);
+    char b[40];
+    if (n < 0) return;
+    snprintf(b, sizeof(b), w > 60 ? "Repair (%d %.9s)" : "Repair", cost, item_name(mat));
+    if (button_lit(c, x, y, w, h, b, have > 0 && A.sim.open == OPEN_TABLE) && have > 0 && A.sim.open == OPEN_TABLE)
+        screen_tick(0, 0, 0, RECIPE_N + n + 1);
+}
+
 /* what the shown thing needs. In the wide layout a column with names, else a strip: then the buttons that make it */
 static void craft_panel(Canvas *c, int x, int y, int w, int h)
 {
@@ -2867,6 +2918,7 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
             text(c, x + 25, iy + 10, b, have >= k->n[i] ? GOOD : BAD, 1);
         }
         if (alts > 1 && nin < 4 && button(c, x + 4, y + h - 2 * bh - 24, w - 8, 18, "Other way")) A.rb_sel = other_way(r);
+        if (A.sim.open == OPEN_TABLE) repair_button(c, x + 4, y + h - 2 * bh - (alts > 1 && nin < 4 ? 44 : 24), w - 8, 18, k->out);   /* 1.6.4 */
         if (!here) para(c, x + 6, y + h - 26, w - 8, RECIPES[r].table == 2 ? "Needs a stonecutter" : "Needs a crafting table", COL(31, 24, 10));
         else {
             if (button_lit(c, x + 4, y + h - 2 * bh - 4, w - 8, bh, ok ? "Make 1" : "Need more", ok) && ok) screen_tick(0, 0, 0, r + 1);
@@ -2890,7 +2942,8 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
         else {
             if (button_lit(c, bx, y + 2, 64, 20, ok ? "Make 1" : "Need more", ok) && ok) screen_tick(0, 0, 0, r + 1);
             snprintf(b, sizeof(b), most > 1 ? "All %d" : "All", most * k->nout);
-            if (button(c, bx, y + 23, 64, 20, b) && ok) craft_all(r);
+            if (A.sim.open == OPEN_TABLE && repair_slot(k->out) >= 0) repair_button(c, bx, y + 23, 64, 20, k->out);   /* 1.6.4: in the place of All */
+            else if (button(c, bx, y + 23, 64, 20, b) && ok) craft_all(r);
         }
     }
 }
@@ -3898,6 +3951,7 @@ static void pano_frame(int ms)
         init_world_mem();
         world_reset(&A.w, PANO_SEED, NULL);
         A.w.gen = PANO_GEN;
+        if (PANO_GEN >= GEN_TALL) world_set_height(&A.w, TALL_Y0, TALL_HEIGHT);   /* 1.6.4 */
         world_set_center(&A.w, floor_shift(PANO_X, 4), floor_shift(PANO_Z, 4));
         A.pano = PANO_LOAD;
     }
@@ -4684,11 +4738,42 @@ void app_init(const Platform *p)
 
 /* 0.9.1: what the music and the rain do this frame: the title's song out of a world; in one, its songs (night ones at
  * night or underground) and the rain, softer under a roof */
+/* 1.6.4: the caves' own sounds, out of sight of the sky: now and then a drip where water lies near a ceiling, and a
+ * low rumble while a lava lake is near. A few cells are looked at a frame, from the app's own numbers, so the game's
+ * state never sees it */
+static void cave_sounds(int32_t x, int32_t y, int32_t z, int sky)
+{
+    static uint32_t r = 0x51C0FFEEu;
+    static int last_lava = -100000;
+    static int32_t lx, ly, lz;
+    int k;
+    if (sky >= 12 || IN_NETHER(x)) return;
+    for (k = 0; k < 4; k++) {
+        int32_t cx, cy, cz, d;
+        bid_t id;
+        r = r * 1103515245u + 12345u;
+        cx = x + (int32_t)((r >> 8) % 25) - 12; cy = y + (int32_t)((r >> 16) % 17) - 8; cz = z + (int32_t)((r >> 24) % 25) - 12;
+        id = world_get(&A.w, cx, cy, cz);
+        if (BLOCKS[id].liquid == LIQ_LAVA && !BLOCKS[id].level) { lx = cx; ly = cy; lz = cz; last_lava = A.frame; }
+        if (id != B_AIR || !BLOCKS[world_get(&A.w, cx, cy + 1, cz)].opaque || (r & 63)) continue;
+        for (d = 1; d <= 4; d++) {                     /* a drop falls to water within 4 below, or beside the ceiling */
+            bid_t b = world_get(&A.w, cx, cy - d, cz);
+            if (BLOCKS[b].liquid == LIQ_WATER || BLOCKS[world_get(&A.w, cx + (d & 1 ? 1 : -1), cy + 1, cz)].liquid == LIQ_WATER) {
+                sound_cave(0, cx, cy - d, cz);
+                break;
+            }
+            if (b != B_AIR) break;
+        }
+    }
+    if (A.frame - last_lava < 120 && A.frame % 150 == 0) sound_cave(1, lx, ly, lz);
+}
+
 static void sound_frame(void)
 {
     if (A.playing) {
         int32_t x = fx_floor(A.sim.pl.x), y = fx_floor(A.sim.pl.y + EYE_H), z = fx_floor(A.sim.pl.z);
         int sky = world_light(&A.w, x, y, z) >> 4, nether = IN_NETHER(x);
+        cave_sounds(x, y, z, sky);
         sound_music(SM_WORLD, nether, !nether && (sky_dark(A.sim.time) >= 6 || !sky), A.sim.creative);
         sound_rain(nether ? 0 : A.rain_lvl * (30 + sky * 70 / 15) / 100);
     } else {
@@ -5318,7 +5403,7 @@ int cloud_boxes(const Scene *s, int range, int merge, int most, CloudBox out[])
     bi = floor_div(pu, CELL); bj = floor_div(s->ez, CELL);
     ru = pu - bi * CELL; rz = s->ez - bj * CELL;            /* the eye inside its cell */
     lo = -(range / CLOUD_CELL) - 1; hi = range / CLOUD_CELL + 1;
-    y0 = FXI(CLOUD_Y) - s->ey;
+    y0 = FXI(CLOUD_Y_OF(s->w)) - s->ey;
     for (j = lo; j <= hi && n < most; j++) {
         int32_t dz = (j * CLOUD_CELL + CLOUD_CELL / 2) - fx_floor(rz), run = -1000;
         for (i = lo; i <= hi + 1 && n < most; i++) {

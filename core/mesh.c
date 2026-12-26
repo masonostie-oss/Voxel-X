@@ -255,26 +255,40 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
 
 /* 0.9.1: a row of 16 blocks and their light copied by hand. On the DSi each memcpy here was a library call (two a row,
  * about 650 a section) costing more than the 16 copies, at an odd place in the shell that rules out word copies. */
-static void copy_row(bid_t *b, uint8_t *l, const bid_t *fb, const uint8_t *fl)
+/* 1.6.1: a row of 16 cells (x 0 to 15) of a packed section, from cell i */
+static void copy_row(bid_t *b, uint8_t *l, const Section *s, int i0)
 {
     int i;
-    for (i = 0; i < 16; i += 4) {
-        b[i] = fb[i]; b[i + 1] = fb[i + 1]; b[i + 2] = fb[i + 2]; b[i + 3] = fb[i + 3];
-        l[i] = fl[i]; l[i + 1] = fl[i + 1]; l[i + 2] = fl[i + 2]; l[i + 3] = fl[i + 3];
+    switch (s->bpb) {
+    case 0: for (i = 0; i < 16; i++) b[i] = s->one; break;
+    case 4: for (i = 0; i < 16; i += 2) { int v = s->bits[(i0 + i) >> 1]; b[i] = s->pal16[v & 15]; b[i + 1] = s->pal16[v >> 4]; } break;
+    case 8: for (i = 0; i < 16; i++) b[i] = s->pal[s->bits[i0 + i]]; break;
+    default: for (i = 0; i < 16; i++) b[i] = s->wide[(i0 + i) >> 11][(i0 + i) & 2047];
     }
+    if (s->light) for (i = 0; i < 16; i++) l[i] = s->light[i0 + i];
+    else for (i = 0; i < 16; i++) l[i] = s->light_one;
 }
 
+/* 1.6.1: a section's blocks as one array (unpacked into a buffer that the next call reuses) */
+static const bid_t *sec_blocks(const SecSlot *s)
+{
+    static bid_t b[SEC_CELLS];
+    sec_unpack(&s->s, b);
+    return b;
+}
+
+static int shell_y0 = 0, shell_y1 = WORLD_H;        /* 1.6.2: the height of the world being meshed */
 static void shell_cell(Column *nb[3][3], int x, int wy, int z, bid_t *b, uint8_t *l)
 {
     const Column *k;
     int i;
-    if (wy < 0) { *b = B_BEDROCK; *l = 0; return; }
-    if (wy >= WORLD_H) { *b = B_AIR; *l = 0xF0; return; }
+    if (wy < shell_y0) { *b = B_BEDROCK; *l = 0; return; }
+    if (wy >= shell_y1) { *b = B_AIR; *l = 0xF0; return; }
     k = nb[z < 0 ? 0 : z > 15 ? 2 : 1][x < 0 ? 0 : x > 15 ? 2 : 1];
     if (!k) { *b = B_BEDROCK; *l = 0xF0; return; }   /* unloaded counts as solid, lit by the sky */
     i = CIDX(x & 15, wy & 15, z & 15);
-    *b = k->sec[wy >> 4]->s.blocks[i];
-    *l = k->sec[wy >> 4]->s.light[i];
+    *b = sec_get(&k->sec[wy >> 4]->s, i);
+    *l = sec_light_get(&k->sec[wy >> 4]->s, i);
 }
 
 /* 0.8.2: a whole shell row (x from -1 to 16) at once: the 16 middle cells all come from one column, so they are
@@ -286,13 +300,13 @@ static void shell_row(Column *nb[3][3], int wy, int z, bid_t *b, uint8_t *l)
     shell_cell(nb, -1, wy, z, &b[0], &l[0]);
     shell_cell(nb, 16, wy, z, &b[17], &l[17]);
     k = nb[z < 0 ? 0 : z > 15 ? 2 : 1][1];
-    if (wy < 0 || wy >= WORLD_H || !k) {
-        bid_t fb = wy < 0 ? B_BEDROCK : wy >= WORLD_H ? B_AIR : B_BEDROCK;
-        uint8_t fl = (uint8_t)(wy < 0 ? 0 : 0xF0);
+    if (wy < shell_y0 || wy >= shell_y1 || !k) {
+        bid_t fb = wy < shell_y0 ? B_BEDROCK : wy >= shell_y1 ? B_AIR : B_BEDROCK;
+        uint8_t fl = (uint8_t)(wy < shell_y0 ? 0 : 0xF0);
         for (i = 1; i <= 16; i++) { b[i] = fb; l[i] = fl; }
         return;
     }
-    copy_row(&b[1], &l[1], &k->sec[wy >> 4]->s.blocks[CIDX(0, wy & 15, z & 15)], &k->sec[wy >> 4]->s.light[CIDX(0, wy & 15, z & 15)]);
+    copy_row(&b[1], &l[1], &k->sec[wy >> 4]->s, CIDX(0, wy & 15, z & 15));
 }
 
 /* 0.7.5: the cave-culling graph. Cells that are not whole opaque cubes are open; a flood fill over them finds
@@ -300,7 +314,7 @@ static void shell_row(Column *nb[3][3], int wy, int z, bid_t *b, uint8_t *l)
 static uint8_t open_done[SEC_CELLS];
 static int mark_solid(const SecSlot *s)
 {
-    const bid_t *b = s->s.blocks;
+    const bid_t *b = sec_blocks(s);
     int i, solid = 0;
     for (i = 0; i < SEC_CELLS; i++) {
         open_done[i] = (uint8_t)((BLOCK_FL[b[i]] >> 5) & 1);   /* 0.8.2: BFL_CUBE, from the table */
@@ -353,7 +367,7 @@ void section_connect(SecSlot *s)
     static const uint8_t POP4[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
     static uint16_t open[256], stack_r[256 * 8], stack_b[256 * 8];
     static uint16_t seen[256];
-    const bid_t *b = s->s.blocks;
+    const bid_t *b = sec_blocks(s);
     int r, solid = 0, top;
     memset(s->conn, 0x3F, 6);
     for (r = 0; r < 256; r++) {
@@ -413,12 +427,13 @@ int section_reach(const SecSlot *s, int cell)
 int column_reach(const Column *c, int sy, int cell)
 {
     static struct { const Column *c; uint32_t serial, edits; int sy, faces; uint8_t in[SEC_CELLS / 8]; } memo;
-    const bid_t *b = c->sec[sy]->s.blocks;
+    const bid_t *b;
     int i;
     if (memo.c == c && memo.serial == c->serial && memo.edits == c->edits && memo.sy == sy
         && (memo.in[cell >> 3] & (1 << (cell & 7))))
         return memo.faces;
     memo.faces = section_reach(c->sec[sy], cell);
+    b = sec_blocks(c->sec[sy]);
     memo.c = c; memo.serial = c->serial; memo.edits = c->edits; memo.sy = sy;
     memset(memo.in, 0, sizeof(memo.in));
     if (BLOCK_FL[b[cell]] & BFL_CUBE) memo.in[cell >> 3] |= (uint8_t)(1 << (cell & 7));   /* inside a block: that cell alone */
@@ -493,6 +508,7 @@ void mesh_section(World *w, Column *c, int sy)
     static const int STRIDE[3] = { 1, 18 * 18, 18 };   /* x, y, z */
     SecSlot *s = c->sec[sy];
     int x, y, z, f, smooth = w->smooth && !w->lean_mesh;   /* 0.9.7 */
+    shell_y0 = W_Y0(w); shell_y1 = W_Y1(w);            /* 1.6.2 */
 
     mesh_free(w, s);
     s->dirty = 0;
@@ -511,7 +527,7 @@ void mesh_section(World *w, Column *c, int sy)
             int r = (y + 1) * 324 + (z + 1) * 18;
             int wy = sy * 16 + y;
             if (y >= 0 && y < 16 && z >= 0 && z < 16) {
-                copy_row(&blk[r + 1], &lit[r + 1], &s->s.blocks[CIDX(0, y, z)], &s->s.light[CIDX(0, y, z)]);
+                copy_row(&blk[r + 1], &lit[r + 1], &s->s, CIDX(0, y, z));
                 shell_cell(nb, -1, wy, z, &blk[r], &lit[r]);
                 shell_cell(nb, 16, wy, z, &blk[r + 17], &lit[r + 17]);
             } else {

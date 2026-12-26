@@ -86,7 +86,7 @@ int rs_supported(const World *w, bid_t id, int32_t x, int32_t y, int32_t z)
     held_by(id, x, y, z, &ax, &ay, &az);
     if (ay == y - 1 && (kind_of(id) == B_TORCH || kind_of(id) == B_REDSTONE_TORCH)
         && (BLOCKS[world_get(w, ax, ay, az)].shape == SHAPE_FENCE || BLOCKS[world_get(w, ax, ay, az)].shape == SHAPE_WALL)) return 1;   /* 0.8.2: a torch stands on a fence post, as in Beta (1.4: or a wall) */
-    return ay >= 0 && solid_cube(world_get(w, ax, ay, az));
+    return ay >= W_Y0(w) && solid_cube(world_get(w, ax, ay, az));
 }
 
 /* ---- who powers whom ---- */
@@ -185,7 +185,7 @@ static void changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 }
 
 /* 0.9: for the rails in ride.c */
-int  rs_powered(const World *w, int32_t x, int32_t y, int32_t z) { rs_init(); return y >= 0 && y < WORLD_H && powered(w, x, y, z, -1); }
+int  rs_powered(const World *w, int32_t x, int32_t y, int32_t z) { rs_init(); return y >= W_Y0(w) && y < W_Y1(w) && powered(w, x, y, z, -1); }
 void rs_changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id) { rs_init(); changed(w, s, x, y, z, id); }
 
 /* ---- wire: a whole connected run is worked out at once ---- */
@@ -203,7 +203,7 @@ static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
             int dy;
             for (dy = -1; dy <= 1; dy++) {
                 int32_t cx = nx[i] + DX[k], cz = nz[i] + DZ[k], cy = ny[i] + dy;
-                if (cy < 0 || cy >= WORLD_H || !is_wire(w, cx, cy, cz)) continue;
+                if (cy < W_Y0(w) || cy >= W_Y1(w) || !is_wire(w, cx, cy, cz)) continue;
                 if (dy < 0 && BLOCKS[world_get(w, cx, ny[i], cz)].opaque) continue;   /* down a step: nothing in the way */
                 if (dy > 0 && !open_up) continue;                                       /* up a step: room above this one */
                 if (!sim_in_area(s, cx, cz, 1)) continue;
@@ -285,7 +285,7 @@ static void piston_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
         for (n = 0; n <= PUSH_MAX; n++) {
             int32_t cy = y + DY[d] * (n + 1);
             bid_t c;
-            if (cy < 0 || cy >= WORLD_H || !sim_in_area(s, x + DX[d] * (n + 1), z + DZ[d] * (n + 1), 1)) return;
+            if (cy < W_Y0(w) || cy >= W_Y1(w) || !sim_in_area(s, x + DX[d] * (n + 1), z + DZ[d] * (n + 1), 1)) return;
             c = world_get(w, x + DX[d] * (n + 1), cy, z + DZ[d] * (n + 1));
             if (breaks_when_pushed(c)) break;
             if (unmovable(c)) return;
@@ -307,7 +307,7 @@ static void piston_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
         changed(w, s, x, y, z, PISTON[sticky][d][1]);
     } else {                                            /* pull back; a sticky one brings the block in front with it */
         int32_t fx = hx + DX[d], fy = hy + DY[d], fz = hz + DZ[d];
-        bid_t f = fy >= 0 && fy < WORLD_H ? world_get(w, fx, fy, fz) : B_AIR;
+        bid_t f = fy >= W_Y0(w) && fy < W_Y1(w) ? world_get(w, fx, fy, fz) : B_AIR;
         changed(w, s, x, y, z, PISTON[sticky][d][0]);
         sim_sound(s, SND_PISTON, x, y, z, 1);           /* 0.9.1 */
         if (sticky && !breaks_when_pushed(f) && !unmovable(f) && !BLOCKS[f].shape && sim_in_area(s, fx, fz, 1)) {

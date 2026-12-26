@@ -207,7 +207,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     CUBE("Polished andesite",  "polished_andesite",  T_POLISHED_ANDESITE,  B_POLISHED_ANDESITE,  15, TOOL_PICK, 1),
     CUBE("Tuff",               "tuff",               T_TUFF,               B_TUFF,               15, TOOL_PICK, 1),
     CUBE("Calcite",            "calcite",            T_CALCITE,            B_CALCITE,             8, TOOL_PICK, 1),
-    CUBE("Shale",              "deepslate",          T_SHALE,              B_COBBLED_DEEPSLATE,  30, TOOL_PICK, 1),
+    CUBE("Shale",              "deepslate",          T_SHALE,              B_COBBLED_DEEPSLATE,  22, TOOL_PICK, 1),   /* 1.6.3: was 30 */
     CUBE("Cobbled shale",      "cobbled_deepslate",  T_COBBLED_SHALE,      B_COBBLED_DEEPSLATE,  35, TOOL_PICK, 1),
     CUBE("Polished shale",     "polished_deepslate", T_POLISHED_SHALE,     B_POLISHED_DEEPSLATE, 35, TOOL_PICK, 1),
     CUBE("Shale bricks",       "deepslate_bricks",   T_SHALE_BRICKS,       B_DEEPSLATE_BRICKS,   35, TOOL_PICK, 1),
@@ -468,7 +468,31 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_LILY_PAD, 0, TOOL_NONE, 0, SHAPE_PLATE, 0, 0, 0 },
     [B_COCOA] = { "Cocoa", "cocoa", "facing=south,age=0", 0, 0, 0, { T_COCOA, T_COCOA, T_COCOA, T_COCOA, T_COCOA, T_COCOA },
       I_COCOA_BEANS, 2, TOOL_AXE, 0, SHAPE_KNOB_S, 0, 0, BF_ATTACH },
+    /* 1.6.3: the shale ores give what the stone ones give, need the same pickaxe, and dig half as slow again */
+#define CUBE(disp, idn, tex, dr, hd, tl, tr) \
+    { disp, idn, NULL, 1, 1, 0, { tex, tex, tex, tex, tex, tex }, dr, hd, tl, tr, SHAPE_CUBE, 0, 0, 0 }
+    [B_SHALE_COAL_ORE]    = CUBE("Shale coal ore",    "deepslate_coal_ore",     T_SHALE_ORE + 0, I_COAL,       45, TOOL_PICK, 1),
+    [B_SHALE_IRON_ORE]    = CUBE("Shale iron ore",    "deepslate_iron_ore",     T_SHALE_ORE + 1, I_RAW_IRON,   45, TOOL_PICK, 2),
+    [B_SHALE_GOLD_ORE]    = CUBE("Shale gold ore",    "deepslate_gold_ore",     T_SHALE_ORE + 2, I_RAW_GOLD,   45, TOOL_PICK, 3),
+    [B_SHALE_DIAMOND_ORE] = CUBE("Shale diamond ore", "deepslate_diamond_ore",  T_SHALE_ORE + 3, I_DIAMOND,    45, TOOL_PICK, 3),
+    [B_SHALE_LAPIS_ORE]   = CUBE("Shale lapis ore",   "deepslate_lapis_ore",    T_SHALE_ORE + 4, I_LAPIS,      45, TOOL_PICK, 2),
+    [B_SHALE_SPARK_ORE]   = CUBE("Shale Spark ore",   "deepslate_redstone_ore", T_SHALE_ORE + 5, I_REDSTONE,   45, TOOL_PICK, 3),
+    [B_SHALE_COPPER_ORE]  = CUBE("Shale copper ore",  "deepslate_copper_ore",   T_SHALE_ORE + 6, I_RAW_COPPER, 45, TOOL_PICK, 2),
+    [B_SHALE_EMERALD_ORE] = CUBE("Shale emerald ore", "deepslate_emerald_ore",  T_SHALE_ORE + 7, I_EMERALD,    45, TOOL_PICK, 3),
+    [B_SHALE_NITRE_ORE]   = CUBE("Shale nitre vein",  "deepslate_nitre_ore",    T_SHALE_ORE + 8, I_NITRE,      30, TOOL_PICK, 1),
+    [B_BONE_BLOCK] = { "Bone block", "bone_block", NULL, 1, 1, 0, { T_BONE_SIDE, T_BONE_SIDE, T_BONE_TOP, T_BONE_TOP, T_BONE_SIDE, T_BONE_SIDE },
+      B_BONE_BLOCK, 20, TOOL_PICK, 1, SHAPE_CUBE, 0, 0, 0 },
+#undef CUBE
 };
+static const bid_t SHALE_ORES_OF[9] = { B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE,
+                                        B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE };
+bid_t ore_of_shale(bid_t id) { return id >= B_SHALE_ORE && id < B_SHALE_ORE + 9 ? SHALE_ORES_OF[id - B_SHALE_ORE] : 0; }
+bid_t shale_of_ore(bid_t id)
+{
+    int i;
+    for (i = 0; i < 9; i++) if (SHALE_ORES_OF[i] == id) return (bid_t)(B_SHALE_ORE + i);
+    return 0;
+}
 typedef char tex_fits_quad[T_COUNT <= 512 ? 1 : -1];   /* 1.3.1: a quad and the mesh key keep 9 bits of texture */
 typedef char blocks_fit_below_items[(int)B_COUNT <= (int)I_STICK ? 1 : -1];
 int STATE_COUNT = B_COUNT;

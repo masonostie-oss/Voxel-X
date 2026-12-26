@@ -11,17 +11,28 @@
 #define SEC_N        16
 #define SEC_CELLS    4096
 #define WORLD_SECS_Y 8
-#define WORLD_H      128            /* the height worlds play in (y 0 to 127) */
-/* 1.2.3: the engine holds and saves worlds up to 384 tall, y -64 to 319: sections -4 to 19. Worlds still play in
- * y 0 to WORLD_H - 1 (sections 0 to WORLD_SECS_Y - 1) until 2.0; a column's sections outside that are absent (NULL) */
-#define SEC_BELOW    4              /* engine sections below y 0 */
+#define WORLD_H      128            /* the height of worlds made before 1.6 (y 0 to 127) */
+/* 1.2.3: the engine holds and saves worlds up to 384 tall. 1.6.2: tall worlds play in y -96 to 287 (sections -6 to 17);
+ * each world plays from World.y0 to World.y1 - 1 (W_Y0, W_Y1), sections W_SY0 to W_SY1 - 1, and a column's sections
+ * outside that are absent (NULL). Worlds made before 1.6 keep 0 to 127 */
+#define SEC_BELOW    6              /* engine sections below y 0 (1.6.2: was 4) */
 #define SECS_TALL    24             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
 #define TALL_MIN_Y   (-SEC_BELOW * SEC_N)
 #define TALL_H       (SECS_TALL * SEC_N)
 #define SEC_BIT(sy)  (1u << ((sy) + SEC_BELOW))   /* 1.2.3: a section's bit in Column.unsaved */
+#define TALL_Y0      (-96)          /* 1.6.2: tall new worlds' lowest block and their height */
+#define TALL_HEIGHT  384
+#define GEN_TALL     9              /* 1.6.2: worlds on this terrain and newer are made tall */
+#define W_Y0(w)      ((w)->y0)      /* 1.6.2: a world's lowest y, and one past its highest */
+#define W_Y1(w)      ((w)->y1)
+#define W_SY0(w)     ((w)->y0 >> 4)
+#define W_SY1(w)     ((w)->y1 >> 4)
+#define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
+#define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
 #define SEA_LEVEL    63
-#define GEN_VERSION  8                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+#define GEN_VERSION  9                /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
+                                       * 1.6: 9, tall, y -96 to 287 (GEN_TALL).
                                        * Later terrains: the menu scene
                                        * (app/pano.h) is drawn from PANO_GEN: raise it, pick a place and make title-pic again */
 #define CIDX(x, y, z) (((y) << 8) | ((z) << 4) | (x))
@@ -99,6 +110,9 @@ enum {
     B_SPRUCE_BARK, B_JUNGLE_BARK, B_ACACIA_BARK, B_DARK_OAK_BARK, B_STRIPPED_OAK_BARK, B_STRIPPED_BIRCH_BARK,
     B_STRIPPED_SPRUCE_BARK, B_STRIPPED_JUNGLE_BARK, B_STRIPPED_ACACIA_BARK, B_STRIPPED_DARK_OAK_BARK,
     B_VINE, B_LILY_PAD, B_COCOA,                       /* 1.5: plants of the new woods */
+    /* 1.6.3: the shale ores, in the order of the stone ores' pictures (B_SHALE_ORE + SHALE_OF), and bone */
+    B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,
+    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK,
     B_COUNT
 };
 enum {
@@ -157,12 +171,18 @@ enum {
     T_DARK_OAK_DOOR_TOP, T_DARK_OAK_TRAPDOOR, T_DARK_OAK_SIGN, T_BIRCH_TRAPDOOR, T_BIRCH_SIGN, T_SPRUCE_TRAPDOOR,
     T_SPRUCE_SIGN,
     T_VINE, T_LILY_PAD, T_COCOA,                        /* cocoa: 3, small to ripe */
-    T_COUNT = T_COCOA + 3
+    T_SHALE_ORE = T_COCOA + 3,                          /* 1.6.3: 9, the stone ores' dots over shale */
+    T_BONE_SIDE = T_SHALE_ORE + 9, T_BONE_TOP,
+    T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
  * Ids below B_COUNT are the default state of each block, and never change. */
 typedef uint16_t bid_t;
+#define B_SHALE_ORE B_SHALE_COAL_ORE
+/* 1.6.3: a shale ore's stone ore, and the other way round (0 when there is none) */
+bid_t ore_of_shale(bid_t id);
+bid_t shale_of_ore(bid_t id);
 #define STATE_MAX 2048   /* 0.9: was 512; rails, fire and the 0.9 blocks need more states. 1.4.1: was 1024 (1.4.1 used 1,021) */
 typedef struct {
     const char *name;     /* display name */
@@ -296,11 +316,51 @@ extern const uint8_t TEX_TINT_PLAINS[3][3];       /* 0.9.6: by tex_tinted: none,
 extern const uint8_t WOOL_RGB[16][3];             /* 0.8: wool colours 0 white .. 15 black */
 
 /* ---- world ---- */
+/* 1.6.1: packed sections. A section keeps only what is in it: one kind of block takes no array (one), up to 16 kinds
+ * 4 bits a block (a 2 KB half page, pal16), up to 256 kinds 8 bits (a 4 KB page, the list pal in a half page), more
+ * than that the ids themselves (two pages, wide[0] for cells 0 to 2047 and wide[1] for the rest). Light is one value
+ * (light_one) or a 4 KB page (light). Pages come from the world's pool (World.pool), all the same size, so it can't
+ * break into useless pieces. Read with sec_get and sec_light_get; change with sec_set, sec_light_mut and sec_pack */
+#define SEC_PAGE 4096
 typedef struct {
-    bid_t    blocks[SEC_CELLS];
-    uint8_t  light[SEC_CELLS];        /* high 4 bits sky, low 4 bits block */
+    uint8_t  *bits;                   /* 4 bits: a half page; 8 bits: a page */
+    uint16_t *pal;                    /* 8 bits: 256 entries in a half page */
+    uint16_t *wide[2];                /* 16 bits: the ids, 2048 a page */
+    uint8_t  *light;                  /* NULL: every cell is light_one. High 4 bits sky, low 4 bits block */
+    uint16_t pal16[16];
+    uint16_t one, pal_n;              /* one: the block when bpb is 0; pal_n: the kinds listed */
+    uint8_t  bpb, light_one;          /* bits a block: 0, 4, 8 or 16 */
     uint16_t nonair;
 } Section;
+
+static inline bid_t sec_get(const Section *s, int i)
+{
+    switch (s->bpb) {
+    case 0:  return s->one;
+    case 4:  return s->pal16[(s->bits[i >> 1] >> ((i & 1) << 2)) & 15];
+    case 8:  return s->pal[s->bits[i]];
+    default: return s->wide[i >> 11][i & 2047];
+    }
+}
+static inline uint8_t sec_light_get(const Section *s, int i) { return s->light ? s->light[i] : s->light_one; }
+struct World;
+int      sec_set(struct World *w, Section *s, int i, bid_t id);    /* 1 if it changed; packs the section a size up if need be */
+uint8_t *sec_light_mut(struct World *w, Section *s);               /* the light as 4096 bytes to change, made if it was one value */
+void     sec_pack(struct World *w, Section *s, const bid_t b[SEC_CELLS]);   /* as small as it fits; counts nonair */
+void     sec_unpack(const Section *s, bid_t out[SEC_CELLS]);
+void     sec_light_unpack(const Section *s, uint8_t out[SEC_CELLS]);
+void     sec_light_fill(struct World *w, Section *s, uint8_t v);   /* every cell v, no page */
+int      sec_light_compact(struct World *w, Section *s);           /* back to one value if every cell is the same */
+void     sec_free(struct World *w, Section *s);                    /* to air in the dark, its pages back in the pool */
+/* the pool of pages: state per page 0 free, 1 used whole, 2 split in halves (bit 4 the first used, bit 8 the second) */
+typedef struct { uint8_t *mem, *state; int n, used, cursor, low, nfree; } SecPool;   /* nfree: whole pages free */
+size_t sec_pool_size(int pages);
+void   sec_pool_init(SecPool *p, void *mem, int pages);
+int    sec_pool_used(const struct World *w);   /* in half pages */
+/* 1.6.2: the pool's pages for so many columns. Measured, a tall column of terrain 9 holds about 9 pages and at most 14,
+ * a 128-tall one about 5 and at most 7; a column only starts loading with room for its worst (COL_PAGES) */
+#define SEC_POOL_PAGES(cols)  ((cols) * 16 + 256)
+#define COL_PAGES(w)          ((w)->win_n * 3 + 8)
 
 /* One merged rectangle of faces. Coordinates are local to the section, in blocks;
  * a FINE quad (a face of a slab, stair or door) has them in quarter blocks instead. */
@@ -351,7 +411,7 @@ typedef struct {
     uint32_t unsaved;                 /* SEC_BIT per section: edited since last checkpoint (1.2.3: 32-bit, for all 24) */
     uint32_t serial;                  /* 0.7.3: unique per load, so renderers can tell a reused slot */
     uint32_t edits;                   /* 0.8.1: counts block changes, so the map redraws a column only when it changed */
-    uint8_t  lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded */
+    uint32_t lamps;                   /* 0.9.4: bit per section that may hold a light-giving block, as loaded (1.6.2: from W_SY0) */
     SecSlot *sec_tab[SECS_TALL];      /* 1.2.1: held in World.slots, not inline, so the DSi can keep a window of them */
     SecSlot **sec;                    /* 1.2.3: sec_tab + SEC_BELOW, so sec[sy] for sy -SEC_BELOW..; NULL = absent (air) */
     uint16_t tint[2][17 * 17];        /* 0.9.6: grass and leaf colours (RGB555) at each corner of its blocks, x fastest */
@@ -394,11 +454,15 @@ typedef struct World {
      * absent (NULL). While worlds play 128 tall the window is all of it (0 to 7) on the PC and the DSi, the menu
      * scene's heights included; from 2.0 the DSi's window follows the player through the taller world */
     int      win_lo, win_n;
+    int      y0, y1;                  /* 1.6.2: the world's lowest y and one past its highest (0 and 128 before 1.6) */
+    SecPool  pool;                    /* 1.6.1: the pages packed sections are kept in */
+    uint8_t  pool_short;              /* 1.6.2: a column waited for room in the pool (tried again when the centre moves) */
 } World;
 
 size_t world_mem_size(int radius, int chunks);
 void   world_init(World *w, void *mem, int radius, int chunks); /* mem: world_mem_size bytes */
-void   world_reset(World *w, uint64_t seed, Save *save);
+void   world_reset(World *w, uint64_t seed, Save *save);   /* 1.6.2: its height from the save (0 to 127 without one) */
+void   world_set_height(World *w, int y0, int height);   /* 1.6.2: -96 and 384 for a tall world; frees what was loaded */
 void   world_set_center(World *w, int32_t cx, int32_t cz);
 int    world_stream(World *w, int max_columns);  /* returns columns still missing */
 int    world_stream_part(World *w);              /* 0.8.1: one part of a column (a section, or its light); returns columns still missing */
@@ -466,7 +530,8 @@ void light_column(World *w, Column *c);            /* the whole column's light i
 void light_column_once(World *w, Column *c);       /* 0.9.4: 0.9.3's one-go pass, for the tests to check against */
 /* 0.9.4: a new column's light in steps of work units (about a microsecond of the DSi's time each). The column stays
  * unloaded until its last step, which crosses the borders in one go (about LIGHT_BORDER_UNITS) and loads it */
-#define LIGHT_FRESH 0x100                          /* in lamps: the column's light is not set yet (a new column) */
+#define LIGHT_FRESH 0x1000000                      /* in lamps: the column's light is not set yet (a new column); 1.6.2: past 24 bits */
+#define LIGHT_ALL   0xFFFFFF                       /* every section: a bit for each of the column's sections, from its lowest */
 #define LIGHT_BORDER_UNITS 2500
 int    light_begin(World *w, Column *c, int lamps); /* lamps: sections to look for lamps in; returns units used */
 int    light_step(World *w, int units);             /* returns units left over (below 0 when a step ran over) */
@@ -609,6 +674,9 @@ const char *item_id_name(item_t it);
 int  dye_color(item_t it);                        /* 0.8: the wool colour (0..15) a dye gives, -1 if not a dye */
 int  item_icon_tex(item_t it);                    /* block texture for block items, else -1 */
 void item_icon(item_t it, uint16_t out[256]);     /* 16x16 icon for plain items */
+void item_stub_icon(item_t it, uint16_t out[256]);   /* 1.6.4: the same item worn out */
+/* 1.6.4: a tool or armour worn all the way: it stays, and works as a bare hand (or protects nothing) until repaired */
+#define SLOT_WORN(k) ((k)->count && item_info((k)->item) && item_info((k)->item)->uses && (k)->used >= item_info((k)->item)->uses)
 
 /* a stack of items; used = wear on a tool */
 typedef struct { item_t item; uint8_t count, pad; uint16_t used; } Slot;
@@ -628,6 +696,10 @@ int  can_craft(const Inventory *inv, int recipe);
 /* 0.7.3: what a recipe counts and takes. Planks of any wood do, unless the recipe makes something of one wood (a slab, stairs) */
 int  craft_count(const Inventory *inv, int recipe, int input);
 void craft_take(Inventory *inv, int recipe);
+/* 1.6.4: repairs. A craft of RECIPE_N + n repairs slot n (INV_N and up: the armour worn), at a crafting table */
+int  repair_info(item_t it, item_t *mat);           /* how many of *mat a full repair costs, 0: not repaired */
+int  repair_count(const Inventory *inv, item_t mat);
+void repair_take(Inventory *inv, item_t mat, int n);
 extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, ends with 0 */
 
 /* chests and furnaces: block entities, kept for the whole world in the simulation */
@@ -962,6 +1034,7 @@ void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
 item_t   sim_held(const Sim *s);      /* item in the selected hotbar slot */
+item_t   sim_held_tool(const Sim *s); /* 1.6.4: the same, or 0 (a bare hand) for a worn-out tool */
 
 /* replay files: start state + SimIn stream (core/replay.c) */
 typedef struct { OwRecorder o; } Recorder;

@@ -12,6 +12,8 @@ static uint32_t mix32(uint32_t crc, uint32_t v)
 
 uint32_t core_check(World *w)
 {
+    static bid_t sb[SEC_CELLS];               /* 1.6.1: a section unpacked, to sum it as before */
+    static uint8_t sl[SEC_CELLS];
     uint32_t h = 0, rng = 12345;
     Player p = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     TickInput in = { 0, 0, 0, 0, 0 };
@@ -45,11 +47,11 @@ uint32_t core_check(World *w)
     }
     for (dz = -1; dz <= 1; dz++) for (dx = -1; dx <= 1; dx++) {
         Column *c = world_column(w, dx, dz);
-        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) h = ov_crc32_blocks(h, c->sec[sy]->s.blocks);
+        if (c) for (sy = W_SY0(w); sy < W_SY1(w); sy++) { sec_unpack(&c->sec[sy]->s, sb); h = ov_crc32_blocks(h, sb); }   /* 1.6.1 */
     }
     {
         Column *c = world_column(w, 0, 0);
-        if (c) for (sy = 0; sy < WORLD_SECS_Y; sy++) h = ow_crc32(h, c->sec[sy]->s.light, SEC_CELLS);
+        if (c) for (sy = W_SY0(w); sy < W_SY1(w); sy++) { sec_light_unpack(&c->sec[sy]->s, sl); h = ow_crc32(h, sl, SEC_CELLS); }
     }
     return h;
 }

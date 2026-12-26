@@ -96,7 +96,7 @@ static int mushroom_too_bright(const World *w, int32_t x, int32_t y, int32_t z)
     int32_t yy;
     if ((l & 15) >= 13) return 1;
     if ((l >> 4) < 13) return 0;
-    for (yy = y + 1; yy < WORLD_H; yy++) if (world_get(w, x, yy, z) != B_AIR) return 0;
+    for (yy = y + 1; yy < W_Y1(w); yy++) if (world_get(w, x, yy, z) != B_AIR) return 0;
     return 1;
 }
 
@@ -114,7 +114,7 @@ int rules_mushroom_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t
     nx = x + (int32_t)(r % 3) - 1;
     ny = y + (int32_t)((r >> 8) & 1) - (int32_t)((r >> 9) & 1);
     nz = z + (int32_t)((r >> 12) % 3) - 1;
-    if (ny < 1 || ny >= WORLD_H || !sim_in_area(s, nx, nz, 0) || world_get(w, nx, ny, nz) != B_AIR) return 0;
+    if (ny < W_Y0(w) + 1 || ny >= W_Y1(w) || !sim_in_area(s, nx, nz, 0) || world_get(w, nx, ny, nz) != B_AIR) return 0;
     {
         bid_t below = world_get(w, nx, ny - 1, nz);
         if (!BLOCKS[below].solid || !BLOCKS[below].opaque || full_light(w, nx, ny, nz) >= 13) return 0;
@@ -143,7 +143,7 @@ int rules_huge_mushroom(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint3
     int g = state_base(world_get(w, x, y - 1, z)), hgt = 4 + (int)(r % 3), set, i, dx, dz;
     int32_t top = y + hgt;
     if ((id != B_BROWN_MUSHROOM && id != B_RED_MUSHROOM) || (g != B_GRASS && g != B_DIRT)) return 0;
-    if (top + 1 >= WORLD_H || !sim_in_area(s, x, z, 3)) return 0;
+    if (top + 1 >= W_Y1(w) || !sim_in_area(s, x, z, 3)) return 0;
     for (set = 0; set < 2; set++) {
         for (i = 0; i < hgt; i++)
             if (!grow_cell(w, s, set, x, y + i, z, B_MUSHROOM_STEM, i == 0)) return 0;

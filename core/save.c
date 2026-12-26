@@ -27,6 +27,7 @@
 #define META_LEN  64
 enum { R_SECTION = 1, R_COMMIT = 3, R_COMMIT2 = 4 };   /* COMMIT: format 2 (0.3), COMMIT2: format 3 (0.4) */  /* 16..254 are for records of other kinds */
 
+static bid_t secbuf[SEC_CELLS];          /* 1.6.1: a packed section unpacked, to write */
 static uint8_t *recbuf;                /* 1.2.3: from malloc, PAY_MAX at first and more for a commit naming many regions */
 static int stash_find(const Save *s, int32_t cx, int sy, int32_t cz);
 
@@ -328,9 +329,12 @@ static int write_meta_bytes(const char *dir, uint8_t b[META_LEN])
 int save_create(Save *s, const char *dir, const WorldMeta *m)
 {
     char path[SAVE_PATH_MAX + 32];
+    WorldMeta t = *m;
     join(path, dir, "level.oww");
     remove(path);
-    if (!write_meta(dir, m)) return 0;
+    /* 1.6.2: a new world on the newest terrain is tall, y -96 to 287; older terrains keep 0 to 127 */
+    if (!t.height && t.gen_version >= GEN_TALL) { t.min_y = TALL_Y0; t.height = TALL_HEIGHT; }
+    if (!write_meta(dir, &t)) return 0;
     save_clear(s);
     snprintf(s->dir, sizeof(s->dir), "%s", dir);
     if (!save_read_meta(dir, &s->meta)) return 0;
@@ -803,7 +807,8 @@ int save_open(Save *s, const char *dir)
     m = &s->meta;
     if (m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION) { s->too_new = 1; return 0; }
     if (m->gen_version < 1) return 0;
-    if (m->format > SAVE_FORMAT || m->data_version > DATA_VERSION || m->height != WORLD_H || m->min_y != 0)
+    if (m->format > SAVE_FORMAT || m->data_version > DATA_VERSION
+        || !((m->height == WORLD_H && m->min_y == 0) || (m->height == TALL_HEIGHT && m->min_y == TALL_Y0)))   /* 1.6.2: tall worlds */
         s->readonly = 1;                                /* readable, but never overwrite what we do not fully understand */
 
     join(level, dir, "level.oww");
@@ -1088,7 +1093,8 @@ int save_stash_column(Save *s, const Column *c)
     for (sy = s->sec_lo; sy < s->sec_lo + s->sec_rows; sy++) {   /* 1.2.3: every section the world's height holds */
         uint32_t len;
         if (!(c->unsaved & SEC_BIT(sy)) || !c->sec[sy]) continue;
-        len = pack_section(c->sec[sy]->s.blocks, recbuf + HDR_LEN);
+        sec_unpack(&c->sec[sy]->s, secbuf);        /* 1.6.1 */
+        len = pack_section(secbuf, recbuf + HDR_LEN);
         if (s->nstash >= SAVE_STASH_MAX || s->stash_used + len > SAVE_STASH_BYTES) { s->nstash = n0; s->stash_used = u0; return 0; }
         memcpy(s->stash_data + s->stash_used, recbuf + HDR_LEN, len);
         s->stash[s->nstash].cx = c->cx; s->stash[s->nstash].cz = c->cz; s->stash[s->nstash].sy = sy;
@@ -1182,7 +1188,8 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim)
             for (sy = s->sec_lo; sy < s->sec_lo + s->sec_rows; sy++) {   /* 1.2.3 */
                 uint32_t start = off, len;
                 if (!(c->unsaved & SEC_BIT(sy)) || !c->sec[sy]) continue;
-                len = pack_section(c->sec[sy]->s.blocks, recbuf + HDR_LEN);
+                sec_unpack(&c->sec[sy]->s, secbuf);   /* 1.6.1 */
+                len = pack_section(secbuf, recbuf + HDR_LEN);
                 if (!put_record(f, R_SECTION, c->cx, sy, c->cz, len, &off)) { fclose(f); goto fail; }
                 r->sec[sec_slot(s, c->cx, c->cz, sy)].off = start;
                 r->sec[sec_slot(s, c->cx, c->cz, sy)].len = off - start;
