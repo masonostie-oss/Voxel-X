@@ -4,6 +4,17 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.7, every land (2026-12-26)
+- **New land (terrain 10):** new worlds have 44 lands, up from 12. New are meadows, sunflower plains, flower forests, birch and tall birch forests, dark forests, three kinds of jungle (with bamboo jungles), a savanna plateau and windswept savanna, three kinds of badlands, snowy taiga, old pine and old spruce forests, ice spikes, groves, snowy slopes, windswept hills, gravelly hills and windswept forests, jagged, frozen and stony peaks, snowy beaches, stony shores and mushroom fields. In a test, every land turned up within 6,000 blocks of the start in at least 9 seeds of 10, and no hot land lay beside snow.
+- **Ground of their own:** striped clay in the badlands, with spires in the eroded badlands and gold veins higher than anywhere else; red sand; podzol and coarse dirt under old forests; mycelium on the mushroom fields; packed ice (9 ice make 1) on frozen peaks, as slippery as ice and never melting; gravel, stone and snow where they belong.
+- **Plants:** 11 flowers, 6 two-block plants (sunflower, lilac, rose bush, peony, long grass and large fern), leaf litter and wildflowers that pile up to four, bushes, firefly bushes that glow, cactus flowers, dry grass, sweet berry bushes (pick them, eat them, plant them, and mind the thorns) and bamboo, which grows tall and makes sticks.
+- **Trees:** giant spruces and pines on a 2x2 trunk (four spruce saplings in a square grow one), fallen logs with mushrooms or vines on them, ice spikes up to 30 tall, and mossy boulders.
+- **Powder snow** on snowy slopes and in groves: you sink into it and grow cold, and the cold hurts in time. Leather boots let you walk on top of it, and leather of any kind keeps the cold off. A bucket scoops it up.
+- **Creatures:** the **Mossback Stag**, a new animal of the mushroom fields with a mossy back you can shear for mushrooms, which grows back as it grazes. It gives venison. Wolves have five coats, slimes come out in swamps at night, the jungle has striped spiders, and each land has the animals that fit it. Mushroom fields have no monsters at all.
+- **The sound of each land:** wind, birds by day, crickets by night, frogs by water, waves at the shore and cave air, made by our own code. Each land has its own mix, which fades as you walk from one land to the next; wind grows with height and rain hushes the creatures. A new slider in Audio, Surroundings, sets how loud they are.
+- **DSi:** in a test standing in each land, the busiest view at 24 blocks drew 1,267 faces at most (in the bamboo jungle) of the 1,386 the DSi has room for.
+- Worlds you already have keep their land; the new blocks, plants and creatures come only in new worlds, though the sound of the land plays in every world. Worlds from 1.6.5 open as they were. Replays from 1.6.5 don't play in 1.7. On the Create screen's map, the new lands show in plain green for now.
+
 ### 1.6.5, what 1.6 left out (2026-12-26)
 - **Deep land on demand:** in new worlds, the deep ground more than about 60 blocks under you is made only as you come near it. Walking or flying over new land takes about a quarter less loading work, on the DSi too. The land is the same either way, and so is every tick of the game: what happens around you never depends on whether the ground far below has been made yet.
 - **Fixed in deep caves:** items dropped under y -16 no longer vanish, monsters no longer vanish under -16, and monsters now come in caves below y 2 too.
@@ -268,7 +279,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.7:** every land biome and its plants.
 - **1.8:** Vampires in place of Creepers, new desert and snow monsters, the campfire spawn, safe sleep with the bed ambush, a quick night, and world settings.
 - **1.9:** a DSi speed pass on tall worlds, the DSi's section window following you up and down a tall world, and trial conversions of old worlds.
 - **2.0 Tall Lands:** the release. Old worlds convert to 384 tall, with a backup first.
