@@ -26,11 +26,19 @@ int tree_height(int kind, uint32_t r)
     case TS_JUNGLE_BIG: return 17 + r_at(r, 0, 10) + 3;
     case TS_ACACIA: return 5 + r_at(r, 0, 3) + 3;
     case TS_DARK_OAK: return 5 + r_at(r, 0, 2) + 3;
+    case TS_GIANT_SPRUCE: case TS_GIANT_PINE: return 14 + r_at(r, 0, 11) + 3;   /* 1.7.5 */
+    case TS_FALLEN_OAK: case TS_FALLEN_BIRCH: case TS_FALLEN_SPRUCE: case TS_FALLEN_JUNGLE: return 2;
+    case TS_ICE_SPIKE: return r_at(r, 20, 12) == 0 ? 24 + r_at(r, 0, 7) : 6 + r_at(r, 0, 8);   /* now and then a huge one, 30 at most */
+    case TS_BOULDER: return 3;
     default: return 6 + r_at(r, 0, 3) + 3;
     }
 }
 
-int tree_reach(int kind) { return kind == TS_JUNGLE_BIG ? 7 : kind == TS_DARK_OAK_BIG ? 5 : kind == TS_ACACIA ? 6 : 3; }
+int tree_reach(int kind)
+{
+    if (kind >= TS_FALLEN_OAK && kind <= TS_FALLEN_JUNGLE) return 7;   /* 1.7.5 */
+    return kind == TS_JUNGLE_BIG ? 7 : kind == TS_DARK_OAK_BIG || kind == TS_GIANT_SPRUCE ? 5 : kind == TS_ACACIA ? 6 : 3;
+}
 
 void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ctx)
 {
@@ -102,6 +110,56 @@ void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ct
         leaf_layer(put, ctx, x, h + T + 1, z, 0, 18, lv, r >> 6);
         leaf_layer(put, ctx, x, h + T + 2, z, 0, 5, lv, r >> 9);
         for (dy = 1; dy <= T; dy++) log_at(put, ctx, x, h + dy, z, log, TP_LOG);
+    } break;
+    case TS_GIANT_SPRUCE: case TS_GIANT_PINE: {        /* 1.7.5: 14 to 24 tall on 2 by 2; the spruce a long cone, the pine a small top */
+        bid_t log = B_SPRUCE_LOG, lv = B_SPRUCE_LEAVES;
+        int L, k;
+        T = 14 + r_at(r, 0, 11);
+        L = kind == TS_GIANT_SPRUCE ? T * 2 / 3 : 3 + r_at(r, 6, 3);
+        leaf_layer(put, ctx, x, h + T + 1, z, 1, 2, lv, r);
+        for (k = 0; k <= L; k++) {                      /* wider toward the bottom, in steps, a narrow ring between */
+            int rad = 1 + k * (kind == TS_GIANT_SPRUCE ? 5 : 3) / (L ? L : 1), d2;
+            if (k % 3 == 2 && rad > 1) rad--;
+            d2 = 2 * (2 * rad - 1) * (2 * rad - 1) + 2;
+            leaf_layer(put, ctx, x, h + T - k, z, 1, d2, lv, r >> (k & 7));
+        }
+        for (dy = 0; dy <= T; dy++) for (j = 0; j < 4; j++) log_at(put, ctx, x + (j & 1), h + dy, z + (j >> 1), log, dy ? TP_LOG : TP_ROOT);
+    } break;
+    case TS_FALLEN_OAK: case TS_FALLEN_BIRCH: case TS_FALLEN_SPRUCE: case TS_FALLEN_JUNGLE: {   /* 1.7.5: a stump, a gap, the log */
+        static const int8_t WOOD[4] = { WOOD_OAK, WOOD_BIRCH, WOOD_SPRUCE, WOOD_JUNGLE };
+        bid_t log = WOOD_BLOCK(WOOD[kind - TS_FALLEN_OAK], WP_LOG);
+        int d = r_at(r, 2, 4), len = 4 + r_at(r, 4, 3), gap = 1 + r_at(r, 7, 2);
+        bid_t lying = (bid_t)state_with(log, d < 2 ? "axis=x" : "axis=z");
+        log_at(put, ctx, x, h + 1, z, log, TP_LOG);
+        for (j = 0; j < len; j++) {
+            int k = gap + 1 + j;
+            log_at(put, ctx, x + DX[d] * k, h + 1, z + DZ[d] * k, lying, TP_BRANCH);
+            if (r_at(r * 2654435761u, j * 2, 4) == 0)   /* a mushroom on it now and then */
+                put(ctx, x + DX[d] * k, h + 2, z + DZ[d] * k, (r >> (j + 9)) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM, TP_LEAF);
+            else if (kind != TS_FALLEN_SPRUCE && r_at(r * 3266489917u, j * 2, 3) == 0) {   /* or a vine down its side */
+                static const char *const FACE[4] = { "facing=east", "facing=west", "facing=south", "facing=north" };
+                int e = d < 2 ? 2 + (j & 1) : (j & 1);      /* the side across the log */
+                put(ctx, x + DX[d] * k + DX[e], h + 1, z + DZ[d] * k + DZ[e], (bid_t)state_with(B_VINE, FACE[e]), TP_LEAF);
+            }
+        }
+    } break;
+    case TS_ICE_SPIKE: {                                /* 1.7.5: packed ice tapering up from the snow */
+        int base;
+        T = tree_height(kind, r);
+        base = T >= 24 ? 3 : 1 + r_at(r, 8, 2);
+        for (dy = 0; dy <= T; dy++) {
+            int rad = base * (T - dy) / T, a, b;
+            for (b = -rad; b <= rad; b++) for (a = -rad; a <= rad; a++)
+                if (a * a + b * b <= rad * rad + (rad > 1)) log_at(put, ctx, x + a, h + dy, z + b, B_PACKED_ICE, dy ? TP_LOG : TP_ROOT);
+        }
+    } break;
+    case TS_BOULDER: {                                  /* 1.7.5: a mossy boulder sunk a little into the forest floor */
+        int a, b, c;
+        for (c = 0; c <= 2; c++) for (b = -2; b <= 2; b++) for (a = -2; a <= 2; a++) {
+            int d = a * a + b * b + (c - 1) * (c - 1) * 2;
+            if (d > 4 + (int)((r >> ((a + 2) * 5 + b + 2)) & 1)) continue;
+            log_at(put, ctx, x + a, h + c, z + b, r_at(r * 2246822519u, (a + 2) * 5 + b + 2 + c, 3) ? B_MOSSY_COBBLE : B_COBBLE, c ? TP_LOG : TP_ROOT);
+        }
     } break;
     default: {                                          /* the big dark oak: 6 to 8 tall on 2 by 2, a very wide top */
         bid_t log = B_DARK_OAK_LOG, lv = B_DARK_OAK_LEAVES;

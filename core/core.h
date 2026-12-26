@@ -270,7 +270,10 @@ bid_t tall_upper(bid_t b);                                                      
 #define IS_STRIPPED_LOG(b) (WOOD_PART(b) == WP_STRIPPED)         /* 1.4: default states only */
 /* 1.5: the new woods' trees (core/tree.c). put gets each block: TP_LEAF fills air, TP_LOG goes anywhere above the ground,
  * TP_BRANCH into air, leaves or plants, TP_ROOT is a big trunk's first log, which may sit in the ground */
-enum { TS_JUNGLE, TS_JUNGLE_BIG, TS_ACACIA, TS_DARK_OAK, TS_DARK_OAK_BIG };
+enum { TS_JUNGLE, TS_JUNGLE_BIG, TS_ACACIA, TS_DARK_OAK, TS_DARK_OAK_BIG,
+       TS_GIANT_SPRUCE, TS_GIANT_PINE,                 /* 1.7.5: on 2 by 2 trunks, in old spruce and pine forests (and four saplings) */
+       TS_FALLEN_OAK, TS_FALLEN_BIRCH, TS_FALLEN_SPRUCE, TS_FALLEN_JUNGLE,   /* 1.7.5: a log on its side by its stump */
+       TS_ICE_SPIKE, TS_BOULDER };                     /* 1.7.5: not trees, but placed as trees are */
 enum { TP_LEAF, TP_LOG, TP_BRANCH, TP_ROOT };
 typedef void (*TreePut)(void *ctx, int x, int y, int z, bid_t id, int how);
 void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ctx);   /* h: the ground under it */

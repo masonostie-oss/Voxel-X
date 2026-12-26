@@ -538,6 +538,16 @@ static void find_trees(Col *k, uint64_t seed)
         Tree *t;
         if (x < -m || x > 15 + m || z < -m || z > 15 + m || k->ntree >= 64) continue;
         col_rel(k, seed, x, z, &r);
+        if (k->gen >= 3 && r.biome == LAND_ICE_SPIKES) {   /* 1.7.5: spikes of packed ice, placed as trees are */
+            if (pick(c >> 8, 100) >= 12) continue;
+            H = top_rel(k, seed, x, z, &r);
+            s = h3(seed, ox + x, 10, oz + z, S_TREE + 1);
+            if (H < SEA_LEVEL + 1 || g6_open(seed, ox + x, H, oz + z)) continue;
+            t = &k->tree[k->ntree++];
+            t->x = (int16_t)x; t->z = (int16_t)z; t->h = (int16_t)H; t->kind = (uint8_t)(TK_15 + TS_ICE_SPIKE);
+            t->trunk = (uint8_t)tree_height(TS_ICE_SPIKE, s); t->r = s; t->vines = 0;
+            continue;
+        }
         if (pick(c >> 8, 100) >= tree_chance(r.biome) + (g8 && BASE(r.biome) == BIOME_SAVANNA ? 6 : 0) - (g8 && BASE(r.biome) == BIOME_RAINFOREST ? 15 : 0)) continue;
         H = top_rel(k, seed, x, z, &r);
         s = h3(seed, ox + x, 10, oz + z, S_TREE + 1);
@@ -578,6 +588,15 @@ static void find_trees(Col *k, uint64_t seed)
             default: kind = pick(s >> 8, 10) == 0 ? TK_BIG : TK_OAK; break;
             }
             if (kind == TK_BIRCH) T += 1;
+            {
+                uint32_t s2 = (s ^ (s >> 15)) * 2246822519u;    /* a hash of its own for these choices */
+                if (LANDS[r.biome].mix == MIX_PINE && pick(s2 >> 16, 3) == 0)   /* 1.7.5: giants in the old forests, */
+                    t15 = r.biome == LAND_OLD_PINE ? TS_GIANT_PINE : TS_GIANT_SPRUCE;
+                if (LANDS[r.biome].mix == MIX_PINE && pick(s2 >> 16, 3) == 1 && pick(s2, 5) == 0) t15 = TS_BOULDER;   /* mossy boulders, */
+                else if ((t15 < 0 || t15 == TS_JUNGLE) && pick(s2, 14) == 13 && LANDS[r.biome].mix != MIX_ACACIA && LANDS[r.biome].mix != MIX_DARK)
+                t15 = kind == TK_BIRCH ? TS_FALLEN_BIRCH : kind == TK_SPRUCE ? TS_FALLEN_SPRUCE   /* and now and then a fallen tree */
+                    : LANDS[r.biome].mix == MIX_JUNGLE || LANDS[r.biome].mix == MIX_BAMBOO ? TS_FALLEN_JUNGLE : TS_FALLEN_OAK;
+            }
             if (t15 >= 0) { kind = TK_15 + t15; T = tree_height(t15, s); }
         }
         if (kind == TK_BIG) { BigOak o; big_oak_shape(s ^ 0x5A5A5A5Au, &o); T = o.trunk + 3; }
@@ -588,6 +607,13 @@ static void find_trees(Col *k, uint64_t seed)
             if (nh - H >= 3 || H - nh >= 3) steep = 1;
         }
         if (steep || g6_open(seed, ox + x, H, oz + z)) continue;
+        if (kind >= TK_15 + TS_FALLEN_OAK && kind <= TK_15 + TS_FALLEN_JUNGLE) {   /* 1.7.5: a fallen log needs level ground */
+            static const int8_t FX[4] = { 1, -1, 0, 0 }, FZ[4] = { 0, 0, 1, -1 };
+            int d2 = (int)((s >> 2) % 4u), len = 4 + (int)((s >> 4) % 3u), gap = 1 + (int)((s >> 7) % 2u), q2, flat = 1;
+            for (q2 = 1; q2 <= gap + len && flat; q2++)
+                flat = top_rel(k, seed, x + FX[d2] * q2, z + FZ[d2] * q2, &rn) == H && !g6_open(seed, ox + x + FX[d2] * q2, H, oz + z + FZ[d2] * q2);
+            if (!flat) continue;
+        }
         t = &k->tree[k->ntree++];
         t->x = (int16_t)x; t->z = (int16_t)z; t->h = (int16_t)H; t->kind = (uint8_t)kind; t->trunk = (uint8_t)T;
         t->r = kind == TK_BIG ? s ^ 0x5A5A5A5Au : kind >= TK_15 ? s : h3(seed, ox + x, 11, oz + z, S_LEAF);

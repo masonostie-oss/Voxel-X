@@ -7775,6 +7775,60 @@ static void test_plants174(void)
     CHECK(halves, "1.7.4: every tall plant in new land has its top");
 }
 
+/* 1.7.5: giant spruces and pines, fallen trees, ice spikes and mossy boulders in terrain 10; four spruce saplings */
+static void test_trees175(void)
+{
+    static Sim s;
+    static bid_t sec[SEC_CELLS];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int sd, sx, sz, giant = 0, fallen = 0, spike = 0, boulder = 0, tallest = 0, k, old = 0;
+    bid_t sx_ = (bid_t)state_with(B_SPRUCE_LOG, "axis=x"), ox_ = (bid_t)state_with(B_LOG, "axis=x"), oz_ = (bid_t)state_with(B_LOG, "axis=z");
+    for (sd = 0; sd < 6; sd++) for (sz = -14; sz <= 14; sz++) for (sx = -14; sx <= 14; sx++) {
+        int g = sd < 4 ? 10 : 9, sy, c;
+        uint64_t seed = 1000 + (uint64_t)(sd & 3) * 7919;
+        int32_t cx = sx * 19, cz = sz * 19;
+        int b = gen_biome_at(seed, g, cx * 16 + 8, cz * 16 + 8), H = gen_surface(seed, g, cx * 16 + 8, cz * 16 + 8);
+        if (g == 10 && b != LAND_ICE_SPIKES && b != LAND_OLD_SPRUCE && b != LAND_OLD_PINE && LANDS[b].trees < 30) continue;
+        for (sy = (H >> 4) - 1; sy <= (H >> 4) + 2; sy++) {
+            int top = 0;
+            gen_section(seed, g, cx, sy, cz, sec);
+            for (c = 0; c < SEC_CELLS; c++) {
+                bid_t id = sec[c];
+                int x = c & 15, z = (c >> 4) & 15, y = c >> 8;
+                if (sy * 16 + y < H - 6) continue;
+                if (g == 9) { old += id == B_PACKED_ICE || (id == B_MOSSY_COBBLE && sy * 16 + y > 50) || id == sx_; continue; }
+                if (id == B_SPRUCE_LOG && x < 15 && z < 15 && sec[c + 1] == B_SPRUCE_LOG && sec[c + 16] == B_SPRUCE_LOG && sec[c + 17] == B_SPRUCE_LOG) giant++;
+                if (id == sx_ || id == ox_ || id == oz_ || id == (bid_t)state_with(B_SPRUCE_LOG, "axis=z")
+                    || id == (bid_t)state_with(B_BIRCH_LOG, "axis=x") || id == (bid_t)state_with(B_BIRCH_LOG, "axis=z")) fallen++;
+                if (id == B_PACKED_ICE && b == LAND_ICE_SPIKES) { spike++; if (sy * 16 + y > top) top = sy * 16 + y; }
+                if (id == B_MOSSY_COBBLE && sy * 16 + y > 50) boulder++;
+            }
+            if (top - H > tallest) tallest = top - H;
+        }
+    }
+    printf("  1.7.5: in terrain 10 %d giant trunk cells, %d fallen log cells, %d packed ice in spikes (the tallest %d over the ground), %d boulder cells; terrain 9 %d\n",
+           giant, fallen, spike, tallest, boulder, old);
+    CHECK(giant && fallen && spike && boulder && !old, "1.7.5: terrain 10 has giant spruces, fallen trees, ice spikes and mossy boulders; terrain 9 none");
+    CHECK(tallest >= 10 && tallest <= 32, "1.7.5: ice spikes stand up to 30 over the snow");
+    /* four spruce saplings grow a giant spruce */
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 1);
+    for (k = 0; k < 4; k++) { world_set(w, 4 + (k & 1), 100, 4 + (k >> 1), B_GRASS); world_set(w, 4 + (k & 1), 101, 4 + (k >> 1), B_SPRUCE_SAPLING); }
+    for (k = 0; k < 40; k++) { int32_t y; for (y = 102; y < 140; y++) world_set(w, 4 + (k % 8) - 2, y, 4 + (k / 8) - 2, B_AIR); }
+    sim_init(&s, 0);
+    memset(&in, 0, sizeof(in));
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    step_n(w, &s, &in, 2);
+    s.inv.s[0].item = I_BONE_MEAL; s.inv.s[0].count = 9;
+    CHECK(aim_at(w, &s, &in, 5, 101, 4), "1.7.5: aim at a sapling");
+    for (k = 0; k < 9 && world_get(w, 5, 101, 4) != B_SPRUCE_LOG; k++) { in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
+    CHECK(world_get(w, 4, 101, 4) == B_SPRUCE_LOG && world_get(w, 5, 101, 5) == B_SPRUCE_LOG && world_get(w, 4, 110, 5) == B_SPRUCE_LOG,
+          "1.7.5: four spruce saplings in a square grow a giant spruce");
+}
+
 static void test_terrain163(void)
 {
     static bid_t out[SEC_CELLS];
@@ -8438,6 +8492,7 @@ int main(void)
     test_lands172();
     test_ground173();
     test_plants174();
+    test_trees175();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
