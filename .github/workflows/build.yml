@@ -68,6 +68,7 @@ jobs:
             make -f Makefile.ds BLOCKSDS=$B PREFIX=$TC ARM7ELF=$A7
             make -f Makefile.ds BLOCKSDS=$B PREFIX=$TC ARM7ELF=$A7 DRAW_LISTS=1   # 1.9: the test builds, to measure on a DSi
             make -f Makefile.ds BLOCKSDS=$B PREFIX=$TC ARM7ELF=$A7 TEX8=1
+            make -f Makefile.ds BLOCKSDS=$B PREFIX=$TC ARM7ELF=$A7 TIMING=1
             ${TC}size build/ds/Voxel-X.elf | tail -n 1 | awk '"'"'{ printf "::notice title=DSi program::%d KB of 3584 (text+data+bss %d bytes)\n", $4 / 1024, $4 }'"'"'
           ' 2>&1 | tee dsi.log; exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4

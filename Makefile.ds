@@ -11,9 +11,10 @@ SPECS    := $(if $(PICOSPEC),-specs=$(PICOSPEC))
 VERSION  := $(shell sed -n 's/^\#define VERSION "\(.*\)"/\1/p' app/app.c)
 
 ARCH     := -mthumb -mcpu=arm946e-s+nofp
-# 1.9: test builds, each in its own folder: DRAW_LISTS=1 (ready-made draw lists), TEX8=1 (every block picture at 8 x 8)
-TEST     := $(if $(DRAW_LISTS),-lists)$(if $(TEX8),-8x8)
-EXTRA    := $(if $(DRAW_LISTS),-DDRAW_LISTS)$(if $(TEX8), -DTEX8)
+# 1.9: test builds, each in its own folder: DRAW_LISTS=1 (ready-made draw lists), TEX8=1 (every block picture at 8 x 8),
+# TIMING=1 (each part of a frame's time on the top screen, with the fps counter on)
+TEST     := $(if $(DRAW_LISTS),-lists)$(if $(TEX8),-8x8)$(if $(TIMING),-timing)
+EXTRA    := $(if $(DRAW_LISTS),-DDRAW_LISTS)$(if $(TEX8), -DTEX8)$(if $(TIMING), -DTIMING)
 CFLAGS   := $(ARCH) -O2 -std=gnu2x -Wall -Wextra -Wno-format-truncation -ffunction-sections -fdata-sections \
             -D__NDS__ -DARM9 -DLIGHT_Q=8192 -Iow-core -I$(BLOCKSDS)/libs/libnds/include $(SPECS) $(EXTRA)
 LDFLAGS  := $(ARCH) -L$(BLOCKSDS)/libs/libnds/lib -Wl,--gc-sections \

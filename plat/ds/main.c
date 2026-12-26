@@ -9,6 +9,7 @@
 #include "../../app/app.h"
 #include "../../app/audio.h"
 #include "../../app/pano.h"
+#include "../../core/prof.h"
 #include "title_pic.h"
 
 #define PLANT_DIST (20 * 20)            /* plants are drawn in sections nearer than this (blocks, squared) */
@@ -1459,6 +1460,9 @@ int main(int argc, char **argv)
     p.chunks = chunks;
     p.entropy = ow_nds_entropy;
     p.usec = ds_usec;
+#ifdef TIMING
+    prof_clock = ds_usec;
+#endif
 
     lcdMainOnTop();
     videoSetMode(MODE_5_3D);
@@ -1490,9 +1494,19 @@ int main(int argc, char **argv)
         last_ms = now;
 
         read_input(&in);
+#ifdef TIMING
+        {
+            uint32_t f0 = ds_usec();
+            app_frame(&in, ms, &top, &bot);
+            PROF(P_SCENE, app_scene(&sc));
+            if (sc.draw3d) PROF(P_DRAW, quads = draw_world(&sc));
+            app_prof_frame(ds_usec() - f0);
+        }
+#else
         app_frame(&in, ms, &top, &bot);
         app_scene(&sc);
         if (sc.draw3d) quads = draw_world(&sc);
+#endif
         if (sc.draw3d && sc.auto_view) view_auto_step(&view_auto, ms);   /* 1.2.4: last frame's length moves the Auto view */
         if (sc.steady && sc.draw3d && !sc.hold) {       /* 1.9.3: Steady shows a new picture every pace refreshes, no sooner */
             int room = ow_nds_vblanks() - vb0 < (uint32_t)pace - 1;   /* done with time left over */

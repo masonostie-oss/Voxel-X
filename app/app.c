@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "font.h"
 #include "pano.h"
+#include "../core/prof.h"
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
@@ -1516,7 +1517,7 @@ static int step_sim(const SimIn *in)
     uint32_t ev;
     int hp = A.sim.health, i;
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
-    ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, &A.stats_all);   /* 0.9.7: counts, changes nothing */
+    PROF(P_SIM, ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, &A.stats_all));   /* 0.9.7: counts, changes nothing */
     if (ev & SIM_EV_STALL) return 0;
     if (A.sim.health < hp) rumble(50 + (hp - A.sim.health) * 5, 200);   /* 0.9.2: a short shake when hurt */
     for (i = 0; i < A.sim.snd_n; i++) if (A.sim.snd[i].id == SND_EXPLODE) {   /* and a harder one for a blast nearby */
@@ -2323,6 +2324,52 @@ static void draw_dial(Canvas *c, int x, int y, item_t it)
 
 static uint32_t mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 
+#ifdef TIMING
+/* 1.9: the timing build. Each second: every part's average and worst in tenths of a ms, the whole frame's last */
+static uint32_t prof_screens0, prof_sum[P_N + 1], prof_max[P_N + 1], prof_frames, prof_rev;
+static uint16_t prof_avg_show[P_N + 1], prof_max_show[P_N + 1];
+void app_prof_frame(uint32_t frame_us)
+{
+    uint32_t parts = 0;
+    int k;
+    for (k = 0; k < P_N; k++) if (k != P_OTHER) parts += prof_us[k];
+    prof_us[P_OTHER] = frame_us > parts ? frame_us - parts : 0;
+    for (k = 0; k <= P_N; k++) {
+        uint32_t v = k == P_N ? frame_us : prof_us[k];
+        prof_sum[k] += v;
+        if (v > prof_max[k]) prof_max[k] = v;
+        if (k < P_N) prof_us[k] = 0;
+    }
+    prof_frames++;
+}
+static void prof_publish(void)
+{
+    int k;
+    if (!prof_frames) return;
+    for (k = 0; k <= P_N; k++) {
+        uint32_t a = prof_sum[k] / prof_frames / 100, m = prof_max[k] / 100;
+        prof_avg_show[k] = (uint16_t)(a > 9999 ? 9999 : a);
+        prof_max_show[k] = (uint16_t)(m > 9999 ? 9999 : m);
+        prof_sum[k] = prof_max[k] = 0;
+    }
+    prof_frames = 0;
+    prof_rev++;
+}
+static void prof_draw(Canvas *c)
+{
+    static const char *const NAME[P_N + 1] = { "land", "light", "colours", "faces", "game", "saving", "screens", "scene",
+                                               "drawing", "the rest", "frame" };
+    char buf[48];
+    int k;
+    text(c, 3, 13, "ms a frame: average, worst", COL(31, 31, 22), 1);
+    for (k = 0; k <= P_N; k++) {
+        snprintf(buf, sizeof(buf), "%-8s %3d.%d %4d.%d", NAME[k], prof_avg_show[k] / 10, prof_avg_show[k] % 10,
+                 prof_max_show[k] / 10, prof_max_show[k] % 10);
+        text(c, 3, 23 + k * 9, buf, k == P_N ? COL(31, 31, 22) : COL(31, 31, 31), 1);
+    }
+}
+#endif
+
 /* The DS keeps its canvases between frames and only redraws what changed. */
 static void game_redraw(Canvas *top, Canvas *bot, int fresh)
 {
@@ -2331,6 +2378,9 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     int i;
     if (A.show_fps) t = mix(mix(mix(mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads), A.w.lost_light), A.w.lost_quads), (uint32_t)A.worst);
     t = mix(t, (uint32_t)A.readonly);
+#ifdef TIMING
+    t = mix(t, prof_rev);
+#endif
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
     t = mix(mix(mix(mix(t, A.sim.health), A.sim.food), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
     t = mix(t, (uint32_t)sim_armor(&A.sim));
@@ -2439,7 +2489,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     world_set_center(&A.w, cx, cz);
     world_set_eye(&A.w, fx_floor(A.sim.pl.y));       /* 1.6.5 */
     stream_and_mesh();
-    if (map_mode() != 2 && !holding_map()) map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6);   /* 0.7.5; 0.8.3: a held map keeps its own picture */
+    if (map_mode() != 2 && !holding_map()) PROF(P_SCREENS, map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6));   /* 0.7.5; 0.8.3: a held map keeps its own picture */
 
     if (A.w.newer && !A.readonly) {
         A.readonly = 1;
@@ -2450,8 +2500,11 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         toast("Some saved blocks were unreadable");
     }
     A.since_save += ms;
-    if (A.since_save > 60000 && checkpoint()) toast("Saved");
+    if (A.since_save > 60000) { int saved; PROF(P_SAVE, saved = checkpoint()); if (saved) toast("Saved"); }
 
+#ifdef TIMING
+    prof_screens0 = prof_clock ? prof_clock() : 0;
+#endif
     game_redraw(top, bot, fresh);
     if (A.p.is_ds) {
         A.focus = -1;                                   /* no d-pad focus in game */
@@ -2530,6 +2583,10 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.dirty & 2) draw_hotbar(bot);
     if ((A.dirty & 2) && (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK))   /* 0.8: its dial, beside the hotbar */
         draw_dial(bot, hot_x(bot) + HOTBAR_N * 20 + 4, HOT_Y + 1, sim_held(&A.sim));
+#ifdef TIMING
+    if (prof_clock) prof_us[P_SCREENS] += prof_clock() - prof_screens0;
+    if (A.show_fps && A.p.is_ds) prof_draw(top);
+#endif
 
     if (in->pressed & K_PAUSE) open_menu = 1;
     if (in->pressed & K_CRAFT) open_craft = 1;
@@ -5186,7 +5243,13 @@ const char *app_message(void) { return A.state == ST_MESSAGE ? A.msg[0] : NULL; 
 const char *app_toast(void) { return A.toast_ms > 0 ? A.toast : NULL; }
 int app_text_clipped(const char **last) { if (last) *last = clip_last; return clip_n; }
 
-void app_set_fps(int fps, int quads) { A.fps = fps; A.quads = quads; A.worst = A.worst_run; A.worst_run = 0; }
+void app_set_fps(int fps, int quads)
+{
+    A.fps = fps; A.quads = quads; A.worst = A.worst_run; A.worst_run = 0;
+#ifdef TIMING
+    prof_publish();
+#endif
+}
 
 /* ---------------------------------------------------------------- 0.8.3: sign writing and the fishing line for the DSi */
 void sign_font(uint16_t px[SIGN_FONT_W * SIGN_FONT_H])
