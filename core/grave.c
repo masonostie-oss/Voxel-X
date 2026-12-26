@@ -1,0 +1,142 @@
+/* 1.8.4: graves and the compass. When the player dies, everything carried goes into a grave on the nearest safe
+ * ground within 32 blocks (where they last stood safely when there is none: in lava, over the void, in a full room).
+ * A grave can't be broken, not even by a blast; using it gives everything back, each piece to the slot it came from
+ * when that slot is free, and when it is empty it goes. The newest grave shows on the map and the death screen. With
+ * World settings' Keep things on death there is none. SPDX-License-Identifier: MIT */
+#include "sim_int.h"
+#include <string.h>
+
+#define GRAVE_REACH 32
+#define GRAVE_UPDOWN 8
+
+/* a place a grave can stand: room for it and a body over it, on solid ground, out of any liquid or fire */
+static int grave_ok(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    bid_t a, b, g;
+    if (y - 1 < W_Y0(w) || y + 1 >= W_Y1(w) || !world_column(w, floor_shift(x, 4), floor_shift(z, 4))) return 0;
+    a = world_get(w, x, y, z); b = world_get(w, x, y + 1, z); g = world_get(w, x, y - 1, z);
+    if (!(a == B_AIR || (BLOCKS[a].flags & BF_REPLACE)) || BLOCKS[a].liquid) return 0;
+    if (BLOCKS[b].solid || BLOCKS[b].liquid || state_base(b) == B_FIRE) return 0;
+    return BLOCKS[g].solid && !BLOCKS[g].liquid && state_base(g) != B_FIRE && state_base(g) != B_GRAVE && state_base(g) != B_CACTUS
+        && BLOCKS[g].shape == SHAPE_CUBE;
+}
+
+/* the nearest such place, ring by ring out to 32 blocks and 8 up or down */
+static int grave_spot(const World *w, const Sim *s, int32_t *ox, int32_t *oy, int32_t *oz)
+{
+    int32_t x0 = fx_floor(s->pl.x), y0 = fx_floor(s->pl.y), z0 = fx_floor(s->pl.z), r, dx, dz, dy;
+    int64_t best = -1;
+    if (y0 < W_Y0(w) + 1) y0 = W_Y0(w) + 1;
+    if (y0 > W_Y1(w) - 2) y0 = W_Y1(w) - 2;
+    for (r = 0; r <= GRAVE_REACH && best < 0; r++)
+        for (dz = -r; dz <= r; dz++) for (dx = -r; dx <= r; dx++) {
+            if (dx != -r && dx != r && dz != -r && dz != r) continue;   /* this ring only */
+            for (dy = -GRAVE_UPDOWN; dy <= GRAVE_UPDOWN; dy++) {
+                int64_t d = (int64_t)dx * dx + (int64_t)dz * dz + (int64_t)dy * dy;
+                if ((best < 0 || d < best) && grave_ok(w, x0 + dx, y0 + dy, z0 + dz)) { best = d; *ox = x0 + dx; *oy = y0 + dy; *oz = z0 + dz; }
+            }
+        }
+    if (best >= 0) return 1;
+    if ((s->stood_x || s->stood_y || s->stood_z) && grave_ok(w, s->stood_x, s->stood_y, s->stood_z)) {   /* where they last stood */
+        *ox = s->stood_x; *oy = s->stood_y; *oz = s->stood_z;
+        return 1;
+    }
+    return 0;
+}
+
+static BlockEnt *grave_ent(Sim *s, int32_t x, int32_t y, int32_t z, int kind)
+{
+    int i;
+    for (i = 0; i < ENT_MAX; i++) {
+        BlockEnt *e = &s->ent[i];
+        if (e->kind == kind && e->x == x && e->y == y && e->z == z) return e;
+    }
+    return NULL;
+}
+
+/* the player has died: their things into a grave. 0 if there is nothing to keep, or no place or room: they fall as before */
+int grave_make(World *w, Sim *s)
+{
+    int i, a = -1, b = -1, any = 0;
+    int32_t x, y, z;
+    for (i = 0; i < INV_N; i++) any |= s->inv.s[i].count != 0;
+    for (i = 0; i < ARMOR_N; i++) any |= s->armor[i].count != 0;
+    if (!any || !grave_spot(w, s, &x, &y, &z)) return 0;
+    for (i = 0; i < ENT_MAX && b < 0; i++) if (!s->ent[i].kind) { if (a < 0) a = i; else b = i; }
+    if (b < 0) return 0;
+    if (!sim_set_block(w, s, x, y, z, B_GRAVE)) return 0;
+    memset(&s->ent[a], 0, sizeof(BlockEnt)); memset(&s->ent[b], 0, sizeof(BlockEnt));
+    s->ent[a].kind = ENT_GRAVE; s->ent[b].kind = ENT_GRAVE2;
+    s->ent[a].x = s->ent[b].x = x; s->ent[a].y = s->ent[b].y = (int16_t)y; s->ent[a].z = s->ent[b].z = z;
+    memcpy(s->ent[a].s, s->inv.s, CHEST_N * sizeof(Slot));
+    memcpy(s->ent[b].s, s->inv.s + CHEST_N, (INV_N - CHEST_N) * sizeof(Slot));
+    memcpy(s->ent[b].s + (INV_N - CHEST_N), s->armor, ARMOR_N * sizeof(Slot));
+    memset(s->inv.s, 0, sizeof(s->inv.s)); memset(s->armor, 0, sizeof(s->armor));
+    s->has_grave = 1; s->grave_x = x; s->grave_y = y; s->grave_z = z;
+    s->say = SAY_GRAVE_MADE;
+    s->hash = sim_mix(s->hash, 0x6EA7E000u ^ (uint32_t)x ^ ((uint32_t)z << 12) ^ ((uint32_t)y << 24));
+    return 1;
+}
+
+/* one piece back: to its own slot when that is free, else anywhere it fits; 0 if it stays */
+static int give_back(Slot *own, Slot *pocket, int n, Slot *k)
+{
+    if (!k->count) return 1;
+    if (own && !own->count) { *own = *k; memset(k, 0, sizeof(*k)); return 1; }
+    if (k->used) {                                      /* a worn tool or piece: one free slot, as it is */
+        int i;
+        for (i = 0; i < n; i++) if (!pocket[i].count) { pocket[i] = *k; memset(k, 0, sizeof(*k)); return 1; }
+        return 0;
+    }
+    k->count = (uint8_t)slots_add(pocket, n, k->item, k->count);   /* what didn't fit */
+    if (!k->count) memset(k, 0, sizeof(*k));
+    return !k->count;
+}
+
+uint32_t grave_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    BlockEnt *a = grave_ent(s, x, y, z, ENT_GRAVE), *b = grave_ent(s, x, y, z, ENT_GRAVE2);
+    int i, left = 0;
+    if (a) for (i = 0; i < CHEST_N; i++) left += !give_back(&s->inv.s[i], s->inv.s, INV_N, &a->s[i]);
+    if (b) {
+        for (i = 0; i < INV_N - CHEST_N; i++) left += !give_back(&s->inv.s[CHEST_N + i], s->inv.s, INV_N, &b->s[i]);
+        for (i = 0; i < ARMOR_N; i++) left += !give_back(&s->armor[i], s->inv.s, INV_N, &b->s[INV_N - CHEST_N + i]);
+    }
+    s->hash = sim_mix(s->hash, 0x6EA7EB00u | (uint32_t)left);
+    if (left) { s->say = SAY_GRAVE_FULL; return SIM_EV_PLACED; }
+    if (a) memset(a, 0, sizeof(*a));
+    if (b) memset(b, 0, sizeof(*b));
+    sim_set_block(w, s, x, y, z, B_AIR);
+    if (s->has_grave && s->grave_x == x && s->grave_y == y && s->grave_z == z) s->has_grave = 0;
+    s->say = SAY_GRAVE_BACK;
+    sim_sound_at(s, SND_POP, FXI(x) + 2048, FXI(y), FXI(z) + 2048, 0);
+    return SIM_EV_PLACED;
+}
+
+/* the last safe ground the player stood on: solid, dry, not burning */
+void grave_stood(const World *w, Sim *s)
+{
+    int32_t x = fx_floor(s->pl.x), y = fx_floor(s->pl.y), z = fx_floor(s->pl.z);
+    if (!s->pl.on_ground || s->pl.in_water || s->burn || !s->health) return;
+    if (grave_ok(w, x, y, z)) { s->stood_x = x; s->stood_y = y; s->stood_z = z; }
+}
+
+/* ---- the compass: your bed or campfire, else where the world began; in the Ashlands the nearest portal you know */
+int sim_compass(const Sim *s, int32_t *x, int32_t *z)
+{
+    int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z);
+    if (IN_NETHER(px)) {
+        int i, k, found = 0;
+        int64_t best = 0;
+        for (i = 0; i < s->port_links && i < PORT_LINK_MAX; i++) for (k = 0; k < 2; k++) {
+            int32_t cx = s->port_link[i][k * 3], cz = s->port_link[i][k * 3 + 2];
+            int64_t d = ((int64_t)cx - px) * ((int64_t)cx - px) + ((int64_t)cz - pz) * ((int64_t)cz - pz);
+            if (!IN_NETHER(cx) || (found && d >= best)) continue;
+            best = d; *x = cx; *z = cz; found = 1;
+        }
+        return found;
+    }
+    if (s->has_bed) { *x = s->bed_x; *z = s->bed_z; return 1; }
+    *x = s->spawn_x; *z = s->spawn_z;
+    return 1;
+}

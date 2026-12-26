@@ -558,7 +558,7 @@ static void test_menus12(const Platform *p)
         const char *cl;
         int c0 = app_text_clipped(&cl);
         create_open();
-        tap(100, 177);                               /* World settings */
+        tap(210, 12);                                /* World settings, top right */
         frame(NULL);
         tap(170, 51);                                /* Monsters: Off */
         tap(128, 178);                               /* Back */
@@ -755,7 +755,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0x1EADDABAu);   /* 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0xD4177FCFu);   /* 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */

@@ -730,6 +730,20 @@ static uint16_t campfire18_px(int t, int x, int y)
     }
 }
 
+/* 1.8.4: a grave: weathered grey stone, a carved cross on its sides and moss on the top */
+static uint16_t grave18_px(int t, int x, int y)
+{
+    static const uint8_t STONEG[3] = { 128, 128, 124 }, MOSS[3] = { 84, 110, 58 };
+    uint32_t h = th(t, x, y);
+    int v = (int)(h % 9) - 4;
+    if (t == T_GRAVE_TOP) return h % 4 == 0 ? tonek(MOSS, v) : tonek(STONEG, v - 6);
+    if (x == 0 || x == 15 || y == 15) return tonek(STONEG, v - 22);   /* the stone's edge */
+    if ((x == 7 || x == 8) && y >= 3 && y <= 12) return tonek(STONEG, -34);   /* the cross, cut in */
+    if (y >= 5 && y <= 6 && x >= 4 && x <= 11) return tonek(STONEG, -34);
+    if (y < 3 && h % 5 == 0) return tonek(MOSS, v);
+    return tonek(STONEG, v + (y > 12 ? -8 : 0));
+}
+
 static uint16_t new14_px(int t, int x, int y)
 {
     static const uint8_t SANDK[3] = { 214, 200, 144 }, RED[3] = { 186, 100, 46 }, REDT[3] = { 192, 106, 52 };
@@ -1051,6 +1065,10 @@ void tex_generate(int t, uint16_t out[256])
     if (t >= T_POPPY && t <= T_BAMBOO) {                /* 1.7.4: flowers, tall plants, spring plants */
         for (y = 0; y < 16; y++) for (x = 0; x < 16; x++)
             out[y * 16 + x] = t >= T_LEAF_LITTER ? spring17_px(t, x, y) : t >= T_TALL_LOW ? tall17_px(t, x, y) : flower17_px(t, x, y);
+        return;
+    }
+    if (t == T_GRAVE || t == T_GRAVE_TOP) {             /* 1.8.4 */
+        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) out[y * 16 + x] = grave18_px(t, x, y);
         return;
     }
     if (t >= T_CAMPFIRE_TOP && t <= T_CAMPFIRE_SIDE) {   /* 1.8.2 */

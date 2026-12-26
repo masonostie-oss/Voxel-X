@@ -1061,11 +1061,17 @@ static void dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot ou
 
 void sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]) { dungeon_loot(seed, x, y, z, out); }
 
+/* 1.8.4: a chest the land put here, with loot nobody has taken yet: a dungeon's or an igloo cellar's */
+static int loot_chest(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    return gen_dungeon_chest(w->seed, w->gen, x, y, z) || gen_igloo_chest(w->seed, w->gen, x, y, z);
+}
+
 /* the chest entity for a dungeon chest nobody has opened yet; NULL if there is none or no room */
 static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     int i;
-    if (state_base(world_get(w, x, y, z)) != B_CHEST || !gen_dungeon_chest(w->seed, w->gen, x, y, z)) return NULL;
+    if (state_base(world_get(w, x, y, z)) != B_CHEST || !loot_chest(w, x, y, z)) return NULL;   /* 1.8.4: an igloo's too */
     for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
     if (i == ENT_MAX) return NULL;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
@@ -1233,7 +1239,7 @@ void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     e = blast_ent(s, x, y, z);
     if (!set_block(w, s, x, y, z, B_AIR)) return;
     if (e) { if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10); memset(e, 0, sizeof(*e)); }
-    else if (state_base(id) == B_CHEST && gen_dungeon_chest(w->seed, w->gen, x, y, z)) {   /* 0.8.2: never opened: its loot spills,
+    else if (state_base(id) == B_CHEST && loot_chest(w, x, y, z)) {   /* 0.8.2: never opened: its loot spills,
                                                                                             * even with every block entity in use */
         Slot loot[CHEST_N];
         dungeon_loot(w->seed, x, y, z, loot);
@@ -1254,7 +1260,7 @@ void sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (e) {
         if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
         memset(e, 0, sizeof(*e));
-    } else if (state_base(world_get(w, x, y, z)) == B_CHEST && gen_dungeon_chest(w->seed, w->gen, x, y, z)) {
+    } else if (state_base(world_get(w, x, y, z)) == B_CHEST && loot_chest(w, x, y, z)) {
         Slot loot[CHEST_N];
         dungeon_loot(w->seed, x, y, z, loot);
         spill(s, cx, cy, cz, loot, CHEST_N, 10);
@@ -1276,7 +1282,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         tnt_prime(w, s, x, y, z, 80);
         return ev;
     }
-    if (!e && state_base(id) == B_CHEST && gen_dungeon_chest(w->seed, w->gen, x, y, z)) {   /* never opened: its loot spills */
+    if (!e && state_base(id) == B_CHEST && loot_chest(w, x, y, z)) {   /* never opened: its loot spills */
         dungeon_loot(w->seed, x, y, z, loot);
         if (!s->creative) spill(s, cx, cy, cz, loot, CHEST_N, 10);
     }
@@ -1811,6 +1817,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!in->down && IS_TRAPDOOR(base)) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
         if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
         if (!in->down && (base == B_CAMPFIRE || base == B_CAMPFIRE_OUT)) return home_campfire(w, s, r.x, r.y, r.z, it);   /* 1.8.2 */
+        if (base == B_GRAVE) return grave_use(w, s, r.x, r.y, r.z);   /* 1.8.4 */
         if (!in->down && IS_SIGN(base)) {   /* 0.9.7: dye, glow, or write again */
             uint32_t sev = sign_use(w, s, k, it, r.x, r.y, r.z);
             if (sev) return sev;
@@ -1832,7 +1839,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
             return SIM_EV_PLACED;
         }
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
-            if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && gen_dungeon_chest(w->seed, w->gen, r.x, r.y, r.z)
+            if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && loot_chest(w, r.x, r.y, r.z)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
             s->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
             s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
@@ -1946,6 +1953,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         s->ent[i].x = r.px; s->ent[i].y = (int16_t)r.py; s->ent[i].z = r.pz;
     }
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+    if (it == B_PUMPKIN || it == B_JACK_O_LANTERN) mob_frost_build(w, s, r.px, r.py, r.pz);   /* 1.8.4: on two snow blocks */
     return SIM_EV_PLACED;
 }
 
@@ -2177,7 +2185,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     }
     if (!s->health) {                                   /* everything carried stays where the player fell */
         /* 0.9.7: a stats hook for deaths (cause s->last_hurt) can go here */
-        if (!s->rules[RULE_KEEP]) {                     /* 1.8.3: World settings: keep your things */
+        if (!s->rules[RULE_KEEP] && !grave_make(w, s)) {   /* 1.8.3: World settings: keep your things; 1.8.4: else a grave */
             spill(s, p->x, p->y + 2048, p->z, s->inv.s, INV_N, 40);
             spill(s, p->x, p->y + 2048, p->z, s->armor, ARMOR_N, 40);   /* 0.7.1 */
         }
@@ -2691,7 +2699,7 @@ static uint32_t sleep_tick(World *w, Sim *s, int health0)
         for (i = 0; i < 4; i++) {
             Mob *m;
             if (BLOCKS[world_get(w, bx + D[i][0], by, bz + D[i][1])].solid || BLOCKS[world_get(w, bx + D[i][0], by + 1, bz + D[i][1])].solid) continue;
-            if ((m = mob_add(s, MOB_ZOMBIE, bx + D[i][0], by, bz + D[i][1])) != NULL) { s->soft_hit = 200; s->say = SAY_AMBUSH; break; }
+            if ((m = mob_add(s, MOB_VAMPIRE, bx + D[i][0], by, bz + D[i][1])) != NULL) { s->soft_hit = 200;   /* 1.8.3: the Vampire */ s->say = SAY_AMBUSH; break; }
         }
         return 0;
     }
@@ -2783,6 +2791,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         powder_floor = -1000000;
         player_slowed = 0;
         sim_sound_feet(w, s, x0, z0, was_water);        /* 0.9.1 */
+        grave_stood(w, s);                              /* 1.8.4 */
     }
     if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
         s->digging = 0; s->dig = 0;
@@ -2886,6 +2895,7 @@ uint32_t sim_digest(const Sim *s)
         h = mix32(h, s->sleeping | ((uint32_t)s->spawn_fire << 8) | ((uint32_t)s->ambush << 9) | ((uint32_t)s->soft_hit << 16));
     if (s->fx_hunger | s->fx_slow | s->fx_noheal) h = mix32(mix32(h, s->fx_hunger | (uint32_t)s->fx_slow << 16), s->fx_noheal);   /* 1.8.3 */
     if (memcmp(s->rules, RULE_START, RULE_N)) { int r; for (r = 0; r < RULE_N; r++) h = mix32(h, 0x80000000u | (uint32_t)r << 8 | s->rules[r]); }
+    if (s->has_grave) h = mix32(mix32(mix32(h, (uint32_t)s->grave_x), (uint32_t)s->grave_y), (uint32_t)s->grave_z);   /* 1.8.4 */
     if (s->map_next) h = mix32(h, s->map_next);      /* 0.8.3: likewise only once a map has a number */
     if (s->burn) h = mix32(h, 0xF0000000u | s->burn);   /* 0.9: likewise only while the player burns */
     if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
@@ -3111,6 +3121,9 @@ void sim_pack(const Sim *s, uint8_t *o)
     ow_w16(o + RS_BURN_MAX + 5, s->soft_hit);
     ow_w16(o + RS_BURN_MAX + 7, s->fx_hunger); ow_w16(o + RS_BURN_MAX + 9, s->fx_slow); ow_w16(o + RS_BURN_MAX + 11, s->fx_noheal);   /* 1.8.3 */
     memcpy(o + RS_BURN_MAX + 13, s->rules, 8);
+    o[RS_BURN_MAX + 21] = s->has_grave;                 /* 1.8.4 */
+    ow_w32(o + RS_BURN_MAX + 22, (uint32_t)s->grave_x); ow_w32(o + RS_BURN_MAX + 26, (uint32_t)s->grave_y); ow_w32(o + RS_BURN_MAX + 30, (uint32_t)s->grave_z);
+    ow_w32(o + RS_BURN_MAX + 34, (uint32_t)s->stood_x); ow_w32(o + RS_BURN_MAX + 38, (uint32_t)s->stood_y); ow_w32(o + RS_BURN_MAX + 42, (uint32_t)s->stood_z);
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -3218,4 +3231,7 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->soft_hit = (uint16_t)ow_r16(o + RS_BURN_MAX + 5);
     s->fx_hunger = (uint16_t)ow_r16(o + RS_BURN_MAX + 7); s->fx_slow = (uint16_t)ow_r16(o + RS_BURN_MAX + 9); s->fx_noheal = (uint16_t)ow_r16(o + RS_BURN_MAX + 11);   /* 1.8.3 */
     memcpy(s->rules, o + RS_BURN_MAX + 13, 8);
+    s->has_grave = o[RS_BURN_MAX + 21];                 /* 1.8.4 */
+    s->grave_x = (int32_t)ow_r32(o + RS_BURN_MAX + 22); s->grave_y = (int32_t)ow_r32(o + RS_BURN_MAX + 26); s->grave_z = (int32_t)ow_r32(o + RS_BURN_MAX + 30);
+    s->stood_x = (int32_t)ow_r32(o + RS_BURN_MAX + 34); s->stood_y = (int32_t)ow_r32(o + RS_BURN_MAX + 38); s->stood_z = (int32_t)ow_r32(o + RS_BURN_MAX + 42);
 }

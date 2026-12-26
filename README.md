@@ -1,10 +1,10 @@
 # Voxel X
 
 **A block-building game that runs the same world on a Windows PC and a Nintendo DSi.**
-Version 1.7.7 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
+Version 1.8 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
 
 [![build](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml/badge.svg)](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml)
-![version](https://img.shields.io/badge/version-1.7.7-green)
+![version](https://img.shields.io/badge/version-1.8-green)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Nintendo%20DSi-lightgrey)
 
@@ -37,7 +37,7 @@ What changed in each version, and what is planned: [`CHANGELOG.md`](CHANGELOG.md
 
 ## Status
 
-Voxel X 1.7.7 is the latest version, after 1.0, the first release, 1.1 (fixes), 1.2 (our own names), 1.2.1, 1.2.2, 1.2.3 (Limited or Unlimited worlds), 1.2.4 (a quicker DSi), 1.2.5 (new item screens), 1.3 (new stones and ores), 1.3.1 (faster new land, walking legs), 1.3.2 (a sharper PC), 1.4 (building shapes), 1.4.1 (the gaps and extras), 1.5 (new woods), 1.5.1 (the wood picker), 1.6 (deep ground) and 1.6.5 (deep ground made as you come near): new worlds are tall, from -96 to 287, and now have 44 lands, each with its own ground, plants, trees, creatures and sound (1.7, every land), and 1.7.7 tidies what 1.7 left out. It is Beta 1.7.3-style survival, on Windows and on the Nintendo DSi, with every Beta 1.7.3 block, item, creature and system in, and the extras listed in [`docs/FEATURES.md`](docs/FEATURES.md). The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
+Voxel X 1.8 is the latest version, after 1.0, the first release, 1.1 (fixes), 1.2 (our own names), 1.2.1, 1.2.2, 1.2.3 (Limited or Unlimited worlds), 1.2.4 (a quicker DSi), 1.2.5 (new item screens), 1.3 (new stones and ores), 1.3.1 (faster new land, walking legs), 1.3.2 (a sharper PC), 1.4 (building shapes), 1.4.1 (the gaps and extras), 1.5 (new woods), 1.5.1 (the wood picker), 1.6 (deep ground) and 1.6.5 (deep ground made as you come near): new worlds are tall, from -96 to 287, and now have 44 lands, each with its own ground, plants, trees, creatures and sound (1.7, every land), 1.7.7 tidies what 1.7 left out, and 1.8 (night life) brings animals that wait for you, crops that grow while you're away, campfires, quick sleep, the Vampire, World settings, graves and igloos. It is Beta 1.7.3-style survival, on Windows and on the Nintendo DSi, with every Beta 1.7.3 block, item, creature and system in, and the extras listed in [`docs/FEATURES.md`](docs/FEATURES.md). The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
 
 Next is 2.0, built through 1.2 to 1.9; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
 

@@ -4,6 +4,22 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.8, night life (2026-12-26)
+- **Animals wait for you:** animals, tamed ones, saddled ones, boats and carts more than about 96 blocks away are kept where you left them, saved with the world, and come back as you return, nearest first. They are never deleted. New land has its own herds of 2 to 4, in about one column in 8, and old land slowly fills again by day, out of sight and at least 24 blocks away, when fewer than 4 animals are near.
+- **Time catches up:** crops, saplings, sugar cane, cactus, vines, berries, cocoa, bamboo and amethyst you left behind grow while you're away, up to 100 days, as they would have if you'd watched (a field left a day ends within a tenth of one watched). Furnaces finish while you sleep, chickens lay their eggs, and sheep and the Stag grow their wool and moss back.
+- **Campfires:** 3 sticks, a coal or charcoal and 3 logs. Use one and it's your spawn point; many players can share one. Rain leaves it burning, running water puts it out, and a doused one keeps your spawn until it's broken. Flint and steel lights it again.
+- **Beds and sleep:** the first use sets your spawn, the next one sleeps. Sleep takes about 5 seconds, then it's morning, with the land near you caught up. A closed room (walls, a roof, a door, trapdoor or gate, up to two one-block chimneys) with some light is safe. Out in the open, one night in ten a Vampire wakes you; its first hit costs half a heart and can't kill. The newest bed or campfire wins.
+- **The Vampire** comes in the Creeper's place: silent, quicker than a zombie and slower than a sprint, burned by the sun, and held back by any light of 8 or more. It drops fangs and now and then a gold nugget, and on Hard 1 in 20 is an Elder with twice the health. On Easy none come before the third night. The crickets go quiet when one is near. Creepers in old worlds are gone.
+- **Monster kinds:** desert zombies don't burn and leave you hungry; desert skeletons' arrows stop food healing you for a while; snow skeletons' arrows slow you. Zombies drop spoiled meat, which fills a little and one bite in three leaves you hungry; tame wolves eat it fine. On Hard, a zombie breaks a wooden door.
+- **Where monsters come:** only in full darkness (any torch light keeps a spot safe), never out of thin air in a closed room with a door, bed or campfire (they can still walk in through an open door), never where you're looking, and in the open never nearer than 24 blocks.
+- **World settings,** on the Create screen and in the pause menu (with the difficulty): monsters, keep things on death, the ambush in the open, zombies breaking doors, hunger, fire spreading and weather (the last two on PC only). Each starts as the game always was.
+- **Graves:** when you die, everything you carried goes into a grave on the nearest safe ground within 32 blocks (where you last stood safely if there's none, as in lava or high in the air). It can't be broken, not even by a blast. Use it and everything comes back, each piece to the slot it came from. Your newest grave shows on the map, and the message when you die says where it is. With Keep things on, there's no grave.
+- **The compass** points to your bed or campfire, or to where the world began if you have neither. In the Ashlands it points to the nearest portal you know.
+- **Bats** come out of cave mouths at dusk and go back in by day.
+- **The Frost Construct:** stack two snow blocks and put a pumpkin on top. It throws snowballs at the monsters it sees (they only push), leaves thin snow where it walks, and melts in hot land.
+- **Igloos (terrain 11):** new worlds have igloos in open snowy land, with a torch, a table and a furnace inside. Half have a ladder under a trapdoor down to a stone brick cellar with a chest of loot and an empty cage.
+- Worlds from 1.7.7 open as they were and keep their land; igloos come only in new worlds. Once a world is played in 1.8, older versions open it read-only. Replays from 1.7.7 don't play in 1.8.
+
 ### 1.7.7, what 1.7 left out (2026-12-26)
 - **Bamboo draws lighter:** a bamboo stem is drawn as one tall face a side instead of one for every block, as the plan had it. The bamboo jungle's busiest DSi view went from 1,267 faces to 819.
 - **The Create screen's map** shows each new land in its own colour: red badlands, purple-grey mushroom fields, white peaks, pale ice spikes, dark forests and the rest, instead of plain green.
@@ -286,7 +302,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change.
 
 ### On the way to 2.0
-- **1.8:** Vampires in place of Creepers, new desert and snow monsters, the campfire spawn, safe sleep with the bed ambush, a quick night, and world settings.
 - **1.9:** a DSi speed pass on tall worlds, the DSi's section window following you up and down a tall world, and trial conversions of old worlds.
 - **2.0 Tall Lands:** the release. Old worlds convert to 384 tall, with a backup first.
 

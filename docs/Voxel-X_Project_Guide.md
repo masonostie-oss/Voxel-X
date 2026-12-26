@@ -87,6 +87,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.6.5 | What 1.6 left out: deep land made as you come near (a quarter less loading on new land, the same game either way), items and monsters kept in deep caves, monsters in caves under 2, the worn tool in the hand, fog in deep caves on PC; REPLAY_VERSION 23 | On main (ddcf7d8) |
 | 1.7 | Every land: terrain 10 with 44 lands (1.7.1, 1.7.2), their ground, spires, badlands gold and packed ice (1.7.3), 11 flowers, 6 two-block plants, spring plants, sweet berries and bamboo (1.7.4), giant spruces, fallen trees, ice spikes and boulders (1.7.5), powder snow, the Mossback Stag, wolf coats, swamp slimes, striped spiders, animals by land and the sound of each land (1.7.6); every land's DSi view fits; REPLAY_VERSION 24 | On main (ddcf7d8) |
 | 1.7.7 | What 1.7 left out: a bamboo stem drawn as one face a side, the Create map's colours for the new lands, the DSi check on all 44 lands | On branch sweep-1.7 |
+| 1.8 | Night life: animals that wait far away and herds (1.8.1), time that catches up, campfires, beds and a 5-second sleep (1.8.2), the Vampire, desert and snow monsters, closed rooms, World settings (1.8.3), graves, the compass, bats, the Frost Construct, igloos in terrain 11 (1.8.4) | On branch night-1.8 (holds 1.7.7) |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---

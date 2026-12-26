@@ -30,7 +30,7 @@
 #define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
 #define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
 #define SEA_LEVEL    63
-#define GEN_VERSION  10               /* the newest terrain; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+#define GEN_VERSION  11               /* the newest terrain; 1.8.4: 11, terrain 10's land with igloos in it; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
                                        * 1.6: 9, tall, y -96 to 287 (GEN_TALL). 1.7: 10, terrain 9's land with about 40 lands.
                                        * Later terrains: the menu scene
@@ -121,6 +121,7 @@ enum {
     B_SWEET_BERRY_BUSH, B_BAMBOO,
     B_POWDER_SNOW,                                     /* 1.7.6: snow you sink into */
     B_CAMPFIRE, B_CAMPFIRE_OUT,                        /* 1.8.2: sets your spawn; water puts it out */
+    B_GRAVE,                                           /* 1.8.4: what you carried when you died; it can't be broken */
     B_COUNT
 };
 enum {
@@ -192,6 +193,7 @@ enum {
     T_BAMBOO = T_BERRY_BUSH + 4,
     T_POWDER_SNOW,                                     /* 1.7.6 */
     T_CAMPFIRE_TOP, T_CAMPFIRE_OUT_TOP, T_CAMPFIRE_SIDE,   /* 1.8.2 */
+    T_GRAVE, T_GRAVE_TOP,                              /* 1.8.4 */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -596,6 +598,7 @@ enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_C
        MOB_BOAT, MOB_MINECART,                        /* 0.9: vehicles, kept with the creatures; they never spawn */
        MOB_STAG,                                      /* 1.7.6: the Mossback Stag of the mushroom islands */
        MOB_VAMPIRE,                                   /* 1.8.3: in place of the Creeper, which no longer comes */
+       MOB_BAT, MOB_FROST,                            /* 1.8.4: bats out of the caves at dusk; the Frost Construct you build */
        MOB_KINDS };
 #define IS_VEHICLE(k) ((k) == MOB_BOAT || (k) == MOB_MINECART)
 /* 0.7: the Nether is part of the same world, far out along x, so it shares the save, the streaming and the rules.
@@ -607,6 +610,11 @@ enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_C
 typedef struct { int32_t x, y, z; int hx, hz; int kind; int nchest; int32_t chest[2][3]; } Dungeon;   /* x, y, z: the spawner */
 int  gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d);   /* 0 = none in this column */
 int  gen_dungeon_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z); /* a dungeon put a chest here */
+/* 1.8.4: terrain 11's igloos: in open snowy land, about one column in 24, on level ground; half have a cellar down a
+ * ladder under a trapdoor, with a chest and an empty cage. x, y, z: the middle of the floor inside */
+typedef struct { int32_t x, y, z; int cellar; } Igloo;
+int  gen_igloo(uint64_t seed, int gen, int32_t cx, int32_t cz, Igloo *g);
+int  gen_igloo_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z);   /* an igloo's cellar chest is here */
 /* 0.9: a big oak, as terrain 5 grows them and 1 oak sapling in 10 does. r picks the shape. Logs stand at 1..trunk above
  * the ground; each leaf cluster has a centre (x, y, z from the ground under the trunk) with a log in it; the first is the
  * trunk's top, the rest end branches that rise 2 blocks from the trunk. Every leaf is within 4 of a log (no withering),
@@ -803,7 +811,9 @@ extern const item_t CREATIVE_ITEMS[];             /* what creative mode offers, 
 enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN,      /* 0.8: a sign keeps its text in its slots (see SIGN_*) */
        ENT_CART,                                         /* 0.9: a storage minecart's 27 slots */
        ENT_NOTE, ENT_JUKEBOX, ENT_DISPENSER,             /* 0.9: a note block's pitch in burn; a jukebox's disc in slot 0; 9 slots */
-       ENT_PAINTING };                                   /* 0.9.7: a painting's kind in burn, at its lower left cell (see PAINT_*) */
+       ENT_PAINTING,
+       ENT_GRAVE, ENT_GRAVE2 };                          /* 1.8.4: a grave's two records, at the same cell: the pockets' first 27,
+                                                         * then the last 9 and the 4 worn pieces, each back where it was */                                   /* 0.9.7: a painting's kind in burn, at its lower left cell (see PAINT_*) */
 /* 0.9: a storage minecart's 27 slots live in an ENT_CART record, keyed off the map: x is the cart's id, y CART_ENT_Y, z CART_ENT_Z */
 #define CART_ENT_Y 255
 #define CART_ENT_Z (-2147483647 - 1)
@@ -909,7 +919,8 @@ enum { SIM_EV_BROKE = 1, SIM_EV_PLACED = 2, SIM_EV_NO_ITEM = 4, SIM_EV_FLY_ON = 
 /* 1.8.3: World settings: on the New World screen and in the pause menu, one byte each in the world's record */
 enum { RULE_MONSTERS, RULE_KEEP, RULE_AMBUSH, RULE_GRIEF, RULE_HUNGER, RULE_FIRE, RULE_WEATHER, RULE_N };
 extern const uint8_t RULE_START[RULE_N];          /* 1, 0, 1, 1, 1, 1, 1: as the game always was */
-enum { SAY_NONE, SAY_SPAWN_SET, SAY_SPAWN_RISK, SAY_FIRE_OUT, SAY_SLEEP_SAFE, SAY_SLEEP_RISK, SAY_AMBUSH };   /* 1.8.2 */
+enum { SAY_NONE, SAY_SPAWN_SET, SAY_SPAWN_RISK, SAY_FIRE_OUT, SAY_SLEEP_SAFE, SAY_SLEEP_RISK, SAY_AMBUSH,   /* 1.8.2 */
+       SAY_GRAVE_BACK, SAY_GRAVE_FULL, SAY_FROST, SAY_GRAVE_MADE };   /* 1.8.4: everything back from a grave, or not all of it; a Frost Construct made */
 #define SLEEP_TICKS 100                               /* 1.8.2: 5 seconds asleep, then morning */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER, OPEN_STONECUTTER };   /* 1.4.1: a stonecutter's recipes */   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 20
@@ -970,6 +981,7 @@ enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
 #define BOBBER_BITING(a) ((a)->from == ARROW_BOBBER && (a)->pad == BOB_WATER && (a)->vz > 0)
 #define ARROW_KIND_DESERT 2             /* 1.8.3: pad of a desert skeleton's arrow (food heals nothing for a while) */
 #define ARROW_KIND_SNOW 3               /* 1.8.3: and a snow skeleton's (slows) */
+#define ARROW_FROST 4                   /* 1.8.4: and a snowball a Frost Construct threw (it never hits another one) */
 #define ARROW_DISPENSED 1               /* 0.9.1: pad of an arrow, snowball or egg a dispenser shot: it hits the player too,
                                           * and no creature takes it for the player's */
 /* 0.6.1: sand or gravel on its way down. 0.9: one with id B_TNT is primed TNT, which never lands as a block:
@@ -1109,6 +1121,9 @@ typedef struct {
     uint8_t   say;                    /* 1.8.2: SAY_*: this tick's word to the player (not saved, packed or hashed) */
     uint16_t  fx_hunger, fx_slow, fx_noheal;   /* 1.8.3: ticks left: hungry, slowed, no healing from food (packed, saved, hashed) */
     uint8_t   rules[8];               /* 1.8.3: World settings, RULE_* (packed, saved; hashed when not as they start) */
+    uint8_t   has_grave;              /* 1.8.4: the newest grave, shown on the map and the death screen (packed, saved, hashed) */
+    int32_t   grave_x, grave_y, grave_z;
+    int32_t   stood_x, stood_y, stood_z;   /* 1.8.4: the last safe ground stood on, for a grave (packed, saved; not hashed) */
     uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
@@ -1128,6 +1143,8 @@ void     weather_set(const World *w, Sim *s, int rain, int thunder);   /* tests:
 int      note_pitch(Sim *s, int32_t x, int32_t y, int32_t z);    /* 0.9: a note block's pitch 0..24 (0 if never tuned) */
 int      music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, char *out, int n);   /* 0.9: a line about the note
                                                                * block or jukebox at x,y,z; 0 if it is neither */
+int      sim_compass(const Sim *s, int32_t *x, int32_t *z);   /* 1.8.4: where a compass points: your bed or campfire, else the start;
+                                                               * in the Ashlands the nearest portal you know. 0: nowhere (it spins) */
 int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */
 void     sim_init(Sim *s, int creative);
@@ -1149,7 +1166,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 1 + MOB_MAX * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
                         + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
-                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8)   /* 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8 + 25)   /* 1.8.4: the grave, where you last stood. 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);

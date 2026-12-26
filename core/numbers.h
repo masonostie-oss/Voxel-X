@@ -106,7 +106,9 @@ enum { GAME_NUMBERS(N_) };
     M("Boat",      5, 3072, 2458,   0, 0, 0, I_BOAT,      1)   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */ \
     M("Minecart",  5, 2007, 2867,   0, 0, 0, I_MINECART,  1)   /* 0.98 x 0.7 */ \
     M("Mossback Stag", 10, 1843, 5734, 420, 0, 0, I_LEATHER, 2)   /* 1.7.6: a calm deer of the mushroom islands */ \
-    M("Vampire",  20, 1229, 7578, 540, 1, 4, I_FANG,      2)   /* 1.8.3: silent, quicker than a zombie, held back by light */
+    M("Vampire",  20, 1229, 7578, 540, 1, 4, I_FANG,      2)   /* 1.8.3: silent, quicker than a zombie, held back by light */ \
+    M("Bat",       6,  717, 1843, 500, 0, 0, 0,           0)   /* 1.8.4: out of the caves at dusk */ \
+    M("Frost Construct", 8, 1434, 7782, 410, 0, 0, I_SNOWBALL, 15)   /* 1.8.4: two snow blocks and a pumpkin; throws snowballs at monsters */
 
 /* armor points of a whole helmet, chestplate, leggings and boots: each takes a 25th off a hit */
 #define ARMOR_NUMBERS { 3, 8, 6, 3 }

@@ -730,6 +730,92 @@ static void tall_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t ou
     }
 }
 
+/* ---- 1.8.4: terrain 11: igloos. One column's own, so a section needs only its column's. A dome of snow 7 across over
+ * a snow floor, a doorway to the south with a short tunnel, a torch, a table and a furnace; under half of them a
+ * ladder down from a trapdoor to a stone brick cellar 9 below, with a chest and an empty cage */
+#define IGLOO_DOWN 9
+int gen_igloo(uint64_t seed, int gen, int32_t cx, int32_t cz, Igloo *g)
+{
+    uint32_t h = hash3(seed, cx, 0x1610, cz, 4451);
+    int32_t x = cx * 16 + 8, z = cz * 16 + 8, H, i, j;
+    int b;
+    if (gen < 11 || h % 24 != 0 || IN_NETHER(x)) return 0;
+    b = gen_biome_at(seed, gen, x, z);
+    if (!biome_snowy(b) || land_of(b)->trees >= 4 || land_of(b)->base == BIOME_OCEAN || land_of(b)->base == BIOME_RIVER
+        || land_of(b)->base == BIOME_MOUNTAINS || land_of(b)->base == BIOME_BEACH) return 0;
+    H = gen_surface(seed, gen, x, z);
+    if (H <= SEA_LEVEL + 1) return 0;
+    for (j = -4; j <= 4; j += 4) for (i = -4; i <= 4; i += 4) {   /* level ground under it all */
+        int d = gen_surface(seed, gen, x + i, z + j) - H;
+        if (d < -1 || d > 1) return 0;
+    }
+    g->x = x; g->y = H + 1; g->z = z;
+    g->cellar = (int)((h >> 8) & 1);
+    return 1;
+}
+
+int gen_igloo_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z)
+{
+    Igloo g;
+    if (!gen_igloo(seed, gen, floor_shift(x, 4), floor_shift(z, 4), &g) || !g.cellar) return 0;
+    return x == g.x + 2 && y == g.y - IGLOO_DOWN && z == g.z - 4;
+}
+
+static void igloo_put(bid_t out[SEC_CELLS], int32_t ox, int oy, int32_t oz, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int lx = (int)(x - ox), ly = y - oy, lz = (int)(z - oz);
+    if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16 && ly >= 0 && ly < SEC_N) out[CIDX(lx, ly, lz)] = id;
+}
+
+static void igloo_carve(const Igloo *g, int32_t ox, int oy, int32_t oz, bid_t out[SEC_CELLS])
+{
+    int dx, dy, dz;
+    int32_t y0 = g->y, yc = g->y - IGLOO_DOWN;
+    if (y0 + 4 < oy || (g->cellar ? yc - 1 : y0 - 4) > oy + SEC_N - 1) return;
+    for (dz = -4; dz <= 4; dz++) for (dx = -4; dx <= 4; dx++) {
+        int d2 = dx * dx + dz * dz;
+        if (d2 > 10) continue;
+        for (dy = -3; dy <= -1; dy++) igloo_put(out, ox, oy, oz, g->x + dx, y0 + dy, g->z + dz, B_SNOW);   /* its floor, and under it */
+        for (dy = 0; dy <= 4; dy++) {
+            bid_t id = B_AIR;
+            if (dy <= 1) id = d2 >= 5 ? B_SNOW : B_AIR;
+            else if (dy == 2) id = d2 >= 3 && d2 <= 8 ? B_SNOW : d2 < 3 ? B_AIR : B_AIR;
+            else if (dy == 3) id = d2 <= 4 ? B_SNOW : B_AIR;
+            igloo_put(out, ox, oy, oz, g->x + dx, y0 + dy, g->z + dz, id);
+        }
+    }
+    for (dy = 0; dy <= 1; dy++) {                       /* the doorway and its tunnel, to the south */
+        igloo_put(out, ox, oy, oz, g->x, y0 + dy, g->z + 3, B_AIR);
+        igloo_put(out, ox, oy, oz, g->x, y0 + dy, g->z + 4, B_AIR);
+        igloo_put(out, ox, oy, oz, g->x - 1, y0 + dy, g->z + 4, B_SNOW);
+        igloo_put(out, ox, oy, oz, g->x + 1, y0 + dy, g->z + 4, B_SNOW);
+    }
+    for (dx = -1; dx <= 1; dx++) { igloo_put(out, ox, oy, oz, g->x + dx, y0 + 2, g->z + 4, B_SNOW); igloo_put(out, ox, oy, oz, g->x + dx, y0 - 1, g->z + 4, B_SNOW); }
+    igloo_put(out, ox, oy, oz, g->x + 1, y0, g->z - 1, B_TORCH);
+    igloo_put(out, ox, oy, oz, g->x - 1, y0, g->z - 1, B_TABLE);
+    igloo_put(out, ox, oy, oz, g->x - 1, y0, g->z + 1, (bid_t)state_with(B_FURNACE, "facing=east"));
+    if (!g->cellar) return;
+    igloo_put(out, ox, oy, oz, g->x, y0 - 1, g->z - 1, (bid_t)state_with(B_TRAPDOOR, "facing=south,open=false"));
+    {
+        bid_t ladder = (bid_t)state_with(B_LADDER, "facing=south");
+        int32_t y;
+        for (y = yc; y <= y0 - 2; y++) {                /* the shaft, cased in stone bricks */
+            for (dz = -2; dz <= 0; dz++) for (dx = -1; dx <= 1; dx++)
+                if (y > yc + 2 && (dx || dz != -1)) igloo_put(out, ox, oy, oz, g->x + dx, y, g->z + dz, B_STONE_BRICKS);
+            igloo_put(out, ox, oy, oz, g->x, y, g->z - 1, ladder);
+        }
+        for (y = yc - 1; y <= yc + 3; y++) for (dz = -5; dz <= 1; dz++) for (dx = -3; dx <= 3; dx++) {   /* the cellar */
+            int wall = y == yc - 1 || y == yc + 3 || dx == -3 || dx == 3 || dz == -5 || dz == 1;
+            if (dx == 0 && dz == -1 && y >= yc) continue;   /* the ladder's own column */
+            igloo_put(out, ox, oy, oz, g->x + dx, y, g->z + dz, wall ? B_STONE_BRICKS : B_AIR);
+        }
+        igloo_put(out, ox, oy, oz, g->x, yc + 3, g->z - 2, B_STONE_BRICKS);   /* the ladder hangs on this */
+        igloo_put(out, ox, oy, oz, g->x + 2, yc, g->z - 4, (bid_t)state_with(B_CHEST, "facing=south"));
+        igloo_put(out, ox, oy, oz, g->x - 2, yc, g->z - 4, B_SPAWNER);   /* the empty cage: nothing comes out of it */
+        igloo_put(out, ox, oy, oz, g->x - 2, yc + 2, g->z, B_TORCH);
+    }
+}
+
 int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int lamps = 0;
@@ -748,6 +834,10 @@ int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t ou
         Dungeon d;
         for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++)
             if (gen_dungeon(seed, gen, cx + i, cz + j, &d)) dungeon_carve(seed, &d, cx * 16, sy * SEC_N, cz * 16, out);
+    }
+    if (gen >= 11) {                                    /* 1.8.4: igloos */
+        Igloo g;
+        if (gen_igloo(seed, gen, cx, cz, &g)) { igloo_carve(&g, cx * 16, sy * SEC_N, cz * 16, out); lamps = 1; }
     }
     return lamps;
 }

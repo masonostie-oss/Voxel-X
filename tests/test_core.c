@@ -836,20 +836,25 @@ static void test_survival(World *w)
     CHECK((step_n(w, &s, &in, 20) & SIM_EV_PICKED) && inv_count(&s.inv, B_DIRT) == 5 && !s.drop[k].k.count,
           "walking over it picks it up");
 
-    /* dying leaves everything carried where the player fell */
+    /* dying leaves everything carried where the player fell; 1.8.4: in a grave there */
     {
-        fx32 dx = s.pl.x, dz = s.pl.z;
-        int on_ground = 0, total = 0, carried = 0;
+        int32_t dx = fx_floor(s.pl.x), dz = fx_floor(s.pl.z);
+        int on_ground = 0, total = 0, carried = 0, kept = 0, back = 0;
         for (k = 0; k < INV_N; k++) carried += s.inv.s[k].count;
         s.health = 0;
         CHECK(sim_step(w, &s, &in) & SIM_EV_DIED, "died");
         for (k = 0; k < INV_N; k++) total += s.inv.s[k].count;
-        for (k = 0; k < DROP_MAX; k++) if (s.drop[k].k.count) {
-            on_ground += s.drop[k].k.count;
-            if (s.drop[k].x < dx - FXI(1) || s.drop[k].x > dx + FXI(1) || s.drop[k].z < dz - FXI(1) || s.drop[k].z > dz + FXI(1)) total = -99;
+        for (k = 0; k < DROP_MAX; k++) on_ground += s.drop[k].k.count;
+        for (k = 0; k < ENT_MAX; k++) if (s.ent[k].kind == ENT_GRAVE || s.ent[k].kind == ENT_GRAVE2) {
+            int j;
+            for (j = 0; j < CHEST_N; j++) kept += s.ent[k].s[j].count;
         }
-        CHECK(total == 0 && carried > 5 && on_ground == carried, "the items wait where the player died");
+        CHECK(total == 0 && carried > 5 && !on_ground && kept == carried && s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_GRAVE
+              && abs(s.grave_x - dx) <= 2 && abs(s.grave_z - dz) <= 2, "1.8.4: the items wait in a grave where the player died");
         CHECK(s.health == HEALTH_MAX && s.food == FOOD_MAX, "respawn with full health and food");
+        grave_use(w, &s, s.grave_x, s.grave_y, s.grave_z);
+        for (k = 0; k < INV_N; k++) back += s.inv.s[k].count;
+        CHECK(back == carried && !s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_AIR, "1.8.4: using the grave gives everything back");
     }
 }
 
@@ -3566,7 +3571,7 @@ static void test_gen09(void)
     }
     /* 1.3: was 9C7DF586; the new blocks moved non-default state ids (the same blocks by name) */
     /* 1.4: was 078B6D87; the 98 building blocks moved non-default state ids again (gens 1 to 7 checked by name) */
-    CHECK(h == 0x6BBE7D4Cu,   /* 1.8.2: was FDD4FF0A, the campfire moved state ids (same by name). 1.7.6: was 72173DD4 (1.7.4), state ids moved again (same by name). 1.7.4: was EAAABA44, the new plants moved state ids (same by name). 1.7.3: was D9F83B74, mycelium and packed ice moved state ids (same by name). 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
+    CHECK(h == 0x208B3C6Fu,   /* 1.8.4: was 6BBE7D4C, the grave moved state ids (same by name). 1.8.2: was FDD4FF0A, the campfire moved state ids (same by name). 1.7.6: was 72173DD4 (1.7.4), state ids moved again (same by name). 1.7.4: was EAAABA44, the new plants moved state ids (same by name). 1.7.3: was D9F83B74, mycelium and packed ice moved state ids (same by name). 1.6.3: was AAFDA4D0, the shale ores and bone moved state ids (same by name). 1.5: was 5E356FC2, state ids moved (same by name). 1.4.1: was 40F7ADB1, state ids moved again (same by name) */ "terrain 4 is the same as in 0.8.3, less floating snow");   /* 0.9.7: was 890733C8; the huge
                                                                       * mushroom blocks moved every non-default state id up three (the same blocks, checked by name) */   /* 0.9.4: was 489616D1; only the thin
                                                                       * snow over cave openings went (every other cell checked the same) */   /* 0.9.3: was 0807C9A7; the locked chest moved every
                                                                       * non-default state id up one (the same blocks, checked by name) */
@@ -4664,7 +4669,7 @@ static void test_speed091(void)
     /* 0.9.7: 3 and 5 were 22C09510 and 6B1E382A; the huge mushroom blocks moved non-default state ids (checked by name) */
     /* 1.3: 3 and 5 were C77FB33A and CA17E9B5; the new blocks moved non-default state ids (checked by name against 1.2.5) */
     /* 1.4: 3 and 5 were 60719DE7 and D5ED94BC; the building blocks moved non-default state ids (checked by name against 1.3.2) */
-    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0x431673FDu && gh[3] == 0x67D9B806u && gh[4] == 0x3E591F7Eu,   /* 1.8.2: 3 and 5 were C94EF53E and F20A8476 (same by name). 1.7.6: 3 and 5 moved again */   /* 1.7.4: 3 and 5 were ACC9072E and C7A6EE55 (same by name). 1.7.3: 3 and 5 were AC118C97 and C041A8FC (same by name). 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
+    CHECK(gh[0] == 0xF774A0BAu && gh[1] == 0x460C46F8u && gh[2] == 0xEB82B3BCu && gh[3] == 0x67D9B806u && gh[4] == 0x5870D2FAu,   /* 1.8.4: 3 and 5 were 431673FD and 3E591F7E (same by name). 1.8.2: 3 and 5 were C94EF53E and F20A8476 (same by name). 1.7.6: 3 and 5 moved again */   /* 1.7.4: 3 and 5 were ACC9072E and C7A6EE55 (same by name). 1.7.3: 3 and 5 were AC118C97 and C041A8FC (same by name). 1.6.3: 3 and 5 were 2A70A6B6 and 7DA8D436 (same by name). 1.5: 3 and 5 were 879A9E62 and 3CC170F7 (same by name). 1.4.1: 3 and 5 moved ids again */   /* 0.9.3: 3 and 5 were
           * 62FB6DB8 and C95D999F; only non-default state ids moved (the locked chest), the blocks are the same */
           "terrain of versions 1 to 5 is what 0.9 made");
 
@@ -4982,9 +4987,18 @@ static void test_left093(void)
     memset(s.mob, 0, sizeof(s.mob));
 
     /* 8. a thunderstorm by day is dark enough for monsters on open ground: the same 600 ticks, clear and stormy */
-    arena(w, 0);
+    {                                                   /* 1.8.4: open grass all round, since nothing comes nearer than 24 in the open */
+        int32_t gx, gz, gy;
+        for (gz = -40; gz < 40; gz++) for (gx = -40; gx < 40; gx++) {
+            world_set(w, gx, 100, gz, B_GRASS);
+            for (gy = 101; gy < 112; gy++) world_set(w, gx, gy, gz, B_AIR);
+        }
+        while (world_stream(w, 1)) { }
+    }
     s.creative = 1; s.time = 1000;
     memset(s.mob, 0, sizeof(s.mob));
+    s.pl.x = FXI(15) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(15) + 2048; s.pl.yaw = 0; in.yaw = 0;   /* at a column's corner, looking
+                                                        * away from the far side of the 3 x 3: open ground 24 off is there */
     t = s;
     weather_set(w, &s, 1, 1);
     weather_set(w, &t, 0, 0);
@@ -4992,10 +5006,12 @@ static void test_left093(void)
         int born[2] = { 0, 0 }, r;
         for (r = 0; r < 2; r++) {
             Sim *u = r ? &t : &s;
-            for (i = 0; i < 600; i++) {
+            for (i = 0; i < 3000; i++) {               /* 1.8.4: longer: nothing comes in view, or nearer than 24 in the open */
                 uint8_t was[MOB_MAX];
                 for (k = 0; k < MOB_MAX; k++) was[k] = u->mob[k].health;
+                if (i % 200 == 199) memset(u->mob, 0, sizeof(u->mob));
                 sim_step(w, u, &in);
+                u->time = 1000;
                 for (k = 0; k < MOB_MAX; k++) {
                     m = &u->mob[k];
                     born[r] += !was[k] && m->health && ((m->kind >= MOB_ZOMBIE && m->kind <= MOB_ZOMBIE + 3) || m->kind == MOB_VAMPIRE)   /* zombie, skeleton, spider, Vampire */
@@ -5003,7 +5019,7 @@ static void test_left093(void)
                 }
             }
         }
-        printf("  0.9.3 monsters born under the open sky in 600 ticks by day: %d in a thunderstorm, %d in clear weather\n", born[0], born[1]);
+        printf("  0.9.3 monsters born under the open sky in 3000 ticks by day: %d in a thunderstorm, %d in clear weather\n", born[0], born[1]);
         CHECK(born[0] >= born[1] + 2, "a daytime thunderstorm lets monsters spawn under the open sky");
     }
     free(w);
@@ -5340,7 +5356,7 @@ static void test_light094(void)
             gen_section(4242, 5, NETHER_X0 / 16 + x * 5 + 1, sy, z * 3 - 1, out);
             nh = ov_crc32_blocks(nh, out);
         }
-            CHECK(nh == 0xF79DBA96u, "0.9.4 the Nether's terrain is unchanged");   /* 1.8.2: was 7B2D0097 (same by name). 1.7.4: was 313FF9FE (same by name). 1.7.3: was 88BFE242 (same by name). 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
+            CHECK(nh == 0x5C7D64B6u, "0.9.4 the Nether's terrain is unchanged");   /* 1.8.4: was F79DBA96 (same by name). 1.8.2: was 7B2D0097 (same by name). 1.7.4: was 313FF9FE (same by name). 1.7.3: was 88BFE242 (same by name). 1.6.3: was EFA0F375 (same by name). 1.5: was BA049CFD (same by name). 1.4.1: was 00156858; 1.4: was 4FCDABDE, state ids moved (same by name); 1.3: was ACA7F84F; 27 new blocks moved the
                                                  * state ids (the same by name: compared against 1.2.5, every terrain 1 to 6) */   /* 0.9.7: was 555AAD0F; state ids moved (same by name) */   /* was 2BF08D08 before the floating-snow fix: the
                                                                                  * area reaches overworld columns west of the Nether; with snow as before it is 2BF08D08 */
     }
@@ -5470,7 +5486,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x8A1F184Cu,   /* 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0x88D07A56u,   /* 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -8062,6 +8078,307 @@ static void test_night183(void)
     free(w);
 }
 
+/* 1.8.4: graves (in lava, in the sky, a full pocket), the compass, bats at dusk, the Frost Construct, igloos, and nothing
+ * appearing where you look */
+static void test_night184(void)
+{
+    World *w = new_world(3, 4500);
+    static Sim s;
+    static Save sv;
+    static Snap none;
+    WorldMeta m;
+    SimIn in;
+    int x, y, z, i, k, n, ok, lava_ok, sky_ok, pocket_ok, kept_ok, hard_ok, slots_ok, full_ok, saved_ok, bats = 0, gone, built, threw, trail, melt;
+    int seen = 0, near_open = 0, born = 0;
+    int32_t tx, tz;
+    memset(&in, 0, sizeof(in));
+    world_reset(w, 11, NULL);
+    world_set_center(w, 0, 0);
+    fill(w);
+    for (z = -40; z < 40; z++) for (x = -40; x < 40; x++) { world_set(w, x, 100, z, B_GRASS); for (y = 101; y < 112; y++) world_set(w, x, y, z, B_AIR); }
+    fill(w);
+    /* 1. a grave beside a lava pool, on dry ground */
+    sim_init(&s, 0);
+    s.time = 1000; s.health = 20; s.food = 20;
+    for (z = -4; z <= 4; z++) for (x = -4; x <= 4; x++) world_set(w, x, 100, z, B_LAVA);
+    fill(w);
+    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(100) + 2048; s.pl.z = FXI(0) + 2048;
+    s.inv.s[0].item = B_DIRT; s.inv.s[0].count = 7; s.inv.s[30].item = I_IRON_PICK; s.inv.s[30].count = 1; s.inv.s[30].used = 40;
+    s.armor[0].item = I_LEATHER_HELMET; s.armor[0].count = 1;
+    s.health = 0;
+    sim_step(w, &s, &in);
+    lava_ok = s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_GRAVE && !BLOCKS[world_get(w, s.grave_x, s.grave_y - 1, s.grave_z)].liquid
+           && (abs(s.grave_x) == 5 || abs(s.grave_z) == 5) && !s.inv.s[0].count && !s.armor[0].count;
+    /* its pieces go back to their own slots; it can't be dug or blown up */
+    k = dig_out(w, &s, &in, s.grave_x, s.grave_y, s.grave_z);
+    sim_blast_block(w, &s, s.grave_x, s.grave_y, s.grave_z);
+    hard_ok = !k && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_GRAVE;
+    for (i = 0; i < INV_N; i++) memset(&s.inv.s[i], 0, sizeof(Slot));
+    grave_use(w, &s, s.grave_x, s.grave_y, s.grave_z);
+    slots_ok = s.inv.s[0].item == B_DIRT && s.inv.s[0].count == 7 && s.inv.s[30].item == I_IRON_PICK && s.inv.s[30].used == 40
+            && s.armor[0].item == I_LEATHER_HELMET && !s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_AIR;
+    for (z = -4; z <= 4; z++) for (x = -4; x <= 4; x++) world_set(w, x, 100, z, B_GRASS);
+    fill(w);
+    /* 2. high in the sky, nothing within reach: where they last stood */
+    s.pl.x = FXI(10) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(10) + 2048; s.health = 20;
+    step_n(w, &s, &in, 3);
+    s.pl.y = FXI(200); s.pl.on_ground = 0;
+    s.inv.s[1].item = B_COBBLE; s.inv.s[1].count = 3;
+    s.health = 0;
+    sim_step(w, &s, &in);
+    sky_ok = s.has_grave && s.grave_x == 10 && s.grave_y == 101 && s.grave_z == 10 && world_get(w, 10, 101, 10) == B_GRAVE;
+    /* a full pocket: no room to take it all, so the rest stays */
+    for (i = 0; i < INV_N; i++) { s.inv.s[i].item = B_SAND; s.inv.s[i].count = 64; s.inv.s[i].used = 0; }
+    grave_use(w, &s, 10, 101, 10);
+    full_ok = s.say == SAY_GRAVE_FULL && world_get(w, 10, 101, 10) == B_GRAVE && s.has_grave;
+    /* saved with the world */
+    memset(&m, 0, sizeof(m));
+    m.seed = 11; strcpy(m.name, "Grave");
+    mkdir(TS_DIR "_grave", 0777); snap_put(&none, TS_DIR "_grave");
+    saved_ok = save_create(&sv, TS_DIR "_grave", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, TS_DIR "_grave") && sv.sim.has_grave
+            && sv.sim.grave_x == 10 && sv.sim.grave_y == 101;
+    for (i = 0, n = 0; i < ENT_MAX; i++) n += (sv.sim.ent[i].kind == ENT_GRAVE || sv.sim.ent[i].kind == ENT_GRAVE2) && sv.sim.ent[i].x == 10;
+    saved_ok = saved_ok && n == 2;
+    for (i = 0; i < INV_N; i++) memset(&s.inv.s[i], 0, sizeof(Slot));
+    grave_use(w, &s, 10, 101, 10);
+    /* 3. a pocket of water in solid stone: out to the nearest dry ground */
+    for (z = 16; z <= 24; z++) for (x = 16; x <= 24; x++) for (y = 101; y <= 106; y++) world_set(w, x, y, z, B_STONE);
+    world_set(w, 20, 102, 20, B_WATER); world_set(w, 20, 103, 20, B_WATER);
+    fill(w);
+    s.pl.x = FXI(20) + 2048; s.pl.y = FXI(102); s.pl.z = FXI(20) + 2048; s.stood_x = s.stood_y = s.stood_z = 0;
+    s.inv.s[2].item = B_GLASS; s.inv.s[2].count = 2;
+    s.health = 0;
+    sim_step(w, &s, &in);
+    pocket_ok = s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_GRAVE && (s.grave_y == 107 || s.grave_x < 16 || s.grave_x > 24 || s.grave_z < 16 || s.grave_z > 24);
+    for (i = 0; i < INV_N; i++) memset(&s.inv.s[i], 0, sizeof(Slot));
+    grave_use(w, &s, s.grave_x, s.grave_y, s.grave_z);
+    for (z = 16; z <= 24; z++) for (x = 16; x <= 24; x++) for (y = 101; y <= 106; y++) world_set(w, x, y, z, B_AIR);
+    /* World settings: keep things on death, so no grave */
+    s.rules[RULE_KEEP] = 1;
+    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.inv.s[3].item = B_DIRT; s.inv.s[3].count = 4;
+    s.health = 0;
+    sim_step(w, &s, &in);
+    kept_ok = !s.has_grave && s.inv.s[3].count == 4;
+    s.rules[RULE_KEEP] = 0;
+    printf("  1.8.4 graves: by lava %d, in the sky %d, a water pocket %d, unbreakable %d, back to their slots %d, full pockets %d, saved %d, none with Keep %d\n",
+           lava_ok, sky_ok, pocket_ok, hard_ok, slots_ok, full_ok, saved_ok, kept_ok);
+    CHECK(lava_ok && sky_ok && pocket_ok && hard_ok && slots_ok && full_ok && saved_ok && kept_ok, "1.8.4: graves");
+    /* 4. the compass: the start, then your bed or campfire; in the Ashlands the nearest portal you know */
+    ok = sim_compass(&s, &tx, &tz) && tx == s.spawn_x && tz == s.spawn_z;
+    s.has_bed = 1; s.bed_x = 30; s.bed_z = -12;
+    ok = ok && sim_compass(&s, &tx, &tz) && tx == 30 && tz == -12;
+    s.pl.x = FXI(NETHER_X0 + 100);
+    s.port_links = 0;
+    ok = ok && !sim_compass(&s, &tx, &tz);
+    s.port_links = 2;
+    s.port_link[0][0] = 5; s.port_link[0][3] = NETHER_X0 + 900; s.port_link[0][5] = 0;
+    s.port_link[1][0] = NETHER_X0 + 120; s.port_link[1][2] = 7; s.port_link[1][3] = 5;
+    ok = ok && sim_compass(&s, &tx, &tz) && tx == NETHER_X0 + 120 && tz == 7;
+    s.has_bed = 0; s.port_links = 0;
+    CHECK(ok, "1.8.4: the compass points to your bed or campfire, else the start; in the Ashlands to a portal");
+    /* 5. bats come out of a cave mouth at dusk, and go back in by day */
+    sim_init(&s, 0);
+    s.creative = 1; s.health = 20;
+    for (z = -16; z <= -4; z++) for (x = -16; x <= -4; x++) for (y = 94; y <= 96; y++) world_set(w, x, y, z, B_AIR);
+    for (y = 97; y <= 100; y++) world_set(w, -10, y, -10, B_AIR);   /* its mouth */
+    fill(w);
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.pl.yaw = 0; in.yaw = 0;
+    for (i = 0; i < 2400; i++) {
+        uint8_t was[MOB_MAX];
+        for (k = 0; k < MOB_MAX; k++) was[k] = s.mob[k].health;
+        s.time = 12200 + (uint32_t)(i % 2000);
+        sim_step(w, &s, &in);
+        for (k = 0; k < MOB_MAX; k++) bats += !was[k] && s.mob[k].health && s.mob[k].kind == MOB_BAT;
+    }
+    put_mob(&s, 0, MOB_BAT, 6, FXI(0) + 2048, FXI(104), FXI(0) + 2048);
+    s.time = 1000;
+    step_n(w, &s, &in, 3);
+    gone = !s.mob[0].health || s.mob[0].kind != MOB_BAT;
+    printf("  1.8.4: bats out of the cave at dusk %d; one in the open by day goes %d\n", bats, gone);
+    CHECK(bats > 0 && gone, "1.8.4: bats come out at dusk and go by day");
+    memset(s.mob, 0, sizeof(s.mob));
+    /* 6. the Frost Construct: built, throws at a monster, leaves snow; melts in hot land */
+    sim_init(&s, 0);
+    s.creative = 1; s.time = 1000; s.health = 20; s.rules[RULE_MONSTERS] = 0;
+    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+    world_set(w, 0, 101, 0, B_SNOW); world_set(w, 0, 102, 0, B_SNOW); world_set(w, 0, 103, 0, B_PUMPKIN);
+    built = mob_frost_build(w, &s, 0, 103, 0) && world_get(w, 0, 101, 0) == B_AIR && world_get(w, 0, 103, 0) == B_AIR;
+    for (i = 0, k = -1; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_FROST) k = i;
+    built = built && k >= 0;
+    put_mob(&s, 5, MOB_ZOMBIE, 20, FXI(6) + 2048, FXI(101), FXI(0) + 2048);
+    for (i = 0, threw = 0; i < 60 && !threw; i++) {
+        int a;
+        sim_step(w, &s, &in);
+        s.time = 1000;
+        for (a = 0; a < ARROW_MAX; a++) threw |= s.arrow[a].age && s.arrow[a].from == ARROW_SNOWBALL && s.arrow[a].pad == ARROW_FROST;
+    }
+    memset(&s.mob[5], 0, sizeof(Mob));
+    for (i = 0; i < 600; i++) { sim_step(w, &s, &in); s.time = 1000; }
+    for (z = -12, trail = 0; z <= 12; z++) for (x = -12; x <= 12; x++) trail += world_get(w, x, 101, z) == B_SNOW_LAYER;
+    melt = 0;
+    {                                                   /* a desert near: the same construct there wastes away */
+        int32_t dx = 0, dz = 0, found = 0;
+        for (z = -60; z <= 60 && !found; z++) for (x = -60; x <= 60 && !found; x++) {
+            int b = gen_biome_at(11, GEN_VERSION, x * 64, z * 64);
+            if (land_of(b)->base == BIOME_DESERT) { dx = x * 64; dz = z * 64; found = 1; }
+        }
+        if (found) {
+            World *w2 = new_world(2, 3000);
+            Sim d;
+            world_reset(w2, 11, NULL);
+            w2->gen = GEN_VERSION;
+            world_set_center(w2, floor_shift(dx, 4), floor_shift(dz, 4));
+            fill(w2);
+            for (z = -6; z < 6; z++) for (x = -6; x < 6; x++) { world_set(w2, dx + x, 100, dz + z, B_SAND); for (y = 101; y < 106; y++) world_set(w2, dx + x, y, dz + z, B_AIR); }
+            fill(w2);
+            sim_init(&d, 0);
+            d.creative = 1; d.time = 1000; d.rules[RULE_MONSTERS] = 0;
+            d.pl.x = FXI(dx) + 2048; d.pl.y = FXI(101); d.pl.z = FXI(dz - 4) + 2048;
+            put_mob(&d, 0, MOB_FROST, 8, FXI(dx) + 2048, FXI(101), FXI(dz) + 2048);
+            for (i = 0; i < 400 && d.mob[0].health; i++) { sim_step(w2, &d, &in); d.time = 1000; }
+            melt = !d.mob[0].health || d.mob[0].kind != MOB_FROST;
+            free(w2);
+        } else melt = -1;
+    }
+    printf("  1.8.4: a Frost Construct: built %d, threw at a zombie %d, snow left behind %d cells, melts in the desert %d\n", built, threw, trail, melt);
+    CHECK(built && threw && trail > 0 && melt == 1, "1.8.4: the Frost Construct");
+    /* 7. nothing appears where you look, or nearer than 24 in the open: a night turning round */
+    sim_init(&s, 0);
+    sim_set_difficulty(&s, DIFF_NORMAL);
+    s.creative = 1;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    for (i = 0; i < 8000; i++) {
+        uint8_t was[MOB_MAX];
+        in.yaw = (uint16_t)(i / 100 * 9000);
+        s.time = 15000 + 3 * DAY_TICKS;
+        for (k = 0; k < MOB_MAX; k++) was[k] = s.mob[k].health;
+        sim_step(w, &s, &in);
+        for (k = 0; k < MOB_MAX; k++) {
+            const Mob *q = &s.mob[k];
+            int64_t ddx, ddz, d2, dot;
+            if (was[k] || !q->health || q->kind == MOB_BAT) continue;
+            born++;
+            ddx = fx_floor(q->b.x) - fx_floor(s.pl.x); ddz = fx_floor(q->b.z) - fx_floor(s.pl.z); d2 = ddx * ddx + ddz * ddz;
+            dot = (int64_t)fx_sin(s.pl.yaw) * ddx + (int64_t)fx_cos(s.pl.yaw) * ddz;
+            if (rules_monster(q->kind) && dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) seen++;
+            if (rules_monster(q->kind) && (world_light(w, fx_floor(q->b.x), fx_floor(q->b.y) + 2, fx_floor(q->b.z)) >> 4) == 15 && d2 < 24 * 24) near_open++;
+        }
+        if (i % 200 == 199) memset(s.mob, 0, sizeof(s.mob));
+    }
+    in.yaw = 0;
+    printf("  1.8.4: a night turning round: %d monsters came, %d where you looked, %d nearer than 24 in the open\n", born, seen, near_open);
+    CHECK(born > 10 && !seen && !near_open, "1.8.4: nothing appears where you look, or nearer than 24 in the open");
+    free(w);
+    /* 8. igloos: terrain 11 only, half with a cellar whose chest has loot; other columns as terrain 10 */
+    {
+        static bid_t a[SEC_CELLS], b[SEC_CELLS];
+        Igloo g, gc;
+        int32_t cx, cz, fx = 0, fz = 0, ccx = 0, ccz = 0, have = 0, havec = 0, same = 1, shape = 0, cellar = 0, n10 = 0, sy;
+        Slot loot[CHEST_N];
+        for (cz = -200; cz <= 200 && !(have && havec); cz++) for (cx = -200; cx <= 200 && !(have && havec); cx++) {
+            if (!gen_igloo(7, 11, cx, cz, &g)) continue;
+            n10 += gen_igloo(7, 10, cx, cz, &gc);
+            if (!g.cellar && !have) { fx = cx; fz = cz; have = 1; }
+            if (g.cellar && !havec) { ccx = cx; ccz = cz; havec = 1; }
+        }
+        if (have) {
+            gen_igloo(7, 11, fx, fz, &g);
+            for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+                gen_section(7, 11, fx, sy, fz, a);
+                if (g.y + 3 >= sy * 16 && g.y + 3 < sy * 16 + 16) shape += a[CIDX(8, g.y + 3 - sy * 16, 8)] == B_SNOW;
+                if (g.y >= sy * 16 && g.y < sy * 16 + 16)       /* inside, and the doorway to the south */
+                    shape += a[CIDX(8, g.y - sy * 16, 8)] == B_AIR && a[CIDX(8, g.y - sy * 16, 11)] == B_AIR && a[CIDX(5, g.y - sy * 16, 8)] == B_SNOW;
+            }
+        }
+        if (havec) {
+            gen_igloo(7, 11, ccx, ccz, &gc);
+            for (sy = 0; sy < WORLD_SECS_Y; sy++) {
+                int ly = gc.y - 9 - sy * 16;
+                if (ly < 0 || ly >= 16) continue;
+                gen_section(7, 11, ccx, sy, ccz, a);
+                cellar = state_base(a[CIDX(10, ly, 4)]) == B_CHEST && a[CIDX(6, ly, 4)] == B_SPAWNER;
+            }
+            memset(loot, 0, sizeof(loot));
+            sim_dungeon_loot(7, gc.x + 2, gc.y - 9, gc.z - 4, loot);
+            for (i = 0, k = 0; i < CHEST_N; i++) k += loot[i].count;
+            cellar = cellar && gen_igloo_chest(7, 11, gc.x + 2, gc.y - 9, gc.z - 4) && k > 0;
+        }
+        for (cz = 3; cz < 6; cz++) for (cx = 3; cx < 6; cx++) {   /* a column with no igloo is terrain 10's, cell for cell */
+            if (gen_igloo(7, 11, cx, cz, &g)) continue;
+            for (sy = 3; sy < 7; sy++) { gen_section(7, 10, cx, sy, cz, a); gen_section(7, 11, cx, sy, cz, b); same &= !memcmp(a, b, sizeof(a)); }
+        }
+        printf("  1.8.4 igloos: found %d, with a cellar %d; dome and room %d of 2, cellar chest and cage with loot %d; in terrain 10 %d; the rest as terrain 10 %d\n",
+               have, havec, shape, cellar, n10, same);
+        CHECK(have && havec && shape == 2 && cellar && !n10 && same, "1.8.4: igloos in terrain 11's snowy land, half with a cellar");
+    }
+}
+
+/* 1.8.4: the game goes on from a save exactly as it would have without one: a checkpoint read back, with the land as it
+ * is in memory (as Studio-X's tape does), plays on as the game's own */
+static World *goon_land(void)
+{
+    World *w = new_world(3, 4500);
+    int x, y, z;
+    world_reset(w, 13, NULL);
+    w->gen = GEN_VERSION;
+    world_set_center(w, 0, 0);
+    fill(w);
+    (void)x; (void)y; (void)z;
+    return w;
+}
+static void goon_in(SimIn *in, int t)
+{
+    memset(in, 0, sizeof(*in));
+    in->yaw = (uint16_t)(t * 131); in->pitch = (int16_t)((t / 200) % 2 ? 9000 : -3000);
+    in->fwd = (t / 40) % 3 != 0; in->jump = t % 90 == 0;
+    if ((t / 60) % 4 == 1) in->held = in->press = SIM_BREAK;
+    if (t % 150 == 7) in->press = SIM_PLACE;
+}
+static void test_goon184(void)
+{
+    World *wa = goon_land(), *wb = goon_land();
+    static Sim a, b;
+    static Save sv;
+    static Snap none;
+    WorldMeta m;
+    SimIn in;
+    int t, first = -1, na = 0, nb = 0, k;
+    sim_init(&a, 0);
+    sim_set_difficulty(&a, DIFF_NORMAL);
+    a.time = 13000; a.health = 20; a.food = 20;
+    a.pl.x = FXI(0) + 2048; a.pl.y = FXI(gen_surface(13, GEN_VERSION, 0, 0) + 1); a.pl.z = FXI(0) + 2048;
+    a.inv.s[0].item = B_DIRT; a.inv.s[0].count = 64; a.inv.s[1].item = I_IRON_PICK; a.inv.s[1].count = 1;
+    b = a;
+    for (t = 0; t < 600; t++) { goon_in(&in, t); sim_step(wa, &a, &in); sim_step(wb, &b, &in); }
+    memset(&m, 0, sizeof(m));
+    m.seed = 13; strcpy(m.name, "Go on");
+    mkdir(TS_DIR "_goon", 0777); snap_put(&none, TS_DIR "_goon");
+    CHECK(save_create(&sv, TS_DIR "_goon", &m) && save_checkpoint(&sv, wb, &b) && save_open(&sv, TS_DIR "_goon"), "1.8.4: saved and read back");
+    b = sv.sim;                                         /* what Studio-X's tape keeps for itself: */
+    b.ticks = a.ticks; b.pl.vx = a.pl.vx; b.pl.vy = a.pl.vy; b.pl.vz = a.pl.vz; b.pl.on_ground = a.pl.on_ground; b.pl.flying = a.pl.flying;
+    b.pl.in_water = a.pl.in_water; b.break_wait = a.break_wait; b.place_wait = a.place_wait; b.sprinting = a.sprinting;
+    for (t = 600; t < 3600 && first < 0; t++) {
+        goon_in(&in, t);
+        if (t % 600 == 0 && t > 600) {                  /* and again every half minute */
+            CHECK(save_checkpoint(&sv, wb, &b) && save_open(&sv, TS_DIR "_goon"), "1.8.4: saved again");
+            {
+                Sim c = sv.sim;
+                c.ticks = b.ticks; c.pl.vx = b.pl.vx; c.pl.vy = b.pl.vy; c.pl.vz = b.pl.vz; c.pl.on_ground = b.pl.on_ground; c.pl.flying = b.pl.flying;
+                c.pl.in_water = b.pl.in_water; c.break_wait = b.break_wait; c.place_wait = b.place_wait; c.sprinting = b.sprinting;
+                b = c;
+            }
+        }
+        sim_step(wa, &a, &in); sim_step(wb, &b, &in);
+        if (a.pl.x != b.pl.x || a.pl.y != b.pl.y || a.pl.z != b.pl.z || a.health != b.health || a.food != b.food || a.tired != b.tired || a.rng != b.rng) first = t;
+    }
+    for (k = 0; k < MOB_MAX; k++) { na += a.mob[k].health != 0; nb += b.mob[k].health != 0; }
+    if (first >= 0) printf("  1.8.4: from a save, the game first went another way at tick %d: rng %08X %08X, health %d %d, food %d %d, tired %d %d, creatures %d %d\n",
+                           first, (unsigned)a.rng, (unsigned)b.rng, a.health, b.health, a.food, b.food, a.tired, b.tired, na, nb);
+    CHECK(first < 0, "1.8.4: the game goes on from a save as it would have without one");
+    free(wa); free(wb);
+}
+
 static void test_rest182(void)
 {
     World *w = new_world(3, 4500);
@@ -8940,6 +9257,8 @@ int main(void)
     test_catchup182();
     test_rest182();
     test_night183();
+    test_night184();
+    test_goon184();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

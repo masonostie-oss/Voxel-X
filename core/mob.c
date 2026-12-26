@@ -217,6 +217,9 @@ static void mob_free(Sim *s, Mob *m)
 }
 
 static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z);
+static int frost_fight(World *w, Sim *s, Mob *m);    /* 1.8.4 */
+static void frost_after(World *w, Sim *s, Mob *m);
+static int in_view(const Sim *s, int32_t x, int32_t z);
 
 static void mob_die(Sim *s, Mob *m)
 {
@@ -662,6 +665,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
                 for (n = 0; n < MOB_MAX; n++) {
                     Mob *m = &s->mob[n];
                     if (m->health && inside_mob(m, a->x, a->y, a->z) && !(a->from == ARROW_EGG && a->age < 3 && m->kind == MOB_CHICKEN)
+                        && !(a->pad == ARROW_FROST && m->kind == MOB_FROST)   /* 1.8.4: its own snowballs fly on */
                         && !(IS_VEHICLE(m->kind) && n + 1 == s->riding)) {   /* 0.9: not the boat or cart it was shot from */
                         if (a->from == ARROW_FIREBALL_BACK) {      /* 0.7.2: a fireball sent back hits hard, then bursts */
                             mob_damage(s, m, 20, a->vx / 5, a->vz / 5, 1);
@@ -1487,6 +1491,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         if (m->flags & MF_PANIC) speed *= 2;
     }
 
+    if (m->kind == MOB_FROST && frost_fight(w, s, m)) in.fwd = 0;   /* 1.8.4: it stands and throws */
     if (mount) {                                        /* a spider jockey's rider goes where its spider goes */
         m->b.x = mount->b.x; m->b.y = mount->b.y + mob_height(mount) - 1024; m->b.z = mount->b.z;
         m->b.vx = m->b.vy = m->b.vz = 0;
@@ -1512,6 +1517,19 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         in.jump = m->fuse == 1 && m->age % 4 == 0 && gy < W_Y1(w) - 12;
         in.down = m->fuse == 0 && m->age % 4 == 0 && !solid_at(w, m->b.x, m->b.y - FXI(2), m->b.z);
         body_move(w, &m->b, &in, hw, h, speed);
+    } else if (m->kind == MOB_BAT) {                    /* 1.8.4: flits about: a new way every second or two, never landing */
+        m->b.flying = 1;
+        if (!m->wait) {
+            m->b.yaw = (uint16_t)sim_rand(s);
+            m->fuse = (uint8_t)(sim_rand(s) % 3);       /* 0 down, 1 up, 2 level */
+            m->wait = (uint16_t)(10 + sim_rand(s) % 30);
+        }
+        in.fwd = 1;
+        in.jump = m->fuse == 1 && fx_floor(m->b.y) < W_Y1(w) - 4;
+        in.down = m->fuse == 0 && !solid_at(w, m->b.x, m->b.y - FX_ONE, m->b.z);
+        body_move(w, &m->b, &in, hw, h, speed);
+        if (m->b.vx == 0 && m->b.vz == 0) m->wait = 0;  /* into a wall: turn */
+        if (sky_dark(s->time) == 0 && (world_light(w, bx, fx_floor(m->b.y), bz) >> 4) >= 13) { mob_free(s, m); return ev; }   /* morning: gone back in */
     } else if (m->kind == MOB_SQUID) {
         int water_above = BLOCKS[world_get(w, bx, fx_floor(m->b.y + h + 1024), bz)].liquid == LIQ_WATER;
         in.jump = m->b.in_water == LIQ_WATER && water_above && (m->fuse == 1 || (m->fuse == 2 && m->age % 3 == 0));
@@ -1543,6 +1561,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         mob_landed(w, s, m, was_ground, vy0);
         rules_mob_tick(s, m, w, y0, m->kind != MOB_CHICKEN);   /* 0.9.7: falls (not chickens: they flap) and drowning */
         if (!m->health) return ev;
+        if (m->kind == MOB_FROST) { frost_after(w, s, m); if (!m->health) return ev; }   /* 1.8.4 */
         if (m->kind == MOB_SHEEP && (m->flags & MF_SHEARED) && m->b.on_ground && !(m->extra & MX_PATH)
             && sim_mix(0x6EA70000u ^ s->ticks, (uint32_t)IDX(s, m)) % 1000 == 0) {   /* 0.8.1: a shorn sheep grazes */
             int32_t gx = fx_floor(m->b.x), gy = fx_floor(m->b.y) - 1, gz = fx_floor(m->b.z);
@@ -1582,7 +1601,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 }
 
 /* ---- spawning ---- */
-static int group_of(int kind) { return kind == MOB_SQUID ? GROUP_WATER : MOBS[kind].hostile || kind == MOB_PIGMAN ? GROUP_MONSTER : GROUP_ANIMAL; }
+static int group_of(int kind) { return kind == MOB_SQUID || kind == MOB_BAT ? GROUP_WATER : MOBS[kind].hostile || kind == MOB_PIGMAN ? GROUP_MONSTER : GROUP_ANIMAL; }   /* 1.8.4: bats are let go as squid are */
 
 static void count_mobs(const Sim *s, int n[3])
 {
@@ -1590,7 +1609,7 @@ static void count_mobs(const Sim *s, int n[3])
     n[0] = n[1] = n[2] = 0;
     for (i = 0; i < MOB_MAX; i++) {
         const Mob *m = &s->mob[i];
-        if (!m->health || IS_VEHICLE(m->kind)) continue;
+        if (!m->health || IS_VEHICLE(m->kind) || m->kind == MOB_BAT) continue;   /* 1.8.4: bats keep their own count */
         n[group_of(m->kind)]++;
     }
 }
@@ -1660,6 +1679,101 @@ static int wolf_coat_of(int b)
 int land_animal_test(int b, int kind, uint32_t r) { return land_animal(b, kind, r); }   /* for the tests */
 int wolf_coat_test(int b) { return wolf_coat_of(b); }
 
+/* ---- 1.8.4: the Frost Construct: two snow blocks and a pumpkin. It throws snowballs at the monsters it sees (they only
+ * push), leaves thin snow where it walks, and melts in hot land */
+static int hot_land(const World *w, int32_t x, int32_t z)
+{
+    int b;
+    if (IN_NETHER(x)) return 1;
+    b = gen_biome_at(w->seed, w->gen, x, z);
+    return BASE_LAND(b) == BIOME_DESERT || BASE_LAND(b) == BIOME_SAVANNA || b == LAND_BADLANDS || b == LAND_WOODED_BADLANDS
+        || b == LAND_ERODED_BADLANDS;
+}
+
+int mob_frost_build(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+{
+    Mob *m;
+    if (world_get(w, x, y - 1, z) != B_SNOW || world_get(w, x, y - 2, z) != B_SNOW) return 0;
+    sim_set_block(w, s, x, y, z, B_AIR); sim_set_block(w, s, x, y - 1, z, B_AIR); sim_set_block(w, s, x, y - 2, z, B_AIR);
+    if (!(m = mob_new(s, MOB_FROST, x, y - 2, z))) return 0;
+    m->b.yaw = yaw_toward(s->pl.x - m->b.x, s->pl.z - m->b.z);
+    s->say = SAY_FROST;
+    return 1;
+}
+
+/* the nearest monster in sight within 10 blocks: face it and throw. 1 while it has one */
+static int frost_fight(World *w, Sim *s, Mob *m)
+{
+    int i, best = -1;
+    fx32 bd = FXI(10);
+    for (i = 0; i < MOB_MAX; i++) {
+        const Mob *o = &s->mob[i];
+        fx32 d;
+        if (!o->health || !rules_monster(o->kind)) continue;
+        d = len3(o->b.x - m->b.x, o->b.y - m->b.y, o->b.z - m->b.z);
+        if (d < bd && can_see(w, m->b.x, m->b.y + FXI(1), m->b.z, o->b.x, o->b.y + FXI(1), o->b.z)) { bd = d; best = i; }
+    }
+    if (best < 0) return 0;
+    {
+        const Mob *o = &s->mob[best];
+        fx32 ax = o->b.x - m->b.x, az = o->b.z - m->b.z, ay = o->b.y + FXI(1) - (m->b.y + 6600) + len3(ax, 0, az) / 6, l = len3(ax, ay, az);
+        m->b.yaw = yaw_toward(ax, az);
+        if (!m->cool && l > 0) {
+            Arrow *a = arrow_new(s, m->b.x, m->b.y + 6600, m->b.z, (fx32)((int64_t)ax * 6144 / l), (fx32)((int64_t)ay * 6144 / l),
+                                 (fx32)((int64_t)az * 6144 / l), ARROW_SNOWBALL);
+            if (a) a->pad = ARROW_FROST;
+            m->cool = 20;
+            sim_sound_at(s, SND_BOW, m->b.x, m->b.y, m->b.z, 0);
+        }
+    }
+    return 1;
+}
+
+static void frost_after(World *w, Sim *s, Mob *m)
+{
+    int32_t x = fx_floor(m->b.x), y = fx_floor(m->b.y), z = fx_floor(m->b.z);
+    bid_t g = world_get(w, x, y - 1, z);
+    int hot;
+    if (m->age % 20 == 0) m->timer = (uint16_t)hot_land(w, x, z);   /* the land looked up once a second (timer: 1 hot) */
+    hot = m->timer == 1;
+    if (m->age % 20 == 0 && hot) { m->hurt = 0; mob_damage(s, m, 1, 0, 0, 0); return; }   /* it melts */
+    if (!hot && m->b.on_ground && world_get(w, x, y, z) == B_AIR && BLOCKS[g].solid && BLOCKS[g].opaque && BLOCKS[g].shape == SHAPE_CUBE
+        && g != B_ICE && g != B_PACKED_ICE)
+        sim_set_block(w, s, x, y, z, B_SNOW_LAYER);   /* its trail */
+}
+
+/* 1.8.4: at dusk bats come out of the caves: two or three from a cave the daylight just reaches, 8 to 32 blocks off */
+#define BATS_MAX 6
+static void bats_try(World *w, Sim *s)
+{
+    int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, z, y, top;
+    int32_t t = (int32_t)(s->time % DAY_TICKS);
+    int i, n = 0, k;
+    if (t < 12000 || t >= 14400 || IN_NETHER(px)) return;   /* dusk, and a little after */
+    for (i = 0; i < MOB_MAX; i++) n += s->mob[i].health && s->mob[i].kind == MOB_BAT;
+    if (n >= BATS_MAX) return;
+    x = px - 32 + (int32_t)(sim_rand(s) % 64);
+    z = pz - 32 + (int32_t)(sim_rand(s) % 64);
+    if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 64 || in_view(s, x, z)) return;
+    for (top = W_Y1(w) - 2; top > W_Y0(w) + 1; top--) if (BLOCKS[world_get(w, x, top, z)].solid) break;
+    for (y = top - 2; y > top - 24 && y > W_Y0(w) + 1; y--) {   /* down through the ground: a cave lit a little from outside */
+        int sky = world_light(w, x, y, z) >> 4;
+        if (world_get(w, x, y, z) != B_AIR || world_get(w, x, y + 1, z) != B_AIR || sky < 1 || sky > 11) continue;
+        if (y + 1 < s->area_y0) return;
+        k = 2 + (int)(sim_rand(s) % 2);
+        for (i = 0; i < k && n < BATS_MAX; i++, n++) mob_new(s, MOB_BAT, x, y, z);
+        return;
+    }
+}
+
+/* 1.8.4: a spot within 60 degrees of where the player looks: nothing appears there */
+static int in_view(const Sim *s, int32_t x, int32_t z)
+{
+    int64_t dx = x - fx_floor(s->pl.x), dz = z - fx_floor(s->pl.z), d2 = dx * dx + dz * dz;
+    int64_t dot = (int64_t)fx_sin(s->pl.yaw) * dx + (int64_t)fx_cos(s->pl.yaw) * dz;
+    return dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2;
+}
+
 static void spawn_try(World *w, Sim *s, int group)
 {
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top, lo;
@@ -1677,6 +1791,7 @@ static void spawn_try(World *w, Sim *s, int group)
         x = px - 24 + (int32_t)(sim_rand(s) % 48);
         z = pz - 24 + (int32_t)(sim_rand(s) % 48);
         if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
+        if (group == GROUP_MONSTER && in_view(s, x, z)) return;   /* 1.8.4: never where the player is looking */
     }
     if (IN_NETHER(x)) { if (group == GROUP_MONSTER) nether_spawn(w, s, x, z); return; }
     for (top = W_Y1(w) - 2; top > W_Y0(w); top--) {           /* the ground under the open sky */
@@ -1735,6 +1850,7 @@ static void spawn_try(World *w, Sim *s, int group)
         return;
     }
     if (!dark_spot(w, s, x, y, z) || home_room_owned(w, x, y, z)) return;   /* 1.8.3: never out of thin air in your own closed room */
+    if (open_sky(w, x, y + 2, z) && (x - px) * (x - px) + (z - pz) * (z - pz) < 24 * 24) return;   /* 1.8.4: in the open, 24 off at least */
     kind = MOB_ZOMBIE + (int)(sim_rand(s) % 4);
     if (kind == MOB_CREEPER) kind = MOB_VAMPIRE;        /* 1.8.3: the Vampire comes in its place */
     if (kind == MOB_VAMPIRE && sim_difficulty(s) == DIFF_EASY && s->time / DAY_TICKS < 2) kind = MOB_ZOMBIE;   /* Easy: none before the third night */
@@ -1799,6 +1915,7 @@ uint32_t mobs_tick(World *w, Sim *s)
         if (n[GROUP_ANIMAL] < ANIMALS_MAX && near < 4 && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL);   /* 1.8.1: by day, few about */
         if (n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful && s->rules[RULE_MONSTERS]) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
         if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER);
+        bats_try(w, s);                                 /* 1.8.4 */
     }
     if (s->rules[RULE_MONSTERS]) spawners_tick(w, s);   /* 1.8.3: World settings: no monsters at all */
     park_tick(w, s);                                    /* 1.8.1 */
@@ -1893,7 +2010,7 @@ void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24] <= ARROW_BOBBER ? o[24] : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER ? (o[25] <= BOB_WATER ? o[25] : 0) : o[25] <= ARROW_KIND_SNOW ? o[25] : 0;   /* 0.9.3: a dispenser's shot stays one */ a->age = (uint16_t)ow_r16(o + 26);
+    a->from = o[24] <= ARROW_BOBBER ? o[24] : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER ? (o[25] <= BOB_WATER ? o[25] : 0) : o[25] <= ARROW_FROST ? o[25] : 0;   /* 0.9.3: a dispenser's shot stays one */ a->age = (uint16_t)ow_r16(o + 26);
 }
 
 void fall_pack(const Fall *f, uint8_t *o)
@@ -1969,6 +2086,17 @@ static const MobBox SKELETON[]= { BX(-3, 0, -1, -1, 12, 1, 24, 24, 24), BX(1, 0,
                                   BD(-4, 15, 2, 4, 16, 3, 15, 15, 15),  BD(-4, 19, 2, 4, 20, 3, 15, 15, 15),   /* ribs */
                                   BD(-3, 27, 4, -1, 29, 5, 3, 3, 3),    BD(1, 27, 4, 3, 29, 5, 3, 3, 3),
                                   BD(5, 17, 9, 6, 27, 10, 14, 9, 5),    BD(5, 18, 7, 6, 26, 8, 26, 26, 24) };   /* the bow and its string */
+/* 1.8.4: a bat: a small brown body, wings spread, ears up, two dark red eyes */
+static const MobBox BAT[]     = { BX(-2, 2, -2, 2, 6, 2, 9, 6, 4),     BX(-2, 6, -1, 2, 9, 2, 10, 7, 5),
+                                  BX(-8, 4, -1, -2, 5, 2, 6, 4, 3),    BX(2, 4, -1, 8, 5, 2, 6, 4, 3),
+                                  BD(-2, 9, 0, -1, 11, 1, 8, 5, 3),    BD(1, 9, 0, 2, 11, 1, 8, 5, 3),
+                                  BD(-2, 7, 2, -1, 8, 3, 18, 2, 2),    BD(1, 7, 2, 2, 8, 3, 18, 2, 2) };
+/* 1.8.4: the Frost Construct: two packed snowballs, a pumpkin head with a carved face, stick arms */
+static const MobBox FROST[]   = { BX(-5, 0, -5, 5, 10, 5, 29, 30, 31), BX(-4, 10, -4, 4, 18, 4, 30, 30, 31),
+                                  BX(-4, 18, -4, 4, 26, 4, 28, 16, 2),
+                                  BD(-10, 14, -1, -4, 15, 1, 12, 8, 4), BD(4, 14, -1, 10, 15, 1, 12, 8, 4),
+                                  BD(-3, 22, 4, -1, 24, 5, 6, 3, 0),   BD(1, 22, 4, 3, 24, 5, 6, 3, 0),
+                                  BD(-2, 19, 4, 2, 20, 5, 6, 3, 0),    BD(-1, 26, -1, 1, 27, 1, 8, 12, 3) };
 static const MobBox CREEPER[] = { BX(-4, 6, -2, 4, 18, 2, 8, 22, 6),   BX(-4, 18, -4, 4, 26, 4, 9, 24, 7),
                                   BX(-4, 0, 2, 4, 6, 6, 6, 18, 5),     BX(-4, 0, -6, 4, 6, -2, 6, 18, 5),
                                   BD(-3, 22, 4, -2, 23, 5, 1, 3, 1),   BD(2, 22, 4, 3, 23, 5, 1, 3, 1) };   /* just two small eyes: it leaves in 1.8 */
@@ -2185,6 +2313,8 @@ int mob_model_still(const Mob *m, const MobBox **out, int *scale)
     case MOB_SKELETON: *out = kinded(SKELETON, NB(SKELETON), MONSTER_KIND(m), 1); return NB(SKELETON);
     case MOB_VAMPIRE:  *out = kinded(VAMPIRE, NB(VAMPIRE), MONSTER_KIND(m), 2);   return NB(VAMPIRE);   /* 1.8.3 */
     case MOB_CREEPER:  *out = CREEPER;  return NB(CREEPER);
+    case MOB_BAT:      *out = BAT;      return NB(BAT);     /* 1.8.4 */
+    case MOB_FROST:    *out = FROST;    return NB(FROST);
     case MOB_SPIDER:   if (m->extra & MX_STRIPED) { *out = SPIDER_JUNGLE; return NB(SPIDER_JUNGLE); }   /* 1.7.6 */
                        *out = SPIDER;   return NB(SPIDER);
     case MOB_STAG:     *out = STAG;     return (m->flags & MF_SHEARED) ? NB(STAG) - 4 : NB(STAG);   /* 1.7.6: its moss last */

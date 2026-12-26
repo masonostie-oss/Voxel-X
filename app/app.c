@@ -19,7 +19,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.7.7"
+#define VERSION "1.8"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -1535,6 +1535,9 @@ static int step_sim(const SimIn *in)
     case SAY_FIRE_OUT: toast("It's out: light it with flint and steel"); break;
     case SAY_SLEEP_RISK: toast("Sleeping out in the open..."); break;
     case SAY_AMBUSH: toast("Something woke you!"); break;
+    case SAY_GRAVE_BACK: toast("Everything is back"); break;   /* 1.8.4 */
+    case SAY_GRAVE_FULL: toast("No room for all of it: the rest stays"); break;
+    case SAY_FROST: toast("A Frost Construct! It guards against monsters"); break;
     default: break;
     }
     if (ev & SIM_EV_NO_SLEEP)
@@ -1546,7 +1549,9 @@ static int step_sim(const SimIn *in)
     }
     if (ev & SIM_EV_DIED) {                         /* 0.6.1: what did it */
         char t[sizeof(A.toast)];
-        snprintf(t, sizeof(t), "%s - items dropped", sim_death_text(A.sim.last_hurt));
+        if (A.sim.say == SAY_GRAVE_MADE)            /* 1.8.4: where your things wait */
+            snprintf(t, sizeof(t), "%s - grave at %d, %d", sim_death_text(A.sim.last_hurt), (int)A.sim.grave_x, (int)A.sim.grave_z);
+        else snprintf(t, sizeof(t), "%s - items dropped", sim_death_text(A.sim.last_hurt));
         toast(t);
         A.bed_wait = A.sim.has_bed;
     }
@@ -1965,6 +1970,16 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
             }
         }
     }
+    if (A.sim.has_grave) {                          /* 1.8.4: your grave: a grey cross, at the edge when it is off the map */
+        int gx = (int)(A.sim.grave_x - (bx - nw / 2)), gz = (int)(A.sim.grave_z - (bz - nh / 2)), px, py;
+        if (gx < 1) gx = 1;
+        if (gx > nw - 2) gx = nw - 2;
+        if (gz < 1) gz = 1;
+        if (gz > nh - 2) gz = nh - 2;
+        px = x0 + gx * scale + scale / 2; py = y0 + gz * scale + scale / 2;
+        fill(c, px - 1, py - 3, 3, 7, COL(0, 0, 0)); fill(c, px - 3, py - 2, 7, 3, COL(0, 0, 0));
+        fill(c, px, py - 2, 1, 5, COL(24, 24, 26)); fill(c, px - 2, py - 1, 5, 1, COL(24, 24, 26));
+    }
     {   /* you: a white dot with a line the way you face */
         int cx = x0 + (nw / 2) * scale + scale / 2, cy = y0 + (nh / 2) * scale + scale / 2;
         fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
@@ -2238,9 +2253,12 @@ static int dial_angle(item_t it)
     fx32 sn, cs;
     int64_t bd = -((int64_t)1 << 62);
     int best = 0, i;
-    if (IN_NETHER(fx_floor(A.sim.pl.x))) return (int)((A.frame * 2731u) & 0xFFFF);
+    int32_t tx, tz;
+    if (it == I_CLOCK && IN_NETHER(fx_floor(A.sim.pl.x))) return (int)((A.frame * 2731u) & 0xFFFF);
     if (it == I_CLOCK) return (int)((((A.sim.time % DAY_TICKS) + DAY_TICKS - 6000) % DAY_TICKS) * 65536u / DAY_TICKS);
-    dx = A.sim.spawn_x - fx_floor(A.sim.pl.x); dz = A.sim.spawn_z - fx_floor(A.sim.pl.z);
+    if (!sim_compass(&A.sim, &tx, &tz)) return (int)((A.frame * 2731u) & 0xFFFF);   /* 1.8.4: bed or campfire, else the start;
+                                                        * in the Ashlands the nearest portal you know, else it spins */
+    dx = tx - fx_floor(A.sim.pl.x); dz = tz - fx_floor(A.sim.pl.z);
     sn = fx_sin(A.sim.pl.yaw); cs = fx_cos(A.sim.pl.yaw);
     while (dx > 30000 || dx < -30000 || dz > 30000 || dz < -30000) { dx /= 2; dz /= 2; }
     fwd = (dx * sn + dz * cs) >> 12;                    /* toward spawn: ahead of you */
@@ -4405,7 +4423,9 @@ static void new_screen(const Input *in, Canvas *top, Canvas *bot, int back)
         if (A.new_field == 1) buf_key(A.new_name, 23, 8); else seed_key(8);
         back = 0;
     }
-    label(bot, 7, "Create a world", COL(31, 31, 31));
+    label_at(bot, x + 4, 7, "Create a world", COL(31, 31, 31));
+    if (button(bot, r - 92, 3, 92, 18, "World settings")) { A.rules_back = ST_NEW; set_state(ST_RULES); return; }   /* 1.8.3: up top, out of the
+                                                        * way of the d-pad's road down to Create */
     row_bg(bot, x, y, w, h);
     text(bot, x + 5, y + (h - 10) / 2, "Name", COL(30, 30, 30), 1);
     if (field(bot, cx, y + 1, full - cx, h - 2, A.new_name, A.new_field == 1)) { if (ds) { type_open(TYPE_NAME, A.new_name); return; } A.new_field = 1; }
@@ -4438,9 +4458,8 @@ static void new_screen(const Input *in, Canvas *top, Canvas *bot, int back)
         smap_draw(top, (256 - SMAP_N * 2) / 2, 26, 2);
         label(top, 166, "The land around your start", COL(20, 22, 24));
     }
-    if (button(bot, x, 166, 52, 22, "Back") || (back && !in->ch)) { open_worlds(); return; }
-    if (button(bot, x + 56, 166, 90, 22, "World settings")) { A.rules_back = ST_NEW; set_state(ST_RULES); return; }   /* 1.8.3 */
-    if (button_lit(bot, x + 150, 166, w - 150, 22, "Create world", 1)) {
+    if (button(bot, x, 166, 72, 22, "Back") || (back && !in->ch)) { open_worlds(); return; }
+    if (button_lit(bot, x + 76, 166, w - 76, 22, "Create world", 1)) {
         if (!name_ok(A.new_name)) snprintf(A.new_name, sizeof(A.new_name), "New world");
         create_world();
     }

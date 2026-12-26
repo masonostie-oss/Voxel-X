@@ -61,6 +61,10 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z);         
 uint32_t home_campfire(World *w, Sim *s, int32_t x, int32_t y, int32_t z, item_t held);   /* 1.8.2: use: spawn, or light it */
 int      home_room_closed(const World *w, int32_t x, int32_t y, int32_t z);          /* 1.8.2: air round it shut in, 4,096 at most */
 int      home_room_owned(const World *w, int32_t x, int32_t y, int32_t z);           /* 1.8.3: and someone's: a door, bed or campfire */
+int      grave_make(World *w, Sim *s);                                               /* 1.8.4: core/grave.c */
+int      mob_frost_build(World *w, Sim *s, int32_t x, int32_t y, int32_t z);         /* 1.8.4: a pumpkin on two snow blocks */
+uint32_t grave_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z);
+void     grave_stood(const World *w, Sim *s);
 void     sim_catch_up_sleep(World *w, Sim *s, uint32_t t);                           /* 1.8.2 */
 int      home_bed_other(const World *w, bid_t id, int32_t x, int32_t y, int32_t z, int32_t *ox, int32_t *oz);   /* the bed's other half */
 void     home_bed_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id);   /* half a bed alone goes */

@@ -524,12 +524,15 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             for (i = 0; i < sim->nticks; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
         }
         n += park_write(pk, o + n);                     /* 1.8.1: the creatures waiting far away */
-        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = 19;      /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings */
+        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = 44;      /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings; 1.8.4: the grave */
         o[n + 3] = sim->sleeping; o[n + 4] = sim->spawn_fire; o[n + 5] = sim->ambush;
         ow_w16(o + n + 6, sim->soft_hit);
         ow_w16(o + n + 8, sim->fx_hunger); ow_w16(o + n + 10, sim->fx_slow); ow_w16(o + n + 12, sim->fx_noheal);
         memcpy(o + n + 14, sim->rules, 8);
-        n += 22;
+        o[n + 22] = sim->has_grave;
+        ow_w32(o + n + 23, (uint32_t)sim->grave_x); ow_w32(o + n + 27, (uint32_t)sim->grave_y); ow_w32(o + n + 31, (uint32_t)sim->grave_z);
+        ow_w32(o + n + 35, (uint32_t)sim->stood_x); ow_w32(o + n + 39, (uint32_t)sim->stood_y); ow_w32(o + n + 43, (uint32_t)sim->stood_z);
+        n += 47;
     }
     return n;
 }
@@ -632,7 +635,8 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
             o += 16;
             if (!parse_slots(p, len, &o, e->s, CHEST_N, names, (int)nn)) return 0;
             if (e->kind != ENT_CHEST && e->kind != ENT_FURNACE && e->kind != ENT_SIGN && e->kind != ENT_CART && e->kind != ENT_NOTE
-                && e->kind != ENT_JUKEBOX && e->kind != ENT_DISPENSER && e->kind != ENT_PAINTING)   /* 0.9.7: paintings */
+                && e->kind != ENT_JUKEBOX && e->kind != ENT_DISPENSER && e->kind != ENT_PAINTING   /* 0.9.7: paintings */
+                && e->kind != ENT_GRAVE && e->kind != ENT_GRAVE2)   /* 1.8.4 */
                 memset(e, 0, sizeof(*e));                /* 0.9: storage carts, music */
         }
         if (o + 5 <= len) {                             /* 0.4.1: hunger and items on the ground */
@@ -751,6 +755,11 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                             sim->soft_hit = (uint16_t)ow_r16(q3 + 3);
                                                                             sim->fx_hunger = (uint16_t)ow_r16(q3 + 5); sim->fx_slow = (uint16_t)ow_r16(q3 + 7); sim->fx_noheal = (uint16_t)ow_r16(q3 + 9);
                                                                             for (r = 0; r < RULE_N; r++) sim->rules[r] = q3[11 + r] ? 1 : 0;
+                                                                            if (p[pq + pn + 2] >= 44) {   /* 1.8.4 */
+                                                                                sim->has_grave = q3[19] ? 1 : 0;
+                                                                                sim->grave_x = (int32_t)ow_r32(q3 + 20); sim->grave_y = (int32_t)ow_r32(q3 + 24); sim->grave_z = (int32_t)ow_r32(q3 + 28);
+                                                                                sim->stood_x = (int32_t)ow_r32(q3 + 32); sim->stood_y = (int32_t)ow_r32(q3 + 36); sim->stood_z = (int32_t)ow_r32(q3 + 40);
+                                                                            }
                                                                         }
                                                                     }
                                                                 }

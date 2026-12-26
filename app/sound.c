@@ -751,7 +751,7 @@ typedef struct { int f, vol, lo, hi, range; } Play;
 static Play play_of(int id, int arg)
 {
     Play p;
-    int m = (arg & 15) < MAT_COUNT ? arg & 15 : MAT_STONE, k = arg <= MOB_PIGMAN ? arg : arg == MOB_STAG ? MOB_COW : arg == MOB_VAMPIRE ? MOB_ZOMBIE : MOB_PIG;   /* 1.7.6: the Stag lows; 1.8.3: a Vampire hurts and dies as a zombie */
+    int m = (arg & 15) < MAT_COUNT ? arg & 15 : MAT_STONE, k = arg <= MOB_PIGMAN ? arg : arg == MOB_STAG ? MOB_COW : arg == MOB_VAMPIRE ? MOB_ZOMBIE : arg == MOB_BAT ? MOB_CHICKEN : arg == MOB_FROST ? MOB_SLIME : MOB_PIG;   /* 1.7.6: the Stag lows; 1.8.3: a Vampire hurts and dies as a zombie; 1.8.4: a bat chirps, a Frost Construct squelches */
     int wood = m == MAT_WOOD && (arg >> 4) < WOOD_N ? arg >> 4 : WOOD_OAK;   /* 1.5 sweep: each wood's own knock */
     p.f = -1; p.vol = 200; p.lo = 92; p.hi = 108; p.range = 16;
     switch (id) {
