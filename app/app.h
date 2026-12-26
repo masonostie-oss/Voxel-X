@@ -131,6 +131,7 @@ typedef struct {
     int auto_view;                    /* 1.2.4 (DSi): the view's reach is the Auto view's (ViewAuto), not Near's or Far's */
     int mipmaps;                      /* 1.3.2 (PC): smooth far textures */
     int plant_reach;                  /* 1.9.2: small plants are drawn this many blocks out; 0 all of them (PC, Far) */
+    int steady;                       /* 1.9.3 (DSi): Frame pace Steady: an even 30 or 20 frames a second */
 } Scene;
 
 void app_init(const Platform *p);

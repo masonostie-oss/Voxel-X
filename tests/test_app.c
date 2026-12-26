@@ -1425,6 +1425,15 @@ static void test_plants192(const Platform *p)
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
     frame(NULL);
+    if (is_ds) {                                     /* 1.9.3: the DSi's Frame pace, under Small plants: Free, Steady */
+        tap_settings();
+        tab_graphics();
+        tap(240, row_y(3));
+        CHECK(setting("pace") == 1);
+        tap(192, row_y(3));
+        CHECK(setting("pace") == 0);
+        settings_back();
+    } else CHECK(setting("pace") == -99);            /* the PC has vsync */
     printf("1.9.2 small plants ok: far or near, saved, in the world\n");
 }
 

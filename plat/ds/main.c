@@ -1161,6 +1161,8 @@ int main(int argc, char **argv)
     Platform p;
     int bg_top, bg_bot, radius, chunks, quads = 0;
     uint32_t last_ms = 0, fps_from = 0, frames = 0;
+    uint32_t room_from = 0;                         /* 1.9.3: Frame pace Steady: since when every frame had room to spare */
+    int pace = 2, late = 0;                         /* the screen refreshes a frame: 2 (30 a second) or 3 (20) */
     char root[8];
     (void)argc; (void)argv;
 
@@ -1210,6 +1212,7 @@ int main(int argc, char **argv)
     for (;;) {
         Input in;
         Scene sc;
+        uint32_t vb0 = ow_nds_vblanks(), used;
         uint32_t now = ow_nds_ms();
         int ms = (int)(now - last_ms);
         last_ms = now;
@@ -1219,8 +1222,19 @@ int main(int argc, char **argv)
         app_scene(&sc);
         if (sc.draw3d) quads = draw_world(&sc);
         if (sc.draw3d && sc.auto_view) view_auto_step(&view_auto, ms);   /* 1.2.4: last frame's length moves the Auto view */
+        if (sc.steady && sc.draw3d && !sc.hold) {       /* 1.9.3: Steady shows a new picture every pace refreshes, no sooner */
+            int room = ow_nds_vblanks() - vb0 < (uint32_t)pace - 1;   /* done with time left over */
+            while (ow_nds_vblanks() - vb0 < (uint32_t)pace - 1) swiWaitForVBlank();
+            if (!room || pace == 2) room_from = ow_nds_vblanks();
+        }
         if (!sc.hold) glFlush(0);                       /* 1.2: a menu in a world: the last picture of it stays up */
         swiWaitForVBlank();
+        used = ow_nds_vblanks() - vb0;
+        if (sc.steady && sc.draw3d && !sc.hold) {       /* 10 late frames in a row: one refresh more; 5 seconds with room: one less */
+            late = used > (uint32_t)pace ? late + 1 : 0;
+            if (late >= 10 && pace < 3) { pace = 3; late = 0; room_from = ow_nds_vblanks(); }
+            else if (pace == 3 && ow_nds_vblanks() - room_from >= 300) { pace = 2; late = 0; }
+        } else { pace = 2; late = 0; room_from = ow_nds_vblanks(); }
         if (sc.draw3d || sc.hold) videoBgEnable(0);     /* 1.2: no 3D: the still scene, or the plain colour, shows instead */
         else videoBgDisable(0);
         still_show();
