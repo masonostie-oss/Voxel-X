@@ -3408,6 +3408,18 @@ static int preset_now(void)
             && A.mipmaps == PRESET[i][4] && A.plants_near == PRESET[i][5]) return i;
     return PRESET_CUSTOM;
 }
+/* 1.9.6: the DSi's Speed or looks, at the top of its Graphics: particles, clouds, small plants Near, Frame pace Steady,
+ * Far pictures Calm */
+static const char *const DSPRESET_NAME[3] = { "Speed", "Balanced", "Looks" };   /* none lit: custom (no room for a fourth) */
+static const uint8_t DSPRESET[3][5] = { { FX_OFF, 0, 1, 1, 0 }, { FX_ALL, 1, 1, 1, 0 }, { FX_ALL, 1, 0, 0, 1 } };
+static int ds_preset_now(void)
+{
+    int i;
+    for (i = 0; i < 3; i++)
+        if ((A.particles == FX_OFF) == (DSPRESET[i][0] == FX_OFF) && (A.clouds != 0) == DSPRESET[i][1]
+            && A.plants_near == DSPRESET[i][2] && A.steady == DSPRESET[i][3] && A.calm == DSPRESET[i][4]) return i;
+    return PRESET_CUSTOM;
+}
 static const char *const DSVIEW_NAME[3] = { "24", "32", "Auto" };   /* 1.2.4: Auto keeps 30 frames a second */
 
 #define SET_TAB_X 2                                     /* from the layout's left edge */
@@ -3688,6 +3700,17 @@ static void settings_screen(Canvas *bot, int back)
             A.view = p[0]; A.particles = p[1]; A.clouds = p[2]; A.mipmaps = p[4]; A.plants_near = p[5];
             if (A.smooth != p[3]) { A.smooth = p[3]; smooth_apply(); }
             if (view != A.view && A.settings_back == ST_PAUSE) toast("View changes when you next open a world");
+            store_settings();
+        }
+        row++;
+    }
+    if (A.set_tab == CAT_GRAPHICS && A.p.is_ds) {       /* 1.9.6: Speed, Balanced, Looks, or Custom when anything else is picked */
+        int y = SET_ROW_Y(row), was = ds_preset_now(), pick;
+        fill(bot, ox + SET_PX, y, SET_PW, SET_ROW_H, COL(4, 4, 5));
+        pick = segments(bot, ox + SET_PX + SET_PW - 2, y, DSPRESET_NAME, 3, was);
+        if (pick != was && pick != PRESET_CUSTOM) {
+            const uint8_t *p = DSPRESET[pick];
+            A.particles = p[0]; A.clouds = p[1]; A.plants_near = p[2]; A.steady = p[3]; A.calm = p[4];
             store_settings();
         }
         row++;
