@@ -454,7 +454,13 @@ static void lj_scan(World *w, LightJob *j, int g)
         if (ch == CH_SKY && !out) y1 = j->top[o >> 4][o & 15];
         for (y = 0; y < y1; y++) {                 /* 1.6.2: rows from the world's lowest */
             int sy = (y >> 4) + j->sy0;
-            const uint8_t fl = sec_light_get(&from->sec[sy]->s, (y & 15) << 8 | f), tl = sec_light_get(&to->sec[sy]->s, (y & 15) << 8 | o);
+            const Section *fs = &from->sec[sy]->s, *ts = &to->sec[sy]->s;
+            if (!fs->light && (((fs->light_one >> sh) & 15) <= 1
+                               || (!ts->light && ((fs->light_one >> sh) & 15) - 1 <= ((ts->light_one >> sh) & 15)))) {
+                y |= 15;                               /* 1.9: a section all one light on this channel that can raise */
+                continue;                              /* nothing across (deep rock, open sky): its 16 rows are passed over */
+            }
+            const uint8_t fl = sec_light_get(fs, (y & 15) << 8 | f), tl = sec_light_get(ts, (y & 15) << 8 | o);
             int v = (fl >> sh) & 15, have = (tl >> sh) & 15, k;
             if (v <= 1 || v <= have) continue;     /* every block costs at least 1 */
             k = LIGHT_COST[to == c ? j->cb[y << 8 | o] : sec_get(&to->sec[sy]->s, (y & 15) << 8 | o)];
