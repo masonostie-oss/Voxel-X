@@ -146,6 +146,17 @@ int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, f
 /* 0.9.3: would the player's box at x,y,z (feet) be clear of blocks? */
 int player_box_free(const World *w, fx32 x, fx32 y, fx32 z) { return !box_hits(w, x, y, z); }
 
+/* 1.7.4: does the body's box touch a block of this kind? */
+static int in_kind(World *w, const Player *p, int kind)
+{
+    int x, y, z, x0 = fx_floor(p->x - box_hw), x1 = fx_floor(p->x + box_hw - 1), z0 = fx_floor(p->z - box_hw), z1 = fx_floor(p->z + box_hw - 1);
+    for (y = fx_floor(p->y); y <= fx_floor(p->y + box_h - 1); y++)
+        for (x = x0; x <= x1; x++)
+            for (z = z0; z <= z1; z++)
+                if (state_base(world_get(w, x, y, z)) == kind) return 1;
+    return 0;
+}
+
 /* 0.7.3: does the body's box touch a cobweb? */
 static int in_web(World *w, const Player *p)
 {
@@ -233,6 +244,10 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
         return (hit_x ? 1 : 0) | (hit_z ? 2 : 0);
     }
     mx = p->vx; mz = p->vz;
+    if (!p->flying && in_kind(w, p, B_SWEET_BERRY_BUSH)) {   /* 1.7.4: a berry bush holds you back: 0.8 across, 0.75 up and down */
+        mx = fx_mul(mx, 3277); mz = fx_mul(mz, 3277); p->vx = mx; p->vz = mz;
+        p->vy = fx_mul(p->vy, 3072);
+    }
     if (mover_player && in->down && p->on_ground && !p->flying && !p->in_water) edge_guard(w, p, &mx, &mz);   /* 0.9.4 */
     hit_x = move_walk(w, p, 0, mx) || mx != p->vx;
     hit_z = move_walk(w, p, 2, mz) || mz != p->vz;

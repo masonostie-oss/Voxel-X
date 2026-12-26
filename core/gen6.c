@@ -721,6 +721,40 @@ static bid_t tall10(int b, uint32_t r, int what)   /* what: 0 tall grass, 1 fern
     return B_AIR;
 }
 
+/* 1.7.4: one to four clumps of leaf litter or wildflowers, as a state */
+static bid_t clumps(bid_t base, int n)
+{
+    static bid_t st[2][4];
+    int w = base == B_WILDFLOWERS;
+    if (!st[w][0]) {
+        int k;
+        for (k = 0; k < 4; k++) { char p[12]; snprintf(p, sizeof(p), "amount=%d", k + 1); st[w][k] = (bid_t)state_with(base, p); }
+    }
+    return st[w][n & 3];
+}
+
+/* 1.7.4: terrain 10's spring plants, berry bushes and bamboo on grass or podzol: the plant, its height in n */
+static bid_t spring10(const Col *k, uint64_t seed, int b, int32_t X, int32_t Z, int i, int j, int *n)
+{
+    uint32_t r2 = h3(seed, X, 19, Z, S_PLANT + 2);
+    int q = pick(r2, 1000), H = k->c.h[i][j], shade = k->hi[i][j] > H, wood = LANDS[b].mix != MIX_BETA && LANDS[b].trees >= 30;
+    *n = 1;
+    if (b == LAND_BAMBOO_JUNGLE ? q < 140 : (b == LAND_JUNGLE || b == BIOME_RAINFOREST) && q < 6) {
+        *n = 6 + pick(r2 >> 16, 9);                     /* thickets of bamboo, 6 to 14 tall */
+        return B_BAMBOO;
+    }
+    if (BASE(b) == BIOME_TAIGA && pn2(seed, X, Z, 4, S_PATCH + 5) > 8000 && q < 90)
+        return (bid_t)state_with(B_SWEET_BERRY_BUSH, "age=3");   /* berry patches in the conifers */
+    if ((wood || b == BIOME_FOREST) && shade && q < 120) return clumps(B_LEAF_LITTER, (int)(r2 >> 20));
+    if ((b == LAND_BIRCH_FOREST || b == LAND_MEADOW || b == LAND_FLOWER_FOREST || b == LAND_TALL_BIRCH) && !shade && q >= 900 && q < 960)
+        return clumps(B_WILDFLOWERS, (int)(r2 >> 20));
+    if ((b == BIOME_SWAMP || k->c.wet[i - 1][j] || k->c.wet[i + 1][j] || k->c.wet[i][j - 1] || k->c.wet[i][j + 1]) && !snowy(b) && q >= 960 && q < 966)
+        return B_FIREFLY_BUSH;                          /* by the water */
+    if ((b == BIOME_PLAINS || b == LAND_SUNFLOWER_PLAINS || b == BIOME_FOREST || b == LAND_MEADOW || BASE(b) == BIOME_SAVANNA)
+        && q >= 970 && q < 974) return B_BUSH;
+    return B_AIR;
+}
+
 /* what grows on top of a column of the 16 x 16, if anything (before asking whether caves took its ground) */
 static void plant(Col *k, uint64_t seed, int x, int z)
 {
@@ -748,10 +782,17 @@ static void plant(Col *k, uint64_t seed, int x, int z)
             }
             id = B_CACTUS;
         } else if (q >= 40 && q < 55) { id = B_DEAD_BUSH; n = 1; }
+        else if (G10 && q >= 55 && q < 100) { id = q < 85 ? B_SHORT_DRY_GRASS : B_TALL_DRY_GRASS; n = 1; }   /* 1.7.4 */
+        goto done;
+    }
+    if (G10 && BASE(b) == BIOME_DESERT && (top == B_RED_SAND || (top >= B_TERRACOTTA && top <= B_BLACK_TERRACOTTA))) {   /* 1.7.4: the badlands */
+        n = 1;
+        id = q < 10 ? B_DEAD_BUSH : q < 34 ? B_SHORT_DRY_GRASS : q < 44 ? B_TALL_DRY_GRASS : B_AIR;
         goto done;
     }
     if (top != B_GRASS && !(G10 && top == B_PODZOL)) return;   /* 1.7.3: ferns on the podzol of old forests */
     n = 1;
+    if (G10 && (id = spring10(k, seed, b, X, Z, i, j, &n)) != B_AIR) goto done;   /* 1.7.4 */
     if (k->hi[i][j] > H && lo > H + 1 && BASE(b) != BIOME_PLAINS && BASE(b) != BIOME_SAVANNA && pick(r >> 16, 10) == 0)
         id = (r >> 28) & 1 ? B_BROWN_MUSHROOM : B_RED_MUSHROOM;           /* in the shade of a tree */
     else if (!snowy(b) && pick(h3(seed, X >> 3, 15, Z >> 3, S_PATCH), 100) == 0 && pick(r >> 16, 6) == 0)
@@ -948,7 +989,10 @@ int gen6_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CE
         if (id == B_AIR || H + n < oy || H + 1 > oy + 15) continue;
         if (n > 1 ? g6_open(seed, cx * 16 + x, H, cz * 16 + z) : !ground_ok(seed, k, oy, out, x, H, z)) continue;
         for (i = 1; i <= n; i++) if (H + i >= oy && H + i < oy + 16) out[CIDX(x, H + i - oy, z)] = i == 2 && IS_TALL_PLANT(id) ? tall_upper(id) : id;
-        if (id == B_BROWN_MUSHROOM) lamps = 1;
+        if (id == B_BROWN_MUSHROOM || id == B_FIREFLY_BUSH) lamps = 1;   /* 1.7.4: the firefly bush glows */
+        if (id == B_CACTUS && G10 && H + n + 1 >= oy && H + n + 1 < oy + 16 && out[CIDX(x, H + n + 1 - oy, z)] == B_AIR
+            && h3(seed, cx * 16 + x, 20, cz * 16 + z, S_PLANT) % 5 == 0)
+            out[CIDX(x, H + n + 1 - oy, z)] = B_CACTUS_FLOWER;   /* 1.7.4: one in five cacti flowers */
     }
 
     /* trees */

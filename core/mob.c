@@ -108,6 +108,7 @@ const char *sim_death_text(int cause)
     case HURT_LIGHTNING: return "Lightning struck you";   /* 0.9 */
     case HURT_ARROW:  return "An arrow got you";      /* 0.9.1: from a dispenser */
     case HURT_SUFFOCATE: return "You suffocated in a wall";   /* 0.9.3 */
+    case HURT_BUSH: return "You were pricked to death by a berry bush";   /* 1.7.4 */
     }
     if (cause >= HURT_MOB && cause < HURT_MOB + MOB_KINDS) return KILLED[cause - HURT_MOB];
     return "You died";

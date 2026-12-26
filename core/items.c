@@ -140,6 +140,7 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Jungle boat with a chest", "jungle_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Acacia boat with a chest", "acacia_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Dark oak boat with a chest", "dark_oak_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Sweet berries", "sweet_berries", 64, TOOL_NONE, 0, 1, 0, 2, 0, 0, 0, 0 },   /* 1.7.4: one drumstick; planted, a bush */
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -179,6 +180,8 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_IRON_ORE].smelt = I_IRON_INGOT;
     BLOCK_ITEMS[B_GOLD_ORE].smelt = I_GOLD_INGOT;
     BLOCK_ITEMS[B_DEAD_BUSH].burn = 100;
+    BLOCK_ITEMS[B_BAMBOO].burn = 50;                    /* 1.7.4 */
+    BLOCK_ITEMS[B_SWEET_BERRY_BUSH].stack = 0;          /* 1.7.4: its berries plant it */
     BLOCK_ITEMS[B_REDSTONE_ORE].smelt = I_REDSTONE;
     BLOCK_ITEMS[B_PISTON_HEAD].stack = 0;               /* never an item */
     BLOCK_ITEMS[B_COCOA].stack = 0;                     /* 1.5: beans plant it */
@@ -714,6 +717,8 @@ NUM_TABLE Recipe RECIPES[] = {
     R1(I_BONE_MEAL,            1, 0, B_LILY_OF_THE_VALLEY, 1),
     R1(I_DANDELION_YELLOW,     2, 0, B_SUNFLOWER, 1),      R1(I_MAGENTA_DYE,          2, 0, B_LILAC, 1),
     R1(I_ROSE_RED,             2, 0, B_ROSE_BUSH, 1),      R1(I_PINK_DYE,             2, 0, B_PEONY, 1),
+    R1(I_STICK,                1, 0, B_BAMBOO, 2),         R1(I_DANDELION_YELLOW,     1, 0, B_WILDFLOWERS, 1),
+    R1(I_PINK_DYE,             1, 0, B_CACTUS_FLOWER, 1),
 };
 const int RECIPE_N = (int)(sizeof(RECIPES) / sizeof(RECIPES[0]));
 
@@ -902,6 +907,7 @@ const item_t CREATIVE_ITEMS[] = {
     B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK, B_MYCELIUM, B_PACKED_ICE,
     B_POPPY, B_BLUE_ORCHID, B_ALLIUM, B_AZURE_BLUET, B_RED_TULIP, B_ORANGE_TULIP, B_WHITE_TULIP, B_PINK_TULIP, B_OXEYE_DAISY,
     B_CORNFLOWER, B_LILY_OF_THE_VALLEY, B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,
+    B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS, B_BAMBOO, I_SWEET_BERRIES,
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,

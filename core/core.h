@@ -117,6 +117,8 @@ enum {
     B_POPPY, B_BLUE_ORCHID, B_ALLIUM, B_AZURE_BLUET, B_RED_TULIP, B_ORANGE_TULIP, B_WHITE_TULIP, B_PINK_TULIP,
     B_OXEYE_DAISY, B_CORNFLOWER, B_LILY_OF_THE_VALLEY,   /* 1.7.4: flowers of the new lands */
     B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,   /* 1.7.4: two blocks tall, as doors are */
+    B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS,   /* 1.7.4: spring plants */
+    B_SWEET_BERRY_BUSH, B_BAMBOO,
     B_COUNT
 };
 enum {
@@ -181,7 +183,12 @@ enum {
     T_POPPY, T_BLUE_ORCHID, T_ALLIUM, T_AZURE_BLUET, T_RED_TULIP, T_ORANGE_TULIP, T_WHITE_TULIP, T_PINK_TULIP,
     T_OXEYE_DAISY, T_CORNFLOWER, T_LILY_OF_THE_VALLEY,   /* 1.7.4 */
     T_TALL_LOW,                                        /* 1.7.4: 12: each tall plant's lower half, then its upper (sunflower .. large fern) */
-    T_COUNT = T_TALL_LOW + 12
+    T_LEAF_LITTER = T_TALL_LOW + 12,                   /* 1.7.4: 4: one to four clumps */
+    T_WILDFLOWERS = T_LEAF_LITTER + 4,                 /* 4 */
+    T_BUSH = T_WILDFLOWERS + 4, T_FIREFLY_BUSH, T_CACTUS_FLOWER, T_SHORT_DRY_GRASS, T_TALL_DRY_GRASS,
+    T_BERRY_BUSH,                                      /* 4: its four ages */
+    T_BAMBOO = T_BERRY_BUSH + 4,
+    T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
@@ -704,6 +711,7 @@ enum {
     I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_COPPER_INGOT, I_EMERALD, I_NITRE, I_AMETHYST_SHARD, I_SPYGLASS,   /* 1.3 */
     I_BIRCH_BOAT, I_SPRUCE_BOAT, I_JUNGLE_BOAT, I_ACACIA_BOAT, I_DARK_OAK_BOAT,   /* 1.5: a boat of each wood (oak's is I_BOAT), */
     I_OAK_CHEST_BOAT, I_BIRCH_CHEST_BOAT, I_SPRUCE_CHEST_BOAT, I_JUNGLE_CHEST_BOAT, I_ACACIA_CHEST_BOAT, I_DARK_OAK_CHEST_BOAT,   /* and with a chest */
+    I_SWEET_BERRIES,                                                    /* 1.7.4 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
@@ -927,6 +935,7 @@ enum { HURT_NONE, HURT_FALL, HURT_DROWN, HURT_LAVA, HURT_CACTUS, HURT_STARVE, HU
        HURT_LIGHTNING,                /* 0.9: struck by lightning */
        HURT_ARROW,                    /* 0.9.1: an arrow a dispenser shot */
        HURT_SUFFOCATE,                /* 0.9.3: the head inside a solid block */
+       HURT_BUSH,                     /* 1.7.4: a berry bush's thorns */
        HURT_MOB = 16 };               /* HURT_MOB + MOB_* */
 /* how a creature looks: a few boxes in 1/16 blocks from its feet, facing +z; colours 0..31 a channel */
 typedef struct { int8_t x0, y0, z0, x1, y1, z1; uint8_t r, g, b, pad; } MobBox;   /* pad: 0 a body part, 1 a detail (eyes, ears...), 2 a wool detail */

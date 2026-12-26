@@ -511,6 +511,21 @@ BlockInfo BLOCKS[STATE_MAX] = {
       B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT | BF_REPLACE },
     [B_LARGE_FERN]     = { "Large fern", "large_fern", "half=lower", 0, 0, 0, { T_TALL_LOW + 10, T_TALL_LOW + 10, T_TALL_LOW + 10, T_TALL_LOW + 10, T_TALL_LOW + 10, T_TALL_LOW + 10 },
       B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT | BF_REPLACE },
+    /* 1.7.4: spring plants. Leaf litter and wildflowers lie flat, one to four clumps in a block (amount, in level) */
+    [B_LEAF_LITTER]    = { "Leaf litter", "leaf_litter", "amount=1", 0, 0, 0, { T_LEAF_LITTER, T_LEAF_LITTER, T_LEAF_LITTER, T_LEAF_LITTER, T_LEAF_LITTER, T_LEAF_LITTER },
+      B_LEAF_LITTER, 0, TOOL_NONE, 0, SHAPE_FLAT, 0, 1, BF_PLANT },
+    [B_WILDFLOWERS]    = { "Wildflowers", "wildflowers", "amount=1", 0, 0, 0, { T_WILDFLOWERS, T_WILDFLOWERS, T_WILDFLOWERS, T_WILDFLOWERS, T_WILDFLOWERS, T_WILDFLOWERS },
+      B_WILDFLOWERS, 0, TOOL_NONE, 0, SHAPE_FLAT, 0, 1, BF_PLANT },
+    [B_BUSH]           = PLANT("Bush",           "bush",           T_BUSH,           B_BUSH, 0),
+    [B_FIREFLY_BUSH]   = { "Firefly bush", "firefly_bush", NULL, 0, 0, 2, { T_FIREFLY_BUSH, T_FIREFLY_BUSH, T_FIREFLY_BUSH, T_FIREFLY_BUSH, T_FIREFLY_BUSH, T_FIREFLY_BUSH },
+      B_FIREFLY_BUSH, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },   /* a little light, for the fireflies */
+    [B_CACTUS_FLOWER]  = PLANT("Cactus flower",  "cactus_flower",  T_CACTUS_FLOWER,  B_CACTUS_FLOWER, 0),
+    [B_SHORT_DRY_GRASS] = PLANT("Short dry grass", "short_dry_grass", T_SHORT_DRY_GRASS, B_AIR, BF_REPLACE),
+    [B_TALL_DRY_GRASS] = PLANT("Tall dry grass", "tall_dry_grass", T_TALL_DRY_GRASS, B_AIR, BF_REPLACE),
+    /* 1.7.4: a berry bush grows through four ages (in level); bamboo grows up to 14 tall */
+    [B_SWEET_BERRY_BUSH] = { "Sweet berry bush", "sweet_berry_bush", "age=0", 0, 0, 0, { T_BERRY_BUSH, T_BERRY_BUSH, T_BERRY_BUSH, T_BERRY_BUSH, T_BERRY_BUSH, T_BERRY_BUSH },
+      B_AIR, 0, TOOL_NONE, 0, SHAPE_CROSS, 0, 0, BF_PLANT },
+    [B_BAMBOO]         = PLANT("Bamboo",         "bamboo",         T_BAMBOO,         B_BAMBOO, 0),
 #undef CUBE
 };
 static const bid_t SHALE_ORES_OF[9] = { B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE,
@@ -1271,11 +1286,21 @@ static void wood_copy_states(int from, int to, int p)
 static bid_t tall_up[B_LARGE_FERN - B_SUNFLOWER + 1];
 static void tall_states(void)
 {
+    BlockInfo *b2;
     int k;
     for (k = 0; k <= B_LARGE_FERN - B_SUNFLOWER; k++) {
         BlockInfo *b = add_state((bid_t)(B_SUNFLOWER + k), "half=upper");
         tex_all(b, T_TALL_LOW + k * 2 + 1);
         tall_up[k] = (bid_t)(b - BLOCKS);
+    }
+    for (k = 1; k < 4; k++) {                           /* more clumps, and an older berry bush */
+        static char amt[4][10], age[4][8];
+        snprintf(amt[k], sizeof(amt[k]), "amount=%d", k + 1);
+        b2 = add_state(B_LEAF_LITTER, amt[k]); tex_all(b2, T_LEAF_LITTER + k); b2->level = (uint8_t)(k + 1);
+        b2 = add_state(B_WILDFLOWERS, amt[k]); tex_all(b2, T_WILDFLOWERS + k); b2->level = (uint8_t)(k + 1);
+        snprintf(age[k], sizeof(age[k]), "age=%d", k);
+        b2 = add_state(B_SWEET_BERRY_BUSH, age[k]); tex_all(b2, T_BERRY_BUSH + k); b2->level = (uint8_t)k;
+        if (k >= 2) b2->drop = I_SWEET_BERRIES;
     }
 }
 
