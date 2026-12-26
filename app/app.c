@@ -1194,9 +1194,33 @@ static void checkpoint_cb(void *ctx, const Column *c)
     if (A.readonly || !A.playing || !save_stash_column(&A.save, c)) checkpoint();
 }
 
-#define DS_LOAD_UNITS 5000   /* 0.9.4: a DSi frame's loading, in the core's work units (about 5 ms) */
+#define DS_LOAD_UNITS 6000   /* 0.9.4: a DSi frame's loading, in the core's work units (about 5 ms) */
 /* 0.7.3: load and mesh within a time budget, not a fixed count, so a slow machine loads less per
  * frame and a fast one more. Without a clock, the old fixed counts. At least one of each always runs. */
+/* 1.9: the DSi's loading by its clock: a part at a time while the frame's loading time lasts. The core's estimate of
+ * a part (world_part_units) only says whether the next one fits in what is left; what a part really took is read
+ * off the clock, so an estimate that is off no longer makes a frame long, or the loading slow. first: the first part
+ * runs even if it does not fit (or nothing would ever load) */
+static void ds_load(uint32_t t0, uint32_t until_us, int first)
+{
+    int n;
+    if (A.old_way) {                                    /* as 1.8: by the estimates alone */
+        uint32_t used = A.p.usec() - t0;
+        if (first ? used < 5000 : used < until_us) {
+            int left = (int)((first ? 5000 : until_us) - used), need = world_part_units(&A.w);
+            if (first || (need && need <= left)) world_stream_units(&A.w, left);
+        }
+        return;
+    }
+    for (n = 0; n < 64; n++) {
+        uint32_t used = A.p.usec() - t0;
+        int need = world_part_units(&A.w);
+        if (!need || used >= until_us) break;
+        if ((!first || n) && (uint32_t)need > until_us - used) break;
+        world_stream_units(&A.w, need);
+    }
+}
+
 static void stream_and_mesh(void)
 {
     uint32_t t0, col_us = 4000, all_us = A.p.is_ds ? 6000 : 8000;
@@ -1218,21 +1242,17 @@ static void stream_and_mesh(void)
          * steps too (light_step), so the parts are all small. 0.9.1: on the DSi a loading part and a mesh are each
          * several ms, and both in one frame were the drop when crossing into new ground. When the loading used up
          * the frame's time, this frame meshes nothing and the next one meshes first, before any loading. */
-        uint32_t used = A.p.usec() - t0;
+        A.w.one_go = (uint8_t)A.old_way;           /* 1.9: the speed test's run as 1.8 loaded */
         if (mesh_owed) {
             mesh_owed = 0;
             while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
                 secs++;
                 if (!world_mesh_step(&A.w, 1)) break;
             }
-            used = A.p.usec() - t0;
-            if (used < all_us) {                  /* load with what is left, only a part that fits */
-                int left = (int)(all_us - used), need = world_part_units(&A.w);
-                if (need && need <= left) world_stream_units(&A.w, left);
-            }
+            ds_load(t0, all_us, 0);               /* load with what is left, only parts that fit */
             return;
         }
-        if (used < DS_LOAD_UNITS) world_stream_units(&A.w, (int)(DS_LOAD_UNITS - used));
+        ds_load(t0, DS_LOAD_UNITS, 1);
         if (A.p.usec() - t0 >= col_us && world_missing(&A.w)) { mesh_owed = 1; return; }
         while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
             secs++;
@@ -4811,8 +4831,9 @@ static void bench_write(void)
     path_join(B.file, sizeof(B.file), A.p.data_dir, "speedtest.txt");
     if ((f = fopen(B.file, "a")) == NULL) return;
     fprintf(f, "Voxel X %s speed test%s\n", VERSION, B.stopped ? " (stopped early)" : "");
-    fprintf(f, "view %d, particles %s, clouds %s, small plants %s, frame pace %s, far pictures %s, brightness %s\n",
-            A.ds_view, A.particles == FX_OFF ? "off" : "on", A.clouds ? "on" : "off", PLANTS_NAME[A.plants_near],
+    if (A.ds_view) fprintf(f, "view %d, ", A.ds_view); else fprintf(f, "view Auto, ");
+    fprintf(f, "particles %s, clouds %s, small plants %s, frame pace %s, far pictures %s, brightness %s\n",
+            A.particles == FX_OFF ? "off" : "on", A.clouds ? "on" : "off", PLANTS_NAME[A.plants_near],
             PACE_NAME[A.steady], FARPIC_NAME[A.calm], BRIGHT_NAME[A.bright]);
     for (pass = 0; pass < 2; pass++) for (k = 0; k < BENCH_PARTS; k++) {
         const BenchRes *r = &B.r[pass][k];
@@ -4910,11 +4931,8 @@ static void bench_input(Input *in, int ms)
             return;
         }
         B.part_tick = s->ticks; t = 0; B.frames_in = 0;
-        if (B.part == 2) {                               /* up into the air, high over everything */
-            s->pl.flying = 1;
-            s->pl.y += FXI(30);
-            s->pl.vy = 0;
-        }
+        if (B.part == 2) s->pl.flying = 1;
+
     }
     in->held = K_UP;
     if (B.part >= 1) in->held |= K_SPRINT;
@@ -4925,7 +4943,14 @@ static void bench_input(Input *in, int ms)
         if (B.stuck >= 20 && s->pl.vy == 0) { s->pl.y += FXI(4); s->pl.z += FX_ONE / 2; B.stuck = 0; }
         B.last_z = s->pl.z;
     }
-    else { s->pl.flying = 1; s->pl.yaw = (uint16_t)(B.part == 2 ? 16384 : 49152); s->pl.vy = 0; }
+    else {                                               /* flying 12 over the ground, looking a little down, as you would */
+        int32_t x = fx_floor(s->pl.x), z = fx_floor(s->pl.z), y;
+        for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w) && !BLOCKS[world_get(&A.w, x, y, z)].solid && !BLOCKS[world_get(&A.w, x, y, z)].liquid; y--) { }
+        s->pl.flying = 1; s->pl.yaw = (uint16_t)(B.part == 2 ? 16384 : 49152); s->pl.vy = 0;
+        if (y > W_Y0(&A.w)) s->pl.y += (FXI(y + 12) - s->pl.y) / 8;   /* eased, so a hill lifts it over a few frames */
+        s->pl.pitch = -1800;
+        return;
+    }
     s->pl.pitch = 0;
 }
 
@@ -4934,7 +4959,8 @@ static void speedtest_screen(Canvas *bot)
     char buf[64];
     int pass, k, y = 6;
     label(bot, y, B.stopped ? "Speed test (stopped early)" : "Speed test results", COL(31, 31, 22)); y += 12;
-    snprintf(buf, sizeof(buf), "Voxel X %s, view %d", VERSION, A.ds_view);
+    if (A.ds_view) snprintf(buf, sizeof(buf), "Voxel X %s, view %d", VERSION, A.ds_view);
+    else snprintf(buf, sizeof(buf), "Voxel X %s, view Auto", VERSION);
     label(bot, y, buf, COL(24, 24, 26)); y += 14;
     text(bot, 4, y, "            fps worst >33 >50 most", COL(22, 26, 30), 1); y += 10;
     for (pass = 0; pass < 2; pass++) {

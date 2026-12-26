@@ -8382,6 +8382,32 @@ static void test_cover19(void)
     printf("ground under leaf litter ok\n");
 }
 
+/* 1.9: a section made a step at a time, with other land made and looked up between the steps (as the DSi does over
+ * several frames), has the same blocks as one made in one go */
+static void test_steps19(void)
+{
+    static bid_t a[SEC_CELLS], b[SEC_CELLS], other[SEC_CELLS];
+    static const int GENS[3] = { 6, 9, GEN_VERSION };
+    int g, cx, sy, bad = 0, n = 0, steps = 0;
+    for (g = 0; g < 3; g++) for (cx = -3; cx < 40; cx += 7) for (sy = -6; sy < 18; sy += 3) {
+        GenStep st;
+        int la = gen_section(4242, GENS[g], cx, sy, cx * 2 - 5, a), k = 0;
+        st.step = 0; st.lamps = 0;
+        while (gen_section_step(4242, GENS[g], cx, sy, cx * 2 - 5, b, &st)) {
+            gen_section(4242, GENS[g], cx + 50 + k, sy - 1, -cx, other);   /* other land, pushing columns out of the cache */
+            gen_section(4242, GENS[g], cx - 60 - k, sy + 2, cx, other);
+            (void)gen_biome_at(4242, GENS[g], cx * 16 + 999, k * 77);
+            k++;
+        }
+        steps += k + 1;
+        n++;
+        if (memcmp(a, b, sizeof(a)) || la != st.lamps) bad++;
+    }
+    CHECK(!bad, "a section made in steps is the same as one made in one go");
+    CHECK(steps > n * 3, "terrain 6 and on is made in several steps");
+    printf("sections in steps ok (%d sections, %d steps)\n", n, steps);
+}
+
 static void test_ents19(void)
 {
     World *wa = goon_land(), *wb = goon_land();
@@ -9394,6 +9420,7 @@ int main(void)
     test_goon184();
     test_ents19();
     test_cover19();
+    test_steps19();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

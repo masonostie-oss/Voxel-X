@@ -818,17 +818,30 @@ static void igloo_carve(const Igloo *g, int32_t ox, int oy, int32_t oz, bid_t ou
     }
 }
 
-int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+/* 1.9: is the first step of a section of this column (its plan) already done? Only looks */
+int gen_plan_ready(uint64_t seed, int gen, int32_t cx, int32_t cz)
 {
-    int lamps = 0;
-    if ((sy < 0 || sy >= WORLD_SECS_Y) && (gen < 9 || IN_NETHER(cx * 16))) { tall_section(seed, cx, sy, cz, out); return 0; }   /* 1.6.2 */
+    if (gen < 6) return 1;
+    g6_gen = gen;
+    return gen6_col_cached(seed, cx, cz);
+}
+
+/* 1.9: gen_section a step at a time (see GenStep in core.h); the same blocks as in one go */
+int gen_section_step(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS], GenStep *st)
+{
+    int lamps = st->lamps;
+    if (!st->step) lamps = 0;
+    if ((sy < 0 || sy >= WORLD_SECS_Y) && (gen < 9 || IN_NETHER(cx * 16))) { tall_section(seed, cx, sy, cz, out); st->lamps = 0; return 0; }   /* 1.6.2 */
     if (IN_NETHER(cx * 16)) {
         nether_section(seed, cx, sy, cz, out);
         if (gen >= 6) g6_nether(seed, cx, sy, cz, out);   /* 0.9.5: fire and mushrooms, new worlds only */
-        return 1;
+        st->lamps = 1;
+        return 0;
     }
-    if (gen >= 6) { g6_gen = gen; lamps = gen6_section(seed, cx, sy, cz, out); }   /* 0.9.5; 1.5: terrain 8 has its own trees */
-    else if (gen >= 2) lamps = gen2_section(seed, gen, cx, sy, cz, out);
+    if (gen >= 6) {                                     /* 0.9.5; 1.5: terrain 8 has its own trees */
+        g6_gen = gen;
+        if (gen6_step(seed, cx, sy, cz, out, st->step, &lamps)) { st->step++; st->lamps = (uint8_t)lamps; return 1; }
+    } else if (gen >= 2) lamps = gen2_section(seed, gen, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
     if (gen >= 7) lamps |= g7_extras(seed, cx, sy, cz, out);    /* 1.3: new stones, copper, emerald, nitre and geodes */
     if (gen >= 4 && sy * SEC_N < 60) {                  /* dungeons sit between y 11 and 46 */
@@ -841,5 +854,14 @@ int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t ou
         Igloo g;
         if (gen_igloo(seed, gen, cx, cz, &g)) { igloo_carve(&g, cx * 16, sy * SEC_N, cz * 16, out); lamps = 1; }
     }
-    return lamps;
+    st->lamps = (uint8_t)(lamps != 0);
+    return 0;
+}
+
+int gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
+{
+    GenStep st;
+    st.step = 0; st.lamps = 0;
+    while (gen_section_step(seed, gen, cx, sy, cz, out, &st)) { }
+    return st.lamps;
 }
