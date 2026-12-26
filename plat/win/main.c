@@ -498,7 +498,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
             else if (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) r = g = b = 1.0f;   /* about to blow */
             else if (m->kind == MOB_CREEPER && (m->extra & MX_CHARGED)) { r = r * 0.5f + 0.25f; g = g * 0.6f + 0.3f; b = 1.0f; }   /* 0.9: charged: a blue glow */
             else if (m->flags & MF_BURNING) { r = 1.0f; g = g * 0.6f + 0.3f; b *= 0.3f; }
-            box16(&bx[j], r, g, b, light);
+            box16(&bx[j], r, g, b, bx[j].pad == 3 ? 1.0f : light);   /* 1.8.5: a glowing detail at full light */
         }
         glEnd();
         glPopMatrix();

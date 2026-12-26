@@ -490,8 +490,8 @@ static void draw_mobs(const Scene *sc, int *budget)
         detail = *budget >= 160 && near_eye_n(sc, m->b.x, m->b.z, 8);   /* 0.9.6: eyes, ears and spots only up close, with polygons to spare */
         glBegin(GL_QUADS);
         for (j = 0; j < n; j++) {
-            if (bx[j].pad && !detail) continue;
-            box16(&bx[j], tint, l);
+            if (bx[j].pad && bx[j].pad != 3 && !detail) continue;   /* 1.8.5: a glowing detail shows from afar */
+            box16(&bx[j], tint, bx[j].pad == 3 ? 15 : l);
             drawn++;
         }
         glPopMatrix(1);

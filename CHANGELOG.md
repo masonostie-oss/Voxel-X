@@ -4,6 +4,11 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.8.5, what 1.8 left out (2026-12-26)
+- **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
+- **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.
+- Worlds from 1.8 open as they were.
+
 ### 1.8, night life (2026-12-26)
 - **Animals wait for you:** animals, tamed ones, saddled ones, boats and carts more than about 96 blocks away are kept where you left them, saved with the world, and come back as you return, nearest first. They are never deleted. New land has its own herds of 2 to 4, in about one column in 8, and old land slowly fills again by day, out of sight and at least 24 blocks away, when fewer than 4 animals are near.
 - **Time catches up:** crops, saplings, sugar cane, cactus, vines, berries, cocoa, bamboo and amethyst you left behind grow while you're away, up to 100 days, as they would have if you'd watched (a field left a day ends within a tenth of one watched). Furnaces finish while you sleep, chickens lay their eggs, and sheep and the Stag grow their wool and moss back.

@@ -794,6 +794,8 @@ static void igloo_carve(const Igloo *g, int32_t ox, int oy, int32_t oz, bid_t ou
     igloo_put(out, ox, oy, oz, g->x + 1, y0, g->z - 1, B_TORCH);
     igloo_put(out, ox, oy, oz, g->x - 1, y0, g->z - 1, B_TABLE);
     igloo_put(out, ox, oy, oz, g->x - 1, y0, g->z + 1, (bid_t)state_with(B_FURNACE, "facing=east"));
+    igloo_put(out, ox, oy, oz, g->x + 1, y0, g->z, (bid_t)state_with(B_BED, "facing=east,part=foot"));   /* 1.8.5: a bed, as planned */
+    igloo_put(out, ox, oy, oz, g->x + 2, y0, g->z, (bid_t)state_with(B_BED, "facing=east,part=head"));
     if (!g->cellar) return;
     igloo_put(out, ox, oy, oz, g->x, y0 - 1, g->z - 1, (bid_t)state_with(B_TRAPDOOR, "facing=south,open=false"));
     {

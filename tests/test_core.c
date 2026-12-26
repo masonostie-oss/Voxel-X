@@ -8289,7 +8289,8 @@ static void test_night184(void)
                 gen_section(7, 11, fx, sy, fz, a);
                 if (g.y + 3 >= sy * 16 && g.y + 3 < sy * 16 + 16) shape += a[CIDX(8, g.y + 3 - sy * 16, 8)] == B_SNOW;
                 if (g.y >= sy * 16 && g.y < sy * 16 + 16)       /* inside, and the doorway to the south */
-                    shape += a[CIDX(8, g.y - sy * 16, 8)] == B_AIR && a[CIDX(8, g.y - sy * 16, 11)] == B_AIR && a[CIDX(5, g.y - sy * 16, 8)] == B_SNOW;
+                    shape += a[CIDX(8, g.y - sy * 16, 8)] == B_AIR && a[CIDX(8, g.y - sy * 16, 11)] == B_AIR && a[CIDX(5, g.y - sy * 16, 8)] == B_SNOW
+                          && state_base(a[CIDX(9, g.y - sy * 16, 8)]) == B_BED && state_base(a[CIDX(10, g.y - sy * 16, 8)]) == B_BED;   /* 1.8.5: and a bed */
             }
         }
         if (havec) {

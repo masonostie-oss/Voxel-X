@@ -2031,6 +2031,7 @@ void fall_unpack(Fall *f, const uint8_t *o)
 /* 0.9.6: small extras (eyes, ears, snouts, spots) are detail boxes: the DSi draws them only up close and only while it has
  * polygons to spare, Windows draws all. BW is a detail that is wool: a dyed sheep's takes the dye too. */
 #define BD(x0, y0, z0, x1, y1, z1, r, g, b) { x0, y0, z0, x1, y1, z1, r, g, b, 1 }
+#define BG(x0, y0, z0, x1, y1, z1, r, g, b) { x0, y0, z0, x1, y1, z1, r, g, b, 3 }   /* 1.8.5: a detail that glows (lit in the dark) */
 #define BW(x0, y0, z0, x1, y1, z1, r, g, b) { x0, y0, z0, x1, y1, z1, r, g, b, 2 }
 #define NB(a) ((int)(sizeof(a) / sizeof((a)[0])))
 /* In every animal the body parts come first (the sheep's wool body is always box 0), then the details, and last the
@@ -2104,7 +2105,7 @@ static const MobBox CREEPER[] = { BX(-4, 6, -2, 4, 18, 2, 8, 22, 6),   BX(-4, 18
 static const MobBox VAMPIRE[] = { BX(-4, 0, -2, 0, 12, 2, 5, 4, 8),     BX(0, 0, -2, 4, 12, 2, 4, 3, 7),
                                   BX(-4, 12, -2, 4, 24, 2, 14, 2, 6),   BX(-4, 24, -4, 4, 32, 4, 26, 24, 26),
                                   BX(-8, 20, -2, -4, 24, 10, 12, 2, 5), BX(4, 20, -2, 8, 24, 10, 11, 2, 5),
-                                  BD(-3, 28, 4, -1, 30, 5, 31, 2, 2),   BD(1, 28, 4, 3, 30, 5, 31, 2, 2),
+                                  BG(-3, 28, 4, -1, 30, 5, 31, 2, 2),   BG(1, 28, 4, 3, 30, 5, 31, 2, 2),   /* 1.8.5: its eyes glow red in the dark */
                                   BD(-2, 25, 4, -1, 26, 5, 31, 31, 31), BD(1, 25, 4, 2, 26, 5, 31, 31, 31) };
 static const MobBox SPIDER[]  = { BX(-3, 2, -4, 3, 6, 1, 6, 5, 5),     BX(-2, 2, 1, 2, 6, 5, 8, 6, 6),     /* 0.7.3: half size */
                                   BX(-6, 2, -2, 6, 3, 2, 5, 4, 4),
