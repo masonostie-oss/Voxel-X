@@ -30,7 +30,7 @@
 #define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
 #define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
 #define SEA_LEVEL    63
-#define GEN_VERSION  11               /* the newest terrain; 1.8.4: 11, terrain 10's land with igloos in it; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+#define GEN_VERSION  12               /* the newest terrain; 1.9.8: 12, mountain ranges and frozen seas; 1.8.4: 11, terrain 10's land with igloos in it; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
                                        * 1.6: 9, tall, y -96 to 287 (GEN_TALL). 1.7: 10, terrain 9's land with about 40 lands.
                                        * Later terrains: the menu scene

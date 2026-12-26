@@ -16,7 +16,7 @@
 #define SALT_CAVERN 0x6AB1u
 #define SALT_FOSSIL 0x6AC3u
 #define G9 (g6_gen >= 9)        /* 1.6.3: terrain 9, from -96 to 287 */
-#define GKEY (g6_gen >= 10 ? 2 : G9)   /* 1.7.2: which land a cache entry holds: terrain 10's lands differ from 9's */
+#define GKEY (g6_gen >= 12 ? 3 : g6_gen >= 10 ? 2 : G9)   /* 1.7.2: which land a cache entry holds: terrain 10's lands differ from 9's */
 #define BASE(b) (LANDS[b].base)   /* 1.7.2: the Beta land a land follows */
 #define CAVE_LO9 (-88)          /* its worm caves reach down to here, */
 #define CAVE_HI9 230            /* and up to here */
@@ -955,7 +955,7 @@ void g9_ground(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
             }
         }
     }
-    if (GKEY == 2) {                                    /* 1.7.3: terrain 10's badlands hold gold well up, under the clay */
+    if (GKEY >= 2) {                                    /* 1.7.3: terrain 10's badlands hold gold well up, under the clay */
         int bl = col->biome[8][8];
         if (bl == LAND_BADLANDS || bl == LAND_WOODED_BADLANDS || bl == LAND_ERODED_BADLANDS) {
             uint32_t rs = gen_hash(seed, cx, 0x10, cz, SALT_ORE + 11) | 1u;
