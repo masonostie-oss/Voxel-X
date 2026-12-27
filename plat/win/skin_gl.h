@@ -4,9 +4,9 @@
 /* a picture for each skin and kind of it, and the two flashes, made the first time one is seen */
 static GLuint skin_tex(int skin, int kind, int flash)
 {
-    static GLuint id[SKIN_N][6];
+    static GLuint id[SKIN_N][SKIN_KINDS + 2];
     static uint8_t px[SKIN_W * SKIN_H], rgba[SKIN_W * SKIN_H * 4];
-    int at = flash ? 3 + flash : kind & 3, i;
+    int at = flash ? SKIN_KINDS - 1 + flash : kind, i;
     uint16_t pal[16];
     if (id[skin][at]) return id[skin][at];
     skin_pixels(skin, px);
@@ -17,7 +17,7 @@ static GLuint skin_tex(int skin, int kind, int flash)
         rgba[i * 4] = (uint8_t)((c & 31) * 255 / 31);
         rgba[i * 4 + 1] = (uint8_t)((c >> 5 & 31) * 255 / 31);
         rgba[i * 4 + 2] = (uint8_t)((c >> 10 & 31) * 255 / 31);
-        rgba[i * 4 + 3] = 255;
+        rgba[i * 4 + 3] = px[i] ? 255 : 0;
     }
     glGenTextures(1, &id[skin][at]);
     glBindTexture(GL_TEXTURE_2D, id[skin][at]);
@@ -34,6 +34,7 @@ static int skin_draw(const Mob *m, float light)
     SkinLook l;
     int8_t pos[4][3];
     int16_t uv[4][2];
+    float k;
     int i, f, v;
     if (!skin_look(m, &l)) return 0;
     glEnable(GL_TEXTURE_2D);
@@ -42,7 +43,9 @@ static int skin_draw(const Mob *m, float light)
     for (i = 0; i < l.n; i++) for (f = 0; f < 6; f++) {
         if (!(l.p[i].faces >> f & 1)) continue;
         skin_face(&l.p[i], f, pos, uv);
-        glColor3f(SH[f] * light, SH[f] * light, SH[f] * light);
+        k = SH[f] * (l.p[i].b.pad == 3 ? 1.0f : light);     /* a glowing part at full light */
+        if (l.p[i].wool) glColor3f(k * (l.dye & 31) / 31, k * (l.dye >> 5 & 31) / 31, k * (l.dye >> 10 & 31) / 31);
+        else glColor3f(k, k, k);
         for (v = 0; v < 4; v++) {
             glTexCoord2f(uv[v][0] / (16.0f * SKIN_W), uv[v][1] / (16.0f * SKIN_H));
             glVertex3f(pos[v][0] / 16.0f, pos[v][1] / 16.0f, pos[v][2] / 16.0f);
