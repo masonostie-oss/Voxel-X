@@ -217,7 +217,7 @@ static const char *const ITEM_FILE[I_END - I_STICK] = {
     [I_TUNGSTEN_HELMET - I_STICK] = "tungsten_helmet", [I_TUNGSTEN_CHEST - I_STICK] = "tungsten_chestplate",
     [I_TUNGSTEN_LEGS - I_STICK] = "tungsten_leggings", [I_TUNGSTEN_BOOTS - I_STICK] = "tungsten_boots",
     [I_GOLD_CROWN - I_STICK] = "gold_crown", [I_FLARE - I_STICK] = "signal_flare", [I_RUBY - I_STICK] = "ruby",
-    [I_RAW_TUNGSTEN - I_STICK] = "raw_tungsten", [I_TUNGSTEN_INGOT - I_STICK] = "tungsten_ingot",
+    [I_RAW_TUNGSTEN - I_STICK] = "raw_tungsten", [I_TUNGSTEN_INGOT - I_STICK] = "tungsten_ingot", [I_ECTOPLASM - I_STICK] = "ectoplasm",
 };
 
 const char *pic_name(int pic, char buf[48])

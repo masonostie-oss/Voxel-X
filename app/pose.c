@@ -24,7 +24,7 @@ const MobPose *pose_all(void) { return pose; }
 
 static uint32_t mix(uint32_t a) { a *= 2654435761u; a ^= a >> 15; a *= 2246822519u; return a ^ a >> 13; }
 static int hold(int v, int most) { return v > most ? most : v < -most ? -most : v; }
-static int has_arms(int k) { return k == MOB_ZOMBIE || k == MOB_SKELETON || k == MOB_PIGMAN || k == MOB_VAMPIRE; }
+static int has_arms(int k) { return k == MOB_ZOMBIE || k == MOB_SKELETON || k == MOB_VAMPIRE; }   /* painted level; the Raider's and the Ghost's are painted as they hold them */
 
 /* how far its head turns, degrees, and how high its eyes are (0: its head doesn't turn) */
 static int head_of(const Mob *m, fx32 *eye)
@@ -36,6 +36,7 @@ static int head_of(const Mob *m, fx32 *eye)
     case MOB_PIG: case MOB_WOLF: *eye = 11 * 256; return 42;
     case MOB_CHICKEN: *eye = 11 * 256; return 55;
     case MOB_SPIDER: *eye = 4 * 256; return 22;
+    case MOB_GHAST: *eye = 28 * 256; return 45;
     case MOB_FROST: *eye = 22 * 256; return 60;
     default: return 0;
     }
@@ -124,6 +125,15 @@ void pose_frame(const Sim *s, int ms)
             }
             p->arm[0] = go(p->arm[0], l, k);
             p->arm[1] = go(p->arm[1], r, k);
+        } else if (m->kind == MOB_PIGMAN) {                   /* the cleaver comes down with the blow, and drops while it's off balance */
+            fx32 sw = m->b.on_ground && (m->b.vx > 200 || m->b.vx < -200 || m->b.vz > 200 || m->b.vz < -200)
+                      ? fx_sin((uint16_t)((fx_mul(m->b.x, fx_sin(m->b.yaw)) + fx_mul(m->b.z, fx_cos(m->b.yaw))) * 16)) : 0;
+            int calm = !(m->flags & MF_ANGRY) && !RAIDER_LIFTS(m);
+            p->arm[0] = go(p->arm[0], -fx_mul(sw, DEG(17)), quick);
+            p->arm[1] = go(p->arm[1], RAIDER_OPEN(m) ? -DEG(50) : a->shot_ms ? -DEG(35) : calm ? fx_mul(sw, DEG(17)) : 0, quick);
+        } else if (m->kind == MOB_GHAST) {                    /* its sleeves drift */
+            p->arm[0] = (int16_t)fx_mul(fx_sin((uint16_t)(t * 24)), DEG(9));
+            p->arm[1] = (int16_t)fx_mul(fx_sin((uint16_t)(t * 24 + 9000)), DEG(9));
         } else if (m->kind == MOB_FROST) p->arm[0] = p->arm[1] = go(p->arm[0], a->shot_ms ? DEG(38) : 0, a->shot_ms ? quick : slow);
         if (a->near < 2) { p->tail = p->ear = p->wing = 0; continue; }
         switch (m->kind) {

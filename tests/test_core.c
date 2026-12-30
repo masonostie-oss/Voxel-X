@@ -13,7 +13,7 @@
 #define SUM13_PIN 0x124E8C2Au          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 #define SUM14_PIN 0xB7552A22u          /* 1.4.1: was 0800EBEA; 11 textures added after */          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
 
-#define SKIN_PIN 0xC34B5B97u               /* 1.9.8: the painted creatures */
+#define SKIN_PIN 0x9851BBBAu               /* 1.9.8: the painted creatures */
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
 
@@ -1589,7 +1589,7 @@ static void test_redstone07(void)
     SimIn in;
     RayHit r;
     int i, x, y, z, rep_t = -1, travel_t = -1, home_t = -1, near = 0, rack = 0, lava = 0, roof = 0;
-    int ghasts = 0, pigmen = 0, wire_far;
+    int ghosts = 0, raiders = 0, wire_far;
     int32_t nx, nz;
     uint32_t ev;
 
@@ -1710,11 +1710,11 @@ static void test_redstone07(void)
     CHECK(roof == 256, "bedrock floor and roof");
     CHECK(rack > 256 * 30, "the Nether is mostly netherrack");
 
-    /* a run in the Nether brings ghasts or pigmen, and repeats exactly from its packed state */
+    /* a run in the Nether brings Ghosts or Raiders, and repeats exactly from its packed state */
     s.creative = 1;
     for (i = 0; i < 1500; i++) sim_step(w, &s, &in);
-    for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health) { ghasts += s.mob[i].kind == MOB_GHAST; pigmen += s.mob[i].kind == MOB_PIGMAN; }
-    CHECK(ghasts + pigmen > 0, "creatures of the Nether appear");
+    for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health) { ghosts += s.mob[i].kind == MOB_GHAST; raiders += s.mob[i].kind == MOB_PIGMAN; }
+    CHECK(ghosts + raiders > 0, "creatures of the Nether appear");
     sim_pack(&s, buf);
     sim_unpack(&t, buf);
     CHECK(sim_digest(&t) == sim_digest(&s), "the Nether run packs and unpacks");
@@ -1735,8 +1735,8 @@ static void test_redstone07(void)
     fill(w);
     for (i = 0; i < 20 && s.port_build; i++) { s.health = 100; sim_step(w, &s, &in); }
     CHECK(!s.port_build && fx_floor(s.pl.x) > 0 && fx_floor(s.pl.x) < 40, "home again near the first portal");
-    printf("  redstone 0.7: far wire %d, repeater %d ticks, portal %d ticks, Nether lava %d, %d ghasts %d pigmen, home x %d\n",
-           wire_far, rep_t, travel_t, lava, ghasts, pigmen, (int)fx_floor(s.pl.x));
+    printf("  redstone 0.7: far wire %d, repeater %d ticks, portal %d ticks, Nether lava %d, %d Ghosts %d Raiders, home x %d\n",
+           wire_far, rep_t, travel_t, lava, ghosts, raiders, (int)fx_floor(s.pl.x));
     (void)ev;
     free(w);
 }
@@ -1891,7 +1891,7 @@ static void test_fixes072(void)
     static Sim s;
     World *w = new_world(2, 6000);
     SimIn in;
-    int i, back = -1, ghast_gone = 0, wet = 0;
+    int i, back = -1, ghost_gone = 0, wet = 0;
     const BlockInfo *b;
 
     /* a torch on a wall leans out from it; one on the floor stands up */
@@ -1922,7 +1922,7 @@ static void test_fixes072(void)
     CHECK(wire_tex(w, 18, 101, 2) == T_WIRE_J_OFF + 6, "a corner joins west and south");
     CHECK(wire_tex(w, 20, 101, 6) == T_WIRE_J_OFF + 15, "a lone wire shows a cross");
 
-    /* a fireball punched back flies the way the player looks and kills the ghast it hits */
+    /* a soul flame punched back flies the way the player looks and kills the Ghost it hits */
     put_mob(&s, 0, MOB_GHAST, 50, FXI(-3) + 2048, FXI(101), FXI(14));
     s.mob[0].cool = 250;
     s.arrow[0].x = FXI(-3) + 2048; s.arrow[0].y = s.pl.y + EYE_H; s.arrow[0].z = FXI(2) + 2048;
@@ -1930,9 +1930,9 @@ static void test_fixes072(void)
     in.press = SIM_BREAK;
     sim_step(w, &s, &in);
     in.press = 0;
-    CHECK(s.arrow[0].age && s.arrow[0].from == ARROW_FIREBALL_BACK && s.arrow[0].vz > 3000, "a punched fireball turns round");
-    for (i = 0; i < 40 && !ghast_gone; i++) { sim_step(w, &s, &in); if (!s.mob[0].health) ghast_gone = 1, back = i; }
-    CHECK(ghast_gone && s.health == 100, "it kills the ghast and spares the player");
+    CHECK(s.arrow[0].age && s.arrow[0].from == ARROW_FIREBALL_BACK && s.arrow[0].vz > 3000, "a punched soul flame turns round");
+    for (i = 0; i < 40 && !ghost_gone; i++) { sim_step(w, &s, &in); if (!s.mob[0].health) ghost_gone = 1, back = i; }
+    CHECK(ghost_gone && s.health == 100, "it kills the Ghost and spares the player");
 
     /* water poured in the Nether dries up and leaves an empty bucket */
     world_set_center(w, (NETHER_MID + 8) >> 4, 0);
@@ -3908,7 +3908,7 @@ static void test_fire09(void)
 }
 
 /* 0.9: weather. Spells timed by the seed, sky dimming, rain and snow per block, snow and ice building up, lightning
- * (fire, hurting, charged creepers, pigmen), sleeping through a thunderstorm, no sun burning in the rain, packing */
+ * (fire, hurting), sleeping through a thunderstorm, no sun burning in the rain, packing */
 static uint64_t biome_seed(int want)                            /* a seed whose block (8, 8) lies in that biome */
 {
     uint64_t seed;
@@ -4008,7 +4008,6 @@ static void test_weather09(void)
     CHECK(u.bolt == k - 1, "the flash fades");
     u = s;
     u.health = 100;
-    put_mob(&u, 0, MOB_CREEPER, 100, FXI(9), FXI(101), FXI(9));
     put_mob(&u, 1, MOB_PIG, 50, FXI(7), FXI(101), FXI(9));
     u.mob[1].extra = MX_SADDLE;
     put_mob(&u, 2, MOB_ZOMBIE, 100, FXI(10), FXI(101), FXI(10));
@@ -4017,8 +4016,7 @@ static void test_weather09(void)
     ev = mob_lightning(&u, FXI(8) + 2048, FXI(101), FXI(8) + 2048);
     CHECK((ev & SIM_EV_HURT) && u.health == 75 && u.last_hurt == HURT_LIGHTNING, "the player takes 25");
     CHECK(strcmp(sim_death_text(HURT_LIGHTNING), "You died") != 0, "lightning has its death message");
-    CHECK((u.mob[0].extra & MX_CHARGED) && u.mob[0].health == 75, "a creeper is charged");
-    CHECK(u.mob[1].kind == MOB_PIGMAN && u.mob[1].health == 100 && !(u.mob[1].extra & MX_SADDLE), "a pig becomes a zombie pigman");
+    CHECK(u.mob[1].kind == MOB_PIG && u.mob[1].health == 25 && (u.mob[1].flags & MF_BURNING) && (u.mob[1].extra & MX_SADDLE), "1.9.8: a pig is hurt and burns, and stays a pig");
     CHECK(u.mob[2].health == 75 && (u.mob[2].flags & MF_BURNING), "a zombie is hurt and burns");
     CHECK(u.mob[3].health == 50, "nothing far away is hurt");
 
@@ -5164,18 +5162,18 @@ static void test_parity093(void)
     CHECK(!ach_earn(&got, ACH_WOOD) && ach_earn(&got, ACH_INVENTORY) && ach_earn(&got, ACH_WOOD) && !ach_earn(&got, ACH_WOOD)
           && got == 3, "an achievement waits for its parent");
     for (n = 0, i = 0; i < ACH_COUNT; i++) n += ach_parent(i) < i && ach_name(i)[0] && ach_text(i)[0];
-    CHECK(n == ACH_COUNT && !strcmp(ach_name(ACH_PIG), "When Pigs Fly"), "16 achievements, each after its parent");
+    CHECK(n == ACH_COUNT && !strcmp(ach_name(ACH_PIG), "Flying Bacon"), "16 achievements, each after its parent");
     memset(s.inv.s, 0, sizeof(s.inv.s));
     s.inv.s[1].item = B_PLANKS; s.inv.s[1].count = 4;
     in.craft = (uint16_t)(recipe_of(B_TABLE) + 1);
     calm_step(w, &s, &in);
     in.craft = 0;
-    CHECK(got_ach(&s, ACH_TABLE) && inv_count(&s.inv, B_TABLE) == 1, "crafting a table reports Benchmarking");
+    CHECK(got_ach(&s, ACH_TABLE) && inv_count(&s.inv, B_TABLE) == 1, "crafting a table reports the table");
     calm_step(w, &s, &in);
     CHECK(s.ach_n == 0, "only that tick");
     sim_drop_item(&s, s.pl.x, s.pl.y, s.pl.z, B_BIRCH_LOG, 1);
     for (i = 0, n = 0; i < 40 && !n; i++) { calm_step(w, &s, &in); n = got_ach(&s, ACH_WOOD); }
-    CHECK(n, "picking up a log reports Getting Wood");
+    CHECK(n, "picking up a log reports the first log");
     s.inv.s[0].item = I_IRON_SWORD; s.inv.s[0].count = 1; s.inv.s[0].used = 0; s.inv.sel = in.sel = 0;
     in.yaw = 0; in.pitch = -6000;
     for (i = 0, n = 0; i < 40 && !n; i++) {
@@ -5185,14 +5183,14 @@ static void test_parity093(void)
         in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
         n = got_ach(&s, ACH_MONSTER);
     }
-    CHECK(n && !s.mob[0].health, "killing a zombie reports Monster Hunter");
+    CHECK(n && !s.mob[0].health, "killing a zombie reports the first monster");
     memset(s.mob, 0, sizeof(s.mob));
     put_mob(&s, 0, MOB_PIG, 50, FXI(8), FXI(120), FXI(8));
     s.riding = 1; s.ach_n = 0;
     ach_ride_tick(&s);
     s.mob[0].b.y = FXI(114); s.mob[0].b.on_ground = 1;
     ach_ride_tick(&s);
-    CHECK(got_ach(&s, ACH_PIG), "a ridden pig landing from 6 blocks reports When Pigs Fly");
+    CHECK(got_ach(&s, ACH_PIG), "a ridden pig landing from 6 blocks reports it");
     s.mob[0].kind = MOB_MINECART; s.ach_n = 0;
     ach_ride_tick(&s);
     s.mob[0].b.x += FXI(800); s.mob[0].b.z += FXI(599);
@@ -9776,7 +9774,8 @@ static void test_skin198(void)
         { SKIN_SPIDER, MOB_SPIDER, 0, MX_STRIPED, 0, 0 }, { SKIN_BAT, MOB_BAT, 0, 0, 0, 0 }, { SKIN_FROST, MOB_FROST, 0, 0, 0, 1 },
         { SKIN_STAG, MOB_STAG, 0, 0, 4, 1 }, { SKIN_STAG, MOB_STAG, MF_SHEARED, 0, 4, 1 }, { SKIN_SQUID, MOB_SQUID, 0, 0, 0, 1 },
         { SKIN_WOLF, MOB_WOLF, 0, 0, 4, 1 }, { SKIN_WOLF, MOB_WOLF, MF_TAMED, 0, 4, 1 }, { SKIN_SITTING, MOB_WOLF, MF_TAMED | MF_SIT, 0, 0, 1 },
-        { SKIN_SLIME, MOB_SLIME, 0, 0, 0, 0 }, { SKIN_GHAST, MOB_GHAST, 0, 0, 0, 0 }, { SKIN_PIGMAN, MOB_PIGMAN, 0, 0, 2, 0 } };
+        { SKIN_SLIME, MOB_SLIME, 0, 0, 0, 0 }, { SKIN_GHOST, MOB_GHAST, 0, 0, 0, 0 }, { SKIN_RAIDER, MOB_PIGMAN, 0, 0, 2, 0 },
+        { SKIN_RAIDER, MOB_PIGMAN, MF_ANGRY, 0, 2, 0 } };
     uint32_t sum = 2166136261u;
     int k, i, j, f, v, n, faces, plain, scale, was = 0, now = 0, sets = 0;
     for (k = 0; k < SKIN_N; k++) {
@@ -9824,7 +9823,7 @@ static void test_skin198(void)
                 }
                 CHECK(u0 >= 0 && v0 >= 0 && u1 < SKIN_W * 16 && v1 < SKIN_H * 16 && u1 > u0 && v1 > v0, "a face lies on the picture");
                 for (n = 0, y = v0 / 16; y <= v1 / 16; y++) for (x = u0 / 16; x <= u1 / 16; x++) { n++; paint += px[y * SKIN_W + x] != 0; }
-                CHECK(flat ? paint > 0 : paint == n || (l.skin == SKIN_VAMPIRE && j == 3) || l.skin == SKIN_STAG, "and on paint");
+                CHECK(flat ? paint > 0 : paint == n || (l.skin == SKIN_VAMPIRE && j == 3) || l.skin == SKIN_STAG || l.skin == SKIN_GHOST, "and on paint");   /* a cloak, moss and a worn hem have gaps */
             }
         }
         CHECK(faces <= plain * 6, "never more faces than before");
@@ -10051,6 +10050,96 @@ static void test_room198(void)
           "an older file's block numbers still count; unknown names are skipped");
 }
 
+
+/* 1.9.8: the Ghost and the Revenant Raider: what warns you, and each way out of it */
+static void test_own198(void)
+{
+    static Sim s;
+    static uint8_t px[SKIN_W * SKIN_H];
+    World *w = new_world(2, 6000);
+    SimIn in;
+    SkinLook l;
+    int i, k, wail = -1, flame = -1, hit = -1, high = 0, calm = -1, up = -1, miss = -1;
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    memset(&in, 0, sizeof(in));
+
+    /* the Ghost: a second's wail, one slow flame that hurts once and breaks nothing */
+    sim_init(&s, 0);
+    s.time = 1000; s.rules[RULE_MONSTERS] = 0;
+    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    put_mob(&s, 0, MOB_GHAST, 50, FXI(-3) + 2048, FXI(104), FXI(12));
+    CHECK(mob_width(&s.mob[0]) * 2 < FX_ONE && mob_height(&s.mob[0]) == FXI(2), "a Ghost is 1 x 2");
+    for (i = -8; i < 8; i++) for (k = -8; k < 8; k++) high += world_get(w, i, 100, k) == B_AIR;
+    for (i = 0; i < 400 && hit < 0; i++) {
+        sim_step(w, &s, &in);
+        if (wail < 0 && GHOST_WAILS(&s.mob[0])) { wail = i; skin_look(&s.mob[0], &l); skin_pixels(l.skin, px); CHECK(l.p[l.n - 1].b.pad == 3, "the flame shows in its hands as it wails"); }
+        for (k = 0; k < ARROW_MAX; k++) if (flame < 0 && s.arrow[k].age) flame = i;
+        if (s.health < 100) hit = i;
+    }
+    CHECK(wail >= 0 && flame - wail == GHOST_WAIL && hit > flame + 10, "it wails a second, and its flame is slow");
+    CHECK(s.health == 100 - FLAME_HURT && !s.burn && s.last_hurt == HURT_MOB + MOB_GHAST, "a soul flame hurts once and sets nobody alight");
+    for (i = -8; i < 8; i++) for (k = -8; k < 8; k++) high -= world_get(w, i, 100, k) == B_AIR;
+    CHECK(!high, "and breaks no blocks");
+    CHECK(!strcmp(sim_death_text(HURT_MOB + MOB_GHAST), "A Ghost's soul flame got you") && !strcmp(mob_name(MOB_PIGMAN), "Revenant Raider"), "their names");
+    s.health = 100;
+    for (i = 0; i < 400; i++) { s.health = 100; sim_step(w, &s, &in); }
+    CHECK(s.mob[0].health && s.mob[0].b.y < s.pl.y + FXI(2) && s.mob[0].b.z - s.pl.z < FXI(GHOST_NEAR + 2), "it comes near and low enough for a sword");
+    /* a hit breaks the wail */
+    s.mob[0].cool = 0; s.mob[0].hurt = 0;
+    for (i = 0; i < 300 && !(s.mob[0].timer == 10); i++) { s.health = 100; sim_step(w, &s, &in); }
+    s.mob[0].b.x = s.pl.x; s.mob[0].b.y = s.pl.y; s.mob[0].b.z = s.pl.z + FXI(2);
+    memset(s.arrow, 0, sizeof(s.arrow));
+    in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
+    CHECK(s.mob[0].health == 50 - HAND_HURT && !GHOST_WAILS(&s.mob[0]) && s.mob[0].cool, "a hit breaks its wail");
+    for (i = 0; i < 20; i++) { sim_step(w, &s, &in); for (k = 0; k < ARROW_MAX; k++) CHECK(!s.arrow[k].age, "and no flame comes of it"); }
+    /* behind a wall you are safe */
+    sim_init(&s, 0);
+    s.time = 1000; s.rules[RULE_MONSTERS] = 0;
+    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    put_mob(&s, 0, MOB_GHAST, 50, FXI(-3) + 2048, FXI(101), FXI(6));
+    for (i = 0; i < 100 && !GHOST_WAILS(&s.mob[0]); i++) sim_step(w, &s, &in);
+    for (i = -9; i < 4; i++) for (k = 101; k < 108; k++) world_set(w, i, k, 3, B_STONE);
+    for (i = 0; i < 40; i++) { sim_step(w, &s, &in); for (k = 0; k < ARROW_MAX; k++) CHECK(!s.arrow[k].age, "a wall between you: it lets nothing go"); }
+    arena(w, 0);
+
+    /* the Raider: lets you be, lifts its arm before a blow, and misses if you step back */
+    sim_init(&s, 0);
+    s.time = 1000; s.rules[RULE_MONSTERS] = 0;
+    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    put_mob(&s, 0, MOB_PIGMAN, 100, FXI(-3) + 2048, FXI(101), FXI(2));
+    put_mob(&s, 1, MOB_PIGMAN, 100, FXI(3), FXI(101), FXI(6));
+    put_mob(&s, 2, MOB_PIGMAN, 100, FXI(3), FXI(101), FXI(6 + RAIDER_CALL));
+    for (i = 0; i < 100; i++) { s.mob[0].b.x = s.pl.x; s.mob[0].b.z = s.pl.z + FXI(2); s.mob[1].b.z = FXI(6); s.mob[2].b.z = FXI(6 + RAIDER_CALL); sim_step(w, &s, &in); }
+    CHECK(s.health == 100 && !(s.mob[0].flags & MF_ANGRY), "a Raider lets you be");
+    in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
+    CHECK((s.mob[0].flags & MF_ANGRY) && (s.mob[1].flags & MF_ANGRY) && !(s.mob[2].flags & MF_ANGRY), "hit one and those near join in, not the far one");
+    memset(&s.mob[1], 0, sizeof(Mob) * 2);
+    for (i = 0; i < 200 && s.health == 100; i++) { sim_step(w, &s, &in); if (up < 0 && RAIDER_LIFTS(&s.mob[0])) { up = i; skin_look(&s.mob[0], &l); } }
+    CHECK(up >= 0 && i - 1 - up == RAIDER_SWING && s.health == 100 - 20, "its arm is up half a second before the blow");
+    s.health = 100; s.pl.vx = s.pl.vz = 0;
+    for (i = 0; i < 200 && miss < 0; i++) {
+        sim_step(w, &s, &in);
+        if (RAIDER_LIFTS(&s.mob[0])) s.pl.z = s.mob[0].b.z - FXI(2) - 1024;   /* a step back */
+        if (RAIDER_OPEN(&s.mob[0])) miss = i;
+    }
+    CHECK(miss >= 0 && s.health == 100, "step back and it misses");
+    s.mob[0].health = 100; s.mob[0].hurt = 0;
+    CHECK(mob_attack(w, &s, &(uint32_t){ 0 }) && s.mob[0].health == 100 - 2 * HAND_HURT, "off balance, a hit counts double");
+    s.pl.z = FXI(-6); s.pl.x = FXI(-6);
+    for (i = -14; i < 8; i++) for (k = 101; k < 105; k++) world_set(w, i, k, -3, B_STONE);
+    for (i = 0; i < RAIDER_FORGET + 40 && calm < 0; i++) {
+        s.mob[0].b.x = FXI(-3); s.mob[0].b.z = FXI(5); s.health = 100;
+        sim_step(w, &s, &in);
+        if (!(s.mob[0].flags & MF_ANGRY)) calm = i;
+    }
+    CHECK(calm >= RAIDER_FORGET - 20, "out of its sight for 15 seconds, it forgets");
+    printf("  1.9.8 the Ghost and the Raider ok: wail %d ticks, flame lands after %d, arm up %d, forgets after %d\n", flame - wail, hit - flame, RAIDER_SWING, calm);
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -10132,6 +10221,7 @@ int main(void)
     test_ents19();
     test_cover19();
     test_skin198();
+    test_own198();
     test_steps19();
     test_corners19();
     test_bars198();

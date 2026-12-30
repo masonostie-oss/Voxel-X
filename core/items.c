@@ -145,6 +145,7 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Ruby", "ruby", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },                   /* 1.9.8: enchanting's, in 6.0 */
     { "Raw tungsten", "raw_tungsten", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, I_TUNGSTEN_INGOT, 0 },
     { "Tungsten ingot", "tungsten_ingot", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Ectoplasm", "ectoplasm", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },        /* 1.9.8: a Ghost's; the healing potion in 6.0 */
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -897,7 +898,7 @@ const item_t CREATIVE_ITEMS[] = {
     B_CORNFLOWER, B_LILY_OF_THE_VALLEY, B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,
     B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS, B_BAMBOO, I_SWEET_BERRIES,
     I_VENISON, I_COOKED_VENISON, B_POWDER_SNOW, I_POWDER_SNOW_BUCKET, B_CAMPFIRE, I_FANG, I_GOLD_NUGGET, I_SPOILED_MEAT,
-    B_RUBY_ORE, B_TUNGSTEN_ORE, I_RUBY, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT,   /* 1.9.8 */
+    B_RUBY_ORE, B_TUNGSTEN_ORE, I_RUBY, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT, I_ECTOPLASM,   /* 1.9.8 */
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_FLARE, I_FLINT,

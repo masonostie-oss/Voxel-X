@@ -221,10 +221,10 @@ static void small4(const uint16_t px[64], int c[16][4])   /* 4 by 4: each the av
 }
 static int later(int pic)                               /* 1.9.8's shapes that Retro doesn't draw yet: the main set's for now */
 {
-    static const char *const NAME[9] = { "blocks/ruby_ore", "blocks/tungsten_ore", "items/wooden_saw", "items/copper_saw", "items/iron_saw",
-        "items/tungsten_saw", "items/diamond_saw", "items/signal_flare", "items/gold_crown" };
+    static const char *const NAME[10] = { "blocks/ruby_ore", "blocks/tungsten_ore", "items/wooden_saw", "items/copper_saw", "items/iron_saw",
+        "items/tungsten_saw", "items/diamond_saw", "items/signal_flare", "items/gold_crown", "items/ectoplasm" };
     int i;
-    for (i = 0; i < 9; i++) if (pic_find(NAME[i]) == pic) return 1;
+    for (i = 0; i < 10; i++) if (pic_find(NAME[i]) == pic) return 1;
     return 0;
 }
 static void test_retro(void)
