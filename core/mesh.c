@@ -793,6 +793,7 @@ void mesh_section(World *w, Column *c, int sy)
                     if (bi->liquid && BLOCKS[n].liquid == bi->liquid && !BLOCKS[n].shape) continue;   /* inside a pool */
                     if (bi->liquid == LIQ_WATER && f != 2 && BLOCKS[n].solid) continue;   /* water sides only show against open space */
                     tex = bi->tex[f];
+                    if (tex == T_GRASS_SIDE && w->grass_steps && blk[p + sn - 324] == B_GRASS) tex = T_GRASS_TOP;   /* 1.9.8: grass carries on down a step */
                     l = lit[p + sn];              /* sky << 4 | block: the renderer dims the sky part at night */
                     if (bi->emit) l |= GLOW_LV(bi->emit);
                     if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));

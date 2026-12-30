@@ -249,7 +249,7 @@ static uint16_t new_stone_px(int t, int x, int y)
         v = (int)(th(t, 0, y) % 3) * 6 - 6 + ((y & 3) == 3 ? -10 : 0) + q((vn(t, x, y, 4) - 128) / 16, 4);
         return tonek(SHALE, v);
     case T_COBBLED_SHALE: { static const uint8_t K[3] = { 84, 84, 92 }; return cobble_px(t, x, y, K, 0); }
-    case T_POLISHED_SHALE: return polished(t, x, y, SHALE);
+    case T_POLISHED_SHALE: { static const uint8_t K[3] = { 88, 88, 100 }; return polished(t, x, y, K); }   /* 1.9.8: the polish shows */
     case T_SHALE_BRICKS: {                              /* small bricks, four rows */
         int row = y / 4, yy = y % 4, off = (row & 1) * 4;
         if (yy == 3 || (x + off) % 8 == 7) return tone(40, 40, 46, 0);
@@ -315,17 +315,32 @@ static uint16_t new_stone_px(int t, int x, int y)
 }
 
 /* ---- 1.4: building shapes' textures (original, drawn by code) ---- */
+/* 1.9.8: bricks split by one deep crack that forks, with a lit lip under it and a chip gone: 1 the crack, 2 the lip, 3 the chip */
+static int split_at(int x, int y)
+{
+    static const char CRACK[] =
+        "...11..........." "....13.........." "....2311........" ".....2.1........" ".......21......1"
+        "11......21....12" "2211.....1..112." "..2211...1112..." "....22111122...." "......2213......"
+        "........231....." ".........211...." "...........21..." "............1..." "...........13..." "...........2....";
+    int c = CRACK[y * 16 + x];
+    return c == '.' ? 0 : c - '0';
+}
 static uint16_t stone_brick_px(int t, int x, int y)      /* two courses of long bricks, the second half a brick along */
 {
     int row = y / 8, yy = y % 8, xx = (x + row * 8) & 15, v;
     uint32_t h = th(t, x, y);
-    if (yy == 7 || xx == 15) return tone(84, 84, 90, (int)(h % 3) * 3 - 3);          /* mortar */
+    if ((yy == 7 || xx == 15) && t == T_MOSSY_STONE_BRICKS && h % 4) return tone(58, 82, 40, (int)(h % 3) * 4);   /* 1.9.8: the joints hold it */
+    if ((yy == 7 || xx == 15) && !(t == T_CRACKED_STONE_BRICKS && split_at(x, y) == 1)) return tone(84, 84, 90, (int)(h % 3) * 3 - 3);   /* mortar */
     v = (int)(th(T_STONE_BRICKS, row, (x + row * 8) / 16) % 3) * 4 - 4 + q((vn(T_STONE_BRICKS, x, y, 2) - 128) / 12, 4) + (int)(h % 5) - 2;
     if (yy == 0 || xx == 0) v += 10;                    /* lit edges, top and left */
     else if (yy == 6 || xx == 14) v -= 10;
-    if (t == T_CRACKED_STONE_BRICKS && (crack_at(t, x, y, 3) || crack_at(t + 1, y, x, 1))) return tone(70, 70, 76, 0);
-    if (t == T_MOSSY_STONE_BRICKS && vn(t, x, y, 4) + (yy >= 5 ? 50 : 0) + (int)(h % 40) > 210)
-        return tone(84, 112, 56, (int)(h % 5) * 3 - 6);   /* moss grows from the joints up */
+    if (t == T_CRACKED_STONE_BRICKS) {                   /* 1.9.8 */
+        int k = split_at(x, y);
+        if (k) return k == 1 ? tone(44, 44, 50, 0) : k == 2 ? tone(156, 156, 160, 0) : tone(76, 76, 82, 0);
+        v -= 5;
+    }
+    if (t == T_MOSSY_STONE_BRICKS && vn(t, x, y, 4) + (yy >= 5 ? 50 : 0) + (int)(h % 40) > 178)
+        return yy < 5 && h % 6 == 0 ? tone(116, 146, 72, 0) : tone(78, 108, 50, (int)(h % 5) * 4 - 8);   /* moss grows from the joints up */
     return tone(124, 124, 128, v);
 }
 static uint16_t carved_px(int x, int y, const uint8_t *k, int t)   /* a carved square in a square, with a dot at its heart */
@@ -730,7 +745,8 @@ static uint16_t new14_px(int t, int x, int y)
         return tonek(k, (((d + (int)(h % 24)) / 44) & 1) ? -12 : 4);
     }
     if (t == T_CRACKED_SHALE_BRICKS || t == T_CRACKED_SHALE_TILES) {   /* 1.4.1: the shale's bricks or tiles, cracked by fire */
-        if (crack_at(t, x, y, 3) || crack_at(t + 1, y, x, 2)) return tone(30, 30, 36, 0);
+        int k = split_at(t == T_CRACKED_SHALE_TILES ? 15 - x : x, y);       /* 1.9.8 */
+        if (k) return k == 1 ? tone(18, 18, 24, 0) : k == 2 ? tone(108, 108, 118, 0) : tone(40, 40, 46, 0);
         return new_stone_px(t == T_CRACKED_SHALE_BRICKS ? T_SHALE_BRICKS : T_SHALE_TILES, x, y);
     }
     if (t >= T_AMETHYST_BUD && t < T_AMETHYST_BUD + 3) {   /* 1.4.1: one to three small crystals, growing */

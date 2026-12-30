@@ -1,6 +1,8 @@
 /* Drives the shared app the way a platform layer does: taps, keys and frames.
  * Usage: test_app [ds]     SPDX-License-Identifier: MIT */
 #include "../app/app.h"
+#include "../app/body.h"
+#include "../app/swing.h"
 #include "../app/font.h"
 #include "../app/pano.h"
 #include "../app/pack.h"
@@ -359,7 +361,7 @@ static void test_app09(const Platform *p)
     CHECK(setting("key_sneak") == 0x10);
     memset(&in, 0, sizeof(in));
     tap(206, 33);                                    /* Place, onto a left click over Reset keys */
-    in.key = 1; in.ptr_down = 1; in.ptr_x = 206; in.ptr_y = 133; in.ptr_moved = 1;
+    in.key = 1; in.ptr_down = 1; in.ptr_x = 206; in.ptr_y = 153; in.ptr_moved = 1;
     frame(&in);
     in.key = 0; in.ptr_down = 0; in.ptr_moved = 0;
     frame(&in);
@@ -374,7 +376,7 @@ static void test_app09(const Platform *p)
     frame(NULL);
     tap_settings();                                   /* Settings, Keys, Reset keys */
     tab(6);
-    tap(206, 133);
+    tap(206, 153);
     CHECK(setting("key_jump") == 0x20 && setting("key_place") == 2 && setting("key_fly") == 'F');
     CHECK(app_bind_key(KA_JUMP, 'J') == 1);          /* a doubled key in the file: 0.9.2: only that pair goes back */
     settings_back();
@@ -1148,6 +1150,63 @@ static void pose_run(const World *w, Sim *s, int ticks)
 }
 static int pose_angle(int a, int b) { int d = (int16_t)(a - b); return d < 0 ? -d : d; }
 
+/* 1.9.8: the camera: behind you, before you, and back in your eyes; short of a wall; and nothing in the game knows of it */
+static void view_next(void)
+{
+    Input in;
+    if (is_ds) { tap(100, 17); return; }
+    memset(&in, 0, sizeof(in));
+    in.pressed = in.held = K_VIEW;
+    frame(&in);
+}
+static fx32 view_off(int axis) { return axis ? sc.ez - sc.body.z : sc.ex - sc.body.x; }
+static void view_198(void)
+{
+    Sim *s = app_sim();
+    World *w = (World *)sc.w;
+    Slot keep = s->armor[1], hand = s->inv.s[s->inv.sel];
+    uint16_t yaw = s->pl.yaw;
+    int16_t pitch = s->pl.pitch;
+    BodyHeld h;
+    fx32 far;
+    int i, x, y, z, X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z);
+    bid_t was[7][3][13];
+    for (x = 0; x < 7; x++) for (y = 0; y < 3; y++) for (z = 0; z < 13; z++) { was[x][y][z] = world_get(w, X + x - 3, Y + y, Z + z - 6); world_set(w, X + x - 3, Y + y, Z + z - 6, B_AIR); }
+    s->pl.yaw = 0; s->pl.pitch = 0;
+    s->armor[1].item = I_IRON_CHEST; s->armor[1].count = 1;
+    s->inv.s[s->inv.sel].item = I_IRON_PICK; s->inv.s[s->inv.sel].count = 1; s->inv.s[s->inv.sel].used = 0;
+    frame(NULL);
+    CHECK(!sc.view && !sc.body.on && sc.show_hand);
+    view_next();
+    for (i = 0; i < 80; i++) frame(NULL);
+    far = -view_off(1);
+    CHECK(sc.view == VIEW_BEHIND && sc.body.on && !sc.show_hand && sc.yaw == 0 && far > FXI(3) && far <= FXI(4));   /* you look along +z */
+    CHECK(!sc.body.wear[0] && sc.body.wear[1] == skin_gear(I_IRON_CHEST, 0) + 1);
+    body_held(&sc, 0, &h);
+    CHECK(h.kind == 1 && h.n == 1 && h.q[0][0][0] < 0 && h.q[0][0][0] > -FXI(1));                         /* in the right hand */
+    s->inv.s[s->inv.sel].item = B_DIRT;
+    frame(NULL);
+    body_held(&sc, 0, &h);
+    CHECK(h.kind == 2 && h.n == 6);
+    for (x = 0; x < 7; x++) for (y = 0; y < 3; y++) world_set(w, X + x - 3, Y + y, Z - 3, B_STONE);       /* a wall behind you */
+    frame(NULL);
+    CHECK(-view_off(1) < far && sc.ez > FXI(Z - 2));
+    view_next();
+    for (i = 0; i < 80; i++) frame(NULL);
+    CHECK(sc.view == VIEW_FRONT && sc.body.on && sc.yaw == 32768 && view_off(1) > FXI(3));
+    CHECK(s->pl.yaw == 0 && sc.body.pose.yaw < 2000 && sc.body.pose.yaw > -2000);                         /* you still look where you did */
+    view_next();
+    frame(NULL);
+    CHECK(!sc.view && !sc.body.on && sc.show_hand && sc.yaw == 0);
+    for (x = 0; x < 7; x++) for (y = 0; y < 3; y++) for (z = 0; z < 13; z++) world_set(w, X + x - 3, Y + y, Z + z - 6, was[x][y][z]);
+    s->armor[1] = keep; s->inv.s[s->inv.sel] = hand; s->pl.yaw = yaw; s->pl.pitch = pitch;
+    frame(NULL);
+    /* and each tool's own swing */
+    CHECK(swing_kind(I_IRON_PICK) == SWING_CHOP && swing_kind(I_WOOD_SHOVEL) == SWING_SCOOP && swing_kind(I_COPPER_SAW) == SWING_SAW
+          && swing_kind(I_DIAMOND_SWORD) == SWING_SWEEP && swing_kind(0) == SWING_PLAIN && swing_kind(B_DIRT) == SWING_PLAIN);
+    printf("1.9.8 the camera ok\n");
+}
+
 static void test_creatures198(void)
 {
     static const uint8_t HEADED[] = { MOB_COW, MOB_PIG, MOB_SHEEP, MOB_CHICKEN, MOB_STAG, MOB_WOLF, MOB_ZOMBIE, MOB_SKELETON, MOB_PIGMAN, MOB_GHAST, MOB_VAMPIRE, MOB_FROST };
@@ -1670,7 +1729,7 @@ static void test_qol094_app(void)
         memset(&in, 0, sizeof(in));
         in.key = 'R'; frame(&in);
         CHECK(setting("key_sprint") == 'R' && (app_key_bits('R') & K_SPRINT));
-        tap(206, 133);                               /* Reset keys */
+        tap(206, 153);                               /* Reset keys */
         CHECK(setting("key_sprint") == 0x11 && (app_key_bits(0x11) & K_SPRINT) && app_key_bits(0x04) == K_PICK);
         dump("build/t_app/keys094.raw", top_px);
     }
@@ -3511,6 +3570,7 @@ int main(int argc, char **argv)
         CHECK(sc.fov == 20);
         tap(87, 17);
         CHECK(sc.fov == 70);
+        view_198();                                  /* 1.9.8 */
         tap(60, 90);                                 /* small map -> large */
         CHECK(setting("map") == 1);
         tap(60, 90);                                 /* large -> off */
@@ -3522,6 +3582,7 @@ int main(int argc, char **argv)
         CHECK(sc.fov == 17);
         frame(NULL);
         CHECK(sc.fov == 70);
+        view_198();                                  /* 1.9.8 */
     }
     printf("zoom and map ok\n");
 
