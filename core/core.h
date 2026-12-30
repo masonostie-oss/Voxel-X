@@ -408,11 +408,19 @@ int    sec_pool_used(const struct World *w);   /* in half pages */
 #endif
 typedef struct { uint8_t step, lamps; } GenStep;   /* 1.9: see gen_section_step */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
-/* 1.3.1: a texture number has 9 bits. tex holds the low 8 and h's top bit the 9th (h is at most 64): read them with
- * QUAD_TEX and QUAD_H, never q->tex or q->h alone, and set both with quad_tex_set once h is in place */
+/* 1.3.1: a texture number has 9 bits, 1.9.8: 10. tex holds the low 8, h's top bit the 9th and w's the 10th (w and h are
+ * at most 64): read them with QUAD_TEX, QUAD_W and QUAD_H, never q->tex, q->w or q->h alone, and set them with
+ * quad_tex_set once w and h are in place. x, y and z have a free top bit each, for an 11th; quads are never saved */
+#define TEX_MAX     1024
+#define QUAD_W(q)   ((q)->w & 127)
 #define QUAD_H(q)   ((q)->h & 127)
-#define QUAD_TEX(q) ((int)(q)->tex | ((q)->h & 128) << 1)
-static inline void quad_tex_set(Quad *q, int t) { q->tex = (uint8_t)t; q->h = (uint8_t)((q->h & 127) | (t >> 8 & 1) << 7); }
+#define QUAD_TEX(q) ((int)(q)->tex | ((q)->h & 128) << 1 | ((q)->w & 128) << 2)
+static inline void quad_tex_set(Quad *q, int t)
+{
+    q->tex = (uint8_t)t;
+    q->h = (uint8_t)((q->h & 127) | (t >> 8 & 1) << 7);
+    q->w = (uint8_t)((q->w & 127) | (t >> 9 & 1) << 7);
+}
 /* 1.9: leaf litter and wildflowers lie on the ground with the ground showing between them: the ground's top is drawn
  * under them, and the platforms lift their top a hair (cover_lift) so the two never fight. Wire and rails cover their
  * whole block, so the top under them is left out as before */

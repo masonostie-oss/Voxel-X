@@ -5,7 +5,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 ## Done
 
 ### 1.9.8, room for more blocks (built on its own branch, not on main yet)
-- **Twice the room:** the game can hold 4,096 kinds (a block counts once for each way it can stand), up from 2,048, and 1,024 blocks, up from 512. Colored wire and the later versions need it. On the DSi it costs 12 KB, because the game no longer keeps every name written out.
+- **Twice the room:** the game can hold 4,096 kinds (a block counts once for each way it can stand), up from 2,048, and 1,024 blocks, up from 512. There is room for 1,024 block pictures too, up from 512. Colored wire and the later versions need both. On the DSi it costs 12 KB, because the game no longer keeps every name written out.
 - **Worlds are saved by name, not number,** so more room never changes how a world opens, now or later.
 - **Statistics count everything again:** since 1.4, plain items (tools, food and the rest) and the blocks that came after it went uncounted. Counts are kept by name from now on.
 - Replays from before don't play.
