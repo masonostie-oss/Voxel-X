@@ -358,7 +358,9 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
  *  then, from 0.5: u16 n, n x (i32 x, u8 y, i32 z, u16 wait)   blocks waiting to update (liquids, sand, plants)
  *  slot: u8 index, u16 name, u8 count, u16 wear
  * COMMIT (format 2, read only): the same up to pitch, then u8 selected, u16 n, n x (u8 len, name, u16 count) */
-#define NAMES_MAX 512                   /* 0.8.2: was 64, and a 65th kind of thing (chests full of different things) was left out of the save */
+#define NAMES_MAX 1024                  /* 0.8.2: was 64, and a 65th kind of thing (chests full of different things) was left out of the save.
+                                         * 1.9.8: was 512, and there are 522 kinds of thing now */
+typedef char names_fit_all[STAT_ITEMS <= NAMES_MAX ? 1 : -1];
 typedef struct { int n; item_t it[NAMES_MAX]; } NameTab;
 
 static int name_ix(NameTab *t, item_t it)
@@ -391,7 +393,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     uint8_t *o;
     uint32_t n, body;
     const Player *p = &sim->pl;
-    NameTab t;
+    static NameTab t;                                   /* 1.9.8: 2 KB, off the stack */
     int i, pass, nent = 0;
     const Park *pk = s->live ? s->live : &s->park;     /* 1.8.1: the world's, or as opened */
     if (!rec_room(12u * (uint32_t)nlv + PAY_MAX + park_write(pk, NULL))) return 0;   /* 1.2.3: 0 = no room, and no commit */
@@ -574,7 +576,7 @@ static void mob_slots(Sim *sim, const uint8_t *slot, int n)
 }
 
 /* reads slots into k (count entries); 0 = damaged */
-static int parse_slots(const uint8_t *p, uint32_t len, uint32_t *o, Slot *k, int count, const int *names, int nnames)
+static int parse_slots(const uint8_t *p, uint32_t len, uint32_t *o, Slot *k, int count, const int16_t *names, int nnames)
 {
     uint32_t i, n;
     if (*o >= len) return 0;
@@ -633,7 +635,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
         if (!s->meta.creative) memcpy(sim->inv.s, got, sizeof(got));
         sim->fall_top = sim->pl.y;
     } else {
-        static int names[NAMES_MAX];
+        static int16_t names[NAMES_MAX];
         uint32_t nn, ne;
         sim->health = p[o + 1];
         if (sim->health > HEALTH_MAX) sim->health = HEALTH_MAX;
@@ -654,7 +656,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
             nl = p[o++];
             if (o + nl > len) return 0;
             names[i] = -1;
-            if (nl < sizeof(name)) { memcpy(name, p + o, nl); name[nl] = 0; names[i] = item_from_name(name); }
+            if (nl < sizeof(name)) { memcpy(name, p + o, nl); name[nl] = 0; names[i] = (int16_t)item_from_name(name); }
             o += nl;
         }
         memset(sim->inv.s, 0, sizeof(sim->inv.s));

@@ -46,6 +46,12 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - A pack that is damaged says which picture and why, and the pictures you had stay. If a pack has gone when the game starts, it says so and shows its usual look.
 - Blocks you can't see through stay that way in every pack, so no pack helps you find ores. Packs change only what's drawn: worlds, saves and replays are the same with any of them.
 
+### 1.9.8, room for more blocks (built on its own branch, not on main yet)
+- **Twice the room:** the game can hold 4,096 kinds (a block counts once for each way it can stand), up from 2,048, and 1,024 blocks, up from 512. Colored wire and the later versions need it. On the DSi it costs 12 KB, because the game no longer keeps every name written out.
+- **Worlds are saved by name, not number,** so more room never changes how a world opens, now or later.
+- **Statistics count everything again:** since 1.4, plain items (tools, food and the rest) and the blocks that came after it went uncounted. Counts are kept by name from now on.
+- Replays from before don't play.
+
 ### 1.8.5, what 1.8 left out (2026-12-26)
 - **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
 - **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.
