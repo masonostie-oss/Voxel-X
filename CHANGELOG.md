@@ -4,6 +4,19 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.8, tools, armor and ores (built, not on main yet)
+- **Five materials:** wood, copper, iron, tungsten and diamond, for tools and armor alike. Stone and gold tools are gone. Wood mines stone, coal and copper; copper mines iron, lapis, amethyst and shale; iron mines gold, emerald, ruby and tungsten; tungsten mines diamond and obsidian. Diamond digs fastest, and tungsten lasts longest.
+- **Swords** hit for 20, 25, 30, 35 and 40 of 100.
+- **The saw** takes the axe's place: it brings down a whole wild tree, or one log while you sneak, and strips bark.
+- **The shovel** does the hoe's work: a click tills, and loosens rough dirt first. Sneak and click for a path. It puts out campfires too. Hoes are gone.
+- **Shears** cut ripe wheat and cocoa and leave them planted again.
+- **Armor** guards 20 of 100 for each step: a full set of wood 20, copper 40, iron 60, tungsten 80 and diamond 100. Copper turns green as it wears. Chain and gold armor are gone.
+- **Clothes:** the leather hat, coat, pants and boots guard against the cold and powder snow, not against hits, and never wear out.
+- **The gold crown** guards as little as a wooden helmet. From 4.0, Raiders leave you be while you wear it.
+- **Signal flares** (a nitre, a coal or charcoal and a stick make 2): one goes up, hangs and burns red for half a minute, and the map shows it. TNT and gunpowder are gone.
+- **Ruby and tungsten** lie deep in the new land's shale, and small copper veins near the surface get you started. Ruby has no use until 6.0.
+- The pictures are plain recolours for now; their own drawings come with 1.9.8's art.
+
 ### 1.9.8, bars, beds and the night (built, not on main yet)
 - **Everything counts to 100.** Health, food, armor and air are smooth bars with a mark at every ten and a small picture each, in place of rows of hearts. On the PC a hit leaves a pale trail that shrinks away. The armor bar takes the colour of what you wear, piece by piece.
 - **Finer hits:** a zombie or skeleton has 100 health and hits for 15, a Vampire hits for 20, a wooden sword hits for 20, a stone one for 25 and an iron one for 30. A fall hurts 5 for each block past 3, half blocks counted. Full armor still takes four fifths off a hit.

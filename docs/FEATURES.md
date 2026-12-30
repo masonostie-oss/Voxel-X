@@ -3,6 +3,15 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.9.8, tools, armor and ores (branch gear-1.9.8, on top of rules-1.9.8 and terrain-12)
+- **Items** (core/items.c): `TIER_WOOD` to `TIER_DIAMOND`; each material's pickaxe, `*_SAW`, shovel and sword in that order (`tools` rows), speeds 2, 4, 6, 7, 9 and uses 59, 160, 250, 2000, 1561. Armor ids run leather, wood, copper, iron, tungsten, diamond, four pieces each, then `I_GOLD_CROWN`; `ItemInfo.speed` of armor is its material, and `sim_armor_piece` gives a fifth of `ARMOR_NUMBERS` for each step. Leather has no uses, so it never wears.
+- **Mining order:** `BLOCKS[].tier` in core/blocks.c. Every shale block and ore needs copper or better.
+- **Shovel, shears, saw** (sim.c `farm_use`, `do_place`, `fell_ok`). `ACH_HOE` comes from tilling, `ACH_BETTER_PICK` from a copper pickaxe.
+- **Flare** (mob.c `flare_fire`, `flare_tick`): an `Arrow` with `ARROW_FLARE`; `pad` 1 once it hangs; `FLARE_TICKS` 700; gone past 160 blocks from the player. `map_cross` shows it.
+- **Copper's green:** `copper_stage` (0 to 3), `armor_rgb`, `item_armor_icon`; slots, the bar and the player's figure use them.
+- **TNT** has no item, recipe or drop any more. Its block and blast code stay for what bursts in the Molten Realm and for the tests.
+- **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 28.** 1,559 of 2,048 block kinds used. **Checks:** test_gear198.
+
 ## Voxel X 1.9.8, bars, beds and the night
 - **Scale:** `HEALTH_MAX` and `FOOD_MAX` 100 (were 20): every hit, health, food and armor number is five times what it was, in core/numbers.h. Healing gives a point every `HEAL_EVERY` 16 ticks for `HEAL_TIRED` 60; starving takes `STARVE_HURT` 5 every `STARVE_EVERY` 80. `rules_fall` works in fixed point. `armor_cut` works in 125ths (100 points = 80 %).
 - **Bars** (app.c `bar_draw`, `bars_step`, `draw_status`): 80 pixels for 100 points, a mark every 8, a 7 x 7 picture (`BAR_ICON`). The PC's glide in about an eighth of a second and keep `A.bar_trail`; the DSi's go in steps of two pixels (`DS_BAR`), so its top screen redraws only when they show a change. `sim_armor_piece` gives each piece's share of the armor bar.

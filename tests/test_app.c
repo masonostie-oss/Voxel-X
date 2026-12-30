@@ -2381,7 +2381,7 @@ static void item_screens(void)
     at_table(w, s);
     frame(NULL);
     tap(80, 75);                                     /* the axe beside it, then back */
-    CHECK(app_item_shown() == I_IRON_AXE && !inv_count(&s->inv, I_IRON_AXE));
+    CHECK(app_item_shown() == I_IRON_SAW && !inv_count(&s->inv, I_IRON_SAW));
     tap(60, 75);
     CHECK(!inv_count(&s->inv, I_IRON_PICK));
     tap(60, 75);
@@ -2540,7 +2540,7 @@ static void test_bars198_app(const Platform *p)
     load_world();
     s = app_sim();
     CHECK(!s->creative && s->health == 100 && s->food == 100);
-    for (i = 0; i < ARMOR_N; i++) { s->armor[i].item = (item_t)((i & 1 ? I_DIAMOND_HELMET : I_GOLD_HELMET) + i); s->armor[i].count = 1; }
+    for (i = 0; i < ARMOR_N; i++) { s->armor[i].item = (item_t)((i & 1 ? I_DIAMOND_HELMET : I_TUNGSTEN_HELMET) + i); s->armor[i].count = 1; }
     s->health = 45; s->food = 70; s->tired = 0;
     if (!is_ds) {                                    /* the PC's glide there, and the hit's trail shrinks after it */
         frame(NULL);
@@ -2552,7 +2552,7 @@ static void test_bars198_app(const Platform *p)
     dump("build/t_app/bars.raw", top_px);
     printf("  bars: health %d, food %d, armor %d (of 80 pixels)\n", bar_len(&top, hx + 8, hy, 0), bar_len(&top, is_ds ? fx + 8 : fx, fy, !is_ds), bar_len(&top, hx + 8, ay, 0));
     CHECK(bar_len(&top, hx + 8, hy, 0) == 36 && bar_len(&top, is_ds ? fx + 8 : fx, fy, !is_ds) >= 55);
-    CHECK(bar_len(&top, hx + 8, ay, 0) == 80);
+    CHECK(bar_len(&top, hx + 8, ay, 0) >= 72 && bar_len(&top, hx + 8, ay, 0) <= 74);           /* two pieces of tungsten, two of diamond: 91 */
     memset(s->armor, 0, sizeof(s->armor));
     s->health = 100; s->food = 100;
 

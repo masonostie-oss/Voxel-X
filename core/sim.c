@@ -894,7 +894,7 @@ int sim_armor_piece(const Sim *s, int i)
     const Slot *k = &s->armor[i];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     if (!t || t->tool != TOOL_ARMOR || !t->uses) return 0;
-    return (ARMOR_PTS[i] * (t->uses - k->used) + t->uses - 1) / t->uses;
+    return (ARMOR_PTS[i] * t->speed * (t->uses - k->used) / 5 + t->uses - 1) / t->uses;   /* 1.9.8: a fifth of it a material */
 }
 int sim_armor(const Sim *s)
 {
@@ -912,7 +912,7 @@ static int armor_cut(Sim *s, int dmg)
     for (i = 0; i < ARMOR_N; i++) {
         Slot *k = &s->armor[i];
         const ItemInfo *t = k->count ? item_info(k->item) : NULL;
-        if (!t || t->tool != TOOL_ARMOR) continue;
+        if (!t || t->tool != TOOL_ARMOR || !t->uses) continue;   /* 1.9.8: clothes don't wear */
         if (k->used >= t->uses) continue;               /* 1.6.4: worn through, it stays on but protects nothing */
         k->used = (uint16_t)(k->used + wear_by);
         if (k->used >= t->uses) k->used = t->uses;
@@ -1011,7 +1011,7 @@ static void wear(Sim *s, uint32_t *ev)
 static void dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N])
 {
     static const struct { item_t it; uint8_t most, weight; } LOOT[] = {
-        { I_IRON_INGOT, 4, 10 }, { I_GUNPOWDER, 4, 10 }, { I_STRING, 4, 10 }, { I_BONE, 4, 10 },
+        { I_IRON_INGOT, 4, 10 }, { I_NITRE, 4, 10 }, { I_STRING, 4, 10 }, { I_BONE, 4, 10 },
         { I_APPLE, 3, 8 }, { I_BUCKET, 1, 6 }, { I_COAL, 6, 8 }, { I_ARROW, 8, 6 }, { I_GOLD_INGOT, 2, 3 },
         { I_DIAMOND, 1, 1 }, { I_SADDLE, 1, 4 } };   /* 0.6.1: saddles */
     uint32_t h = (uint32_t)seed ^ ((uint32_t)x * 0x9E3779B1u) ^ ((uint32_t)y * 0x85EBCA6Bu) ^ ((uint32_t)z * 0xC2B2AE35u) ^ (uint32_t)(seed >> 32);
@@ -1357,7 +1357,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         sim_drop_item(s, cx, cy, cz, (item_t)WOOD_BLOCK(WOOD_OF(state_base(id)), WP_SAPLING), 1);
     }
     s->tired = (uint16_t)(s->tired + 30);
-    if (tool && (tool->tool == TOOL_PICK || tool->tool == TOOL_AXE || tool->tool == TOOL_SHOVEL || tool->tool == TOOL_SWORD
+    if (tool && (tool->tool == TOOL_PICK || tool->tool == TOOL_SAW || tool->tool == TOOL_SHOVEL || tool->tool == TOOL_SWORD
                  || tool->tool == TOOL_SHEARS)) wear(s, &ev);   /* 0.8.3: only tools wear by digging, not held armor, a bow or a rod */
     return ev;
 }
@@ -1395,11 +1395,11 @@ static uint16_t fell_need(uint16_t one, int n)        /* one log's time, and a q
     uint32_t t = one + (uint32_t)one * (uint32_t)(n - 1) / 4;
     return (uint16_t)(t > 120 ? 120 : t);
 }
-static int fell_ok(const Sim *s, const SimIn *in, int n)  /* an axe with wear left for every log, not sneaking */
+static int fell_ok(const Sim *s, const SimIn *in, int n)  /* a saw (1.9.8: was an axe) with wear left for every log, not sneaking */
 {
     const Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
-    if (n < 2 || in->down || !t || t->tool != TOOL_AXE) return 0;
+    if (n < 2 || in->down || !t || t->tool != TOOL_SAW) return 0;
     return s->creative || !t->uses || k->used + n <= t->uses;
 }
 static uint32_t fell_tree(World *w, Sim *s, int n)
@@ -1665,6 +1665,7 @@ static uint32_t eat_cake(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_
 /* a hoe tills grass or dirt, seeds go on farmland, bone meal ripens wheat or grows a sapling.
  * Returns 1 if the click was used, with its events in *ev */
 static bid_t cocoa_up(bid_t id);
+static bid_t cocoa_age(bid_t id, int age);
 /* 1.7.4: a berry bush of that age; bamboo grows on its top, up to 10 to 14 tall by where it stands */
 static bid_t berry_state(int age)
 {
@@ -1685,7 +1686,7 @@ static int bamboo_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int n)
     return grew;
 }
 
-static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint32_t *ev)
+static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, int down, uint32_t *ev)
 {
     bid_t there = world_get(w, r->x, r->y, r->z), above = world_get(w, r->x, r->y + 1, r->z);
     int base = state_base(there);
@@ -1710,7 +1711,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         wear(s, ev);
         return 1;
     }
-    if (t && t->tool == TOOL_AXE && (IS_LOG(base) || IS_BARK(base))) {   /* 1.4: strip the bark (1.5: of bark too) */
+    if (t && t->tool == TOOL_SAW && (IS_LOG(base) || IS_BARK(base))) {   /* 1.4: strip the bark (1.5: of bark too) */
         bid_t to = WOOD_BLOCK(WOOD_OF(base), IS_BARK(base) ? WP_STRIPPED_BARK : WP_STRIPPED);
         if (BLOCKS[there].props) to = (bid_t)state_with(to, BLOCKS[there].props);   /* lying the same way */
         if (!set_block(w, s, r->x, r->y, r->z, to)) return 0;
@@ -1718,7 +1719,19 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         wear(s, ev);
         return 1;
     }
-    if (t && t->tool == TOOL_SHOVEL) {                  /* 1.4: a shovel flattens grass or dirt into a path */
+    if (t && t->tool == TOOL_SHEARS && ((base == B_WHEAT && BLOCKS[there].level >= 7) || (base == B_COCOA && BLOCKS[there].level >= 2))) {
+        int wheat = base == B_WHEAT, more = wheat ? (int)(rand_next(s) % 3) : 2;   /* 1.9.8: shears cut a ripe crop and leave one planted */
+        if (!set_block(w, s, r->x, r->y, r->z, wheat ? wheat_state(0) : cocoa_age(there, 0))) return 0;
+        if (!s->creative) {
+            if (wheat) sim_drop_item(s, FXI(r->x) + 2048, FXI(r->y) + 1024, FXI(r->z) + 2048, I_WHEAT, 1);
+            if (more) sim_drop_item(s, FXI(r->x) + 2048, FXI(r->y) + 1024, FXI(r->z) + 2048, wheat ? I_SEEDS : I_COCOA_BEANS, more);
+        }
+        sim_sound_block(s, SND_BREAK, there, r->x, r->y, r->z);
+        *ev = SIM_EV_PLACED;
+        wear(s, ev);
+        return 1;
+    }
+    if (t && t->tool == TOOL_SHOVEL && down) {   /* 1.4: a shovel flattens grass or dirt into a path (1.9.8: sneaking) */
         if ((base != B_GRASS && base != B_DIRT && base != B_PODZOL && base != B_COARSE_DIRT && base != B_ROOTED_DIRT && base != B_MYCELIUM)
             || above != B_AIR || r->py < r->y) return 0;
         if (!set_block(w, s, r->x, r->y, r->z, B_DIRT_PATH)) return 0;
@@ -1726,10 +1739,11 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, uint3
         wear(s, ev);
         return 1;
     }
-    if (t && t->tool == TOOL_HOE) {
-        if ((base != B_GRASS && base != B_DIRT && base != B_DIRT_PATH && base != B_COARSE_DIRT && base != B_ROOTED_DIRT)
-            || above != B_AIR || r->py < r->y) return 0;
-        if (!set_block(w, s, r->x, r->y, r->z, base == B_COARSE_DIRT || base == B_ROOTED_DIRT ? B_DIRT   /* 1.4: loosened first */
+    if (t && t->tool == TOOL_SHOVEL) {                  /* 1.9.8: the hoe's work: rough ground is loosened first, then tilled */
+        int rough = base == B_COARSE_DIRT || base == B_ROOTED_DIRT || base == B_PODZOL || base == B_MYCELIUM;
+        if ((base != B_GRASS && base != B_DIRT && base != B_DIRT_PATH && !rough) || above != B_AIR || r->py < r->y) return 0;
+        if (!rough) sim_achieve(s, ACH_HOE);
+        if (!set_block(w, s, r->x, r->y, r->z, rough ? B_DIRT
                                                : farmland_state(water_near(w, r->x, r->y, r->z)))) return 0;
         *ev = SIM_EV_PLACED;
         wear(s, ev);
@@ -1818,6 +1832,14 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
         if (!in->down && IS_TRAPDOOR(base)) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
         if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
+        if (base == B_CAMPFIRE && it && !SLOT_WORN(k) && item_info(it)->tool == TOOL_SHOVEL) {   /* 1.9.8: a shovel puts it out */
+            uint32_t cev = SIM_EV_PLACED;
+            if (!set_block(w, s, r.x, r.y, r.z, B_CAMPFIRE_OUT)) return 0;
+            sim_sound_block(s, SND_BREAK, there, r.x, r.y, r.z);
+            wear(s, &cev);
+            s->say = SAY_FIRE_OUT;
+            return cev;
+        }
         if (!in->down && (base == B_CAMPFIRE || base == B_CAMPFIRE_OUT)) return home_campfire(w, s, r.x, r.y, r.z, it);   /* 1.8.2 */
         if (base == B_GRAVE) return grave_use(w, s, r.x, r.y, r.z);   /* 1.8.4 */
         if (!in->down && IS_SIGN(base)) {   /* 0.9.7: dye, glow, or write again */
@@ -1863,13 +1885,14 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         return SIM_EV_PLACED;
     }
     if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET || it == I_POWDER_SNOW_BUCKET) return use_bucket(w, s, k, it, &r);
-    if (SLOT_WORN(k)) return 0;                         /* 1.6.4: a worn-out bow, rod, flint and steel or hoe does nothing */
+    if (SLOT_WORN(k)) return 0;                         /* 1.6.4: a worn-out bow, rod, flint and steel or shovel does nothing */
     if (it == I_BOW) return bow_shoot(s);
     if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s);
+    if (it == I_FLARE) return (in->press & SIM_PLACE) ? flare_fire(s) : 0;   /* 1.9.8 */
     if (it == I_FLINT_STEEL && r.hit) return fire_light(w, s, &r);   /* 0.7: a portal; 0.9: or fire */
-    if (it && r.hit) {                                  /* 0.8: hoes, seeds, bone meal */
+    if (it && r.hit) {                                  /* 0.8: tilling, seeds, bone meal */
         uint32_t fev = 0;
-        if (farm_use(w, s, k, it, &r, &fev)) return fev;
+        if (farm_use(w, s, k, it, &r, in->down, &fev)) return fev;
     }
     if (it == I_FISHING_ROD) return (in->press & SIM_PLACE) ? fish_use(w, s) : 0;   /* 0.8: cast, or reel in; a held button does not repeat */
     if (!r.hit) return eat(s);
@@ -2275,15 +2298,16 @@ static int spring_open(const World *w, int32_t x, int32_t y, int32_t z)
 }
 
 /* 1.5: cocoa a size up, and vines growing down */
-static bid_t cocoa_up(bid_t id)
+static bid_t cocoa_age(bid_t id, int age)
 {
     char p[32];
     const char *f = strstr(BLOCKS[id].props, "facing=");
     int n = 0;
     while (f && f[7 + n] && f[7 + n] != ',' && n < 8) n++;
-    snprintf(p, sizeof(p), "facing=%.*s,age=%d", n, f ? f + 7 : "south", BLOCKS[id].level + 1);
+    snprintf(p, sizeof(p), "facing=%.*s,age=%d", n, f ? f + 7 : "south", age);
     return (bid_t)state_with(B_COCOA, p);
 }
+static bid_t cocoa_up(bid_t id) { return cocoa_age(id, BLOCKS[id].level + 1); }
 static void vine_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     int n = 1;

@@ -1808,38 +1808,38 @@ static void test_gaps071(void)
 
     /* armor: cuts a creature's hit and wears; 0.9.7: and a fall, as in Beta */
     s.health = 100;
-    s.armor[0].item = I_IRON_HELMET; s.armor[0].count = 1;
-    s.armor[1].item = I_IRON_CHEST; s.armor[1].count = 1;
-    s.armor[2].item = I_IRON_LEGS; s.armor[2].count = 1;
-    s.armor[3].item = I_IRON_BOOTS; s.armor[3].count = 1;
-    CHECK(sim_armor(&s) == 100, "a full iron set is 100 points");
+    s.armor[0].item = I_DIAMOND_HELMET; s.armor[0].count = 1;
+    s.armor[1].item = I_DIAMOND_CHEST; s.armor[1].count = 1;
+    s.armor[2].item = I_DIAMOND_LEGS; s.armor[2].count = 1;
+    s.armor[3].item = I_DIAMOND_BOOTS; s.armor[3].count = 1;
+    CHECK(sim_armor(&s) == 100, "1.9.8: a full diamond set is 100 points");
     sim_hurt(&s, 50, HURT_MOB + MOB_ZOMBIE);
     CHECK(s.health == 90 && s.armor[1].used == 2, "armor takes 80% of a hit and wears");
     before = s.health;
     sim_hurt(&s, 25, HURT_FALL);
     CHECK(s.health == before - 5, "0.9.7: armor takes 80% of a fall too");
-    s.armor[3].used = (uint16_t)(item_info(I_IRON_BOOTS)->uses - 1);
+    s.armor[3].used = (uint16_t)(item_info(I_DIAMOND_BOOTS)->uses - 1);
     sim_hurt(&s, 20, HURT_SHOT);
-    CHECK(s.armor[3].count && s.armor[3].used == item_info(I_IRON_BOOTS)->uses && sim_armor(&s) == 85, "1.6.4: worn-out boots stay on and protect nothing");
+    CHECK(s.armor[3].count && s.armor[3].used == item_info(I_DIAMOND_BOOTS)->uses && sim_armor(&s) == 85, "1.6.4: worn-out boots stay on and protect nothing");
     sim_hurt(&s, 20, HURT_SHOT);
-    CHECK(s.armor[3].used == item_info(I_IRON_BOOTS)->uses, "and wear no further");
+    CHECK(s.armor[3].used == item_info(I_DIAMOND_BOOTS)->uses, "and wear no further");
     memset(&s.armor[3], 0, sizeof(s.armor[3]));        /* taken off */
-    CHECK(item_info(I_LEATHER_HELMET)->uses == 33 && item_info(I_DIAMOND_CHEST)->uses == 384, "wear as in Beta");
+    CHECK(!item_info(I_LEATHER_HELMET)->uses && item_info(I_DIAMOND_CHEST)->uses == 448, "1.9.8: clothes don't wear out");
     /* only the right piece goes in each armor slot */
-    s.inv.s[5].item = I_GOLD_BOOTS; s.inv.s[5].count = 1;
+    s.inv.s[5].item = I_TUNGSTEN_BOOTS; s.inv.s[5].count = 1;
     s.inv.s[6].item = B_DIRT; s.inv.s[6].count = 3;
     memset(&in, 0, sizeof(in)); in.held = SIM_PAUSED;
     in.op = OP_MOVE; in.a = 6; in.b = SLOT_ARMOR + 3; sim_step(w, &s, &in);
     CHECK(!s.armor[3].count, "dirt is not boots");
     in.a = 5; sim_step(w, &s, &in);
-    CHECK(s.armor[3].item == I_GOLD_BOOTS && !s.inv.s[5].count, "boots go on the feet");
-    in.a = 5; in.b = SLOT_ARMOR; s.inv.s[5].item = I_GOLD_LEGS; s.inv.s[5].count = 1; sim_step(w, &s, &in);
-    CHECK(s.armor[0].item == I_IRON_HELMET, "leggings are not a helmet");
+    CHECK(s.armor[3].item == I_TUNGSTEN_BOOTS && !s.inv.s[5].count, "boots go on the feet");
+    in.a = 5; in.b = SLOT_ARMOR; s.inv.s[5].item = I_TUNGSTEN_LEGS; s.inv.s[5].count = 1; sim_step(w, &s, &in);
+    CHECK(s.armor[0].item == I_DIAMOND_HELMET, "leggings are not a helmet");
     memset(&in, 0, sizeof(in));
     /* the pack keeps it */
     sim_pack(&s, buf);
     sim_unpack(&t, buf);
-    CHECK(sim_digest(&t) == sim_digest(&s) && t.armor[3].item == I_GOLD_BOOTS, "armor packs and unpacks");
+    CHECK(sim_digest(&t) == sim_digest(&s) && t.armor[3].item == I_TUNGSTEN_BOOTS, "armor packs and unpacks");
 
     /* uses for old blocks, ore blocks, slabs, the iron door */
     CHECK(recipe_for(B_BRICK, 1) == 19 && RECIPES[19].in[0] == I_BRICK, "bricks come from fired clay, at the old number");
@@ -2403,14 +2403,13 @@ static void test_home08(void)
     memset(&s.inv, 0, sizeof(s.inv));
     step_n(w, &s, &in, 2);
     CHECK(dig_out(w, &s, &in, 8, 101, 7) && count_item(&s, I_BOOK) == 3 && !count_item(&s, B_BOOKSHELF), "a bookshelf gives three books");
-    CHECK(RECIPES[96].out == B_SPRUCE_PLATE && RECIPE_N >= 104, "the older recipes keep their numbers");
-    k = recipe_of(B_LADDER);  CHECK(k > 96 && RECIPES[k].nout == 2 && RECIPES[k].in[0] == I_STICK && RECIPES[k].n[0] == 7, "ladder recipe");
-    k = recipe_of(B_FENCE);   CHECK(k > 96 && RECIPES[k].nout == 2 && RECIPES[k].n[0] == 6, "fence recipe");
-    k = recipe_of(B_TRAPDOOR); CHECK(k > 96 && RECIPES[k].nout == 2 && RECIPES[k].in[0] == B_PLANKS && RECIPES[k].n[0] == 6, "trapdoor recipe");
-    k = recipe_of(I_BOOK);    CHECK(k > 96 && RECIPES[k].in[0] == I_PAPER && RECIPES[k].n[0] == 3 && !RECIPES[k].table, "book recipe");
-    k = recipe_of(B_BOOKSHELF); CHECK(k > 96 && RECIPES[k].n[0] == 6 && RECIPES[k].in[1] == I_BOOK && RECIPES[k].n[1] == 3, "bookshelf recipe");
-    k = recipe_of(B_BED);     CHECK(k > 96 && RECIPES[k].in[0] == B_WOOL && RECIPES[k].n[0] == 3 && RECIPES[k].n[1] == 3, "bed recipe");
-    k = recipe_of(B_PAINTING); CHECK(k > 96 && RECIPES[k].n[0] == 8 && RECIPES[k].in[1] == B_WOOL, "painting recipe");
+    k = recipe_of(B_LADDER);  CHECK(k >= 0 && RECIPES[k].nout == 2 && RECIPES[k].in[0] == I_STICK && RECIPES[k].n[0] == 7, "ladder recipe");
+    k = recipe_of(B_FENCE);   CHECK(k >= 0 && RECIPES[k].nout == 2 && RECIPES[k].n[0] == 6, "fence recipe");
+    k = recipe_of(B_TRAPDOOR); CHECK(k >= 0 && RECIPES[k].nout == 2 && RECIPES[k].in[0] == B_PLANKS && RECIPES[k].n[0] == 6, "trapdoor recipe");
+    k = recipe_of(I_BOOK);    CHECK(k >= 0 && RECIPES[k].in[0] == I_PAPER && RECIPES[k].n[0] == 3 && !RECIPES[k].table, "book recipe");
+    k = recipe_of(B_BOOKSHELF); CHECK(k >= 0 && RECIPES[k].n[0] == 6 && RECIPES[k].in[1] == I_BOOK && RECIPES[k].n[1] == 3, "bookshelf recipe");
+    k = recipe_of(B_BED);     CHECK(k >= 0 && RECIPES[k].in[0] == B_WOOL && RECIPES[k].n[0] == 3 && RECIPES[k].n[1] == 3, "bed recipe");
+    k = recipe_of(B_PAINTING); CHECK(k >= 0 && RECIPES[k].n[0] == 8 && RECIPES[k].in[1] == B_WOOL, "painting recipe");
     {
         Inventory inv;
         memset(&inv, 0, sizeof(inv));
@@ -2671,7 +2670,7 @@ static void test_left081(void)
     {
         Inventory inv;
         r = recipe_for(B_BROWN_WOOL, 1);
-        CHECK(r == 147, "the brown wool recipe keeps its number (the last of 0.8.1; 0.9 adds after it)");
+        CHECK(r >= 0, "there is a brown wool recipe");
         memset(&inv, 0, sizeof(inv));
         slots_add(inv.s, INV_N, I_COCOA_BEANS, 1); slots_add(inv.s, INV_N, B_BROWN_WOOL, 2);
         CHECK(!can_craft(&inv, r), "brown wool cannot be dyed brown");
@@ -2711,7 +2710,7 @@ static void test_left081(void)
             chests++; cocoa += here; with += here > 0;
         }
         printf("  0.8.1 dungeon chests: %d cocoa beans in %d of %d chests, other loot %08X (1.5: %d new saplings and lily pads)\n", cocoa, with, chests, (unsigned)h, new15);
-        CHECK(h == 0xFDA87517u, "dungeon chests hold all they held before 0.8.1");
+        CHECK(h == 0xF76EE917u,   /* 1.9.8: was FDA87517, nitre where gunpowder was and items numbered anew */ "dungeon chests hold all they held before 0.8.1");
         CHECK(!odd && with > chests / 4 && with < chests * 3 / 4, "about half of dungeon chests have a cocoa bean or two");
     }
 #undef STAND
@@ -3783,16 +3782,9 @@ static void test_fire09(void)
         }
         CHECK(!magenta && clear[0] > 30 && clear[0] < 200 && !clear[1] && !clear[2] && !clear[3], "fire and TNT are drawn");
     }
-    r = recipe_of(B_TNT);
-    CHECK(r >= 0 && RECIPES[r].table && RECIPES[r].nout == 1 && RECIPES[r].in[0] == I_GUNPOWDER && RECIPES[r].n[0] == 5
-          && RECIPES[r].in[1] == B_SAND && RECIPES[r].n[1] == 4, "TNT: 5 gunpowder and 4 sand at a table");
-    {
-        static const item_t C[4] = { I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS };
-        static const uint8_t N[4] = { 5, 8, 7, 4 };
-        for (k = 0, n = 0; k < 4; k++) n += (r = recipe_of(C[k])) >= 0 && RECIPES[r].in[0] == B_FIRE && RECIPES[r].n[0] == N[k];
-        for (k = 0; CREATIVE_ITEMS[k]; k++) n += CREATIVE_ITEMS[k] == B_FIRE ? 10 : 0;
-        CHECK(n == 4, "chain armor is made of fire, as in Beta, and fire is not in the creative list");
-    }
+    CHECK(recipe_of(B_TNT) < 0 && !item_info(B_TNT)->stack, "1.9.8: TNT can't be made or taken");
+    for (k = 0, n = 0; CREATIVE_ITEMS[k]; k++) n += CREATIVE_ITEMS[k] == B_FIRE || CREATIVE_ITEMS[k] == B_TNT;
+    CHECK(!n, "neither fire nor TNT is in the creative list");
 
     /* 2. flint and steel lights fire on the floor; on stone it burns out, on netherrack it never does */
     s.inv.s[0].item = I_FLINT_STEEL; s.inv.s[0].count = 1; in.sel = 0;
@@ -5840,10 +5832,10 @@ static void test_tex096(void)
                                  T_BOOKSHELF, T_TNT_SIDE, T_NOTE_BLOCK, T_STONE_BRICKS, T_CHISELED_STONE_BRICKS, T_TERRACOTTA,   /* 1.4 */
                                  T_DYED_TERRACOTTA + 15, T_CUT_SANDSTONE, T_CHISELED_RED_SANDSTONE, T_PODZOL_SIDE, T_ROOTED_DIRT,
                                  T_PATH_TOP, T_STRIPPED_SPRUCE, T_STRIPPED_OAK_TOP };
-    static const item_t TOOLS[5][5] = {
-        { I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_HOE, I_WOOD_SWORD }, { I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_HOE, I_STONE_SWORD },
-        { I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD }, { I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD },
-        { I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD } };
+    static const item_t TOOLS[5][4] = {
+        { I_WOOD_PICK, I_WOOD_SAW, I_WOOD_SHOVEL, I_WOOD_SWORD }, { I_COPPER_PICK, I_COPPER_SAW, I_COPPER_SHOVEL, I_COPPER_SWORD },
+        { I_IRON_PICK, I_IRON_SAW, I_IRON_SHOVEL, I_IRON_SWORD }, { I_TUNGSTEN_PICK, I_TUNGSTEN_SAW, I_TUNGSTEN_SHOVEL, I_TUNGSTEN_SWORD },
+        { I_DIAMOND_PICK, I_DIAMOND_SAW, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD } };
     uint32_t sum = 0, sum13 = 0, sum14 = 0, sum15 = 0;   /* 1.3: the textures and icons from 1.3 on have a checksum of their own (1.4's too) */
     int t, i, j, k, m, flat = 0, magenta = 0, clear_ok = 1, solid_ok = 1, empty = 0, alike = 0, tint_ok = 1;
     for (t = 0; t < T_COUNT; t++) {                     /* some variety in every texture: at least 4 colours (3 for thin ones) */
@@ -5885,7 +5877,7 @@ static void test_tex096(void)
         }
         if (on < 8 || n < 2 || (n < 3 && t != I_STRING && t != I_STICK)) { empty++; printf("  icon %d: %d texels, %d colours\n", t, on, n); }
     }
-    for (m = 0; m < 5; m++) for (i = 0; i < 5; i++) for (j = i + 1; j < 5; j++) {   /* each tool's shape differs from the others' */
+    for (m = 0; m < 5; m++) for (i = 0; i < 4; i++) for (j = i + 1; j < 4; j++) {   /* each tool's shape differs from the others' */
         int d = 0;
         item_icon(TOOLS[m][i], a);
         item_icon(TOOLS[m][j], b);
@@ -5907,7 +5899,7 @@ static void test_tex096(void)
     CHECK(!magenta && !flat, "every texture is drawn, none a flat colour");
     CHECK(clear_ok && solid_ok, "cut-out textures keep see-through texels; whole cubes have none");
     CHECK(!empty, "every item has an icon with some shading");
-    CHECK(!alike && m > 40, "pickaxe, axe, shovel, hoe and sword icons differ; coal and charcoal differ");
+    CHECK(!alike && m > 40, "pickaxe, saw, shovel and sword icons differ; coal and charcoal differ");
     CHECK(tint_ok && k == 8 && tex_tinted(T_GRASS_TOP) == 1   /* 1.7.4: and long grass and large fern, both halves */ && tex_tinted(T_LEAVES) == 2 && !tex_tinted(T_BIRCH_LEAVES)
           && !tex_tinted(T_GRASS_SIDE), "grass top, tall grass, fern and oak leaves are the tinted ones, pale grey-green");
     tex_generate(T_DOOR_LOW, a);
@@ -5921,7 +5913,8 @@ static void test_tex096(void)
      * 1.3.2: was 98134CE9 (1.3's own 1C50D924); stone (and the ores on it), dirt, sand, clay, wool, farmland, obsidian
      * and Ashstone were redrawn clearer.
      * 1.4: was 88625BCF (1.3's own 1047D2C1); stone and dirt drawn finer, and the ores on stone with them */
-    CHECK(sum == 0xE669636Cu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+    /* 1.9.8: was E669636C; five materials, the saw, no hoes, armor in new colours, the flare */
+    CHECK(sum == 0x70E164C8u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
     CHECK(sum13 == SUM13_PIN, "1.3's textures and icons are the ones pinned");
     CHECK(sum14 == SUM14_PIN, "1.4's textures are the ones pinned");
 }
@@ -5990,7 +5983,7 @@ static void test_rules097(void)
 
     /* 2. armour: everything but starving, as in Beta */
     sim_set_difficulty(&s, DIFF_NORMAL);
-    s.armor[0].item = I_IRON_HELMET; s.armor[1].item = I_IRON_CHEST; s.armor[2].item = I_IRON_LEGS; s.armor[3].item = I_IRON_BOOTS;
+    s.armor[0].item = I_DIAMOND_HELMET; s.armor[1].item = I_DIAMOND_CHEST; s.armor[2].item = I_DIAMOND_LEGS; s.armor[3].item = I_DIAMOND_BOOTS;
     for (i = 0; i < ARMOR_N; i++) { s.armor[i].count = 1; s.armor[i].used = 0; }
     s.armor_carry = 0;
     s.health = 100; sim_hurt(&s, 50, HURT_LAVA);  ok = s.health == 90;
@@ -6343,7 +6336,6 @@ static void test_signs08(void)
     CHECK(item_info(I_RAW_FISH)->smelt == I_COOKED_FISH && item_info(I_COOKED_FISH)->food > item_info(I_RAW_FISH)->food, "fish cooks and feeds");
 
     /* the recipes, appended after the old ones */
-    CHECK(RECIPES[96].out == B_SPRUCE_PLATE && RECIPE_N > 97, "0.8's recipes come last");
     r = recipe_for(B_SIGN, 3);
     CHECK(r >= 0 && RECIPES[r].table && RECIPES[r].n[0] == 6 && RECIPES[r].in[1] == I_STICK, "6 planks and a stick make 3 signs");
     r = recipe_for(I_FISHING_ROD, 1);
@@ -6460,18 +6452,18 @@ static void test_farm08(void)
     STAND(8, 8);
     step_n(w, &s, &in, 2);
     in.pitch = -PITCH_MAX;
-    s.inv.s[0].item = I_WOOD_HOE; s.inv.s[0].count = 1;
+    s.inv.s[0].item = I_WOOD_SHOVEL; s.inv.s[0].count = 1;
     s.inv.s[1].item = I_SEEDS; s.inv.s[1].count = 10;
     s.inv.s[2].item = I_BONE_MEAL; s.inv.s[2].count = 5;
 
     /* a hoe tills grass or dirt with air over it, and wears */
     world_set(w, 8, 100, 8, B_GRASS);
     CLICK(0);
-    CHECK(state_base(world_get(w, 8, 100, 8)) == B_FARMLAND && s.inv.s[0].used == 1 && (ev & SIM_EV_PLACED), "a hoe tills grass into farmland");
+    CHECK(state_base(world_get(w, 8, 100, 8)) == B_FARMLAND && s.inv.s[0].used == 1 && (ev & SIM_EV_PLACED), "1.9.8: a shovel tills grass into farmland");
     CHECK(world_get(w, 8, 100, 8) == B_FARMLAND, "farmland far from water is dry");
     STAND(9, 8); world_set(w, 9, 100, 8, B_STONE);
     CLICK(0);
-    CHECK(world_get(w, 9, 100, 8) == B_STONE && s.inv.s[0].used == 1, "a hoe does nothing to stone");
+    CHECK(world_get(w, 9, 100, 8) == B_STONE && s.inv.s[0].used == 1, "a shovel does nothing to stone");
     world_set(w, 10, 100, 8, B_DIRT); world_set(w, 10, 101, 8, B_STONE);
     STAND(8, 8);
     CHECK(BLOCKS[B_FARMLAND].solid && SHAPES[BLOCKS[B_FARMLAND].shape].n == 1, "farmland is a whole block");
@@ -6614,7 +6606,7 @@ static void test_farm08(void)
         Inventory inv;
         static const item_t OUT[][2] = { { I_ROSE_RED, 2 }, { I_DANDELION_YELLOW, 2 }, { I_BONE_MEAL, 3 }, { I_ORANGE_DYE, 2 }, { I_PINK_DYE, 2 },
             { I_LIME_DYE, 2 }, { I_GRAY_DYE, 2 }, { I_LIGHT_GRAY_DYE, 3 }, { I_LIGHT_BLUE_DYE, 2 }, { I_CYAN_DYE, 2 }, { I_PURPLE_DYE, 2 }, { I_MAGENTA_DYE, 2 },
-            { I_WOOD_HOE, 1 }, { I_STONE_HOE, 1 }, { I_IRON_HOE, 1 }, { I_GOLD_HOE, 1 }, { I_DIAMOND_HOE, 1 }, { I_BREAD, 1 }, { B_CAKE, 1 }, { I_GOLDEN_APPLE, 1 } };
+            { I_BREAD, 1 }, { B_CAKE, 1 }, { I_GOLDEN_APPLE, 1 } };
         for (i = 0, ok = 1; i < (int)(sizeof(OUT) / sizeof(OUT[0])); i++) if (recipe_for(OUT[i][0], OUT[i][1]) < 0) { ok = 0; printf("  no recipe for %d\n", OUT[i][0]); }
         CHECK(ok, "the 0.8 recipes are there");
         r = recipe_for(I_ORANGE_DYE, 2);
@@ -6681,7 +6673,7 @@ static void test_farm08(void)
     /* icons: every new item draws something */
     {
         static uint16_t px16[256];
-        static const item_t NEW[] = { I_WOOD_HOE, I_GOLD_HOE, I_DIAMOND_HOE, I_SEEDS, I_WHEAT, I_BREAD, I_GOLDEN_APPLE, I_BONE_MEAL,
+        static const item_t NEW[] = { I_SEEDS, I_WHEAT, I_BREAD, I_GOLDEN_APPLE, I_BONE_MEAL,
                                       I_ROSE_RED, I_CACTUS_GREEN, I_ORANGE_DYE, I_MAGENTA_DYE };
         int k, n;
         for (k = 0, ok = 1; k < (int)(sizeof(NEW) / sizeof(NEW[0])); k++) {
@@ -7142,9 +7134,9 @@ static void test_stones13(void)
           && item_info(B_COBBLED_DEEPSLATE)->smelt == B_DEEPSLATE && item_info(B_COAL_BLOCK)->burn == 16000,
           "raw metal smelts to ingots, cobbled shale to shale, and a coal block burns as nine coal");
     {
-        int r = recipe_for(I_GUNPOWDER, 2);
-        CHECK(r >= 0 && RECIPES[r].in[0] == I_NITRE && RECIPES[r].in[1] == I_CHARCOAL && !RECIPES[r].table,
-              "gunpowder from nitre and charcoal, by hand");
+        int r = recipe_for(I_FLARE, 2);
+        CHECK(r >= 0 && RECIPES[r].in[0] == I_NITRE && RECIPES[r].in[2] == I_STICK && !RECIPES[r].table,
+              "1.9.8: signal flares from nitre, by hand");
         CHECK(recipe_for(I_SPYGLASS, 1) >= 0 && recipe_for(B_TINTED_GLASS, 2) >= 0 && recipe_for(B_DEEPSLATE_TILES, 4) >= 0
               && recipe_for(B_POLISHED_GRANITE, 4) >= 0 && recipe_for(B_COPPER_BLOCK, 1) >= 0 && recipe_for(I_EMERALD, 9) >= 0,
               "spyglass, tinted glass, shale tiles, polished granite and the metal blocks have recipes");
@@ -7254,18 +7246,20 @@ static void test_shapes14(void)
         bid_t lx = (bid_t)state_with(B_BIRCH_LOG, "axis=x");
         int stripped, path, back, loose;
         world_set(w, 10, 101, 5, lx);
-        use_on(w, &s, &in, I_IRON_AXE, 10, 101, 5);
+        use_on(w, &s, &in, I_IRON_SAW, 10, 101, 5);
         stripped = world_get(w, 10, 101, 5) == state_with(B_STRIPPED_BIRCH_LOG, "axis=x");
         world_set(w, 6, 100, 4, B_GRASS);
+        in.down = 1;
         use_on(w, &s, &in, I_IRON_SHOVEL, 6, 100, 4);
+        in.down = 0;
         path = world_get(w, 6, 100, 4) == B_DIRT_PATH;
         sim_set_block(w, &s, 6, 101, 4, B_STONE);
         step_n(w, &s, &in, 4);
         back = world_get(w, 6, 100, 4) == B_DIRT;
         world_set(w, 7, 100, 6, B_COARSE_DIRT);
-        use_on(w, &s, &in, I_IRON_HOE, 7, 100, 6);
+        use_on(w, &s, &in, I_IRON_SHOVEL, 7, 100, 6);
         loose = world_get(w, 7, 100, 6) == B_DIRT;
-        CHECK(stripped && path && back && loose, "1.4: axe strips a log the way it lies, shovel makes a path (covered: dirt), hoe loosens");
+        CHECK(stripped && path && back && loose, "1.4: axe strips a log the way it lies, a sneaking shovel makes a path (covered: dirt), and loosens");
     }
     free(w);
 }
@@ -7456,7 +7450,7 @@ static void test_tools164(void)
     s.inv.s[1].item = I_DIAMOND; s.inv.s[1].count = 5;
     ev = sim_step(w, &s, &in);
     CHECK((ev & SIM_EV_CRAFTED) && !s.inv.s[0].used && s.inv.s[1].count == 4, "1.6.4: a diamond mends a sword");
-    s.inv.s[0].item = I_WOOD_AXE; s.inv.s[0].used = item_info(I_WOOD_AXE)->uses;
+    s.inv.s[0].item = I_WOOD_SAW; s.inv.s[0].used = item_info(I_WOOD_SAW)->uses;
     s.inv.s[1].item = B_BIRCH_PLANKS; s.inv.s[1].count = 5;
     ev = sim_step(w, &s, &in);
     CHECK((ev & SIM_EV_CRAFTED) && !s.inv.s[0].used && s.inv.s[1].count == 3, "1.6.4: 2 birch planks mend a wooden axe");
@@ -9368,14 +9362,14 @@ static void test_woods15(void)
     s.pl.x = FXI(2) + 2048; s.pl.z = FXI(2) + 2048;
     n = small;
     memset(s.drop, 0, sizeof(s.drop));
-    s.inv.s[0].item = I_IRON_AXE; s.inv.s[0].count = 1; s.inv.s[0].used = 0; in.sel = 0;
+    s.inv.s[0].item = I_IRON_SAW; s.inv.s[0].count = 1; s.inv.s[0].used = 0; in.sel = 0;
     dig_out(w, &s, &in, 0, 101, 0);
     step_n(w, &s, &in, 4);
     felled = n - logs_in(w, B_JUNGLE_LOG, -2, -2, 2, 2);
     sim_set_block(w, &s, 6, 101, 6, (bid_t)state_with(B_LOG, "axis=y,placed=true"));
     sim_set_block(w, &s, 6, 102, 6, (bid_t)state_with(B_LOG, "axis=y,placed=true"));
     for (i = 0; i < 9; i++) sim_set_block(w, &s, 5 + i % 3, 103, 5 + i / 3, B_LEAVES);
-    s.inv.s[0].item = I_IRON_AXE; s.inv.s[0].count = 1; in.sel = 0;
+    s.inv.s[0].item = I_IRON_SAW; s.inv.s[0].count = 1; in.sel = 0;
     dig_out(w, &s, &in, 6, 101, 6);
     kept_placed = state_base(world_get(w, 6, 102, 6)) == B_LOG;
     printf("  woods 1.5: felled %d of %d logs, %d jungle logs picked up or lying, the axe used %d\n", felled, n, count_item(&s, B_JUNGLE_LOG), s.inv.s[0].used);
@@ -9645,7 +9639,7 @@ static void test_bars198(void)
     for (i = 0, ok = 1; i < (int)(sizeof(FALL) / sizeof(FALL[0])); i++) ok &= rules_fall(FALL[i].quarters * 1024) == FALL[i].hurt;
     CHECK(ok, "1.9.8: a fall hurts 5 a block past 3, and smoothly in between");
     /* a hit through armor half worn: the bar goes down with the wear, and the cut with it */
-    s.armor[1].item = I_IRON_CHEST; s.armor[1].count = 1; s.armor[1].used = (uint16_t)(item_info(I_IRON_CHEST)->uses / 2);
+    s.armor[1].item = I_DIAMOND_CHEST; s.armor[1].count = 1; s.armor[1].used = (uint16_t)(item_info(I_DIAMOND_CHEST)->uses / 2);
     k = sim_armor(&s); s.armor_carry = 0; s.health = 100; sim_hurt(&s, 50, HURT_MOB + MOB_ZOMBIE);
     CHECK(k == 20 && s.health == 58, "1.9.8: a chestplate at half its wear guards 20 of 100");   /* 50 x 105 / 125 */
     memset(s.armor, 0, sizeof(s.armor));
@@ -9759,6 +9753,132 @@ static void test_numbers(void)
     printf("  numbers: %d in the list, all in range\n", n);
 }
 
+/* 1.9.8, build 4: the five materials, what each mines, the saw, the shovel, shears on crops, armor, clothes, the crown and flares */
+static void test_gear198(void)
+{
+    static const item_t TOOL[5][4] = {
+        { I_WOOD_PICK, I_WOOD_SAW, I_WOOD_SHOVEL, I_WOOD_SWORD }, { I_COPPER_PICK, I_COPPER_SAW, I_COPPER_SHOVEL, I_COPPER_SWORD },
+        { I_IRON_PICK, I_IRON_SAW, I_IRON_SHOVEL, I_IRON_SWORD }, { I_TUNGSTEN_PICK, I_TUNGSTEN_SAW, I_TUNGSTEN_SHOVEL, I_TUNGSTEN_SWORD },
+        { I_DIAMOND_PICK, I_DIAMOND_SAW, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD } };
+    static const item_t MAT[5] = { B_PLANKS, I_COPPER_INGOT, I_IRON_INGOT, I_TUNGSTEN_INGOT, I_DIAMOND };
+    static const struct { bid_t b; uint8_t tier; } GATE[] = {
+        { B_STONE, 1 }, { B_COAL_ORE, 1 }, { B_COPPER_ORE, 1 }, { B_IRON_ORE, 2 }, { B_LAPIS_ORE, 2 }, { B_AMETHYST_BLOCK, 2 }, { B_DEEPSLATE, 2 },
+        { B_SHALE_COAL_ORE, 2 }, { B_SHALE_COPPER_ORE, 2 }, { B_SHALE_IRON_ORE, 2 }, { B_GOLD_ORE, 3 }, { B_SHALE_GOLD_ORE, 3 }, { B_EMERALD_ORE, 3 },
+        { B_RUBY_ORE, 3 }, { B_TUNGSTEN_ORE, 3 }, { B_DIAMOND_ORE, 4 }, { B_SHALE_DIAMOND_ORE, 4 }, { B_OBSIDIAN, 4 } };
+    World *w = new_world(2, 6000);
+    Sim s;
+    SimIn in;
+    int i, k, m, n, ok, ev, stages = 0;
+    world_reset(w, 4242, NULL);
+    fill(w);
+    for (i = 0; i < 24 * 24; i++) for (k = 100; k < 140; k++) world_set(w, i % 24 - 4, k, i / 24 - 4, k == 100 ? B_STONE : B_AIR);
+    for (n = 0, ok = 1; n < (int)(sizeof(GATE) / sizeof(GATE[0])); n++) {
+        if (BLOCKS[GATE[n].b].tool != TOOL_PICK || BLOCKS[GATE[n].b].tier != GATE[n].tier) { ok = 0; printf("  %s is tier %d\n", BLOCKS[GATE[n].b].name, BLOCKS[GATE[n].b].tier); }
+    }
+    CHECK(ok, "1.9.8: wood, copper, iron, tungsten, diamond: each ore needs the step before it");
+    for (m = 0, ok = 1; m < 5; m++) for (k = 0; k < 4; k++) {
+        const ItemInfo *t = item_info(TOOL[m][k]);
+        int r = recipe_of(TOOL[m][k]);
+        item_t mat = 0;
+        ok &= t->tier == m + 1 && r >= 0 && RECIPES[r].in[0] == MAT[m] && RECIPES[r].in[1] == I_STICK && repair_info(TOOL[m][k], &mat) == (k < 2 ? 2 : 1) && mat == MAT[m];
+        if (m && k < 3) ok &= t->speed > item_info(TOOL[m - 1][k])->speed;
+    }
+    CHECK(ok && item_info(I_WOOD_PICK)->burn && !item_info(I_COPPER_PICK)->burn, "1.9.8: twenty tools, each faster than the last material's, made and mended with their own");
+    CHECK(item_from_name("stone_pickaxe") < 0 && item_from_name("golden_sword") < 0 && item_from_name("iron_hoe") < 0 && item_from_name("iron_axe") < 0
+          && item_from_name("chainmail_helmet") < 0 && item_from_name("golden_chestplate") < 0 && item_from_name("gunpowder") < 0, "1.9.8: stone and gold tools, hoes, axes, chain and gold armor are gone");
+    for (i = I_STICK, ok = 1; i < I_END; i++) for (k = i + 1; k < I_END; k++) ok &= strcmp(item_id_name((item_t)i), item_id_name((item_t)k)) != 0;
+    CHECK(ok, "1.9.8: no two items share a saved name");
+
+    /* a wooden pickaxe gets copper, not iron; copper gets iron; tungsten gets diamond */
+    sim_init(&s, 0); s.time = 1000; memset(&in, 0, sizeof(in));
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(5) + 2048; s.fall_top = s.pl.y;
+    {
+        static const struct { item_t tool; bid_t ore; item_t gives; int got; } DIG[] = {
+            { I_WOOD_PICK, B_COPPER_ORE, I_RAW_COPPER, 1 }, { I_WOOD_PICK, B_IRON_ORE, I_RAW_IRON, 0 }, { I_COPPER_PICK, B_IRON_ORE, I_RAW_IRON, 1 },
+            { I_COPPER_PICK, B_TUNGSTEN_ORE, I_RAW_TUNGSTEN, 0 }, { I_IRON_PICK, B_TUNGSTEN_ORE, I_RAW_TUNGSTEN, 1 }, { I_IRON_PICK, B_DIAMOND_ORE, I_DIAMOND, 0 },
+            { I_TUNGSTEN_PICK, B_DIAMOND_ORE, I_DIAMOND, 1 }, { I_IRON_PICK, B_RUBY_ORE, I_RUBY, 1 } };
+        for (n = 0, ok = 1; n < 8; n++) {
+            memset(s.drop, 0, sizeof(s.drop)); memset(&s.inv, 0, sizeof(s.inv)); memset(s.mob, 0, sizeof(s.mob));
+            s.inv.s[0].item = DIG[n].tool; s.inv.s[0].count = 1;
+            s.pl.x = FXI(8) + 2048; s.pl.z = FXI(5) + 2048;
+            world_set(w, 8, 101, 7, DIG[n].ore);
+            for (i = 0; i < 1500 && world_get(w, 8, 101, 7) != B_AIR; i++) dig_out(w, &s, &in, 8, 101, 7);
+            k = count_item(&s, DIG[n].gives);
+            if ((k > 0) != DIG[n].got) { ok = 0; printf("  dig %d gave %d\n", n, k); }
+        }
+        CHECK(ok, "1.9.8: the mining order holds in play");
+    }
+
+    /* swords 20 to 40; the saw hits no harder than the other tools */
+    CHECK(SWORD_HURT + SWORD_STEP * TIER_WOOD == 20 && SWORD_HURT + SWORD_STEP * TIER_DIAMOND == 40, "1.9.8: swords hit for 20 to 40");
+
+    /* the shovel: rough ground, tilling, a path, and a campfire put out */
+    memset(s.drop, 0, sizeof(s.drop)); memset(&s.inv, 0, sizeof(s.inv));
+    s.ach_n = 0;
+    world_set(w, 7, 100, 6, B_COARSE_DIRT);
+    use_on(w, &s, &in, I_WOOD_SHOVEL, 7, 100, 6); ok = world_get(w, 7, 100, 6) == B_DIRT;
+    use_on(w, &s, &in, I_WOOD_SHOVEL, 7, 100, 6); ok &= state_base(world_get(w, 7, 100, 6)) == B_FARMLAND;
+    in.down = 1; world_set(w, 7, 100, 6, B_GRASS);
+    use_on(w, &s, &in, I_WOOD_SHOVEL, 7, 100, 6); ok &= world_get(w, 7, 100, 6) == B_DIRT_PATH;
+    in.down = 0;
+    CHECK(ok, "1.9.8: a shovel loosens, tills, and sneaking makes a path");
+    world_set(w, 7, 100, 6, B_STONE); world_set(w, 7, 101, 6, B_CAMPFIRE);
+    s.has_bed = 0;
+    use_on(w, &s, &in, I_COPPER_SHOVEL, 7, 101, 6);
+    CHECK(world_get(w, 7, 101, 6) == B_CAMPFIRE_OUT && !s.has_bed, "1.9.8: a shovel puts a campfire out");
+    world_set(w, 7, 101, 6, B_AIR);
+
+    /* shears cut ripe wheat and cocoa and leave them planted; unripe wheat is left alone */
+    memset(s.drop, 0, sizeof(s.drop));
+    world_set(w, 7, 100, 6, B_FARMLAND); world_set(w, 7, 101, 6, (bid_t)state_with(B_WHEAT, "age=7"));
+    use_on(w, &s, &in, I_SHEARS, 7, 101, 6);
+    ok = state_base(world_get(w, 7, 101, 6)) == B_WHEAT && !BLOCKS[world_get(w, 7, 101, 6)].level && count_item(&s, I_WHEAT) == 1;
+    world_set(w, 7, 101, 6, (bid_t)state_with(B_WHEAT, "age=3"));
+    use_on(w, &s, &in, I_SHEARS, 7, 101, 6);
+    ok &= BLOCKS[world_get(w, 7, 101, 6)].level >= 3;
+    CHECK(ok, "1.9.8: shears harvest ripe wheat and replant it");
+    world_set(w, 7, 101, 6, B_AIR); world_set(w, 7, 100, 6, B_STONE);
+
+    /* armor: 20 a material, clothes and the crown */
+    for (m = 0, ok = 1; m < 6; m++) {
+        for (i = 0; i < ARMOR_N; i++) { s.armor[i].item = (item_t)(I_LEATHER_HELMET + m * 4 + i); s.armor[i].count = 1; s.armor[i].used = 0; ok &= recipe_of(s.armor[i].item) >= 0; }
+        if (sim_armor(&s) != m * 20) { ok = 0; printf("  set %d guards %d\n", m, sim_armor(&s)); }
+        s.health = 100; s.armor_carry = 0; sim_hurt(&s, 50, HURT_MOB + MOB_ZOMBIE);
+        ok &= s.health == 100 - 50 * (125 - m * 20) / 125 && (m ? s.armor[1].used > 0 : !s.armor[1].used);
+    }
+    CHECK(ok, "1.9.8: leather guards nothing and never wears; wood to diamond guard 20 to 100");
+    memset(s.armor, 0, sizeof(s.armor));
+    s.armor[0].item = I_GOLD_CROWN; s.armor[0].count = 1;
+    CHECK(sim_armor(&s) == 3 && recipe_of(I_GOLD_CROWN) >= 0, "1.9.8: a gold crown guards as a wooden helmet does");
+    for (i = 0; i < item_info(I_COPPER_CHEST)->uses; i++) {
+        Slot c;
+        c.item = I_COPPER_CHEST; c.count = 1; c.pad = 0; c.used = (uint16_t)i;
+        if (copper_stage(&c) != stages) { stages++; ok &= copper_stage(&c) == stages; }
+    }
+    CHECK(ok && stages == 3, "1.9.8: copper armor turns green in three steps as it wears");
+    memset(s.armor, 0, sizeof(s.armor));
+
+    /* a flare goes up, hangs, burns out, and takes one from the stack */
+    memset(&s.inv, 0, sizeof(s.inv)); memset(s.arrow, 0, sizeof(s.arrow));
+    s.inv.s[0].item = I_FLARE; s.inv.s[0].count = 2;
+    s.pl.pitch = 0; in.pitch = 0; in.sel = 0; in.press = SIM_PLACE;
+    ev = (int)sim_step(w, &s, &in); in.press = 0;
+    for (i = 0, k = -1; i < ARROW_MAX; i++) if (s.arrow[i].age && s.arrow[i].from == ARROW_FLARE) k = i;
+    ok = (ev & SIM_EV_SHOT) && k >= 0 && s.inv.s[0].count == 1;
+    if (k >= 0) {
+        for (i = 0; i < 100; i++) { memset(s.mob, 0, sizeof(s.mob)); sim_step(w, &s, &in); }
+        n = fx_floor(s.arrow[k].y) - 101;
+        ok &= s.arrow[k].pad == 1 && n >= 16 && n <= 36;
+        for (i = 0; i < FLARE_TICKS; i++) { memset(s.mob, 0, sizeof(s.mob)); sim_step(w, &s, &in); }
+        ok &= !s.arrow[k].age;
+        printf("  1.9.8 flare: hangs %d blocks up, burns out\n", n);
+    }
+    CHECK(ok, "1.9.8: a signal flare rises, hangs and burns out");
+    for (k = 1, n = 0; k < B_COUNT; k++) n += BLOCKS[k].id_name != NULL;
+    printf("  1.9.8 gear: %d items, %d block kinds, %d of %d states\n", I_END - I_STICK, n, STATE_COUNT, STATE_MAX);
+    free(w);
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -9842,6 +9962,7 @@ int main(void)
     test_steps19();
     test_corners19();
     test_bars198();
+    test_gear198();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

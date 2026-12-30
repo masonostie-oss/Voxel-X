@@ -558,6 +558,7 @@ static int near_eye_n(const Scene *sc, fx32 x, fx32 z, int blocks)
 static void draw_mobs(const Scene *sc, int *budget)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
+    static const MobBox FLARE = { -2, -2, -2, 2, 2, 2, 31, 8, 5, 0 };   /* 1.9.8 */
     static const MobBox EGG = { -1, -1, -1, 1, 2, 1, 31, 30, 27, 0 };
     static const MobBox BOBBER = { -1, -1, -1, 1, 2, 1, 30, 6, 6, 0 };   /* 0.8: a red bobber; 0.8.3: and its line */
     int i, j, n;
@@ -595,7 +596,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         glTranslatef32((a->x - sc->ex) / 4, (a->y - sc->ey - (BOBBER_BITING(a) ? 480 : 0)) / 4, (a->z - sc->ez) / 4);   /* a biting bobber ducks */
         if (a->from != ARROW_BOBBER) glRotateYi(yaw_toward(a->vx, a->vz) / 2);
         glBegin(GL_QUADS);
-        box16(a->from == ARROW_BOBBER ? &BOBBER : a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? &EGG : &STICK, 0, 15);   /* a thrown egg is a small white box */
+        box16(a->from == ARROW_BOBBER ? &BOBBER : a->from == ARROW_FLARE ? &FLARE : a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? &EGG : &STICK, 0, 15);   /* a thrown egg is a small white box */
         glPopMatrix(1);
         *budget -= 6;
         if (a->from == ARROW_BOBBER && *budget >= 1) *budget -= draw_rod_line(sc, a);

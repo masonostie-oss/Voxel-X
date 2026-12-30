@@ -112,12 +112,12 @@ enum { GAME_NUMBERS(N_) };
     M("Chicken",   20,  819, 2867, 380, 0, 0, I_FEATHER,   2) \
     M("Zombie",   100, 1229, 7373, 470, 1, 15, I_SPOILED_MEAT, 2)   /* 1.8.3: our own spoiled meat, not feathers */ \
     M("Skeleton", 100, 1229, 7373, 470, 1, 0, I_ARROW,     2) \
-    M("Creeper",  100, 1229, 6963, 450, 1, 0, I_GUNPOWDER, 2) \
+    M("Creeper",  100, 1229, 6963, 450, 1, 0, I_NITRE, 2) \
     M("Spider",   80, 1434, 2048, 650, 1, 10, I_STRING,    2)   /* 0.7.3: about a bee's size (Beta's was 1.4 wide, 0.9 tall) */ \
     M("Squid",    50, 1638, 3891, 330, 0, 0, I_INK_SAC,   3)   /* 0.6.1 */ \
     M("Wolf",      40, 1229, 3482, 520, 0, 10, 0,           0) \
     M("Slime",    80, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2)   /* box and health for size 1; see mob_width */ \
-    M("Ghast",    50, 8192,16384, 260, 1, 0, I_GUNPOWDER, 2)   /* 0.7: the Nether */ \
+    M("Ghast",    50, 8192,16384, 260, 1, 0, I_NITRE, 2)   /* 0.7: the Nether */ \
     M("Zombie Pigman", 100, 1229, 7373, 470, 0, 25, I_COOKED_PORKCHOP, 1)   /* leaves you be until one is hit */ \
     M("Boat",      25, 3072, 2458,   0, 0, 0, I_BOAT,      1)   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */ \
     M("Minecart",  25, 2007, 2867,   0, 0, 0, I_MINECART,  1)   /* 0.98 x 0.7 */ \

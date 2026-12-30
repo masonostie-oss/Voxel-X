@@ -534,6 +534,34 @@ uint32_t egg_throw(Sim *s)
     return SIM_EV_SHOT;
 }
 
+/* 1.9.8: a signal flare goes up some 24 blocks, then hangs and burns red for half a minute, sinking slowly. It hurts
+ * nothing; the map shows it too, so a place can be found again */
+uint32_t flare_fire(Sim *s)
+{
+    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const Player *p = &s->pl;
+    if (!k->count || k->item != I_FLARE) return 0;
+    if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
+    arrow_new(s, p->x, p->y + EYE_H, p->z, fx_sin(p->yaw) / 8, 5000, fx_cos(p->yaw) / 8, ARROW_FLARE);
+    sim_sound_at(s, SND_FUSE, p->x, p->y + EYE_H, p->z, 0);
+    return SIM_EV_SHOT;
+}
+
+static void flare_tick(World *w, Sim *s, Arrow *a)
+{
+    int step;
+    fx32 dx = a->x - s->pl.x, dz = a->z - s->pl.z;
+    if (++a->age > FLARE_TICKS || dx > FXI(160) || dx < -FXI(160) || dz > FXI(160) || dz < -FXI(160)) { memset(a, 0, sizeof(*a)); return; }
+    if (a->pad) { if (!solid_at(w, a->x, a->y - 512, a->z)) a->y -= 40; return; }
+    for (step = 0; step < 4; step++) {
+        fx32 x = a->x + a->vx / 4, y = a->y + a->vy / 4, z = a->z + a->vz / 4;
+        if (y < FXI(W_Y1(w)) && solid_at(w, x, y, z)) { a->vy = 0; break; }   /* a roof: it burns under it */
+        a->x = x; a->y = y; a->z = z;
+    }
+    a->vy -= 123;
+    if (a->vy < 200) { a->pad = 1; a->vx = a->vy = a->vz = 0; }
+}
+
 static int inside_mob(const Mob *m, fx32 x, fx32 y, fx32 z)
 {
     fx32 hw = mob_width(m) + 400;
@@ -657,6 +685,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
         int gone = 0;
         if (!a->age) continue;
         if (a->from == ARROW_BOBBER) { bobber_tick(w, s, a); continue; }   /* 0.8: it does not age */
+        if (a->from == ARROW_FLARE) { flare_tick(w, s, a); continue; }   /* 1.9.8 */
         if (!sim_in_area3(s, fx_floor(a->x), fx_floor(a->y), fx_floor(a->z), 2) || ++a->age > 400 || a->y < FXI(W_Y0(w))) { memset(a, 0, sizeof(*a)); continue; }
         for (step = 0; step < 4 && !gone; step++) {
             a->x += a->vx / 4; a->y += a->vy / 4; a->z += a->vz / 4;
@@ -804,12 +833,12 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
     Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count && !SLOT_WORN(k) ? item_info(k->item) : NULL;   /* 1.6.4: a worn-out tool hits as a hand */
     Mob *hit;
-    int dmg = HAND_HURT, weapon = t && (t->tool == TOOL_SWORD || t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL);
+    int dmg = HAND_HURT, weapon = t && (t->tool == TOOL_SWORD || t->tool == TOOL_PICK || t->tool == TOOL_SAW || t->tool == TOOL_SHOVEL);
     if (fireball_back(w, s, ev)) return 1;
     hit = mob_looked_at(w, s);
     if (!hit) return 0;
     if (t && t->tool == TOOL_SWORD) dmg = SWORD_HURT + SWORD_STEP * t->tier;
-    else if (weapon) dmg = TOOL_HURT;                   /* 0.8.3: held armor, a hoe, a rod or flint and steel hit as a hand does */
+    else if (weapon) dmg = TOOL_HURT;                   /* 0.8.3: held armor, a rod or flint and steel hit as a hand does */
     wolves_go_for(s, hit);
     if (mob_damage(s, hit, dmg, fx_sin(p->yaw) * 2 / 5, fx_cos(p->yaw) * 2 / 5, 1)) {
         *ev |= SIM_EV_HIT;

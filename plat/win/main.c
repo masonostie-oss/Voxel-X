@@ -482,6 +482,7 @@ static void box16(const MobBox *b, float r, float g, float bl, float light)
 static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
+    static const MobBox FLARE = { -3, -3, -3, 3, 3, 3, 31, 8, 5, 0 };   /* 1.9.8 */
     static const MobBox EGG = { -1, -1, -1, 1, 2, 1, 31, 30, 27, 0 };
     int i, j, n;
     if (!sc->mobs) return;
@@ -539,6 +540,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         glRotatef(yaw_toward(a->vx, a->vz) * 360.0f / 65536.0f, 0, 1, 0);
         glBegin(GL_QUADS);
         if (a->from == ARROW_EGG || a->from == ARROW_SNOWBALL) box16(&EGG, 1.0f, 0.97f, a->from == ARROW_EGG ? 0.88f : 1.0f, 1.0f);   /* a thrown egg or snowball */
+        else if (a->from == ARROW_FLARE) box16(&FLARE, 1.0f, 0.25f + 0.1f * (float)(a->age & 3), 0.16f, 1.0f);   /* 1.9.8 */
         else box16(&STICK, STICK.r / 31.0f, STICK.g / 31.0f, STICK.b / 31.0f, 1.0f);
         glEnd();
         glPopMatrix();

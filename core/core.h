@@ -772,23 +772,24 @@ int  player_overlaps_block(const Player *p, int32_t x, int32_t y, int32_t z);
 typedef uint16_t item_t;
 enum {
     I_STICK = 512, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_APPLE,
-    I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_SWORD,
-    I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_SWORD,
-    I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_SWORD,
+    I_WOOD_PICK, I_WOOD_SAW, I_WOOD_SHOVEL, I_WOOD_SWORD,
+    I_COPPER_PICK, I_COPPER_SAW, I_COPPER_SHOVEL, I_COPPER_SWORD,
+    I_IRON_PICK, I_IRON_SAW, I_IRON_SHOVEL, I_IRON_SWORD,
     I_GOLD_INGOT, I_DIAMOND, I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET,   /* 0.5 */
-    I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_SWORD,
-    I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD,
+    I_TUNGSTEN_PICK, I_TUNGSTEN_SAW, I_TUNGSTEN_SHOVEL, I_TUNGSTEN_SWORD,
+    I_DIAMOND_PICK, I_DIAMOND_SAW, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_LEATHER, I_FEATHER, I_STRING, I_BONE,   /* 0.6 */
-    I_ARROW, I_GUNPOWDER, I_BOW, I_FLINT,
+    I_ARROW, I_FLARE, I_BOW, I_FLINT,
     I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC,   /* 0.6.1 */
     I_REDSTONE, I_FLINT_STEEL, I_GLOWSTONE_DUST,                        /* 0.7 */
     I_PAPER, I_SUGAR, I_BOWL, I_MUSHROOM_STEW, I_CLAY_BALL, I_BRICK, I_LAPIS, I_SNOWBALL,   /* 0.7.1 */
-    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS,   /* armor: 5 kinds, 4 pieces each, in this order */
-    I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS,
+    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS,   /* 1.9.8: clothes; then armor: 5 materials, 4 pieces each, in this order */
+    I_WOOD_HELMET, I_WOOD_CHEST, I_WOOD_LEGS, I_WOOD_BOOTS,
+    I_COPPER_HELMET, I_COPPER_CHEST, I_COPPER_LEGS, I_COPPER_BOOTS,
     I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS,
-    I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS,
+    I_TUNGSTEN_HELMET, I_TUNGSTEN_CHEST, I_TUNGSTEN_LEGS, I_TUNGSTEN_BOOTS,
     I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS,
-    I_WOOD_HOE, I_STONE_HOE, I_IRON_HOE, I_GOLD_HOE, I_DIAMOND_HOE,                   /* 0.8: home and farming */
+    I_GOLD_CROWN,                                                       /* 1.9.8: guards as little as a wooden helmet; Raiders respect it from 4.0 */
     I_SEEDS, I_WHEAT, I_BREAD, I_BOOK, I_FISHING_ROD, I_RAW_FISH, I_COOKED_FISH, I_GOLDEN_APPLE,
     I_COMPASS, I_CLOCK, I_MAP,
     I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,   /* dyes */
@@ -804,13 +805,14 @@ enum {
     I_RUBY, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT,                           /* 1.9.8 */
     I_END
 };
-enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
+enum { TOOL_NONE, TOOL_PICK, TOOL_SAW, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR };   /* 0.7.1: armor (tier = its slot, speed = its material: 0 leather, 1 wood .. 5 diamond) */
+enum { TIER_WOOD = 1, TIER_COPPER, TIER_IRON, TIER_TUNGSTEN, TIER_DIAMOND };   /* 1.9.8 */
 #define ARMOR_N 4                     /* helmet, chestplate, leggings, boots */
 #define SLOT_ARMOR 40                 /* screen slots 40..43: what the player wears */
 typedef struct {
     const char *name, *id_name;
     uint8_t stack;        /* most in one slot */
-    uint8_t tool, tier;   /* TOOL_*, 1 wood or gold, 2 stone, 3 iron, 4 diamond */
+    uint8_t tool, tier;   /* TOOL_*, TIER_* */
     uint8_t speed;        /* digging speed with the right block, hand = 1 */
     uint16_t uses;        /* 0 = never wears out */
     uint8_t food;         /* points of food it gives when eaten, of 100 (before 1.9.8: half drumsticks, of 20) */
@@ -825,12 +827,15 @@ const char *item_id_name(item_t it);
 int  dye_color(item_t it);                        /* 0.8: the wool colour (0..15) a dye gives, -1 if not a dye */
 int  item_icon_tex(item_t it);                    /* block texture for block items, else -1 */
 void item_icon(item_t it, uint16_t out[256]);     /* 16x16 icon for plain items */
+void item_armor_icon(item_t it, int stage, uint16_t out[256]);   /* 1.9.8: armor, copper by how worn it is */
+void armor_rgb(item_t it, int stage, uint8_t rgb[3]);
 void item_stub_icon(item_t it, uint16_t out[256]);   /* 1.6.4: the same item worn out */
 /* 1.6.4: a tool or armour worn all the way: it stays, and works as a bare hand (or protects nothing) until repaired */
 #define SLOT_WORN(k) ((k)->count && item_info((k)->item) && item_info((k)->item)->uses && (k)->used >= item_info((k)->item)->uses)
 
 /* a stack of items; used = wear on a tool */
 typedef struct { item_t item; uint8_t count, pad; uint16_t used; } Slot;
+int copper_stage(const Slot *k);      /* 1.9.8: how green a piece of copper armor has turned, 0..3 */
 #define INV_N    36                   /* slots 0..8 are the hotbar */
 #define HOTBAR_N 9
 typedef struct { Slot s[INV_N]; uint8_t sel; } Inventory;
@@ -1019,7 +1024,7 @@ typedef struct {
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
-enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing bobber */
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER, ARROW_FLARE };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing bobber */
 /* 0.8: a fishing bobber is an Arrow too. pad says where it is: BOB_FLYING, BOB_GROUND (lying where it landed) or
  * BOB_WATER (bobbing on water). There it no longer moves, so vx counts the ticks until a fish bites and vz the ticks
  * left of the bite, when a reel-in catches it (the bobber dips while vz > 0) */
@@ -1027,6 +1032,7 @@ enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
 #define BOBBER_BITING(a) ((a)->from == ARROW_BOBBER && (a)->pad == BOB_WATER && (a)->vz > 0)
 #define ARROW_KIND_DESERT 2             /* 1.8.3: pad of a desert skeleton's arrow (food heals nothing for a while) */
 #define ARROW_KIND_SNOW 3               /* 1.8.3: and a snow skeleton's (slows) */
+#define FLARE_TICKS 700                 /* 1.9.8: how long a signal flare burns; its pad is 1 once it hangs */
 #define ARROW_FROST 4                   /* 1.8.4: and a snowball a Frost Construct threw (it never hits another one) */
 #define ARROW_DISPENSED 1               /* 0.9.1: pad of an arrow, snowball or egg a dispenser shot: it hits the player too,
                                           * and no creature takes it for the player's */
@@ -1245,9 +1251,9 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_OLDEST     23            /* 1.9.8: the rules changed too much to take older worlds along (Mason, December 30: old worlds stay
+#define DATA_OLDEST     24            /* 1.9.8: the rules changed too much to take older worlds along (Mason, December 30: old worlds stay
                                        * as they are, and open in the version that made them): one before this doesn't open and isn't touched */
-#define DATA_VERSION    23            /* the block/item set this build knows (23: 1.9.8 health, food and armor from 0 to 100; 22: 1.9 chests and the rest far away wait in the commit, so 1.8 opens these worlds read-only; 21: 1.8 creatures wait far away in the commit, so 1.7.7 opens these worlds read-only; 20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_VERSION    24            /* the block/item set this build knows (24: 1.9.8 five materials, the saw, no TNT; 23: 1.9.8 health, food and armor from 0 to 100; 22: 1.9 chests and the rest far away wait in the commit, so 1.8 opens these worlds read-only; 21: 1.8 creatures wait far away in the commit, so 1.7.7 opens these worlds read-only; 20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))

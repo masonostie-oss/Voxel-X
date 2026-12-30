@@ -443,8 +443,14 @@ static void slot_icon_at(Canvas *c, int x, int y, const Slot *k)
     static item_t last;
     static uint16_t px[256];
     int i, j;
-    if (!SLOT_WORN(k)) { item_icon_at(c, x, y, k->item, 0); return; }
-    if (k->item != last) { item_stub_icon(k->item, px); last = k->item; }
+    int st = copper_stage(k);                           /* 1.9.8: copper armor part way green */
+    static int last_st;
+    if (!SLOT_WORN(k) && !st) { item_icon_at(c, x, y, k->item, 0); return; }
+    if (SLOT_WORN(k)) st = -1;
+    if (k->item != last || st != last_st) {
+        if (st < 0) item_stub_icon(k->item, px); else item_armor_icon(k->item, st, px);
+        last = k->item; last_st = st;
+    }
     for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
         uint16_t p = px[j * 16 + i];
         if ((p & 0x8000) && x + i >= 0 && y + j >= 0 && x + i < c->w && y + j < c->h) c->px[(y + j) * c->w + x + i] = p;
@@ -2030,12 +2036,12 @@ static const uint8_t BAR_ICON[BAR_N][7] = {
 };
 static const uint16_t BAR_COL[BAR_N] = { COL(29, 5, 5), COL(28, 15, 4), COL(24, 24, 26), COL(13, 22, 31) };
 
-/* the colour of a piece of armor: armor ids run leather, chain, iron, gold, diamond, four pieces each */
-static uint16_t armor_col(item_t it)
+/* the colour of a worn piece of armor (1.9.8: copper goes green as it wears) */
+static uint16_t armor_col(const Slot *k)
 {
-    static const uint16_t M[5] = { COL(17, 9, 4), COL(17, 17, 18), COL(26, 26, 27), COL(30, 24, 5), COL(9, 27, 26) };
-    int m = ((int)it - I_LEATHER_HELMET) / 4;
-    return M[m < 0 ? 0 : m > 4 ? 4 : m];
+    uint8_t c[3];
+    armor_rgb(k->item, copper_stage(k), c);
+    return COL(c[0] >> 3, c[1] >> 3, c[2] >> 3);
 }
 
 /* v and trail in 256ths of a point; right: the picture at the right end and the bar filling from there (the PC's food) */
@@ -2056,7 +2062,7 @@ static void bar_draw(Canvas *c, int x, int y, int kind, int v, int trail, int ri
             sum += sim_armor_piece(&A.sim, k);
             to = sum * n / all;
             if (to > n) to = n;
-            if (to > at) fill(c, bx + at, y + 1, to - at, 5, armor_col(A.sim.armor[k].item));
+            if (to > at) fill(c, bx + at, y + 1, to - at, 5, armor_col(&A.sim.armor[k]));
             at = to > at ? to : at;
         }
     } else fill(c, right ? bx + BAR_LEN - n : bx, y + 1, n, 5, lit);
@@ -2227,6 +2233,17 @@ static const uint16_t *map_px(MapCol *m, const MapCol *mn)
     return m->px;
 }
 
+/* a cross on the map, held at the edge when its place is off it: your grave (1.8.4), a flare (1.9.8) */
+static void map_cross(Canvas *c, int x0, int y0, int nw, int nh, int scale, int32_t gx, int32_t gz, uint16_t col)
+{
+    int px, py;
+    gx = gx < 1 ? 1 : gx > nw - 2 ? nw - 2 : gx;
+    gz = gz < 1 ? 1 : gz > nh - 2 ? nh - 2 : gz;
+    px = x0 + (int)gx * scale + scale / 2; py = y0 + (int)gz * scale + scale / 2;
+    fill(c, px - 1, py - 3, 3, 7, COL(0, 0, 0)); fill(c, px - 3, py - 2, 7, 3, COL(0, 0, 0));
+    fill(c, px, py - 2, 1, 5, col); fill(c, px - 2, py - 1, 5, 1, col);
+}
+
 static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
 {
     int32_t bx = fx_floor(A.sim.pl.x), bz = fx_floor(A.sim.pl.z);
@@ -2272,16 +2289,9 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
             }
         }
     }
-    if (A.sim.has_grave) {                          /* 1.8.4: your grave: a grey cross, at the edge when it is off the map */
-        int gx = (int)(A.sim.grave_x - (bx - nw / 2)), gz = (int)(A.sim.grave_z - (bz - nh / 2)), px, py;
-        if (gx < 1) gx = 1;
-        if (gx > nw - 2) gx = nw - 2;
-        if (gz < 1) gz = 1;
-        if (gz > nh - 2) gz = nh - 2;
-        px = x0 + gx * scale + scale / 2; py = y0 + gz * scale + scale / 2;
-        fill(c, px - 1, py - 3, 3, 7, COL(0, 0, 0)); fill(c, px - 3, py - 2, 7, 3, COL(0, 0, 0));
-        fill(c, px, py - 2, 1, 5, COL(24, 24, 26)); fill(c, px - 2, py - 1, 5, 1, COL(24, 24, 26));
-    }
+    if (A.sim.has_grave) map_cross(c, x0, y0, nw, nh, scale, A.sim.grave_x - (bx - nw / 2), A.sim.grave_z - (bz - nh / 2), COL(24, 24, 26));   /* 1.8.4 */
+    for (i = 0; i < ARROW_MAX; i++) if (A.sim.arrow[i].age && A.sim.arrow[i].from == ARROW_FLARE)   /* 1.9.8: a burning flare, in red */
+        map_cross(c, x0, y0, nw, nh, scale, fx_floor(A.sim.arrow[i].x) - (bx - nw / 2), fx_floor(A.sim.arrow[i].z) - (bz - nh / 2), COL(31, 8, 5));
     {   /* you: a white dot with a line the way you face */
         int cx = x0 + (nw / 2) * scale + scale / 2, cy = y0 + (nh / 2) * scale + scale / 2;
         fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
@@ -2936,10 +2946,10 @@ static void draw_player(Canvas *c, int x, int y, int s)
     PX(0, 8, 4, 4, shirt); PX(12, 8, 4, 4, shirt);
     PX(4, 20, 4, 12, pants); PX(8, 20, 4, 12, tone(pants, -2));
     PX(4, 30, 4, 2, shoe); PX(8, 30, 4, 2, tone(shoe, -1));
-    if (ar[0].count) { uint16_t k = armor_col(ar[0].item); PX(4, 0, 8, 2, k); PX(4, 2, 1, 3, k); PX(11, 2, 1, 3, k); }
-    if (ar[1].count) { uint16_t k = armor_col(ar[1].item); PX(4, 8, 8, 12, k); PX(0, 8, 4, 4, k); PX(12, 8, 4, 4, k); }
-    if (ar[2].count) { uint16_t k = armor_col(ar[2].item); PX(4, 20, 4, 9, k); PX(8, 20, 4, 9, tone(k, -2)); }
-    if (ar[3].count) { uint16_t k = armor_col(ar[3].item); PX(4, 29, 4, 3, k); PX(8, 29, 4, 3, tone(k, -2)); }
+    if (ar[0].count) { uint16_t k = armor_col(&ar[0]); PX(4, 0, 8, 2, k); PX(4, 2, 1, 3, k); PX(11, 2, 1, 3, k); }
+    if (ar[1].count) { uint16_t k = armor_col(&ar[1]); PX(4, 8, 8, 12, k); PX(0, 8, 4, 4, k); PX(12, 8, 4, 4, k); }
+    if (ar[2].count) { uint16_t k = armor_col(&ar[2]); PX(4, 20, 4, 9, k); PX(8, 20, 4, 9, tone(k, -2)); }
+    if (ar[3].count) { uint16_t k = armor_col(&ar[3]); PX(4, 29, 4, 3, k); PX(8, 29, 4, 3, tone(k, -2)); }
 #undef PX
 }
 
@@ -3073,18 +3083,19 @@ static const item_t ITEM_ROWS[] = {
     B_WATER, I_WATER_BUCKET, I_LAVA_BUCKET, I_POWDER_SNOW_BUCKET, B_SPONGE, B_COBWEB, B_SPAWNER, B_LOCKED_CHEST,
     GROUP(G_SPARK),
     I_REDSTONE, B_REDSTONE_TORCH, B_REPEATER, B_LEVER, B_BUTTON, B_STONE_PLATE, B_WOOD_PLATE, ROW,
-    B_PISTON, B_STICKY_PISTON, B_DISPENSER, B_NOTE_BLOCK, B_TNT, ROW,
+    B_PISTON, B_STICKY_PISTON, B_DISPENSER, B_NOTE_BLOCK, ROW,
     B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, ROW,
     I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_BOAT, I_SADDLE, ROW,
     I_BIRCH_BOAT, I_SPRUCE_BOAT, I_JUNGLE_BOAT, I_ACACIA_BOAT, I_DARK_OAK_BOAT, ROW,   /* 1.5 */
     I_OAK_CHEST_BOAT, I_BIRCH_CHEST_BOAT, I_SPRUCE_CHEST_BOAT, I_JUNGLE_CHEST_BOAT, I_ACACIA_CHEST_BOAT, I_DARK_OAK_CHEST_BOAT,
     GROUP(G_TOOLS),
-    I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_HOE, I_WOOD_SWORD, I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, ROW,
-    I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_HOE, I_STONE_SWORD, I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS, ROW,
-    I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD, I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, ROW,
-    I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS, ROW,
-    I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
-    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP, I_SPYGLASS,
+    I_WOOD_PICK, I_WOOD_SAW, I_WOOD_SHOVEL, I_WOOD_SWORD, I_WOOD_HELMET, I_WOOD_CHEST, I_WOOD_LEGS, I_WOOD_BOOTS, ROW,
+    I_COPPER_PICK, I_COPPER_SAW, I_COPPER_SHOVEL, I_COPPER_SWORD, I_COPPER_HELMET, I_COPPER_CHEST, I_COPPER_LEGS, I_COPPER_BOOTS, ROW,
+    I_IRON_PICK, I_IRON_SAW, I_IRON_SHOVEL, I_IRON_SWORD, I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, ROW,
+    I_TUNGSTEN_PICK, I_TUNGSTEN_SAW, I_TUNGSTEN_SHOVEL, I_TUNGSTEN_SWORD, I_TUNGSTEN_HELMET, I_TUNGSTEN_CHEST, I_TUNGSTEN_LEGS, I_TUNGSTEN_BOOTS, ROW,
+    I_DIAMOND_PICK, I_DIAMOND_SAW, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
+    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, I_GOLD_CROWN, ROW,
+    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP, I_SPYGLASS, I_FLARE,
     GROUP(G_FOOD),
     I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, I_SWEET_BERRIES, I_VENISON, I_COOKED_VENISON, I_SPOILED_MEAT, ROW,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_RAW_FISH, I_COOKED_FISH, ROW,
@@ -3093,7 +3104,7 @@ static const item_t ITEM_ROWS[] = {
     I_STICK, I_COAL, I_CHARCOAL, I_FLINT, I_BRICK, I_CLAY_BALL, I_SNOWBALL, ROW,
     I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, I_COPPER_INGOT, I_EMERALD, I_RUBY, ROW,
     I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT, I_NITRE, I_AMETHYST_SHARD, I_GOLD_NUGGET, ROW,                               /* 1.3; 1.8.3 the nugget */
-    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_GUNPOWDER, I_FANG, ROW,
+    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_FANG, ROW,
     I_PAPER, I_BOOK,
     ROWS_END
 };

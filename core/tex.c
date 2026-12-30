@@ -1711,22 +1711,19 @@ static void tool_icon(int tool, const uint8_t k[3][3], uint16_t out[256])
             if (d >= 230 && d < 420 && dx > 0 && dy < 0) c = d >= 350 ? L : d < 284 ? D : M;
             if ((x == 4 && y == 1) || (x == 13 && y == 10)) c = D;       /* its points */
         } break;
-        case TOOL_AXE: {                                                  /* a broad blade on one side, a poll on the other */
-            static const char *const AXE[8] = { "................", ".......LLMMD....", ".....LLLMMMMD...", "....LLMMMMMMhH..",
-                                                "....LMMMMMDhH...", "....LMMMD.hH....", ".....LD..hH.....", "........hH......" };
-            char ch = y < 8 ? AXE[y][x] : '.';
-            if (ch == 'L') c = L; else if (ch == 'M') c = M; else if (ch == 'D') c = D;
+        case TOOL_SAW: {                                                  /* 1.9.8: a broad blade off the handle, its teeth along the lower edge */
+            static const char *const SAW[16] = {
+                "................", "............hh..", "...........hHh..", "..........hH.h..", ".........LhHhh..", "........LMMhH...",
+                ".......LMMMMD...", "......LMMMMD....", ".....LMMMMDd....", "....LMMMMD.D....", "...LMMMMDd......", "..LMMMMD.D......",
+                "..MMMMDd........", "..DMMD.D........", "...Dd...........", "................" };
+            char ch = SAW[x][y];                         /* turned so the grip is at the lower left, in the hand */
+            c = ch == 'L' ? L : ch == 'M' ? M : ch == 'D' || ch == 'd' ? D : ch == 'h' ? h : ch == 'H' ? H : 0;
         } break;
         case TOOL_SHOVEL: {                                               /* a rounded spade at the end */
             int a = 2 * w - 31, lim = 7 - (u > 10 ? 2 * (u - 10) : 0);
             if (u >= 5 && u <= 13 && (a < 0 ? -a : a) <= lim) c = w <= 13 ? L : w >= 18 ? D : M;
             if (u == 5 && c != 0 && (w < 14 || w > 17)) c = D;
         } break;
-        case TOOL_HOE:                                                    /* a flat blade across the top, its edge turned down */
-            if (y >= 2 && y <= 3 && x >= 5 && x <= 13) c = y == 2 ? L : M;
-            if (y == 4 && x >= 5 && x <= 6) c = D;
-            if (y == 3 && x == 13) c = D;
-            break;
         case TOOL_SWORD:                                                  /* a broad blade, a guard, a grip and a pommel */
             if (w >= 14 && w <= 17 && u >= -3 && u <= 11) c = w == 14 ? L : w == 17 ? D : M;
             if (u == 12 && (w == 14 || w == 16)) c = w == 14 ? L : M;
@@ -1773,17 +1770,29 @@ static const char *const LUMP16[16] = {
     ".dmmmmmmmmLmmd..", ".dmmLmmmmmmmmmd.", "..dmmmmmLmmmmd..", "..ddmmmmmmmmd...",
     "....ddmmmmdd....", "......dddd......", "................", "................" };
 
-static const uint8_t TOOL_MAT[5][3][3] = {
+static const uint8_t TOOL_MAT[5][3][3] = {               /* by TIER_* - 1. 1.9.8: plain recolours for now, their own drawings come with the art */
     { { 196, 158, 100 }, { 160, 122, 74 }, { 104, 76, 42 } },        /* wood */
-    { { 156, 156, 160 }, { 112, 112, 116 }, { 62, 62, 66 } },        /* stone */
+    { { 255, 196, 150 }, { 212, 120, 78 }, { 128, 62, 38 } },        /* copper */
     { { 248, 248, 252 }, { 208, 208, 214 }, { 128, 128, 136 } },     /* iron */
-    { { 222, 255, 252 }, { 96, 228, 220 }, { 28, 140, 142 } },       /* diamond */
-    { { 255, 248, 160 }, { 244, 206, 52 }, { 170, 126, 14 } } };     /* gold */
-#define TIERED(t) ((t)->tool == TOOL_PICK || (t)->tool == TOOL_AXE || (t)->tool == TOOL_SHOVEL || (t)->tool == TOOL_SWORD || (t)->tool == TOOL_HOE)
-static int tool_mat(item_t it, const ItemInfo *t)
+    { { 176, 192, 220 }, { 104, 120, 150 }, { 44, 52, 74 } },        /* tungsten */
+    { { 222, 255, 252 }, { 96, 228, 220 }, { 28, 140, 142 } } };     /* diamond */
+#define TIERED(t) ((t)->tool == TOOL_PICK || (t)->tool == TOOL_SAW || (t)->tool == TOOL_SHOVEL || (t)->tool == TOOL_SWORD)
+static int tool_mat(const ItemInfo *t) { return t->tier >= 1 && t->tier <= 5 ? t->tier - 1 : 0; }
+
+/* 1.9.8: a piece of armor's colour. Copper goes from bright to green as it wears (stage 0 new .. 3 nearly gone) */
+int copper_stage(const Slot *k)
 {
-    if ((it >= I_GOLD_PICK && it <= I_GOLD_SWORD) || it == I_GOLD_HOE) return 4;
-    return t->tier >= 1 && t->tier <= 4 ? t->tier - 1 : 0;
+    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    if (!t || !t->uses || k->item < I_COPPER_HELMET || k->item > I_COPPER_BOOTS) return 0;
+    return k->used >= t->uses ? 3 : k->used * 4 / t->uses;
+}
+void armor_rgb(item_t it, int stage, uint8_t rgb[3])
+{
+    static const uint8_t C[7][3] = { { 160, 92, 50 }, { 176, 136, 82 }, { 214, 122, 80 }, { 220, 220, 226 }, { 104, 120, 150 }, { 110, 230, 226 }, { 246, 214, 60 } };
+    static const uint8_t AGED[3][3] = { { 186, 134, 96 }, { 134, 160, 122 }, { 92, 178, 148 } };
+    const uint8_t *c = C[it == I_GOLD_CROWN ? 6 : it >= I_LEATHER_HELMET && it <= I_DIAMOND_BOOTS ? (it - I_LEATHER_HELMET) / 4 : 3];
+    if (stage > 0 && it >= I_COPPER_HELMET && it <= I_COPPER_BOOTS) c = AGED[stage > 3 ? 2 : stage - 1];
+    rgb[0] = c[0]; rgb[1] = c[1]; rgb[2] = c[2];
 }
 
 /* 1.6.4: a worn-out tool: the handle and a nub of its head, in the head's colour; anything else worn out (a bow,
@@ -1794,7 +1803,7 @@ void item_stub_icon(item_t it, uint16_t out[256])
     int x, y;
     if (!t || it < I_STICK) { memset(out, 0, 256 * sizeof(uint16_t)); return; }
     if (TIERED(t)) {
-        const uint8_t (*k)[3] = TOOL_MAT[tool_mat(it, t)];
+        const uint8_t (*k)[3] = TOOL_MAT[tool_mat(t)];
         uint16_t h = px(150, 112, 66), H = px(92, 66, 34);
         memset(out, 0, 256 * sizeof(uint16_t));
         for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
@@ -1815,6 +1824,35 @@ void item_stub_icon(item_t it, uint16_t out[256])
     }
 }
 
+/* 0.7.1: a helmet, chestplate, leggings or boots, in the material's colour (1.9.8: and wear: see armor_rgb) */
+void item_armor_icon(item_t it, int stage, uint16_t out[256])
+{
+    const ItemInfo *t = item_info(it);
+    int x, y, crown = it == I_GOLD_CROWN, wood = it >= I_WOOD_HELMET && it <= I_WOOD_BOOTS;
+    uint8_t c[3];
+    memset(out, 0, 256 * sizeof(uint16_t));
+    if (!t || t->tool != TOOL_ARMOR) return;
+    armor_rgb(it, stage, c);
+    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+        int on = 0;
+        if (crown) {                                    /* four points on a band, a red stone in the middle */
+            on = x >= 2 && x <= 13 && y >= 4 && y <= 12 && (y >= 8 || (x - 2) % 4 == 0 || ((x - 2) % 4 == 3 && x > 2) || (y >= 6 && (x - 2) % 4 != 1 + (y & 1)));
+            if (on) out[y * 16 + x] = (y == 9 || y == 10) && (x == 7 || x == 8) ? px(214, 40, 60) : tone(c[0], c[1], c[2], 0);
+            continue;
+        }
+        switch (t->tier) {
+        case 0: on = y >= 3 && y <= 10 && x >= 3 && x <= 12 && !(y >= 7 && x >= 5 && x <= 10) && !(y == 3 && (x == 3 || x == 12)); break;
+        case 1: on = y >= 2 && y <= 13 && x >= 2 && x <= 13 && !(y <= 3 && x >= 6 && x <= 9) && !(y >= 8 && (x <= 3 || x >= 12)); break;
+        case 2: on = y >= 2 && y <= 13 && x >= 3 && x <= 12 && !(y >= 5 && x >= 7 && x <= 8); break;
+        default: on = y >= 8 && y <= 13 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13)) && !(y < 11 && (x == 2 || x == 13)); break;
+        }
+        if (!on) continue;
+        if (wood && x % 4 == 3) out[y * 16 + x] = px(104, 76, 42);   /* plates strung side by side */
+        else out[y * 16 + x] = tone(c[0], c[1], c[2], 0);
+    }
+    edge_shade(out);
+}
+
 void item_icon(item_t it, uint16_t out[256])
 {
     const ItemInfo *t = item_info(it);
@@ -1823,27 +1861,10 @@ void item_icon(item_t it, uint16_t out[256])
     if (!t || it < I_STICK) return;
     if (dye_color(it) >= 0 && it != I_INK_SAC && it != I_LAPIS) { dye_icon(it, out); return; }   /* 0.8 */
     if (TIERED(t)) {
-        tool_icon(t->tool, TOOL_MAT[tool_mat(it, t)], out);
+        tool_icon(t->tool, TOOL_MAT[tool_mat(t)], out);
         return;
     }
-    if (t->tool == TOOL_ARMOR) {                          /* 0.7.1: a helmet, chestplate, leggings or boots, in the material's colour */
-        static const uint8_t COL[5][3] = { { 160, 92, 50 }, { 150, 150, 156 }, { 220, 220, 226 }, { 246, 214, 60 }, { 110, 230, 226 } };
-        int kind = (it - I_LEATHER_HELMET) / 4;
-        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
-            int on = 0;
-            switch (t->tier) {
-            case 0: on = y >= 3 && y <= 10 && x >= 3 && x <= 12 && !(y >= 7 && x >= 5 && x <= 10) && !(y == 3 && (x == 3 || x == 12)); break;
-            case 1: on = y >= 2 && y <= 13 && x >= 2 && x <= 13 && !(y <= 3 && x >= 6 && x <= 9) && !(y >= 8 && (x <= 3 || x >= 12)); break;
-            case 2: on = y >= 2 && y <= 13 && x >= 3 && x <= 12 && !(y >= 5 && x >= 7 && x <= 8); break;
-            default: on = y >= 8 && y <= 13 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13)) && !(y < 11 && (x == 2 || x == 13)); break;
-            }
-            if (!on) continue;
-            if (kind == 1 && (x + y) % 2) out[y * 16 + x] = px(90, 90, 96);   /* chain links */
-            else out[y * 16 + x] = tone(COL[kind][0], COL[kind][1], COL[kind][2], 0);
-        }
-        edge_shade(out);
-        return;
-    }
+    if (t->tool == TOOL_ARMOR) { item_armor_icon(it, 0, out); return; }
     switch (it) {                                       /* 0.9.6: pictures drawn from letters */
     case I_IRON_INGOT: case I_GOLD_INGOT: case I_BRICK: {
         uint16_t P[5];
@@ -2017,9 +2038,9 @@ void item_icon(item_t it, uint16_t out[256])
             if (x <= 4 && y >= 11 && (x + y == 14 || x + y == 17 || x + y == 15)) c = x + y == 17 ? px(200, 200, 200) : px(244, 244, 244);   /* feathers */
             shade = 0;
             break;
-        case I_GUNPOWDER:
-            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 2 < 36 && y >= 6) c = (h16(x, y) % 4) ? (y >= 12 ? px(48, 48, 50) : px(70, 70, 72)) : px(120, 120, 124);
-            shade = 0;
+        case I_FLARE:                                     /* 1.9.8: a red stick of nitre with a burning tip */
+            if (x >= 6 && x <= 9 && y >= 5 && y <= 14) c = x == 6 ? px(236, 92, 76) : x == 9 ? px(130, 26, 26) : y == 8 || y == 12 ? px(240, 226, 196) : px(200, 44, 40);
+            if (y <= 4 && y >= 1 && (x - 8) * (x - 8) + (y - 3) * (y - 3) * 2 < 6) c = y >= 3 ? px(255, 236, 150) : px(255, 150, 60);
             break;
         case I_BOW: {
             int r2 = (x - 2) * (x - 2) + (y - 2) * (y - 2);

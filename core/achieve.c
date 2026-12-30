@@ -11,10 +11,10 @@ static const struct { const char *name, *text; int8_t parent; } ACH[ACH_COUNT] =
     { "Time to Mine!",      "Make a pickaxe from planks and sticks",   ACH_TABLE },
     { "Hot Topic",          "Build a furnace from cobblestone",        ACH_PICKAXE },
     { "Acquire Hardware",   "Smelt iron ore into an ingot",            ACH_FURNACE },
-    { "Time to Farm!",      "Make a hoe from planks and sticks",       ACH_TABLE },
+    { "Time to Farm!",      "Till some ground with a shovel",           ACH_TABLE },
     { "Bake Bread",         "Make bread from wheat",                   ACH_HOE },
     { "The Lie",            "Make a cake",                             ACH_HOE },
-    { "Getting an Upgrade", "Make a stone pickaxe",                    ACH_PICKAXE },
+    { "Getting an Upgrade", "Make a copper pickaxe",                  ACH_PICKAXE },
     { "Delicious Fish",     "Catch a fish and cook it",                ACH_FURNACE },
     { "On A Rail",          "Ride a minecart 1 km from where you got in", ACH_IRON },
     { "Time to Strike!",    "Make a sword from planks and sticks",     ACH_TABLE },
@@ -47,8 +47,8 @@ void ach_item(Sim *s, item_t it, int crafted)
 {
     if (crafted) {
         int a = it == B_TABLE ? ACH_TABLE : it == I_WOOD_PICK ? ACH_PICKAXE : it == B_FURNACE ? ACH_FURNACE
-              : it == I_WOOD_HOE ? ACH_HOE : it == I_BREAD ? ACH_BREAD : it == B_CAKE ? ACH_CAKE
-              : it == I_STONE_PICK ? ACH_BETTER_PICK : it == I_WOOD_SWORD ? ACH_SWORD : -1;
+              : it == I_BREAD ? ACH_BREAD : it == B_CAKE ? ACH_CAKE
+              : it == I_COPPER_PICK ? ACH_BETTER_PICK : it == I_WOOD_SWORD ? ACH_SWORD : -1;
         if (a >= 0) sim_achieve(s, a);
     } else if (IS_LOG(it)) sim_achieve(s, ACH_WOOD);
     else if (it == I_LEATHER) sim_achieve(s, ACH_COW);

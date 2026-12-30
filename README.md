@@ -28,7 +28,7 @@ The DSi is the hardware limit on purpose: the aim is to match Beta's *mechanics*
 - **World:** Beta's 11 biomes, continents and rivers, caves, lakes, lava, springs, ores and dungeons, plus the Ashlands (called the Nether before 1.2).
 - **Creatures:** animals, monsters, wolves, slimes, ghasts, arrows and bows, boats and minecarts.
 - **Spark dust** (redstone before 1.2): wire, torches, repeaters, pistons, doors, note blocks, jukeboxes, dispensers.
-- **Fire, TNT, weather,** farming, beds, maps, achievements, sound and an original soundtrack.
+- **Fire, weather,** farming, beds, maps, achievements, sound and an original soundtrack.
 - **Controllers and touch:** Xbox-style controller on PC, stylus and buttons on the DSi.
 - **Safe saves:** a power cut during a save keeps either the old save or the new one, never a mix.
 - **Replays:** the game is deterministic, so a recording of the inputs plays back exactly.

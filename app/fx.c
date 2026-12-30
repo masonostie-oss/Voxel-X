@@ -344,6 +344,14 @@ void fx_tick(const World *w, const Sim *s, int level)
         if ((level == FX_DSI && (ticks & 1)) || dist_max(a->x - ex, a->y - ey, a->z - ez) > FXI(32)) continue;
         smoke(a->x + rf(-1024, 1024), a->y + rf(-1024, 1024), a->z + rf(-1024, 1024), 1);
     }
+    for (i = 0; i < ARROW_MAX; i++) {                /* 1.9.8: a signal flare: red sparks falling, smoke rising */
+        const Arrow *a = &s->arrow[i];
+        Part *p;
+        if (!a->age || a->from != ARROW_FLARE || (level == FX_DSI && (ticks & 3)) || dist_max(a->x - ex, a->y - ey, a->z - ez) > FXI(64)) continue;
+        p = spawn(FXK_FLAME, a->x + rf(-600, 600), a->y + rf(-600, 600), a->z + rf(-600, 600), 500 + rr(500), 2, rr(3) ? COL(31, 8, 5) : COL(31, 24, 14));
+        p->vx = rf(-1500, 1500); p->vy = rf(-2500, 800); p->vz = rf(-1500, 1500);
+        if (!(ticks & 3)) smoke(a->x, a->y, a->z, 0);
+    }
     for (i = 0; i < FALL_MAX; i++) {                 /* lit TNT smokes from its top */
         const Fall *f = &s->fall[i];
         if (f->id != B_TNT || (level == FX_DSI && (ticks & 3)) || dist_max(f->x - ex, f->y - ey, f->z - ez) > FXI(32)) continue;

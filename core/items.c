@@ -3,6 +3,7 @@
 #include <string.h>
 
 #define T(n, id, tool, tier, speed, uses) { n, id, 1, tool, tier, speed, uses, 0, 0, 0, 0, 0 }
+#define TW(n, id, tool, tier, speed, uses) { n, id, 1, tool, tier, speed, uses, 0, 0, 200, 0, 0 }   /* wooden: a furnace burns it */
 static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     /*  name               file name         stack tool  tier speed uses food pad burn smelt */
     { "Stick",          "stick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 100, 0, 0 },
@@ -10,31 +11,31 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Charcoal",       "charcoal",       64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0, 0 },
     { "Iron ingot",     "iron_ingot",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Apple",          "apple",          64, TOOL_NONE, 0, 1, 0, 20, 0, 0, 0, 0 },
-    T("Wooden pickaxe", "wooden_pickaxe", TOOL_PICK,   1, 2, 59),
-    T("Wooden axe",     "wooden_axe",     TOOL_AXE,    1, 2, 59),
-    T("Wooden shovel",  "wooden_shovel",  TOOL_SHOVEL, 1, 2, 59),
-    T("Wooden sword",   "wooden_sword",   TOOL_SWORD,  1, 1, 59),
-    T("Stone pickaxe",  "stone_pickaxe",  TOOL_PICK,   2, 4, 131),
-    T("Stone axe",      "stone_axe",      TOOL_AXE,    2, 4, 131),
-    T("Stone shovel",   "stone_shovel",   TOOL_SHOVEL, 2, 4, 131),
-    T("Stone sword",    "stone_sword",    TOOL_SWORD,  2, 1, 131),
-    T("Iron pickaxe",   "iron_pickaxe",   TOOL_PICK,   3, 6, 250),
-    T("Iron axe",       "iron_axe",       TOOL_AXE,    3, 6, 250),
-    T("Iron shovel",    "iron_shovel",    TOOL_SHOVEL, 3, 6, 250),
-    T("Iron sword",     "iron_sword",     TOOL_SWORD,  3, 1, 250),
+    TW("Wooden pickaxe", "wooden_pickaxe", TOOL_PICK, TIER_WOOD, 2, 59),
+    TW("Wooden saw", "wooden_saw", TOOL_SAW, TIER_WOOD, 2, 59),
+    TW("Wooden shovel", "wooden_shovel", TOOL_SHOVEL, TIER_WOOD, 2, 59),
+    TW("Wooden sword", "wooden_sword", TOOL_SWORD, TIER_WOOD, 1, 59),
+    T("Copper pickaxe", "copper_pickaxe", TOOL_PICK, TIER_COPPER, 4, 160),
+    T("Copper saw", "copper_saw", TOOL_SAW, TIER_COPPER, 4, 160),
+    T("Copper shovel", "copper_shovel", TOOL_SHOVEL, TIER_COPPER, 4, 160),
+    T("Copper sword", "copper_sword", TOOL_SWORD, TIER_COPPER, 1, 160),
+    T("Iron pickaxe", "iron_pickaxe", TOOL_PICK, TIER_IRON, 6, 250),
+    T("Iron saw", "iron_saw", TOOL_SAW, TIER_IRON, 6, 250),
+    T("Iron shovel", "iron_shovel", TOOL_SHOVEL, TIER_IRON, 6, 250),
+    T("Iron sword", "iron_sword", TOOL_SWORD, TIER_IRON, 1, 250),
     { "Gold ingot",     "gold_ingot",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Diamond",        "diamond",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Bucket",         "bucket",         16, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Water bucket",   "water_bucket",    1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, I_BUCKET },
     { "Lava bucket",    "lava_bucket",     1, TOOL_NONE, 0, 1, 0, 0, 0, 20000, 0, I_BUCKET },
-    T("Golden pickaxe", "golden_pickaxe", TOOL_PICK,   1, 12, 32),
-    T("Golden axe",     "golden_axe",     TOOL_AXE,    1, 12, 32),
-    T("Golden shovel",  "golden_shovel",  TOOL_SHOVEL, 1, 12, 32),
-    T("Golden sword",   "golden_sword",   TOOL_SWORD,  1, 1, 32),
-    T("Diamond pickaxe","diamond_pickaxe",TOOL_PICK,   4, 8, 1561),
-    T("Diamond axe",    "diamond_axe",    TOOL_AXE,    4, 8, 1561),
-    T("Diamond shovel", "diamond_shovel", TOOL_SHOVEL, 4, 8, 1561),
-    T("Diamond sword",  "diamond_sword",  TOOL_SWORD,  4, 1, 1561),
+    T("Tungsten pickaxe", "tungsten_pickaxe", TOOL_PICK, TIER_TUNGSTEN, 7, 2000),
+    T("Tungsten saw", "tungsten_saw", TOOL_SAW, TIER_TUNGSTEN, 7, 2000),
+    T("Tungsten shovel", "tungsten_shovel", TOOL_SHOVEL, TIER_TUNGSTEN, 7, 2000),
+    T("Tungsten sword", "tungsten_sword", TOOL_SWORD, TIER_TUNGSTEN, 1, 2000),
+    T("Diamond pickaxe", "diamond_pickaxe", TOOL_PICK, TIER_DIAMOND, 9, 1561),
+    T("Diamond saw", "diamond_saw", TOOL_SAW, TIER_DIAMOND, 9, 1561),
+    T("Diamond shovel", "diamond_shovel", TOOL_SHOVEL, TIER_DIAMOND, 9, 1561),
+    T("Diamond sword", "diamond_sword", TOOL_SWORD, TIER_DIAMOND, 1, 1561),
     /* 0.6: what creatures leave, and the bow */
     { "Raw porkchop",   "porkchop",       64, TOOL_NONE, 0, 1, 0, 15, 0, 0, I_COOKED_PORKCHOP, 0 },
     { "Cooked porkchop","cooked_porkchop",64, TOOL_NONE, 0, 1, 0, 40, 0, 0, 0, 0 },
@@ -43,7 +44,7 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "String",         "string",         64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Bone",           "bone",           64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Arrow",          "arrow",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Gunpowder",      "gunpowder",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
+    { "Signal flare",   "signal_flare",   64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     T("Bow",            "bow",            TOOL_BOW,    0, 1, 385),
     { "Flint",          "flint",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     /* 0.6.1: shears, and what tame and farm creatures give */
@@ -66,27 +67,21 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Brick",          "brick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Lapis lazuli",   "lapis_lazuli",   64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Snowball",       "snowball",       16, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    /* armor: tier is the slot it is worn in, speed the material (wear as in Beta: base uses x 3, doubled per level) */
-#define A(n, id, slot, lv) { n, id, 1, TOOL_ARMOR, slot, lv, (uint16_t)(ARMOR_USES(slot) * 3 << (lv)), 0, 0, 0, 0, 0 }
+    /* armor: tier is the slot it is worn in, speed the material. 1.9.8: leather is clothes, which guard against the cold
+     * and never wear out; each step up guards 20 of 100 more. Uses: the piece's share times m */
+#define A(n, id, slot, lv, m) { n, id, 1, TOOL_ARMOR, slot, lv, (uint16_t)(ARMOR_USES(slot) * (m)), 0, 0, 0, 0, 0 }
 #define ARMOR_USES(slot) ((slot) == 0 ? 11 : (slot) == 1 ? 16 : (slot) == 2 ? 15 : 13)
-    A("Leather cap",        "leather_helmet",        0, 0), A("Leather tunic",        "leather_chestplate",    1, 0),
-    A("Leather pants",      "leather_leggings",      2, 0), A("Leather boots",        "leather_boots",         3, 0),
-    A("Chain helmet",       "chainmail_helmet",      0, 1), A("Chain chestplate",     "chainmail_chestplate",  1, 1),
-    A("Chain leggings",     "chainmail_leggings",    2, 1), A("Chain boots",          "chainmail_boots",       3, 1),
-    A("Iron helmet",        "iron_helmet",           0, 2), A("Iron chestplate",      "iron_chestplate",       1, 2),
-    A("Iron leggings",      "iron_leggings",         2, 2), A("Iron boots",           "iron_boots",            3, 2),
-    A("Golden helmet",      "golden_helmet",         0, 1), A("Golden chestplate",    "golden_chestplate",     1, 1),
-    A("Golden leggings",    "golden_leggings",       2, 1), A("Golden boots",         "golden_boots",          3, 1),
-    A("Diamond helmet",     "diamond_helmet",        0, 3), A("Diamond chestplate",   "diamond_chestplate",    1, 3),
-    A("Diamond leggings",   "diamond_leggings",      2, 3), A("Diamond boots",        "diamond_boots",         3, 3),
+#define SET(N, n, lv, m) A(N " helmet", n "_helmet", 0, lv, m), A(N " chestplate", n "_chestplate", 1, lv, m), \
+                         A(N " leggings", n "_leggings", 2, lv, m), A(N " boots", n "_boots", 3, lv, m)
+    A("Leather hat",        "leather_helmet",        0, 0, 0), A("Leather coat",         "leather_chestplate",    1, 0, 0),
+    A("Leather pants",      "leather_leggings",      2, 0, 0), A("Leather boots",        "leather_boots",         3, 0, 0),
+    SET("Wooden", "wooden", TIER_WOOD, 4), SET("Copper", "copper", TIER_COPPER, 9), SET("Iron", "iron", TIER_IRON, 15),
+    SET("Tungsten", "tungsten", TIER_TUNGSTEN, 36), SET("Diamond", "diamond", TIER_DIAMOND, 28),
+    A("Gold crown",         "gold_crown",            0, TIER_WOOD, 7),
+#undef SET
 #undef A
 #undef ARMOR_USES
-    /* 0.8: home and farming */
-    T("Wooden hoe",     "wooden_hoe",     TOOL_HOE,    1, 1, 59),
-    T("Stone hoe",      "stone_hoe",      TOOL_HOE,    2, 1, 131),
-    T("Iron hoe",       "iron_hoe",       TOOL_HOE,    3, 1, 250),
-    T("Golden hoe",     "golden_hoe",     TOOL_HOE,    1, 1, 32),
-    T("Diamond hoe",    "diamond_hoe",    TOOL_HOE,    4, 1, 1561),
+    /* 0.8: home and farming (1.9.8: the hoe's work is the shovel's) */
     { "Seeds",          "wheat_seeds",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Wheat",          "wheat",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Bread",          "bread",          64, TOOL_NONE, 0, 1, 0, 25, 0, 0, 0, 0 },
@@ -195,6 +190,7 @@ static void build_block_items(void)
     BLOCK_ITEMS[B_PISTON_HEAD].stack = 0;               /* never an item */
     BLOCK_ITEMS[B_COCOA].stack = 0;                     /* 1.5: beans plant it */
     BLOCK_ITEMS[B_PORTAL].stack = 0;
+    BLOCK_ITEMS[B_TNT].stack = 0;                       /* 1.9.8: TNT is out of the game: nothing makes, gives or drops it */
     BLOCK_ITEMS[B_NOTE_BLOCK].burn = BLOCK_ITEMS[B_JUKEBOX].burn = BLOCK_ITEMS[B_LOCKED_CHEST].burn = 300;   /* 0.9.3: wooden, as in Beta */
     BLOCK_ITEMS[B_COAL_BLOCK].burn = 16000;             /* 1.3: nine coal's worth */
     BLOCK_ITEMS[B_COBBLED_DEEPSLATE].smelt = B_DEEPSLATE;
@@ -312,15 +308,15 @@ NUM_TABLE Recipe RECIPES[] = {
     R1(B_FURNACE,      1, 1, B_COBBLE, 8),
     R1(B_CHEST,        1, 1, B_PLANKS, 8),
     R2(I_WOOD_PICK,    1, 1, B_PLANKS, 3, I_STICK, 2),
-    R2(I_WOOD_AXE,     1, 1, B_PLANKS, 3, I_STICK, 2),
+    R2(I_WOOD_SAW,     1, 1, B_PLANKS, 3, I_STICK, 2),
     R2(I_WOOD_SHOVEL,  1, 1, B_PLANKS, 1, I_STICK, 2),
     R2(I_WOOD_SWORD,   1, 1, B_PLANKS, 2, I_STICK, 1),
-    R2(I_STONE_PICK,   1, 1, B_COBBLE, 3, I_STICK, 2),
-    R2(I_STONE_AXE,    1, 1, B_COBBLE, 3, I_STICK, 2),
-    R2(I_STONE_SHOVEL, 1, 1, B_COBBLE, 1, I_STICK, 2),
-    R2(I_STONE_SWORD,  1, 1, B_COBBLE, 2, I_STICK, 1),
+    R2(I_COPPER_PICK,    1, 1, I_COPPER_INGOT, 3, I_STICK, 2),
+    R2(I_COPPER_SAW,     1, 1, I_COPPER_INGOT, 3, I_STICK, 2),
+    R2(I_COPPER_SHOVEL,  1, 1, I_COPPER_INGOT, 1, I_STICK, 2),
+    R2(I_COPPER_SWORD,   1, 1, I_COPPER_INGOT, 2, I_STICK, 1),
     R2(I_IRON_PICK,    1, 1, I_IRON_INGOT, 3, I_STICK, 2),
-    R2(I_IRON_AXE,     1, 1, I_IRON_INGOT, 3, I_STICK, 2),
+    R2(I_IRON_SAW,     1, 1, I_IRON_INGOT, 3, I_STICK, 2),
     R2(I_IRON_SHOVEL,  1, 1, I_IRON_INGOT, 1, I_STICK, 2),
     R2(I_IRON_SWORD,   1, 1, I_IRON_INGOT, 2, I_STICK, 1),
     R1(B_BRICK,        1, 0, I_BRICK, 4),            /* 0.7.1: real bricks, from clay fired in a furnace (kept at this number) */
@@ -332,14 +328,14 @@ NUM_TABLE Recipe RECIPES[] = {
     /* 0.5: new recipes go at the end, so recorded games keep their recipe numbers */
     R1(B_SANDSTONE,    1, 0, B_SAND, 4),
     R1(I_BUCKET,       1, 1, I_IRON_INGOT, 3),
-    R2(I_GOLD_PICK,    1, 1, I_GOLD_INGOT, 3, I_STICK, 2),
-    R2(I_GOLD_AXE,     1, 1, I_GOLD_INGOT, 3, I_STICK, 2),
-    R2(I_GOLD_SHOVEL,  1, 1, I_GOLD_INGOT, 1, I_STICK, 2),
-    R2(I_GOLD_SWORD,   1, 1, I_GOLD_INGOT, 2, I_STICK, 1),
-    R2(I_DIAMOND_PICK, 1, 1, I_DIAMOND, 3, I_STICK, 2),
-    R2(I_DIAMOND_AXE,  1, 1, I_DIAMOND, 3, I_STICK, 2),
-    R2(I_DIAMOND_SHOVEL, 1, 1, I_DIAMOND, 1, I_STICK, 2),
-    R2(I_DIAMOND_SWORD, 1, 1, I_DIAMOND, 2, I_STICK, 1),
+    R2(I_TUNGSTEN_PICK,    1, 1, I_TUNGSTEN_INGOT, 3, I_STICK, 2),
+    R2(I_TUNGSTEN_SAW,     1, 1, I_TUNGSTEN_INGOT, 3, I_STICK, 2),
+    R2(I_TUNGSTEN_SHOVEL,  1, 1, I_TUNGSTEN_INGOT, 1, I_STICK, 2),
+    R2(I_TUNGSTEN_SWORD,   1, 1, I_TUNGSTEN_INGOT, 2, I_STICK, 1),
+    R2(I_DIAMOND_PICK,    1, 1, I_DIAMOND, 3, I_STICK, 2),
+    R2(I_DIAMOND_SAW,     1, 1, I_DIAMOND, 3, I_STICK, 2),
+    R2(I_DIAMOND_SHOVEL,  1, 1, I_DIAMOND, 1, I_STICK, 2),
+    R2(I_DIAMOND_SWORD,   1, 1, I_DIAMOND, 2, I_STICK, 1),
     /* 0.5.1: every log makes planks, as in Beta */
     R1(B_BIRCH_PLANKS, 4, 0, B_BIRCH_LOG, 1),    /* 0.7.3: each log makes its own planks */
     R1(B_SPRUCE_PLANKS, 4, 0, B_SPRUCE_LOG, 1),
@@ -381,22 +377,13 @@ NUM_TABLE Recipe RECIPES[] = {
     R1(B_STONE_SLAB,   6, 1, B_STONE, 3),
     R1(B_SANDSTONE_SLAB, 6, 1, B_SANDSTONE, 3),
     R1(B_IRON_DOOR,    1, 1, I_IRON_INGOT, 6),
-    R1(I_LEATHER_HELMET, 1, 1, I_LEATHER, 5),
-    R1(I_LEATHER_CHEST,  1, 1, I_LEATHER, 8),
-    R1(I_LEATHER_LEGS,   1, 1, I_LEATHER, 7),
-    R1(I_LEATHER_BOOTS,  1, 1, I_LEATHER, 4),
-    R1(I_IRON_HELMET,    1, 1, I_IRON_INGOT, 5),
-    R1(I_IRON_CHEST,     1, 1, I_IRON_INGOT, 8),
-    R1(I_IRON_LEGS,      1, 1, I_IRON_INGOT, 7),
-    R1(I_IRON_BOOTS,     1, 1, I_IRON_INGOT, 4),
-    R1(I_GOLD_HELMET,    1, 1, I_GOLD_INGOT, 5),
-    R1(I_GOLD_CHEST,     1, 1, I_GOLD_INGOT, 8),
-    R1(I_GOLD_LEGS,      1, 1, I_GOLD_INGOT, 7),
-    R1(I_GOLD_BOOTS,     1, 1, I_GOLD_INGOT, 4),
-    R1(I_DIAMOND_HELMET, 1, 1, I_DIAMOND, 5),
-    R1(I_DIAMOND_CHEST,  1, 1, I_DIAMOND, 8),
-    R1(I_DIAMOND_LEGS,   1, 1, I_DIAMOND, 7),
-    R1(I_DIAMOND_BOOTS,  1, 1, I_DIAMOND, 4),
+    R1(I_LEATHER_HELMET, 1, 1, I_LEATHER, 5), R1(I_LEATHER_CHEST, 1, 1, I_LEATHER, 8), R1(I_LEATHER_LEGS, 1, 1, I_LEATHER, 7), R1(I_LEATHER_BOOTS, 1, 1, I_LEATHER, 4),
+    R1(I_WOOD_HELMET, 1, 1, B_PLANKS, 5), R1(I_WOOD_CHEST, 1, 1, B_PLANKS, 8), R1(I_WOOD_LEGS, 1, 1, B_PLANKS, 7), R1(I_WOOD_BOOTS, 1, 1, B_PLANKS, 4),
+    R1(I_COPPER_HELMET, 1, 1, I_COPPER_INGOT, 5), R1(I_COPPER_CHEST, 1, 1, I_COPPER_INGOT, 8), R1(I_COPPER_LEGS, 1, 1, I_COPPER_INGOT, 7), R1(I_COPPER_BOOTS, 1, 1, I_COPPER_INGOT, 4),
+    R1(I_IRON_HELMET, 1, 1, I_IRON_INGOT, 5), R1(I_IRON_CHEST, 1, 1, I_IRON_INGOT, 8), R1(I_IRON_LEGS, 1, 1, I_IRON_INGOT, 7), R1(I_IRON_BOOTS, 1, 1, I_IRON_INGOT, 4),
+    R1(I_TUNGSTEN_HELMET, 1, 1, I_TUNGSTEN_INGOT, 5), R1(I_TUNGSTEN_CHEST, 1, 1, I_TUNGSTEN_INGOT, 8), R1(I_TUNGSTEN_LEGS, 1, 1, I_TUNGSTEN_INGOT, 7), R1(I_TUNGSTEN_BOOTS, 1, 1, I_TUNGSTEN_INGOT, 4),
+    R1(I_DIAMOND_HELMET, 1, 1, I_DIAMOND, 5), R1(I_DIAMOND_CHEST, 1, 1, I_DIAMOND, 8), R1(I_DIAMOND_LEGS, 1, 1, I_DIAMOND, 7), R1(I_DIAMOND_BOOTS, 1, 1, I_DIAMOND, 4),
+    R1(I_GOLD_CROWN, 1, 1, I_GOLD_INGOT, 5),
     /* 0.7.3: birch and spruce make their own slabs, stairs, doors, buttons and plates */
     R1(B_BIRCH_SLAB,    6, 1, B_BIRCH_PLANKS, 3),
     R1(B_SPRUCE_SLAB,   6, 1, B_SPRUCE_PLANKS, 3),
@@ -408,12 +395,7 @@ NUM_TABLE Recipe RECIPES[] = {
     R1(B_SPRUCE_BUTTON, 1, 0, B_SPRUCE_PLANKS, 1),
     R1(B_BIRCH_PLATE,   1, 0, B_BIRCH_PLANKS, 2),
     R1(B_SPRUCE_PLATE,  1, 0, B_SPRUCE_PLANKS, 2),
-    /* 0.8: farming, food and dyes (shapeless, so a hoe is its 2 heads and 2 sticks) */
-    R2(I_WOOD_HOE,     1, 1, B_PLANKS, 2, I_STICK, 2),
-    R2(I_STONE_HOE,    1, 1, B_COBBLE, 2, I_STICK, 2),
-    R2(I_IRON_HOE,     1, 1, I_IRON_INGOT, 2, I_STICK, 2),
-    R2(I_GOLD_HOE,     1, 1, I_GOLD_INGOT, 2, I_STICK, 2),
-    R2(I_DIAMOND_HOE,  1, 1, I_DIAMOND, 2, I_STICK, 2),
+    /* 0.8: farming, food and dyes */
     R1(I_BREAD,        1, 1, I_WHEAT, 3),
     R4(B_CAKE,         1, 1, I_MILK_BUCKET, 3, I_SUGAR, 2, I_EGG, 1, I_WHEAT, 3),   /* the 3 buckets come back empty */
     R2(I_GOLDEN_APPLE, 1, 1, B_GOLD_BLOCK, 8, I_APPLE, 1),
@@ -463,11 +445,6 @@ NUM_TABLE Recipe RECIPES[] = {
     R2(I_MAP,           1, 1, I_PAPER, 8, I_COMPASS, 1),
     R2(B_BROWN_WOOL,    1, 0, I_COCOA_BEANS, 1, B_WOOL, 1),      /* 0.8.1: cocoa beans dye wool brown */
     R2(I_COOKIE,        8, 1, I_WHEAT, 2, I_COCOA_BEANS, 1),     /* 0.9: wheat, cocoa, wheat in a row, as in Beta */
-    R2(B_TNT,           1, 1, I_GUNPOWDER, 5, B_SAND, 4),        /* 0.9: gunpowder and sand in an X */
-    R1(I_CHAIN_HELMET,  1, 1, B_FIRE, 5),                        /* 0.9: Beta's chain armor is made of fire, which no */
-    R1(I_CHAIN_CHEST,   1, 1, B_FIRE, 8),                        /* survival player can hold, so as there it is never made */
-    R1(I_CHAIN_LEGS,    1, 1, B_FIRE, 7),
-    R1(I_CHAIN_BOOTS,   1, 1, B_FIRE, 4),
     /* 0.9: rails, minecarts and boats, at Beta's counts */
     R2(B_RAIL,          16, 1, I_IRON_INGOT, 6, I_STICK, 1),
     R3(B_POWERED_RAIL,   6, 1, I_GOLD_INGOT, 6, I_STICK, 1, I_REDSTONE, 1),
@@ -498,7 +475,8 @@ NUM_TABLE Recipe RECIPES[] = {
     R1(I_COPPER_INGOT,   9, 0, B_COPPER_BLOCK, 1),
     R1(B_EMERALD_BLOCK,  1, 1, I_EMERALD, 9),
     R1(I_EMERALD,        9, 0, B_EMERALD_BLOCK, 1),
-    R2(I_GUNPOWDER,      2, 0, I_NITRE, 2, I_CHARCOAL, 1),     /* the night's monsters no longer carry it: see the plan */
+    R3(I_FLARE,          2, 0, I_NITRE, 1, I_CHARCOAL, 1, I_STICK, 1),   /* 1.9.8: what nitre is for, now TNT is gone */
+    R3(I_FLARE,          2, 0, I_NITRE, 1, I_COAL, 1, I_STICK, 1),
     R1(B_AMETHYST_BLOCK, 1, 0, I_AMETHYST_SHARD, 4),
     R2(B_TINTED_GLASS,   2, 1, I_AMETHYST_SHARD, 4, B_GLASS, 1),
     R2(I_SPYGLASS,       1, 1, I_COPPER_INGOT, 2, I_AMETHYST_SHARD, 1),
@@ -790,25 +768,21 @@ void craft_take(Inventory *inv, int r)
 }
 
 /* 1.6.4: repair at the crafting table, with what the thing was made of. A tool costs one less than a new one (2 for a
- * pickaxe or axe, 1 for a sword, shovel or hoe), a bow or rod 1 string, shears or flint and steel 1 iron, armour half a
+ * pickaxe or saw, 1 for a sword or shovel), a bow or rod 1 string, shears or flint and steel 1 iron, armour half a
  * new piece, rounded up. Each one put in gives back its share. Returns the cost, 0 for a thing that is not repaired */
 int repair_info(item_t it, item_t *mat)
 {
     const ItemInfo *t = item_info(it);
-    static const item_t TIER_MAT[5] = { B_PLANKS, B_COBBLE, I_IRON_INGOT, I_DIAMOND, I_GOLD_INGOT };
-    static const item_t ARMOR_MAT[5] = { I_LEATHER, I_IRON_INGOT, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND };
+    static const item_t MAT[6] = { I_LEATHER, B_PLANKS, I_COPPER_INGOT, I_IRON_INGOT, I_TUNGSTEN_INGOT, I_DIAMOND };   /* by TIER_* */
     static const uint8_t ARMOR_COST[4] = { 3, 4, 4, 2 };   /* helmet 5, chestplate 8, leggings 7, boots 4 when new */
     if (!t || !t->uses) return 0;
     if (it == I_BOW || it == I_FISHING_ROD) { *mat = I_STRING; return 1; }
     if (it == I_SHEARS || it == I_FLINT_STEEL) { *mat = I_IRON_INGOT; return 1; }
-    if (t->tool == TOOL_ARMOR && it >= I_LEATHER_HELMET && it <= I_DIAMOND_BOOTS) {
-        *mat = ARMOR_MAT[(it - I_LEATHER_HELMET) / 4];
-        return ARMOR_COST[(it - I_LEATHER_HELMET) % 4];
-    }
-    if (t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL || t->tool == TOOL_SWORD || t->tool == TOOL_HOE) {
-        int m = ((it >= I_GOLD_PICK && it <= I_GOLD_SWORD) || it == I_GOLD_HOE) ? 4 : t->tier >= 1 && t->tier <= 4 ? t->tier - 1 : 0;
-        *mat = TIER_MAT[m];
-        return t->tool == TOOL_PICK || t->tool == TOOL_AXE ? 2 : 1;
+    if (it == I_GOLD_CROWN) { *mat = I_GOLD_INGOT; return 3; }
+    if (t->tool == TOOL_ARMOR) { *mat = MAT[t->speed]; return ARMOR_COST[t->tier]; }
+    if (t->tool == TOOL_PICK || t->tool == TOOL_SAW || t->tool == TOOL_SHOVEL || t->tool == TOOL_SWORD) {
+        *mat = MAT[t->tier];
+        return t->tool == TOOL_PICK || t->tool == TOOL_SAW ? 2 : 1;
     }
     return 0;
 }
@@ -858,20 +832,21 @@ const item_t CREATIVE_ITEMS[] = {
     B_OAK_SAPLING, B_BIRCH_SAPLING, B_SPRUCE_SAPLING, B_IRON_DOOR, B_STONE_SLAB, B_SANDSTONE_SLAB, B_SMOOTH_STONE,
     B_JACK_O_LANTERN, B_IRON_BLOCK, B_GOLD_BLOCK, B_DIAMOND_BLOCK, B_LAPIS_BLOCK,
     I_PAPER, I_SUGAR, I_BOWL, I_MUSHROOM_STEW, I_CLAY_BALL, I_BRICK, I_LAPIS, I_SNOWBALL,
-    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS,
-    I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS,
+    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, I_WOOD_HELMET, I_WOOD_CHEST, I_WOOD_LEGS, I_WOOD_BOOTS,
+    I_COPPER_HELMET, I_COPPER_CHEST, I_COPPER_LEGS, I_COPPER_BOOTS, I_GOLD_CROWN,
+    I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, I_TUNGSTEN_HELMET, I_TUNGSTEN_CHEST, I_TUNGSTEN_LEGS, I_TUNGSTEN_BOOTS,
     I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS,
     B_BIRCH_PLANKS, B_SPRUCE_PLANKS, B_BIRCH_SLAB, B_SPRUCE_SLAB, B_BIRCH_STAIRS, B_SPRUCE_STAIRS,   /* 0.7.3 */
     B_BIRCH_DOOR, B_SPRUCE_DOOR, B_BIRCH_BUTTON, B_SPRUCE_BUTTON, B_BIRCH_PLATE, B_SPRUCE_PLATE, B_SPONGE, B_COBWEB,
     B_BED, B_LADDER, B_FENCE, B_SIGN, B_BOOKSHELF, B_PAINTING, B_TRAPDOOR, B_CAKE,                     /* 0.8 */
     B_ORANGE_WOOL, B_MAGENTA_WOOL, B_LIGHT_BLUE_WOOL, B_YELLOW_WOOL, B_LIME_WOOL, B_PINK_WOOL, B_GRAY_WOOL, B_LIGHT_GRAY_WOOL,
     B_CYAN_WOOL, B_PURPLE_WOOL, B_BLUE_WOOL, B_BROWN_WOOL, B_GREEN_WOOL, B_RED_WOOL, B_BLACK_WOOL,
-    I_WOOD_HOE, I_STONE_HOE, I_IRON_HOE, I_GOLD_HOE, I_DIAMOND_HOE, I_SEEDS, I_WHEAT, I_BREAD, I_BOOK, I_FISHING_ROD,
+    I_SEEDS, I_WHEAT, I_BREAD, I_BOOK, I_FISHING_ROD,
     I_RAW_FISH, I_COOKED_FISH, I_GOLDEN_APPLE, I_COMPASS, I_CLOCK, I_MAP,
     I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,
     I_LIME_DYE, I_DANDELION_YELLOW, I_LIGHT_BLUE_DYE, I_MAGENTA_DYE, I_ORANGE_DYE, I_BONE_MEAL,
     I_COCOA_BEANS,                                      /* 0.8.1 */
-    B_FERN, B_TNT, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
+    B_FERN, B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, B_NOTE_BLOCK, B_JUKEBOX, B_DISPENSER,   /* 0.9 */
     I_COOKIE, I_BOAT, I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_DISC_13, I_DISC_CAT,
     B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM,             /* 0.9.7 */
     B_GRANITE, B_POLISHED_GRANITE, B_DIORITE, B_POLISHED_DIORITE, B_ANDESITE, B_POLISHED_ANDESITE, B_TUFF, B_CALCITE,   /* 1.3 */
@@ -925,10 +900,10 @@ const item_t CREATIVE_ITEMS[] = {
     B_RUBY_ORE, B_TUNGSTEN_ORE, I_RUBY, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT,   /* 1.9.8 */
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
-    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,
-    I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_SWORD, I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_SWORD,
-    I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_SWORD, I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_SWORD,
-    I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD, 0
+    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_FLARE, I_FLINT,
+    I_WOOD_PICK, I_WOOD_SAW, I_WOOD_SHOVEL, I_WOOD_SWORD, I_COPPER_PICK, I_COPPER_SAW, I_COPPER_SHOVEL, I_COPPER_SWORD,
+    I_IRON_PICK, I_IRON_SAW, I_IRON_SHOVEL, I_IRON_SWORD, I_TUNGSTEN_PICK, I_TUNGSTEN_SAW, I_TUNGSTEN_SHOVEL, I_TUNGSTEN_SWORD,
+    I_DIAMOND_PICK, I_DIAMOND_SAW, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD, 0
 };
 
 /* ---- day and night ---- */
