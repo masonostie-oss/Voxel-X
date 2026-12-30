@@ -25,6 +25,20 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Igloos** come twice as often in open snow, and half of them are worn or snowed in.
 - These come only in land that hasn't been made yet. Making land takes the DSi no more work than before (counted, not yet timed on a DSi).
 
+### 1.9.8, known faults of block games (built, not on main yet)
+Minecraft's change logs and best-known bugs, checked one by one against Voxel X. Most were already fine here; these were not:
+- **Water breaks a fall** however fast you come down and however shallow it is. So does powder snow, and creatures are spared too.
+- **A door, a tree or sand that lands on you** no longer holds you fast: you can walk out.
+- **Coming back to life** where something was built over the world's spawn puts you on top of it, not inside.
+- **Broken chests keep their things:** 128 stacks can lie on the ground, up from 64, and what you left far away waits for you and goes first if room runs out.
+- **Buried items** come out at the side, not up through the roof.
+- **A door never takes the place of** a slab, a torch or a sign it was aimed past.
+- **Long journeys no longer stop things near you:** half-done water and lava left behind could fill the list of waiting updates, and then sand, water, doors and wires stood still.
+- **Changing tools in the middle of a block** starts it over, at the new tool's speed.
+- **A piston** never pushes you into a wall.
+- **Sugar cane and cactus** deep down stop at three blocks as well.
+- Replays from earlier builds of 1.9.8 don't play in this one.
+
 ### 1.9.8, tools, armor and ores (built, not on main yet)
 - **Five materials:** wood, copper, iron, tungsten and diamond, for tools and armor alike. Stone and gold tools are gone. Wood mines stone, coal and copper; copper mines iron, lapis, amethyst and shale; iron mines gold, emerald, ruby and tungsten; tungsten mines diamond and obsidian. Diamond digs fastest, and tungsten lasts longest.
 - **Swords** hit for 20, 25, 30, 35 and 40 of 100.

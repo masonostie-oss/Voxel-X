@@ -5488,7 +5488,8 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x16B7A288u,   /* 1.9.8: was 88D07A56, plain items start at 1024, health and damage count to 100 and new ores moved state ids. 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    printf("BLASTPIN %08X\n", (unsigned)blast);
+    CHECK(blast == 0x066BADDFu,   /* 1.9.8: was 09223070, plain items start at 1024, and room for 128 stacks on the ground, so a big blast keeps more of what it broke. Was 88D07A56, health and damage count to 100 and new ores moved state ids. 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -10278,6 +10279,218 @@ static void test_own198(void)
     free(w);
 }
 
+/* ---- 1.9.8: faults that block games of this kind are known for, each made to happen here and then mended ---- */
+static void known_floor(World *w, Sim *s, SimIn *in)     /* a stone floor at y 100 with 39 of air over it, the player in its middle */
+{
+    int i, k;
+    for (i = 0; i < 24 * 24; i++) for (k = 100; k < 140; k++) world_set(w, i % 24 - 4, k, i / 24 - 4, k == 100 ? B_STONE : B_AIR);
+    sim_init(s, 0);
+    s->time = 1000;
+    memset(in, 0, sizeof(*in));
+    s->pl.x = FXI(8) + 2048; s->pl.y = FXI(101); s->pl.z = FXI(8) + 2048; s->fall_top = s->pl.y;
+}
+static uint32_t known_step(World *w, Sim *s, const SimIn *in, int n)   /* with no creatures about */
+{
+    uint32_t ev = 0;
+    while (n-- > 0) { memset(s->mob, 0, sizeof(s->mob)); ev |= sim_step(w, s, in); }
+    return ev;
+}
+
+static void test_known198(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, k, n, ok;
+    world_reset(w, 4242, NULL);
+    fill(w);
+
+    /* a fast fall into a pool a block deep: it reached the floor in one tick and hurt as stone does */
+    for (n = 0, ok = 1; n < 30; n++) {
+        for (k = 0; k < 2; k++) {
+            known_floor(w, &s, &in);
+            world_set(w, 8, 101, 8, k ? B_POWDER_SNOW : B_WATER);
+            s.pl.y = FXI(108 + n) + 137 * n; s.fall_top = s.pl.y;
+            for (i = 0; i < 90; i++) { s.nticks = 0; known_step(w, &s, &in, 1); if (s.health < 100) ok = 0; }
+            if (s.pl.y >= FXI(102)) ok = 0;
+        }
+        known_floor(w, &s, &in);
+        world_set(w, 12, 101, 12, B_WATER);
+        put_mob(&s, 0, MOB_COW, 100, FXI(12) + 2048, FXI(108 + n) + 137 * n, FXI(12) + 2048);
+        for (i = 0; i < 60; i++) { s.nticks = 0; sim_step(w, &s, &in); }
+        if (s.mob[0].kind != MOB_COW || s.mob[0].health < 100) ok = 0;
+    }
+    CHECK(ok, "1.9.8: a fall into water or powder snow a block deep never hurts, from any height");
+    known_floor(w, &s, &in);
+    s.pl.y = FXI(111); s.fall_top = s.pl.y;
+    known_step(w, &s, &in, 60);
+    CHECK(s.health < 100, "1.9.8: the same fall onto stone does");
+
+    /* a door shut on you, or a tree or sand come down on you: you can walk out of it, though not on into the next wall */
+    for (n = 0, ok = 1; n < 12; n++) {
+        static const int8_t D[4][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } };
+        int d = n % 4, what = n / 4, wall = n % 2;
+        fx32 far;
+        known_floor(w, &s, &in);
+        if (wall) for (i = 0; i < 25; i++) if (i % 5 == 0 || i % 5 == 4 || i < 5 || i >= 20) for (k = 101; k < 104; k++) world_set(w, 6 + i % 5, k, 6 + i / 5, B_STONE);
+        if (what == 0) for (k = 0; k < 2; k++) world_set(w, 8, 101 + k, 8, (bid_t)state_with(B_DOOR, k ? "facing=south,half=upper,open=true" : "facing=south,half=lower,open=true"));
+        s.pl.x = FXI(8) + 2300; s.pl.z = FXI(8) + 1300;
+        known_step(w, &s, &in, 2);
+        if (!player_box_free(w, s.pl.x, s.pl.y, s.pl.z)) ok = 0;
+        if (what == 0) rs_door_set(w, &s, 8, 101, 8, 0, 0);
+        else for (k = 0; k < 2; k++) world_set(w, 8, 101 + k, 8, what == 1 ? B_LOG : B_SAND);
+        if (player_box_free(w, s.pl.x, s.pl.y, s.pl.z)) ok = 0;
+        in.yaw = (uint16_t)(d * 16384); in.fwd = 1;
+        known_step(w, &s, &in, 30);
+        far = D[d][0] ? (s.pl.x - FXI(8) - 2300) * D[d][0] : (s.pl.z - FXI(8) - 1300) * D[d][1];
+        if (far < FX_ONE || !player_box_free(w, s.pl.x, s.pl.y, s.pl.z) || s.pl.y != FXI(101)) ok = 0;
+        if (wall && (s.pl.x < FXI(7) || s.pl.x > FXI(10) || s.pl.z < FXI(7) || s.pl.z > FXI(10))) ok = 0;
+        if (!ok) { printf("  shut in: case %d went %d, at %d %d %d\n", n, (int)far, (int)s.pl.x, (int)s.pl.y, (int)s.pl.z); break; }
+    }
+    CHECK(ok, "1.9.8: a door, a tree or sand that lands on you lets you walk out");
+
+    /* a door aimed past a slab, a torch or a sign went into their cell and they were gone; over grass and snow it still goes */
+    {
+        static const struct { bid_t in; int up, goes; } R[] = { { B_STONE_SLAB, 0, 0 }, { B_TORCH, 0, 0 }, { B_SIGN, 0, 0 }, { B_TORCH, 1, 0 }, { B_ROSE, 1, 0 },
+                                                               { B_TALL_GRASS, 0, 1 }, { B_SNOW_LAYER, 0, 1 }, { B_AIR, 0, 1 } };
+        for (n = 0, ok = 1; n < (int)(sizeof(R) / sizeof(R[0])); n++) {
+            RayHit r;
+            known_floor(w, &s, &in);
+            for (i = 0; i < 3; i++) for (k = 101; k < 104; k++) world_set(w, 7 + i, k, 11, B_STONE);
+            world_set(w, 8, 101 + R[n].up, 10, R[n].in);
+            s.inv.s[0].item = B_DOOR; s.inv.s[0].count = 1; in.sel = 0;
+            for (i = -14000, k = 0; i < 4000 && !k; i += 50) {       /* aim at the lower part of the wall behind */
+                s.pl.yaw = 0; s.pl.pitch = (int16_t)i;
+                r = player_raycast(w, &s.pl);
+                k = r.hit && r.z == 11 && r.py == 101 && r.pz == 10;
+                in.pitch = (int16_t)i;
+            }
+            if (!k) { printf("  door case %d: no aim\n", n); ok = 0; continue; }
+            in.press = SIM_PLACE; known_step(w, &s, &in, 1); in.press = 0;
+            k = state_base(world_get(w, 8, 101, 10)) == B_DOOR && state_base(world_get(w, 8, 102, 10)) == B_DOOR;
+            if (k != R[n].goes || s.inv.s[0].count != !k || (!k && world_get(w, 8, 101 + R[n].up, 10) != R[n].in)) { printf("  door case %d: %d\n", n, k); ok = 0; }
+        }
+        CHECK(ok, "1.9.8: a door never takes the place of a slab, a torch, a sign or a flower");
+    }
+
+    /* what three full chests held stays on the ground, kept through a save; what you left far off waits, unaged; with no
+     * room left the far one goes, not the one at your feet */
+    known_floor(w, &s, &in);
+    s.pl.x = FXI(-3) + 2048; s.pl.z = FXI(-3) + 2048;
+    known_step(w, &s, &in, 1);
+    sim_drop_item(&s, FXI(300), FXI(80), FXI(300), I_DIAMOND, 1);
+    for (i = 0; i < 81; i++) {
+        Slot q;
+        memset(&q, 0, sizeof(q));
+        q.item = I_WOOD_PICK; q.count = 1; q.used = (uint16_t)(i + 1);
+        sim_drop_slot(&s, FXI(2 + i % 9) + 2048, FXI(101), FXI(2 + i / 9) + 2048, &q);
+    }
+    known_step(w, &s, &in, 200);
+    for (i = 0, k = 0, n = -1; i < DROP_MAX; i++) { k += s.drop[i].k.count && s.drop[i].k.item == I_WOOD_PICK; if (s.drop[i].k.count && s.drop[i].k.item == I_DIAMOND) n = i; }
+    CHECK(k == 81 && n >= 0 && !s.drop[n].age, "1.9.8: 81 stacks lie on the ground, and a thing far away does not grow old");
+    {
+        static Save sv;
+        WorldMeta m;
+        memset(&m, 0, sizeof(m)); m.seed = 4242; strcpy(m.name, "Drops");
+        CHECK(system("rm -rf build/t_drops198") == 0, "clear");
+        mkdir("build/t_drops198", 0777);
+        ok = save_create(&sv, "build/t_drops198", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, "build/t_drops198");
+        for (i = 0, k = 0; i < DROP_MAX; i++) k += sv.sim.drop[i].k.count != 0;
+        CHECK(ok && k == 82, "1.9.8: and all of them are in the save");
+    }
+    for (i = 0; i < DROP_MAX - 82; i++) sim_drop_item(&s, FXI(2 + i % 12) + 2048, FXI(110 + 2 * (i / 12)), FXI(14), I_STICK, 64);
+    for (i = 0, k = 0; i < DROP_MAX; i++) k += s.drop[i].k.count != 0;
+    ok = k == DROP_MAX;
+    sim_drop_item(&s, FXI(12), FXI(101), FXI(3), I_GOLD_INGOT, 1);
+    CHECK(ok && !count_item(&s, I_DIAMOND) && count_item(&s, I_GOLD_INGOT) == 1 && count_item(&s, I_WOOD_PICK) == 81, "1.9.8: with no room left, the one far away goes first");
+
+    /* an item buried by a block under a thick ceiling comes out beside it, not on the roof */
+    known_floor(w, &s, &in);
+    s.pl.x = FXI(1) + 2048; s.pl.z = FXI(1) + 2048;
+    for (i = 0; i < 6; i++) for (k = 0; k < 9; k++) world_set(w, 7 + k % 3, 102 + i, 11 + k / 3, B_STONE);
+    sim_drop_item(&s, FXI(8) + 3000, FXI(101), FXI(12) + 2048, I_STICK, 1);
+    known_step(w, &s, &in, 15);
+    world_set(w, 8, 101, 12, B_STONE);
+    known_step(w, &s, &in, 40);
+    CHECK(s.drop[0].k.count && s.drop[0].y == FXI(101) && fx_floor(s.drop[0].x) == 9 && fx_floor(s.drop[0].z) == 12, "1.9.8: a buried item comes out at the open side");
+    world_set(w, 9, 101, 12, B_STONE); world_set(w, 9, 102, 12, B_AIR);
+    known_step(w, &s, &in, 5);
+    CHECK(s.drop[0].k.count && s.drop[0].y == FXI(102) && fx_floor(s.drop[0].x) == 9, "1.9.8: with room above, on top as before");
+
+    /* 512 updates left waiting in far places: sand still falls and water still runs where you are */
+    known_floor(w, &s, &in);
+    known_step(w, &s, &in, 1);
+    s.nticks = 0;
+    for (i = 0; i < TICK_MAX; i++) { s.tick[i].x = 1000 + i; s.tick[i].y = 50; s.tick[i].z = 0; s.tick[i].wait = 0; }
+    s.nticks = TICK_MAX;
+    world_set(w, 12, 105, 12, B_SAND); world_set(w, 12, 104, 12, B_STONE);
+    sim_set_block(w, &s, 12, 104, 12, B_AIR);
+    sim_set_block(w, &s, 4, 101, 12, B_WATER);
+    known_step(w, &s, &in, 60);
+    CHECK(world_get(w, 12, 101, 12) == B_SAND && BLOCKS[world_get(w, 6, 101, 12)].liquid == LIQ_WATER && s.nticks <= TICK_MAX && s.nticks > TICK_MAX / 2,
+          "1.9.8: updates waiting far away never stop the ones near you");
+
+    /* another tool half way through a block: it starts over at its own speed */
+    known_floor(w, &s, &in);
+    world_set(w, 8, 102, 10, B_STONE);
+    s.inv.s[0].item = I_DIAMOND_PICK; s.inv.s[0].count = 1;
+    in.held = SIM_BREAK;
+    known_step(w, &s, &in, 2);
+    in.sel = 1;
+    known_step(w, &s, &in, 20);
+    CHECK(world_get(w, 8, 102, 10) == B_STONE && s.dig_need > 30 && s.dig == 20, "1.9.8: a pickaxe's speed doesn't stay with an empty hand");
+    in.held = 0;
+
+    /* a house built over the world's spawn: back to life on top of what stands there, not inside it */
+    known_floor(w, &s, &in);
+    s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 8;
+    for (k = 101; k < 106; k++) for (i = 0; i < 9; i++) world_set(w, 7 + i % 3, k, 7 + i / 3, B_STONE);
+    s.pl.x = FXI(2); s.pl.z = FXI(2);
+    s.health = 0;
+    known_step(w, &s, &in, 30);
+    CHECK(s.health == 100 && s.pl.y == FXI(106) && player_box_free(w, s.pl.x, s.pl.y, s.pl.z), "1.9.8: the spawn built over, you come back on top");
+
+    /* sugar cane below y 0 stops at three as well */
+    {
+        World *t = new_world(2, 6000);
+        world_set_height(t, TALL_Y0, TALL_HEIGHT);
+        fill(t);
+        sim_init(&s, 0);
+        s.pl.x = FXI(8) + 2048; s.pl.y = FXI(-40); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+        memset(&in, 0, sizeof(in));
+        world_set(t, 8, -41, 8, B_STONE);
+        for (k = 0; k < 8; k++) for (i = 0; i < 9; i++) world_set(t, 7 + i % 3, -40 + k, 7 + i / 3, B_AIR);
+        for (k = 0; k < 24; k++) world_set(t, 10, -40 + k, 8, k ? B_AIR : B_SAND);
+        world_set(t, 11, -40, 8, B_WATER); world_set(t, 10, -41, 8, B_STONE); world_set(t, 11, -41, 8, B_STONE);
+        for (k = 1; k < 4; k++) world_set(t, 10, -40 + k, 8, B_SUGAR_CANE);
+        for (i = 0; i < 40000 && world_get(t, 10, -36, 8) == B_AIR; i++) { s.nticks = 0; s.pl.y = FXI(-40); s.health = 100; s.food = 100; known_step(t, &s, &in, 1); }
+        CHECK(world_get(t, 10, -36, 8) == B_AIR && world_get(t, 10, -37, 8) == B_SUGAR_CANE, "1.9.8: cane below y 0 stops at three");
+        world_reset(t, 0, NULL);
+        free(t);
+    }
+
+    /* a piston pushes you clear of the block it moves, and against a wall no farther than the wall */
+    for (n = 0, ok = 1; n < 3; n++) {                    /* open ground, a wall two blocks on, and lifted straight up */
+        known_floor(w, &s, &in);
+        world_set(w, n == 2 ? 8 : 7, n == 2 ? 101 : 102, 8, B_STONE);
+        world_set(w, n == 2 ? 8 : 6, n == 2 ? 100 : 102, 8, (bid_t)state_with(B_PISTON, n == 2 ? "facing=up,extended=false" : "facing=east,extended=false"));
+        if (n == 1) for (k = 101; k < 104; k++) for (i = 0; i < 9; i++) world_set(w, 9 + i / 3, k, 7 + i % 3, B_STONE);
+        s.pl.x = n == 2 ? FXI(8) + 2048 : FXI(8) + 1300; if (n == 2) s.pl.y = FXI(102);
+        known_step(w, &s, &in, 2);
+        world_set(w, n == 2 ? 7 : 5, n == 2 ? 99 : 101, 8, B_STONE);
+        sim_set_block(w, &s, n == 2 ? 7 : 5, n == 2 ? 100 : 102, 8, (bid_t)state_with(B_REDSTONE_TORCH, "facing=up,lit=true"));
+        known_step(w, &s, &in, 6);
+        k = n == 2 ? s.pl.y == FXI(103) && world_get(w, 8, 102, 8) == B_STONE
+                   : world_get(w, 8, 102, 8) == B_STONE && (n ? s.pl.x <= FXI(9) - 1229 && s.pl.x > FXI(8) : s.pl.x == FXI(9) + 1229 && player_box_free(w, s.pl.x, s.pl.y, s.pl.z));
+        if (!k) { printf("  piston case %d: at %d %d, block %d\n", n, (int)s.pl.x, (int)s.pl.y, world_get(w, 8, 102, 8)); ok = 0; }
+    }
+    CHECK(ok, "1.9.8: a piston moves you out of its way, never into a wall");
+
+    world_reset(w, 0, NULL);
+    free(w);
+    printf("1.9.8 known faults ok\n");
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -10365,6 +10578,7 @@ int main(void)
     test_corners19();
     test_bars198();
     test_gear198();
+    test_known198();
     test_numbers();
     test_room198();
     h1 = core_check(a);

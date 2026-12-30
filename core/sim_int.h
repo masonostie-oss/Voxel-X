@@ -156,6 +156,7 @@ int      rules_fall(fx32 d);                           /* 1.9.8: what a fall of 
 int      rules_starve_floor(const Sim *s);             /* the health starving stops at (0: it can kill) */
 void     rules_player_tick(Sim *s);                    /* Peaceful: slow healing, and food that never runs down */
 void     rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls);   /* after a creature moved: falls, drowning */
+int      rules_soft_land(const World *w, const Player *b);   /* 1.9.8: the body is in water or powder snow now: no fall hurts */
 int      rules_mushroom_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r);   /* 1 if it changed */
 int      rules_huge_mushroom(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* bone meal: 1 if it grew */
 void     mob_hurt_env(Sim *s, Mob *m, int dmg);         /* core/mob.c: a fall or drowning (no knock back, no anger) */

@@ -254,14 +254,14 @@ static int breaks_when_pushed(bid_t id)               /* air, liquids, plants an
 }
 
 /* a block moved into a cell where the player or a creature stands: they go along */
-static void shove(Sim *s, int32_t x, int32_t y, int32_t z, int d)
+static void shove(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, int d)
 {
     int i;
-    if (player_overlaps_block(&s->pl, x, y, z)) { s->pl.x += FXI(DX[d]); s->pl.y += FXI(DY[d]); s->pl.z += FXI(DZ[d]); }
+    if (player_overlaps_block(&s->pl, x, y, z)) body_shove(w, &s->pl, 1229, 7373, x, y, z, DX[d], DY[d], DZ[d]);
     for (i = 0; i < MOB_MAX; i++) {
         Mob *m = &s->mob[i];
         if (m->health && fx_floor(m->b.x) == x && fx_floor(m->b.z) == z && fx_floor(m->b.y) <= y && fx_floor(m->b.y + mob_height(m)) >= y) {
-            m->b.x += FXI(DX[d]); m->b.y += FXI(DY[d]); m->b.z += FXI(DZ[d]);
+            body_shove(w, &m->b, mob_width(m), mob_height(m), x, y, z, DX[d], DY[d], DZ[d]);
         }
     }
 }
@@ -299,10 +299,10 @@ static void piston_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid
         for (i = n; i >= 1; i--) {                      /* the far end first */
             int32_t cx = x + DX[d] * i, cy = y + DY[d] * i, cz = z + DZ[d] * i;
             sim_set_block(w, s, cx + DX[d], cy + DY[d], cz + DZ[d], world_get(w, cx, cy, cz));
-            shove(s, cx + DX[d], cy + DY[d], cz + DZ[d], d);
+            shove(w, s, cx + DX[d], cy + DY[d], cz + DZ[d], d);
         }
         changed(w, s, hx, hy, hz, HEAD[d][sticky]);
-        shove(s, hx, hy, hz, d);
+        shove(w, s, hx, hy, hz, d);
         sim_sound(s, SND_PISTON, x, y, z, 0);           /* 0.9.1 */
         changed(w, s, x, y, z, PISTON[sticky][d][1]);
     } else {                                            /* pull back; a sticky one brings the block in front with it */
