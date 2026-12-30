@@ -31,7 +31,7 @@ build/test_core: $(CORE) core/core.h core/numbers.h core/sim_int.h $(OWH) tests/
 
 # 1.2.3: the DSi's picture behind the menus, plat/ds/title_pic.h: make title-pic makes it again, make test checks that it
 # is still what the game draws
-build/title_pic: tools/title_pic.c plat/ds/title_pic.h $(CORE) $(APP) core/core.h core/numbers.h $(OWH) app/app.h app/pano.h app/pack.h app/pack_page.h
+build/title_pic: tools/title_pic.c plat/ds/title_pic.h plat/ds/title_retro.h $(CORE) $(APP) core/core.h core/numbers.h $(OWH) app/app.h app/pano.h app/pack.h app/pack_page.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) $(APP) tools/title_pic.c -o $@
 title-pic: build/title_pic

@@ -4394,7 +4394,12 @@ const char *app_username(void) { return A.user[0] ? A.user : "Player"; }
 /* the scene behind a PC menu: the place turning by, or, in a world, the world as it stood */
 static int pano_app_scene(Scene *s)
 {
-    if (A.p.is_ds) { s->hold = A.playing && A.state != ST_LOADING; return 1; }
+    if (A.p.is_ds) {
+        static uint32_t rev;                            /* 1.9.7: another look: the world behind the menu is drawn once more in it */
+        s->hold = A.playing && A.state != ST_LOADING;
+        if (rev != pack_rev()) { rev = pack_rev(); if (s->hold) { s->hold = 0; return 0; } }
+        return 1;
+    }
     if (A.playing || !menu_scene()) return !A.playing || A.state == ST_LOADING;
     pano_scene(s, (uint16_t)(PANO_STILL_YAW + (uint32_t)((uint64_t)(A.pano_ms % PANO_TURN) * 65536u / PANO_TURN)));
     s->draw3d = 1;
