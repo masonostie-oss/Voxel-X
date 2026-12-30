@@ -60,6 +60,29 @@ static const Skin SKINS[SKIN_N] = {
 };
 static const uint8_t GOLD[16][3] = SPIDER_GOLD;
 
+/* what turns, and about which point: a head at its neck, an arm at its shoulder */
+#define B(n) (1 << (n))
+#define EARS(l, x, y, z) { TURN_EAR_L, { -(x), y, z }, B(l) }, { TURN_EAR_R, { x, y, z }, B((l) + 1) }
+static const SkinJoint
+    COW_J[]      = { { TURN_HEAD, { 0, 17, 9 }, B(1) | B(6) | B(7) | B(8) }, { TURN_SWAY, { 0, 19, -9 }, B(9) } },
+    HUMAN_J[]    = { { TURN_HEAD, { 0, 24, 0 }, B(3) }, { TURN_ARM_L, { -6, 22, 0 }, B(4) }, { TURN_ARM_R, { 6, 22, 0 }, B(5) } },
+    BLADE_J[]    = { { TURN_HEAD, { 0, 24, 0 }, B(3) }, { TURN_ARM_L, { -6, 22, 0 }, B(4) }, { TURN_ARM_R, { 6, 22, 0 }, B(5) | B(6) } },
+    VAMPIRE_J[]  = { { TURN_HEAD, { 0, 24, 0 }, B(3) | B(6) }, { TURN_ARM_L, { -6, 22, 0 }, B(4) }, { TURN_ARM_R, { 6, 22, 0 }, B(5) } },
+    PIG_J[]      = { { TURN_HEAD, { 0, 10, 8 }, B(1) | B(6) | B(7) | B(8) }, EARS(7, 2, 15, 9) },
+    SHEEP_J[]    = { { TURN_HEAD, { 0, 16, 8 }, B(1) | B(6) | B(7) | B(8) }, EARS(7, 3, 18, 9) },
+    SHORN_J[]    = { { TURN_HEAD, { 0, 16, 7 }, B(1) | B(6) | B(7) }, EARS(6, 3, 18, 8) },
+    CHICKEN_J[]  = { { TURN_HEAD, { 0, 9, 4 }, B(1) | B(2) | B(8) }, { TURN_WING_L, { -3, 9, 0 }, B(5) }, { TURN_WING_R, { 3, 9, 0 }, B(6) } },
+    SPIDER_J[]   = { { TURN_HEAD, { 0, 4, 2 }, B(1) } },
+    FROST_J[]    = { { TURN_HEAD, { 0, 18, 0 }, B(2) }, { TURN_TWIG_L, { -4, 14, 0 }, B(3) }, { TURN_TWIG_R, { 4, 14, 0 }, B(4) } },
+    STAG_J[]     = { { TURN_HEAD, { 0, 19, 8 }, B(1) | B(6) | B(7) | B(8) | B(9) }, { TURN_SWAY, { 0, 18, -8 }, B(10) } },
+    WOLF_J[]     = { { TURN_HEAD, { 0, 11, 5 }, B(1) | B(2) | B(8) | B(9) }, { TURN_WAG, { 0, 10, -5 }, B(7) }, EARS(8, 1, 14, 6) },
+    SITTING_J[]  = { { TURN_HEAD, { 0, 11, 4 }, B(1) | B(2) | B(7) | B(8) }, { TURN_WAG, { 0, 1, -5 }, B(6) }, EARS(7, 1, 14, 5) };
+#define J(k, a) [k] = { a, NA(a) }
+static const struct { const SkinJoint *j; int n; } JOINTS[SKIN_N] = {
+    J(SKIN_COW, COW_J), J(SKIN_ZOMBIE, HUMAN_J), J(SKIN_PIG, PIG_J), J(SKIN_SHEEP, SHEEP_J), J(SKIN_SHORN, SHORN_J), J(SKIN_CHICKEN, CHICKEN_J),
+    J(SKIN_SKELETON, BLADE_J), J(SKIN_VAMPIRE, VAMPIRE_J), J(SKIN_SPIDER, SPIDER_J), J(SKIN_FROST, FROST_J), J(SKIN_STAG, STAG_J),
+    J(SKIN_WOLF, WOLF_J), J(SKIN_SITTING, SITTING_J), J(SKIN_PIGMAN, BLADE_J) };
+
 /* ---------------------------------------------------------------- where each face lies, and the picture */
 static int face_w(const MobBox *b, int f) { return f == F_LEFT || f == F_RIGHT ? b->z1 - b->z0 : b->x1 - b->x0; }
 static int face_h(const MobBox *b, int f) { return f == F_TOP || f == F_BOT ? b->z1 - b->z0 : b->y1 - b->y0; }
@@ -194,13 +217,14 @@ int skin_look(const Mob *m, SkinLook *l)
         [MOB_BAT] = SKIN_BAT + 1, [MOB_FROST] = SKIN_FROST + 1, [MOB_STAG] = SKIN_STAG + 1, [MOB_SQUID] = SKIN_SQUID + 1,
         [MOB_WOLF] = SKIN_WOLF + 1, [MOB_SLIME] = SKIN_SLIME + 1, [MOB_GHAST] = SKIN_GHAST + 1, [MOB_PIGMAN] = SKIN_PIGMAN + 1 };
     const Skin *s;
-    int i, n = 0, step, moving, k = m->kind < MOB_KINDS ? OF[m->kind] - 1 : -1;
+    int i, j, n = 0, step, moving, k = m->kind < MOB_KINDS ? OF[m->kind] - 1 : -1;
     if (k < 0) return 0;
     if (k == SKIN_SHEEP && (m->flags & MF_SHEARED)) k = SKIN_SHORN;
     if (k == SKIN_WOLF && (m->flags & MF_SIT)) k = SKIN_SITTING;
     place_all();
     s = &SKINS[k];
     l->skin = (uint8_t)k;
+    l->joint = JOINTS[k].j; l->joints = (uint8_t)JOINTS[k].n;
     l->kind = (uint8_t)(k == SKIN_ZOMBIE || k == SKIN_SKELETON || k == SKIN_VAMPIRE ? MONSTER_KIND(m) : k == SKIN_SPIDER ? !!(m->extra & MX_STRIPED)
                         : s->set == SKIN_WOLF && WOLF_COAT(m) < 5 ? WOLF_COAT(m) : 0);
     l->flash = (uint8_t)(m->hurt ? 1 : (m->flags & MF_BURNING) ? 2 : 0);
@@ -217,6 +241,8 @@ int skin_look(const Mob *m, SkinLook *l)
         l->p[n].b = p->b;
         l->p[n].faces = p->faces;
         l->p[n].wool = (uint8_t)(p->wool && !l->flash);
+        l->p[n].joint = 0; l->p[n].id = (uint8_t)i;
+        for (j = 0; j < l->joints; j++) if (l->joint[j].parts >> i & 1) l->p[n].joint = (uint8_t)(j + 1);   /* an ear is its own, not the head's */
         memcpy(l->p[n].uv, place[k][i], 12);
         n++;
     }
@@ -253,5 +279,59 @@ void skin_face(const SkinPart *p, int f, int8_t pos[4][3], int16_t uv[4][2])
         pos[i][0] = c[0] ? b->x1 : b->x0; pos[i][1] = c[1] ? b->y1 : b->y0; pos[i][2] = c[2] ? b->z1 : b->z0;
         uv[i][0] = (int16_t)(p->uv[f][0] * 16 + (right ? w * 16 - 1 : 0));
         uv[i][1] = (int16_t)(p->uv[f][1] * 16 + (down ? h * 16 - 1 : 0));
+    }
+}
+
+int skin_still(int k, int id, SkinPart *p)
+{
+    if (id >= SKINS[k].nparts) return 0;
+    place_all();
+    memset(p, 0, sizeof(*p));
+    p->b = SKINS[k].part[id].b; p->faces = SKINS[k].part[id].faces; p->id = (uint8_t)id;
+    memcpy(p->uv, place[k][id], 12);
+    return 1;
+}
+
+int skin_turn(const SkinJoint *j, const MobPose *p, int16_t t[3])
+{
+    t[0] = t[1] = t[2] = 0;
+    if (!p) return 0;
+    switch (j->what) {
+    case TURN_HEAD:   t[0] = p->yaw; t[1] = (int16_t)-p->pitch; break;
+    case TURN_ARM_L:  t[1] = (int16_t)-p->arm[0]; break;
+    case TURN_ARM_R:  t[1] = (int16_t)-p->arm[1]; break;
+    case TURN_WAG:    t[0] = p->tail; break;
+    case TURN_SWAY:   t[2] = p->tail; break;
+    case TURN_EAR_L:  t[2] = p->ear; break;
+    case TURN_EAR_R:  t[2] = (int16_t)-p->ear; break;
+    case TURN_WING_L: t[2] = (int16_t)-p->wing; break;
+    case TURN_WING_R: t[2] = p->wing; break;
+    case TURN_TWIG_L: t[2] = (int16_t)-p->arm[0]; break;
+    default:          t[2] = p->arm[1]; break;
+    }
+    return t[0] || t[1] || t[2];
+}
+
+static void spin(fx32 *a, fx32 *b, int angle)              /* a towards b */
+{
+    fx32 s = fx_sin((uint16_t)angle), c = fx_cos((uint16_t)angle), x = *a, y = *b;
+    *a = fx_mul(x, c) - fx_mul(y, s);
+    *b = fx_mul(x, s) + fx_mul(y, c);
+}
+
+void skin_turned(const SkinLook *l, int joint, const MobPose *p, fx32 at[3])
+{
+    while (joint) {
+        const SkinJoint *j = &l->joint[joint - 1];
+        int16_t t[3];
+        int k;
+        if (skin_turn(j, p, t)) {
+            for (k = 0; k < 3; k++) at[k] -= FXI(j->at[k]);
+            if (t[2]) spin(&at[0], &at[1], t[2]);
+            if (t[1]) spin(&at[1], &at[2], t[1]);
+            if (t[0]) spin(&at[2], &at[0], t[0]);
+            for (k = 0; k < 3; k++) at[k] += FXI(j->at[k]);
+        }
+        joint = SKIN_ON_HEAD(j->what) ? 1 : 0;
     }
 }

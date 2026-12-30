@@ -1200,6 +1200,7 @@ void     sim_init(Sim *s, int creative);
 int      sim_ready(const World *w, const Sim *s);
 /* returns SIM_EV_* bits; SIM_EV_STALL (nothing changed) if the terrain is not there yet */
 uint32_t sim_step(World *w, Sim *s, const SimIn *in);
+int      mob_after_player(const Sim *s, const Mob *m);   /* 1.9.8: it goes for the player when near enough; for drawing */
 uint32_t sim_digest(const Sim *s);    /* hash + player + inventory + health, time and block entities */
 uint32_t sim_selftest(World *w);      /* scripted run, same number on every platform */
 uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optionally recorded to a file */

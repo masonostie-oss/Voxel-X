@@ -28,7 +28,7 @@ static GLuint skin_tex(int skin, int kind, int flash)
 }
 
 /* called with the matrix on the creature and pictures off, and leaves them off */
-static int skin_draw(const Mob *m, float light)
+static int skin_draw(const Mob *m, const MobPose *pose, float light)
 {
     static const float SH[6] = { 0.65f, 0.8f, 1.0f, 0.5f, 0.7f, 0.7f };   /* as box16's */
     SkinLook l;
@@ -48,7 +48,12 @@ static int skin_draw(const Mob *m, float light)
         else glColor3f(k, k, k);
         for (v = 0; v < 4; v++) {
             glTexCoord2f(uv[v][0] / (16.0f * SKIN_W), uv[v][1] / (16.0f * SKIN_H));
-            glVertex3f(pos[v][0] / 16.0f, pos[v][1] / 16.0f, pos[v][2] / 16.0f);
+            if (pose && l.p[i].joint) {                      /* a head, an arm, a tail: turned */
+                fx32 at[3];
+                at[0] = pos[v][0] * 4096; at[1] = pos[v][1] * 4096; at[2] = pos[v][2] * 4096;
+                skin_turned(&l, l.p[i].joint, pose, at);
+                glVertex3f(at[0] / 65536.0f, at[1] / 65536.0f, at[2] / 65536.0f);
+            } else glVertex3f(pos[v][0] / 16.0f, pos[v][1] / 16.0f, pos[v][2] / 16.0f);
         }
     }
     glEnd();

@@ -10,6 +10,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **A chest's lid opens** before its screen does and comes down after, both halves of a large chest together. With a solid block on top it opens as before.
 - **The bow** has its string: slack after a shot, then drawn back in three steps as the next arrow gets ready.
 - **Your hand and the camera,** only with View bobbing on (Settings, Video): what you hold dips when you change it, food goes up to your mouth with crumbs, and landing dips the view a little, more from higher.
+- **Creatures move:** heads turn to look at you, animals now and then and monsters all the time they're after you. Monsters' arms hang by their sides until they come for you, go up when they're about to hit and come down with the blow. Tails sway, a tamed wolf's wags, ears flick, and a falling hen flaps. (On a second branch, joined with the painted creatures.)
 - **Fixed:** half the ways a door could stand had its handle at the hinge.
 - Only the pictures change: the game plays the same, so replays and worlds do too. On the DSi six doors or lids move at once at most, those within 20 blocks; more just change. The DSi program is 22 KB bigger.
 

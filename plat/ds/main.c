@@ -585,7 +585,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         glRotateYi(m->b.yaw / 2);
         if (scale > 1) glScalef32(inttof32(scale), inttof32(scale), inttof32(scale));   /* big slimes */
         detail = *budget >= 160 && near_eye_n(sc, m->b.x, m->b.z, 8);   /* 0.9.6: eyes, ears and spots only up close, with polygons to spare */
-        if ((drawn = skin_draw(m, l, detail)) != 0) { glPopMatrix(1); *budget -= drawn; continue; }   /* 1.9.8 */
+        if ((drawn = skin_draw(m, sc->poses ? &sc->poses[i] : NULL, l, detail)) != 0) { glPopMatrix(1); *budget -= drawn; continue; }   /* 1.9.8 */
         glBegin(GL_QUADS);
         for (j = 0; j < n; j++) {
             if (bx[j].pad && bx[j].pad != 3 && !detail) continue;   /* 1.8.5: a glowing detail shows from afar */

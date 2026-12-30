@@ -4,6 +4,7 @@
 #ifndef OV_MOVE_H
 #define OV_MOVE_H
 #include "app.h"
+#include "../core/skin.h"
 
 /* ---- moving pictures. A step of one is its still picture with the texels in other places, worked out here, so any
  * picture moves, a texture pack's too, at any size, and its colours stay the same (on the DSi only the 128 or 512 bytes
@@ -41,4 +42,10 @@ void hand_reset(void);
 void hand_tick(const World *w, const Sim *s, int fx);   /* after a tick (fx: the particles' level, for crumbs) */
 void hand_frame(const Sim *s, int ms, int moves);   /* moves: the View bobbing setting */
 void hand_scene(Scene *s);                /* fills Scene.held, held_worn, pull, hand and lowers the eye on landing */
+
+/* ---- creatures (pose.c): the head looks at you, arms hang, rise and strike, tails and ears move */
+void pose_reset(void);
+void pose_tick(const World *w, const Sim *s);        /* after a tick: what each one is about */
+void pose_frame(const Sim *s, int ms);               /* each frame: it moves there */
+const MobPose *pose_all(void);                       /* MOB_MAX of them, for Scene.mobs */
 #endif

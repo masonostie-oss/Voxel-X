@@ -103,6 +103,7 @@ typedef struct {
     int nether;                       /* 0.7: the eye is in the Nether: red haze, no sky */
     const Drop *drops;                /* DROP_MAX items on the ground; count 0 = empty */
     const Mob *mobs;                  /* MOB_MAX creatures; health 0 = empty (0.6) */
+    const struct MobPose *poses;      /* 1.9.8: and how each holds itself (core/skin.h); NULL: as they're made */
     const Arrow *arrows;              /* ARROW_MAX arrows in flight; age 0 = empty */
     const Fall *falls;                /* FALL_MAX falling sand and gravel; id 0 = empty (0.6.1) */
     item_t held;                      /* 0.7.3: what the hand holds, 0 = the bare hand */

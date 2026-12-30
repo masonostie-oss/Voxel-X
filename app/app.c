@@ -1419,7 +1419,7 @@ static void start_game(void)
     A.up_ms = 10000; A.pick_item = 0;
     sim_init(&A.sim, A.save.meta.creative);
     fx_reset();                                         /* 0.9.6 */
-    move_reset(); hand_reset();                         /* 1.9.8 */
+    move_reset(); hand_reset(); pose_reset();                         /* 1.9.8 */
     A.latch = 0;
     A.bed_wait = 0;
     A.pick = -1;
@@ -1694,6 +1694,7 @@ static int step_sim(const SimIn *in)
     fx_tick(&A.w, &A.sim, fx_level());               /* 0.9.6: particles from what happened, read only */
     move_sounds(&A.w, &A.sim);                       /* 1.9.8: what opened or shut */
     hand_tick(&A.w, &A.sim, fx_level());
+    pose_tick(&A.w, &A.sim);
     {                                                   /* 0.9: the rain fades in and out */
         int wet = A.sim.raining && !IN_NETHER(fx_floor(A.sim.pl.x)), storm = wet && A.sim.thundering;
         A.rain_lvl += wet ? (A.rain_lvl < 100) : -(A.rain_lvl > 0);
@@ -2631,6 +2632,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     fx_move(&A.w, ms);                                  /* 0.9.6 */
     move_frame(&A.w, &A.sim, ms);                       /* 1.9.8 */
     hand_frame(&A.sim, ms, A.bobbing);
+    pose_frame(&A.sim, ms);
 
     cx = floor_shift(fx_floor(A.sim.pl.x), 4);
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
@@ -5623,6 +5625,7 @@ void app_scene(Scene *s)
     s->calm = A.p.is_ds && A.calm;                      /* 1.9.5 */
     s->drops = A.sim.drop;
     s->mobs = A.sim.mob;
+    s->poses = pose_all();                              /* 1.9.8 */
     s->arrows = A.sim.arrow;
     s->falls = A.sim.fall;
     s->ents = A.sim.ent;

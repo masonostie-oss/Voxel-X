@@ -1136,6 +1136,134 @@ static void test_moving198(void)
     free(w); free(v); free(wm); free(vm);
 }
 
+/* ---- 1.9.8: creatures' heads, arms, tails and ears (app/pose.c) ---- */
+static void pose_run(const World *w, Sim *s, int ticks)
+{
+    int k;
+    while (ticks-- > 0) {
+        pose_tick(w, s);
+        for (k = 0; k < 3; k++) pose_frame(s, 17);
+        for (k = 0; k < MOB_MAX; k++) if (s->mob[k].health) { s->mob[k].age++; if (s->mob[k].cool) s->mob[k].cool--; }
+    }
+}
+static int pose_angle(int a, int b) { int d = (int16_t)(a - b); return d < 0 ? -d : d; }
+
+static void test_creatures198(void)
+{
+    static const uint8_t HEADED[] = { MOB_COW, MOB_PIG, MOB_SHEEP, MOB_CHICKEN, MOB_STAG, MOB_WOLF, MOB_ZOMBIE, MOB_SKELETON, MOB_PIGMAN, MOB_VAMPIRE, MOB_FROST };
+    static Sim s, was;
+    static World w;
+    const MobPose *p = pose_all();
+    Mob *m = &s.mob[3];
+    SkinLook l;
+    int k, i, j, n, turn;
+    memset(&w, 0, sizeof(w));
+    w.lean_mesh = (uint8_t)is_ds;
+    sim_init(&s, 0);
+    s.pl.x = FXI(8); s.pl.y = FXI(100); s.pl.z = FXI(8);
+    pose_reset();
+    for (k = 0; k < MOB_KINDS; k++) {                      /* every joint: parts that are there, its point in or by one of them, a head first */
+        static const MobPose none;
+        memset(m, 0, sizeof(*m));
+        m->kind = (uint8_t)k; m->size = 1; m->health = 10; m->flags = MF_TAMED;
+        for (n = 0; n < 2; n++, m->flags = MF_TAMED | MF_SIT | MF_SHEARED) if (skin_look(m, &l)) for (j = 0; j < l.joints; j++) {
+            int near = 0, any = 0;
+            CHECK(j ? l.joint[j].what != TURN_HEAD : l.joint[j].what == TURN_HEAD);
+            for (i = 0; i < l.n; i++) if (l.p[i].joint == j + 1) {
+                const MobBox *b = &l.p[i].b;
+                const int8_t *at = l.joint[j].at;
+                fx32 c[3];
+                any++;
+                near |= at[0] >= b->x0 - 1 && at[0] <= b->x1 + 1 && at[1] >= b->y0 - 1 && at[1] <= b->y1 + 1 && at[2] >= b->z0 - 1 && at[2] <= b->z1 + 1;
+                c[0] = b->x0 * 4096; c[1] = b->y1 * 4096; c[2] = b->z1 * 4096;
+                skin_turned(&l, j + 1, &none, c);           /* no pose: just as it's made */
+                CHECK(c[0] == b->x0 * 4096 && c[1] == b->y1 * 4096 && c[2] == b->z1 * 4096);
+            }
+            CHECK(any && near);
+        }
+    }
+    for (k = 0; k < (int)sizeof(HEADED); k++) for (turn = -1; turn <= 1; turn++) {   /* its nose ends up pointing at your eyes */
+        fx32 a[3], b[3], ex, ey, ez;
+        int seen = 0, calm = 0, ok = 0, pt;
+        memset(m, 0, sizeof(*m));
+        pose_reset();
+        m->kind = HEADED[k]; m->health = 10; m->b.on_ground = 1;
+        m->b.x = FXI(8) + FXI(3); m->b.y = FXI(100); m->b.z = FXI(12);
+        m->b.yaw = (uint16_t)(yaw_toward(s.pl.x - m->b.x, s.pl.z - m->b.z) + turn * 6000);
+        s.creative = 1;
+        for (i = 0; i < 900 && !(seen && calm); i++) {
+            pose_run(&w, &s, 1);
+            CHECK(skin_look(m, &l));
+            a[0] = l.joint[0].at[0] * 4096; a[1] = l.joint[0].at[1] * 4096; a[2] = l.joint[0].at[2] * 4096;
+            b[0] = a[0]; b[1] = a[1]; b[2] = a[2] + FXI(8);
+            skin_turned(&l, 1, &p[3], b);
+            pt = (int16_t)yaw_toward(b[0] - a[0], b[2] - a[2]);
+            ex = s.pl.x - m->b.x; ez = s.pl.z - m->b.z; ey = s.pl.y + EYE_H - m->b.y - a[1] / 16;
+            ok = pose_angle(m->b.yaw + pt, yaw_toward(ex, ez)) < 900
+                 && pose_angle((int16_t)yaw_toward(b[1] - a[1], b[2] - a[2] > b[0] - a[0] ? b[2] - a[2] : b[0] - a[0]), (int16_t)yaw_toward(ey, FXI(5))) < 2600;
+            if (ok) seen = 1;
+            else if (seen) calm = 1;
+        }
+        CHECK(seen);
+        if (turn && m->kind != MOB_WOLF) CHECK(calm);         /* and not all of the time */
+    }
+    /* you behind it, or on it, or far off */
+    memset(m, 0, sizeof(*m)); pose_reset();
+    m->kind = MOB_COW; m->health = 10; m->b.on_ground = 1; m->b.x = FXI(8); m->b.y = FXI(100); m->b.z = FXI(12);
+    for (i = 0; i < 400; i++) { pose_run(&w, &s, 1); CHECK(p[3].yaw < 3400 && p[3].yaw > -3400 && !p[3].pitch); }
+    m->b.yaw = 32768;
+    s.riding = 4;
+    for (i = 0; i < 400; i++) { pose_run(&w, &s, 1); CHECK(!p[3].pitch); }
+    s.riding = 0;
+    m->b.z = FXI(40);
+    pose_run(&w, &s, 2);
+    CHECK(!p[3].yaw && !p[3].pitch && !p[3].tail);
+    /* arms: hanging, level when it's after you, up to strike, down with the blow */
+    for (k = 0; k < 4; k++) {
+        static const uint8_t ARMED[4] = { MOB_ZOMBIE, MOB_SKELETON, MOB_PIGMAN, MOB_VAMPIRE };
+        memset(m, 0, sizeof(*m)); pose_reset();
+        m->kind = ARMED[k]; m->health = 10; m->b.on_ground = 1; m->b.x = FXI(8); m->b.y = FXI(100); m->b.z = FXI(18); m->b.yaw = 32768;
+        s.creative = 1;
+        pose_run(&w, &s, 30);
+        CHECK(p[3].arm[0] < -11000 && p[3].arm[0] == p[3].arm[1]);
+        s.creative = 0;
+        pose_run(&w, &s, 30);
+        CHECK(m->kind == MOB_PIGMAN ? p[3].arm[0] < -11000 : p[3].arm[0] == 0);
+        m->flags |= MF_ANGRY;
+        pose_run(&w, &s, 30);
+        CHECK(p[3].arm[0] == 0);
+        m->b.z = FXI(10);
+        pose_run(&w, &s, 30);
+        CHECK(m->kind == MOB_SKELETON ? p[3].arm[0] == 0 : p[3].arm[0] > 8000);
+        m->cool = 20;
+        pose_run(&w, &s, 3);
+        CHECK(m->kind == MOB_SKELETON ? p[3].arm[0] > 1500 : p[3].arm[0] < -1500);
+        pose_run(&w, &s, 8);
+        CHECK(p[3].arm[0] < 700 && p[3].arm[0] > -700);
+    }
+    /* tails, ears and wings, all within their limits; on the DSi only up close */
+    {
+        static const uint8_t K[6] = { MOB_WOLF, MOB_COW, MOB_STAG, MOB_PIG, MOB_SHEEP, MOB_CHICKEN };
+        for (k = 0; k < 6; k++) for (n = 0; n < 2; n++) {
+            int tail = 0, ear = 0, wing = 0;
+            memset(m, 0, sizeof(*m)); pose_reset();
+            m->kind = K[k]; m->health = 10; m->b.on_ground = K[k] != MOB_CHICKEN; m->b.x = FXI(8); m->b.y = FXI(100); m->b.z = n ? FXI(22) : FXI(12);
+            for (i = 0; i < 600; i++) {
+                pose_run(&w, &s, 1);
+                CHECK(p[3].tail < 5000 && p[3].tail > -5000 && p[3].ear >= 0 && p[3].ear < 6000 && p[3].wing >= 0 && p[3].wing < 16000);
+                tail += p[3].tail > 700 || p[3].tail < -700; ear += p[3].ear > 1500; wing += p[3].wing > 4000;
+            }
+            if (n && is_ds) CHECK(!tail && !ear && !wing);
+            else CHECK((k >= 3 || tail > 20) && (k == 0 || k == 3 || k == 4 ? ear > 3 && ear < 150 : !ear) && (k == 5 ? wing > 300 : !wing));
+        }
+    }
+    memcpy(&was, &s, sizeof(s));
+    pose_tick(&w, &s); pose_frame(&s, 16);
+    CHECK(sim_digest(&was) == sim_digest(&s));
+    pose_reset();
+    printf("creatures198: heads, arms, tails and ears ok (%s)\n", is_ds ? "DSi" : "PC");
+}
+
 static void test_song091(void)
 {
     static int16_t buf[1000];
@@ -3279,6 +3407,7 @@ int main(int argc, char **argv)
     test_app09(&p);
     test_sound091();
     test_moving198();                                /* 1.9.8 */
+    test_creatures198();
     if (!is_ds) test_song091();                     /* 0.9.1: the songs do not depend on the layout */
     test_controls092(&p);
     test_dsi094_app();

@@ -353,7 +353,7 @@ static const Art SHORN_ART[] = {
 static const Part CHICKEN_PART[] = {
     { P(-3, 4, -4, 3, 9, 4, 0), ALL, -1 }, { P(-2, 8, 3, 2, 14, 6, 0), ALL, -1 }, { P(-1, 10, 6, 1, 12, 8, 0), ALL & ~BACK, -1 },
     { P(-3, 0, -1, -1, 4, 1, 0), ALL & ~UP, -1 }, { P(1, 0, -1, 3, 4, 1, 0), ALL & ~UP, 3 },
-    { P(-4, 5, -3, -3, 9, 3, 1), ALL & ~RIGHT, -1 }, { P(3, 5, -3, 4, 9, 3, 1), ALL & ~LEFT, -1 },           /* wings */
+    { P(-4, 5, -3, -3, 9, 3, 1), ALL, -1 }, { P(3, 5, -3, 4, 9, 3, 1), ALL, -1 },           /* wings */
     { P(-1, 7, -6, 1, 11, -4, 1), ALL & ~FRONT, -1 },                                                    /* tail */
     { P(0, 14, 2, 0, 17, 6, 1), LEFT | RIGHT, -1 },                                                      /* comb, cut out */
 };
@@ -365,7 +365,7 @@ static const Art CHICKEN_ART[] = {
     { 1, F_BACK,  "ccbbaa" }, { 1, F_TOP, "c" }, { 1, F_BOT, "a" },
     { 2, F_FRONT, "99" "77" }, { 2, F_LEFT, "99" "77" }, { 2, F_RIGHT, "<" }, { 2, F_TOP, "9" }, { 2, F_BOT, "5" },
     { 3, F_FRONT, "7757" }, { 3, F_BACK, "7555" }, { 3, F_LEFT, "7757" }, { 3, F_RIGHT, "<" }, { 3, F_BOT, "5" },
-    { 5, F_LEFT,  "bccccc" "bbcccb" "66bbcb" "3366bb" }, { 5, F_FRONT, "b" }, { 5, F_BACK, "b663" }, { 5, F_TOP, "c" }, { 5, F_BOT, "6" },
+    { 5, F_RIGHT, "a" }, { 6, F_LEFT, "a" }, { 5, F_LEFT,  "bccccc" "bbcccb" "66bbcb" "3366bb" }, { 5, F_FRONT, "b" }, { 5, F_BACK, "b663" }, { 5, F_TOP, "c" }, { 5, F_BOT, "6" },
     { 6, F_RIGHT, "cccccb" "bcccbb" "bcbb66" "bb6633" }, { 6, F_FRONT, "b" }, { 6, F_BACK, "b663" }, { 6, F_TOP, "c" }, { 6, F_BOT, "6" },
     { 7, F_BACK,  "36bb" }, { 7, F_LEFT, "36" "66" "bb" "bb" }, { 7, F_RIGHT, "<" }, { 7, F_TOP, "3" }, { 7, F_BOT, "a" },
     { 8, F_LEFT,  "4.4." "4444" ".442" }, { 8, F_RIGHT, "<" },
@@ -455,8 +455,8 @@ static const Art BAT_ART[] = {
 /* ---------------------------------------------------------------- the Frost Construct: packed snow, a teal scarf, coal buttons, a
  * carved pumpkin with a light in it, twigs for arms */
 static const Part FROST_PART[] = {
-    { P(-5, 0, -5, 5, 10, 5, 0), ALL, -1 }, { P(-4, 10, -4, 4, 18, 4, 0), LEFT | RIGHT | FRONT | BACK, -1 },
-    { P(-4, 18, -4, 4, 26, 4, 0), ALL & ~BOTTOM, -1 },
+    { P(-5, 0, -5, 5, 10, 5, 0), ALL, -1 }, { P(-4, 10, -4, 4, 18, 4, 0), ALL & ~BOTTOM, -1 },
+    { P(-4, 18, -4, 4, 26, 4, 0), ALL, -1 },
     { P(-10, 13, 0, -4, 18, 0, 1), FRONT | BACK, -1 }, { P(4, 13, 0, 10, 18, 0, 1), FRONT | BACK, -1 },
 };
 #define SNOWBALL "cddddddddc" "ddeeeeeedd" "deeeeeeeed" "deeeeeeeed" "ddeeeeeddd" "dddddddddd" "cddddddddc" "ccddddddcc" "bccccccccb" "bbccccccbb"
@@ -465,8 +465,8 @@ static const Art FROST_ART[] = {
     { 0, F_TOP,   "dddddddddd" "dddddddddd" "ddccccccdd" "ddccccccdd" "ddccccccdd" "ddccccccdd" "ddccccccdd" "ddccccccdd" "dddddddddd" "dddddddddd" },
     { 1, F_FRONT, "88888888" "68868868" "dd88eeed" "de68eeed" "de88e1ed" "dd68eedd" "cdddd1dc" "bccccccb" },
     { 1, F_BACK,  "88888888" "68868868" "ddeeeedd" "deeeeeed" "deeeeeed" "ddeeeedd" "cddddddc" "bccccccb" },
-    { 1, F_LEFT,  "88888888" "68868868" "ddeeeedd" "deeeeeed" "deeeeeed" "ddeeeedd" "cddddddc" "bccccccb" }, { 1, F_RIGHT, "<" },
-    { 2, F_FRONT, "57999975" "79a99a97" "71f99f17" "71199117" "79a77a97" "71a99a17" "791f1197" "57777775" },
+    { 1, F_LEFT,  "88888888" "68868868" "ddeeeedd" "deeeeeed" "deeeeeed" "ddeeeedd" "cddddddc" "bccccccb" }, { 1, F_RIGHT, "<" }, { 1, F_TOP, "c" },
+    { 2, F_BOT,   "5" }, { 2, F_FRONT, "57999975" "79a99a97" "71f99f17" "71199117" "79a77a97" "71a99a17" "791f1197" "57777775" },
     { 2, F_BACK,  "57999975" "79a99a97" "79a99a97" "79a99a97" "79a99a97" "79a99a97" "79799797" "57777775" },
     { 2, F_LEFT,  "57999975" "79a99a97" "79a99a97" "79a99a97" "79a99a97" "79a99a97" "79799797" "57777775" }, { 2, F_RIGHT, "<" },
     { 2, F_TOP,   "57777775" "79977997" "79997997" "77944977" "77944977" "79979997" "79977997" "57777775" },

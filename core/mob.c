@@ -43,6 +43,8 @@ static int targets_player(const Mob *m)
     return MOBS[m->kind].hostile;
 }
 
+int mob_after_player(const Sim *s, const Mob *m) { return targets_player(m) && !s->creative && s->health; }   /* 1.9.8 */
+
 static int free_cell(const World *w, int32_t x, int32_t y, int32_t z);
 
 /* 1.1: a tame wolf left behind lands on a safe cell by the player: its own cell or one of the 24 round it, with
