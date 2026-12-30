@@ -53,6 +53,12 @@ int  pic_find(const char *name);
  * joined each way): the picture it's made from, or -1. A starter pack leaves these out */
 int  pic_from(int pic);
 
+/* the DSi: pictures of 16 colours or fewer share palettes, since its palette memory holds 512. pal_join puts a picture's
+ * colours (len dots) into the palette that needs the fewest more, or a new one: its number, or -1 for more than 16
+ * colours or no room (most). Ask for every picture first, then upload: a palette grows until the last has joined */
+typedef struct { uint16_t c[16]; uint32_t has; uint8_t n, clear; } PackPal;   /* clear: colour 0 is see-through */
+int  pal_join(PackPal *pal, int *pals, int most, const uint16_t *px, int len);
+
 /* tex_classic.c: 1.9's pictures; T_ and I_ numbers from CLASSIC_T and CLASSIC_I on came later */
 #define CLASSIC_T 390
 #define CLASSIC_I (I_STICK + 140)

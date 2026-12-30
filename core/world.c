@@ -1,6 +1,7 @@
 /* Column pool and streaming. All memory comes from one block handed to world_init.
  * SPDX-License-Identifier: MIT */
 #include "core.h"
+#include <string.h>
 
 #include "prof.h"
 uint32_t (*prof_clock)(void);
@@ -19,7 +20,15 @@ static int light_step_t(World *w, int units)
 }
 static int light_next_units_t(const World *w) { return light_next_units(w) * LIGHT_SCALE(w); }
 static void tint_column_t(const World *w, Column *c) { PROF(P_TINT, tint_column(w, c)); }
-static void mesh_section_t(World *w, Column *c, int sy) { PROF(P_MESH, mesh_section(w, c, sy)); }
+uint32_t world_topo;
+static void mesh_section_t(World *w, Column *c, int sy)
+{
+    SecSlot *s = c->sec[sy];
+    uint8_t was[6];
+    memcpy(was, s->conn, 6);
+    PROF(P_MESH, mesh_section(w, c, sy));
+    if (memcmp(was, s->conn, 6)) world_topo++;
+}
 #define gen_section gen_section_t
 #define light_begin light_begin_t
 #define light_step light_step_t
@@ -79,7 +88,7 @@ void world_set_height(World *w, int y0, int height)
             if (w->y1 > w->y0) { mesh_free(w, k); sec_free(w, &k->s); }
             c->sec_tab[s] = NULL;
         }
-        c->loaded = 0;
+        c->loaded = 0; world_topo++;
         c->unsaved = 0;
     }
     w->y0 = y0; w->y1 = y0 + height;
@@ -97,7 +106,7 @@ void world_reset(World *w, uint64_t seed, Save *save)
     int i, s, y0 = 0, h = WORLD_H;
     for (i = 0; i < w->dim * w->dim; i++) {
         for (s = W_SY0(w); s < W_SY1(w); s++) { mesh_free(w, w->cols[i].sec[s]); sec_free(w, &w->cols[i].sec[s]->s); }
-        w->cols[i].loaded = 0;
+        w->cols[i].loaded = 0; world_topo++;
         w->cols[i].unsaved = 0;
     }
     if (save && save->meta.height == TALL_HEIGHT && save->meta.min_y == TALL_Y0) { y0 = TALL_Y0; h = TALL_HEIGHT; }   /* 1.6.2 */
@@ -180,7 +189,7 @@ static void col_start(World *w, Column *c, int32_t cx, int32_t cz)
 {
     int sy;
     if (c->loaded && c->unsaved && w->checkpoint) w->checkpoint(w->checkpoint_ctx, c);
-    c->loaded = 0;
+    c->loaded = 0; world_topo++;
     c->cx = cx;
     c->cz = cz;
     c->unsaved = 0;
@@ -237,7 +246,7 @@ static void col_section(World *w, Column *c, int sy)
     }
     sec_pack(w, &s->s, b);                    /* counts nonair too */
     sec_light_fill(w, &s->s, 0);              /* cleared again when the column's light begins */
-    memset(s->conn, 0x3F, 6);                 /* 0.7.5: open until its first mesh says otherwise */
+    memset(s->conn, 0x3F, 6); if (c->loaded) world_topo++;   /* 0.7.5: open until its first mesh says otherwise; 1.9: the cull sees loaded columns only */
     s->dirty = 1;
 }
 
@@ -258,7 +267,11 @@ static int col_section_step(World *w, Column *c, int sy)
         if (r == SAVE_NEWER) w->newer++;
         return 1;
     }
-    if (gen_section_step(w->seed, w->gen, c->cx, sy, c->cz, b, &w->gs)) return 1;
+    {   /* 1.9: the speed test counts the steps as land (they were in "the rest") */
+        int more;
+        PROF(P_LAND, more = gen_section_step(w->seed, w->gen, c->cx, sy, c->cz, b, &w->gs));
+        if (more) return 1;
+    }
     w->gs_on = 0;
     mesh_free(w, s);
     if (w->gs.lamps) c->lamps |= 1u << (sy - W_SY0(w));
@@ -268,7 +281,7 @@ static int col_section_step(World *w, Column *c, int sy)
     }
     sec_pack(w, &s->s, b);
     sec_light_fill(w, &s->s, 0);
-    memset(s->conn, 0x3F, 6);
+    memset(s->conn, 0x3F, 6); if (c->loaded) world_topo++;
     s->dirty = 1;
     return 0;
 }
@@ -279,7 +292,7 @@ static void col_lit(World *w, Column *c)
     static uint32_t serial;
     int32_t cx = c->cx, cz = c->cz;
     int sy, i;
-    c->serial = ++serial;
+    c->serial = ++serial; world_topo++;
     /* neighbours can now mesh their shared border */
     for (i = 0; i < 4; i++) {
         static const int d[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
@@ -311,7 +324,7 @@ static int deep_gen(World *w, Column *c, int sy)
     sec_pack(w, &s->s, b);
     c->deep &= ~(1u << bit);
     c->lamps |= (uint32_t)lamp;
-    memset(s->conn, 0x3F, 6);
+    memset(s->conn, 0x3F, 6); world_topo++;
     s->dirty = 1;
     if (sy + 1 < W_SY1(w)) c->sec[sy + 1]->dirty = 1;
     if (sy > W_SY0(w)) c->sec[sy - 1]->dirty = 1;
@@ -677,7 +690,7 @@ int world_mesh_step(World *w, int max_sections)
             for (sy = W_SY1(w) - 1; sy >= W_SY0(w); sy--) {
                 SecSlot *s = c->sec[sy];
                 if (!s->dirty) continue;
-                if (!s->s.nonair) { mesh_free(w, s); memset(s->conn, 0x3F, 6); s->dirty = 0; s->rev++; continue; }
+                if (!s->s.nonair) { mesh_free(w, s); memset(s->conn, 0x3F, 6); world_topo++; s->dirty = 0; s->rev++; continue; }
                 if (max_sections > 0) { mesh_section(w, c, sy); max_sections--; }
                 else left++;
             }
@@ -696,7 +709,7 @@ int world_mesh_near(World *w, int max_sections)
         for (sy = W_SY1(w) - 1; sy >= W_SY0(w) && done < max_sections; sy--) {
             SecSlot *s = c->sec[sy];
             if (!s->dirty) continue;
-            if (!s->s.nonair) { mesh_free(w, s); memset(s->conn, 0x3F, 6); s->dirty = 0; s->rev++; continue; }
+            if (!s->s.nonair) { mesh_free(w, s); memset(s->conn, 0x3F, 6); world_topo++; s->dirty = 0; s->rev++; continue; }
             mesh_section(w, c, sy);
             done++;
         }
@@ -714,6 +727,15 @@ void world_cull(World *w, int32_t ex, int32_t ey, int32_t ez)
     static const int8_t D[6][3] = { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1} };
     int head = 0, tail = 0, sy = ey >> 4, reach = 0x3F;
     Column *c = world_column(w, floor_shift(ex, 4), floor_shift(ez, 4));
+    /* 1.9: the walk was a sixth of a DSi frame's work, and its answer changes only when the eye's section or open region
+     * does, a column comes or goes, or a section's openings change (world_topo): until then, with cull_keep, it stands.
+     * A block dug is meshed before the picture (world_mesh_near), so the view it opens shows the same frame */
+    if (w->cull_keep && c && ey >= W_Y0(w) && ey < W_Y1(w)) {
+        int r = column_reach(c, sy, CIDX(ex & 15, ey & 15, ez & 15));
+        if (!w->cull_off && w->cull_c == (const void *)c && w->cull_serial == c->serial && w->cull_topo == world_topo
+            && w->cull_sy == sy && w->cull_reach == r) return;
+        w->cull_c = c; w->cull_serial = c->serial; w->cull_topo = world_topo; w->cull_sy = (int16_t)sy; w->cull_reach = (uint8_t)r;
+    } else w->cull_c = NULL;
     w->vis_frame++;
     w->cull_off = 1;
     if (!c || w->dim * w->dim * w->win_n > VIS_Q) return;

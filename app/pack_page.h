@@ -12,6 +12,7 @@ typedef struct {
 } PackRow;
 static PackRow *pk_row;
 static int pk_n;
+static int pk_pick, pk_wait;                            /* the DSi: a row was tapped; its look goes on in this many frames */
 static int pk_saving;                                   /* Save for DSi was pressed: it says so for a frame, then does it (a second or two) */
 static Pack *pk_now;                                    /* the pack in use, for LOOK_PACK */
 static Vxp *vx_now;                                     /* and for LOOK_SAVED, the DSi's */
@@ -25,6 +26,13 @@ static void packs_dir(char *o, size_t n) { path_join(o, n, A.p.data_dir, "packs"
 static const char *pack_label(void)
 {
     return pack_look() == LOOK_CLASSIC ? "Classic" : pack_look() == LOOK_RETRO ? "Retro" : pk_now ? pk_now->name : vx_now ? vx_now->name : "Voxel X";
+}
+
+const uint8_t *app_look_still(const uint8_t **pal)
+{
+    if (!vx_now) return NULL;
+    *pal = vx_now->still_pal;
+    return vx_now->still;
 }
 
 /* a plain sentence of up to 96 letters over the message screen's last two lines */
@@ -163,7 +171,7 @@ static int pack_row_now(void)
 
 static void packs_open(void)
 {
-    pk_saving = 0;
+    pk_saving = pk_wait = 0;
     packs_list();
     A.page = pack_row_now() / 4;
     set_state(ST_PACKS);
@@ -194,6 +202,14 @@ static void pack_dropped(const char *src)
 #else
     (void)src;
 #endif
+}
+
+/* the row's look on, or why not */
+static void pack_pick(int i)
+{
+    char err[PACK_ERR];
+    if (!pack_wear(pk_row[i].look, pk_row[i].file, err)) { pack_message("That pack can't be used:", err); return; }
+    store_settings();
 }
 
 /* 1.9.7: the pack in use as one file for the DSi */
@@ -247,6 +263,11 @@ static void packs_screen(Canvas *bot, int back)
 {
     int w = page_w(bot), x = (bot->w - w) / 2, i, j, k, per = 4, top = A.p.is_ds && pk_n > 3 ? 40 : 48, pages = (pk_n + 3) / 4, now = pack_row_now(), on, bw = (w - 12) / 4;
     char b[32], err[PACK_ERR];
+    if (pk_wait) {
+        label(bot, 88, "Changing the look...", COL(31, 31, 31));
+        if (--pk_wait == 0 && pk_pick < pk_n) pack_pick(pk_pick);
+        return;
+    }
     if (pk_saving && --pk_saving == 0) { pack_for_dsi(); return; }
     if (pk_saving) { label(bot, 88, "Saving for your DSi...", COL(31, 31, 31)); return; }
     packs_look_in();
@@ -278,8 +299,9 @@ static void packs_screen(Canvas *bot, int back)
         text_fit(bot, tx, y + 13, x + w - tx - 4, r->line, r->err[0] ? COL(31, 20, 14) : lit ? COL(29, 31, 28) : COL(24, 25, 26));
         if (!hit) continue;
         sound_click();
-        if (!pack_wear(r->look, r->file, err)) { pack_message("That pack can't be used:", err); return; }
-        store_settings();
+        if (A.p.is_ds) { pk_pick = A.page * per + i; pk_wait = 3; return; }   /* it takes the DSi a moment: say so first */
+        pack_pick(A.page * per + i);
+        if (A.state != ST_PACKS) return;
     }
     if ((i = swipe(x, 48, w, 116, 0)) != 0 && A.page + i >= 0 && A.page + i < pages) A.page += i;
     if (A.in->wheel && A.page - A.in->wheel >= 0 && A.page - A.in->wheel < pages) A.page -= A.in->wheel;

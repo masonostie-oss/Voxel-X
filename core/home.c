@@ -120,7 +120,44 @@ static int room_fill(const World *w, int32_t x0, int32_t y0, int32_t z0, int *ow
 }
 
 int home_room_closed(const World *w, int32_t x, int32_t y, int32_t z) { return room_fill(w, x, y, z, NULL); }
-int home_room_owned(const World *w, int32_t x, int32_t y, int32_t z) { int o = 0; return room_fill(w, x, y, z, &o) && o; }
+/* 1.9: a room is someone's only with a door, trapdoor, gate, bed or campfire beside it, and a room never reaches past
+ * the loaded columns (what isn't loaded is a wall). So when no loaded section lists one of those among its kinds, the
+ * answer is no without the walk, which in a cave could look at 4,096 cells (some 150 ms on the DSi) as a monster was
+ * about to appear. A section's list can hold a kind it no longer has, which only means walking as before */
+static int owner_kind(bid_t id)
+{
+    static uint8_t t[STATE_MAX];
+    static int ready;
+    if (!ready) {
+        int i;
+        for (i = 0; i < STATE_MAX; i++) {
+            int nb = state_base((bid_t)i);
+            t[i] = (uint8_t)(IS_DOOR(nb) || IS_TRAPDOOR(nb) || IS_GATE(nb) || nb == B_BED || nb == B_CAMPFIRE || nb == B_CAMPFIRE_OUT);
+        }
+        ready = 1;
+    }
+    return id < STATE_MAX && t[id];
+}
+static int owners_loaded(const World *w)
+{
+    int i, sy, k;
+    for (i = 0; i < w->dim * w->dim; i++) {
+        const Column *c = &w->cols[i];
+        if (!c->loaded) continue;
+        for (sy = W_SY0(w); sy < W_SY1(w); sy++) {
+            const Section *q = &c->sec[sy]->s;
+            if (!q->nonair) continue;
+            switch (q->bpb) {
+            case 0: if (owner_kind(q->one)) return 1; break;
+            case 4: for (k = 0; k < q->pal_n; k++) if (owner_kind(q->pal16[k])) return 1; break;
+            case 8: for (k = 0; k < q->pal_n; k++) if (owner_kind(q->pal[k])) return 1; break;
+            default: return 1;
+            }
+        }
+    }
+    return 0;
+}
+int home_room_owned(const World *w, int32_t x, int32_t y, int32_t z) { int o = 0; return owners_loaded(w) && room_fill(w, x, y, z, &o) && o; }
 
 /* 1.8.2: the spawn point is set here: a bed or a campfire, the newest one wins */
 static void set_spawn(Sim *s, int fire, int32_t x, int32_t y, int32_t z)

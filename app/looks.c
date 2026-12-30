@@ -30,12 +30,13 @@ static int pick_turned(const Scene *s, const BlockEnt *e, fx32 mid[3], fx32 *rad
 static int nearest(const Scene *s, const Frustum *view, int range, int most, int out[], EntPick pick)
 {
     int32_t dist[16], lim;
-    int i, j, n = 0;
+    int k, j, n = 0;
     if (!s->ents || !s->w || most <= 0 || range <= 0) return 0;
     if (most > 16) most = 16;
     if (range > 60) range = 60;
     lim = (FXI(range) >> 6) * (FXI(range) >> 6);
-    for (i = 0; i < ENT_MAX; i++) {
+    for (k = 0; k < (s->decor ? s->ndecor : ENT_MAX); k++) {   /* 1.9: the signs and paintings, when the app has listed them */
+        int i = s->decor ? s->decor[k] : k;
         const BlockEnt *e = &s->ents[i];
         fx32 m[3], r, dx, dy, dz;
         int32_t ax, ay, az, d;

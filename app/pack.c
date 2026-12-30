@@ -398,6 +398,54 @@ void pack_stub(item_t it, uint16_t out[256])
     if (n < 8) item_stub_icon(it, out);
 }
 
+int pal_join(PackPal *pal, int *pals, int most, const uint16_t *px, int len)
+{
+    uint16_t c[16];
+    uint32_t has = 0;
+    int i, k, n = 0, clear = 0, best = -1, least = 99;
+    for (i = 0; i < len; i++) {
+        uint16_t v = px[i] & 0x7FFF;
+        if (!(px[i] & 0x8000)) { clear = 1; continue; }
+        if (n && c[n - 1] == v) continue;
+        for (k = 0; k < n && c[k] != v; k++) { }
+        if (k < n) continue;
+        if (n == 16) return -1;
+        c[n++] = v;
+        has |= 1u << ((v ^ v >> 5 ^ v >> 10) & 31);
+    }
+    if (n + clear > 16) return -1;
+    for (i = 0; i < *pals; i++) {
+        PackPal *p = &pal[i];
+        uint32_t d = has & ~p->has;                      /* colours surely not in it */
+        int more = 0;
+        if (p->clear != clear) continue;
+        for (; d; d &= d - 1) more++;
+        if (p->n + more > 16 || more >= least) continue;
+        for (more = 0, k = 0; k < n; k++) {
+            int j = clear;
+            while (j < p->n && p->c[j] != c[k]) j++;
+            more += j == p->n;
+        }
+        if (p->n + more > 16 || more >= least) continue;
+        least = more; best = i;
+        if (!more) return best;
+    }
+    if (best < 0) {
+        if (*pals >= most) return -1;
+        best = (*pals)++;
+        memset(&pal[best], 0, sizeof(pal[best]));
+        pal[best].clear = pal[best].n = (uint8_t)clear;
+    }
+    for (k = 0; k < n; k++) {
+        PackPal *p = &pal[best];
+        int j = clear;
+        while (j < p->n && p->c[j] != c[k]) j++;
+        if (j == p->n) p->c[p->n++] = c[k];
+    }
+    pal[best].has |= has;
+    return best;
+}
+
 #ifndef __NDS__
 int pack_full(int pic, const uint8_t **px)
 {

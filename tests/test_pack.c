@@ -364,6 +364,44 @@ static void test_vxp(void)
     }
 }
 
+/* ---- the DSi's picture memory, as plat/ds/main.c fills it: shared palettes, and what every look takes ---- */
+static void test_dsi_room(void)
+{
+    static const char *const NAME[5] = { "Voxel X", "Classic", "Retro", "", "saved, many colours" };
+    static PackPal pal[512];
+    static int in[PIC_COUNT];
+    char err[PACK_ERR];
+    int look, i, j, k;
+    Vxp *v = vxp_open("build/t_pack/saved.vxp", err);    /* test_vxp's last: as many palettes as a file can have */
+    CHECK(v, err);
+    pack_use_saved(v);
+    for (look = LOOK_MAIN; look <= LOOK_SAVED; look++) {
+        int pals = 0, big = 0, bytes;
+        if (look == LOOK_PACK) continue;
+        for (i = 0; i < PIC_COUNT; i++) {
+            uint16_t px[256];
+            look_pixels(look, NULL, i, px);
+            in[i] = pal_join(pal, &pals, 448, px, 256);
+            big += in[i] < 0;
+        }
+        for (i = 0; i < PIC_COUNT; i++) {                /* every colour is there, exactly */
+            uint16_t px[256];
+            const PackPal *p = &pal[in[i] < 0 ? 0 : in[i]];
+            look_pixels(look, NULL, i, px);
+            if (in[i] >= 0) for (j = 0; j < 256; j++) {
+                if (!(px[j] & 0x8000)) { if (!p->clear) { printf("FAIL %s: no see-through colour\n", nm(i)); failed = 1; break; } continue; }
+                for (k = p->clear; k < p->n && p->c[k] != (px[j] & 0x7FFF); k++) { }
+                if (k == p->n) { printf("FAIL %s: a colour is missing\n", nm(i)); failed = 1; break; }
+            }
+        }
+        bytes = big * 512 + (PIC_COUNT - big) * 128;
+        printf("  on the DSi, %s: %d KB of pictures, %d palettes, %d in full colour\n", NAME[look], bytes / 1024, pals, big);
+        CHECK(pals <= 448 && bytes <= 110 * 1024, "every look fits the DSi's picture memory");
+    }
+    pack_use_saved(NULL);
+    vxp_free(v);
+}
+
 /* ---- the game itself never sees a pack: the same simulation with every look ---- */
 static void test_same_sim(void)
 {
@@ -394,6 +432,7 @@ int main(void)
     test_starter(LOOK_CLASSIC, "Classic");
     test_starter(LOOK_RETRO, "Retro");
     test_vxp();
+    test_dsi_room();
     test_same_sim();
     if (failed) return 1;
     printf("all pack tests passed\n");

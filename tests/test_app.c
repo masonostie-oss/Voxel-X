@@ -211,7 +211,7 @@ static void test_dsi083(void)
         }
         ents[2].kind = ENT_SIGN; ents[2].x = ex + 1; ents[2].y = (uint8_t)ey; ents[2].z = ez;   /* blank, and no sign block */
         ents[3].kind = ENT_CHEST; ents[3].x = ex; ents[3].y = (uint8_t)ey; ents[3].z = ez + 1;
-        s.ents = ents;
+        s.ents = ents; s.decor = NULL;            /* 1.9: its own block entities, not the app's list */
         world_cull(s.w, ex, ey, ez);
         n = sign_nearest(&s, NULL, 10, 8, pick);
         CHECK(n == 4);
@@ -1402,7 +1402,33 @@ static void test_load095(const Platform *p)
  * read back. The PC's Low preset picks Near */
 static void test_plants192(const Platform *p)
 {
-    int row = is_ds ? 3 : 6;                         /* the DSi: Speed or looks, particles, clouds, then this; the PC: under the preset and five more */
+    int row = 6;                                     /* the PC: under the preset and five more */
+    if (is_ds) {                                     /* 1.9: the DSi has no Small plants: they thin out in the fog */
+        tap_settings();
+        tab_graphics();
+        CHECK(setting("plants") <= 0);
+        settings_back();
+        tap_play();
+        tap_world(0);
+        load_world();
+        CHECK(sc.draw3d && sc.plant_reach == 0);
+        press(K_PAUSE);
+        tap(128, 158);                               /* Save and Quit */
+        frame(NULL);
+        tap_settings();                              /* 1.9.3: the DSi's Frame pace, under Clouds: Free, Steady */
+        tab_graphics();
+        tap(240, row_y(2));
+        CHECK(setting("pace") == 1);
+        tap(192, row_y(2));
+        CHECK(setting("pace") == 0);
+        tap(240, row_y(3));                          /* 1.9.5: Far pictures, under Frame pace: Sharp, Calm */
+        CHECK(setting("farpictures") == 1);
+        tap(203, row_y(3));
+        CHECK(setting("farpictures") == 0);
+        settings_back();
+        printf("1.9 dsi: no Small plants row, frame pace and far pictures\n");
+        return;
+    }
     tap_settings();
     tab_graphics();
     CHECK(setting("plants") <= 0);
@@ -1423,29 +1449,11 @@ static void test_plants192(const Platform *p)
     settings_back();
     press(K_PAUSE);
     frame(NULL);
-    CHECK(sc.draw3d && sc.plant_reach == (is_ds ? 20 : 0));
+    CHECK(sc.draw3d && sc.plant_reach == 0);
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
     frame(NULL);
-    if (is_ds) {                                     /* 1.9.3: the DSi's Frame pace, under Small plants: Free, Steady */
-        tap_settings();
-        tab_graphics();
-        tap(240, row_y(4));
-        CHECK(setting("pace") == 1);
-        tap(192, row_y(4));
-        CHECK(setting("pace") == 0);
-        tap(240, row_y(5));                          /* 1.9.5: Far pictures, under Frame pace: Sharp, Calm */
-        CHECK(setting("farpictures") == 1);
-        tap(203, row_y(5));
-        CHECK(setting("farpictures") == 0);
-        tap(124, row_y(0));                          /* 1.9.6: Speed or looks: Speed, Balanced, Looks */
-        CHECK(setting("particles") == FX_OFF && setting("clouds") == 0 && setting("plants") == 1 && setting("pace") == 1 && setting("farpictures") == 0);
-        tap(240, row_y(0));
-        CHECK(setting("particles") == FX_ALL && setting("clouds") == 1 && setting("plants") == 0 && setting("pace") == 0 && setting("farpictures") == 1);
-        tap(203, row_y(5));                          /* Sharp again: as a new game starts, which none of the three is */
-        CHECK(setting("farpictures") == 0);
-        settings_back();
-    } else {                                         /* the PC has vsync; 1.9.4: and Most frames, under view bobbing in Video */
+    {                                                /* the PC has vsync; 1.9.4: and Most frames, under view bobbing in Video */
         CHECK(setting("pace") == -99 && setting("mostfps") == 1);   /* 120 to start with, as before */
         tap_settings();
         tab(0);
@@ -1513,9 +1521,9 @@ static void test_fx096(const Platform *p)
         CHECK(setting("particles") != FX_OFF);       /* on to start with */
         tap_settings();
         tab_graphics();
-        tap(240, row_y(1));                          /* Particles: On, Off (1.9.6: under Speed or looks) */
+        tap(240, row_y(0));                          /* Particles: On, Off (1.9: first again, Speed or looks is gone) */
         CHECK(setting("particles") == FX_OFF);
-        tap(208, row_y(2));                          /* Clouds: Off, Flat */
+        tap(208, row_y(1));                          /* Clouds: Off, Flat */
         CHECK(setting("clouds") == 0);
         dump("build/t_app/graphics185_dsi.raw", bot_px);
         settings_back();
@@ -1523,9 +1531,9 @@ static void test_fx096(const Platform *p)
         frame(NULL);
         tap_settings();
         tab_graphics();
-        tap(214, row_y(1));
+        tap(214, row_y(0));
         CHECK(setting("particles") == FX_ALL);
-        tap(240, row_y(2));
+        tap(240, row_y(1));
         CHECK(setting("clouds") == 1);
         settings_back();
         printf("1.8 dsi graphics page ok: particles and clouds can be turned off\n");
@@ -1917,7 +1925,7 @@ static void test_looks097(const Platform *p)
     CHECK(painting_quad(w, e, 256, q, &kind, mid) && kind == e->burn);
     CHECK(q[0][0] == FXI(bx + 4) && q[1][0] == FXI(bx) && q[0][1] == FXI(by + 5) && q[3][1] == FXI(by + 1)
           && q[0][2] == FXI(bz) - 256 && q[2][2] == q[0][2] && mid[0] == bx + 2 && mid[1] == by + 2);
-    s2 = sc; s2.ents = ts.ent;
+    s2 = sc; s2.ents = ts.ent; s2.decor = NULL;
     s2.ex = FXI(bx) + 2048; s2.ey = FXI(by + 2); s2.ez = FXI(bz - 6);
     CHECK(painting_nearest(&s2, NULL, 32, 8, pick) == 1 && pick[0] == (int)(e - ts.ent));
     start = e->burn;
@@ -2048,7 +2056,7 @@ static void test_looks097(const Platform *p)
     in.sel = 2; in.held = in.press = SIM_PLACE;      /* an empty hand: write on it again */
     sim_step(w, &ts, &in);
     CHECK(ts.open == OPEN_SIGN && ts.open_x == bx && ts.open_y == by + 1 && ts.open_z == bz && e->burn == 0);
-    s2 = sc; s2.ents = ts.ent; s2.ex = ts.pl.x; s2.ey = ts.pl.y; s2.ez = ts.pl.z;
+    s2 = sc; s2.ents = ts.ent; s2.decor = NULL; s2.ex = ts.pl.x; s2.ey = ts.pl.y; s2.ez = ts.pl.z;
     CHECK(sign_turned_nearest(&s2, NULL, 16, 6, pick) == 1);
     printf("looks097: signs 16 ways, dyed and glowing writing, written again ok\n");
     world_set(w, bx, by + 1, bz, B_AIR);
@@ -2451,8 +2459,8 @@ static int pack_line(const char *want)              /* settings.txt has this pac
     fclose(f);
     return !strcmp(got, want);
 }
-static void packs_page(void) { tap_settings(); tab_graphics(); tap(200, row_y(is_ds ? 6 : 7)); frame(NULL); frame(NULL); }
-static void pack_row(int i) { tap(150, 61 + i * 29); }
+static void packs_page(void) { tap_settings(); tab_graphics(); tap(200, row_y(is_ds ? 4 : 7)); frame(NULL); frame(NULL); }
+static void pack_row(int i) { int k; tap(150, 61 + i * 29); for (k = 0; is_ds && k < 4; k++) frame(NULL); }
 static void test_packs197(const Platform *p)
 {
     Input in;
@@ -2479,11 +2487,13 @@ static void test_packs197(const Platform *p)
         for (i = 0; i < 4; i++) frame(NULL);
         dump("build/t_app/packs_ds2.raw", bot_px);
         tap(150, 53 + 3 * 29);                          /* a damaged one: a message says so, and Retro stays */
+        for (i = 0; i < 4; i++) frame(NULL);
         CHECK(pack_look() == LOOK_RETRO && pack_line("retro"));
         press(K_OK);
         tap(230, 177);                                  /* the next page */
         frame(NULL);
         tap(150, 53);
+        for (i = 0; i < 4; i++) frame(NULL);
         CHECK(pack_look() == LOOK_SAVED && pack_line("file:Old handheld.vxp"));
         app_init(p);
         CHECK(pack_look() == LOOK_SAVED);               /* there again at the next start */
@@ -2790,9 +2800,9 @@ int main(int argc, char **argv)
     tap_row(1); CHECK(setting("invert") == 1);
     tap_row(1); CHECK(setting("invert") == 0);
     tab(0);                                          /* Video */
-    if (is_ds) {                                     /* 1.2.4: 24, 32, Auto */
-        tap(242, row_y(0)); CHECK(setting("dsview") == 0);
-        tap(190, row_y(0)); CHECK(setting("dsview") == 24);   /* 32 -> 24, kept for the world below */
+    if (is_ds) {                                     /* 1.9: 24 blocks only (1.2.4 had 24, 32, Auto) */
+        CHECK(setting("dsview") == 24);
+        tap(242, row_y(0)); CHECK(setting("dsview") == 24);
     }
     else {                                           /* 1.3.2: the PC's view is in Graphics, under the preset */
         tab_graphics();

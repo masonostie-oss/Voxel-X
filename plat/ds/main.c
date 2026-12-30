@@ -326,6 +326,23 @@ enum { PASS_LIT, PASS_DARK, PASS_WATER };
 #define DARK_REACH 12                  /* 1.6.3: no unlit face farther than this */
 static int sky_dim;                    /* Scene.dark for this frame */
 static int plant_dist = PLANT_DIST;    /* 1.9.2: small plants are drawn in sections nearer than this (Small plants) */
+static int32_t plant_all_q, plant_none_q;   /* 1.9: small plants: all nearer than the first, none past the second (quarter blocks, squared) */
+
+/* 1.9: small plants thin out through the fog, so no section of grass appears at once: every one is drawn to where the fog
+ * starts (three quarters of the view), then fewer and fewer, none at the view's edge. Which ones go is fixed by where each
+ * stands, so walking toward a field brings its plants in one by one, inside the fog */
+static int plant_keep(const Quad *q, const Visible *v)
+{
+    int sc = (q->face & QUAD_FINE) ? 1 : 4;
+    int32_t x = floor_shift(v->x, 10) + q->x * sc + q->w * sc / 2, y = floor_shift(v->y, 10) + q->y * sc,
+            z = floor_shift(v->z, 10) + q->z * sc + q->w * sc / 2, d = x * x + y * y + z * z;
+    uint32_t h;
+    if (d <= plant_all_q) return 1;
+    if (d >= plant_none_q) return 0;
+    h = ((uint32_t)(uintptr_t)v->s >> 3) * 2654435761u ^ (uint32_t)(q->x | q->y << 6 | q->z << 12 | (q->face & 7) << 18) * 40503u;
+    h = (h ^ h >> 15) & 1023;
+    return (int64_t)h * (plant_none_q - plant_all_q) < (int64_t)(plant_none_q - d) * 1024;
+}
 
 /* 0.9.6: a biome colour (RGB555) times a grey light level: m is lv_mul[level], each channel times level / 31 */
 static inline uint16_t tint_mul(uint16_t t, const uint8_t *m)
@@ -382,8 +399,8 @@ VX_HOT static void sort_quads(int n, int dark, int most)
                                                          * fade to black by 12 blocks, so past that none is drawn (great caverns) */
                 if (npick[p] >= (p == PASS_WATER ? MAX_SUBMIT : most)) continue;
                 if (!faces_eye(q, v)) continue;
-                if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && v->dist > (IS_SMALL_PLANT_TEX(QUAD_TEX(q)) ? plant_dist : PLANT_DIST)) continue;   /* grass and
-                                                         * flowers: near only; 0.9: ferns; 1.9.2: Small plants sets how near */
+                if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && (IS_SMALL_PLANT_TEX(QUAD_TEX(q)) ? !plant_keep(q, v) : v->dist > PLANT_DIST)) continue;
+                                                         /* grass and flowers: near only; 0.9: ferns; 1.9: small plants thin out in the fog */
                 if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
                 if (!v->inside && !quad_view_in(&qview, &v->qb, q)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
                 picks[p][npick[p]].q = q;
@@ -1217,6 +1234,11 @@ static int draw_world(const Scene *sc)
     calm_on = 1;
 #endif
     plant_dist = sc->plant_reach > 0 && sc->plant_reach < 20 ? sc->plant_reach * sc->plant_reach : PLANT_DIST;   /* 1.9.2 */
+    {                                           /* 1.9: the small plants' fade, with the fog (Near: by 10 blocks) */
+        int far = sc->plant_reach > 0 && sc->plant_reach < 20 ? sc->plant_reach * 4 : (sc->auto_view ? view_auto.reach : DS_REACH(sc->w)) * 4;
+        plant_none_q = far * far;
+        plant_all_q = far * far * 9 / 16;
+    }
     if (sc->bright != shade_bright) make_shade(sc->bright);
     if (sc->in_water == 2) { sky[0] = 24; sky[1] = 8; sky[2] = 1; }
     else if (sc->in_water) { sky[0] = 2; sky[1] = 5; sky[2] = 12; }
@@ -1430,7 +1452,26 @@ static void snd_pump(void)
 
 /* 0.7.3: microseconds from the CPU timing timers ow_nds_boot starts (33.514 MHz); wraps about every
  * two minutes, which only cuts one frame's budget short */
-static uint32_t ds_usec(void) { return (uint32_t)((uint64_t)cpuGetTiming() * 1000u / 33514u); }
+/* 1.9: microseconds until the next refresh begins (the screen's line counter: 263 lines of 63.56 us, 192 drawn); 0 inside it */
+static uint32_t to_vblank_us(void)
+{
+    unsigned v = *(volatile uint16_t *)0x04000006;     /* REG_VCOUNT */
+    /* 1.9: in the blanking period (lines 192 to 262) a picture sent now is taken at the next one's start, 455 - v lines on */
+    return v < 192 ? (192 - v) * 6356u / 100u : (455 - v) * 6356u / 100u;
+}
+/* 1.9: microseconds, counted on from the 33.5 MHz timer's steps: the timer itself wraps every 128 s, and reading it
+ * straight sent the clock back once each time (the speed test's averages of thousands of ms) */
+static uint32_t ds_usec(void)
+{
+    static uint32_t last_tick, us;
+    static uint64_t frac;
+    uint32_t t = cpuGetTiming(), d = t - last_tick;
+    last_tick = t;
+    frac += (uint64_t)d * 1000u;
+    us += (uint32_t)(frac / 33514u);
+    frac %= 33514u;
+    return us;
+}
 
 int main(int argc, char **argv)
 {
@@ -1485,6 +1526,7 @@ int main(int argc, char **argv)
     app_init(&p);
     view_auto_init(&view_auto);
 
+    uint32_t carry_us = 0, carry0;
     for (;;) {
         Input in;
         Scene sc;
@@ -1499,22 +1541,33 @@ int main(int argc, char **argv)
             app_frame(&in, ms, &top, &bot);
             PROF(P_SCENE, app_scene(&sc));
             if (sc.draw3d) PROF(P_DRAW, quads = draw_world(&sc));
-            app_prof_frame(ds_usec() - f0);
+            prof_us[P_SCREENS] += carry_us;             /* 1.9: the last frame's screen copies and sound, after its wait */
+            app_prof_frame(ds_usec() - f0 + carry_us);
         }
         if (sc.draw3d && sc.auto_view) view_auto_step(&view_auto, ms);   /* 1.2.4: last frame's length moves the Auto view */
         if (sc.steady && sc.draw3d && !sc.hold) {       /* 1.9.3: Steady shows a new picture every pace refreshes, no sooner */
             int room = ow_nds_vblanks() - vb0 < (uint32_t)pace - 1;   /* done with time left over */
-            while (ow_nds_vblanks() - vb0 < (uint32_t)pace - 1) swiWaitForVBlank();
+            while (ow_nds_vblanks() - vb0 < (uint32_t)pace - 1) {   /* 1.9: the wait loads land, if a part fits */
+                uint32_t l = to_vblank_us();
+                if (!(l > 3000 && app_idle(l - 1000))) swiWaitForVBlank();
+            }
             if (!room || pace == 2) room_from = ow_nds_vblanks();
         }
         if (!sc.hold) glFlush(0);                       /* 1.2: a menu in a world: the last picture of it stays up */
-        swiWaitForVBlank();
+        {                                               /* 1.9: until the screen takes the picture, load land if a part fits;
+                                                         * when that ran past the refresh, the picture is up: no wait */
+            uint32_t vb = ow_nds_vblanks(), l = to_vblank_us();
+            if (l > 3000) app_idle(l - 1000);
+            if (ow_nds_vblanks() == vb) swiWaitForVBlank();
+        }
         used = ow_nds_vblanks() - vb0;
         if (sc.steady && sc.draw3d && !sc.hold) {       /* 10 late frames in a row: one refresh more; 5 seconds with room: one less */
             late = used > (uint32_t)pace ? late + 1 : 0;
-            if (late >= 10 && pace < 3) { pace = 3; late = 0; room_from = ow_nds_vblanks(); }
+            if (0 && late >= 10 && pace < 3) { pace = 3; late = 0; room_from = ow_nds_vblanks(); }   /* 1.9: Steady holds 30: a late
+                                                     * frame shows one refresh later, as on Free, but it never drops to 20 */
             else if (pace == 3 && ow_nds_vblanks() - room_from >= 300) { pace = 2; late = 0; }
         } else { pace = 2; late = 0; room_from = ow_nds_vblanks(); }
+        carry0 = ds_usec();
         if (sc.draw3d || sc.hold) videoBgEnable(0);     /* 1.2: no 3D: the still scene, or the plain colour, shows instead */
         else videoBgDisable(0);
         still_show();
@@ -1529,6 +1582,7 @@ int main(int argc, char **argv)
             dmaCopy(bot_px, bgGetGfxPtr(bg_bot), sizeof(bot_px));
         }
 
+        carry_us = ds_usec() - carry0;
         frames++;
         if (now - fps_from >= 1000) {
             app_set_fps((int)(frames * 1000u / (now - fps_from)), quads);

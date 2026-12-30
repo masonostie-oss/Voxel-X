@@ -1111,6 +1111,26 @@ static void test_cull_counts(World *w)
     }
     CHECK(!w->cull_off && seen <= 8, "a sealed room sees only the sections around it");
     printf("  sealed room deep down: %d of %d sections seen\n", seen, n);
+    {   /* 1.9: kept answers (the DSi): the same, and a shaft dug up to the sky opens the view the frame it is meshed */
+        int a = 0, b = 0, c2 = 0, y;
+        w->cull_keep = 1;
+        world_cull(w, 4, 20, 4);
+        world_cull(w, 4, 20, 4);                     /* kept */
+        for (i = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) for (sy = 0; sy < WORLD_SECS_Y; sy++) a += WORLD_SEEN(w, w->cols[i].sec[sy]);
+        CHECK(a == seen, "a kept cull is the same");
+        for (y = 22; y < W_Y1(w); y++) world_set(w, 4, y, 4, B_AIR);
+        world_mesh_near(w, 64);
+        while (world_mesh_step(w, 64)) { }
+        world_cull(w, 4, 20, 4);
+        for (i = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) for (sy = 0; sy < WORLD_SECS_Y; sy++) b += WORLD_SEEN(w, w->cols[i].sec[sy]);
+        w->cull_keep = 0;
+        world_cull(w, 4, 20, 4);
+        for (i = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) for (sy = 0; sy < WORLD_SECS_Y; sy++) c2 += WORLD_SEEN(w, w->cols[i].sec[sy]);
+        CHECK(b == c2 && b > seen, "after digging, the kept cull is the fresh one");
+        for (y = 22; y < W_Y1(w); y++) world_set(w, 4, y, 4, B_STONE);
+        while (world_mesh_step(w, 64)) { }
+        printf("  kept cave culling: %d sections, %d after a shaft to the sky\n", a, b);
+    }
     /* up in the open air everything around is seen */
     world_cull(w, 4, 120, 4);
     for (i = 0, seen = 0; i < w->dim * w->dim; i++) if (w->cols[i].loaded) seen += WORLD_SEEN(w, w->cols[i].sec[WORLD_SECS_Y - 1]);
