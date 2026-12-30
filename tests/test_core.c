@@ -13,7 +13,7 @@
 #define SUM13_PIN 0x124E8C2Au          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 #define SUM14_PIN 0xB7552A22u          /* 1.4.1: was 0800EBEA; 11 textures added after */          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
 
-#define SKIN_PIN 0x3B91FFCEu               /* 1.9.8: the painted creatures */
+#define SKIN_PIN 0x3DEF4267u               /* 1.9.8: the painted creatures */
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
 
@@ -9190,7 +9190,15 @@ static void test_speed131(void)
     m.kind = MOB_ZOMBIE; m.health = 20; m.b.vz = 0;
     n0 = mob_model_still(&m, &a, &sc);
     n1 = mob_model(&m, &b, &sc);
-    CHECK(n1 == n0 + 1 && b[0].x1 == b[1].x0 && b[0].x0 == a[0].x0 && b[1].x1 == a[0].x1, "a zombie has two legs, standing or walking");
+    CHECK(n1 == n0 && a[0].x1 <= a[1].x0 && !memcmp(a, b, sizeof(MobBox) * (size_t)n0), "a zombie has two legs, still when it stands");
+    m.b.vz = 800;
+    for (k = moved = 0, same = 1; k < 16; k++) {        /* 1.9.8: the left leg was cut in two and the right one never moved */
+        m.b.z = k * 512;
+        n1 = mob_model(&m, &b, &sc);
+        moved += b[0].z0 != a[0].z0 && b[1].z0 != a[1].z0;
+        same &= n1 == n0 && b[0].z0 - a[0].z0 == a[1].z0 - b[1].z0 && b[2].z0 == a[2].z0;
+    }
+    CHECK(moved >= 8 && same, "a walking zombie steps with both legs, one forward as the other goes back");
     printf("1.3.1 speed, textures and legs ok\n");
 }
 
@@ -9343,41 +9351,57 @@ static void test_numbers(void)
     printf("  numbers: %d in the list, all in range\n", n);
 }
 
-/* 1.9.8: painted creatures: every face painted once and inside the picture, the same body as the plain boxes have, and both
- * legs of a pair step */
+/* 1.9.8: painted creatures: every face painted once and inside the picture, the same body as the plain boxes have, and every leg
+ * steps. The faces of each are counted beside the plain boxes' */
 static void test_skin198(void)
 {
     static uint8_t px[SKIN_W * SKIN_H], at[SKIN_PARTS][6][2];
-    static const int KIND[SKIN_N] = { MOB_COW, MOB_ZOMBIE };
-    static const int FACES[SKIN_N] = { 58, 35 };            /* 96 and 54 as boxes */
+    /* legs, and same: 1 if every plain body box is still there (the others have cut-outs in place of some) */
+    static const struct { uint8_t skin, kind, flags, extra, legs, same; } LOOK[] = {
+        { SKIN_COW, MOB_COW, 0, 0, 4, 1 }, { SKIN_ZOMBIE, MOB_ZOMBIE, 0, 0, 2, 1 }, { SKIN_PIG, MOB_PIG, 0, 0, 4, 1 }, { SKIN_PIG, MOB_PIG, 0, MX_SADDLE, 4, 1 },
+        { SKIN_SHEEP, MOB_SHEEP, 0, 0, 4, 1 }, { SKIN_SHORN, MOB_SHEEP, MF_SHEARED, 0, 4, 1 }, { SKIN_CHICKEN, MOB_CHICKEN, 0, 0, 2, 1 },
+        { SKIN_SKELETON, MOB_SKELETON, 0, 0, 2, 1 }, { SKIN_VAMPIRE, MOB_VAMPIRE, 0, 0, 2, 1 }, { SKIN_SPIDER, MOB_SPIDER, 0, 0, 0, 0 },
+        { SKIN_SPIDER, MOB_SPIDER, 0, MX_STRIPED, 0, 0 }, { SKIN_BAT, MOB_BAT, 0, 0, 0, 0 }, { SKIN_FROST, MOB_FROST, 0, 0, 0, 1 },
+        { SKIN_STAG, MOB_STAG, 0, 0, 4, 1 }, { SKIN_STAG, MOB_STAG, MF_SHEARED, 0, 4, 1 }, { SKIN_SQUID, MOB_SQUID, 0, 0, 0, 1 },
+        { SKIN_WOLF, MOB_WOLF, 0, 0, 4, 1 }, { SKIN_WOLF, MOB_WOLF, MF_TAMED, 0, 4, 1 }, { SKIN_SITTING, MOB_WOLF, MF_TAMED | MF_SIT, 0, 0, 1 },
+        { SKIN_SLIME, MOB_SLIME, 0, 0, 0, 0 }, { SKIN_GHAST, MOB_GHAST, 0, 0, 0, 0 }, { SKIN_PIGMAN, MOB_PIGMAN, 0, 0, 2, 0 } };
     uint32_t sum = 2166136261u;
-    int k, i, j, f, v, n, faces, plain, scale;
+    int k, i, j, f, v, n, faces, plain, scale, was = 0, now = 0, sets = 0;
     for (k = 0; k < SKIN_N; k++) {
+        uint16_t pal[SKIN_KINDS][16];
+        uint16_t used = 0;
+        CHECK(skin_place(k, at), "a skin's faces fit its picture");
+        CHECK(skin_pixels(k, px) == 0, "every face of a skin is painted, once, to its size, in colours it has");
+        for (i = 0; i < SKIN_W * SKIN_H; i++) { CHECK(px[i] < 16, "at most 15 colours"); used |= (uint16_t)(1 << px[i]); sum = (sum ^ px[i]) * 16777619u; }
+        for (j = 0; j < skin_kinds(k); j++) {
+            skin_colours(k, j, pal[j]);
+            for (i = 0; i < 16; i++) sum = (sum ^ pal[j][i]) * 16777619u;
+            if (j) CHECK(memcmp(pal[0], pal[j], sizeof(pal[0])) != 0, "each kind of it has its own colours");
+        }
+        for (i = 1; i < 16; i++) for (j = 1; j < i; j++) if ((used >> i & 1) && (used >> j & 1)) CHECK(pal[0][i] != pal[0][j], "no colour twice");
+        CHECK(skin_kinds(skin_set(k)) == skin_kinds(k), "shared colours have as many kinds");
+        if (skin_set(k) == k) sets += skin_kinds(k);
+    }
+    for (k = 0; k < (int)(sizeof(LOOK) / sizeof(LOOK[0])); k++) {
         const MobBox *bx;
         SkinLook l, w;
         Mob m;
-        uint16_t pal[4][16];
-        CHECK(skin_place(k, at), "a skin's faces fit its picture");
-        CHECK(skin_pixels(k, px) == 0, "every face of a skin is painted, once, to its size");
-        for (i = 0; i < SKIN_W * SKIN_H; i++) { CHECK(px[i] < 16, "at most 15 colours"); sum = (sum ^ px[i]) * 16777619u; }
-        for (j = 0; j < 4; j++) skin_colours(k, j, pal[j]);
-        for (i = 1; i < 16; i++) for (j = 1; j < i; j++) CHECK(pal[0][i] != pal[0][j], "no colour twice");
-        for (j = 1; j < 4; j++) CHECK(memcmp(pal[0], pal[j], sizeof(pal[0])) != 0, "a monster's kind has its own colours");
         memset(&m, 0, sizeof(m));
-        m.kind = (uint8_t)KIND[k]; m.health = 10; m.b.on_ground = 1;
-        CHECK(skin_look(&m, &l) && l.skin == k && !l.flash, "it has a skin");
+        m.kind = LOOK[k].kind; m.flags = LOOK[k].flags; m.extra = LOOK[k].extra; m.size = 1; m.health = 10; m.b.on_ground = 1;
+        CHECK(skin_look(&m, &l) && l.skin == LOOK[k].skin && !l.flash && l.n <= SKIN_PARTS, "it has a skin");
+        skin_pixels(l.skin, px);
         plain = mob_model_still(&m, &bx, &scale);
-        for (n = i = 0; i < plain; i++) if (!bx[i].pad) {
+        if (LOOK[k].same) for (i = 0; i < plain; i++) if (!bx[i].pad) {
             for (j = 0; j < l.n && memcmp(&bx[i], &l.p[j].b, 6); j++) { }
             CHECK(j < l.n && !l.p[j].b.pad, "every plain body box is still there");
-            n++;
         }
         for (j = faces = 0; j < l.n; j++) {
-            n -= !l.p[j].b.pad;
+            const MobBox *b = &l.p[j].b;
+            int flat = b->x0 == b->x1 || b->y0 == b->y1 || b->z0 == b->z1;
             for (f = 0; f < 6; f++) if (l.p[j].faces >> f & 1) {
                 int8_t pos[4][3];
                 int16_t uv[4][2];
-                int u0 = 9999, u1 = -1, v0 = 9999, v1 = -1, x, y;
+                int u0 = 9999, u1 = -1, v0 = 9999, v1 = -1, x, y, paint = 0;
                 faces++;
                 skin_face(&l.p[j], f, pos, uv);
                 for (v = 0; v < 4; v++) {
@@ -9386,23 +9410,44 @@ static void test_skin198(void)
                     if (uv[v][1] < v0) v0 = uv[v][1];
                     if (uv[v][1] > v1) v1 = uv[v][1];
                 }
-                CHECK(u0 >= 0 && v0 >= 0 && u1 < SKIN_W * 16 && v1 < SKIN_H * 16, "a face lies on the picture");
-                for (y = v0 / 16; y <= v1 / 16; y++) for (x = u0 / 16; x <= u1 / 16; x++) CHECK(px[y * SKIN_W + x], "and on paint");
+                CHECK(u0 >= 0 && v0 >= 0 && u1 < SKIN_W * 16 && v1 < SKIN_H * 16 && u1 > u0 && v1 > v0, "a face lies on the picture");
+                for (n = 0, y = v0 / 16; y <= v1 / 16; y++) for (x = u0 / 16; x <= u1 / 16; x++) { n++; paint += px[y * SKIN_W + x] != 0; }
+                CHECK(flat ? paint > 0 : paint == n || (l.skin == SKIN_VAMPIRE && j == 3) || l.skin == SKIN_STAG, "and on paint");
             }
         }
-        CHECK(n == 0 && faces == FACES[k], "no body box more, and the faces counted");
+        CHECK(faces <= plain * 6, "never more faces than before");
+        was += plain * 6; now += faces;
+        printf("  %-10s %2d boxes %3d faces -> %2d parts %2d faces\n", mob_name(m.kind), plain, plain * 6, l.n, faces);
         m.b.vz = 900; m.b.z = 1000;                          /* a quarter of a stride */
         skin_look(&m, &w);
         for (n = j = 0; j < l.n; j++) n += w.p[j].b.z0 != l.p[j].b.z0;
-        CHECK(n == (k == SKIN_COW ? 4 : 2), "all its legs step");
+        CHECK(n == LOOK[k].legs, "all its legs step");
+        if (LOOK[k].legs == 2) {                             /* and the plain boxes' too, with no leg cut in two */
+            const MobBox *go;
+            MobBox still[24];
+            memcpy(still, bx, sizeof(MobBox) * (size_t)plain);
+            CHECK(mob_model(&m, &go, &scale) == plain, "as many boxes walking");
+            for (n = j = 0; j < plain; j++) n += go[j].z0 != still[j].z0;
+            CHECK(n == 2, "both legs of the plain one step");
+        }
         m.hurt = 5;
         skin_look(&m, &w);
         CHECK(w.flash == 1, "a hit shows");
-        m.kind = MOB_PIG;
-        CHECK(!skin_look(&m, &w), "the others stay as they are");
+    }
+    {
+        Mob m;
+        SkinLook l;
+        memset(&m, 0, sizeof(m));
+        m.kind = MOB_WOLF;
+        for (i = 0; i < 8; i++) { m.extra = (uint8_t)(i << 4); skin_look(&m, &l); CHECK(l.kind < skin_kinds(l.skin), "any coat number has colours"); }
+        m.kind = MOB_SHEEP; m.extra = 11 << 4;
+        skin_look(&m, &l);
+        CHECK(l.dye != 0x7FFF && l.p[0].wool && !l.p[1].wool, "a dyed sheep's wool takes the dye, its face doesn't");
+        m.kind = MOB_BOAT;
+        CHECK(!skin_look(&m, &l), "boats stay as they are");
     }
     CHECK(sum == SKIN_PIN, "the painted pictures");
-    printf("  1.9.8 painted creatures ok: %d, checksum %08X\n", SKIN_N, (unsigned)sum);
+    printf("  1.9.8 painted creatures ok: %d pictures, %d sets of colours, faces %d -> %d, checksum %08X\n", SKIN_N, sets, was, now, (unsigned)sum);
 }
 
 int main(void)

@@ -1,6 +1,7 @@
 /* 1.9.8: painted creatures. A creature with a skin keeps its blocky shape, but its eyes, spots and clothes are painted on one
  * 64 x 32 picture of at most 15 colours in place of being small boxes of their own: fewer faces for the DSi, more to look at.
- * Everything here is only for drawing: nothing in the game reads it. Boats and carts are drawn as before (mob.c).
+ * Everything here is only for drawing: nothing in the game reads it. Boats, carts and the old
+ * Creeper are drawn as before (mob.c).
  *
  * The art (skin_art.h) is drawn by hand, a face at a time, as seen from outside, one letter a texel: 1..9 a..f are the
  * creature's colours, dark ones first, and . is a gap. Where each face lies on the picture follows from the boxes alone
