@@ -527,6 +527,21 @@ int quad_smooth(const World *w, const Column *c, int sy, const Quad *q, SmoothCo
     return 1;
 }
 
+/* 1.9: the section and the six around it are each one kind of whole opaque cube: nothing inside can show */
+static int one_cube(const SecSlot *s) { return s && s->s.bpb == 0 && (BLOCK_FL[s->s.one] & BFL_CUBE); }
+static int solid_through(World *w, Column *c, int sy)
+{
+    static const int8_t D4[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+    int i;
+    if (!one_cube(c->sec[sy]) || sy + 1 >= W_SY1(w) || sy - 1 < W_SY0(w)) return 0;
+    if (!one_cube(c->sec[sy + 1]) || !one_cube(c->sec[sy - 1])) return 0;
+    for (i = 0; i < 4; i++) {
+        Column *n = world_column(w, c->cx + D4[i][0], c->cz + D4[i][1]);
+        if (!n || !one_cube(n->sec[sy])) return 0;
+    }
+    return 1;
+}
+
 void mesh_section(World *w, Column *c, int sy)
 {
     /* 18^3 copy of the section and its shell, so inner loops never search for columns */
@@ -544,11 +559,15 @@ void mesh_section(World *w, Column *c, int sy)
 
     mesh_free(w, s);
     s->dirty = 0;
-    section_connect(s);
     {
         static uint32_t serial;       /* never repeats, even across worlds */
         s->rev = ++serial;
     }
+    if (solid_through(w, c, sy)) {                     /* 1.9: deep stone: no face, no way through (4 meshes in 10 were these) */
+        memset(s->conn, 0, 6);
+        return;
+    }
+    section_connect(s);
     {
         /* 0.7.4: the 3 x 3 columns around are looked up once, not once per shell cell (same values as world_get
          * and world_light give) */

@@ -1170,21 +1170,32 @@ static void stats_paths(char *world, char *all, size_t n)
     if (world) path_join(world, n, A.save.dir, "stats.txt");
     if (all) path_join(all, n, A.p.data_dir, "stats.txt");
 }
-static void stats_store(void)
+
+/* 1.9: the DSi's autosave writes the world in its frame, and its maps, the world's statistics and every world's
+ * statistics one a frame after it, so no one frame waits on all of the card's syncs (up to 600 ms). A save that must
+ * be whole now (pausing, leaving, the lid) does all of them at once, the waiting ones too */
+static int save_tail;                       /* 1: the maps next, 2: this world's statistics, 3: every world's */
+static void save_tail_step(int all)
 {
     char w[SAVE_PATH_MAX], a[SAVE_PATH_MAX];
-    stats_paths(w, a, sizeof(w));
-    if (!A.readonly) stats_save(&A.stats, w);
-    stats_save(&A.stats_all, a);
+    while (save_tail) {
+        if (save_tail == 1) { if (!map_flush(&maps)) toast("A map was not saved"); }
+        else {
+            stats_paths(w, a, sizeof(w));
+            if (save_tail == 2) { if (!A.readonly) stats_save(&A.stats, w); }
+            else stats_save(&A.stats_all, a);
+        }
+        save_tail = save_tail == 3 ? 0 : save_tail + 1;
+        if (!all) break;
+    }
 }
-
-static int checkpoint(void)
+static int checkpoint_by(int whole)
 {
     if (!A.playing || A.readonly) return 1;
     A.since_save = 0;
     if (save_checkpoint(&A.save, &A.w, &A.sim)) {
-        if (!map_flush(&maps)) toast("A map was not saved");   /* 0.8.3: after the save, so a map never runs ahead of it */
-        stats_store();                                  /* 0.9.7 */
+        save_tail = 1;                                  /* 0.8.3: maps after the save, so a map never runs ahead of it */
+        if (whole) save_tail_step(1);                   /* 0.9.7: and the statistics */
         return 1;
     }
     if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
@@ -1192,6 +1203,7 @@ static int checkpoint(void)
     else toast("SAVE FAILED: card full or locked?");
     return 0;
 }
+static int checkpoint(void) { return checkpoint_by(1); }
 /* 0.7.4: a column with edits is leaving the view. Keep its edits in memory for the next save rather
  * than saving now, which stalled the game; save now only when that memory is full */
 static void checkpoint_cb(void *ctx, const Column *c)
@@ -1223,19 +1235,18 @@ static void ds_load(uint32_t t0, uint32_t until_us, int first)
         }
         return;
     }
-    if (used >= until_us || !(need = world_part_units(&A.w))) return;
-    if (!first && (uint32_t)need > until_us - used) return;
-    world_stream_units(&A.w, need);
-    used = A.p.usec() - t0;
-    if (used >= until_us) return;
-    left = (int)(until_us - used);
-    for (n = 0; n < 64 && (need = world_part_units(&A.w)) != 0 && need <= left; n++) {
+    /* 1.9: the clock before every part: light steps and the land plan cost two or three times their estimates, so
+     * going by estimates after the first part ran a 12 ms budget to 25 to 43 ms. The first part goes if it must */
+    for (n = 0; n < 400 && (need = world_part_units(&A.w)) != 0; n++) {
+        used = A.p.usec() - t0;
+        if (used >= until_us || ((!first || n) && (uint32_t)need > until_us - used)) break;
         world_stream_units(&A.w, need);
-        left -= need;
     }
+    (void)left;
 }
 
 static uint32_t mesh_avg_us = 8000;                   /* 1.9: the DSi's last few meshes, by the clock */
+static int near_two;                                   /* 1.9: a block dug or set: two near sections mesh (both sides of an edge) */
 static void stream_and_mesh(void)
 {
     uint32_t t0, col_us = 4000, all_us = A.p.is_ds ? 6000 : 8000;
@@ -1249,7 +1260,10 @@ static void stream_and_mesh(void)
         return;
     }
     t0 = A.p.usec();
-    world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);     /* 0.7.5: your own digging and building shows first */
+    /* 0.7.5: your own digging and building shows first. 1.9: on the DSi one near section a frame (two took up to 25 ms
+     * before the budget), except the frames just after a dig or a build, when both sides of a section's edge mesh */
+    world_mesh_near(&A.w, !A.p.is_ds ? 16 : near_two ? 2 : 1);
+    if (near_two) near_two--;
     if (A.p.is_ds) {
         /* 0.9.4: new ground loads by the work units the core counts for each part (a microsecond of the DSi's time
          * each): a part that would not fit in what is left of the frame's loading time waits for the next frame, so
@@ -1336,7 +1350,7 @@ int app_idle(uint32_t us_left)
     if (!A.p.usec || !A.p.is_ds || A.old_way || !A.playing || A.state != ST_GAME || us_left < 3000) return 0;
     memcpy(keep, prof_us, sizeof(keep));
     t0 = A.p.usec();
-    for (; n < 32; n++) {
+    for (; n < 400; n++) {                             /* 1.9: a light job is many small parts */
         used = A.p.usec() - t0;
         if (used + 1500 >= us_left) break;
         need = world_part_units(&A.w);
@@ -1411,6 +1425,7 @@ static void lmap_reset(void);                       /* 0.9.5 */
 
 static void start_game(void)
 {
+    save_tail = 0;                                      /* 1.9: nothing of another world's save waits */
     pano_drop();                                        /* 1.2: the menus' scene used this memory */
     init_world_mem();
     world_reset(&A.w, A.save.meta.seed, &A.save);
@@ -1685,7 +1700,7 @@ static int step_sim(const SimIn *in)
     int hp = A.sim.health, i;
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     PROF(P_SIM, ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, &A.stats_all));   /* 0.9.7: counts, changes nothing */
-    if (ev & (SIM_EV_BROKE | SIM_EV_PLACED | SIM_EV_BOOM)) decor_age = DECOR_EVERY;   /* 1.9: signs and paintings looked for again */
+    if (ev & (SIM_EV_BROKE | SIM_EV_PLACED | SIM_EV_BOOM)) { decor_age = DECOR_EVERY; near_two = 2; }   /* 1.9: signs and paintings looked for again */
     if (ev & SIM_EV_STALL) { A.stalls++; A.stalled = 1; return 0; }
     if (A.sim.health < hp) rumble(50 + (hp - A.sim.health) * 5, 200);   /* 0.9.2: a short shake when hurt */
     for (i = 0; i < A.sim.snd_n; i++) if (A.sim.snd[i].id == SND_EXPLODE) {   /* and a harder one for a blast nearby */
@@ -2659,8 +2674,9 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         else A.still_ms = 0;
         lx = pl->x; ly = pl->y; lz = pl->z; lyaw = pl->yaw;
     }
-    if (A.since_save > 60000 && (!A.p.is_ds || A.old_way || A.still_ms >= 1000 || A.since_save > 180000)) {
-        int saved; PROF(P_SAVE, saved = checkpoint()); if (saved) toast("Saved");
+    if (save_tail) PROF(P_SAVE, save_tail_step(0));    /* 1.9: the autosave's maps and statistics, one a frame */
+    else if (A.since_save > 60000 && (!A.p.is_ds || A.old_way || A.still_ms >= 1000 || A.since_save > 180000)) {
+        int saved; PROF(P_SAVE, saved = checkpoint_by(!A.p.is_ds || A.old_way)); if (saved) toast("Saved");
     }
 
     prof_screens0 = prof_clock ? prof_clock() : 0;
@@ -4938,6 +4954,13 @@ static void delete_screen(Canvas *bot, int back)
  * 15 s, run 15 s, fly 20 s over new land, then 20 s back. Then it all again the way 1.8 did it (old_way), from a new
  * world, to compare. Each frame adds into a few totals; nothing is written until the end: speedtest.txt beside
  * settings.txt, and one still results screen until a button is pressed */
+#ifdef DRAW_LISTS                                   /* 1.9: the draw lists test build keeps its own results */
+#define BENCH_FILE "speedtest-lists.txt"
+#define BENCH_BUILD ", draw lists"
+#else
+#define BENCH_FILE "speedtest.txt"
+#define BENCH_BUILD ""
+#endif
 #define BENCH_SEED 20261226u
 #define BENCH_PARTS 4
 static const char *const BENCH_PART[BENCH_PARTS] = { "Walk", "Run", "Fly new", "Fly back" };
@@ -5001,9 +5024,9 @@ static void bench_write(void)
     int pass, k, j;
     static const char *const PN[P_N] = { "land", "light", "colours", "faces", "game", "saving", "screens", "scene",
                                          "drawing", "loading upkeep", "ticks", "the rest" };
-    path_join(B.file, sizeof(B.file), A.p.data_dir, "speedtest.txt");
+    path_join(B.file, sizeof(B.file), A.p.data_dir, BENCH_FILE);
     if ((f = fopen(B.file, "a")) == NULL) return;
-    fprintf(f, "Voxel X %s speed test%s\n", VERSION, B.stopped ? " (stopped early)" : "");
+    fprintf(f, "Voxel X %s%s speed test%s\n", VERSION, BENCH_BUILD, B.stopped ? " (stopped early)" : "");
     if (A.ds_view) fprintf(f, "view %d, ", A.ds_view); else fprintf(f, "view Auto, ");
     fprintf(f, "particles %s, clouds %s, small plants %s, frame pace Free for the test (yours %s), far pictures %s, brightness %s\n",
             A.particles == FX_OFF ? "off" : "on", A.clouds ? "on" : "off", A.p.is_ds ? "thin in the fog" : PLANTS_NAME[A.plants_near],
@@ -5148,7 +5171,7 @@ static void speedtest_screen(Canvas *bot)
     char buf[96];
     int pass, k, y = 6;
     label(bot, y, B.stopped ? "Speed test (stopped early)" : "Speed test results", COL(31, 31, 22)); y += 12;
-    if (A.ds_view) snprintf(buf, sizeof(buf), "Voxel X %s, view %d, pace Free", VERSION, A.ds_view);
+    if (A.ds_view) snprintf(buf, sizeof(buf), "Voxel X %s%s, view %d, Free", VERSION, BENCH_BUILD, A.ds_view);
     else snprintf(buf, sizeof(buf), "Voxel X %s, view Auto, pace Free", VERSION);
     label(bot, y, buf, COL(24, 24, 26)); y += 14;
     text(bot, 4, y, "          fps time worst >36 >53 most", COL(22, 26, 30), 1); y += 10;
@@ -5171,7 +5194,7 @@ static void speedtest_screen(Canvas *bot)
         text(bot, 4, y, buf, COL(20, 24, 28), 1); y += 10;
     }
     label(bot, 168, "time: s taken/planned  most: slowest part", COL(18, 20, 22));
-    label(bot, 179, "In voxel-x/speedtest.txt. Press a button", COL(31, 31, 22));
+    label(bot, 179, "Saved: " BENCH_FILE "; press a button", COL(31, 31, 22));
 }
 
 static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
