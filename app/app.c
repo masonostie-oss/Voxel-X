@@ -2790,11 +2790,16 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     }
     if (A.show_fps) {
         /* 0.7.4: frame time too: the average, and the slowest frame (a hitch shows there, not in the average) */
-        snprintf(buf, sizeof(buf), "%d fps  %d ms (worst %d)  %d quads", A.fps, A.fps ? 1000 / A.fps : 0, A.worst, A.quads);
+        int n = snprintf(buf, sizeof(buf), "%d fps  %d ms (worst %d)", A.fps, A.fps ? 1000 / A.fps : 0, A.worst);
+        if (!A.p.is_ds) snprintf(buf + n, sizeof(buf) - (size_t)n, "  %d quads", A.quads);
         text(top, 3, 3, buf, COL(31, 31, 31), 1);
+        if (A.p.is_ds) {                                /* 1.9.8: on two lines, clear of the bars at the right */
+            snprintf(buf, sizeof(buf), "%d quads", A.quads);
+            text(top, 3, 12, buf, COL(31, 31, 31), 1);
+        }
         if (A.w.lost_light || A.w.lost_quads) {      /* overflows: lighting or the quad pool ran out of room */
             snprintf(buf, sizeof(buf), "lost: %u light, %u quads", (unsigned)A.w.lost_light, (unsigned)A.w.lost_quads);
-            text(top, 3, A.p.is_ds ? 12 : 25, buf, COL(31, 20, 8), 1);
+            text(top, 3, A.p.is_ds ? 21 : 25, buf, COL(31, 20, 8), 1);
         }
     }
     if (A.readonly && (A.dirty & 1)) text(top, 3, A.p.is_ds ? 180 : 14, "READ-ONLY: changes are not saved", COL(31, 12, 8), 1);
