@@ -263,7 +263,7 @@ void sky_texture(int moon, uint16_t px[256]);   /* original 16x16 pixel art, eve
  * range blocks (around the eye's x, z), corners relative to the eye (1/4096 blocks). merge: runs along x in one box
  * (flat clouds), else a box a cell with open[]: which sides have no cloud beside them (bit 0 -x, 1 +x, 2 -z, 3 +z) */
 #define CLOUD_Y 108
-#define CLOUD_Y_OF(w) ((w) && W_TALL(w) ? 192 : CLOUD_Y)   /* 1.6.4: a tall world's are higher, so peaks don't always stick through */
+#define CLOUD_Y_OF(w) ((w) && (w)->gen >= 12 ? 225 : (w) && W_TALL(w) ? 192 : CLOUD_Y)   /* 1.6.4: a tall world's are higher, so peaks don't always stick through */
 #define CLOUD_H 4
 #define CLOUD_CELL 12
 typedef struct { fx32 x0, z0, x1, z1, y0, y1; uint8_t open; } CloudBox;

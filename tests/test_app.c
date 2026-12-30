@@ -518,14 +518,14 @@ static void test_menus12(const Platform *p)
         tap(150, 36);                                /* Name */
         for (i = 0; i < 8; i++) tap(172, 154);
         type_ds("lake 7"); tap(222, 17);
-        tap(120, 126);                               /* Seed: the number pad */
+        tap(120, 103);                               /* Seed: the number pad */
         for (i = 0; i < 9; i++) tap(60, 38 + 3 * 36 + 16);   /* Del */
         tap(128, 54); tap(195, 54); tap(61, 90);     /* 2 3 4 */
         tap(222, 17);
     } else {
         for (i = 0; i < 8; i++) press(K_BACK);
         type("lake7");
-        tap(100, 126);                               /* Seed */
+        tap(100, 103);                               /* Seed */
         for (i = 0; i < 9; i++) press(K_BACK);
         type("2x34");                                /* numbers only */
     }
@@ -546,12 +546,11 @@ static void test_menus12(const Platform *p)
     CHECK(sc.w->seed != 234);
     press(K_PAUSE);
     tap(128, 158);
-    /* Terrain: Default is the newest (above), Beta the first */
+    /* 1.9.8: no Terrain row: Beta and Classic lands are off the list for now, so every new world is the newest */
     create_open();
-    tap(is_ds ? 217 : 161, 103);
     create_go();
     load_world();
-    CHECK(app_world_info("build/t_app/saves", "world3", &wi) && wi.m.gen_version == 1 && sc.w->gen == 1);
+    CHECK(app_world_info("build/t_app/saves", "world3", &wi) && wi.m.gen_version == GEN_VERSION && sc.w->gen == GEN_VERSION);
     press(K_PAUSE);
     tap(128, 158);
     /* 1.8.3: World settings, from the New World screen and from the pause menu */
@@ -756,7 +755,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0xDBB8AED8u);   /* 1.9.8: was D4177FCF, health and damage count to 100. 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x4BB011F0u);   /* 1.9.8: was D4177FCF, health and damage count to 100 and new ores moved state ids. 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -1017,6 +1016,11 @@ static void test_controls092(const Platform *p)
     pad_press(PAD_RIGHT); CHECK(s->inv.sel == (sel + 1) % HOTBAR_N);
     pad_press(PAD_LEFT); CHECK(s->inv.sel == sel);
     s->inv.s[sel].item = B_DIRT; s->inv.s[sel].count = 5; s->inv.s[sel].used = 0;
+    {                                                /* on open, level ground, wherever this world began */
+        World *w = (World *)sc.w;
+        int32_t X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z), a, b, c;
+        for (c = -4; c <= 4; c++) for (a = -4; a <= 4; a++) for (b = -1; b <= 3; b++) world_set(w, X + a, Y + b, Z + c, b < 0 ? B_DIRT : B_AIR);
+    }
     s->pl.pitch = -8000;                             /* look at the ground ahead */
     pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(sc.has_target);
@@ -1911,6 +1915,7 @@ static void test_looks097(const Platform *p)
     /* a wall 6 x 6 high in the air, facing north; a Sim of the test's own stands in front */
     sim_init(&ts, 0);
     ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by - 2); ts.pl.z = FXI(bz - 5) + 2048;
+    ts.area_cx = bx >> 4; ts.area_cz = bz >> 4;       /* wherever this world began */
     for (k = 0; k < 6; k++) for (i = 0; i < 6; i++) world_set(w, bx + i, by + k, bz, B_STONE);
     memset(&r, 0, sizeof(r));
     r.hit = 1; r.x = bx + 2; r.y = by + 2; r.z = bz; r.px = bx + 2; r.py = by + 2; r.pz = bz - 1;
@@ -2104,7 +2109,7 @@ static void test_stores097(const Platform *p)
     SimIn in;
     Input key;
     char path[96];
-    int32_t bx, bz, y0 = 110, x, y;
+    int32_t bx, bz, y0 = 130, x, y;
     int i, found, lo, hi, clip0 = app_text_clipped(NULL);
     uint32_t ev, day;
     (void)p;
@@ -2228,6 +2233,7 @@ static void test_stores097(const Platform *p)
         in.press = 0;
     }
     CHECK(state_base(world_get(w, bx, y0 + 1, bz + 1)) != B_CHEST);
+    in.held = 0;                                     /* or a leaf behind it would go next */
     for (i = 0; i < 10; i++) sim_step_stats(w, &s, &in, &st, &st2);
     eb = sim_ent(&s, bx + 1, y0 + 1, bz + 1);
     CHECK(stores_total(&s, B_COBBLE) == found && stores_total(&s, B_SAND) == 0 && eb && eb->s[4].count == 33);
@@ -2636,6 +2642,7 @@ int main(int argc, char **argv)
     x = fx_floor(sc.ex); y = fx_floor(sc.ey); z = fx_floor(sc.ez);
     tx = sc.tx; ty = sc.ty; tz = sc.tz;
     CHECK(count_blocks(w, x, y, z, B_LAMP) == 0);
+    for (i = -1; i <= 1; i++) if (BLOCKS[world_get(w, x, y + i, z + 1)].flags & BF_PLANT) world_set((World *)w, x, y + i, z + 1, B_AIR);   /* 1.9.8: the first world starts in a meadow: no flower in the way */
 
     press(K_PLACE);
     CHECK(count_blocks(w, x, y, z, B_LAMP) == 1);

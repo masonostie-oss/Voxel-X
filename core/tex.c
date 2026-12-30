@@ -105,7 +105,7 @@ static uint16_t cobble_px(int t, int x, int y, const uint8_t *k, int moss)
 }
 
 /* ---- ores: stone with lumps of the ore, each lit at its top left and shadowed at its lower right ---- */
-static const int8_t ORE_AT[9][6][3] = {                                 /* x, y and shape of each lump */
+static const int8_t ORE_AT[11][6][3] = {                                 /* x, y and shape of each lump */
     { { 1, 1, 0 }, { 9, 0, 1 }, { 5, 6, 2 }, { 12, 7, 0 }, { 0, 11, 1 }, { 8, 12, 2 } },   /* coal */
     { { 2, 1, 1 }, { 10, 3, 3 }, { 6, 7, 2 }, { 0, 9, 3 }, { 11, 11, 1 }, { 0, 0, 9 } },   /* iron */
     { { 1, 2, 3 }, { 9, 1, 1 }, { 5, 8, 3 }, { 12, 8, 2 }, { 1, 12, 1 }, { 0, 0, 9 } },   /* gold */
@@ -114,8 +114,10 @@ static const int8_t ORE_AT[9][6][3] = {                                 /* x, y 
     { { 2, 1, 4 }, { 9, 2, 1 }, { 13, 8, 4 }, { 5, 7, 2 }, { 0, 12, 3 }, { 8, 12, 4 } },   /* redstone */
     { { 1, 0, 2 }, { 9, 1, 0 }, { 4, 6, 1 }, { 12, 7, 3 }, { 1, 11, 0 }, { 8, 12, 2 } },  /* 1.3: copper */
     { { 3, 1, 4 }, { 11, 3, 3 }, { 6, 9, 4 }, { 0, 0, 9 }, { 0, 0, 9 }, { 0, 0, 9 } },    /* emerald: three small crystals */
-    { { 0, 1, 1 }, { 7, 0, 0 }, { 12, 4, 2 }, { 3, 6, 0 }, { 9, 9, 1 }, { 2, 12, 2 } } }; /* nitre: a pale crust */
-static const uint8_t ORE_COL[9][3][3] = {                              /* light, body, dark */
+    { { 0, 1, 1 }, { 7, 0, 0 }, { 12, 4, 2 }, { 3, 6, 0 }, { 9, 9, 1 }, { 2, 12, 2 } }, /* nitre: a pale crust */
+    { { 2, 2, 4 }, { 11, 1, 4 }, { 7, 6, 3 }, { 1, 10, 4 }, { 12, 11, 4 }, { 0, 0, 9 } },   /* 1.9.8: ruby: small cut stones */
+    { { 0, 1, 2 }, { 8, 1, 1 }, { 11, 6, 0 }, { 3, 7, 1 }, { 9, 12, 2 }, { 0, 12, 3 } } };  /* tungsten: heavy crooked lumps */
+static const uint8_t ORE_COL[11][3][3] = {                              /* light, body, dark */
     { { 100, 100, 108 }, { 46, 46, 50 }, { 18, 18, 20 } },
     { { 242, 216, 192 }, { 214, 172, 140 }, { 150, 104, 80 } },
     { { 255, 250, 170 }, { 248, 210, 52 }, { 184, 130, 14 } },
@@ -124,7 +126,9 @@ static const uint8_t ORE_COL[9][3][3] = {                              /* light,
     { { 255, 124, 112 }, { 216, 24, 20 }, { 126, 8, 8 } },
     { { 240, 160, 110 }, { 196, 104, 66 }, { 82, 150, 120 } },           /* 1.3: copper, its dark edge gone green */
     { { 170, 255, 190 }, { 40, 200, 90 }, { 10, 110, 50 } },
-    { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } } };
+    { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } },
+    { { 255, 130, 150 }, { 224, 26, 66 }, { 130, 4, 34 } },              /* 1.9.8: ruby, pinker than Spark's red; tungsten, a cold blue steel */
+    { { 214, 226, 240 }, { 140, 156, 180 }, { 44, 52, 74 } } };
 /* lump shapes, as bits of a 4x3 box (bit = row * 4 + col): a round lump, two crooked ones, a small one, a cross */
 static const uint16_t LUMP[5] = { 0x6F6, 0x673, 0xE72, 0x073, 0x272 };
 static uint16_t new_stone_px(int t, int x, int y);
@@ -136,7 +140,8 @@ static void ore_tex(int t, uint16_t out[256])
                                   T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE };
     uint8_t m[256];
     int o = 0, i, x, y, sh9 = t >= T_SHALE_ORE && t < T_SHALE_ORE + 9;
-    if (sh9) o = t - T_SHALE_ORE;                       /* 1.6.3: the same dots over shale */
+    if (t >= T_RUBY_ORE) { o = 9 + t - T_RUBY_ORE; sh9 = 1; }   /* 1.9.8 */
+    else if (sh9) o = t - T_SHALE_ORE;                       /* 1.6.3: the same dots over shale */
     else while (OF[o] != t) o++;
     memset(m, 0, sizeof(m));
     for (i = 0; i < 6; i++) {
@@ -155,7 +160,7 @@ static void ore_tex(int t, uint16_t out[256])
         else if (!up || !lf) c = (!dn || !rt) ? tonek(k[1], 0) : speck(t, x, y, k[0][0], k[0][1], k[0][2], 4);
         else if (!dn || !rt) c = tonek(k[2], 0);
         else c = speck(t, x, y, k[1][0], k[1][1], k[1][2], 6);
-        if ((o == 3 || o == 7) && m[y * 16 + x] && up && lf && dn && rt) c = o == 3 ? rgb(250, 255, 255) : rgb(220, 255, 230);   /* a sparkle */
+        if ((o == 3 || o == 7 || o == 9) && m[y * 16 + x] && up && lf && dn && rt) c = o == 3 ? rgb(250, 255, 255) : o == 9 ? rgb(255, 214, 222) : rgb(220, 255, 230);   /* a sparkle */
         out[y * 16 + x] = c;
     }
 }
@@ -1040,7 +1045,8 @@ void tex_generate(int t, uint16_t out[256])
 {
     int x, y;
     if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE
-        || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE || (t >= T_SHALE_ORE && t < T_SHALE_ORE + 9)) {
+        || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE || (t >= T_SHALE_ORE && t < T_SHALE_ORE + 9)
+        || t == T_RUBY_ORE || t == T_TUNGSTEN_ORE) {
         ore_tex(t, out);
         return;
     }
@@ -1869,12 +1875,13 @@ void item_icon(item_t it, uint16_t out[256])
         }
         return;
     }
-    case I_RAW_IRON: case I_RAW_GOLD: case I_RAW_COPPER: case I_NITRE: {   /* 1.3: rough lumps, and a crumbly white crust */
-        static const uint8_t K[4][3][3] = { { { 236, 214, 196 }, { 196, 166, 140 }, { 120, 98, 84 } },
+    case I_RAW_IRON: case I_RAW_GOLD: case I_RAW_COPPER: case I_NITRE: case I_RAW_TUNGSTEN: {   /* 1.3: rough lumps, and a crumbly white crust */
+        static const uint8_t K[5][3][3] = { { { 236, 214, 196 }, { 196, 166, 140 }, { 120, 98, 84 } },
                                             { { 255, 230, 130 }, { 226, 170, 50 }, { 150, 100, 20 } },
                                             { { 236, 150, 110 }, { 184, 98, 64 }, { 90, 120, 96 } },
-                                            { { 255, 255, 250 }, { 230, 226, 212 }, { 160, 156, 144 } } };
-        int k = it == I_NITRE ? 3 : it - I_RAW_IRON;
+                                            { { 255, 255, 250 }, { 230, 226, 212 }, { 160, 156, 144 } },
+                                            { { 206, 218, 234 }, { 128, 144, 168 }, { 52, 60, 82 } } };
+        int k = it == I_RAW_TUNGSTEN ? 4 : it == I_NITRE ? 3 : it - I_RAW_IRON;
         uint16_t P[3];
         P[0] = px(K[k][0][0], K[k][0][1], K[k][0][2]); P[1] = px(K[k][1][0], K[k][1][1], K[k][1][2]); P[2] = px(K[k][2][0], K[k][2][1], K[k][2][2]);
         art(out, LUMP16, "Lmd", P);
@@ -1885,6 +1892,16 @@ void item_icon(item_t it, uint16_t out[256])
     case I_COPPER_INGOT: {
         uint16_t P[5] = { px(255, 214, 180), px(236, 156, 112), px(204, 110, 74), px(160, 76, 50), px(104, 48, 30) };
         art(out, INGOT, "SLMDd", P);
+        return;
+    }
+    case I_TUNGSTEN_INGOT: {                            /* 1.9.8: darker and bluer than iron */
+        uint16_t P[5] = { px(224, 236, 250), px(160, 176, 202), px(112, 128, 156), px(76, 88, 114), px(40, 48, 68) };
+        art(out, INGOT, "SLMDd", P);
+        return;
+    }
+    case I_RUBY: {
+        uint16_t P[6] = { px(255, 236, 240), px(255, 150, 170), px(238, 50, 86), px(206, 20, 58), px(146, 6, 40), px(94, 2, 26) };
+        art(out, GEM, "SLMmDd", P);
         return;
     }
     case I_EMERALD: {

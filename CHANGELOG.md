@@ -316,19 +316,50 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Planned
 
-Everything below is planned and can change.
+Everything below is planned and can change. The full list, with a tick for what's done, is the To add tab of the Voxel X plan doc.
 
 ### On the way to 2.0
-- **1.9:** a DSi speed pass on tall worlds, the DSi's section window following you up and down a tall world, and trial conversions of old worlds.
-- **2.0 Tall Lands:** the release. Old worlds convert to 384 tall, with a backup first.
+- **1.9, speed:** smoother walking, running and flying on the DSi at 24 blocks, speed settings that never change the game, and no limit on the chests, furnaces, signs and paintings in a world.
+- **1.9.7, texture packs:** a page to pick or import a look, with Classic and Retro built in.
+- **1.9.8, the rebuild,** in seven builds:
+  - painted creature skins;
+  - things that move: water, lava, fire, portals, chest lids, doors and bows;
+  - health, hunger, armour and air from 0 to 100, beds that don't explode, and a night that races past while you sleep;
+  - copper and tungsten gear in place of stone and gold, a saw in place of the axe, a shovel that tills, new armour, a gold crown, Ruby and Tungsten ore, and Signal Flares in place of TNT;
+  - new land (terrain 12), built on its own branch and not in the game yet, for new worlds only:
+    - **Taller worlds:** from y -96 to 303, with the sea at 75, deeper oceans and clouds at 225. Peaks stop under 240, so there's always sky to build in.
+    - **More hills and valleys:** about 30% of the land is level, down from 56%. Plains stay the flattest.
+    - **Mountain ranges** with foothills, valleys and passes, where mountains stood alone before. There's more high land, and less than half as much of it is too steep to walk up.
+    - **No more sudden peaks out at sea.** Far islands stay within 20 blocks of the sea, low and round, and in cold seas they're bare rock and snow.
+    - **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 117 blocks.
+    - **Coasts** have bays, points, small islands and sea cliffs, and rivers run in wider valleys.
+    - **Slopes show what they're made of:** stone where it's steep, gravel and coarse dirt where it's less so, and clay or sandstone cliffs in hot dry lands. Badlands and deserts carry on up the mountains.
+    - **Uneven slopes:** gentle hills and river banks no longer rise in long even stairs.
+    - **18 big lands** on land, each within 3,000 blocks of the start in 20 test worlds: Plains, Meadow, Shrubland, Forest, Dark Forest, Seasonal Forest (with autumn leaves), Jungle, Savanna, Desert, Badlands, Swamp, Taiga, Snowy Taiga and Tundra, Glacier and Ice Spikes, Highland Crags, Mountain Peaks, coasts and Mushroom Islands. The lands from 1.7 grow on as patches inside them. Oceans come in 3.0 and cave lands in 10.0.
+    - **Swamps are wet:** about a quarter of a swamp is shallow pools with lily pads and reeds, and low ground between them.
+    - **Thinner forests:** about a fifth fewer trees where they were thickest. The Dark Forest is still the thickest.
+    - **New ores:** Ruby, deep down and glowing dimly in the dark, and Tungsten, in the deep shale. Both need an iron pickaxe, and Tungsten smelts into ingots. Their tools and gear come later.
+    - **New ore depths:** every ore is now most common at one depth and rarer away from it. Copper starts just under the grass, iron is at sea depth and in high peaks, and emeralds are only under Mountain Peaks.
+    - **Beta and Classic lands are off the Create screen** for now. They come back after 2.0.
+    - Two old faults fixed: a cave could be missing a few blocks under a gravel vein, and plants could grow differently when a run was played back.
+    - New worlds start on fairly level ground, and the Create screen's map shows ice and snow on the sea.
+    - Making new land takes no longer than before, in old worlds too.
+  - small places to find, and six kinds of dungeon;
+  - new art in every pack, a swing for each tool, and a camera that turns to show you.
+- **1.9.9, the tutorial:** hints in Settings, and a small Ostie Works island that teaches the basics.
+- **2.0:** the release, with all of that in it.
+
+Worlds made before 1.9.8 aren't converted. They stay where they are, untouched, and the list of worlds says they come from an older version. Worlds made in 2.0 or later open in every version after it.
 
 ### The big releases
-- **3.0 Open Water:** advancements and accessibility options, added in the 2.x versions on the way to 3.0; swimming and crawling, oceans, reefs, sea creatures, monuments.
+- **2.1, Copper Wire:** it takes the place of Spark, on one line, with covers in 16 colours.
+- **3.0 Open Water:** six ocean lands, swimming and crawling, water inside blocks, wrecks and monuments, the trident, the Rebreather, the Bag, the off-hand and the Slingshot, whales, sharks and other sea animals, advancements and accessibility options.
 - **After 3.0:** a locked 30 frames a second on the DSi at the full 32-block view.
-- **4.0 Far Realms:** the rebuilt Ashlands, strongholds, the End, the Graven, the Bone Wyrm, the Three-Faced Lich.
-- **5.0 Signal:** every redstone part, copper, game modes, and two-player co-op.
-- **6.0 Long Road:** experience, enchanting, fair anvils, brewing, beacons.
-- **7.0 Steel and Shield:** shields, crossbows, trial chambers, the mace, armour trims.
-- **8.0 Market Towns:** townsfolk with fair trades, villages, raids, the traveling merchant.
-- **9.0 Wild Kin:** wild, penned and tamed animals, horses, foxes, bees and many more.
-- **10.0 Below and Every Season:** lush and deep caves, the Hush, new woods and gardens, and the 2026 additions.
+- **4.0 Far Realms:** the Molten Realm and its raiders, strongholds, the Outer Realm and its floating islands, the Graven, the Bone Wyrm, the Three-Faced Lich, the Glider, and Ashflux, which fuses two materials into one tool.
+- **5.0 Signal:** two-player co-op, the other machines, copper building blocks, the Carpenter Bench and game modes.
+- **6.0 Long Road:** experience, enchanting with four gems and no dice, fair anvils, brewing, beacons, mineshafts.
+- **7.0 Steel and Shield:** the Mace, Shield and Kunai in five materials, trial chambers, armour trims, the Quiver.
+- **8.0 Market Towns:** townsfolk with fair trades paid in gold, towns, raids, the Traveling Merchant.
+- **9.0 Wild Kin:** wild, penned and tamed animals, horses, foxes, bees, digs, and 31 more land animals.
+- **10.0 Below and Every Season:** the Hush and its deep layer, lush, sulfur and ice caves, the Crow Garden, cherry and poplar trees.
+- **Later:** Classic, flat and other kinds of world, once the new land and its places are finished.

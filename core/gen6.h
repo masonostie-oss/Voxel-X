@@ -27,6 +27,7 @@ int  gen6_col_cached(uint64_t seed, int32_t cx, int32_t cz);   /* 1.9: the colum
 int  gen6_step(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS], int step, int *lamps);   /* 1.9: 1 while more steps follow */
 int  g6_surface(uint64_t seed, int32_t x, int32_t z);                    /* the ground height at one x, z */
 int  g6_biome(uint64_t seed, int32_t x, int32_t z);
+int  g6_sea_ice(uint64_t seed, int32_t x, int32_t z);                    /* 1.9.8: terrain 12: what floats there */
 int  g6_grid_biome(uint64_t seed, int32_t gx, int32_t gz);   /* 0.9.6: the climate's biome at x = 4 gx, z = 4 gz alone */
 
 /* ---- core/gen6_under.c ----

@@ -335,7 +335,7 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
     join(path, dir, "level.oww");
     remove(path);
     /* 1.6.2: a new world on the newest terrain is tall, y -96 to 287; older terrains keep 0 to 127 */
-    if (!t.height && t.gen_version >= GEN_TALL) { t.min_y = TALL_Y0; t.height = TALL_HEIGHT; }
+    if (!t.height && t.gen_version >= GEN_TALL) { t.min_y = Y0_OF(t.gen_version); t.height = HEIGHT_OF(t.gen_version); }   /* 1.9.8: by its terrain */
     if (!write_meta(dir, &t)) return 0;
     save_clear(s);
     snprintf(s->dir, sizeof(s->dir), "%s", dir);
@@ -879,7 +879,7 @@ int save_open(Save *s, const char *dir)
     if (m->data_version < DATA_OLDEST) { s->too_old = 1; return 0; }   /* 1.9.8: nothing of it is changed */
     if (m->gen_version < 1) return 0;
     if (m->format > SAVE_FORMAT || m->data_version > DATA_VERSION
-        || !((m->height == WORLD_H && m->min_y == 0) || (m->height == TALL_HEIGHT && m->min_y == TALL_Y0)))   /* 1.6.2: tall worlds */
+        || !((m->height == WORLD_H && m->min_y == 0) || ((m->height == TALL_HEIGHT || m->height == HEIGHT_OF(12)) && m->min_y == TALL_Y0)))   /* 1.6.2: tall worlds */
         s->readonly = 1;                                /* readable, but never overwrite what we do not fully understand */
 
     join(level, dir, "level.oww");

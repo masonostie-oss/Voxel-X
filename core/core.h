@@ -12,16 +12,19 @@
 #define SEC_CELLS    4096
 #define WORLD_SECS_Y 8
 #define WORLD_H      128            /* the height of worlds made before 1.6 (y 0 to 127) */
-/* 1.2.3: the engine holds and saves worlds up to 384 tall. 1.6.2: tall worlds play in y -96 to 287 (sections -6 to 17);
+/* 1.2.3: the engine holds and saves worlds up to 384 tall (1.9.8: 400). 1.6.2: tall worlds play in y -96 to 287 (sections
+ * -6 to 17), and terrain 12's to 303 (18);
  * each world plays from World.y0 to World.y1 - 1 (W_Y0, W_Y1), sections W_SY0 to W_SY1 - 1, and a column's sections
  * outside that are absent (NULL). Worlds made before 1.6 keep 0 to 127 */
 #define SEC_BELOW    6              /* engine sections below y 0 (1.6.2: was 4) */
-#define SECS_TALL    24             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
+#define SECS_TALL    25             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
 #define TALL_MIN_Y   (-SEC_BELOW * SEC_N)
 #define TALL_H       (SECS_TALL * SEC_N)
 #define SEC_BIT(sy)  (1u << ((sy) + SEC_BELOW))   /* 1.2.3: a section's bit in Column.unsaved */
 #define TALL_Y0      (-96)          /* 1.6.2: tall new worlds' lowest block and their height */
 #define TALL_HEIGHT  384
+#define HEIGHT_OF(gen) ((gen) >= 12 ? 400 : (gen) >= GEN_TALL ? TALL_HEIGHT : WORLD_H)   /* 1.9.8: a terrain's whole height, from Y0_OF */
+#define Y0_OF(gen)   ((gen) >= GEN_TALL ? TALL_Y0 : 0)
 #define GEN_TALL     9              /* 1.6.2: worlds on this terrain and newer are made tall */
 #define W_Y0(w)      ((w)->y0)      /* 1.6.2: a world's lowest y, and one past its highest */
 #define W_Y1(w)      ((w)->y1)
@@ -29,8 +32,9 @@
 #define W_SY1(w)     ((w)->y1 >> 4)
 #define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
 #define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
-#define SEA_LEVEL    63
-#define GEN_VERSION  11               /* the newest terrain; 1.8.4: 11, terrain 10's land with igloos in it; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+#define SEA_LEVEL    63             /* terrains 1 to 11 */
+#define SEA_OF(gen)  ((gen) >= 12 ? 75 : SEA_LEVEL)   /* 1.9.8: each world's own, by the terrain it saves */
+#define GEN_VERSION  12               /* the newest terrain; 1.9.8: 12, mountain ranges and frozen seas; 1.8.4: 11, terrain 10's land with igloos in it; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
                                        * 1.6: 9, tall, y -96 to 287 (GEN_TALL). 1.7: 10, terrain 9's land with about 40 lands.
                                        * Later terrains: the menu scene
@@ -122,6 +126,7 @@ enum {
     B_POWDER_SNOW,                                     /* 1.7.6: snow you sink into */
     B_CAMPFIRE, B_CAMPFIRE_OUT,                        /* 1.8.2: sets your spawn; water puts it out */
     B_GRAVE,                                           /* 1.8.4: what you carried when you died; it can't be broken */
+    B_RUBY_ORE, B_TUNGSTEN_ORE,                        /* 1.9.8: both only in shale, deep down */
     B_COUNT
 };
 enum {
@@ -194,6 +199,7 @@ enum {
     T_POWDER_SNOW,                                     /* 1.7.6 */
     T_CAMPFIRE_TOP, T_CAMPFIRE_OUT_TOP, T_CAMPFIRE_SIDE,   /* 1.8.2 */
     T_GRAVE, T_GRAVE_TOP,                              /* 1.8.4 */
+    T_RUBY_ORE, T_TUNGSTEN_ORE,                        /* 1.9.8 */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -283,7 +289,8 @@ bid_t tall_upper(bid_t b);                                                      
 enum { TS_JUNGLE, TS_JUNGLE_BIG, TS_ACACIA, TS_DARK_OAK, TS_DARK_OAK_BIG,
        TS_GIANT_SPRUCE, TS_GIANT_PINE,                 /* 1.7.5: on 2 by 2 trunks, in old spruce and pine forests (and four saplings) */
        TS_FALLEN_OAK, TS_FALLEN_BIRCH, TS_FALLEN_SPRUCE, TS_FALLEN_JUNGLE,   /* 1.7.5: a log on its side by its stump */
-       TS_ICE_SPIKE, TS_BOULDER };                     /* 1.7.5: not trees, but placed as trees are */
+       TS_ICE_SPIKE, TS_BOULDER,                       /* 1.7.5: not trees, but placed as trees are */
+       TS_TALL_SPRUCE, TS_TALL_PINE };                 /* 1.9.8: the giants again, their tops grown over (terrain 12) */
 enum { TP_LEAF, TP_LOG, TP_BRANCH, TP_ROOT };
 typedef void (*TreePut)(void *ctx, int x, int y, int z, bid_t id, int how);
 void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ctx);   /* h: the ground under it */
@@ -586,6 +593,8 @@ int  gen_section_step(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bi
 int  gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* 0.9.4: nonzero if it may hold a light-giving block */
 int  gen_height(uint64_t seed, int32_t x, int32_t z);              /* version 1 ground height */
 int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground height for that version */
+int  gen_top(uint64_t seed, int gen, int32_t x, int32_t z, int *ice);   /* 1.9.8: the highest thing you'd see from above there, trees and
+                                       * plants aside: the ground, the sea, or what floats on it (ice: 0 none, 1 flat, 2 snowed over or an iceberg) */
 enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, BIOME_OCEAN, BIOME_COUNT };
 int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 biome */
 /* 0.9.5: terrain 6's Beta biomes, after the five it shares with version 2 (plains, forest, desert, mountains and ocean;
@@ -600,7 +609,9 @@ enum { LAND_MEADOW = BIOME_ALL, LAND_SUNFLOWER_PLAINS, LAND_FLOWER_FOREST, LAND_
        LAND_BADLANDS, LAND_WOODED_BADLANDS, LAND_ERODED_BADLANDS, LAND_SNOWY_TAIGA, LAND_OLD_PINE, LAND_OLD_SPRUCE,
        LAND_ICE_SPIKES, LAND_GROVE, LAND_SNOWY_SLOPES, LAND_WINDSWEPT_HILLS, LAND_GRAVELLY_HILLS, LAND_WINDSWEPT_FOREST,
        LAND_JAGGED_PEAKS, LAND_FROZEN_PEAKS, LAND_STONY_PEAKS, LAND_SNOWY_BEACH, LAND_STONY_SHORE, LAND_FROZEN_RIVER,
-       LAND_MUSHROOM_FIELDS, LAND_ALL };
+       LAND_MUSHROOM_FIELDS,
+       LAND_GREEN_TAIGA, LAND_GIANT_TAIGA, LAND_SEASONAL, LAND_GLACIER,   /* 1.9.8: terrain 12's own */
+       LAND_ALL };
 /* 1.7.2: the trees a land grows (terrain 10): Beta's lands keep their own ways (MIX_BETA) */
 enum { MIX_BETA, MIX_OAK, MIX_FOREST, MIX_BIRCH, MIX_TALL_BIRCH, MIX_DARK, MIX_JUNGLE, MIX_BAMBOO, MIX_ACACIA, MIX_SPRUCE,
        MIX_PINE, MIX_MIXED };
@@ -618,6 +629,8 @@ typedef struct {
 } Land;
 extern const Land LANDS[LAND_ALL];
 const Land *land_of(int b);           /* any number: an unknown one is the Plains */
+int  land_home(int b);                /* 1.9.8: the big land that terrain 12 counts this one a patch of (itself if it is one) */
+const char *land_name(int b);         /* 1.9.8: that big land's name */
 int  biome_snowy(int b);                                          /* 0.9.5: snow falls and still water freezes */
 int  biome_dry(int b);                                            /* 0.9.5: no rain or snow */
 int  biome_wolves(int b);                                         /* 0.9.5: wolves can spawn */
@@ -661,7 +674,7 @@ void light_column(World *w, Column *c);            /* the whole column's light i
 void light_column_once(World *w, Column *c);       /* 0.9.4: 0.9.3's one-go pass, for the tests to check against */
 /* 0.9.4: a new column's light in steps of work units (about a microsecond of the DSi's time each). The column stays
  * unloaded until its last step, which crosses the borders in one go (about LIGHT_BORDER_UNITS) and loads it */
-#define LIGHT_FRESH 0x1000000                      /* in lamps: the column's light is not set yet (a new column); 1.6.2: past 24 bits */
+#define LIGHT_FRESH 0x40000000                     /* in lamps: the column's light is not set yet (a new column); 1.6.2: past the sections' bits */
 #define LIGHT_ALL   0xFFFFFF                       /* every section: a bit for each of the column's sections, from its lowest */
 #define LIGHT_BORDER_UNITS 2500
 int    light_begin(World *w, Column *c, int lamps); /* lamps: sections to look for lamps in; returns units used */
@@ -788,6 +801,7 @@ enum {
     I_SWEET_BERRIES,                                                    /* 1.7.4 */
     I_VENISON, I_COOKED_VENISON, I_POWDER_SNOW_BUCKET,                  /* 1.7.6 */
     I_FANG, I_GOLD_NUGGET, I_SPOILED_MEAT,                              /* 1.8.3: the Vampire's, and a zombie's */
+    I_RUBY, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT,                           /* 1.9.8 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */

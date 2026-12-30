@@ -26,7 +26,7 @@ int tree_height(int kind, uint32_t r)
     case TS_JUNGLE_BIG: return 17 + r_at(r, 0, 10) + 3;
     case TS_ACACIA: return 5 + r_at(r, 0, 3) + 3;
     case TS_DARK_OAK: return 5 + r_at(r, 0, 2) + 3;
-    case TS_GIANT_SPRUCE: case TS_GIANT_PINE: return 14 + r_at(r, 0, 11) + 3;   /* 1.7.5 */
+    case TS_GIANT_SPRUCE: case TS_GIANT_PINE: case TS_TALL_SPRUCE: case TS_TALL_PINE: return 14 + r_at(r, 0, 11) + 3;   /* 1.7.5 */
     case TS_FALLEN_OAK: case TS_FALLEN_BIRCH: case TS_FALLEN_SPRUCE: case TS_FALLEN_JUNGLE: return 2;
     case TS_ICE_SPIKE: return r_at(r, 20, 12) == 0 ? 24 + r_at(r, 0, 7) : 6 + r_at(r, 0, 8);   /* now and then a huge one, 30 at most */
     case TS_BOULDER: return 3;
@@ -37,7 +37,7 @@ int tree_height(int kind, uint32_t r)
 int tree_reach(int kind)
 {
     if (kind >= TS_FALLEN_OAK && kind <= TS_FALLEN_JUNGLE) return 7;   /* 1.7.5 */
-    return kind == TS_JUNGLE_BIG ? 7 : kind == TS_DARK_OAK_BIG || kind == TS_GIANT_SPRUCE ? 5 : kind == TS_ACACIA ? 6 : 3;
+    return kind == TS_JUNGLE_BIG ? 7 : kind == TS_DARK_OAK_BIG || kind == TS_GIANT_SPRUCE || kind == TS_TALL_SPRUCE ? 5 : kind == TS_ACACIA ? 6 : 3;
 }
 
 void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ctx)
@@ -124,6 +124,19 @@ void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ct
             leaf_layer(put, ctx, x, h + T - k, z, 1, d2, lv, r >> (k & 7));
         }
         for (dy = 0; dy <= T; dy++) for (j = 0; j < 4; j++) log_at(put, ctx, x + (j & 1), h + dy, z + (j >> 1), log, dy ? TP_LOG : TP_ROOT);
+    } break;
+    case TS_TALL_SPRUCE: case TS_TALL_PINE: {          /* 1.9.8: as above, but leaves close over the trunk's top */
+        int L, k;
+        T = 14 + r_at(r, 0, 11);
+        L = kind == TS_TALL_SPRUCE ? T * 2 / 3 : 4 + r_at(r, 6, 3);
+        leaf_layer(put, ctx, x, h + T + 2, z, 1, 4, B_SPRUCE_LEAVES, r);
+        leaf_layer(put, ctx, x, h + T + 1, z, 1, 14, B_SPRUCE_LEAVES, r >> 2);
+        for (k = 0; k <= L; k++) {
+            int rad = 2 + k * (kind == TS_TALL_SPRUCE ? 4 : 2) / L;
+            if (k % 3 == 2) rad--;
+            leaf_layer(put, ctx, x, h + T - k, z, 1, rad > 1 ? 2 * (2 * rad - 1) * (2 * rad - 1) + 2 : 14, B_SPRUCE_LEAVES, r >> (k & 7));
+        }
+        for (dy = 0; dy <= T; dy++) for (i = 0; i < 4; i++) log_at(put, ctx, x + (i & 1), h + dy, z + (i >> 1), B_SPRUCE_LOG, dy ? TP_LOG : TP_ROOT);
     } break;
     case TS_FALLEN_OAK: case TS_FALLEN_BIRCH: case TS_FALLEN_SPRUCE: case TS_FALLEN_JUNGLE: {   /* 1.7.5: a stump, a gap, the log */
         static const int8_t WOOD[4] = { WOOD_OAK, WOOD_BIRCH, WOOD_SPRUCE, WOOD_JUNGLE };

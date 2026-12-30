@@ -538,6 +538,10 @@ BlockInfo BLOCKS[STATE_MAX] = {
     /* 1.8.4: a grave holds what you carried when you died; it can't be broken (not by a blast either); use it */
     [B_GRAVE]          = { "Grave", "grave", NULL, 1, 1, 0, { T_GRAVE, T_GRAVE, T_GRAVE_TOP, T_GRAVE_TOP, T_GRAVE, T_GRAVE },
       B_AIR, 255, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
+    /* 1.9.8: deep in the shale, an iron pickaxe for both. Ruby glows a little, so it shows red in a dark cave */
+    [B_RUBY_ORE]       = { "Ruby ore", "ruby_ore", NULL, 1, 1, 3, { T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE },
+      I_RUBY, 45, TOOL_PICK, 3, SHAPE_CUBE, 0, 0, 0 },
+    [B_TUNGSTEN_ORE]   = CUBE("Tungsten ore", "tungsten_ore", T_TUNGSTEN_ORE, I_RAW_TUNGSTEN, 45, TOOL_PICK, 3),
 #undef CUBE
 };
 static const bid_t SHALE_ORES_OF[9] = { B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE,
