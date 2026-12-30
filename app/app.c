@@ -455,7 +455,7 @@ static void slot_icon_at(Canvas *c, int x, int y, const Slot *k)
     if (!SLOT_WORN(k) && !st) { item_icon_at(c, x, y, k->item, 0); return; }
     if (SLOT_WORN(k)) st = -1;
     if (k->item != last || st != last_st || rev != pack_rev()) {
-        if (st < 0) pack_stub(k->item, px); else item_armor_icon(k->item, st, px);   /* the greens are the main look's own for now */
+        if (st < 0) pack_stub(k->item, px); else pack_armor(k->item, st, px);
         last = k->item; last_st = st; rev = pack_rev();
     }
     for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {

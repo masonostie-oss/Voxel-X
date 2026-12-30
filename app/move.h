@@ -9,7 +9,7 @@
 /* ---- moving pictures. A step of one is its still picture with the texels in other places, worked out here, so any
  * picture moves, a texture pack's too, at any size, and its colours stay the same (on the DSi only the 128 or 512 bytes
  * of colour numbers change, never the palette). The steps go round: after the last comes the first */
-enum { FLOW_WATER, FLOW_LAVA, FLOW_FIRE, FLOW_PORTAL, FLOW_KINDS };
+enum { FLOW_WATER, FLOW_LAVA, FLOW_FIRE, FLOW_PORTAL, FLOW_FURNACE, FLOW_KINDS };
 #define FLOW_MOST 16                      /* steps at most */
 typedef struct { int tex, steps, ms; } Flow;   /* the block picture, its steps, and how long each shows */
 extern const Flow FLOWS[FLOW_KINDS];

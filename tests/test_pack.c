@@ -219,14 +219,6 @@ static void small4(const uint16_t px[64], int c[16][4])   /* 4 by 4: each the av
     }
     for (i = 0; i < 16; i++) for (k = 0; k < 3; k++) if (c[i][3]) c[i][k] /= c[i][3];
 }
-static int later(int pic)                               /* 1.9.8's shapes that Retro doesn't draw yet: the main set's for now */
-{
-    static const char *const NAME[7] = { "items/wooden_saw", "items/copper_saw", "items/iron_saw", "items/diamond_saw",
-        "items/signal_flare", "items/gold_crown", "items/ectoplasm" };
-    int i;
-    for (i = 0; i < 7; i++) if (pic_find(NAME[i]) == pic) return 1;
-    return 0;
-}
 static void test_retro(void)
 {
     /* the few that may look alike from far off: they are alike */
@@ -237,7 +229,7 @@ static void test_retro(void)
     for (i = 0; i < PIC_COUNT; i++) {
         uint16_t px[64], seen[64];
         int n = 0;
-        if (!retro_pic(i, px)) { if (pic_from(i) < 0 && !later(i)) { printf("FAIL Retro has no %s\n", nm(i)); failed = 1; } continue; }
+        if (!retro_pic(i, px)) { if (pic_from(i) < 0) { printf("FAIL Retro has no %s\n", nm(i)); failed = 1; } continue; }
         have[i] = 1;
         for (j = 0; j < 64; j++) {
             if (!(px[j] & 0x8000)) continue;
