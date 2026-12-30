@@ -8852,6 +8852,37 @@ static void test_terrain12(void)
         }
     }
     CHECK(k == 60 && ok, "1.9.8: maps and land agree about what lies on a frozen sea");
+    /* squid and boats in the narrow cracks */
+    {
+        World *w = new_world(3, 4500);
+        static Sim v;
+        SimIn in;
+        int spots = 0, squid = 0, boats = 0;
+        memset(&in, 0, sizeof(in));
+        for (s = 0; s < 4000 && spots < 10; s++) {
+            int32_t X = (s % 80) * 67 - 2600, Z = (s / 80) * 67 - 2600;
+            Mob *q, *b;
+            for (k = 0; k < 24 && (g6_sea_ice(4242, X, Z) || gen_surface(4242, 12, X, Z) >= SEA_LEVEL - 4 || !g6_sea_ice(4242, X + 2, Z) || !g6_sea_ice(4242, X - 2, Z)); k++) X++;
+            if (k == 24) continue;
+            spots++;
+            world_reset(w, 4242, NULL);
+            world_set_height(w, TALL_Y0, TALL_HEIGHT);
+            w->gen = 12;
+            world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
+            world_set_eye(w, SEA_LEVEL);
+            fill(w);
+            sim_init(&v, 1);
+            v.pl.x = FXI(X) + FXI(12); v.pl.y = FXI(SEA_LEVEL + 20); v.pl.z = FXI(Z) + 2048; v.pl.flying = 1; v.creative = 1;
+            q = mob_add(&v, MOB_SQUID, X, SEA_LEVEL - 3, Z); b = mob_add(&v, MOB_BOAT, X, SEA_LEVEL, Z);
+            for (k = 0; k < 600; k++) sim_step(w, &v, &in);
+            squid += q->health > 0 && q->kind == MOB_SQUID && q->b.in_water == LIQ_WATER;
+            boats += b->health > 0 && b->kind == MOB_BOAT && b->b.y > FXI(SEA_LEVEL - 1) && b->b.y < FXI(SEA_LEVEL + 1);
+            if (!(squid == spots && boats == spots)) printf("  crack %d %d: squid h %d y %d water %d; boat h %d y %d\n", (int)X, (int)Z, q->health, fx_floor(q->b.y), q->b.in_water, b->health, fx_floor(b->b.y));
+        }
+        printf("  terrain 12: in %d cracks under 4 wide, %d squid still swim and %d boats still float after 30 seconds\n", spots, squid, boats);
+        CHECK(spots == 10 && squid == 10 && boats == 10, "1.9.8: squid and boats get by in narrow cracks");
+        free(w);
+    }
     /* the DSi over ice and on a mountain pass, 24 blocks */
     {
         World *w = new_world(2, 4500);
@@ -8955,14 +8986,15 @@ static void test_terrain163(void)
     /* no floating land bigger than 8 blocks, in 8 mountain spots, 48 x 48 and every height */
     reg = (bid_t *)malloc(sizeof(bid_t) * 48 * 48 * TALL_HEIGHT);
     q = (uint32_t *)malloc(sizeof(uint32_t) * 48 * 48 * TALL_HEIGHT);
-    for (i = 0; i < 400 && spots < 8; i++) {
+    for (i = 0; i < 800 && spots < 16; i++) {           /* 1.9.8: 8 in terrain 9, then 8 in terrain 12 */
+        int gen = spots < 8 ? 9 : 12;
         uint64_t seed = 70 + (uint64_t)spots;
         int32_t X = (i % 20) * 300 - 3000, Z = (i / 20) * 300 - 3000;
         int n, k, h;
-        if (gen_surface(seed, 9, X, Z) < 150) continue;
+        if (gen_surface(seed, gen, X, Z) < 150) continue;
         spots++;
         for (j = 0; j < 9; j++) for (sy = -6; sy < 18; sy++) {
-            gen_section(seed, 9, floor_shift(X, 4) - 1 + j % 3, sy, floor_shift(Z, 4) - 1 + j / 3, out);
+            gen_section(seed, gen, floor_shift(X, 4) - 1 + j % 3, sy, floor_shift(Z, 4) - 1 + j / 3, out);
             for (k = 0; k < SEC_CELLS; k++) {
                 int lx = (j % 3) * 16 + (k & 15), lz = (j / 3) * 16 + ((k >> 4) & 15), ly = (sy + 6) * 16 + (k >> 8);
                 reg[(ly * 48 + lz) * 48 + lx] = land_cell(out[k]) ? 1 : 0;
@@ -8993,8 +9025,8 @@ static void test_terrain163(void)
         }
     }
     free(reg); free(q);
-    printf("  terrain 9: %d mountain spots, %d floating pieces of land over 8 blocks, the biggest loose piece %d\n", spots, floating, biggest);
-    CHECK(spots == 8 && !floating, "1.6.3: no floating land bigger than 8 blocks");
+    printf("  terrains 9 and 12: %d mountain spots, %d floating pieces of land over 8 blocks, the biggest loose piece %d\n", spots, floating, biggest);
+    CHECK(spots == 16 && !floating, "1.6.3: no floating land bigger than 8 blocks");
     /* the DSi's busiest view standing in 10 great caverns, a few torches about, unlit walls past 12 blocks left out */
     {
         World *w = new_world(3, 4500);

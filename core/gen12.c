@@ -34,7 +34,7 @@ static int32_t pm(Memo *m, uint64_t seed, int32_t x, int32_t z, int sh, uint32_t
 }
 enum { M_COAST0, M_COAST1, M_COAST2, M_HILL0, M_HILL1, M_FOOT, M_RIDGE0, M_RIDGE1, M_GULLY, M_TEMP, M_TEDGE, M_RAIN, M_REDGE,
        M_ISL0, M_ISL1, M_ISL2, M_WIND, M_WIDE, M_VAR,
-       M_SOIL, M_SOIL1, M_POWDER, M_CLAY, M_BEACH, M_MASK, M_BERG0, M_BERG1, M_BERG2, M_CRK0, M_CRK1, M_BENDX, M_BENDZ, M_RDG, M_SNOWF, M_ALL };
+       M_SOIL, M_SOIL1, M_POWDER, M_CLAY, M_BEACH, M_MASK, M_BERG0, M_BERG1, M_BERG2, M_CRK0, M_CRK1, M_BENDX, M_BENDZ, M_RDG, M_SNOWF, M_ROCK, M_ALL };
 static Memo memos[M_ALL];
 #define PM(k, x, z, sh, salt) pm(&memos[k], seed, (x), (z), (sh), (salt))
 
@@ -272,7 +272,11 @@ void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, cons
     ts = BLEND(ts);
     /* the rock and the ice go by the climate itself; the lands get some jitter, so no smooth lines part them */
     o->cold = H < SEA_LEVEL && !o->river && ts < 470 ? clampi((372 - t0) >> 1, 0, 255) : 0;
-    o->rock = t0 < 750 || ts < 620 ? ROCK_STONE : r < 420 && var2 > 5000 ? ROCK_CLAY : r < 340 ? ROCK_SAND : ROCK_STONE;
+    o->rock = ROCK_STONE;
+    if (t0 >= 690 && ts >= 550 && r < 470) {              /* clay and sandstone: their edge winds, and steps in and out with the height like laid rock */
+        int k = H & 15, w = (k < 8 ? k : 15 - k) * 5 - 18 + (int)(PM(M_ROCK, x, z, 4, S_SOIL + 3) >> 9);
+        if (t0 + w >= 735 && ts + w >= 588) o->rock = r - w < 420 && var2 + w * 40 > 4500 ? ROCK_CLAY : r - w < 340 ? ROCK_SAND : ROCK_STONE;
+    }
     t0 += (int)(j & 31) - 16;
     r += (int)((j >> 5) & 31) - 16;
     o->temp = t0 - g12_cool(H);
@@ -337,23 +341,19 @@ void g12_surface(uint64_t seed, int32_t X, int32_t Z, int H, int b, int slope, i
         if (H < SEA_LEVEL + 24 && n > 6000) top = under = (r & 1) ? B_GRAVEL : B_STONE;   /* bare rock on the cold islands */
         else if (b != LAND_JAGGED_PEAKS && !loose && PM(M_POWDER, X, Z, 2, S_SOIL + 2) > 13000) top = under = B_POWDER_SNOW;
         break;
-    case LAND_STONY_PEAKS: top = under = n > 9000 ? B_GRAVEL : B_STONE; if (cliff) top = under = stone; break;
+    case LAND_STONY_PEAKS: top = under = n > 9000 && !cliff && rock == ROCK_STONE ? B_GRAVEL : stone; break;
     default:
-        if (cliff) {
-            top = under = stone;
-            if (rock == ROCK_CLAY) ud = clampi(H - (SEA_LEVEL - 12), 3, 120);
-            break;
-        }
+        if (cliff) { top = under = stone; break; }
         if (base == BIOME_BEACH) { top = under = PM(M_BEACH, X, Z, 4, S_GRAV + 1) > 9000 ? B_GRAVEL : B_SAND; sd = 2; break; }
         if (base == BIOME_DESERT || base == BIOME_ICE_DESERT) { top = under = B_SAND; ud = 4; sd = 3; if (loose) { ud = 1; sd = 6; } break; }
         if (shore && H <= SEA_LEVEL + 1 && !snowy(b) && base != BIOME_SWAMP) { top = under = B_SAND; sd = 1; break; }
         if (loose) {                                    /* the steeper, the less grass holds */
             m = PM(M_SOIL1, X, Z, 2, S_SOIL + 1) + (slope - 44) * 450;
-            if (m > -2000) { top = n > 0 ? B_GRAVEL : B_COARSE_DIRT; under = n > 0 ? B_GRAVEL : B_DIRT; ud = 1; }
-            if (m > 9000) top = under = B_STONE;
+            if (m > -2000) { top = n <= 0 ? B_COARSE_DIRT : rock == ROCK_STONE ? B_GRAVEL : stone; under = n > 0 ? top : B_DIRT; ud = 1; }
+            if (m > 9000) top = under = stone;
             break;
         }
-        if (H > 126 && n + (H - 144) * 700 > 0) { top = under = n > 7000 ? B_GRAVEL : B_STONE; break; }   /* bare heights */
+        if (H > 126 && n + (H - 144) * 700 > 0) { top = under = n > 7000 && rock == ROCK_STONE ? B_GRAVEL : stone; break; }   /* bare heights */
         switch (b) {
         case LAND_OLD_PINE: case LAND_OLD_SPRUCE:      /* the forest floor: podzol, worn bare in places */
             top = n > 9000 ? B_COARSE_DIRT : PM(M_SOIL1, X, Z, 2, S_SOIL + 1) < 6000 ? B_PODZOL : B_GRASS;
@@ -366,6 +366,7 @@ void g12_surface(uint64_t seed, int32_t X, int32_t Z, int H, int b, int slope, i
         }
         break;
     }
+    if (under == B_TERRACOTTA) ud = clampi(H - (SEA_LEVEL - 12), 3, 120);
     o->top = top; o->under = under; o->ud = ud; o->sd = sd;
 }
 
