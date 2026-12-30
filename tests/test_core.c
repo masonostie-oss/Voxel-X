@@ -10004,6 +10004,19 @@ static void test_known198(void)
     sim_drop_item(&s, FXI(12), FXI(101), FXI(3), I_GOLD_INGOT, 1);
     CHECK(ok && !count_item(&s, I_DIAMOND) && count_item(&s, I_GOLD_INGOT) == 1 && count_item(&s, I_WOOD_PICK) == 81, "1.9.8: with no room left, the one far away goes first");
 
+    /* an item buried by a block under a thick ceiling comes out beside it, not on the roof */
+    known_floor(w, &s, &in);
+    s.pl.x = FXI(1) + 2048; s.pl.z = FXI(1) + 2048;
+    for (i = 0; i < 6; i++) for (k = 0; k < 9; k++) world_set(w, 7 + k % 3, 102 + i, 11 + k / 3, B_STONE);
+    sim_drop_item(&s, FXI(8) + 3000, FXI(101), FXI(12) + 2048, I_STICK, 1);
+    known_step(w, &s, &in, 15);
+    world_set(w, 8, 101, 12, B_STONE);
+    known_step(w, &s, &in, 40);
+    CHECK(s.drop[0].k.count && s.drop[0].y == FXI(101) && fx_floor(s.drop[0].x) == 9 && fx_floor(s.drop[0].z) == 12, "1.9.8: a buried item comes out at the open side");
+    world_set(w, 9, 101, 12, B_STONE); world_set(w, 9, 102, 12, B_AIR);
+    known_step(w, &s, &in, 5);
+    CHECK(s.drop[0].k.count && s.drop[0].y == FXI(102) && fx_floor(s.drop[0].x) == 9, "1.9.8: with room above, on top as before");
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");

@@ -307,6 +307,7 @@ static int pick_up(Sim *s, const Slot *k)
 /* one item into the pockets; returns 1 if there was no room */
 static int pick_up_item(Sim *s, item_t it) { return slots_add(s->inv.s, INV_N, it, 1) != 0; }
 
+static int in_area(const Sim *s, int32_t x, int32_t z, int margin);
 static fx32 block_top(bid_t id)                       /* height of the top of a solid block, 0..1 */
 {
     const BlockInfo *b = &BLOCKS[id];
@@ -315,6 +316,27 @@ static fx32 block_top(bid_t id)                       /* height of the top of a 
     if (!b->shape) return FX_ONE;
     for (i = 0; i < SHAPES[b->shape].n; i++) if (SHAPES[b->shape].box[i][4] > top) top = SHAPES[b->shape].box[i][4];
     return top * 1024;
+}
+
+/* 1.9.8: an item in a whole block with another right above it climbed up through solid ground, a block a tick, until it lay
+ * on a roof. It now comes out at the side nearest to it that is open; with none open it climbs as before */
+static int drop_aside(const World *w, const Sim *s, Drop *d, int32_t cy)
+{
+    int32_t x = fx_floor(d->x), z = fx_floor(d->z);
+    fx32 best = FXI(2), bx = 0, bz = 0;
+    int k;
+    if (cy + 1 >= W_Y1(w) || block_top(world_get(w, x, cy + 1, z)) != FX_ONE) return 0;
+    for (k = 0; k < 4; k++) {
+        int32_t nx = x + (k == 0) - (k == 1), nz = z + (k == 2) - (k == 3);
+        fx32 off = k == 0 ? FXI(x + 1) - d->x : k == 1 ? d->x - FXI(x) : k == 2 ? FXI(z + 1) - d->z : d->z - FXI(z);
+        if (off >= best || !in_area(s, nx, nz, 0) || block_top(world_get(w, nx, cy, nz))) continue;
+        best = off;
+        bx = k == 0 ? FXI(x + 1) + 512 : k == 1 ? FXI(x) - 512 : d->x;
+        bz = k == 2 ? FXI(z + 1) + 512 : k == 3 ? FXI(z) - 512 : d->z;
+    }
+    if (best == FXI(2)) return 0;
+    d->x = bx; d->z = bz; d->vy = 0;
+    return 1;
 }
 
 static uint32_t drops_tick(World *w, Sim *s)
@@ -331,7 +353,8 @@ static uint32_t drops_tick(World *w, Sim *s)
         if (d->wait) d->wait--;
         cy = fx_floor(d->y);
         top = block_top(world_get(w, fx_floor(d->x), cy, fx_floor(d->z)));
-        if (top && d->y < FXI(cy) + top) {           /* inside a block (one was placed on it): pop out on top */
+        if (top == FX_ONE && drop_aside(w, s, d, cy)) { }   /* 1.9.8: buried under a ceiling: out at the side */
+        else if (top && d->y < FXI(cy) + top) {      /* inside a block (one was placed on it): pop out on top */
             d->y = FXI(cy) + top;
             d->vy = 0;
         } else {
