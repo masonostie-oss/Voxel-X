@@ -1548,8 +1548,10 @@ static uint32_t use_gate(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 static uint32_t place_door(World *w, Sim *s, const RayHit *r, Slot *k)
 {
     const char *f = look_dir(s);
-    bid_t lo = door_state(k->item, f, 0, 0), hi = door_state(k->item, f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz);
-    if (r->py + 1 >= W_Y1(w) || (!open_cell(up) && !BLOCKS[up].liquid)) return 0;
+    bid_t lo = door_state(k->item, f, 0, 0), hi = door_state(k->item, f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz),
+          at = world_get(w, r->px, r->py, r->pz);
+    if (at != B_AIR && !BLOCKS[at].liquid && !(BLOCKS[at].flags & BF_REPLACE)) return 0;   /* 1.9.8: past a slab, a torch or a sign: it took their place */
+    if (r->py + 1 >= W_Y1(w) || (up != B_AIR && !BLOCKS[up].liquid && !(BLOCKS[up].flags & BF_REPLACE))) return 0;
     if (!BLOCKS[world_get(w, r->px, r->py - 1, r->pz)].solid) return 0;   /* it needs a floor */
     if (player_overlaps_block(&s->pl, r->px, r->py, r->pz) || player_overlaps_block(&s->pl, r->px, r->py + 1, r->pz)) return 0;
     if (!set_block(w, s, r->px, r->py, r->pz, lo)) return 0;

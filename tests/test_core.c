@@ -9949,6 +9949,30 @@ static void test_known198(void)
     }
     CHECK(ok, "1.9.8: a door, a tree or sand that lands on you lets you walk out");
 
+    /* a door aimed past a slab, a torch or a sign went into their cell and they were gone; over grass and snow it still goes */
+    {
+        static const struct { bid_t in; int up, goes; } R[] = { { B_STONE_SLAB, 0, 0 }, { B_TORCH, 0, 0 }, { B_SIGN, 0, 0 }, { B_TORCH, 1, 0 }, { B_ROSE, 1, 0 },
+                                                               { B_TALL_GRASS, 0, 1 }, { B_SNOW_LAYER, 0, 1 }, { B_AIR, 0, 1 } };
+        for (n = 0, ok = 1; n < (int)(sizeof(R) / sizeof(R[0])); n++) {
+            RayHit r;
+            known_floor(w, &s, &in);
+            for (i = 0; i < 3; i++) for (k = 101; k < 104; k++) world_set(w, 7 + i, k, 11, B_STONE);
+            world_set(w, 8, 101 + R[n].up, 10, R[n].in);
+            s.inv.s[0].item = B_DOOR; s.inv.s[0].count = 1; in.sel = 0;
+            for (i = -14000, k = 0; i < 4000 && !k; i += 50) {       /* aim at the lower part of the wall behind */
+                s.pl.yaw = 0; s.pl.pitch = (int16_t)i;
+                r = player_raycast(w, &s.pl);
+                k = r.hit && r.z == 11 && r.py == 101 && r.pz == 10;
+                in.pitch = (int16_t)i;
+            }
+            if (!k) { printf("  door case %d: no aim\n", n); ok = 0; continue; }
+            in.press = SIM_PLACE; known_step(w, &s, &in, 1); in.press = 0;
+            k = state_base(world_get(w, 8, 101, 10)) == B_DOOR && state_base(world_get(w, 8, 102, 10)) == B_DOOR;
+            if (k != R[n].goes || s.inv.s[0].count != !k || (!k && world_get(w, 8, 101 + R[n].up, 10) != R[n].in)) { printf("  door case %d: %d\n", n, k); ok = 0; }
+        }
+        CHECK(ok, "1.9.8: a door never takes the place of a slab, a torch, a sign or a flower");
+    }
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");
