@@ -2753,7 +2753,7 @@ static void catch_up_area(World *w, Sim *s)
 
 /* 1.8.2: after a sleep: the 3 x 3's plants and every furnace get the time that passed */
 static void furnace_tick(BlockEnt *e);
-static void ents_tick(World *w, Sim *s);
+static void ents_tick(World *w, Sim *s, int now);
 void sim_catch_up_sleep(World *w, Sim *s, uint32_t t)
 {
     int i, j;
@@ -2810,7 +2810,8 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
 {
     uint32_t ev = 0;
     TickInput t;
-    int pitch, i, open0, was_water, rode = s->riding, health0 = s->health;
+    int pitch, i, open0, was_water, rode = s->riding, health0 = s->health, came = s->port_build != 0;
+    const fx32 fromx = s->pl.x, fromz = s->pl.z;
     fx32 x0, z0, rbx = 0, rby = 0, rbz = 0;
     SimIn rest;
     if (s->sleeping) {                                  /* 1.8.2: asleep, the player only looks about */
@@ -2942,7 +2943,9 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
-    ents_tick(w, s);                                    /* 1.9: far ones wait, near ones come back */
+    came |= s->pl.x - fromx > FXI(16) || fromx - s->pl.x > FXI(16) || s->pl.z - fromz > FXI(16) || fromz - s->pl.z > FXI(16);
+    ents_tick(w, s, came);                              /* 1.9: far ones wait, near ones come back; 1.9.8: at once after a portal or
+                                                         * waking at a bed, or a chest there looked empty for half a second */
     ev |= falls_tick(w, s);
     rs_plates_tick(w, s);                               /* 0.7 */
     ev |= portal_tick(w, s);
@@ -3167,13 +3170,13 @@ static void furnace_away(BlockEnt *e, uint32_t t)
         } else furnace_tick(e);
     }
 }
-static void ents_tick(World *w, Sim *s)
+static void ents_tick(World *w, Sim *s, int now)
 {
     Park *p = &w->park;
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z);
     uint32_t k;
     int i, free_at = 0;
-    if (s->ticks % 10 != 7) return;
+    if (s->ticks % 10 != 7 && !now) return;
     for (i = 0; i < ENT_MAX; i++) {
         BlockEnt *e = &s->ent[i];
         uint8_t r[PARK_ENT_BYTES];

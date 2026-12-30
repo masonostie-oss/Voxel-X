@@ -10115,6 +10115,25 @@ static void test_known198(void)
     }
     CHECK(ok, "1.9.8: a button never springs back early");
 
+    /* back to life far from where you fell: the chest there has its things from the first tick */
+    known_floor(w, &s, &in);
+    s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 8;
+    world_set(w, 10, 101, 8, B_CHEST);
+    s.ent[0].kind = ENT_CHEST; s.ent[0].x = 10; s.ent[0].y = 101; s.ent[0].z = 8; s.ent[0].s[3].item = I_APPLE; s.ent[0].s[3].count = 4;
+    s.pl.x = FXI(600); s.pl.y = FXI(110);
+    world_set_center(w, 600 >> 4, 0);
+    fill(w);
+    s.creative = 1; s.pl.flying = 1;
+    known_step(w, &s, &in, 12);
+    ok = !sim_ent(&s, 10, 101, 8) && w->park.ent_n == 1;
+    s.creative = 0;
+    while (s.ticks % 10 != 9) known_step(w, &s, &in, 1);
+    s.health = 0;
+    known_step(w, &s, &in, 1);
+    CHECK(ok && fx_floor(s.pl.x) == 8 && sim_ent(&s, 10, 101, 8) && sim_ent(&s, 10, 101, 8)->s[3].count == 4, "1.9.8: a chest where you come back is never empty");
+    world_set_center(w, 0, 0);
+    fill(w);
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");
