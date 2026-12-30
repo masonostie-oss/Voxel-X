@@ -3,7 +3,7 @@
 #include <string.h>
 
 /* ---------------------------------------------------------------- moving pictures */
-const Flow FLOWS[FLOW_KINDS] = { { T_WATER, 16, 110 }, { T_LAVA, 16, 330 }, { T_FIRE, 8, 90 }, { T_PORTAL, 8, 130 } };
+const Flow FLOWS[FLOW_KINDS] = { { T_WATER, 16, 110 }, { T_LAVA, 16, 330 }, { T_FIRE, 8, 90 }, { T_PORTAL, 8, 130 }, { T_FURNACE_LIT, 8, 120 } };
 
 int flow_step(int kind, uint32_t ms) { return (int)(ms / (uint32_t)FLOWS[kind].ms % (uint32_t)FLOWS[kind].steps); }
 
@@ -25,6 +25,14 @@ int flow_from(int kind, int step, int n, int x, int y)
         du = WAVE(v * 16 + t) * 560 / 4096;
         dv = WAVE(u * 32 + t) * 240 / 4096 + step * 512;
         break;
+    case FLOW_FURNACE: {                  /* the fire licks about inside the mouth, the rest of the front stays put */
+        enum { L = 4 * 256, R = 12 * 256 - 1, T = 8 * 256, B = 14 * 256 - 1 };
+        if (u < L || u > R || v < T || v > B) break;
+        du = WAVE(v * 40 + t) * 420 / 4096;
+        dv = WAVE(u * 48 - t) * 380 / 4096;
+        if (u + du < L || u + du > R) du = -du;
+        if (v + dv < T || v + dv > B) dv = -dv;
+    } break;
     default: {                            /* fire: each tongue grows and sinks in its own time, and its tip leans about */
         static const uint8_t WHEN[8] = { 0, 5, 2, 7, 3, 6, 1, 4 };
         int up = 4096 - v, lean = up * up / 4096, tall;

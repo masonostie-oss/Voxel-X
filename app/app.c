@@ -2,6 +2,8 @@
 #include "app.h"
 #include "audio.h"
 #include "move.h"
+#include "swing.h"
+#include "body.h"
 #include "font.h"
 #include "pano.h"
 #include "pack.h"
@@ -102,7 +104,6 @@ static struct {
     uint32_t stalls;                                    /* 1.9: ticks the game waited for the land (the speed test counts them) */
     int stalled;                                        /* 1.9: this frame's tick waited for the land */
     uint32_t stream_us, stream_budget;                  /* 1.9: the DSi's last loading time, and the next one's budget */
-    int swing_ms;                     /* 0.7.3: time left in the hand's swing */
     int lid_ms;                       /* 1.9.8: how long the chest's screen has waited for its lid */
     fx32 px, py, pz;                  /* position one tick ago */
     int dragging, drag_x, drag_y;
@@ -128,6 +129,7 @@ static struct {
     int stat_tab, stat_all, stat_page;  /* 0.9.7: the Statistics screen's tab, which set it shows, its page */
     int pad_look, pad_invert, pad_rumble;   /* 0.9.2 (PC): stick look speed 1..5, invert it, vibration */
     int sign_caps;                      /* 0.8: the DSi sign keyboard shows capitals */
+    int cam;                            /* 1.9.8: VIEW_*: where the camera is */
     int zoom_on, zoomed;                /* 0.7.5: the DSi's Zoom button is on; zoomed this frame (PC: C held) */
     int spy;                            /* 1.3: looking through a spyglass this frame (use held with one in hand) */
     char rp_name[64];                   /* 0.7.5: the world whose replay is being checked */
@@ -140,6 +142,7 @@ static struct {
     int particles;                      /* 0.9.6 (PC): FX_ALL, FX_FEWER or FX_OFF (setting); the DSi has its own few */
     int clouds;                         /* 0.9.6: 0 off, 1 flat, 2 3D (setting, PC) */
     int smooth;                         /* 0.9.7: smooth lighting (setting, PC; the DSi draws flat) */
+    int grass_steps;                    /* 1.9.8: grass that carries on down a step (setting) */
     int mipmaps;                        /* 1.3.2: smooth far textures (setting, PC): mipmaps, so far land doesn't shimmer */
     int plants_near;                    /* 1.9.2: Small plants (setting): 0 Far, 1 Near */
     int steady;                         /* 1.9.3: Frame pace (setting, DSi): 0 Free, 1 Steady */
@@ -455,7 +458,7 @@ static void slot_icon_at(Canvas *c, int x, int y, const Slot *k)
     if (!SLOT_WORN(k) && !st) { item_icon_at(c, x, y, k->item, 0); return; }
     if (SLOT_WORN(k)) st = -1;
     if (k->item != last || st != last_st || rev != pack_rev()) {
-        if (st < 0) pack_stub(k->item, px); else item_armor_icon(k->item, st, px);   /* the greens are the main look's own for now */
+        if (st < 0) pack_stub(k->item, px); else pack_armor(k->item, st, px);
         last = k->item; last_st = st; rev = pack_rev();
     }
     for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
@@ -899,12 +902,12 @@ static void settings_path(char *o, size_t n) { path_join(o, n, A.p.data_dir, "se
 
 /* ---- 0.9 (PC): key bindings, kept in settings.txt as key_<action>=<key code> */
 static const char *const KA_NAME[KA_COUNT] = { "Forward", "Back", "Left", "Right", "Jump", "Sneak", "Break", "Place",
-                                               "Items", "Fly", "Zoom", "Sprint" };   /* 0.9.4: Sprint */
+                                               "Items", "Fly", "Zoom", "Sprint", "Camera" };   /* 0.9.4: Sprint */
 static const char *const KA_FILE[KA_COUNT] = { "forward", "back", "left", "right", "jump", "sneak", "break", "place",
-                                               "items", "fly", "zoom", "sprint" };
+                                               "items", "fly", "zoom", "sprint", "view" };
 static const uint32_t KA_BITS[KA_COUNT] = { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_JUMP, K_SNEAK, K_BREAK, K_PLACE,
-                                            K_CRAFT, K_FLY, K_ZOOM, K_SPRINT };
-static const int KA_DEFAULT[KA_COUNT] = { 'W', 'S', 'A', 'D', 0x20, 0x10, 0x01, 0x02, 'E', 'F', 'C', 0x11 };
+                                            K_CRAFT, K_FLY, K_ZOOM, K_SPRINT, K_VIEW };
+static const int KA_DEFAULT[KA_COUNT] = { 'W', 'S', 'A', 'D', 0x20, 0x10, 0x01, 0x02, 'E', 'F', 'C', 0x11, 'V' };
 enum { KC_BACKSPACE = 0x08, KC_TAB = 0x09, KC_ENTER = 0x0D, KC_ESC = 0x1B,
        KC_LEFT = 0x25, KC_UP = 0x26, KC_RIGHT = 0x27, KC_DOWN = 0x28 };
 
@@ -1013,6 +1016,7 @@ static int load_settings(void)
     A.particles = FX_ALL;                               /* 0.9.6 */
     A.clouds = 2;                                       /* 0.9.6 */
     A.smooth = 1;                                       /* 0.9.7 */
+    A.grass_steps = 1;                                  /* 1.9.8 */
     A.mipmaps = 1;                                      /* 1.3.2 */
     A.plants_near = 0;                                  /* 1.9.2 */
     A.steady = 0;                                       /* 1.9.3 */
@@ -1068,6 +1072,7 @@ static int load_settings(void)
         if (sscanf(line, "particles=%d", &v) == 1 && v >= FX_OFF && v <= FX_ALL) A.particles = v;   /* 0.9.6 */
         if (sscanf(line, "clouds=%d", &v) == 1 && v >= 0 && v <= 2) A.clouds = v;   /* 0.9.6 */
         if (sscanf(line, "smooth=%d", &v) == 1) A.smooth = !!v;   /* 0.9.7 */
+        if (sscanf(line, "grass_steps=%d", &v) == 1) A.grass_steps = !!v;   /* 1.9.8 */
         if (sscanf(line, "mipmaps=%d", &v) == 1) A.mipmaps = !!v;   /* 1.3.2 */
         if (sscanf(line, "plants=%d", &v) == 1) A.plants_near = !!v;   /* 1.9.2 */
         if (sscanf(line, "pace=%d", &v) == 1) A.steady = !!v;   /* 1.9.3 */
@@ -1128,6 +1133,7 @@ static void store_settings(void)
     fprintf(f, "loadmap=%d\n", A.load_map);          /* 0.9.5 */
     fprintf(f, "particles=%d\n", A.particles);        /* 0.9.6; 1.8: the DSi's too */
     fprintf(f, "clouds=%d\n", A.clouds);              /* 0.9.6 */
+    fprintf(f, "grass_steps=%d\n", A.grass_steps);      /* 1.9.8 */
     if (!A.p.is_ds) fprintf(f, "smooth=%d\nmipmaps=%d\n", A.smooth, A.mipmaps);   /* 0.9.7; 1.3.2 */
     fprintf(f, "plants=%d\n", A.plants_near);         /* 1.9.2 */
     if (A.p.is_ds) fprintf(f, "pace=%d\nfarpictures=%d\n", A.steady, A.calm);   /* 1.9.3; 1.9.5 */
@@ -1162,7 +1168,9 @@ enum { S_LOOK, S_INVERT, S_VIEW, S_FOV, S_BRIGHT, S_HAND, S_FPS, S_MAP, S_FULL, 
        S_PACE,                                      /* 1.9.3: the DSi's frame pace */
        S_MOSTFPS,                                   /* 1.9.4: the PC's most frames a second */
        S_FARPIC,                                    /* 1.9.5: the DSi's far pictures */
-       S_SPEEDTEST, S_COUNT };                      /* 1.9: the speed test (from the title) */
+       S_SPEEDTEST,                                 /* 1.9: the speed test (from the title) */
+       S_GRASS,                                     /* 1.9.8: grass that carries on down a step */
+       S_COUNT };
 static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* look speed */
     ON_PC | ON_DSI,     /* invert up and down */
@@ -1198,6 +1206,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC,              /* 1.9.4: most frames a second (the DSi has its frame pace) */
     ON_DSI,             /* 1.9.5: far pictures (the PC has smooth far textures) */
     ON_DSI,             /* 1.9: the speed test (from the title) */
+    ON_PC | ON_DSI,     /* 1.9.8: grass on steps */
 };
 static const char *const BRIGHT_NAME[3] = { "Moody", "Normal", "Bright" };
 static const char *const MAP_NAME[3] = { "Small", "Large", "Off" };
@@ -1434,13 +1443,15 @@ static void init_world_mem(void)
     A.w.lean_mesh = (uint8_t)A.p.is_ds;
     A.w.cull_keep = (uint8_t)(A.p.is_ds && !A.old_way);   /* 1.9 */
     A.w.smooth = (uint8_t)(!A.p.is_ds && A.smooth);     /* 0.9.7 */
+    A.w.grass_steps = (uint8_t)A.grass_steps;           /* 1.9.8 */
 }
 
-/* 0.9.7: smooth lighting turned on or off: every loaded section is meshed again (nearest first, as ever) */
+/* 0.9.7: smooth lighting (1.9.8: or grass on steps) turned on or off: every loaded section is meshed again (nearest first, as ever) */
 static void smooth_apply(void)
 {
     int i, sy;
     A.w.smooth = (uint8_t)(!A.p.is_ds && A.smooth);
+    A.w.grass_steps = (uint8_t)A.grass_steps;
     if (!A.w.cols) return;
     for (i = 0; i < A.w.dim * A.w.dim; i++) if (A.w.cols[i].loaded)
         for (sy = W_SY0(&A.w); sy < W_SY1(&A.w); sy++) A.w.cols[i].sec[sy]->dirty = 1;
@@ -1488,13 +1499,13 @@ static void start_game(void)
     world_reset(&A.w, A.save.meta.seed, &A.save);
     A.w.checkpoint = checkpoint_cb;
     stop_recording();
-    A.zoom_on = 0;
+    A.zoom_on = A.cam = 0;
     A.bars_on = A.asleep = A.wake_ms = 0; A.sky_y = NO_TOP;   /* 1.9.8 */
     A.sneak_on = A.sprint_on = A.sprint_latch = A.sel_was = A.sel_combo = A.fov_kick = A.bob_amp = A.sneak_now = 0;   /* 0.9.4 */
     A.up_ms = 10000; A.pick_item = 0;
     sim_init(&A.sim, A.save.meta.creative);
     fx_reset();                                         /* 0.9.6 */
-    move_reset(); hand_reset(); pose_reset();                         /* 1.9.8 */
+    move_reset(); hand_reset(); swing_reset(); body_reset(); pose_reset();                         /* 1.9.8 */
     A.latch = 0;
     A.bed_wait = 0;
     A.pick = -1;
@@ -1713,7 +1724,6 @@ static int notes_shown(NoteFx out[NOTE_SHOW])
     return n;
 }
 
-#define SWING_MS 300                    /* 0.7.3: one swing of the hand, as long as Beta's */
 
 /* 0.9.3: an achievement happened; it counts once its parent is earned, never in creative, and is kept at once */
 static void earn(int a)
@@ -1771,7 +1781,20 @@ static int step_sim(const SimIn *in)
         if (d < 16) rumble(100 - (int)d * 4, 400);
     }
     sound_listen(A.sim.pl.x, A.sim.pl.y + EYE_H, A.sim.pl.z);   /* 0.9.1: this tick's sounds, heard from the eye */
-    sound_events(A.sim.snd, A.sim.snd_n);
+    {                                                /* 1.9.8: a slow tool's quiet knock, and the clink of one that can't mine this */
+        SoundEv snd[SND_MAX];
+        int n = 0, wrong = A.sim.digging && !sim_can_mine(world_get(&A.w, A.sim.dig_x, A.sim.dig_y, A.sim.dig_z), sim_held(&A.sim));
+        for (i = 0; i < A.sim.snd_n && i < SND_MAX; i++) {
+            const SoundEv *e = &A.sim.snd[i];
+            int mine = e->id == SND_DIG && A.sim.digging && e->x == A.sim.dig_x && e->y == A.sim.dig_y && e->z == A.sim.dig_z;
+            if (mine && swing_quiet(&A.sim)) continue;
+            snd[n] = *e;
+            if (mine && wrong) snd[n].arg = SND_DIG_WRONG;
+            n++;
+        }
+        sound_events(snd, n);
+    }
+    swing_tick(&A.sim, ev); body_tick(&A.sim, ev);
     fx_tick(&A.w, &A.sim, fx_level());               /* 0.9.6: particles from what happened, read only */
     move_sounds(&A.w, &A.sim);                       /* 1.9.8: what opened or shut */
     hand_tick(&A.w, &A.sim, fx_level());
@@ -2713,6 +2736,7 @@ static void toast_draw(Canvas *c, int y)
     centred(c, y, A.toast + cut + (A.toast[cut] == ' '), COL(31, 31, 22), 1);
 }
 
+static void draw_face(Canvas *c, int x, int y, int s);
 static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 {
     int old_sel = A.sim.inv.sel, cx, cz, open_menu = 0, open_craft = 0, fresh = A.shown_state != ST_GAME;
@@ -2767,8 +2791,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     move_extras(in, ms);                                /* 0.9.4: sprint, toggle sneak, pick block */
     if (in->pressed & K_BREAK) A.latch |= SIM_BREAK;
     if (in->pressed & K_PLACE) A.latch |= SIM_PLACE;
-    A.swing_ms = A.swing_ms > ms ? A.swing_ms - ms : 0;           /* 0.7.3: the hand swings on a hit or a place, and on and on while digging */
-    if ((in->pressed & (K_BREAK | K_PLACE)) || ((in->held & K_BREAK) && !A.swing_ms)) A.swing_ms = SWING_MS;
+    if (in->pressed & (K_BREAK | K_PLACE)) swing_press();   /* 0.7.3: the hand swings on a hit or a place, and on and on while digging */
 
     A.stalled = 0;                                      /* 1.9: set again if a tick waits; the next frame loads harder */
     A.tick_acc += ms > 250 ? 250 : ms;
@@ -2781,6 +2804,9 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     fx_move(&A.w, ms);                                  /* 0.9.6 */
     move_frame(&A.w, &A.sim, ms);                       /* 1.9.8 */
     hand_frame(&A.sim, ms, A.bobbing);
+    swing_frame(&A.sim, ms, A.tick_acc, (in->held & K_BREAK) != 0);
+    if (in->pressed & K_VIEW) A.cam = (A.cam + 1) % VIEW_N;
+    body_frame(&A.sim, ms);
     pose_frame(&A.sim, ms);
 
     cx = floor_shift(fx_floor(A.sim.pl.x), 4);
@@ -2841,8 +2867,10 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.p.is_ds) {
         int whole = ((A.dirty & 2) && !(A.dirty & 8)) || A.old_way;   /* 1.9: the buttons and the rest only when they change */
         A.focus = -1;                                   /* no d-pad focus in game */
-        if (whole ? button(bot, 6, 6, 56, 22, "Menu") : button_hit(6, 6, 56, 22)) open_menu = 1;
-        if (whole ? button(bot, 64, 6, 46, 22, A.zoom_on ? "Zoom*" : "Zoom") : button_hit(64, 6, 46, 22)) A.zoom_on = !A.zoom_on;   /* 0.7.5 */
+        if (whole ? button(bot, 6, 6, 40, 22, "Menu") : button_hit(6, 6, 40, 22)) open_menu = 1;
+        if (whole ? button(bot, 48, 6, 40, 22, A.zoom_on ? "Zoom*" : "Zoom") : button_hit(48, 6, 40, 22)) A.zoom_on = !A.zoom_on;   /* 0.7.5 */
+        if (whole ? button(bot, 90, 6, 20, 22, "") : button_hit(90, 6, 20, 22)) { A.cam = (A.cam + 1) % VIEW_N; A.dirty |= 2; }   /* 1.9.8: your face: see yourself */
+        if (whole) draw_face(bot, 92, 9, 2);
         if (whole ? button(bot, 194, 6, 56, 22, "Items") : button_hit(194, 6, 56, 22)) open_craft = 1;
         A.focus = -1;
         if (A.dirty & 2) {
@@ -2891,7 +2919,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.sim.frost) draw_frost(top, A.sim.frost);      /* 1.7.6 */
     if (A.asleep && !A.p.is_ds) memset(top->px, 0, (size_t)top->w * top->h * 2);   /* 1.9.8: only the sky (app_scene) */
     /* crosshair and status */
-    if (!A.asleep) {
+    if (!A.asleep && A.cam != VIEW_FRONT) {
         fill(top, top->w / 2 - 4, top->h / 2, 9, 1, COL(31, 31, 31));
         fill(top, top->w / 2, top->h / 2 - 4, 1, 9, COL(31, 31, 31));
     }
@@ -3006,27 +3034,45 @@ static int para(Canvas *c, int x, int y, int w, const char *t, uint16_t col)
     return y;
 }
 
-/* the player, seen from the front: 16 x 32 units of s pixels. Worn armor colours its part. */
+/* 1.9.8: a painted part of you, or of the armor on you, from the front, s pixels to a texel: the same pictures as the camera shows */
+static void doll(Canvas *c, int x, int y, int s, const uint8_t wear[4], int what, int parts)
+{
+    static uint8_t art[2][SKIN_W * SKIN_H], made;
+    uint16_t pal[16];
+    SkinLook l;
+    int i, u, v;
+    if (!made) { skin_pixels(SKIN_YOU, art[0]); skin_pixels(SKIN_GEAR, art[1]); made = 1; }
+    if (!skin_you(wear, what, &l)) return;
+    skin_colours(l.skin, l.kind, pal);
+    for (i = 0; i < l.n; i++) {
+        const SkinPart *p = &l.p[i];
+        const MobBox *b = &p->b;
+        if (!(p->faces & 2) || !(parts >> p->id & 1)) continue;      /* 2: its front */
+        for (v = 0; v < b->y1 - b->y0; v++) for (u = 0; u < b->x1 - b->x0; u++) {
+            int k = art[l.skin == SKIN_GEAR][(p->uv[1][1] + v) * SKIN_W + p->uv[1][0] + u];
+            if (k) fill(c, x + (8 + b->x0 + u) * s, y + (32 - b->y1 + v) * s, s, s, pal[k]);
+        }
+    }
+}
+
+static void worn(uint8_t wear[4])
+{
+    int i;
+    for (i = 0; i < ARMOR_N; i++) {
+        const Slot *k = &A.sim.armor[i];
+        wear[i] = (uint8_t)(k->count ? skin_gear(k->item, copper_stage(k)) + 1 : 0);
+    }
+}
+
+/* the player, seen from the front: 16 x 32 units of s pixels, and one more all round for armor */
 static void draw_player(Canvas *c, int x, int y, int s)
 {
-#define PX(ux, uy, uw, uh, col) fill(c, x + (ux) * s, y + (uy) * s, (uw) * s, (uh) * s, col)
-    const uint16_t hair = COL(11, 6, 3), skin = COL(28, 21, 16), shirt = COL(27, 9, 4);
-    const uint16_t pants = COL(14, 14, 16), shoe = COL(10, 6, 3), eye = COL(7, 4, 2), white = COL(31, 31, 31);
-    const Slot *ar = A.sim.armor;
-    PX(4, 0, 8, 8, skin);                                   /* head: hair on top and down the sides */
-    PX(4, 0, 8, 2, hair); PX(4, 2, 1, 2, hair); PX(11, 2, 1, 2, hair);
-    PX(5, 4, 1, 1, white); PX(6, 4, 1, 1, eye); PX(9, 4, 1, 1, eye); PX(10, 4, 1, 1, white);
-    PX(7, 6, 2, 1, COL(20, 12, 10));
-    PX(4, 8, 8, 12, shirt); PX(4, 19, 8, 1, tone(shirt, -6));   /* body, with a belt line */
-    PX(0, 8, 4, 12, skin); PX(12, 8, 4, 12, skin);          /* arms: short sleeves, then hands */
-    PX(0, 8, 4, 4, shirt); PX(12, 8, 4, 4, shirt);
-    PX(4, 20, 4, 12, pants); PX(8, 20, 4, 12, tone(pants, -2));
-    PX(4, 30, 4, 2, shoe); PX(8, 30, 4, 2, tone(shoe, -1));
-    if (ar[0].count) { uint16_t k = armor_col(&ar[0]); PX(4, 0, 8, 2, k); PX(4, 2, 1, 3, k); PX(11, 2, 1, 3, k); }
-    if (ar[1].count) { uint16_t k = armor_col(&ar[1]); PX(4, 8, 8, 12, k); PX(0, 8, 4, 4, k); PX(12, 8, 4, 4, k); }
-    if (ar[2].count) { uint16_t k = armor_col(&ar[2]); PX(4, 20, 4, 9, k); PX(8, 20, 4, 9, tone(k, -2)); }
-    if (ar[3].count) { uint16_t k = armor_col(&ar[3]); PX(4, 29, 4, 3, k); PX(8, 29, 4, 3, tone(k, -2)); }
-#undef PX
+    static const uint8_t ORDER[4] = { 3, 4, 2, 1 };          /* leggings, boots, chestplate, helmet */
+    uint8_t wear[4];
+    int i;
+    worn(wear);
+    doll(c, x, y, s, wear, 0, 511);
+    for (i = 0; i < 4; i++) doll(c, x, y, s, wear, ORDER[i], 511);
 }
 
 /* make as many as possible: up to 64 times, stopping when the bag is full */
@@ -3776,6 +3822,7 @@ static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_VIDEO,                                          /* 1.9.4: most frames, beside vsync */
     CAT_GRAPHICS,                                       /* 1.9.5: far pictures */
     CAT_WORLD,                                          /* 1.9: the speed test */
+    CAT_WORLD,                                          /* 1.9.8: grass on steps (Graphics is full) */
 };
 /* 1.3.2: on the PC, Graphics holds the view and how the world is drawn, with Low, Medium and High at its top */
 static int setting_cat(int k)
@@ -3897,6 +3944,7 @@ static int setting_value(int k)
     case S_PACE: return A.steady;                   /* 1.9.3 */
     case S_MOSTFPS: return A.most_fps;              /* 1.9.4 */
     case S_FARPIC: return A.calm;                   /* 1.9.5 */
+    case S_GRASS: return A.grass_steps;             /* 1.9.8 */
     default:       return 0;
     }
 }
@@ -3924,6 +3972,7 @@ static int setting_row(Canvas *c, int ox, int k, int y)
     case S_SMOOTH: name = "Smooth lighting"; break;  /* 0.9.7 */
     case S_MOVING: name = "Moving menu background"; break;   /* 1.2 */
     case S_MIPMAPS: name = "Smooth far textures"; break;   /* 1.3.2 */
+    case S_GRASS: name = "Grass on steps"; break;   /* 1.9.8 */
     default: break;
     }
     if (name) {                                         /* a switch: the whole row is the target */
@@ -4169,6 +4218,7 @@ static void settings_screen(Canvas *bot, int back)
     case S_PACE: A.steady = nv; break;              /* 1.9.3 */
     case S_MOSTFPS: A.most_fps = nv; break;         /* 1.9.4 */
     case S_FARPIC: A.calm = nv; break;              /* 1.9.5 */
+    case S_GRASS: A.grass_steps = nv; smooth_apply(); break;   /* 1.9.8 */
     case S_FULL:   A.fullscreen = nv; A.p.set_fullscreen(A.fullscreen); break;
     case S_VSYNC:  A.vsync = nv; A.p.set_vsync(A.vsync); break;
     case S_RECORD: {
@@ -4560,16 +4610,11 @@ static const char *user_name(void) { return A.user[0] ? A.user : "Player"; }
 
 static void row_bg(Canvas *c, int x, int y, int w, int h) { fill(c, x, y, w, h, COL(4, 4, 5)); }
 
-/* the player's face, s pixels to a texel (8 x 8), in the figure's own colours */
+/* the player's face, s pixels to a texel (8 x 8) */
 static void draw_face(Canvas *c, int x, int y, int s)
 {
-    const uint16_t hair = COL(11, 6, 3), skin = COL(28, 21, 16), eye = COL(7, 4, 2), white = COL(31, 31, 31);
-#define FX_(ux, uy, uw, uh, col) fill(c, x + (ux) * s, y + (uy) * s, (uw) * s, (uh) * s, col)
-    FX_(0, 0, 8, 8, skin);
-    FX_(0, 0, 8, 2, hair); FX_(0, 2, 1, 2, hair); FX_(7, 2, 1, 2, hair);
-    FX_(1, 4, 1, 1, white); FX_(2, 4, 1, 1, eye); FX_(5, 4, 1, 1, eye); FX_(6, 4, 1, 1, white);
-    FX_(3, 6, 2, 1, COL(20, 12, 10));
-#undef FX_
+    static const uint8_t none[4] = { 0, 0, 0, 0 };
+    doll(c, x - 4 * s, y, s, none, 0, 8);
 }
 
 /* a field that takes typing: lit = it has the keys now, so it shows a cursor */
@@ -5869,6 +5914,11 @@ void app_scene(Scene *s)
         s->crack = 1 + (st >= CRACK_STAGES ? CRACK_STAGES - 1 : st);
         s->crack_x = A.sim.dig_x; s->crack_y = A.sim.dig_y; s->crack_z = A.sim.dig_z;
     }
+    s->ms = (uint32_t)A.ms_total;
+    hand_scene(s);                                      /* 1.9.8: what it holds, and where it is */
+    swing_scene(s);
+    s->view = A.asleep || A.state != ST_GAME || A.spy ? VIEW_OWN : A.cam;
+    if (s->view) body_scene(s, &A.sim, A.bob_was + fx_mul(A.bob_walk - A.bob_was, t), A.bob_amp);
     s->underground = !(world_light(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) >> 4);
     s->in_water = BLOCKS[world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez))].liquid;   /* 1 water, 2 lava */
     if (sky) s->underground = s->in_water = 0;
@@ -5886,7 +5936,6 @@ void app_scene(Scene *s)
     }
     s->bolt = s->nether ? 0 : A.sim.bolt;
     s->bolt_x = A.sim.bolt_x; s->bolt_y = A.sim.bolt_y; s->bolt_z = A.sim.bolt_z;
-    s->ms = (uint32_t)A.ms_total;
     s->time = now;                                      /* 0.9.6: the sky */
     s->tick_part = t > FX_ONE - 1 ? FX_ONE - 1 : t < 0 ? 0 : t;
     s->clouds = A.p.is_ds ? A.clouds != 0 : A.clouds;   /* 1.8: the DSi's can be off */
@@ -5908,12 +5957,11 @@ void app_scene(Scene *s)
         s->nnotes = notes_shown(notes);
         s->notes = notes;
     }
-    s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
     s->fov = A.p.is_ds ? (A.spy ? 10 : A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
     if (A.spy && !A.p.is_ds) s->fov = 10;              /* 1.3: a spyglass (the Zoom key gives a quarter of the view) */
     if (!A.p.is_ds && !A.zoomed) s->fov += s->fov * A.fov_kick / 1000;   /* 0.9.4: up to a tenth wider while sprinting */
-    if (A.sneak_now) s->ey -= 328;   /* 0.9.4: the eye dips 0.08 while sneaking, as in Beta */
-    if (A.bobbing && A.bob_amp && !A.asleep) {                       /* 0.9.4: view bobbing, Beta's: a step's dip and a sway side to side */
+    if (A.sneak_now && !s->view) s->ey -= 328;   /* 0.9.4: the eye dips 0.08 while sneaking, as in Beta */
+    if (A.bobbing && A.bob_amp && !A.asleep && !s->view) {                       /* 0.9.4: view bobbing, Beta's: a step's dip and a sway side to side */
         fx32 walk = A.bob_was + fx_mul(A.bob_walk - A.bob_was, t), amp = A.bob_amp;
         uint16_t ph = (uint16_t)(fx_mul(walk, 2458) * 8);   /* 0.6 of the way walked; half a turn a block */
         fx32 sw = fx_mul(fx_mul(fx_sin(ph), 205), amp), dip = fx_mul(fx_mul(fx_cos(ph), 410), amp);
@@ -5921,9 +5969,8 @@ void app_scene(Scene *s)
         s->ez += fx_mul(sw, fx_sin(s->yaw));
         s->ey -= dip < 0 ? -dip : dip;
     }
-    hand_scene(s);                                      /* 1.9.8: what it holds, and where it is */
     s->bright = A.bright;
-    s->show_hand = A.hand && !A.asleep;
+    s->show_hand = A.hand && !A.asleep && !s->view;
     if (A.asleep) { s->has_target = 0; s->crack = 0; }
     if (A.state != ST_GAME) { s->show_hand = s->has_target = 0; s->veil = MENU_VEIL; }   /* 1.2: a menu lies over the world */
     world_cull(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez));   /* 0.7.5: skip what solid ground hides */

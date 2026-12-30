@@ -7,6 +7,7 @@
 #include <string.h>
 #include "plat/ow_nds.h"
 #include "../../app/app.h"
+#include "../../app/body.h"
 #include "../../app/audio.h"
 #include "../../app/pano.h"
 #include "../../app/move.h"
@@ -869,6 +870,23 @@ static void draw_sign_text(const Scene *sc, int *budget)
 /* 0.7.3: the player's own hand at the bottom right: a held block as a small cube, an item as its picture, or bare.
  * The DSi cannot clear depth in the middle of a frame, so the hand is drawn small and close to the eye (the same on
  * screen), nearer than any wall can come */
+/* the picture of what the hand holds, bound */
+static void bind_held(const Scene *sc)
+{
+    if (sc->held_worn && !stub_id[sc->held - I_STICK]) {
+        static uint16_t px[256];
+        int id = 0;
+        pack_stub(sc->held, px);
+        DC_FlushRange(px, sizeof(px));
+        if (glGenTextures(1, &id)) {
+            glBindTexture(GL_TEXTURE_2D, id);
+            if (tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px)) stub_id[sc->held - I_STICK] = id;
+        }
+    }
+    if (sc->pull) glBindTexture(GL_TEXTURE_2D, bow_id(sc->pull));   /* 1.9.8 */
+    else glBindTexture(GL_TEXTURE_2D, sc->held_worn && stub_id[sc->held - I_STICK] ? stub_id[sc->held - I_STICK] : icon_id[sc->held - I_STICK]);
+}
+
 static void draw_hand(const Scene *sc, int *budget)
 {
     static const signed char cube[6][4][3] = {
@@ -879,18 +897,18 @@ static void draw_hand(const Scene *sc, int *budget)
     static const uint8_t face_shade[6] = { 4, 5, 2, 3, 0, 1 };
     static const MobBox ARM = { -2, -2, -12, 2, 2, 0, 27, 20, 15, 0 };
     const int K = BLOCK_V16 * 3 / 10;                  /* 0.3 of the size: one block of the hand's world, in v16 */
-    int s1 = fx_sin((uint16_t)(sc->swing * 8)), s2 = fx_sin((uint16_t)(sc->swing * 16));   /* 4096 = 1 */
+    const HandPose *hp = &sc->pose;                    /* 1.9.8 */
     int l = QUAD_LIGHT(world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)), sky_dim);
     int t = sc->held ? item_icon_tex(sc->held) : -1, f, k;
     if (*budget < 6) return;
-    if (s1 < 0) s1 = 0;
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(6));
     glPushMatrix();
     glLoadIdentity();
-    /* the same place as on PC, (0.56, -0.52, -0.72) blocks, times 0.3; f32 here: 1 block = 1024 */
-    glTranslatef32((K * (2294 - s1 / 4 + sc->hand[0])) >> 12, (K * (-2130 + s2 * 12 / 100 + sc->hand[1])) >> 12,
-                   (K * (-2949 - s1 / 5 + sc->hand[2])) >> 12);   /* 1.9.8: hand */
-    glRotateXi(-(s1 * 3641 >> 12));                    /* up to 40 degrees, 32768 a turn */
+    /* the same place as on PC, times 0.3; f32 here: 1 block = 1024; 32768 a turn */
+    glTranslatef32((K * (hp->at[0] + sc->hand[0])) >> 12, (K * (hp->at[1] + sc->hand[1])) >> 12, (K * (hp->at[2] + sc->hand[2])) >> 12);
+    if (hp->turn[1]) glRotateYi(hp->turn[1] / 2);
+    if (hp->turn[0]) glRotateXi(hp->turn[0] / 2);
+    if (hp->turn[2]) glRotateZi(hp->turn[2] / 2);
     if (t >= 0) {
         int S = K * 2 / 5;                             /* 0.4 of a block */
         glBindTexture(GL_TEXTURE_2D, tex_of(t));
@@ -906,22 +924,15 @@ static void draw_hand(const Scene *sc, int *budget)
         *budget -= 6;
     } else if (sc->held >= I_STICK && sc->held < I_END) {
         int S = K / 4;
-        if (sc->held_worn && !stub_id[sc->held - I_STICK]) {
-            static uint16_t px[256];
-            int id = 0;
-            pack_stub(sc->held, px);
-            DC_FlushRange(px, sizeof(px));
-            if (glGenTextures(1, &id)) {
-                glBindTexture(GL_TEXTURE_2D, id);
-                if (tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px)) stub_id[sc->held - I_STICK] = id;
-            }
-        }
-        if (sc->pull) glBindTexture(GL_TEXTURE_2D, bow_id(sc->pull));   /* 1.9.8 */
-        else glBindTexture(GL_TEXTURE_2D, sc->held_worn && stub_id[sc->held - I_STICK] ? stub_id[sc->held - I_STICK] : icon_id[sc->held - I_STICK]);
-        glRotateYi(-1820);                             /* 20 degrees */
+        bind_held(sc);
+        if (!hp->tool) glRotateYi(-1820);              /* 20 degrees */
         glBegin(GL_QUADS);
         GFX_COLOR = shade[0][l];
-        for (k = 0; k < 4; k++) {
+        if (hp->tool) for (k = 0; k < 4; k++) {        /* 1.9.8: turned over, about its handle's end */
+            int T = K * HAND_TOOL >> 12, x1 = T * 5 / 32, y0 = -T * 3 / 32;
+            glTexCoord2t16((16 - uvs[k][0]) << 4, uvs[k][1] << 4);
+            glVertex3v16(uvs[k][0] ? x1 : x1 - T, uvs[k][1] ? y0 : y0 + T, 0);
+        } else for (k = 0; k < 4; k++) {
             glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
             glVertex3v16((uvs[k][0] ? 1 : -1) * S, uvs[k][1] ? -S * 4 / 5 : S * 6 / 5, 0);
         }
@@ -935,6 +946,37 @@ static void draw_hand(const Scene *sc, int *budget)
         glBegin(GL_QUADS);
         box16(&ARM, 0, l);
         *budget -= 6;
+    }
+    glPopMatrix(1);
+}
+
+/* 1.9.8: you, from outside: your body, the armor on it and what you hold (app/body.h): some 60 faces at most */
+static void draw_body(const Scene *sc, int *budget)
+{
+    static const uint8_t face_shade[6] = { 4, 5, 2, 3, 0, 1 };
+    static SkinLook l;
+    static BodyHeld h;
+    const Body *y = &sc->body;
+    int i, f, v, t = sc->held ? item_icon_tex(sc->held) : -1;
+    int light = QUAD_LIGHT(world_light(sc->w, fx_floor(y->x), fx_floor(y->y + EYE_H), fx_floor(y->z)), sky_dim);
+    if (*budget < 70) return;
+    glPushMatrix();
+    glTranslatef32((y->x - sc->ex) / 4, (y->y - sc->ey) / 4, (y->z - sc->ez) / 4);
+    glRotateYi(y->yaw / 2);
+    for (i = 0; i <= ARMOR_N; i++) if (skin_you(y->wear, i, &l)) { l.flash = y->flash; *budget -= skin_show(&l, &y->pose, light, 1); }
+    body_held(sc, 0, &h);
+    if (h.kind) {
+        glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(6) | POLY_FOG);
+        if (h.kind == 2) glBindTexture(GL_TEXTURE_2D, tex_of(t)); else bind_held(sc);
+        glBegin(GL_QUADS);
+        for (f = 0; f < h.n; f++) {
+            GFX_COLOR = h.kind == 2 ? item_tint(t, shade[face_shade[f]][light]) : shade[2][light];
+            for (v = 0; v < 4; v++) {
+                glTexCoord2t16(h.uv[v][0] << 8, h.uv[v][1] << 8);
+                glVertex3v16(h.q[f][v][0] / 4, h.q[f][v][1] / 4, h.q[f][v][2] / 4);   /* 1 block = 1024 */
+            }
+        }
+        *budget -= h.n;
     }
     glPopMatrix(1);
 }
@@ -1340,6 +1382,7 @@ static int draw_world(const Scene *sc)
     draw_paintings(sc, &budget);                /* 0.9.7 */
     draw_sign_boards(sc, &budget);
     draw_drops(sc, &budget);
+    if (sc->body.on) draw_body(sc, &budget);    /* 1.9.8: before the creatures: you're always there */
     draw_mobs(sc, &budget);
     draw_notes(sc, &budget);                    /* 0.9 */
     draw_sign_text(sc, &budget);                /* 0.8.3 */

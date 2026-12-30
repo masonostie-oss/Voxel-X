@@ -55,13 +55,13 @@ Next is 2.0, built through 1.2 to 1.9; the road to 10.0 is in [`CHANGELOG.md`](C
 ## Run it
 - **Windows:** put `Voxel-X.exe` in any folder and run it. Worlds are saved in a `saves` folder next to it.
   Keys: WASD move, mouse look, hold left click to dig, right click place or use, 1-9 or wheel pick a slot,
-  Space jump, Shift sink, F fly (creative), E items and crafting, hold C to zoom, Esc pause, F11 fullscreen.
+  Space jump, Shift sink, F fly (creative), E items and crafting, hold C to zoom, V to see yourself, Esc pause, F11 fullscreen.
   Your username is under the button at the bottom left of the title screen.
 - **DSi:** copy `Voxel-X.nds` to the SD card and start it from a homebrew launcher
   (TWiLight Menu++, a flashcart menu...). Worlds live in `voxel-x/saves` on the card.
   D-pad move, A jump, B sink, hold R to dig, L place or use, X/Y pick a slot, Start pause, Select fly (creative),
   stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory,
-  the Zoom button zooms in until you tap it again, and a tap on the map makes it bigger or hides it.
+  the Zoom button zooms in until you tap it again, your face beside it shows you from behind and from the front, and a tap on the map makes it bigger or hides it.
 
 - **Texture packs** (Settings, Graphics): Voxel X, Classic and Retro are in the game. Your own go in `packs`, next to `saves`: a
   folder or a .zip each, or drop the .zip on the window. Starter pack makes one to draw over; Save for DSi makes the DSi's

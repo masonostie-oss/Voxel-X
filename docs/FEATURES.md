@@ -3,6 +3,16 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.9.8, the art (branch art-1.9.8, on top of the throwaway try-1.9.8)
+
+- **Gear and ores:** core/gear_art.h holds a 16 x 16 drawing of letters for each tool shape, armor piece and ore, and each material's colours; `gear_draw` puts them together. A worn-out tool's stub is cut from its own picture. Retro has its own (app/tex_retro.c); Classic's new things are drawn in its old style (app/tex_classic_new.c), and its old pictures stay as they were.
+- **Weak old blocks:** core/block_art.h, and `split_at` in core/tex.c for cracked bricks.
+- **Swings:** app/swing.c has the places the hand passes for each kind of tool, in step with the Sim's knocks. `sim_can_mine` tells the clink (`SND_DIG_WRONG`) from a knock.
+- **You:** core/body_art.h is your skin and one picture for all armor, whose colours have marks that only some sets show (grain, stitches, a gem, seams). `skin_you` leaves out what armor hides: 35 faces bare, 59 in full armor, one more for a tool in the hand. app/body.c holds your pose and the camera, which steps out up to 4 blocks and stops where a box of 0.4 blocks no longer fits. You always aim from your own eyes.
+- **Grass on steps:** one check in core/mesh.c (`World.grass_steps`). On terrain 12 it makes 0.09% more faces (68 in 74,197, six places, as the DSi builds them).
+- **Checks:** test_core (`test_you198`, `test_grass198`), test_app (`view_198`) and test_pack (`test_pairs`: no two solid blocks of the main look closer than 0.9 steps of 31, and at most 79 pairs closer than 2).
+- **To carry to the real branches:** the new files stand on their own; the shared ones touched are core/tex.c, core/skin.c and .h, core/mesh.c, app/app.c, app/pack.c, app/tex_retro.c and both main.c files.
+
 ## Voxel X 1.9.8, things that move (branch moving-1.9.8)
 - **Moving pictures** (app/move.c `FLOWS`, `flow_from`): a step is the still picture with its texels in other places, so any picture moves at any size and its palette stays. Water 16 steps of 110 ms, lava 16 of 330, fire 8 of 90, portal 8 of 130 (the plan said 8 and 4). DSi (plat/ds/move_ds.h): steps made at the start, 12 KB; one is copied over the texture (128 bytes, fire and portals 512) in lines 192 to 208 of the blank, else next frame. PC (plat/win/move_gl.h): uploaded with its smaller copies. The 8 x 8 far pictures (Calm) stay still.
 - **Movers:** `move_sounds` starts one from `SND_DOOR` and `SND_CHEST`; `World.out` keeps the block out of the mesh (`take_out`), `move_quads` draws the new state's boxes turned back about the corner it shares with the old one, and `mesh_put_back` adds its faces at the end without making the mesh again. A door still costs the one mesh its change always did; a chest opening costs one more. The Sim never waits; the chest's screen does, 400 ms at most.

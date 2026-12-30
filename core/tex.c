@@ -45,6 +45,8 @@ static int vn(int t, int x, int y, int s)
 /* a few steps of light rather than a smooth ramp: reads as hand-placed pixels */
 static int q(int v, int step) { return v >= 0 ? (v + step / 2) / step * step : -((-v + step / 2) / step * step); }
 
+#include "gear_art.h"                             /* 1.9.8: drawn by hand: gear, new ores */
+
 /* ---- stone and things made of it ---- */
 static int stone_v(int t, int x, int y)
 {
@@ -104,65 +106,17 @@ static uint16_t cobble_px(int t, int x, int y, const uint8_t *k, int moss)
     return tonek(k, q(v, 4));
 }
 
-/* ---- ores: stone with lumps of the ore, each lit at its top left and shadowed at its lower right ---- */
-static const int8_t ORE_AT[11][6][3] = {                                 /* x, y and shape of each lump */
-    { { 1, 1, 0 }, { 9, 0, 1 }, { 5, 6, 2 }, { 12, 7, 0 }, { 0, 11, 1 }, { 8, 12, 2 } },   /* coal */
-    { { 2, 1, 1 }, { 10, 3, 3 }, { 6, 7, 2 }, { 0, 9, 3 }, { 11, 11, 1 }, { 0, 0, 9 } },   /* iron */
-    { { 1, 2, 3 }, { 9, 1, 1 }, { 5, 8, 3 }, { 12, 8, 2 }, { 1, 12, 1 }, { 0, 0, 9 } },   /* gold */
-    { { 2, 2, 4 }, { 10, 4, 3 }, { 5, 9, 3 }, { 12, 11, 4 }, { 0, 0, 9 }, { 0, 0, 9 } },  /* diamond */
-    { { 1, 1, 2 }, { 8, 0, 4 }, { 12, 5, 1 }, { 4, 7, 3 }, { 10, 11, 2 }, { 1, 12, 4 } },  /* lapis */
-    { { 2, 1, 4 }, { 9, 2, 1 }, { 13, 8, 4 }, { 5, 7, 2 }, { 0, 12, 3 }, { 8, 12, 4 } },   /* redstone */
-    { { 1, 0, 2 }, { 9, 1, 0 }, { 4, 6, 1 }, { 12, 7, 3 }, { 1, 11, 0 }, { 8, 12, 2 } },  /* 1.3: copper */
-    { { 3, 1, 4 }, { 11, 3, 3 }, { 6, 9, 4 }, { 0, 0, 9 }, { 0, 0, 9 }, { 0, 0, 9 } },    /* emerald: three small crystals */
-    { { 0, 1, 1 }, { 7, 0, 0 }, { 12, 4, 2 }, { 3, 6, 0 }, { 9, 9, 1 }, { 2, 12, 2 } }, /* nitre: a pale crust */
-    { { 2, 2, 4 }, { 11, 1, 4 }, { 7, 6, 3 }, { 1, 10, 4 }, { 12, 11, 4 }, { 0, 0, 9 } },   /* 1.9.8: ruby: small cut stones */
-    { { 0, 1, 2 }, { 8, 1, 1 }, { 11, 6, 0 }, { 3, 7, 1 }, { 9, 12, 2 }, { 0, 12, 3 } } };  /* tungsten: heavy crooked lumps */
-static const uint8_t ORE_COL[11][3][3] = {                              /* light, body, dark */
-    { { 100, 100, 108 }, { 46, 46, 50 }, { 18, 18, 20 } },
-    { { 242, 216, 192 }, { 214, 172, 140 }, { 150, 104, 80 } },
-    { { 255, 250, 170 }, { 248, 210, 52 }, { 184, 130, 14 } },
-    { { 226, 255, 252 }, { 92, 230, 222 }, { 26, 144, 146 } },
-    { { 100, 140, 238 }, { 36, 74, 190 }, { 16, 32, 112 } },
-    { { 255, 124, 112 }, { 216, 24, 20 }, { 126, 8, 8 } },
-    { { 240, 160, 110 }, { 196, 104, 66 }, { 82, 150, 120 } },           /* 1.3: copper, its dark edge gone green */
-    { { 170, 255, 190 }, { 40, 200, 90 }, { 10, 110, 50 } },
-    { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } },
-    { { 255, 130, 150 }, { 224, 26, 66 }, { 130, 4, 34 } },              /* 1.9.8: ruby, pinker than Spark's red; tungsten, a cold blue steel */
-    { { 214, 226, 240 }, { 140, 156, 180 }, { 44, 52, 74 } } };
-/* lump shapes, as bits of a 4x3 box (bit = row * 4 + col): a round lump, two crooked ones, a small one, a cross */
-static const uint16_t LUMP[5] = { 0x6F6, 0x673, 0xE72, 0x073, 0x272 };
+/* ---- ores: the rock, and over it the drawing of each ore (gear_art.h) ---- */
 static uint16_t new_stone_px(int t, int x, int y);
 /* the rock an ore sits in: stone, or 1.6.3's shale */
 static uint16_t ore_rock(int shale, int x, int y) { return shale ? new_stone_px(T_SHALE, x, y) : stone_px(x, y); }
 static void ore_tex(int t, uint16_t out[256])
 {
-    static const uint8_t OF[] = { T_COAL_ORE, T_IRON_ORE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAPIS_ORE, T_REDSTONE_ORE,
-                                  T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE };
-    uint8_t m[256];
-    int o = 0, i, x, y, sh9 = t >= T_SHALE_ORE && t < T_SHALE_ORE + 9;
-    if (t >= T_RUBY_ORE) { o = 9 + t - T_RUBY_ORE; sh9 = 1; }   /* 1.9.8 */
-    else if (sh9) o = t - T_SHALE_ORE;                       /* 1.6.3: the same dots over shale */
-    else while (OF[o] != t) o++;
-    memset(m, 0, sizeof(m));
-    for (i = 0; i < 6; i++) {
-        int sh, b;
-        if (ORE_AT[o][i][2] > 4) continue;
-        sh = LUMP[ORE_AT[o][i][2]];
-        for (b = 0; b < 12; b++)
-            if (sh >> b & 1) m[((ORE_AT[o][i][1] + b / 4) & 15) * 16 + ((ORE_AT[o][i][0] + b % 4) & 15)] = 1;
-    }
-    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
-        int up = m[((y + 15) & 15) * 16 + x], lf = m[y * 16 + ((x + 15) & 15)];
-        int dn = m[((y + 1) & 15) * 16 + x], rt = m[y * 16 + ((x + 1) & 15)];
-        const uint8_t (*k)[3] = ORE_COL[o];
-        uint16_t c;
-        if (!m[y * 16 + x]) c = (up || lf) ? retone(ore_rock(sh9, x, y), -22) : ore_rock(sh9, x, y);   /* the lump's shadow */
-        else if (!up || !lf) c = (!dn || !rt) ? tonek(k[1], 0) : speck(t, x, y, k[0][0], k[0][1], k[0][2], 4);
-        else if (!dn || !rt) c = tonek(k[2], 0);
-        else c = speck(t, x, y, k[1][0], k[1][1], k[1][2], 6);
-        if ((o == 3 || o == 7 || o == 9) && m[y * 16 + x] && up && lf && dn && rt) c = o == 3 ? rgb(250, 255, 255) : o == 9 ? rgb(255, 214, 222) : rgb(220, 255, 230);   /* a sparkle */
-        out[y * 16 + x] = c;
-    }
+    static const uint8_t OF[9] = { T_COAL_ORE, T_IRON_ORE, T_GOLD_ORE, T_DIAMOND_ORE, T_LAPIS_ORE, T_REDSTONE_ORE,
+                                   T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE };
+    int i, in_shale = t >= T_SHALE_ORE && t < T_SHALE_ORE + 9;   /* 1.6.3: the same ore in shale */
+    for (i = 0; i < 256; i++) out[i] = ore_rock(in_shale || t >= T_RUBY_ORE, i % 16, i / 16);
+    gear_draw(ORE_ART, GEAR_N(ORE_ART), in_shale ? OF[t - T_SHALE_ORE] : t, -1, out);
 }
 
 /* ---- wood ---- */
@@ -295,7 +249,7 @@ static uint16_t new_stone_px(int t, int x, int y)
         v = (int)(th(t, 0, y) % 3) * 6 - 6 + ((y & 3) == 3 ? -10 : 0) + q((vn(t, x, y, 4) - 128) / 16, 4);
         return tonek(SHALE, v);
     case T_COBBLED_SHALE: { static const uint8_t K[3] = { 84, 84, 92 }; return cobble_px(t, x, y, K, 0); }
-    case T_POLISHED_SHALE: return polished(t, x, y, SHALE);
+    case T_POLISHED_SHALE: { static const uint8_t K[3] = { 88, 88, 100 }; return polished(t, x, y, K); }   /* 1.9.8: the polish shows */
     case T_SHALE_BRICKS: {                              /* small bricks, four rows */
         int row = y / 4, yy = y % 4, off = (row & 1) * 4;
         if (yy == 3 || (x + off) % 8 == 7) return tone(40, 40, 46, 0);
@@ -361,17 +315,32 @@ static uint16_t new_stone_px(int t, int x, int y)
 }
 
 /* ---- 1.4: building shapes' textures (original, drawn by code) ---- */
+/* 1.9.8: bricks split by one deep crack that forks, with a lit lip under it and a chip gone: 1 the crack, 2 the lip, 3 the chip */
+static int split_at(int x, int y)
+{
+    static const char CRACK[] =
+        "...11..........." "....13.........." "....2311........" ".....2.1........" ".......21......1"
+        "11......21....12" "2211.....1..112." "..2211...1112..." "....22111122...." "......2213......"
+        "........231....." ".........211...." "...........21..." "............1..." "...........13..." "...........2....";
+    int c = CRACK[y * 16 + x];
+    return c == '.' ? 0 : c - '0';
+}
 static uint16_t stone_brick_px(int t, int x, int y)      /* two courses of long bricks, the second half a brick along */
 {
     int row = y / 8, yy = y % 8, xx = (x + row * 8) & 15, v;
     uint32_t h = th(t, x, y);
-    if (yy == 7 || xx == 15) return tone(84, 84, 90, (int)(h % 3) * 3 - 3);          /* mortar */
+    if ((yy == 7 || xx == 15) && t == T_MOSSY_STONE_BRICKS && h % 4) return tone(58, 82, 40, (int)(h % 3) * 4);   /* 1.9.8: the joints hold it */
+    if ((yy == 7 || xx == 15) && !(t == T_CRACKED_STONE_BRICKS && split_at(x, y) == 1)) return tone(84, 84, 90, (int)(h % 3) * 3 - 3);   /* mortar */
     v = (int)(th(T_STONE_BRICKS, row, (x + row * 8) / 16) % 3) * 4 - 4 + q((vn(T_STONE_BRICKS, x, y, 2) - 128) / 12, 4) + (int)(h % 5) - 2;
     if (yy == 0 || xx == 0) v += 10;                    /* lit edges, top and left */
     else if (yy == 6 || xx == 14) v -= 10;
-    if (t == T_CRACKED_STONE_BRICKS && (crack_at(t, x, y, 3) || crack_at(t + 1, y, x, 1))) return tone(70, 70, 76, 0);
-    if (t == T_MOSSY_STONE_BRICKS && vn(t, x, y, 4) + (yy >= 5 ? 50 : 0) + (int)(h % 40) > 210)
-        return tone(84, 112, 56, (int)(h % 5) * 3 - 6);   /* moss grows from the joints up */
+    if (t == T_CRACKED_STONE_BRICKS) {                   /* 1.9.8 */
+        int k = split_at(x, y);
+        if (k) return k == 1 ? tone(44, 44, 50, 0) : k == 2 ? tone(156, 156, 160, 0) : tone(76, 76, 82, 0);
+        v -= 5;
+    }
+    if (t == T_MOSSY_STONE_BRICKS && vn(t, x, y, 4) + (yy >= 5 ? 50 : 0) + (int)(h % 40) > 178)
+        return yy < 5 && h % 6 == 0 ? tone(116, 146, 72, 0) : tone(78, 108, 50, (int)(h % 5) * 4 - 8);   /* moss grows from the joints up */
     return tone(124, 124, 128, v);
 }
 static uint16_t carved_px(int x, int y, const uint8_t *k, int t)   /* a carved square in a square, with a dot at its heart */
@@ -678,12 +647,6 @@ static uint16_t wood15_px(int t, int x, int y)
         if (j == 2 && th(t + 2, x / 2, y / 2) % 7 == 0) return tonek(WOOD15[j].bark, -18);   /* dark oak: deep cracks */
         if (j == 0 && th(t + 3, x, y / 2) % 13 == 0) return tone(70, 96, 40, (int)(h % 5) - 2);   /* jungle: a little moss */
         return bark_px(t, x, y, WOOD15[j].bark, WOOD15[j].grooves + 2);
-    case 1: {                                                 /* log top: rings, bark round the edge */
-        int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
-        if (x == 0 || y == 0 || x == 15 || y == 15) return tonek(WOOD15[j].bark, (int)(h % 5) - 2);
-        if (d < 12) return tonek(WOOD15[j].plank, -24);
-        return tonek(WOOD15[j].plank, (((d + (int)(h % 24)) / 44) & 1) ? -14 : 2);
-    }
     case 2:                                                   /* stripped side */
         v = (int)(th(t, x, 0) % 5) * 3 - 6 + q((vn(t, x * 4 & 15, y, 4) - 128) / 16, 3);
         if (th(t + 1, x, y / 5) % 9 == 0) v -= 10;
@@ -729,9 +692,9 @@ static uint16_t campfire18_px(int t, int x, int y)
         int lx = x >= 3 && x <= 12 && (y == 4 || y == 5 || y == 10 || y == 11), ly = y >= 3 && y <= 12 && (x == 4 || x == 5 || x == 10 || x == 11);
         int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
         if (lx || ly) return tonek(BARK, v + ((lx && ly) ? 8 : 0));
-        if (t == T_CAMPFIRE_TOP && d < 36) return d < 12 ? tone(250, 220, 120, v) : tone(236, 132, 40, v);   /* the flame's heart */
-        if (t == T_CAMPFIRE_TOP && h % 9 == 0) return tone(220, 90, 30, v);   /* embers in the ash */
-        return tonek(ASH, v + (t == T_CAMPFIRE_OUT_TOP ? -4 : 0) + (int)(h % 11 == 0) * -12);
+        if (d < 36) return d < 12 ? tone(250, 220, 120, v) : tone(236, 132, 40, v);   /* the flame's heart */
+        if (h % 9 == 0) return tone(220, 90, 30, v);   /* embers in the ash */
+        return tonek(ASH, v + (int)(h % 11 == 0) * -12);
     }
 }
 
@@ -749,21 +712,24 @@ static uint16_t grave18_px(int t, int x, int y)
     return tonek(STONEG, v + (y > 12 ? -8 : 0));
 }
 
+static void clay_rgb(int t, uint8_t k[3])              /* fired clay, plain or with the dye's colour fired into it */
+{
+    static const uint8_t TERRA[3] = { 152, 94, 67 };
+    const uint8_t *w;
+    int i, m;
+    if (t == T_TERRACOTTA) { memcpy(k, TERRA, 3); return; }
+    w = WOOL_RGB[t - T_DYED_TERRACOTTA];
+    m = 200 + (w[0] * 3 + w[1] * 6 + w[2]) / 40;
+    for (i = 0; i < 3; i++) k[i] = (uint8_t)((w[i] * 3 + TERRA[i] * 2) / 5 * m / 255);
+}
 static uint16_t new14_px(int t, int x, int y)
 {
     static const uint8_t SANDK[3] = { 214, 200, 144 }, RED[3] = { 186, 100, 46 }, REDT[3] = { 192, 106, 52 };
-    static const uint8_t REDSAND[3] = { 194, 108, 52 }, TERRA[3] = { 152, 94, 67 }, STONEK[3] = { 124, 124, 128 };
+    static const uint8_t REDSAND[3] = { 194, 108, 52 }, STONEK[3] = { 124, 124, 128 };
     static const uint8_t WOOD14[3][3] = { { 182, 142, 88 }, { 212, 194, 136 }, { 128, 92, 56 } };   /* stripped oak, birch, spruce */
     uint32_t h = th(t, x, y);
     int v;
     if (t >= T_STONE_BRICKS && t <= T_CRACKED_STONE_BRICKS) return stone_brick_px(t, x, y);
-    if (t >= T_DYED_TERRACOTTA && t < T_DYED_TERRACOTTA + 16) {   /* the dye's colour, fired into the clay */
-        const uint8_t *w = WOOL_RGB[t - T_DYED_TERRACOTTA];
-        int lum = (w[0] * 3 + w[1] * 6 + w[2]) / 10, m = 200 + lum / 4, k[3], i;
-        for (i = 0; i < 3; i++) k[i] = (w[i] * 3 + TERRA[i] * 2) / 5 * m / 255;
-        v = q((vn(t, x, y, 4) - 128) / 16, 2) + (int)(h % 3) - 1 + (h % 23 == 0 ? -6 : 0);
-        return tone(k[0], k[1], k[2], v);
-    }
     if (t >= T_STRIPPED_OAK && t <= T_STRIPPED_SPRUCE) {     /* bare wood: long grain, a few darker streaks */
         const uint8_t *k = WOOD14[t - T_STRIPPED_OAK];
         v = (int)(th(t, x, 0) % 5) * 3 - 6 + q((vn(t, x * 4 & 15, y, 4) - 128) / 16, 3);
@@ -779,7 +745,8 @@ static uint16_t new14_px(int t, int x, int y)
         return tonek(k, (((d + (int)(h % 24)) / 44) & 1) ? -12 : 4);
     }
     if (t == T_CRACKED_SHALE_BRICKS || t == T_CRACKED_SHALE_TILES) {   /* 1.4.1: the shale's bricks or tiles, cracked by fire */
-        if (crack_at(t, x, y, 3) || crack_at(t + 1, y, x, 2)) return tone(30, 30, 36, 0);
+        int k = split_at(t == T_CRACKED_SHALE_TILES ? 15 - x : x, y);       /* 1.9.8 */
+        if (k) return k == 1 ? tone(18, 18, 24, 0) : k == 2 ? tone(108, 108, 118, 0) : tone(40, 40, 46, 0);
         return new_stone_px(t == T_CRACKED_SHALE_BRICKS ? T_SHALE_BRICKS : T_SHALE_TILES, x, y);
     }
     if (t >= T_AMETHYST_BUD && t < T_AMETHYST_BUD + 3) {   /* 1.4.1: one to three small crystals, growing */
@@ -830,9 +797,6 @@ static uint16_t new14_px(int t, int x, int y)
     case T_RED_SANDSTONE_SIDE: return sandstone_px(t, x, y, RED, 1);
     case T_CUT_RED_SANDSTONE: return sandstone_px(t, x, y, RED, 2);
     case T_CHISELED_RED_SANDSTONE: return sandstone_px(t, x, y, RED, 3);
-    case T_TERRACOTTA:
-        v = q((vn(t, x, y, 4) - 128) / 16, 2) + (int)(h % 3) - 1 + (h % 23 == 0 ? -6 : 0);
-        return tonek(TERRA, v);
     case T_PODZOL_TOP:                                  /* fallen needles and leaves, rust and dark brown */
         v = q((vn(t, x, y, 2) - 128) / 8, 4) + (int)(h % 7) - 3;
         if (h % 5 == 0) return tone(66, 44, 24, v / 2);
@@ -1041,9 +1005,12 @@ static uint16_t wool_px(int t, const uint8_t *k, int x, int y)   /* 1.3.2 look: 
     return tonek(k, q(v, 3));
 }
 
+static void clay_rgb(int t, uint8_t k[3]);
+#include "block_art.h"                            /* 1.9.8: weak old blocks, drawn again */
 void tex_generate(int t, uint16_t out[256])
 {
     int x, y;
+    if (art_block(t, out)) return;
     if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE
         || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE || (t >= T_SHALE_ORE && t < T_SHALE_ORE + 9)
         || t == T_RUBY_ORE || t == T_TUNGSTEN_ORE) {
@@ -1127,7 +1094,7 @@ void tex_generate(int t, uint16_t out[256])
             else c = tone(134, 96, 66, v + (h % 9 == 0 ? -10 : h % 13 == 0 ? 6 : 0));
         } break;
         case T_COBBLE: { static const uint8_t K[3] = { 130, 130, 134 }; c = cobble_px(t, x, y, K, 0); } break;
-        case T_MOSSY_COBBLE: { static const uint8_t K[3] = { 126, 128, 126 }; c = cobble_px(T_COBBLE, x, y, K, 1); } break;
+        case T_MOSSY_COBBLE: { static const uint8_t K[3] = { 126, 128, 126 }; c = cobble_px(T_COBBLE, x, y, K, 0); } break;
         case T_PLANKS: c = plank_px(t, x, y, WOOD[0]); break;
         case T_BIRCH_PLANKS: c = plank_px(t, x, y, WOOD[1]); break;            /* 0.7.3: pale birch, dark spruce */
         case T_SPRUCE_PLANKS: c = plank_px(t, x, y, WOOD[2]); break;
@@ -1137,12 +1104,6 @@ void tex_generate(int t, uint16_t out[256])
             int mark = th(t, x / 3, y) % 6 == 0 && (y % 3 != 1), v = ((int)(th(t, x, y / 3) % 5) - 2) * 2;
             if (mark) c = th(t, x, y) % 3 ? rgb(46, 44, 40) : rgb(90, 88, 80);
             else c = tone(220, 218, 206, v + ((x % 5 == 0) ? -6 : 0));
-        } break;
-        case T_LOG_TOP: {                                                 /* rings, with the bark round the edge */
-            int dx = 2 * x - 15, dy = 2 * y - 15, d = dx * dx + dy * dy;
-            if (x == 0 || y == 0 || x == 15 || y == 15) c = speck(t, x, y, 96, 74, 44, 6);
-            else if (d < 12) c = rgb(130, 96, 56);                        /* the heart */
-            else c = tone(184, 146, 92, (((d + (int)(h % 24)) / 44) & 1) ? -14 : 0);
         } break;
         case T_LEAVES: c = leaf_px(t, x, y, LEAF_R, LEAF_G, LEAF_B, 7); break;   /* tinted */
         case T_BIRCH_LEAVES: c = leaf_px(t, x, y, 118, 156, 78, 7); break;
@@ -1207,7 +1168,6 @@ void tex_generate(int t, uint16_t out[256])
             if ((x + y == 11 || x + y == 13) && x > 4 && x < 11) c = rgb(228, 244, 255);   /* streaks of light */
             if (x - y == 6 && x > 9) c = rgb(204, 228, 255);
         } break;
-        case T_SNOW: c = (h % 9 == 0) ? rgb(214, 224, 236) : tone(238, 244, 250, (int)(h % 3) - 1); break;
         case T_CACTUS_SIDE: {                                             /* ribs with little spines */
             int rib = x % 5, v = rib == 2 ? 8 : rib == 0 ? -14 : 0;
             if (x == 0 || x == 15) c = rgb(28, 74, 30);
@@ -1275,17 +1235,6 @@ void tex_generate(int t, uint16_t out[256])
             else if (x >= 9 && x <= 12 && y >= 5 && y <= 6) c = y == 5 ? rgb(150, 150, 156) : rgb(100, 100, 106);   /* a hammer */
             else if (x == 10 && y >= 7 && y <= 13) c = rgb(110, 80, 44);
             else c = tonek(WOOD[0], -6 + ((x % 4 == 0) ? -10 : 0) + ((int)(h % 5) - 2));
-            break;
-        case T_FURNACE_FRONT:
-        case T_FURNACE_LIT:
-            if (x >= 4 && x <= 11 && y >= 8 && y <= 13) {
-                if (y == 13 || x == 4 || x == 11) c = rgb(54, 54, 56);
-                else if (t == T_FURNACE_LIT) c = (x & 1) && y >= 11 ? rgb(70, 40, 30) : speck(t, x, y, 250, y >= 11 ? 210 : 140, 40, 20);
-                else c = (x & 1) && y >= 11 ? rgb(60, 60, 62) : rgb(22, 20, 20);
-            } else if (y == 7 && x >= 4 && x <= 11) c = rgb(150, 150, 154);  /* the lintel */
-            else if (x == 0 || y == 0 || x == 15 || y == 15) c = (x == 15 || y == 15) ? rgb(76, 76, 80) : rgb(156, 156, 160);
-            else if (y >= 2 && y <= 4 && x >= 4 && x <= 11) c = rgb(84, 84, 88);   /* a vent */
-            else c = tone(124, 124, 128, stone_v(t, x, y) / 2);
             break;
         case T_FURNACE_SIDE:
         case T_FURNACE_TOP:
@@ -1442,12 +1391,6 @@ void tex_generate(int t, uint16_t out[256])
         case T_PISTON_BACK:
             c = (x == 0 || y == 0 || x == 15 || y == 15) ? rgb(70, 70, 72) : cobble_px(T_COBBLE, x, y, (const uint8_t[3]){ 120, 120, 124 }, 0);
             if (x >= 6 && x <= 9 && y >= 6 && y <= 9) c = (x == 6 || y == 6) ? rgb(190, 190, 196) : rgb(140, 140, 146);
-            break;
-        case T_PISTON_FACE:
-        case T_STICKY_FACE:
-            c = plank_px(T_PLANKS, x, y, WOOD[0]);
-            if (t == T_STICKY_FACE && x >= 2 && x <= 13 && y >= 2 && y <= 13)
-                c = (x == 2 || y == 2) ? rgb(160, 230, 140) : speck(t, x, y, 110, 190, 90, 12);
             break;
         case T_PISTON_INNER:
             c = (x >= 6 && x <= 9 && y >= 6 && y <= 9) ? rgb(130, 96, 56) : cobble_px(T_COBBLE, x, y, (const uint8_t[3]){ 100, 100, 104 }, 0);
@@ -1653,6 +1596,7 @@ void tex_generate(int t, uint16_t out[256])
         }
         out[y * 16 + x] = c;
     }
+    if (t == T_MOSSY_COBBLE) gear_draw(ORE_ART, GEAR_N(ORE_ART), t, -1, out);   /* 1.9.8: moss in clumps, over plain cobbles */
 }
 
 /* ---- icons for plain items (original pixel art, drawn by code) ---- */
@@ -1694,49 +1638,6 @@ static void art(uint16_t out[256], const char *const rows[16], const char *keys,
     }
 }
 
-/* 0.9.6: tools, all along the same handle from the lower left to the upper right. u runs along the handle (x - y),
- * w across it (x + y: 15 is the handle's lit side, 16 its dark side) */
-static void tool_icon(int tool, const uint8_t k[3][3], uint16_t out[256])
-{
-    uint16_t L = px(k[0][0], k[0][1], k[0][2]), M = px(k[1][0], k[1][1], k[1][2]), D = px(k[2][0], k[2][1], k[2][2]);
-    uint16_t h = px(150, 112, 66), H = px(92, 66, 34);
-    int x, y;
-    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
-        int u = x - y, w = x + y, top = tool == TOOL_PICK ? 5 : tool == TOOL_SHOVEL ? 5 : tool == TOOL_SWORD ? -6 : 9;
-        uint16_t c = 0;
-        if ((w == 15 || w == 16) && u >= -13 && u <= top) c = w == 15 ? h : H;   /* the handle */
-        switch (tool) {
-        case TOOL_PICK: {                                                 /* a curved head across the top of the handle */
-            int dx = 2 * x + 1 - 9, dy = 2 * y + 1 - 21, d = dx * dx + dy * dy;
-            if (d >= 230 && d < 420 && dx > 0 && dy < 0) c = d >= 350 ? L : d < 284 ? D : M;
-            if ((x == 4 && y == 1) || (x == 13 && y == 10)) c = D;       /* its points */
-        } break;
-        case TOOL_SAW: {                                                  /* 1.9.8: a broad blade off the handle, its teeth along the lower edge */
-            static const char *const SAW[16] = {
-                "................", "............hh..", "...........hHh..", "..........hH.h..", ".........LhHhh..", "........LMMhH...",
-                ".......LMMMMD...", "......LMMMMD....", ".....LMMMMDd....", "....LMMMMD.D....", "...LMMMMDd......", "..LMMMMD.D......",
-                "..MMMMDd........", "..DMMD.D........", "...Dd...........", "................" };
-            char ch = SAW[x][y];                         /* turned so the grip is at the lower left, in the hand */
-            c = ch == 'L' ? L : ch == 'M' ? M : ch == 'D' || ch == 'd' ? D : ch == 'h' ? h : ch == 'H' ? H : 0;
-        } break;
-        case TOOL_SHOVEL: {                                               /* a rounded spade at the end */
-            int a = 2 * w - 31, lim = 7 - (u > 10 ? 2 * (u - 10) : 0);
-            if (u >= 5 && u <= 13 && (a < 0 ? -a : a) <= lim) c = w <= 13 ? L : w >= 18 ? D : M;
-            if (u == 5 && c != 0 && (w < 14 || w > 17)) c = D;
-        } break;
-        case TOOL_SWORD:                                                  /* a broad blade, a guard, a grip and a pommel */
-            if (w >= 14 && w <= 17 && u >= -3 && u <= 11) c = w == 14 ? L : w == 17 ? D : M;
-            if (u == 12 && (w == 14 || w == 16)) c = w == 14 ? L : M;
-            if (u == 13 && w == 15) c = L;
-            if (u >= -3 && u <= 9 && w == 15) c = L;                      /* the edge catches the light */
-            if ((u == -5 || u == -4) && w >= 12 && w <= 19) c = u == -4 ? H : px(70, 50, 26);
-            if ((u == -12 || u == -11) && (w == 15 || w == 16)) c = D;
-            break;
-        }
-        if (c) out[y * 16 + x] = c;
-    }
-}
-
 /* 0.9.6: darken a picture's lower right edge and light its upper left one, so flat shapes read as solid */
 static void edge_shade(uint16_t out[256])
 {
@@ -1770,14 +1671,7 @@ static const char *const LUMP16[16] = {
     ".dmmmmmmmmLmmd..", ".dmmLmmmmmmmmmd.", "..dmmmmmLmmmmd..", "..ddmmmmmmmmd...",
     "....ddmmmmdd....", "......dddd......", "................", "................" };
 
-static const uint8_t TOOL_MAT[5][3][3] = {               /* by TIER_* - 1. 1.9.8: plain recolours for now, their own drawings come with the art */
-    { { 196, 158, 100 }, { 160, 122, 74 }, { 104, 76, 42 } },        /* wood */
-    { { 255, 196, 150 }, { 212, 120, 78 }, { 128, 62, 38 } },        /* copper */
-    { { 248, 248, 252 }, { 208, 208, 214 }, { 128, 128, 136 } },     /* iron */
-    { { 176, 192, 220 }, { 104, 120, 150 }, { 44, 52, 74 } },        /* tungsten */
-    { { 222, 255, 252 }, { 96, 228, 220 }, { 28, 140, 142 } } };     /* diamond */
 #define TIERED(t) ((t)->tool == TOOL_PICK || (t)->tool == TOOL_SAW || (t)->tool == TOOL_SHOVEL || (t)->tool == TOOL_SWORD)
-static int tool_mat(const ItemInfo *t) { return t->tier >= 1 && t->tier <= 5 ? t->tier - 1 : 0; }
 
 /* 1.9.8: a piece of armor's colour. Copper goes from bright to green as it wears (stage 0 new .. 3 nearly gone) */
 int copper_stage(const Slot *k)
@@ -1802,19 +1696,16 @@ void item_stub_icon(item_t it, uint16_t out[256])
     const ItemInfo *t = item_info(it);
     int x, y;
     if (!t || it < I_STICK) { memset(out, 0, 256 * sizeof(uint16_t)); return; }
-    if (TIERED(t)) {
-        const uint8_t (*k)[3] = TOOL_MAT[tool_mat(t)];
-        uint16_t h = px(150, 112, 66), H = px(92, 66, 34);
-        memset(out, 0, 256 * sizeof(uint16_t));
+    item_icon(it, out);
+    if (TIERED(t)) {                                     /* 1.9.8: its own picture, broken off just past the handle */
+        int cut = t->tool == TOOL_SWORD ? 2 : t->tool == TOOL_SAW ? 0 : t->tool == TOOL_SHOVEL ? 4 : 5;
         for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
-            int u = x - y, w = x + y, dx = x - 10, dy = y - 5;
-            if ((w == 15 || w == 16) && u >= -13 && u <= 3) out[y * 16 + x] = w == 15 ? h : H;
-            if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && !(dx && dy && dx == -dy))
-                out[y * 16 + x] = dx + dy < 0 ? px(k[0][0], k[0][1], k[0][2]) : dx + dy > 0 ? px(k[2][0], k[2][1], k[2][2]) : px(k[1][0], k[1][1], k[1][2]);
+            int u = x - y + ((x + y) % 5 < 2), w = x + y - 15;   /* along the handle, with a ragged end, and across it */
+            if (u > cut || (t->tool == TOOL_PICK && u > -9 && (w < -4 || w > 4))) out[y * 16 + x] = 0;
+            else if (u >= cut - 1 && (out[y * 16 + x] & 0x8000)) out[y * 16 + x] = retone(out[y * 16 + x], -24);
         }
         return;
     }
-    item_icon(it, out);
     for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
         uint16_t *p = &out[y * 16 + x];
         int cx = 7 + ((y & 3) < 2 ? (y & 3) : 4 - (y & 3));   /* a crack zigzagging down the middle */
@@ -1828,29 +1719,9 @@ void item_stub_icon(item_t it, uint16_t out[256])
 void item_armor_icon(item_t it, int stage, uint16_t out[256])
 {
     const ItemInfo *t = item_info(it);
-    int x, y, crown = it == I_GOLD_CROWN, wood = it >= I_WOOD_HELMET && it <= I_WOOD_BOOTS;
-    uint8_t c[3];
     memset(out, 0, 256 * sizeof(uint16_t));
     if (!t || t->tool != TOOL_ARMOR) return;
-    armor_rgb(it, stage, c);
-    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
-        int on = 0;
-        if (crown) {                                    /* four points on a band, a red stone in the middle */
-            on = x >= 2 && x <= 13 && y >= 4 && y <= 12 && (y >= 8 || (x - 2) % 4 == 0 || ((x - 2) % 4 == 3 && x > 2) || (y >= 6 && (x - 2) % 4 != 1 + (y & 1)));
-            if (on) out[y * 16 + x] = (y == 9 || y == 10) && (x == 7 || x == 8) ? px(214, 40, 60) : tone(c[0], c[1], c[2], 0);
-            continue;
-        }
-        switch (t->tier) {
-        case 0: on = y >= 3 && y <= 10 && x >= 3 && x <= 12 && !(y >= 7 && x >= 5 && x <= 10) && !(y == 3 && (x == 3 || x == 12)); break;
-        case 1: on = y >= 2 && y <= 13 && x >= 2 && x <= 13 && !(y <= 3 && x >= 6 && x <= 9) && !(y >= 8 && (x <= 3 || x >= 12)); break;
-        case 2: on = y >= 2 && y <= 13 && x >= 3 && x <= 12 && !(y >= 5 && x >= 7 && x <= 8); break;
-        default: on = y >= 8 && y <= 13 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13)) && !(y < 11 && (x == 2 || x == 13)); break;
-        }
-        if (!on) continue;
-        if (wood && x % 4 == 3) out[y * 16 + x] = px(104, 76, 42);   /* plates strung side by side */
-        else out[y * 16 + x] = tone(c[0], c[1], c[2], 0);
-    }
-    edge_shade(out);
+    gear_draw(GEAR_ART, GEAR_N(GEAR_ART), it, stage > 0 && it >= I_COPPER_HELMET && it <= I_COPPER_BOOTS ? G_AGED + (stage > 3 ? 3 : stage) - 1 : -1, out);
 }
 
 void item_icon(item_t it, uint16_t out[256])
@@ -1860,11 +1731,7 @@ void item_icon(item_t it, uint16_t out[256])
     memset(out, 0, 256 * sizeof(uint16_t));
     if (!t || it < I_STICK) return;
     if (dye_color(it) >= 0 && it != I_INK_SAC && it != I_LAPIS) { dye_icon(it, out); return; }   /* 0.8 */
-    if (TIERED(t)) {
-        tool_icon(t->tool, TOOL_MAT[tool_mat(t)], out);
-        return;
-    }
-    if (t->tool == TOOL_ARMOR) { item_armor_icon(it, 0, out); return; }
+    if (gear_draw(GEAR_ART, GEAR_N(GEAR_ART), it, -1, out)) return;   /* 1.9.8 */
     switch (it) {                                       /* 0.9.6: pictures drawn from letters */
     case I_IRON_INGOT: case I_GOLD_INGOT: case I_BRICK: {
         uint16_t P[5];
@@ -1896,13 +1763,12 @@ void item_icon(item_t it, uint16_t out[256])
         }
         return;
     }
-    case I_RAW_IRON: case I_RAW_GOLD: case I_RAW_COPPER: case I_NITRE: case I_RAW_TUNGSTEN: {   /* 1.3: rough lumps, and a crumbly white crust */
-        static const uint8_t K[5][3][3] = { { { 236, 214, 196 }, { 196, 166, 140 }, { 120, 98, 84 } },
+    case I_RAW_IRON: case I_RAW_GOLD: case I_RAW_COPPER: case I_NITRE: {   /* 1.3: rough lumps, and a crumbly white crust */
+        static const uint8_t K[4][3][3] = { { { 236, 214, 196 }, { 196, 166, 140 }, { 120, 98, 84 } },
                                             { { 255, 230, 130 }, { 226, 170, 50 }, { 150, 100, 20 } },
                                             { { 236, 150, 110 }, { 184, 98, 64 }, { 90, 120, 96 } },
-                                            { { 255, 255, 250 }, { 230, 226, 212 }, { 160, 156, 144 } },
-                                            { { 206, 218, 234 }, { 128, 144, 168 }, { 52, 60, 82 } } };
-        int k = it == I_RAW_TUNGSTEN ? 4 : it == I_NITRE ? 3 : it - I_RAW_IRON;
+                                            { { 255, 255, 250 }, { 230, 226, 212 }, { 160, 156, 144 } } };
+        int k = it == I_NITRE ? 3 : it - I_RAW_IRON;
         uint16_t P[3];
         P[0] = px(K[k][0][0], K[k][0][1], K[k][0][2]); P[1] = px(K[k][1][0], K[k][1][1], K[k][1][2]); P[2] = px(K[k][2][0], K[k][2][1], K[k][2][2]);
         art(out, LUMP16, "Lmd", P);
@@ -1913,21 +1779,6 @@ void item_icon(item_t it, uint16_t out[256])
     case I_COPPER_INGOT: {
         uint16_t P[5] = { px(255, 214, 180), px(236, 156, 112), px(204, 110, 74), px(160, 76, 50), px(104, 48, 30) };
         art(out, INGOT, "SLMDd", P);
-        return;
-    }
-    case I_TUNGSTEN_INGOT: {                            /* 1.9.8: darker and bluer than iron */
-        uint16_t P[5] = { px(224, 236, 250), px(160, 176, 202), px(112, 128, 156), px(76, 88, 114), px(40, 48, 68) };
-        art(out, INGOT, "SLMDd", P);
-        return;
-    }
-    case I_RUBY: {
-        uint16_t P[6] = { px(255, 236, 240), px(255, 150, 170), px(238, 50, 86), px(206, 20, 58), px(146, 6, 40), px(94, 2, 26) };
-        art(out, GEM, "SLMmDd", P);
-        return;
-    }
-    case I_EMERALD: {
-        uint16_t P[6] = { px(230, 255, 236), px(150, 250, 180), px(60, 214, 110), px(40, 184, 90), px(20, 130, 60), px(10, 86, 40) };
-        art(out, GEM, "SLMmDd", P);
         return;
     }
     case I_AMETHYST_SHARD: {                            /* a long crystal, lit along one side */
@@ -2042,10 +1893,6 @@ void item_icon(item_t it, uint16_t out[256])
             if (x >= 11 && y <= 4 && x + y >= 14 && x + y <= 16) c = x + y == 16 ? px(110, 110, 116) : px(200, 200, 206);   /* the flint tip */
             if (x <= 4 && y >= 11 && (x + y == 14 || x + y == 17 || x + y == 15)) c = x + y == 17 ? px(200, 200, 200) : px(244, 244, 244);   /* feathers */
             shade = 0;
-            break;
-        case I_FLARE:                                     /* 1.9.8: a red stick of nitre with a burning tip */
-            if (x >= 6 && x <= 9 && y >= 5 && y <= 14) c = x == 6 ? px(236, 92, 76) : x == 9 ? px(130, 26, 26) : y == 8 || y == 12 ? px(240, 226, 196) : px(200, 44, 40);
-            if (y <= 4 && y >= 1 && (x - 8) * (x - 8) + (y - 3) * (y - 3) * 2 < 6) c = y >= 3 ? px(255, 236, 150) : px(255, 150, 60);
             break;
         case I_BOW: {
             int r2 = (x - 2) * (x - 2) + (y - 2) * (y - 2);

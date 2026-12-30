@@ -123,35 +123,34 @@ static int skin_part(const SkinLook *l, const SkinPart *p, int light)
 }
 
 /* called with the matrix on the creature and no picture bound, and leaves it so. The faces it sent; 0: draw the boxes */
-static int skin_draw(const Mob *m, const MobPose *pose, int light, int detail)
+static int skin_show(const SkinLook *l, const MobPose *pose, int light, int detail)
 {
-    static SkinLook l;
     int16_t t[SKIN_PARTS][3];
     int i, g, sent = 0, pal, turned = 0, k;               /* turned: a bit for each joint that is */
-    if (!skin_look(m, &l) || !skin_id[l.skin]) return 0;
+    if (!skin_id[l->skin]) return 0;
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(5) | POLY_FOG);
-    glBindTexture(GL_TEXTURE_2D, skin_id[l.skin]);
-    pal = l.flash ? flash_pal[l.flash] : skin_pal[l.skin][l.kind];
+    glBindTexture(GL_TEXTURE_2D, skin_id[l->skin]);
+    pal = l->flash ? flash_pal[l->flash] : skin_pal[l->skin][l->kind];
     if (pal) glAssignColorTable(GL_TEXTURE_2D, pal);
-    for (g = 0; pose && g < l.joints; g++)
-        if (skin_turn(&l.joint[g], pose, t[g]) || (SKIN_ON_HEAD(l.joint[g].what) && (turned & 1))) turned |= 1 << g;
+    for (g = 0; pose && g < l->joints; g++)
+        if (skin_turn(&l->joint[g], pose, t[g]) || (SKIN_ON_HEAD(l->joint[g].what) && (turned & 1))) turned |= 1 << g;
     glBegin(GL_QUADS);
-    for (i = 0; i < l.n; i++) {                       /* first the parts that aren't turned */
-        const SkinPart *p = &l.p[i];
+    for (i = 0; i < l->n; i++) {                       /* first the parts that aren't turned */
+        const SkinPart *p = &l->p[i];
         if ((p->b.pad && p->b.pad != 3 && !detail) || (p->joint && (turned >> (p->joint - 1) & 1))) continue;
-        sent += skin_part(&l, p, light);
+        sent += skin_part(l, p, light);
     }
-    for (g = 0; g < l.joints; g++) {                  /* then each joint's, the 3D hardware turning them */
+    for (g = 0; g < l->joints; g++) {                  /* then each joint's, the 3D hardware turning them */
         int on = 0;
         if (!(turned >> g & 1)) continue;
-        for (i = 0; i < l.n; i++) {
-            const SkinPart *p = &l.p[i];
+        for (i = 0; i < l->n; i++) {
+            const SkinPart *p = &l->p[i];
             if (p->joint != g + 1 || (p->b.pad && p->b.pad != 3 && !detail)) continue;
             if (!on) {
                 on = 1;
                 glPushMatrix();
-                for (k = SKIN_ON_HEAD(l.joint[g].what) ? 0 : g; ; k = g) {   /* an ear turns with the head */
-                    const int8_t *at = l.joint[k].at;
+                for (k = SKIN_ON_HEAD(l->joint[g].what) ? 0 : g; ; k = g) {   /* an ear turns with the head */
+                    const int8_t *at = l->joint[k].at;
                     glTranslatef32(at[0] * 64, at[1] * 64, at[2] * 64);
                     if (t[k][0]) glRotateYi(t[k][0] / 2);
                     if (t[k][1]) glRotateXi(t[k][1] / 2);
@@ -161,11 +160,17 @@ static int skin_draw(const Mob *m, const MobPose *pose, int light, int detail)
                 }
                 glBegin(GL_QUADS);
             }
-            sent += skin_part(&l, p, light);
+            sent += skin_part(l, p, light);
         }
         if (on) glPopMatrix(1);
     }
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(5) | POLY_FOG);
     glBindTexture(GL_TEXTURE_2D, 0);
     return sent;
+}
+
+static int skin_draw(const Mob *m, const MobPose *pose, int light, int detail)
+{
+    static SkinLook l;
+    return skin_look(m, &l) ? skin_show(&l, pose, light, detail) : 0;
 }

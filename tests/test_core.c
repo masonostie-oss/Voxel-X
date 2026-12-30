@@ -10,10 +10,10 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <time.h>
-#define SUM13_PIN 0x124E8C2Au          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
-#define SUM14_PIN 0xB7552A22u          /* 1.4.1: was 0800EBEA; 11 textures added after */          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
+#define SUM13_PIN 0x8B2D34C2u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
+#define SUM14_PIN 0x7676A43Bu          /* 1.4.1: was 0800EBEA; 11 textures added after */          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
 
-#define SKIN_PIN 0x9851BBBAu               /* 1.9.8: the painted creatures */
+#define SKIN_PIN 0x9103C3A3u               /* 1.9.8: the painted creatures */
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
 
@@ -5914,8 +5914,8 @@ static void test_tex096(void)
      * 1.3.2: was 98134CE9 (1.3's own 1C50D924); stone (and the ores on it), dirt, sand, clay, wool, farmland, obsidian
      * and Ashstone were redrawn clearer.
      * 1.4: was 88625BCF (1.3's own 1047D2C1); stone and dirt drawn finer, and the ores on stone with them */
-    /* 1.9.8: was E669636C; five materials, the saw, no hoes, armor in new colours, the flare */
-    CHECK(sum == 0x70E164C8u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+    /* 1.9.8: was E669636C; the art: gear, ores, gems and the weak old blocks drawn again */
+    CHECK(sum == 0x9A74BABBu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
     CHECK(sum13 == SUM13_PIN, "1.3's textures and icons are the ones pinned");
     CHECK(sum14 == SUM14_PIN, "1.4's textures are the ones pinned");
 }
@@ -9904,6 +9904,65 @@ static void test_numbers(void)
 
 /* 1.9.8: painted creatures: every face painted once and inside the picture, the same body as the plain boxes have, and every leg
  * steps. The faces of each are counted beside the plain boxes' */
+/* 1.9.8: you and the armor on you: every set drawn, within the DSi's 60 faces; grass on steps; the solid blocks told apart */
+static int you_faces(const uint8_t wear[4])
+{
+    SkinLook l;
+    int what, i, f, n = 0;
+    for (what = 0; what < 5; what++) if (skin_you(wear, what, &l)) {
+        CHECK(l.kind < skin_kinds(l.skin) && l.n && l.n <= SKIN_PARTS, "a piece is drawn");
+        for (i = 0; i < l.n; i++) for (f = 0; f < 6; f++) n += l.p[i].faces >> f & 1;
+    }
+    return n;
+}
+static int step_faces(World *w, int tex)                  /* the sides that wear tex, in blocks, in the middle of a small patch */
+{
+    int i, sy, n = 0;
+    unsigned k;
+    while (world_mesh_step(w, 64)) { }
+    for (i = 0; i < w->dim * w->dim; i++) for (sy = W_SY0(w); sy < W_SY1(w); sy++) if (w->cols[i].loaded && w->cols[i].sec[sy]) {
+        const MeshChunk *c;
+        for (c = w->cols[i].sec[sy]->mesh; c; c = c->next) for (k = 0; k < c->n; k++) {
+            const Quad *q = &c->q[k];
+            if (QUAD_TEX(q) == tex && (q->face & 7) != 2 && sy * 16 + q->y >= 60) n += QUAD_W(q) * QUAD_H(q);
+        }
+    }
+    return n;
+}
+static void test_grass198(void)
+{
+    World *w = goon_land();
+    int x, y, z, top, side;
+    for (x = 1; x < 15; x++) for (z = 1; z < 15; z++) for (y = 60; y < 80; y++) world_set(w, x, y, z, B_AIR);
+    for (x = 4; x < 9; x++) for (z = 4; z < 9; z++) { world_set(w, x, 65, z, B_GRASS); if (x < 6) { world_set(w, x, 66, z, B_GRASS); world_set(w, x, 65, z, B_DIRT); } }
+    w->grass_steps = 0;
+    for (x = 0; x < w->dim * w->dim; x++) for (y = W_SY0(w); y < W_SY1(w); y++) if (w->cols[x].loaded) w->cols[x].sec[y]->dirty = 1;
+    top = step_faces(w, T_GRASS_TOP); side = step_faces(w, T_GRASS_SIDE);
+    w->grass_steps = 1;
+    for (x = 0; x < w->dim * w->dim; x++) for (y = W_SY0(w); y < W_SY1(w); y++) if (w->cols[x].loaded) w->cols[x].sec[y]->dirty = 1;
+    x = step_faces(w, T_GRASS_TOP); y = step_faces(w, T_GRASS_SIDE);
+    CHECK(!top && x >= 5 && x + y == side, "a grass side over grass one lower wears its top, no other does");
+    world_set(w, 6, 65, 6, B_STONE);                       /* what lies a step lower changes: so does the side above it */
+    CHECK(step_faces(w, T_GRASS_TOP) == x - 1, "and it follows the block in front");
+    printf("  1.9.8 grass on steps ok: %d of %d sides\n", x, side);
+}
+static void test_you198(void)
+{
+    static const uint8_t none[4] = { 0, 0, 0, 0 };
+    int m, i, most = 0, bare = you_faces(none);
+    for (m = 0; m < 6; m++) {
+        uint8_t wear[4];
+        for (i = 0; i < 4; i++) wear[i] = (uint8_t)(skin_gear((item_t)(I_LEATHER_HELMET + m * 4 + i), 0) + 1);
+        CHECK(wear[0] == m + 1 && wear[3] == m + 1, "each set its own colours");
+        i = you_faces(wear);
+        if (i > most) most = i;
+    }
+    CHECK(skin_gear(I_GOLD_CROWN, 0) == 6 && skin_gear(I_COPPER_CHEST, 1) == 7 && skin_gear(I_COPPER_CHEST, 3) == 9 && skin_gear(I_IRON_CHEST, 3) == 3, "the crown and the greens");
+    CHECK(bare <= 36 && most <= 60, "you and a full set: 60 faces at most");
+    CHECK(sim_can_mine(B_STONE, I_WOOD_PICK) && !sim_can_mine(B_STONE, 0) && !sim_can_mine(B_STONE, I_WOOD_SHOVEL) && sim_can_mine(B_DIRT, 0), "what a tool can mine");
+    printf("  1.9.8 you ok: %d faces, %d in full armor\n", bare, most);
+}
+
 static void test_skin198(void)
 {
     static uint8_t px[SKIN_W * SKIN_H], at[SKIN_PARTS][6][2];
@@ -10678,6 +10737,8 @@ int main(void)
     test_ents19();
     test_cover19();
     test_skin198();
+    test_you198();
+    test_grass198();
     test_own198();
     test_steps19();
     test_corners19();

@@ -3,6 +3,7 @@
  *   pack.c        the looks, the one place to ask for a picture, and each picture's file name
  *   pack_file.c   reads a pack from a folder or a .zip, writes a starter pack (not in the DSi's program)
  *   tex_classic.c the game's pictures as they were up to 1.9, frozen
+ *   tex_classic_new.c  what came after 1.9, drawn in that style
  *   tex_retro.c   Retro, 8 x 8
  *   pack_vxp.c    a pack saved for the DSi: made on the PC, read on the DSi
  *   pack_page.h   the Texture packs page (part of app.c)
@@ -41,6 +42,7 @@ void pack_pixels(int pic, uint16_t out[256]);
 void pack_tex(int t, uint16_t out[256]);  /* a block picture (T_...) */
 void pack_icon(item_t it, uint16_t out[256]);
 void pack_stub(item_t it, uint16_t out[256]);   /* a worn-out tool */
+void pack_armor(item_t it, int stage, uint16_t out[256]);   /* 1.9.8: copper armor, 1 to 3: how green */
 /* the PC: the picture at its own size when the look in use has one larger than 16 or in more colours: size x size bytes
  * red green blue alpha (0 or 255) in *px, made in a buffer of its own that the next call uses again. 0: use pack_pixels */
 int  pack_full(int pic, const uint8_t **px);
@@ -61,6 +63,7 @@ int  pal_join(PackPal *pal, int *pals, int most, const uint16_t *px, int len);
 
 /* tex_classic.c: 1.9's pictures. classic_has: whether 1.9 had it (1.9.8 put new items between the old ones) */
 int  classic_has(int pic);
+int  classic_new(int pic, uint16_t out[256]);   /* tex_classic_new.c: 1.9.8's gear and ores in the old style; 0 if it is nothing new */
 void classic_tex(int t, uint16_t out[256]);
 void classic_icon(item_t it, uint16_t out[256]);
 void classic_stub(item_t it, uint16_t out[256]);

@@ -35,6 +35,7 @@ typedef struct {
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* most parts are always there, and few are wool */
 #endif
 #include "skin_art.h"
+#include "body_art.h"
 
 #define SKIN(name) name##_PART, NA(name##_PART), name##_ART, NA(name##_ART)
 static const Skin SKINS[SKIN_N] = {
@@ -56,6 +57,8 @@ static const Skin SKINS[SKIN_N] = {
     { SKIN(SLIME),    { 0 }, 0, 1, SKIN_SLIME, SLIME_COLOURS },
     { SKIN(GHOST),    { 0 }, 0, 1, SKIN_GHOST, GHOST_COLOURS },
     { SKIN(RAIDER),   { 0, 1 }, 2, 1, SKIN_RAIDER, RAIDER_COLOURS },
+    { SKIN(YOU),      { 0 }, 0, 1, SKIN_YOU, YOU_COLOURS },            /* 1.9.8: legs that swing at the hip */
+    { GEAR_PART, NA(GEAR_PART), GEAR_ART_ON, NA(GEAR_ART_ON), { 0 }, 0, GEAR_SETS, SKIN_GEAR, { { 0, 0, 0 } } },   /* its colours: GEAR_COL */
 };
 static const uint8_t GOLD[16][3] = SPIDER_GOLD;
 
@@ -79,12 +82,17 @@ static const SkinJoint
     GHOST_J[]    = { { TURN_HEAD, { 0, 23, 0 }, B(0) | B(4) }, { TURN_ARM_L, { -6, 22, 1 }, B(5) }, { TURN_ARM_R, { 6, 22, 1 }, B(6) } },
     RAIDER_J[]   = { { TURN_HEAD, { 0, 24, 0 }, B(3) | B(6) }, { TURN_ARM_L, { -6, 22, 0 }, B(4) },
                      { TURN_ARM_R, { 6, 22, 0 }, B(7) | B(8) | B(9) | B(10) | B(11) | B(12) } },
+    YOU_J[]      = { { TURN_HEAD, { 0, 24, 0 }, B(3) }, { TURN_ARM_L, { -6, 22, 0 }, B(4) | B(6) }, { TURN_ARM_R, { 6, 22, 0 }, B(5) | B(7) },
+                     { TURN_LEG_L, { -2, 12, 0 }, B(0) }, { TURN_LEG_R, { 2, 12, 0 }, B(1) } },
+    GEAR_J[]     = { { TURN_HEAD, { 0, 24, 0 }, B(0) | B(1) }, { TURN_ARM_L, { -6, 22, 0 }, B(3) }, { TURN_ARM_R, { 6, 22, 0 }, B(4) },
+                     { TURN_LEG_L, { -2, 12, 0 }, B(5) | B(7) }, { TURN_LEG_R, { 2, 12, 0 }, B(6) | B(8) } },
     SITTING_J[]  = { { TURN_HEAD, { 0, 11, 4 }, B(1) | B(2) | B(7) | B(8) }, { TURN_WAG, { 0, 1, -5 }, B(6) }, EARS(7, 1, 14, 5) };
 #define J(k, a) [k] = { a, NA(a) }
 static const struct { const SkinJoint *j; int n; } JOINTS[SKIN_N] = {
     J(SKIN_COW, COW_J), J(SKIN_ZOMBIE, HUMAN_J), J(SKIN_PIG, PIG_J), J(SKIN_SHEEP, SHEEP_J), J(SKIN_SHORN, SHORN_J), J(SKIN_CHICKEN, CHICKEN_J),
     J(SKIN_SKELETON, BLADE_J), J(SKIN_VAMPIRE, VAMPIRE_J), J(SKIN_SPIDER, SPIDER_J), J(SKIN_FROST, FROST_J), J(SKIN_STAG, STAG_J),
-    J(SKIN_WOLF, WOLF_J), J(SKIN_SITTING, SITTING_J), J(SKIN_GHOST, GHOST_J), J(SKIN_RAIDER, RAIDER_J) };
+    J(SKIN_WOLF, WOLF_J), J(SKIN_SITTING, SITTING_J), J(SKIN_GHOST, GHOST_J), J(SKIN_RAIDER, RAIDER_J),
+    J(SKIN_YOU, YOU_J), J(SKIN_GEAR, GEAR_J) };
 
 /* ---------------------------------------------------------------- where each face lies, and the picture */
 static int face_w(const MobBox *b, int f) { return f == F_LEFT || f == F_RIGHT ? b->z1 - b->z0 : b->x1 - b->x0; }
@@ -122,7 +130,11 @@ int skin_place(int k, uint8_t at[SKIN_PARTS][6][2])
         at[p0][f0][0] = (uint8_t)bx;
         at[p0][f0][1] = (uint8_t)best;
     }
-    for (part = 0; part < s->nparts; part++) if (s->part[part].like >= 0) memcpy(at[part], at[s->part[part].like], 12);
+    for (part = 0; part < s->nparts; part++) if (s->part[part].like >= 0) {
+        int o = s->part[part].like;
+        memcpy(at[part], at[o], 12);
+        if (s->part[part].faces & ~s->part[o].faces & RIGHT) memcpy(at[part][F_RIGHT], at[o][F_LEFT], 2);   /* 1.9.8: a mirrored piece's outside */
+    }
     return 1;
 }
 
@@ -171,7 +183,7 @@ int skin_pixels(int k, uint8_t px[SKIN_W * SKIN_H])
             int c = art_at(s, a, w, h, x, y);
             if (c == '.') continue;
             c = c >= '1' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : 0;
-            if (!c || !(s->col[c][0] | s->col[c][1] | s->col[c][2])) wrong = 1;
+            if (!c || (k == SKIN_GEAR ? c == 15 : !(s->col[c][0] | s->col[c][1] | s->col[c][2]))) wrong = 1;
             px[(place[k][a->part][a->face][1] + y) * SKIN_W + place[k][a->part][a->face][0] + x] = (uint8_t)c;
         }
         bad += wrong;
@@ -193,9 +205,9 @@ void skin_colours(int k, int kind, uint16_t pal[16])
     for (i = 0; i < 16; i++) {
         pal[i] = 0;
         for (c = 0; c < 3; c++) {
-            int v = set == SKIN_SPIDER && kind ? GOLD[i][c] : SKINS[k].col[i][c];
+            int v = set == SKIN_SPIDER && kind ? GOLD[i][c] : set == SKIN_GEAR ? GEAR_COL[kind][i][c] : SKINS[k].col[i][c];
             if (set == SKIN_WOLF) { if (i >= 2 && i <= 8) v = v * COAT[kind][c] / 25; }
-            else if (i && set != SKIN_SPIDER) v += K[kind & 3][c];
+            else if (i && set != SKIN_SPIDER && set < SKIN_YOU) v += K[kind & 3][c];
             v = v < 1 ? 1 : v > 31 ? 31 : v;
             pal[i] |= (uint16_t)(v << (c * 5));
         }
@@ -266,6 +278,39 @@ int skin_look(const Mob *m, SkinLook *l)
     return 1;
 }
 
+/* 1.9.8: you, and the armor on you. What armor hides altogether is left out, for the DSi's sake */
+int skin_gear(item_t it, int stage)
+{
+    if (it == I_GOLD_CROWN) return 6;
+    if (it < I_LEATHER_HELMET || it > I_DIAMOND_BOOTS) return 3;
+    return it >= I_COPPER_HELMET && it <= I_COPPER_BOOTS && stage > 0 ? 6 + (stage > 3 ? 3 : stage) : (it - I_LEATHER_HELMET) / 4;
+}
+
+int skin_you(const uint8_t wear[4], int what, SkinLook *l)
+{
+    static const uint16_t PIECE[5] = { 255, B(0), B(2) | B(3) | B(4), B(5) | B(6), B(7) | B(8) };
+    int k = what ? SKIN_GEAR : SKIN_YOU, i, j, n = 0;
+    const Skin *s = &SKINS[k];
+    if (what && !wear[what - 1]) return 0;
+    place_all();
+    memset(l, 0, sizeof(*l));
+    l->skin = (uint8_t)k; l->kind = (uint8_t)(what ? wear[what - 1] - 1 : 0); l->dye = 0x7FFF;
+    l->joint = JOINTS[k].j; l->joints = (uint8_t)JOINTS[k].n;
+    for (i = 0; i < s->nparts; i++) {
+        SkinPart *p = &l->p[n];
+        int faces = s->part[i].faces;
+        if (!((what == 1 && l->kind == 6 ? B(1) : PIECE[what]) >> i & 1)) continue;
+        if (!what && i < 2 && wear[3]) faces &= wear[2] ? (i ? LEFT : RIGHT) : ~BOTTOM;
+        if (!what && (wear[1] ? i == 2 || i == 4 || i == 5 : i > 5)) continue;
+        p->b = s->part[i].b; p->faces = (uint8_t)faces; p->id = (uint8_t)i;
+        for (j = 0; j < l->joints; j++) if (l->joint[j].parts >> i & 1) p->joint = (uint8_t)(j + 1);
+        memcpy(p->uv, place[k][i], 12);
+        n++;
+    }
+    l->n = (uint8_t)n;
+    return 1;
+}
+
 /* one face's four corners, in the order and winding of the renderers' box16, in sixteenths of a block, and its corners on the
  * picture in sixteenths of a texel (one short of the far edge, so a neighbour's paint never shows) */
 void skin_face(const SkinPart *p, int f, int8_t pos[4][3], int16_t uv[4][2])
@@ -302,8 +347,10 @@ int skin_turn(const SkinJoint *j, const MobPose *p, int16_t t[3])
     if (!p) return 0;
     switch (j->what) {
     case TURN_HEAD:   t[0] = p->yaw; t[1] = (int16_t)-p->pitch; break;
-    case TURN_ARM_L:  t[1] = (int16_t)-p->arm[0]; break;
+    case TURN_ARM_L:  t[1] = (int16_t)-p->arm[0]; t[0] = p->across; break;
     case TURN_ARM_R:  t[1] = (int16_t)-p->arm[1]; break;
+    case TURN_LEG_L:  t[1] = (int16_t)-p->leg[0]; break;
+    case TURN_LEG_R:  t[1] = (int16_t)-p->leg[1]; break;
     case TURN_WAG:    t[0] = p->tail; break;
     case TURN_SWAY:   t[2] = p->tail; break;
     case TURN_EAR_L:  t[2] = p->ear; break;

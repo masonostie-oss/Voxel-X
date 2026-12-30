@@ -4,6 +4,7 @@
 #ifndef OV_APP_H
 #define OV_APP_H
 #include "../core/core.h"
+#include "../core/skin.h"
 
 #define COL(r, g, b) ((uint16_t)(0x8000 | ((b) << 10) | ((g) << 5) | (r)))   /* 0..31 */
 
@@ -20,6 +21,7 @@ enum {
     K_MLEFT = 1 << 18, K_MRIGHT = 1 << 19,   /* 0.9.2: menu focus left and right (arrows, the d-pad) */
     K_DROP = 1 << 20,                 /* 0.9.2: throw the held stack (a controller's X) */
     K_PICK = 1 << 21,                 /* 0.9.4: pick the aimed block (PC: the middle button while it is bound to nothing) */
+    K_VIEW = 1 << 23,                 /* 1.9.8: the camera behind you, before you, and back (PC: V) */
     K_SPRINT = 1 << 22                /* 0.9.4: sprint (PC: Ctrl; a controller's left stick click) */
 };
 
@@ -53,6 +55,7 @@ typedef struct {
  * 0x20 space, ...); a later port with a keyboard maps its keys to these. The DSi's buttons stay fixed. */
 enum { KA_FORWARD, KA_BACK, KA_LEFT, KA_RIGHT, KA_JUMP, KA_SNEAK, KA_BREAK, KA_PLACE, KA_ITEMS, KA_FLY, KA_ZOOM,
        KA_SPRINT,                     /* 0.9.4 */
+       KA_VIEW,                       /* 1.9.8 */
        KA_COUNT };
 uint32_t app_key_bits(int key);       /* the K_ bits a key gives, with the bindings in use */
 int  app_key_of(int action);          /* the key bound to an action */
@@ -91,6 +94,19 @@ typedef struct {
 #define NOTE_SHOW 8
 typedef struct { fx32 x, y, z; uint8_t r, g, b, pad; } NoteFx;
 
+/* 1.9.8: the hand's place from the eye (right, up, back; 1/4096 blocks) and its turns about those, x first (65536 a turn).
+ * tool: what it holds is drawn turned over, its head to the left, and turned about its handle's end (texel 2, 14) */
+typedef struct { fx32 at[3]; int32_t turn[3]; uint8_t tool; } HandPose;
+/* 1.9.8: you, drawn when the camera isn't in your eyes (body.h) */
+enum { VIEW_OWN, VIEW_BEHIND, VIEW_FRONT, VIEW_N };
+typedef struct {
+    uint8_t on, flash, wear[ARMOR_N];     /* flash: 1 hurt, 2 burning; wear: as skin_you's */
+    fx32 x, y, z;                         /* your feet */
+    uint16_t yaw;
+    MobPose pose;
+} Body;
+#define HAND_TOOL 2340                    /* a tool's picture is this wide, 1/4096 blocks */
+
 typedef struct {
     int draw3d;
     World *w;
@@ -112,10 +128,13 @@ typedef struct {
     int held_worn;                    /* 1.6.5: and it is worn out: the hand holds its stub */
     int pull;                         /* 1.9.8: a held bow: 1 its string slack, 2..4 drawn (bow_pixels); 0 anything else */
     fx32 hand[3];                     /* 1.9.8: the hand moved from its place: right, up, back, in 1/4096 blocks */
+    HandPose pose;                    /* 1.9.8: where the hand is and how it's turned: swings, each tool its own */
     int swing;                        /* 0.7.3: how far through a swing the hand is, 0..4095; 0 = at rest */
     int fov;                          /* 0.7.4: field of view top to bottom, in degrees (the DSi keeps 70; 0.7.5: 20 zoomed) */
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */
     int show_hand;                    /* 0.7.4: draw the hand */
+    int view;                         /* 1.9.8: VIEW_*: where the camera is; */
+    Body body;                        /* and you, to draw when its on is set */
     const BlockEnt *ents;             /* 0.8: ENT_MAX block entities (kind 0 = empty); signs carry their text */
     const int16_t *decor; int ndecor; /* 1.9: which of them were signs and paintings (lately: check kind); NULL: look at all */
     int rain, thunder;                /* 0.9: 0..100, how hard it rains and storms now (they fade in and out over 5 s) */
