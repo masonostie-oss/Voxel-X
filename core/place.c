@@ -370,9 +370,9 @@ static bid_t cell(const Place *p, int32_t x, int y, int32_t z, bid_t cur)
         for (n = 0; n < 8; n++) {
             int tall = 1 + (int)((p->r >> (n * 2 + 11)) % 3u);
             int a = AT[n][0], c2 = AT[n][1], ia = a + (a < 4) - (a > 4), ic = c2 + (c2 < 4) - (c2 > 4);
-            if (n == down && l == 1 && i == ia && k == ic) return rock(lk, h, 2);
+            if (n == down && l <= 1 && i == ia && k == ic) return l == 1 ? rock(lk, h, 2) : soft(cur) ? lk->stone : KEEP;
             if (i != a || k != c2) continue;
-            if (n == down) return l == 1 ? lk->slab : KEEP;
+            if (n == down) return l == 1 ? lk->slab : soft(cur) ? lk->stone : KEEP;
             if (l >= 1 && l <= tall) return l == 3 ? lk->slab : rock(lk, h, 2);
             if (l < 1 && soft(cur)) return lk->stone;
         }
@@ -388,6 +388,8 @@ static bid_t cell(const Place *p, int32_t x, int y, int32_t z, bid_t cur)
     if (l < 0) {                                        /* under the lowest layer: a floor is filled in, a post goes on down */
         c = letter(q, i, 0, k);
         if (!soft(cur)) return KEEP;
+        if (p->kind == PK_CAPHUT || p->kind == PK_CART || p->kind == PK_ROWBOAT)   /* where the ground dips: a longer stem, a stone under a wheel, shingle under the hull */
+            return l < -2 ? KEEP : c == 'm' ? B_MUSHROOM_STEM : c == '-' || c == 'L' ? lk->worn : c == 'C' || strchr("^v<>", c) ? B_GRAVEL : KEEP;
         return c == 'j' ? WOOD_BLOCK(lk->wood, WP_LOG) : (c == 'f' || (q->at0 == 1 && (c == '#' || c == 'P'))) && l >= -3 ? lk->stone : KEEP;
     }
     c = letter(q, i, l, k);
@@ -449,6 +451,7 @@ int place_put(const Place *p, int32_t ox, int oy, int32_t oz, bid_t out[SEC_CELL
     int y, y0 = p->y0 > oy ? p->y0 : oy, y1 = p->y1 < oy + 15 ? p->y1 : oy + 15;
     for (y = y0; y <= y1; y++) for (z = p->z; z < p->z + p->d; z++) for (x = p->x; x < p->x + p->w; x++) {
         bid_t *c = &out[CIDX(x - ox, y - oy, z - oz)], id = cell(p, x, y, z, *c);
+        if (id == B_SNOW && y == p->y && (y == oy || soft(c[-256]))) continue;   /* no drift hangs over a dip */
         if (id != KEEP) *c = id;
     }
     return y0 <= y1 && p->kind == PK_FALLEN;            /* a brown mushroom glows a little */
@@ -525,6 +528,7 @@ static bid_t dun_cell(const Dungeon *d, const Look *lk, uint32_t r, int32_t x, i
     case DUN_LIBRARY: {                                 /* shelves along two walls and two rows to duck behind */
         int shelf = l >= 0 && l <= 2 && (((k == 1 || k == 7) && i != 1 && i != 7) || ((i == 2 || i == 6) && k >= 3 && k <= 5 && l < 2 && k != 4));
         if (l == -1) return side ? floorb : pick(h, 10) < 8 ? WOOD_BLOCK(lk->wood, WP_PLANKS) : floorb;
+        if (i == 4 && k == 1 && l > 0) return B_AIR;     /* the lid of the chest among the shelves has room */
         if (shelf) return pick(h, 10) < 5 + (l == 0) ? B_BOOKSHELF : pick(h >> 8, 10) < 4 && l ? B_COBWEB : l ? B_AIR : WOOD_BLOCK(lk->wood, WP_PLANKS);
         if (l == 0 && i == 1 && k == 4) return B_TABLE;
         if (l == 3 && !side && (i == 1 || i == 7) && (k == 1 || k == 7)) return B_COBWEB;
