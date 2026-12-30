@@ -21,5 +21,6 @@
 uint16_t still_tone(uint16_t c, int k);   /* a colour of it k of 32 of the way up from the plain backdrop */
 void pano_scene(Scene *s, uint16_t yaw);
 void still_view(uint32_t ms, StillView *v);
+int  still_make(const uint16_t tex[][256], uint8_t *pic, uint16_t pal[256]);   /* still_pic.c */
 int  cloud_at(fx32 x, fx32 z, uint32_t time);   /* app.c: is there cloud over this place */
 #endif

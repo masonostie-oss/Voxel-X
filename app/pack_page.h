@@ -12,6 +12,7 @@ typedef struct {
 } PackRow;
 static PackRow *pk_row;
 static int pk_n;
+static int pk_saving;                                   /* Save for DSi was pressed: it says so for a frame, then does it (a second or two) */
 static Pack *pk_now;                                    /* the pack in use, for LOOK_PACK */
 
 static int is_zip(const char *f) { size_t l = strlen(f); return l > 4 && (!strcmp(f + l - 4, ".zip") || !strcmp(f + l - 4, ".ZIP")); }
@@ -73,7 +74,7 @@ static int pack_order(const void *a, const void *b)
 
 static void packs_list(void)
 {
-    static const struct { char name[12], line[32]; } OWN[3] = { { "Voxel X", "The game's own look" }, { "Classic", "As it all looked up to 1.9" }, { "Retro", "8 x 8, bold and simple" } };
+    static const struct { char name[12], line[32]; } OWN[3] = { { "Voxel X", "The game's own look" }, { "Classic", "How it looked until 1.9" }, { "Retro", "8 x 8, bold and simple" } };
     char dir[SAVE_PATH_MAX], path[SAVE_PATH_MAX];
     struct dirent *e;
     DIR *d;
@@ -137,6 +138,7 @@ static int pack_row_now(void)
 
 static void packs_open(void)
 {
+    pk_saving = 0;
     packs_list();
     A.page = pack_row_now() / 4;
     set_state(ST_PACKS);
@@ -145,7 +147,7 @@ static void packs_open(void)
 /* a .zip dropped on the window: a copy goes in packs/ */
 static void pack_dropped(const char *src)
 {
-    char dir[SAVE_PATH_MAX], dst[SAVE_PATH_MAX], name[64], err[PACK_ERR];
+    char dir[SAVE_PATH_MAX], dst[SAVE_PATH_MAX + 80], name[64], err[PACK_ERR];
     const char *base = src, *s;
     Pack *p;
     int n = 1, i;
@@ -162,6 +164,23 @@ static void pack_dropped(const char *src)
     packs_list();
     for (i = 3; i < pk_n; i++) if (!strcmp(pk_row[i].file, dst + strlen(dir) + 1)) A.page = i / 4;
     toast("Added to your packs");
+}
+
+/* 1.9.7: the pack in use as one file for the DSi */
+static void pack_for_dsi(void)
+{
+    char dir[SAVE_PATH_MAX], path[SAVE_PATH_MAX + 48], name[PACK_NAME], err[PACK_ERR], b[64];
+    int i;
+    pk_saving = 0;
+    if (pack_look() != LOOK_PACK) { message(ST_PACKS, "Your DSi has this look already.", "Pick a pack of your own", "to save it for the DSi."); return; }
+    snprintf(name, sizeof(name), "%s", pk_now->name);
+    for (i = 0; name[i]; i++) if (strchr("/\\:*?\"<>|.", name[i])) name[i] = '-';
+    packs_dir(dir, sizeof(dir));
+    snprintf(path, sizeof(path), "%s/%s.vxp", dir, name);
+    A.w.gs_on = 0;                                      /* a section half made (1.9) starts again: making the menu's picture uses the same tables */
+    if (!vxp_save(path, pk_now->name, pk_now->by, LOOK_PACK, pk_now, err)) { pack_message("It couldn't be saved for the DSi:", err); return; }
+    snprintf(b, sizeof(b), "Copy %s.vxp", name);
+    message(ST_PACKS, "Saved for your DSi.", b, "to voxel-x/packs on its SD card.");
 }
 
 /* a whole pack of the look in use, ready to draw over */
@@ -192,19 +211,22 @@ static void text_fit(Canvas *c, int x, int y, int w, const char *t, uint16_t col
 
 static void packs_screen(Canvas *bot, int back)
 {
-    int w = page_w(bot), x = (bot->w - w) / 2, i, j, k, per = 4, pages = (pk_n + 3) / 4, now = pack_row_now(), on, third = (w - 8) / 3;
+    int w = page_w(bot), x = (bot->w - w) / 2, i, j, k, per = 4, pages = (pk_n + 3) / 4, now = pack_row_now(), on, bw = (w - 12) / 4;
     char b[32], err[PACK_ERR];
+    if (pk_saving && --pk_saving == 0) { pack_for_dsi(); return; }
+    if (pk_saving) { label(bot, 88, "Saving for your DSi...", COL(31, 31, 31)); return; }
     packs_look_in();
     if (A.page >= pages) A.page = pages ? pages - 1 : 0;
     label(bot, 7, "Texture packs", COL(31, 31, 31));
-    if (A.p.open_folder && button(bot, x, 22, third, 22, "Open folder")) {
+    if (A.p.open_folder && button(bot, x, 22, bw, 22, "Open folder")) {
         char dir[SAVE_PATH_MAX];
         packs_dir(dir, sizeof(dir));
         MKDIR(dir);
         A.p.open_folder(dir);
     }
-    if (button(bot, x + third + 4, 22, third, 22, "Starter pack")) { pack_starter(); return; }
-    if (button(bot, x + 2 * (third + 4), 22, w - 2 * (third + 4), 22, "Reload")) {
+    if (button(bot, x + bw + 4, 22, bw, 22, "Starter pack")) { pack_starter(); return; }
+    if (button(bot, x + 2 * (bw + 4), 22, bw, 22, "Save for DSi")) { pk_saving = pack_look() == LOOK_PACK ? 3 : 1; return; }
+    if (button(bot, x + 3 * (bw + 4), 22, w - 3 * (bw + 4), 22, "Reload")) {
         char file[PACK_FILE_MOST];
         snprintf(file, sizeof(file), "%s", A.pack_file);
         packs_list();

@@ -281,6 +281,89 @@ static void test_starter(int look, const char *name)
     pack_free(p);
 }
 
+/* ---- a pack saved for the DSi: read back as it looks, at most 16 colours a picture, and any damage caught ---- */
+static void test_vxp(void)
+{
+    static const char *const F = "build/t_pack/saved.vxp";
+    char err[PACK_ERR];
+    int look, i, j, k, same;
+    long far_off;
+    Vxp *v;
+    for (look = LOOK_MAIN; look <= LOOK_RETRO; look++) {
+        CHECK(vxp_save(F, "A pack", "Somebody", look, NULL, err), err);
+        v = vxp_open(F, err);
+        CHECK(v, err);
+        if (!v) return;
+        CHECK(!strcmp(v->name, "A pack") && !strcmp(v->by, "Somebody") && v->n == PIC_COUNT, "its names and every picture");
+        for (i = same = 0, far_off = 0; i < PIC_COUNT; i++) {
+            uint16_t a[256], b[256];
+            int holes = 0;
+            look_pixels(look, NULL, i, a);
+            CHECK(vxp_pixels(v, i, b), "a picture by its name");
+            for (j = 0; j < 256; j++) {
+                holes += (a[j] ^ b[j]) >> 15;
+                for (k = 0; k < 15; k += 5) { int e = (a[j] >> k & 31) - (b[j] >> k & 31); far_off += e * e; }
+            }
+            CHECK(!holes, "the same dots see-through");
+            same += !memcmp(a, b, sizeof(a));
+        }
+        printf("  saved for the DSi, look %d: %d palettes, %d of %d pictures exactly the same, off by %ld in 1000 (of 31 squared) a colour\n",
+               look, v->pals, same, PIC_COUNT, far_off * 1000 / (PIC_COUNT * 256 * 3));
+        CHECK(far_off < PIC_COUNT * 256 * 3 / 2, "close to the look it was saved from");
+        if (look == LOOK_RETRO) {
+            pack_use_saved(v);
+            for (i = 0; i < PIC_COUNT; i++) {
+                uint16_t a[256], b[256];
+                pack_pixels(i, a); vxp_pixels(v, i, b);
+                if (memcmp(a, b, sizeof(a))) { printf("FAIL saved %s isn't what shows\n", nm(i)); failed = 1; }
+            }
+            pack_use_saved(NULL);
+        }
+        vxp_free(v);
+    }
+    {   /* a pack with hundreds of colours in every picture: rounded into the palettes there is room for */
+        static Pack p;
+        static uint16_t a[256], b[256];
+        for (i = 0; i < PIC_COUNT; i++) {
+            if (!(p.pic[i].px = (uint32_t *)malloc(256 * 4))) return;
+            p.pic[i].size = 16;
+            for (j = 0; j < 256; j++) p.pic[i].px[j] = 0xFF000000u | (uint32_t)((j & 15) * 8 + i % 7 * 18) | (uint32_t)((j >> 4) * 8 + i % 11 * 11) << 8 | (uint32_t)(i % 13 * 18 + (j * 7 & 15)) << 16;
+        }
+        CHECK(vxp_save(F, "Many", "", LOOK_PACK, &p, err), err);
+        v = vxp_open(F, err);
+        CHECK(v, err);
+        for (i = 0, far_off = 0; v && i < PIC_COUNT; i++) {
+            look_pixels(LOOK_PACK, &p, i, a); vxp_pixels(v, i, b);
+            for (j = 0; j < 256; j++) for (k = 0; k < 15; k += 5) { int e = (a[j] >> k & 31) - (b[j] >> k & 31); far_off += e * e; }
+        }
+        if (v) printf("  saved for the DSi, many colours: %d palettes, off by %ld in 1000 a colour\n", v->pals, far_off * 1000 / (PIC_COUNT * 256 * 3));
+        CHECK(far_off < PIC_COUNT * 256L * 3 * 9, "still close");
+        vxp_free(v);
+        for (i = 0; i < PIC_COUNT; i++) free(p.pic[i].px);
+    }
+    {   /* damage: one byte changed, or the end missing */
+        FILE *f = fopen(F, "rb");
+        static uint8_t d[400000];
+        size_t n = fread(d, 1, sizeof(d), f);
+        uint32_t r = 7;
+        int caught = 0;
+        fclose(f);
+        for (i = 0; i < 200; i++) {
+            size_t at, len = n;
+            uint8_t was;
+            r = r * 1103515245u + 12345u;
+            at = i < 90 ? (size_t)i : (size_t)(r >> 4) % n; was = d[at];
+            if (i % 10 == 9) len = at; else d[at] ^= (uint8_t)(1 + (r >> 20) % 255);
+            f = fopen("build/t_pack/hurt.vxp", "wb"); fwrite(d, 1, len, f); fclose(f);
+            d[at] = was;
+            v = vxp_open("build/t_pack/hurt.vxp", err);
+            caught += !v && err[0];
+            vxp_free(v);
+        }
+        CHECK(caught == 200, "every damaged one is refused");
+    }
+}
+
 /* ---- the game itself never sees a pack: the same simulation with every look ---- */
 static void test_same_sim(void)
 {
@@ -310,6 +393,7 @@ int main(void)
     test_starter(LOOK_MAIN, "Voxel X");
     test_starter(LOOK_CLASSIC, "Classic");
     test_starter(LOOK_RETRO, "Retro");
+    test_vxp();
     test_same_sim();
     if (failed) return 1;
     printf("all pack tests passed\n");

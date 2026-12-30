@@ -4,6 +4,7 @@
  *   pack_file.c   reads a pack from a folder or a .zip, writes a starter pack (not in the DSi's program)
  *   tex_classic.c the game's pictures as they were up to 1.9, frozen
  *   tex_retro.c   Retro, 8 x 8
+ *   pack_vxp.c    a pack saved for the DSi: made on the PC, read on the DSi
  *   pack_page.h   the Texture packs page (part of app.c)
  * SPDX-License-Identifier: MIT */
 #ifndef OV_PACK_H
@@ -14,8 +15,8 @@
  * digging cracks. These numbers are this version's own: files go by name */
 enum { PIC_ITEM = T_COUNT, PIC_SUN = PIC_ITEM + (I_END - I_STICK), PIC_MOON, PIC_CRACK, PIC_COUNT = PIC_CRACK + CRACK_STAGES };
 
-/* the looks the game has itself; LOOK_PACK is one read from a file */
-enum { LOOK_MAIN, LOOK_CLASSIC, LOOK_RETRO, LOOK_PACK };
+/* the looks the game has itself; LOOK_PACK is one read from a file; LOOK_SAVED one saved for the DSi */
+enum { LOOK_MAIN, LOOK_CLASSIC, LOOK_RETRO, LOOK_PACK, LOOK_SAVED };
 
 #define PACK_NAME 32
 #define PACK_ERR  96
@@ -73,6 +74,19 @@ Pack *pack_peek(const char *path, const int *want, int n, char err[PACK_ERR]);
 void  pack_free(Pack *p);
 /* writes a whole pack of the look (LOOK_PACK: p) into the new folder dir, ready to draw over; 0 with why in err */
 int   pack_write(const char *dir, const char *name, int look, const Pack *p, char err[PACK_ERR]);
+/* pack_vxp.c: a pack saved for the DSi */
+typedef struct {
+    char name[PACK_NAME], by[PACK_NAME];
+    int n, pals;                          /* pictures, palettes */
+    uint8_t *d;                           /* the whole file; the rest point into it */
+    const uint8_t *pal, *rec, *still_pal, *still;   /* still: the menus' scene in this look */
+    int16_t at[PIC_COUNT];                /* each picture's place in it, or -1 */
+} Vxp;
+Vxp *vxp_open(const char *path, char err[PACK_ERR]);
+void vxp_free(Vxp *v);
+int  vxp_pixels(const Vxp *v, int pic, uint16_t out[256]);   /* 0: not in it */
+int  vxp_save(const char *path, const char *name, const char *by, int look, const Pack *p, char err[PACK_ERR]);
+void pack_use_saved(const Vxp *v);        /* puts it on: pack_use(LOOK_SAVED) */
 /* the parts, for the tests. png_read: px gets size x size x 4 bytes from malloc */
 uint32_t *png_read(const uint8_t *in, size_t n, int *size, char err[PACK_ERR]);
 uint8_t  *png_write(const uint32_t *px, int size, size_t *n);

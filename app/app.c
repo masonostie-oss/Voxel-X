@@ -1008,7 +1008,7 @@ static int load_settings(void)
             else if (!strcmp(line + 5, "retro")) look = LOOK_RETRO;
             else if (!strncmp(line + 5, "file:", 5) && line[10] && line[10] != '.' && !strpbrk(line + 10, "/\\:")) {
                 look = LOOK_PACK;
-                snprintf(A.pack_file, sizeof(A.pack_file), "%s", line + 10);
+                snprintf(A.pack_file, sizeof(A.pack_file), "%.95s", line + 10);
             }
             continue;
         }

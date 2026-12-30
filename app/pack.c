@@ -306,6 +306,8 @@ static void to16(const uint32_t *px, int size, uint16_t out[256])
     }
 }
 
+static const Vxp *saved;                                /* for LOOK_SAVED */
+
 /* the picture itself, only if the look has it */
 static int own16(int look, const Pack *p, int pic, uint16_t out[256])
 {
@@ -327,6 +329,7 @@ static int own16(int look, const Pack *p, int pic, uint16_t out[256])
         if (!p || !p->pic[pic].px) return 0;
         to16(p->pic[pic].px, p->pic[pic].size, out);
         return 1;
+    case LOOK_SAVED: return vxp_pixels(saved, pic, out);
     default: main_pixels(pic, out); return 1;
     }
 }
@@ -365,6 +368,7 @@ void pack_use(int look, const Pack *p)
     cur_pack = cur == LOOK_PACK ? p : NULL;
     rev++;
 }
+void pack_use_saved(const Vxp *v) { saved = v; pack_use(v ? LOOK_SAVED : LOOK_MAIN, NULL); }
 int pack_look(void) { return cur; }
 uint32_t pack_rev(void) { return rev; }
 void pack_pixels(int pic, uint16_t out[256]) { look_pixels(cur, cur_pack, pic, out); }

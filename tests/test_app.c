@@ -2478,7 +2478,7 @@ static void test_packs197(const Platform *p)
     packs_page();
     pack_row(1);
     CHECK(pack_look() == LOOK_CLASSIC && pack_line("classic"));
-    tap(120, 33);                                       /* Starter pack, of Classic */
+    tap(95, 33);                                        /* Starter pack, of Classic */
     CHECK((f = fopen("build/t_app/packs/My pack/blocks/stone.png", "rb")) != NULL);
     fclose(f);
     press(K_OK);                                        /* its message: OK, back on the page that shows it */
@@ -2491,11 +2491,16 @@ static void test_packs197(const Platform *p)
     CHECK(!memcmp(a, b, sizeof(a)));
     frame(NULL);
     packs_page();
+    tap(160, 33);                                       /* Save for DSi */
+    for (i = 0; i < 4; i++) frame(NULL);
+    CHECK((f = fopen("build/t_app/packs/My pack.vxp", "rb")) != NULL);
+    fclose(f);
+    press(K_OK);
     CHECK((f = fopen("build/t_app/packs/My pack/blocks/stone.png", "wb")) != NULL);   /* broken while it is worn */
     fputs("not a picture", f);
     fclose(f);
     rev = pack_rev();
-    tap(210, 33);                                       /* Reload: says why, and the old pictures stay */
+    tap(225, 33);                                       /* Reload: says why, and the old pictures stay */
     CHECK(pack_look() == LOOK_PACK && pack_rev() == rev);
     pack_tex(T_STONE, a);
     CHECK(!memcmp(a, b, sizeof(a)));
