@@ -379,6 +379,7 @@ struct World;
 int      sec_set(struct World *w, Section *s, int i, bid_t id);    /* 1 if it changed; packs the section a size up if need be */
 uint8_t *sec_light_mut(struct World *w, Section *s);               /* the light as 4096 bytes to change, made if it was one value */
 void     sec_pack(struct World *w, Section *s, const bid_t b[SEC_CELLS]);   /* as small as it fits; counts nonair */
+void     sec_one(struct World *w, Section *s, bid_t id);   /* 1.9: one kind of block all through, no array */
 void     sec_unpack(const Section *s, bid_t out[SEC_CELLS]);
 void     sec_light_unpack(const Section *s, uint8_t out[SEC_CELLS]);
 void     sec_light_fill(struct World *w, Section *s, uint8_t v);   /* every cell v, no page */
