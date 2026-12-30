@@ -1235,19 +1235,18 @@ static void ds_load(uint32_t t0, uint32_t until_us, int first)
         }
         return;
     }
-    if (used >= until_us || !(need = world_part_units(&A.w))) return;
-    if (!first && (uint32_t)need > until_us - used) return;
-    world_stream_units(&A.w, need);
-    used = A.p.usec() - t0;
-    if (used >= until_us) return;
-    left = (int)(until_us - used);
-    for (n = 0; n < 64 && (need = world_part_units(&A.w)) != 0 && need <= left; n++) {
+    /* 1.9: the clock before every part: light steps and the land plan cost two or three times their estimates, so
+     * going by estimates after the first part ran a 12 ms budget to 25 to 43 ms. The first part goes if it must */
+    for (n = 0; n < 400 && (need = world_part_units(&A.w)) != 0; n++) {
+        used = A.p.usec() - t0;
+        if (used >= until_us || ((!first || n) && (uint32_t)need > until_us - used)) break;
         world_stream_units(&A.w, need);
-        left -= need;
     }
+    (void)left;
 }
 
 static uint32_t mesh_avg_us = 8000;                   /* 1.9: the DSi's last few meshes, by the clock */
+static int near_two;                                   /* 1.9: a block dug or set: two near sections mesh (both sides of an edge) */
 static void stream_and_mesh(void)
 {
     uint32_t t0, col_us = 4000, all_us = A.p.is_ds ? 6000 : 8000;
@@ -1261,7 +1260,10 @@ static void stream_and_mesh(void)
         return;
     }
     t0 = A.p.usec();
-    world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);     /* 0.7.5: your own digging and building shows first */
+    /* 0.7.5: your own digging and building shows first. 1.9: on the DSi one near section a frame (two took up to 25 ms
+     * before the budget), except the frames just after a dig or a build, when both sides of a section's edge mesh */
+    world_mesh_near(&A.w, !A.p.is_ds ? 16 : near_two ? 2 : 1);
+    if (near_two) near_two--;
     if (A.p.is_ds) {
         /* 0.9.4: new ground loads by the work units the core counts for each part (a microsecond of the DSi's time
          * each): a part that would not fit in what is left of the frame's loading time waits for the next frame, so
@@ -1348,7 +1350,7 @@ int app_idle(uint32_t us_left)
     if (!A.p.usec || !A.p.is_ds || A.old_way || !A.playing || A.state != ST_GAME || us_left < 3000) return 0;
     memcpy(keep, prof_us, sizeof(keep));
     t0 = A.p.usec();
-    for (; n < 32; n++) {
+    for (; n < 400; n++) {                             /* 1.9: a light job is many small parts */
         used = A.p.usec() - t0;
         if (used + 1500 >= us_left) break;
         need = world_part_units(&A.w);
@@ -1674,7 +1676,7 @@ static int step_sim(const SimIn *in)
     int hp = A.sim.health, i;
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     PROF(P_SIM, ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, &A.stats_all));   /* 0.9.7: counts, changes nothing */
-    if (ev & (SIM_EV_BROKE | SIM_EV_PLACED | SIM_EV_BOOM)) decor_age = DECOR_EVERY;   /* 1.9: signs and paintings looked for again */
+    if (ev & (SIM_EV_BROKE | SIM_EV_PLACED | SIM_EV_BOOM)) { decor_age = DECOR_EVERY; near_two = 2; }   /* 1.9: signs and paintings looked for again */
     if (ev & SIM_EV_STALL) { A.stalls++; A.stalled = 1; return 0; }
     if (A.sim.health < hp) rumble(50 + (hp - A.sim.health) * 5, 200);   /* 0.9.2: a short shake when hurt */
     for (i = 0; i < A.sim.snd_n; i++) if (A.sim.snd[i].id == SND_EXPLODE) {   /* and a harder one for a blast nearby */

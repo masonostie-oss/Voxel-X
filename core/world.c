@@ -246,7 +246,7 @@ static void col_section(World *w, Column *c, int sy)
     }
     sec_pack(w, &s->s, b);                    /* counts nonair too */
     sec_light_fill(w, &s->s, 0);              /* cleared again when the column's light begins */
-    memset(s->conn, 0x3F, 6); world_topo++;                 /* 0.7.5: open until its first mesh says otherwise */
+    memset(s->conn, 0x3F, 6); if (c->loaded) world_topo++;   /* 0.7.5: open until its first mesh says otherwise; 1.9: the cull sees loaded columns only */
     s->dirty = 1;
 }
 
@@ -281,7 +281,7 @@ static int col_section_step(World *w, Column *c, int sy)
     }
     sec_pack(w, &s->s, b);
     sec_light_fill(w, &s->s, 0);
-    memset(s->conn, 0x3F, 6); world_topo++;
+    memset(s->conn, 0x3F, 6); if (c->loaded) world_topo++;
     s->dirty = 1;
     return 0;
 }

@@ -1456,7 +1456,8 @@ static void snd_pump(void)
 static uint32_t to_vblank_us(void)
 {
     unsigned v = *(volatile uint16_t *)0x04000006;     /* REG_VCOUNT */
-    return v < 192 ? (192 - v) * 6356u / 100u : 0;
+    /* 1.9: in the blanking period (lines 192 to 262) a picture sent now is taken at the next one's start, 455 - v lines on */
+    return v < 192 ? (192 - v) * 6356u / 100u : (455 - v) * 6356u / 100u;
 }
 /* 1.9: microseconds, counted on from the 33.5 MHz timer's steps: the timer itself wraps every 128 s, and reading it
  * straight sent the clock back once each time (the speed test's averages of thousands of ms) */
