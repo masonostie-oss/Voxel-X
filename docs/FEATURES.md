@@ -10,7 +10,7 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **Retro** (app/tex_retro.c): 8 rows of 8 letters a picture, 36 colours (`RETRO_RGB`), at most 8 a picture; the test finds missing pictures, holes, and blocks that look alike from far off.
 - **Reading packs** (app/pack_file.c, not on the DSi): our own inflate, PNG (every kind, interlaced too) and .zip reader. Limits: 2,000 files, 64 MB, 1 MB a picture, 128 across, square; no name may lead out of the pack. Every checksum is checked; 1,000 damaged files are tried in test_pack. Solid pictures stay solid (`look_pixels`, `pack_full`). `pack_peek` opens only the few pictures a list shows.
 - **The page** (app/pack_page.h, part of app.c): `ST_PACKS`, one pack looked into a frame, `pack_wear` puts one on or leaves the old. settings.txt has `pack=classic`, `retro` or `file:<name>`; none for the usual look.
-- **For the DSi** (app/pack_vxp.c): `packs/<name>.vxp`, 187 KB at most: every picture in 16 colours, at most 384 shared palettes, found by a hash of its name, then the menus' scene (app/still_pic.c, which tools/title_pic.c uses too), all under one CRC-32.
+- **For the DSi** (app/pack_vxp.c): `packs/<name>.vxp`, 181 KB: every picture in 16 colours, at most 384 shared palettes, found by a hash of its name, then the menus' scene (app/still_pic.c, which tools/title_pic.c uses too), all under one CRC-32.
 
 ## Voxel X 1.8, night life
 - **1.8.5 sweep:** `MobBox.pad` 3 = a detail that glows (`BG` in core/mob.c), drawn at full light on both screens and, on the DSi, past the 8-block detail range; the Vampire's eyes use it. `igloo_carve` puts a bed (foot x+1, head x+2, facing east) in every igloo; test_night184 checks it.

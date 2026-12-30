@@ -83,6 +83,7 @@ typedef struct {
     void (*set_fullscreen)(int on);
     int  (*is_fullscreen)(void);
     void (*set_vsync)(int on);
+    int packs;                        /* 1.9.7: it loads its pictures again when pack_rev() moves: texture packs can be picked */
     void (*open_folder)(const char *path);   /* 1.9.7: shows a folder in the system's file window, or NULL */
 } Platform;
 

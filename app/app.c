@@ -1007,7 +1007,7 @@ static int load_settings(void)
             if (!strcmp(line + 5, "classic")) look = LOOK_CLASSIC;
             else if (!strcmp(line + 5, "retro")) look = LOOK_RETRO;
             else if (!strncmp(line + 5, "file:", 5) && line[10] && line[10] != '.' && !strpbrk(line + 10, "/\\:")) {
-                look = LOOK_PACK;
+                look = A.p.is_ds ? LOOK_SAVED : LOOK_PACK;
                 snprintf(A.pack_file, sizeof(A.pack_file), "%.95s", line + 10);
             }
             continue;
@@ -1112,7 +1112,7 @@ static void store_settings(void)
         for (a = 0; a < KA_COUNT; a++) fprintf(f, "key_%s=%d\n", KA_FILE[a], A.keys[a]);
     }
     fprintf(f, "movingmenu=%d\n", A.moving);          /* 1.2 */
-    if (pack_look() == LOOK_PACK) fprintf(f, "pack=file:%s\n", A.pack_file);   /* 1.9.7 */
+    if (pack_look() >= LOOK_PACK) fprintf(f, "pack=file:%s\n", A.pack_file);   /* 1.9.7 */
     else if (pack_look()) fprintf(f, "pack=%s\n", pack_look() == LOOK_RETRO ? "retro" : "classic");
     if (A.user[0]) fprintf(f, "username=%s\n", A.user);   /* 1.2 */
     fclose(f);
@@ -3759,10 +3759,8 @@ static void pad_panel(Canvas *c, int ox, int row)
     for (i = 0; i < 8; i++) text(c, x, y + 14 + i * 11, LINES[i], COL(24, 24, 26), 1);
 }
 
-#ifndef __NDS__
 static void packs_open(void);                          /* 1.9.7: pack_page.h */
 static const char *pack_label(void);
-#endif
 static void settings_screen(Canvas *bot, int back)
 {
     char buf[64];
@@ -3831,8 +3829,7 @@ static void settings_screen(Canvas *bot, int back)
             row++;                                      /* 0.9.6: the next row goes below it (Particles) */
         }
     }
-#ifndef __NDS__
-    if (A.set_tab == CAT_GRAPHICS && !A.p.is_ds) {      /* 1.9.7: the look, on a page of its own */
+    if (A.set_tab == CAT_GRAPHICS && A.p.packs) {      /* 1.9.7: the look, on a page of its own */
         int y = SET_ROW_Y(row), bw = 104;
         snprintf(buf, sizeof(buf), "%.14s >", pack_label());
         fill(bot, ox + SET_PX, y, SET_PW, SET_ROW_H, COL(4, 4, 5));
@@ -3840,7 +3837,6 @@ static void settings_screen(Canvas *bot, int back)
         if (button(bot, ox + SET_PX + SET_PW - 2 - bw, y + 1, bw, 16, buf)) { packs_open(); return; }
         row++;
     }
-#endif
     if (A.set_tab == CAT_KEYS && !A.p.is_ds) keys_panel(bot, ox, row);   /* 0.9; 0.9.4: its own tab */
     if (A.set_tab == CAT_PAD) pad_panel(bot, ox, row);    /* 0.9.2 */
     {                                                   /* 0.9.2: a swipe up or down the panel: the next or last tab */
@@ -5161,9 +5157,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         settings_screen(bot, back);
         break;
 
-#ifndef __NDS__
     case ST_PACKS: packs_screen(bot, back); break;      /* 1.9.7 */
-#endif
 
     case ST_WORLD: world_screen(bot, back); break;
 
@@ -5277,12 +5271,7 @@ void app_init(const Platform *p)
     if (A.p.set_vsync) A.p.set_vsync(A.vsync);
     if (A.p.set_fullscreen && A.fullscreen) A.p.set_fullscreen(1);
     set_state(ST_TITLE);
-#ifndef __NDS__
-    packs_start(look);                                  /* 1.9.7 */
-#else
-    (void)look;
-    pictures_load();
-#endif
+    packs_start(A.p.packs ? look : LOOK_MAIN);          /* 1.9.7 */
 }
 
 /* 0.9.1: what the music and the rain do this frame: the title's song out of a world; in one, its songs (night ones at
@@ -5410,11 +5399,8 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.rumble_ms > 0) A.rumble_ms -= ms;
     if (A.state != ST_GAME) A.rumble_ms = 0;
 
-#ifndef __NDS__
-    if (in->dropped && (A.state == ST_PACKS || !A.playing) && is_zip(in->dropped)) pack_dropped(in->dropped);   /* 1.9.7 */
-    else
-#endif
-    if (in->dropped && !A.playing) import_world(in->dropped);
+    if (in->dropped && A.p.packs && (A.state == ST_PACKS || !A.playing) && is_zip(in->dropped)) pack_dropped(in->dropped);   /* 1.9.7 */
+    else if (in->dropped && !A.playing) import_world(in->dropped);
 
     A.dirty = 3;
     if (A.state != ST_GAME || !A.p.is_ds) {

@@ -2451,7 +2451,7 @@ static int pack_line(const char *want)              /* settings.txt has this pac
     fclose(f);
     return !strcmp(got, want);
 }
-static void packs_page(void) { tap_settings(); tab_graphics(); tap(200, row_y(7)); frame(NULL); frame(NULL); }
+static void packs_page(void) { tap_settings(); tab_graphics(); tap(200, row_y(is_ds ? 6 : 7)); frame(NULL); frame(NULL); }
 static void pack_row(int i) { tap(150, 61 + i * 29); }
 static void test_packs197(const Platform *p)
 {
@@ -2461,7 +2461,42 @@ static void test_packs197(const Platform *p)
     int i;
     char err[PACK_ERR];
     FILE *f;
-    if (is_ds) return;                                  /* the DSi's page comes with its own files */
+    if (is_ds) {                                        /* the DSi: the same looks, and packs the PC saved */
+        app_init(p);
+        frame(NULL);
+        packs_page();
+        pack_row(2);
+        CHECK(pack_look() == LOOK_RETRO && pack_line("retro"));
+        dump("build/t_app/packs_ds.raw", bot_px);
+        CHECK(vxp_save("build/t_app/packs/Old handheld.vxp", "Old handheld", "Mason", LOOK_RETRO, NULL, err));
+        CHECK((f = fopen("build/t_app/packs/hurt.vxp", "wb")) != NULL);
+        fputs("VXP1 cut short", f);
+        fclose(f);
+        app_init(p);
+        CHECK(pack_look() == LOOK_RETRO);
+        frame(NULL);
+        packs_page();
+        for (i = 0; i < 4; i++) frame(NULL);
+        dump("build/t_app/packs_ds2.raw", bot_px);
+        tap(150, 53 + 3 * 29);                          /* a damaged one: a message says so, and Retro stays */
+        CHECK(pack_look() == LOOK_RETRO && pack_line("retro"));
+        press(K_OK);
+        tap(230, 177);                                  /* the next page */
+        frame(NULL);
+        tap(150, 53);
+        CHECK(pack_look() == LOOK_SAVED && pack_line("file:Old handheld.vxp"));
+        app_init(p);
+        CHECK(pack_look() == LOOK_SAVED);               /* there again at the next start */
+        retro_pic(T_STONE, a);
+        pack_tex(T_STONE, b);
+        CHECK(a[0] == b[0] && a[63] == b[255]);
+        CHECK(!remove("build/t_app/packs/Old handheld.vxp"));
+        app_init(p);
+        CHECK(pack_look() == LOOK_MAIN && pack_line(""));
+        press(K_OK);
+        printf("texture packs page and packs from the PC ok\n");
+        return;
+    }
     app_init(p);
     frame(NULL);
     CHECK(pack_look() == LOOK_MAIN);
@@ -2611,6 +2646,7 @@ int main(int argc, char **argv)
     p.world_mem = malloc(world_mem_size(p.max_radius, p.chunks));
     p.entropy = entropy;
     p.usec = fake_usec;
+    p.packs = 1;                                     /* 1.9.7 */
     CHECK(system("rm -rf build/t_app && mkdir -p build") == 0);
     app_init(&p);
     frame(NULL);

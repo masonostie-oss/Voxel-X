@@ -1425,7 +1425,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     p.set_fullscreen = set_fullscreen;
     p.is_fullscreen = is_fullscreen;
     p.set_vsync = set_vsync;
-    p.open_folder = open_folder;                    /* 1.9.7 */
+    p.packs = 1;                                    /* 1.9.7 */
+    p.open_folder = open_folder;
     if (!p.world_mem) {
         ow_win_alert(&win, "Not enough memory.");
         return 1;
