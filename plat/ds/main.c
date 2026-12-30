@@ -225,7 +225,7 @@ static void gfx_setup(void)
 
 #define MAX_R 3                         /* largest radius the DS front end supports */
 
-typedef struct { const SecSlot *s; QuadBase qb; fx32 x, y, z; int32_t dist; const Column *col; } Visible;   /* 0.9.6: col */
+typedef struct { const SecSlot *s; QuadBase qb; fx32 x, y, z; int32_t dist; const Column *col; int inside; } Visible;   /* 0.9.6: col; 1.9: inside */
 static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
 static ViewAuto view_auto;             /* 1.2.4: the Auto view */
 static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
@@ -260,6 +260,7 @@ static int gather(const Scene *sc)
             v.dist = dx * dx + dy * dy + dz * dz;
             if (v.dist > (reach + 14) * (reach + 14)) continue;    /* 0.7.6: wholly past the round view */
             quad_base_set(&qview, &v.qb, v.x, v.y, v.z);   /* 1.2.4 */
+            v.inside = view_holds(&view, v.x + FXI(8), v.y + FXI(8), v.z + FXI(8), FXI(14));   /* 1.9: no view test a quad */
             for (j = n++; j > 0 && vis[j - 1].dist > v.dist; j--) vis[j] = vis[j - 1];
             vis[j] = v;
         }
@@ -325,6 +326,23 @@ enum { PASS_LIT, PASS_DARK, PASS_WATER };
 #define DARK_REACH 12                  /* 1.6.3: no unlit face farther than this */
 static int sky_dim;                    /* Scene.dark for this frame */
 static int plant_dist = PLANT_DIST;    /* 1.9.2: small plants are drawn in sections nearer than this (Small plants) */
+static int32_t plant_all_q, plant_none_q;   /* 1.9: small plants: all nearer than the first, none past the second (quarter blocks, squared) */
+
+/* 1.9: small plants thin out through the fog, so no section of grass appears at once: every one is drawn to where the fog
+ * starts (three quarters of the view), then fewer and fewer, none at the view's edge. Which ones go is fixed by where each
+ * stands, so walking toward a field brings its plants in one by one, inside the fog */
+static int plant_keep(const Quad *q, const Visible *v)
+{
+    int sc = (q->face & QUAD_FINE) ? 1 : 4;
+    int32_t x = floor_shift(v->x, 10) + q->x * sc + q->w * sc / 2, y = floor_shift(v->y, 10) + q->y * sc,
+            z = floor_shift(v->z, 10) + q->z * sc + q->w * sc / 2, d = x * x + y * y + z * z;
+    uint32_t h;
+    if (d <= plant_all_q) return 1;
+    if (d >= plant_none_q) return 0;
+    h = ((uint32_t)(uintptr_t)v->s >> 3) * 2654435761u ^ (uint32_t)(q->x | q->y << 6 | q->z << 12 | (q->face & 7) << 18) * 40503u;
+    h = (h ^ h >> 15) & 1023;
+    return (int64_t)h * (plant_none_q - plant_all_q) < (int64_t)(plant_none_q - d) * 1024;
+}
 
 /* 0.9.6: a biome colour (RGB555) times a grey light level: m is lv_mul[level], each channel times level / 31 */
 static inline uint16_t tint_mul(uint16_t t, const uint8_t *m)
@@ -347,7 +365,7 @@ static int npick[3];
 static uint8_t vis_listed[MAX_VIS];     /* 1.9 test build: this visible section's lit faces come from its draw lists */
 #endif
 
-static void sort_quads(int n, int dark, int most)
+VX_HOT static void sort_quads(int n, int dark, int most)
 {
     int i, j, p;
     const MeshChunk *c;
@@ -381,10 +399,10 @@ static void sort_quads(int n, int dark, int most)
                                                          * fade to black by 12 blocks, so past that none is drawn (great caverns) */
                 if (npick[p] >= (p == PASS_WATER ? MAX_SUBMIT : most)) continue;
                 if (!faces_eye(q, v)) continue;
-                if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && v->dist > (IS_SMALL_PLANT_TEX(QUAD_TEX(q)) ? plant_dist : PLANT_DIST)) continue;   /* grass and
-                                                         * flowers: near only; 0.9: ferns; 1.9.2: Small plants sets how near */
+                if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && (IS_SMALL_PLANT_TEX(QUAD_TEX(q)) ? !plant_keep(q, v) : v->dist > PLANT_DIST)) continue;
+                                                         /* grass and flowers: near only; 0.9: ferns; 1.9: small plants thin out in the fog */
                 if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
-                if (!quad_view_in(&qview, &v->qb, q)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
+                if (!v->inside && !quad_view_in(&qview, &v->qb, q)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
                 picks[p][npick[p]].q = q;
                 picks[p][npick[p]].vi = (uint16_t)i;
                 npick[p]++;
@@ -394,7 +412,7 @@ static void sort_quads(int n, int dark, int most)
     }
 }
 
-static void draw_pass(int pass, int *budget)
+VX_HOT static void draw_pass(int pass, int *budget)
 {
     int i, k, last = -1, tk = 0, at = -1, last_far = 0, uvs = 6, lift;
     glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2) | POLY_FOG
@@ -1216,6 +1234,11 @@ static int draw_world(const Scene *sc)
     calm_on = 1;
 #endif
     plant_dist = sc->plant_reach > 0 && sc->plant_reach < 20 ? sc->plant_reach * sc->plant_reach : PLANT_DIST;   /* 1.9.2 */
+    {                                           /* 1.9: the small plants' fade, with the fog (Near: by 10 blocks) */
+        int far = sc->plant_reach > 0 && sc->plant_reach < 20 ? sc->plant_reach * 4 : (sc->auto_view ? view_auto.reach : DS_REACH(sc->w)) * 4;
+        plant_none_q = far * far;
+        plant_all_q = far * far * 9 / 16;
+    }
     if (sc->bright != shade_bright) make_shade(sc->bright);
     if (sc->in_water == 2) { sky[0] = 24; sky[1] = 8; sky[2] = 1; }
     else if (sc->in_water) { sky[0] = 2; sky[1] = 5; sky[2] = 12; }
