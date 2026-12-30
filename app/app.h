@@ -91,6 +91,11 @@ typedef struct {
 #define NOTE_SHOW 8
 typedef struct { fx32 x, y, z; uint8_t r, g, b, pad; } NoteFx;
 
+/* 1.9.8: the hand's place from the eye (right, up, back; 1/4096 blocks) and its turns about those, x first (65536 a turn).
+ * tool: what it holds is drawn turned over, its head to the left, and turned about its handle's end (texel 2, 14) */
+typedef struct { fx32 at[3]; int32_t turn[3]; uint8_t tool; } HandPose;
+#define HAND_TOOL 2340                    /* a tool's picture is this wide, 1/4096 blocks */
+
 typedef struct {
     int draw3d;
     World *w;
@@ -112,6 +117,7 @@ typedef struct {
     int held_worn;                    /* 1.6.5: and it is worn out: the hand holds its stub */
     int pull;                         /* 1.9.8: a held bow: 1 its string slack, 2..4 drawn (bow_pixels); 0 anything else */
     fx32 hand[3];                     /* 1.9.8: the hand moved from its place: right, up, back, in 1/4096 blocks */
+    HandPose pose;                    /* 1.9.8: where the hand is and how it's turned: swings, each tool its own */
     int swing;                        /* 0.7.3: how far through a swing the hand is, 0..4095; 0 = at rest */
     int fov;                          /* 0.7.4: field of view top to bottom, in degrees (the DSi keeps 70; 0.7.5: 20 zoomed) */
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */

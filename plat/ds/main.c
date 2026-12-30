@@ -879,18 +879,18 @@ static void draw_hand(const Scene *sc, int *budget)
     static const uint8_t face_shade[6] = { 4, 5, 2, 3, 0, 1 };
     static const MobBox ARM = { -2, -2, -12, 2, 2, 0, 27, 20, 15, 0 };
     const int K = BLOCK_V16 * 3 / 10;                  /* 0.3 of the size: one block of the hand's world, in v16 */
-    int s1 = fx_sin((uint16_t)(sc->swing * 8)), s2 = fx_sin((uint16_t)(sc->swing * 16));   /* 4096 = 1 */
+    const HandPose *hp = &sc->pose;                    /* 1.9.8 */
     int l = QUAD_LIGHT(world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)), sky_dim);
     int t = sc->held ? item_icon_tex(sc->held) : -1, f, k;
     if (*budget < 6) return;
-    if (s1 < 0) s1 = 0;
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(6));
     glPushMatrix();
     glLoadIdentity();
-    /* the same place as on PC, (0.56, -0.52, -0.72) blocks, times 0.3; f32 here: 1 block = 1024 */
-    glTranslatef32((K * (2294 - s1 / 4 + sc->hand[0])) >> 12, (K * (-2130 + s2 * 12 / 100 + sc->hand[1])) >> 12,
-                   (K * (-2949 - s1 / 5 + sc->hand[2])) >> 12);   /* 1.9.8: hand */
-    glRotateXi(-(s1 * 3641 >> 12));                    /* up to 40 degrees, 32768 a turn */
+    /* the same place as on PC, times 0.3; f32 here: 1 block = 1024; 32768 a turn */
+    glTranslatef32((K * (hp->at[0] + sc->hand[0])) >> 12, (K * (hp->at[1] + sc->hand[1])) >> 12, (K * (hp->at[2] + sc->hand[2])) >> 12);
+    if (hp->turn[1]) glRotateYi(hp->turn[1] / 2);
+    if (hp->turn[0]) glRotateXi(hp->turn[0] / 2);
+    if (hp->turn[2]) glRotateZi(hp->turn[2] / 2);
     if (t >= 0) {
         int S = K * 2 / 5;                             /* 0.4 of a block */
         glBindTexture(GL_TEXTURE_2D, tex_of(t));
@@ -918,10 +918,14 @@ static void draw_hand(const Scene *sc, int *budget)
         }
         if (sc->pull) glBindTexture(GL_TEXTURE_2D, bow_id(sc->pull));   /* 1.9.8 */
         else glBindTexture(GL_TEXTURE_2D, sc->held_worn && stub_id[sc->held - I_STICK] ? stub_id[sc->held - I_STICK] : icon_id[sc->held - I_STICK]);
-        glRotateYi(-1820);                             /* 20 degrees */
+        if (!hp->tool) glRotateYi(-1820);              /* 20 degrees */
         glBegin(GL_QUADS);
         GFX_COLOR = shade[0][l];
-        for (k = 0; k < 4; k++) {
+        if (hp->tool) for (k = 0; k < 4; k++) {        /* 1.9.8: turned over, about its handle's end */
+            int T = K * HAND_TOOL >> 12, x1 = T * 5 / 32, y0 = -T * 3 / 32;
+            glTexCoord2t16((16 - uvs[k][0]) << 4, uvs[k][1] << 4);
+            glVertex3v16(uvs[k][0] ? x1 : x1 - T, uvs[k][1] ? y0 : y0 + T, 0);
+        } else for (k = 0; k < 4; k++) {
             glTexCoord2t16(uvs[k][0] << 4, uvs[k][1] << 4);
             glVertex3v16((uvs[k][0] ? 1 : -1) * S, uvs[k][1] ? -S * 4 / 5 : S * 6 / 5, 0);
         }

@@ -1038,6 +1038,8 @@ static int harvestable(const BlockInfo *b, const ItemInfo *tool)
     return b->tier == 0 || (tool && tool->tool == b->tool && tool->tier >= b->tier);
 }
 
+int sim_can_mine(bid_t id, item_t held) { return harvestable(&BLOCKS[id], item_info(held)); }
+
 static uint16_t dig_need(const BlockInfo *b, const ItemInfo *tool)
 {
     uint32_t base = (uint32_t)b->hard * (harvestable(b, tool) ? 3u : 10u), speed = 1;

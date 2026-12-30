@@ -2,6 +2,7 @@
 #include "app.h"
 #include "audio.h"
 #include "move.h"
+#include "swing.h"
 #include "font.h"
 #include "pano.h"
 #include "pack.h"
@@ -102,7 +103,6 @@ static struct {
     uint32_t stalls;                                    /* 1.9: ticks the game waited for the land (the speed test counts them) */
     int stalled;                                        /* 1.9: this frame's tick waited for the land */
     uint32_t stream_us, stream_budget;                  /* 1.9: the DSi's last loading time, and the next one's budget */
-    int swing_ms;                     /* 0.7.3: time left in the hand's swing */
     int lid_ms;                       /* 1.9.8: how long the chest's screen has waited for its lid */
     fx32 px, py, pz;                  /* position one tick ago */
     int dragging, drag_x, drag_y;
@@ -1494,7 +1494,7 @@ static void start_game(void)
     A.up_ms = 10000; A.pick_item = 0;
     sim_init(&A.sim, A.save.meta.creative);
     fx_reset();                                         /* 0.9.6 */
-    move_reset(); hand_reset(); pose_reset();                         /* 1.9.8 */
+    move_reset(); hand_reset(); swing_reset(); pose_reset();                         /* 1.9.8 */
     A.latch = 0;
     A.bed_wait = 0;
     A.pick = -1;
@@ -1713,7 +1713,6 @@ static int notes_shown(NoteFx out[NOTE_SHOW])
     return n;
 }
 
-#define SWING_MS 300                    /* 0.7.3: one swing of the hand, as long as Beta's */
 
 /* 0.9.3: an achievement happened; it counts once its parent is earned, never in creative, and is kept at once */
 static void earn(int a)
@@ -1771,7 +1770,20 @@ static int step_sim(const SimIn *in)
         if (d < 16) rumble(100 - (int)d * 4, 400);
     }
     sound_listen(A.sim.pl.x, A.sim.pl.y + EYE_H, A.sim.pl.z);   /* 0.9.1: this tick's sounds, heard from the eye */
-    sound_events(A.sim.snd, A.sim.snd_n);
+    {                                                /* 1.9.8: a slow tool's quiet knock, and the clink of one that can't mine this */
+        SoundEv snd[SND_MAX];
+        int n = 0, wrong = A.sim.digging && !sim_can_mine(world_get(&A.w, A.sim.dig_x, A.sim.dig_y, A.sim.dig_z), sim_held(&A.sim));
+        for (i = 0; i < A.sim.snd_n && i < SND_MAX; i++) {
+            const SoundEv *e = &A.sim.snd[i];
+            int mine = e->id == SND_DIG && A.sim.digging && e->x == A.sim.dig_x && e->y == A.sim.dig_y && e->z == A.sim.dig_z;
+            if (mine && swing_quiet(&A.sim)) continue;
+            snd[n] = *e;
+            if (mine && wrong) snd[n].arg = SND_DIG_WRONG;
+            n++;
+        }
+        sound_events(snd, n);
+    }
+    swing_tick(&A.sim, ev);
     fx_tick(&A.w, &A.sim, fx_level());               /* 0.9.6: particles from what happened, read only */
     move_sounds(&A.w, &A.sim);                       /* 1.9.8: what opened or shut */
     hand_tick(&A.w, &A.sim, fx_level());
@@ -2767,8 +2779,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     move_extras(in, ms);                                /* 0.9.4: sprint, toggle sneak, pick block */
     if (in->pressed & K_BREAK) A.latch |= SIM_BREAK;
     if (in->pressed & K_PLACE) A.latch |= SIM_PLACE;
-    A.swing_ms = A.swing_ms > ms ? A.swing_ms - ms : 0;           /* 0.7.3: the hand swings on a hit or a place, and on and on while digging */
-    if ((in->pressed & (K_BREAK | K_PLACE)) || ((in->held & K_BREAK) && !A.swing_ms)) A.swing_ms = SWING_MS;
+    if (in->pressed & (K_BREAK | K_PLACE)) swing_press();   /* 0.7.3: the hand swings on a hit or a place, and on and on while digging */
 
     A.stalled = 0;                                      /* 1.9: set again if a tick waits; the next frame loads harder */
     A.tick_acc += ms > 250 ? 250 : ms;
@@ -2781,6 +2792,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     fx_move(&A.w, ms);                                  /* 0.9.6 */
     move_frame(&A.w, &A.sim, ms);                       /* 1.9.8 */
     hand_frame(&A.sim, ms, A.bobbing);
+    swing_frame(&A.sim, ms, A.tick_acc, (in->held & K_BREAK) != 0);
     pose_frame(&A.sim, ms);
 
     cx = floor_shift(fx_floor(A.sim.pl.x), 4);
@@ -5838,7 +5850,6 @@ void app_scene(Scene *s)
         s->nnotes = notes_shown(notes);
         s->notes = notes;
     }
-    s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
     s->fov = A.p.is_ds ? (A.spy ? 10 : A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
     if (A.spy && !A.p.is_ds) s->fov = 10;              /* 1.3: a spyglass (the Zoom key gives a quarter of the view) */
     if (!A.p.is_ds && !A.zoomed) s->fov += s->fov * A.fov_kick / 1000;   /* 0.9.4: up to a tenth wider while sprinting */
@@ -5852,6 +5863,7 @@ void app_scene(Scene *s)
         s->ey -= dip < 0 ? -dip : dip;
     }
     hand_scene(s);                                      /* 1.9.8: what it holds, and where it is */
+    swing_scene(s);
     s->bright = A.bright;
     s->show_hand = A.hand && !A.asleep;
     if (A.asleep) { s->has_target = 0; s->crack = 0; }

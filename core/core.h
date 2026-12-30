@@ -1117,6 +1117,7 @@ enum { SND_NONE, SND_STEP, SND_DIG, SND_BREAK, SND_PLACE, SND_HURT,
 enum { MAT_STONE, MAT_WOOD, MAT_GRAVEL, MAT_GRASS, MAT_SAND, MAT_GLASS, MAT_CLOTH, MAT_SNOW, MAT_METAL, MAT_COUNT };
 #define SND_MAX 32
 #define SND_DISC_STOP 255
+#define SND_DIG_WRONG 255                 /* 1.9.8: SND_DIG's arg for a block this tool can't mine. The app sets it, never the Sim */
 typedef struct { int32_t x, z; int16_t y; uint8_t id, arg; } SoundEv;
 int  sound_material(bid_t id);                    /* the MAT_* a block sounds like */
 /* 0.9: a note played this tick, for the screen to show (a jukebox's notes are drawn from its block entity) */
@@ -1258,6 +1259,7 @@ const char *realm_name(int realm);
 /* returns SIM_EV_* bits; SIM_EV_STALL (nothing changed) if the terrain is not there yet */
 uint32_t sim_step(World *w, Sim *s, const SimIn *in);
 int      mob_after_player(const Sim *s, const Mob *m);   /* 1.9.8: it goes for the player when near enough; for drawing */
+int      sim_can_mine(bid_t id, item_t held);   /* 1.9.8: 0 when it breaks slowly and leaves nothing: the wrong tool, or too soft a one */
 uint32_t sim_digest(const Sim *s);    /* hash + player + inventory + health, time and block entities */
 uint32_t sim_selftest(World *w);      /* scripted run, same number on every platform */
 uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optionally recorded to a file */
