@@ -520,6 +520,8 @@ typedef struct World {
     uint32_t damaged, newer;          /* saved sections that were unreadable / from a newer build */
     uint32_t vis_frame;               /* 0.7.5: stamp of the last world_cull */
     uint8_t  cull_off;                /* 0.7.5: the last world_cull could not run, so every section counts as seen */
+    uint8_t  cull_keep;               /* 1.9: world_cull keeps its answer while nothing it reads has changed (world_topo, the eye) */
+    const void *cull_c; uint32_t cull_serial, cull_topo; int16_t cull_sy; uint8_t cull_reach;
     LightJob *lj;                     /* 0.9.4: the light of the column being loaded in parts */
     Column  *hint;                    /* 0.9.4: the column world_column found last (a guess, checked on every use) */
     uint8_t  smooth;                  /* 0.9.7: smooth lighting (PC): faces whose corners differ are not merged */
@@ -572,6 +574,7 @@ int     world_mesh_near(World *w, int max_sections); /* 0.7.5: only the 3 x 3 co
 /* 0.7.5: which sections the eye can see into, walking out from its own section through open blocks
  * (cave culling). Render-only: the game itself never reads it. */
 void    world_cull(World *w, int32_t ex, int32_t ey, int32_t ez);
+extern uint32_t world_topo;           /* 1.9: goes up whenever a column comes or goes or a section's openings change */
 #define WORLD_SEEN(w, s) ((w)->cull_off || (s)->seen == (w)->vis_frame)
 int     world_point_seen(const World *w, int32_t x, int32_t y, int32_t z);
 

@@ -112,6 +112,7 @@ typedef struct {
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */
     int show_hand;                    /* 0.7.4: draw the hand */
     const BlockEnt *ents;             /* 0.8: ENT_MAX block entities (kind 0 = empty); signs carry their text */
+    const int16_t *decor; int ndecor; /* 1.9: which of them were signs and paintings (lately: check kind); NULL: look at all */
     int rain, thunder;                /* 0.9: 0..100, how hard it rains and storms now (they fade in and out over 5 s) */
     int fall;                         /* 0.9: what falls around the eye: 0 nothing (a desert), 1 rain, 2 snow */
     int bolt;                         /* 0.9: ticks left of a lightning strike's flash, 0 = none; it struck at bolt_x, bolt_y, bolt_z */
@@ -165,6 +166,7 @@ const char *app_username(void);       /* 1.2 */
 int  app_dirty(void);                 /* bit 0 top, bit 1 bottom changed (DS) */
 void app_suspend(void);               /* save now: lid close, focus loss, exit */
 void app_set_fps(int fps, int quads);
+int  app_idle(uint32_t us_left);          /* 1.9: the DSi's wait for the screen, used for loading; returns parts run */
 void app_prof_frame(uint32_t frame_us);   /* 1.9: the speed test: a frame's time, before the wait for the screen */
 Sim *app_sim(void);                   /* 0.7.3: for the tests */
 const Stats *app_stats(int all);      /* 0.9.7: for the tests: this world's statistics, or (all) every world's */
