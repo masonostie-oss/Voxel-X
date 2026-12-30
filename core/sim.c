@@ -450,7 +450,20 @@ static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
     for (i = 0; i < s->nticks; i++)
         if (s->tick[i].x == x && s->tick[i].z == z && s->tick[i].y == y) return;
-    if (s->nticks >= TICK_MAX) return;                 /* full: this one is skipped */
+    if (s->nticks >= TICK_MAX) {                       /* full: 1.9.8: near the player, the farthest waiting one gives up its
+                                                         * place. Half-done flows left behind all over a world used to fill the
+                                                         * list for good, and then no sand fell and no water ran anywhere */
+        int64_t far = 0;
+        int at = -1;
+        if (!in_area3(s, x, y, z, 0)) return;
+        for (i = 0; i < s->nticks; i++) {
+            int64_t dx = s->tick[i].x - fx_floor(s->pl.x), dz = s->tick[i].z - fx_floor(s->pl.z), dd = dx * dx + dz * dz;
+            if (dd > far && !in_area(s, s->tick[i].x, s->tick[i].z, 0)) { far = dd; at = i; }
+        }
+        if (at < 0) return;                            /* all of them near: this one is skipped */
+        memmove(&s->tick[at], &s->tick[at + 1], sizeof(s->tick[0]) * (size_t)(s->nticks - 1 - at));
+        s->nticks--;
+    }
     t = &s->tick[s->nticks++];
     t->x = x; t->z = z; t->y = (int16_t)y;
     t->wait = (uint16_t)d;                              /* 0: look at the block once it is near */

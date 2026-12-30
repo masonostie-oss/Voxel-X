@@ -10017,6 +10017,19 @@ static void test_known198(void)
     known_step(w, &s, &in, 5);
     CHECK(s.drop[0].k.count && s.drop[0].y == FXI(102) && fx_floor(s.drop[0].x) == 9, "1.9.8: with room above, on top as before");
 
+    /* 512 updates left waiting in far places: sand still falls and water still runs where you are */
+    known_floor(w, &s, &in);
+    known_step(w, &s, &in, 1);
+    s.nticks = 0;
+    for (i = 0; i < TICK_MAX; i++) { s.tick[i].x = 1000 + i; s.tick[i].y = 50; s.tick[i].z = 0; s.tick[i].wait = 0; }
+    s.nticks = TICK_MAX;
+    world_set(w, 12, 105, 12, B_SAND); world_set(w, 12, 104, 12, B_STONE);
+    sim_set_block(w, &s, 12, 104, 12, B_AIR);
+    sim_set_block(w, &s, 4, 101, 12, B_WATER);
+    known_step(w, &s, &in, 60);
+    CHECK(world_get(w, 12, 101, 12) == B_SAND && BLOCKS[world_get(w, 6, 101, 12)].liquid == LIQ_WATER && s.nticks <= TICK_MAX && s.nticks > TICK_MAX / 2,
+          "1.9.8: updates waiting far away never stop the ones near you");
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");
