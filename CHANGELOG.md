@@ -4,6 +4,15 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.8, things that move (built on its own branch, not on main yet)
+- **Water, lava, fire and portals move:** water runs, lava folds slowly, flames grow and sink, and a portal winds. Each step is made by the game from the block's own picture.
+- **Doors, trapdoors and gates swing** in a fifth of a second. You can walk through at once. One turned back halfway swings back from where it is.
+- **A chest's lid opens** before its screen does and comes down after, both halves of a large chest together. With a solid block on top it opens as before.
+- **The bow** has its string: slack after a shot, then drawn back in three steps as the next arrow gets ready.
+- **Your hand and the camera,** only with View bobbing on (Settings, Video): what you hold dips when you change it, food goes up to your mouth with crumbs, and landing dips the view a little, more from higher.
+- **Fixed:** half the ways a door could stand had its handle at the hinge.
+- Only the pictures change: the game plays the same, so replays and worlds do too. On the DSi six doors or lids move at once at most, those within 20 blocks; more just change. The DSi program is 22 KB bigger.
+
 ### 1.8.5, what 1.8 left out (2026-12-26)
 - **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
 - **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.
