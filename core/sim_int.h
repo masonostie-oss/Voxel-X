@@ -126,6 +126,7 @@ void     music_power(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id
 Arrow   *mob_arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from);   /* 0.9: for dispensers */
 uint32_t mobs_tick(World *w, Sim *s);                  /* creatures, arrows, spawning */
 int      mob_attack(World *w, Sim *s, uint32_t *ev);   /* the player's click: 1 if it hit a creature */
+uint32_t flare_fire(Sim *s);                           /* 1.9.8: the held signal flare goes up */
 uint32_t bow_shoot(Sim *s);                            /* the held bow: SIM_EV_SHOT, or 0 */
 uint32_t egg_throw(Sim *s);                            /* 0.6.1: the held egg */
 uint32_t fish_use(World *w, Sim *s);                   /* 0.8: the held fishing rod: cast, or reel in (SIM_EV_CAUGHT with a fish) */
@@ -150,6 +151,7 @@ int      rules_monster(int kind);                      /* a monster Peaceful tak
 int      rules_sleep_ambush(const Sim *s);            /* 1.8.2: something may wake you outside */
 int      rules_damage(const Sim *s, int dmg, int cause);   /* a hit on the player, scaled by the difficulty (0: none) */
 int      rules_armor_guards(int cause);                /* armour cuts it: everything but starving, as in Beta */
+int      rules_fall(fx32 d);                           /* 1.9.8: what a fall of d hurts */
 int      rules_starve_floor(const Sim *s);             /* the health starving stops at (0: it can kill) */
 void     rules_player_tick(Sim *s);                    /* Peaceful: slow healing, and food that never runs down */
 void     rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls);   /* after a creature moved: falls, drowning */

@@ -41,7 +41,7 @@ int note_instrument(const World *w, int32_t x, int32_t y, int32_t z)
     if (b == B_GLASS || b == B_GLOWSTONE) return INSTR_CLICKS;
     if (b == B_SAND || b == B_GRAVEL || b == B_SOUL_SAND) return INSTR_SNARE;
     if (!BLOCKS[id].solid || b == B_PUMPKIN || b == B_JACK_O_LANTERN) return INSTR_HARP;
-    if (BLOCKS[id].tool == TOOL_AXE) return INSTR_BASS;              /* wood */
+    if (BLOCKS[id].tool == TOOL_SAW) return INSTR_BASS;              /* wood */
     if (BLOCKS[id].tool == TOOL_PICK && b != B_IRON_BLOCK && b != B_GOLD_BLOCK && b != B_DIAMOND_BLOCK && b != B_ICE
         && b != B_IRON_DOOR && b != B_SPAWNER) return INSTR_BASS_DRUM;   /* stone */
     return INSTR_HARP;

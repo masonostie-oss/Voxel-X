@@ -58,6 +58,11 @@ const Land LANDS[LAND_ALL] = {
     [LAND_STONY_SHORE]      = { "Stony shore",      0,          0,   0,  0, { { 126, 176, 100 }, {  92, 152,  70 } }, BIOME_BEACH, MIX_BETA },
     [LAND_FROZEN_RIVER]     = { "Frozen river",     S,          0,   0,  0, { { 128, 172, 154 }, {  98, 150, 128 } }, BIOME_RIVER, MIX_BETA },
     [LAND_MUSHROOM_FIELDS]  = { "Mushroom fields",  G,          0,  40,  0, { {  96, 188,  70 }, {  70, 164,  44 } }, BIOME_PLAINS, MIX_BETA },
+    /* 1.9.8: terrain 12's: a green taiga where no snow falls, with stands of giants in it, an autumn wood, and the glacier */
+    [LAND_GREEN_TAIGA]      = { "Taiga",            G | W,     50, 120,  4, { { 104, 160,  92 }, {  74, 134,  72 } }, BIOME_TAIGA, MIX_SPRUCE },
+    [LAND_GIANT_TAIGA]      = { "Giant taiga",      G | W,     50, 150,  0, { { 100, 154,  88 }, {  70, 128,  68 } }, BIOME_TAIGA, MIX_PINE },
+    [LAND_SEASONAL]         = { "Seasonal forest",  G | W,     45, 130, 20, { { 162, 176,  70 }, { 188, 142,  44 } }, BIOME_SEASONAL_FOREST, MIX_FOREST },
+    [LAND_GLACIER]          = { "Glacier",          S,          0,   0,  0, { { 140, 178, 168 }, { 110, 156, 142 } }, BIOME_ICE_DESERT, MIX_BETA },
 };
 #undef S
 #undef W
@@ -65,3 +70,30 @@ const Land LANDS[LAND_ALL] = {
 #undef G
 
 const Land *land_of(int b) { return &LANDS[b >= 0 && b < LAND_ALL ? b : BIOME_PLAINS]; }
+
+/* 1.9.8: the blueprint's lands: fewer and bigger ones, with what used to be lands of their own as patches in them */
+int land_home(int b)
+{
+    switch (b) {
+    case LAND_SUNFLOWER_PLAINS: return BIOME_PLAINS;
+    case LAND_FLOWER_FOREST: case LAND_BIRCH_FOREST: case LAND_TALL_BIRCH: return BIOME_FOREST;
+    case BIOME_SEASONAL_FOREST: return LAND_SEASONAL;
+    case BIOME_RAINFOREST: case LAND_SPARSE_JUNGLE: case LAND_BAMBOO_JUNGLE: return LAND_JUNGLE;
+    case LAND_SAVANNA_PLATEAU: return BIOME_SAVANNA;
+    case LAND_WOODED_BADLANDS: case LAND_ERODED_BADLANDS: return LAND_BADLANDS;
+    case BIOME_TAIGA: case LAND_OLD_PINE: case LAND_OLD_SPRUCE: case BIOME_SNOWY: case BIOME_TUNDRA: return LAND_SNOWY_TAIGA;
+    case LAND_GIANT_TAIGA: return LAND_GREEN_TAIGA;
+    case BIOME_ICE_DESERT: case LAND_ICE_SPIKES: return LAND_GLACIER;
+    case LAND_GRAVELLY_HILLS: case LAND_WINDSWEPT_FOREST: case LAND_WINDSWEPT_SAVANNA: return LAND_WINDSWEPT_HILLS;
+    case BIOME_MOUNTAINS: case LAND_JAGGED_PEAKS: case LAND_FROZEN_PEAKS: case LAND_SNOWY_SLOPES: case LAND_GROVE: return LAND_STONY_PEAKS;
+    case BIOME_BEACH: case LAND_SNOWY_BEACH: case LAND_STONY_SHORE: case LAND_FROZEN_RIVER: return BIOME_RIVER;
+    default: return b >= 0 && b < LAND_ALL ? b : BIOME_PLAINS;
+    }
+}
+const char *land_name(int b)
+{
+    b = land_home(b);
+    return b == LAND_WINDSWEPT_HILLS ? "Highland crags" : b == LAND_STONY_PEAKS ? "Mountain peaks" : b == BIOME_RIVER ? "Rivers and coastlines"
+         : b == LAND_SNOWY_TAIGA ? "Snowy taiga and tundra" : b == LAND_GLACIER ? "Glacier and ice spikes" : b == LAND_MUSHROOM_FIELDS ? "Mushroom islands"
+         : LANDS[b].name;
+}

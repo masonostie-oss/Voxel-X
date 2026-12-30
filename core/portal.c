@@ -199,3 +199,11 @@ void portal_arrive(World *w, Sim *s)
     s->pl.vx = s->pl.vy = s->pl.vz = 0;
     s->fall_top = s->pl.y;
 }
+
+/* 1.9.8: the three realms' names on the screen (Mason, December 30). The Outer Realm comes in 4.0 */
+int realm_of(int32_t x) { return IN_NETHER(x) ? REALM_MOLTEN : REALM_SURFACE; }
+const char *realm_name(int realm)
+{
+    static const char *const NAME[3] = { "Surface Realm", "Molten Realm", "Outer Realm" };
+    return NAME[realm >= 0 && realm < 3 ? realm : 0];
+}

@@ -12,16 +12,19 @@
 #define SEC_CELLS    4096
 #define WORLD_SECS_Y 8
 #define WORLD_H      128            /* the height of worlds made before 1.6 (y 0 to 127) */
-/* 1.2.3: the engine holds and saves worlds up to 384 tall. 1.6.2: tall worlds play in y -96 to 287 (sections -6 to 17);
+/* 1.2.3: the engine holds and saves worlds up to 384 tall (1.9.8: 400). 1.6.2: tall worlds play in y -96 to 287 (sections
+ * -6 to 17), and terrain 12's to 303 (18);
  * each world plays from World.y0 to World.y1 - 1 (W_Y0, W_Y1), sections W_SY0 to W_SY1 - 1, and a column's sections
  * outside that are absent (NULL). Worlds made before 1.6 keep 0 to 127 */
 #define SEC_BELOW    6              /* engine sections below y 0 (1.6.2: was 4) */
-#define SECS_TALL    24             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
+#define SECS_TALL    25             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
 #define TALL_MIN_Y   (-SEC_BELOW * SEC_N)
 #define TALL_H       (SECS_TALL * SEC_N)
 #define SEC_BIT(sy)  (1u << ((sy) + SEC_BELOW))   /* 1.2.3: a section's bit in Column.unsaved */
 #define TALL_Y0      (-96)          /* 1.6.2: tall new worlds' lowest block and their height */
 #define TALL_HEIGHT  384
+#define HEIGHT_OF(gen) ((gen) >= 12 ? 400 : (gen) >= GEN_TALL ? TALL_HEIGHT : WORLD_H)   /* 1.9.8: a terrain's whole height, from Y0_OF */
+#define Y0_OF(gen)   ((gen) >= GEN_TALL ? TALL_Y0 : 0)
 #define GEN_TALL     9              /* 1.6.2: worlds on this terrain and newer are made tall */
 #define W_Y0(w)      ((w)->y0)      /* 1.6.2: a world's lowest y, and one past its highest */
 #define W_Y1(w)      ((w)->y1)
@@ -29,8 +32,9 @@
 #define W_SY1(w)     ((w)->y1 >> 4)
 #define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
 #define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
-#define SEA_LEVEL    63
-#define GEN_VERSION  11               /* the newest terrain; 1.8.4: 11, terrain 10's land with igloos in it; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
+#define SEA_LEVEL    63             /* terrains 1 to 11 */
+#define SEA_OF(gen)  ((gen) >= 12 ? 75 : SEA_LEVEL)   /* 1.9.8: each world's own, by the terrain it saves */
+#define GEN_VERSION  12               /* the newest terrain; 1.9.8: 12, mountain ranges and frozen seas; 1.8.4: 11, terrain 10's land with igloos in it; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
                                        * 1.6: 9, tall, y -96 to 287 (GEN_TALL). 1.7: 10, terrain 9's land with about 40 lands.
                                        * Later terrains: the menu scene
@@ -122,6 +126,7 @@ enum {
     B_POWDER_SNOW,                                     /* 1.7.6: snow you sink into */
     B_CAMPFIRE, B_CAMPFIRE_OUT,                        /* 1.8.2: sets your spawn; water puts it out */
     B_GRAVE,                                           /* 1.8.4: what you carried when you died; it can't be broken */
+    B_RUBY_ORE, B_TUNGSTEN_ORE,                        /* 1.9.8: both only in shale, deep down */
     B_COUNT
 };
 enum {
@@ -194,6 +199,7 @@ enum {
     T_POWDER_SNOW,                                     /* 1.7.6 */
     T_CAMPFIRE_TOP, T_CAMPFIRE_OUT_TOP, T_CAMPFIRE_SIDE,   /* 1.8.2 */
     T_GRAVE, T_GRAVE_TOP,                              /* 1.8.4 */
+    T_RUBY_ORE, T_TUNGSTEN_ORE,                        /* 1.9.8 */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -283,7 +289,8 @@ bid_t tall_upper(bid_t b);                                                      
 enum { TS_JUNGLE, TS_JUNGLE_BIG, TS_ACACIA, TS_DARK_OAK, TS_DARK_OAK_BIG,
        TS_GIANT_SPRUCE, TS_GIANT_PINE,                 /* 1.7.5: on 2 by 2 trunks, in old spruce and pine forests (and four saplings) */
        TS_FALLEN_OAK, TS_FALLEN_BIRCH, TS_FALLEN_SPRUCE, TS_FALLEN_JUNGLE,   /* 1.7.5: a log on its side by its stump */
-       TS_ICE_SPIKE, TS_BOULDER };                     /* 1.7.5: not trees, but placed as trees are */
+       TS_ICE_SPIKE, TS_BOULDER,                       /* 1.7.5: not trees, but placed as trees are */
+       TS_TALL_SPRUCE, TS_TALL_PINE };                 /* 1.9.8: the giants again, their tops grown over (terrain 12) */
 enum { TP_LEAF, TP_LOG, TP_BRANCH, TP_ROOT };
 typedef void (*TreePut)(void *ctx, int x, int y, int z, bid_t id, int how);
 void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ctx);   /* h: the ground under it */
@@ -601,6 +608,8 @@ int  gen_section_step(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bi
 int  gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* 0.9.4: nonzero if it may hold a light-giving block */
 int  gen_height(uint64_t seed, int32_t x, int32_t z);              /* version 1 ground height */
 int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground height for that version */
+int  gen_top(uint64_t seed, int gen, int32_t x, int32_t z, int *ice);   /* 1.9.8: the highest thing you'd see from above there, trees and
+                                       * plants aside: the ground, the sea, or what floats on it (ice: 0 none, 1 flat, 2 snowed over or an iceberg) */
 enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, BIOME_OCEAN, BIOME_COUNT };
 int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 biome */
 /* 0.9.5: terrain 6's Beta biomes, after the five it shares with version 2 (plains, forest, desert, mountains and ocean;
@@ -615,7 +624,9 @@ enum { LAND_MEADOW = BIOME_ALL, LAND_SUNFLOWER_PLAINS, LAND_FLOWER_FOREST, LAND_
        LAND_BADLANDS, LAND_WOODED_BADLANDS, LAND_ERODED_BADLANDS, LAND_SNOWY_TAIGA, LAND_OLD_PINE, LAND_OLD_SPRUCE,
        LAND_ICE_SPIKES, LAND_GROVE, LAND_SNOWY_SLOPES, LAND_WINDSWEPT_HILLS, LAND_GRAVELLY_HILLS, LAND_WINDSWEPT_FOREST,
        LAND_JAGGED_PEAKS, LAND_FROZEN_PEAKS, LAND_STONY_PEAKS, LAND_SNOWY_BEACH, LAND_STONY_SHORE, LAND_FROZEN_RIVER,
-       LAND_MUSHROOM_FIELDS, LAND_ALL };
+       LAND_MUSHROOM_FIELDS,
+       LAND_GREEN_TAIGA, LAND_GIANT_TAIGA, LAND_SEASONAL, LAND_GLACIER,   /* 1.9.8: terrain 12's own */
+       LAND_ALL };
 /* 1.7.2: the trees a land grows (terrain 10): Beta's lands keep their own ways (MIX_BETA) */
 enum { MIX_BETA, MIX_OAK, MIX_FOREST, MIX_BIRCH, MIX_TALL_BIRCH, MIX_DARK, MIX_JUNGLE, MIX_BAMBOO, MIX_ACACIA, MIX_SPRUCE,
        MIX_PINE, MIX_MIXED };
@@ -633,6 +644,8 @@ typedef struct {
 } Land;
 extern const Land LANDS[LAND_ALL];
 const Land *land_of(int b);           /* any number: an unknown one is the Plains */
+int  land_home(int b);                /* 1.9.8: the big land that terrain 12 counts this one a patch of (itself if it is one) */
+const char *land_name(int b);         /* 1.9.8: that big land's name */
 int  biome_snowy(int b);                                          /* 0.9.5: snow falls and still water freezes */
 int  biome_dry(int b);                                            /* 0.9.5: no rain or snow */
 int  biome_wolves(int b);                                         /* 0.9.5: wolves can spawn */
@@ -676,7 +689,7 @@ void light_column(World *w, Column *c);            /* the whole column's light i
 void light_column_once(World *w, Column *c);       /* 0.9.4: 0.9.3's one-go pass, for the tests to check against */
 /* 0.9.4: a new column's light in steps of work units (about a microsecond of the DSi's time each). The column stays
  * unloaded until its last step, which crosses the borders in one go (about LIGHT_BORDER_UNITS) and loads it */
-#define LIGHT_FRESH 0x1000000                      /* in lamps: the column's light is not set yet (a new column); 1.6.2: past 24 bits */
+#define LIGHT_FRESH 0x40000000                     /* in lamps: the column's light is not set yet (a new column); 1.6.2: past the sections' bits */
 #define LIGHT_ALL   0xFFFFFF                       /* every section: a bit for each of the column's sections, from its lowest */
 #define LIGHT_BORDER_UNITS 2500
 int    light_begin(World *w, Column *c, int lamps); /* lamps: sections to look for lamps in; returns units used */
@@ -774,23 +787,24 @@ int  player_overlaps_block(const Player *p, int32_t x, int32_t y, int32_t z);
 typedef uint16_t item_t;
 enum {
     I_STICK = 512, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_APPLE,
-    I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_SWORD,
-    I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_SWORD,
-    I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_SWORD,
+    I_WOOD_PICK, I_WOOD_SAW, I_WOOD_SHOVEL, I_WOOD_SWORD,
+    I_COPPER_PICK, I_COPPER_SAW, I_COPPER_SHOVEL, I_COPPER_SWORD,
+    I_IRON_PICK, I_IRON_SAW, I_IRON_SHOVEL, I_IRON_SWORD,
     I_GOLD_INGOT, I_DIAMOND, I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET,   /* 0.5 */
-    I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_SWORD,
-    I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD,
+    I_TUNGSTEN_PICK, I_TUNGSTEN_SAW, I_TUNGSTEN_SHOVEL, I_TUNGSTEN_SWORD,
+    I_DIAMOND_PICK, I_DIAMOND_SAW, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_LEATHER, I_FEATHER, I_STRING, I_BONE,   /* 0.6 */
-    I_ARROW, I_GUNPOWDER, I_BOW, I_FLINT,
+    I_ARROW, I_FLARE, I_BOW, I_FLINT,
     I_SHEARS, I_EGG, I_MILK_BUCKET, I_SADDLE, I_SLIMEBALL, I_INK_SAC,   /* 0.6.1 */
     I_REDSTONE, I_FLINT_STEEL, I_GLOWSTONE_DUST,                        /* 0.7 */
     I_PAPER, I_SUGAR, I_BOWL, I_MUSHROOM_STEW, I_CLAY_BALL, I_BRICK, I_LAPIS, I_SNOWBALL,   /* 0.7.1 */
-    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS,   /* armor: 5 kinds, 4 pieces each, in this order */
-    I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS,
+    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS,   /* 1.9.8: clothes; then armor: 5 materials, 4 pieces each, in this order */
+    I_WOOD_HELMET, I_WOOD_CHEST, I_WOOD_LEGS, I_WOOD_BOOTS,
+    I_COPPER_HELMET, I_COPPER_CHEST, I_COPPER_LEGS, I_COPPER_BOOTS,
     I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS,
-    I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS,
+    I_TUNGSTEN_HELMET, I_TUNGSTEN_CHEST, I_TUNGSTEN_LEGS, I_TUNGSTEN_BOOTS,
     I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS,
-    I_WOOD_HOE, I_STONE_HOE, I_IRON_HOE, I_GOLD_HOE, I_DIAMOND_HOE,                   /* 0.8: home and farming */
+    I_GOLD_CROWN,                                                       /* 1.9.8: guards as little as a wooden helmet; Raiders respect it from 4.0 */
     I_SEEDS, I_WHEAT, I_BREAD, I_BOOK, I_FISHING_ROD, I_RAW_FISH, I_COOKED_FISH, I_GOLDEN_APPLE,
     I_COMPASS, I_CLOCK, I_MAP,
     I_ROSE_RED, I_CACTUS_GREEN, I_PURPLE_DYE, I_CYAN_DYE, I_LIGHT_GRAY_DYE, I_GRAY_DYE, I_PINK_DYE,   /* dyes */
@@ -803,18 +817,20 @@ enum {
     I_SWEET_BERRIES,                                                    /* 1.7.4 */
     I_VENISON, I_COOKED_VENISON, I_POWDER_SNOW_BUCKET,                  /* 1.7.6 */
     I_FANG, I_GOLD_NUGGET, I_SPOILED_MEAT,                              /* 1.8.3: the Vampire's, and a zombie's */
+    I_RUBY, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT,                           /* 1.9.8 */
     I_END
 };
-enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
+enum { TOOL_NONE, TOOL_PICK, TOOL_SAW, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR };   /* 0.7.1: armor (tier = its slot, speed = its material: 0 leather, 1 wood .. 5 diamond) */
+enum { TIER_WOOD = 1, TIER_COPPER, TIER_IRON, TIER_TUNGSTEN, TIER_DIAMOND };   /* 1.9.8 */
 #define ARMOR_N 4                     /* helmet, chestplate, leggings, boots */
 #define SLOT_ARMOR 40                 /* screen slots 40..43: what the player wears */
 typedef struct {
     const char *name, *id_name;
     uint8_t stack;        /* most in one slot */
-    uint8_t tool, tier;   /* TOOL_*, 1 wood or gold, 2 stone, 3 iron, 4 diamond */
+    uint8_t tool, tier;   /* TOOL_*, TIER_* */
     uint8_t speed;        /* digging speed with the right block, hand = 1 */
     uint16_t uses;        /* 0 = never wears out */
-    uint8_t food;         /* hunger it fills when eaten (half drumsticks) */
+    uint8_t food;         /* points of food it gives when eaten, of 100 (before 1.9.8: half drumsticks, of 20) */
     uint8_t burn_pad;
     uint16_t burn;        /* furnace fuel, ticks */
     item_t smelt;         /* what a furnace makes of it, 0 = nothing */
@@ -826,12 +842,15 @@ const char *item_id_name(item_t it);
 int  dye_color(item_t it);                        /* 0.8: the wool colour (0..15) a dye gives, -1 if not a dye */
 int  item_icon_tex(item_t it);                    /* block texture for block items, else -1 */
 void item_icon(item_t it, uint16_t out[256]);     /* 16x16 icon for plain items */
+void item_armor_icon(item_t it, int stage, uint16_t out[256]);   /* 1.9.8: armor, copper by how worn it is */
+void armor_rgb(item_t it, int stage, uint8_t rgb[3]);
 void item_stub_icon(item_t it, uint16_t out[256]);   /* 1.6.4: the same item worn out */
 /* 1.6.4: a tool or armour worn all the way: it stays, and works as a bare hand (or protects nothing) until repaired */
 #define SLOT_WORN(k) ((k)->count && item_info((k)->item) && item_info((k)->item)->uses && (k)->used >= item_info((k)->item)->uses)
 
 /* a stack of items; used = wear on a tool */
 typedef struct { item_t item; uint8_t count, pad; uint16_t used; } Slot;
+int copper_stage(const Slot *k);      /* 1.9.8: how green a piece of copper armor has turned, 0..3 */
 #define INV_N    36                   /* slots 0..8 are the hotbar */
 #define HOTBAR_N 9
 typedef struct { Slot s[INV_N]; uint8_t sel; } Inventory;
@@ -968,10 +987,10 @@ enum { RULE_MONSTERS, RULE_KEEP, RULE_AMBUSH, RULE_GRIEF, RULE_HUNGER, RULE_FIRE
 extern const uint8_t RULE_START[RULE_N];          /* 1, 0, 1, 1, 1, 1, 1: as the game always was */
 enum { SAY_NONE, SAY_SPAWN_SET, SAY_SPAWN_RISK, SAY_FIRE_OUT, SAY_SLEEP_SAFE, SAY_SLEEP_RISK, SAY_AMBUSH,   /* 1.8.2 */
        SAY_GRAVE_BACK, SAY_GRAVE_FULL, SAY_FROST, SAY_GRAVE_MADE };   /* 1.8.4: everything back from a grave, or not all of it; a Frost Construct made */
-#define SLEEP_TICKS 100                               /* 1.8.2: 5 seconds asleep, then morning */
+#define SLEEP_TICKS 100                               /* 1.8.2: 5 seconds asleep, then morning (1.9.8: the night races past in them) */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER, OPEN_STONECUTTER };   /* 1.4.1: a stonecutter's recipes */   /* 0.9: a dispenser's 9 slots */
-#define HEALTH_MAX 20
-#define FOOD_MAX   20
+#define HEALTH_MAX 100                /* 1.9.8: health, food and armor run from 0 to 100 (were 20 half hearts) */
+#define FOOD_MAX   100
 #define DROP_MAX   64
 /* an item stack lying in the world */
 typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Drop;
@@ -1020,7 +1039,7 @@ typedef struct {
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
-enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing bobber */
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER, ARROW_FLARE };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing bobber */
 /* 0.8: a fishing bobber is an Arrow too. pad says where it is: BOB_FLYING, BOB_GROUND (lying where it landed) or
  * BOB_WATER (bobbing on water). There it no longer moves, so vx counts the ticks until a fish bites and vz the ticks
  * left of the bite, when a reel-in catches it (the bobber dips while vz > 0) */
@@ -1028,6 +1047,7 @@ enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
 #define BOBBER_BITING(a) ((a)->from == ARROW_BOBBER && (a)->pad == BOB_WATER && (a)->vz > 0)
 #define ARROW_KIND_DESERT 2             /* 1.8.3: pad of a desert skeleton's arrow (food heals nothing for a while) */
 #define ARROW_KIND_SNOW 3               /* 1.8.3: and a snow skeleton's (slows) */
+#define FLARE_TICKS 700                 /* 1.9.8: how long a signal flare burns; its pad is 1 once it hangs */
 #define ARROW_FROST 4                   /* 1.8.4: and a snowball a Frost Construct threw (it never hits another one) */
 #define ARROW_DISPENSED 1               /* 0.9.1: pad of an arrow, snowball or egg a dispenser shot: it hits the player too,
                                           * and no creature takes it for the player's */
@@ -1124,7 +1144,7 @@ typedef struct {
     uint8_t   port_cool;              /* ticks before a portal can take the player again */
     uint8_t   port_build;             /* 1: just went through; find or build the portal on this side once the land is in */
     Slot      armor[ARMOR_N];         /* 0.7.1: helmet, chestplate, leggings, boots */
-    uint8_t   armor_carry;            /* damage armor took off, in 25ths, carried to the next hit */
+    uint8_t   armor_carry;            /* damage armor took off, in 125ths, carried to the next hit */
     uint8_t   has_bed;                /* 0.8: slept in a bed, so the player comes back to life there while it stands */
     int32_t   bed_x, bed_y, bed_z;    /* that bed's foot */
     uint16_t  map_next;               /* 0.8.3: maps handed out so far; a map stack's used is its number + 1 (map_0 is 1), 0 = blank */
@@ -1165,13 +1185,14 @@ typedef struct {
     uint8_t   sleeping;               /* 1.8.2: ticks asleep (0 awake); at SLEEP_TICKS it is morning (packed, saved and hashed) */
     uint8_t   spawn_fire;             /* 1.8.2: has_bed's spot is a campfire, not a bed (packed, saved and hashed) */
     uint8_t   ambush;                 /* 1.8.2: something waits to wake the player outside (packed, saved and hashed) */
-    uint16_t  soft_hit;               /* 1.8.2: ticks left in which a monster's hit costs half a heart and can't kill */
+    uint16_t  soft_hit;               /* 1.8.2: ticks left in which a monster's hit costs AMBUSH_HURT and can't kill */
     uint8_t   say;                    /* 1.8.2: SAY_*: this tick's word to the player (not saved, packed or hashed) */
     uint16_t  fx_hunger, fx_slow, fx_noheal;   /* 1.8.3: ticks left: hungry, slowed, no healing from food (packed, saved, hashed) */
     uint8_t   rules[8];               /* 1.8.3: World settings, RULE_* (packed, saved; hashed when not as they start) */
     uint8_t   has_grave;              /* 1.8.4: the newest grave, shown on the map and the death screen (packed, saved, hashed) */
     int32_t   grave_x, grave_y, grave_z;
     int32_t   stood_x, stood_y, stood_z;   /* 1.8.4: the last safe ground stood on, for a grave (packed, saved; not hashed) */
+    uint32_t  sleep_from;             /* 1.9.8: the world time the player fell asleep (packed and saved; hashed while asleep) */
     uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
@@ -1193,11 +1214,17 @@ int      music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, c
                                                                * block or jukebox at x,y,z; 0 if it is neither */
 int      sim_compass(const Sim *s, int32_t *x, int32_t *z);   /* 1.8.4: where a compass points: your bed or campfire, else the start;
                                                                * in the Ashlands the nearest portal you know. 0: nowhere (it spins) */
-int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
+int      sim_armor_piece(const Sim *s, int i);   /* 1.9.8: one worn piece's part of that */
+int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..100 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
 int      sim_ready(const World *w, const Sim *s);
+uint32_t sim_sleep_end(const Sim *s);  /* 1.9.8: the world time a sleep ends at (while s->sleeping) */
+/* 1.9.8: the three realms, by the x a thing is at. Names on the screen only: saves and code keep nether */
+enum { REALM_SURFACE, REALM_MOLTEN, REALM_OUTER };      /* the Outer Realm comes in 4.0 */
+int         realm_of(int32_t x);
+const char *realm_name(int realm);
 /* returns SIM_EV_* bits; SIM_EV_STALL (nothing changed) if the terrain is not there yet */
 uint32_t sim_step(World *w, Sim *s, const SimIn *in);
 int      mob_after_player(const Sim *s, const Mob *m);   /* 1.9.8: it goes for the player when near enough; for drawing */
@@ -1215,7 +1242,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 1 + MOB_MAX * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
                         + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
-                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8 + 25)   /* 1.8.4: the grave, where you last stood. 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8 + 25 + 4)   /* 1.8.4: the grave, where you last stood. 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -1240,7 +1267,9 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    22            /* the block/item set this build knows (22: 1.9 chests and the rest far away wait in the commit, so 1.8 opens these worlds read-only; 21: 1.8 creatures wait far away in the commit, so 1.7.7 opens these worlds read-only; 20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_OLDEST     24            /* 1.9.8: the rules changed too much to take older worlds along (Mason, December 30: old worlds stay
+                                       * as they are, and open in the version that made them): one before this doesn't open and isn't touched */
+#define DATA_VERSION    24            /* the block/item set this build knows (24: 1.9.8 five materials, the saw, no TNT; 23: 1.9.8 health, food and armor from 0 to 100; 22: 1.9 chests and the rest far away wait in the commit, so 1.8 opens these worlds read-only; 21: 1.8 creatures wait far away in the commit, so 1.7.7 opens these worlds read-only; 20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))
@@ -1278,6 +1307,7 @@ struct Save {
     WorldMeta meta;
     int       readonly;               /* made by a newer build: never write */
     int       too_new;                /* set when save_open refused for that reason */
+    int       too_old;                /* 1.9.8: and for this one: from before DATA_OLDEST */
     int       full;                   /* 1.2.1: the last checkpoint failed for lack of room (1.2.3: memory) for its regions */
     int       unsafe;                 /* a compaction could not be committed: reopen before saving */
     uint32_t  seq;                    /* id of the next checkpoint */

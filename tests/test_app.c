@@ -518,14 +518,14 @@ static void test_menus12(const Platform *p)
         tap(150, 36);                                /* Name */
         for (i = 0; i < 8; i++) tap(172, 154);
         type_ds("lake 7"); tap(222, 17);
-        tap(120, 126);                               /* Seed: the number pad */
+        tap(120, 103);                               /* Seed: the number pad */
         for (i = 0; i < 9; i++) tap(60, 38 + 3 * 36 + 16);   /* Del */
         tap(128, 54); tap(195, 54); tap(61, 90);     /* 2 3 4 */
         tap(222, 17);
     } else {
         for (i = 0; i < 8; i++) press(K_BACK);
         type("lake7");
-        tap(100, 126);                               /* Seed */
+        tap(100, 103);                               /* Seed */
         for (i = 0; i < 9; i++) press(K_BACK);
         type("2x34");                                /* numbers only */
     }
@@ -546,12 +546,11 @@ static void test_menus12(const Platform *p)
     CHECK(sc.w->seed != 234);
     press(K_PAUSE);
     tap(128, 158);
-    /* Terrain: Default is the newest (above), Beta the first */
+    /* 1.9.8: no Terrain row: Beta and Classic lands are off the list for now, so every new world is the newest */
     create_open();
-    tap(is_ds ? 217 : 161, 103);
     create_go();
     load_world();
-    CHECK(app_world_info("build/t_app/saves", "world3", &wi) && wi.m.gen_version == 1 && sc.w->gen == 1);
+    CHECK(app_world_info("build/t_app/saves", "world3", &wi) && wi.m.gen_version == GEN_VERSION && sc.w->gen == GEN_VERSION);
     press(K_PAUSE);
     tap(128, 158);
     /* 1.8.3: World settings, from the New World screen and from the pause menu */
@@ -733,14 +732,14 @@ static void test_sound091(void)
     in.held = 0;
     CHECK(world_get(w, 8, 101, 4) == B_AIR && n == 1 && arg == MAT_WOOD && k >= 2);
     s.pl.y = FXI(110); s.fall_top = s.pl.y;                 /* a fall that hurts */
-    CHECK(snd_run(w, &s, &in, 40, SND_HURT, NULL) >= 1 && s.health < 20);
+    CHECK(snd_run(w, &s, &in, 40, SND_HURT, NULL) >= 1 && s.health < 100);
     world_set(w, 20, 101, 20, B_AIR);                       /* TNT, well away: the fuse, then the blast */
     CHECK(tnt_prime(w, &s, 20, 101, 20, 10));
     CHECK(snd_seen(&s, SND_FUSE, NULL) == 1);
     CHECK(snd_run(w, &s, &in, 30, SND_EXPLODE, NULL) == 1);
     /* a note block on stone is a bass drum; on planks, a bass */
     s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0;
-    s.fall_top = s.pl.y; s.health = 20;
+    s.fall_top = s.pl.y; s.health = 100;
     sim_set_block(w, &s, 8, 101, 6, B_NOTE_BLOCK);
     memset(&s.inv.s[0], 0, sizeof(Slot));
     snd_run(w, &s, &in, 2, 0, NULL);
@@ -756,7 +755,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0xD4177FCFu);   /* 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x4BB011F0u);   /* 1.9.8: was D4177FCF, health and damage count to 100 and new ores moved state ids. 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -1471,6 +1470,11 @@ static void test_controls092(const Platform *p)
     pad_press(PAD_RIGHT); CHECK(s->inv.sel == (sel + 1) % HOTBAR_N);
     pad_press(PAD_LEFT); CHECK(s->inv.sel == sel);
     s->inv.s[sel].item = B_DIRT; s->inv.s[sel].count = 5; s->inv.s[sel].used = 0;
+    {                                                /* on open, level ground, wherever this world began */
+        World *w = (World *)sc.w;
+        int32_t X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z), a, b, c;
+        for (c = -4; c <= 4; c++) for (a = -4; a <= 4; a++) for (b = -1; b <= 3; b++) world_set(w, X + a, Y + b, Z + c, b < 0 ? B_DIRT : B_AIR);
+    }
     s->pl.pitch = -8000;                             /* look at the ground ahead */
     pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(sc.has_target);
@@ -1514,10 +1518,10 @@ static void test_controls092(const Platform *p)
     printf("controller items screen ok\n");
 
     /* hurt: a fall shakes the controller */
-    s->health = 20;
+    s->health = 100;
     s->pl.y += FXI(12);
-    for (i = 0; i < 300 && s->health >= 20; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
-    CHECK(s->health < 20 && app_rumble() > 0);
+    for (i = 0; i < 300 && s->health >= 100; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK(s->health < 100 && app_rumble() > 0);
     for (i = 0; i < 40; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(app_rumble() == 0);
     printf("controller rumble ok\n");
@@ -2067,7 +2071,7 @@ static void test_fx096(const Platform *p)
     s2 = sc;
     s2.mobs = mobs;
     s2.drops = NULL;
-    mobs[0].kind = MOB_PIG; mobs[0].health = 10;
+    mobs[0].kind = MOB_PIG; mobs[0].health = 50;
     mobs[0].b.x = app_sim()->pl.x + FXI(2); mobs[0].b.y = app_sim()->pl.y; mobs[0].b.z = app_sim()->pl.z;
     while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y), fx_floor(mobs[0].b.z)) != B_AIR) mobs[0].b.y += FX_ONE;
     while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y) - 1, fx_floor(mobs[0].b.z)) == B_AIR) mobs[0].b.y -= FX_ONE;
@@ -2365,6 +2369,7 @@ static void test_looks097(const Platform *p)
     /* a wall 6 x 6 high in the air, facing north; a Sim of the test's own stands in front */
     sim_init(&ts, 0);
     ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by - 2); ts.pl.z = FXI(bz - 5) + 2048;
+    ts.area_cx = bx >> 4; ts.area_cz = bz >> 4;       /* wherever this world began */
     for (k = 0; k < 6; k++) for (i = 0; i < 6; i++) world_set(w, bx + i, by + k, bz, B_STONE);
     memset(&r, 0, sizeof(r));
     r.hit = 1; r.x = bx + 2; r.y = by + 2; r.z = bz; r.px = bx + 2; r.py = by + 2; r.pz = bz - 1;
@@ -2558,7 +2563,7 @@ static void test_stores097(const Platform *p)
     SimIn in;
     Input key;
     char path[96];
-    int32_t bx, bz, y0 = 110, x, y;
+    int32_t bx, bz, y0 = 130, x, y;
     int i, found, lo, hi, clip0 = app_text_clipped(NULL);
     uint32_t ev, day;
     (void)p;
@@ -2682,6 +2687,7 @@ static void test_stores097(const Platform *p)
         in.press = 0;
     }
     CHECK(state_base(world_get(w, bx, y0 + 1, bz + 1)) != B_CHEST);
+    in.held = 0;                                     /* or a leaf behind it would go next */
     for (i = 0; i < 10; i++) sim_step_stats(w, &s, &in, &st, &st2);
     eb = sim_ent(&s, bx + 1, y0 + 1, bz + 1);
     CHECK(stores_total(&s, B_COBBLE) == found && stores_total(&s, B_SAND) == 0 && eb && eb->s[4].count == 33);
@@ -2829,7 +2835,7 @@ static void item_screens(void)
     at_table(w, s);
     frame(NULL);
     tap(80, 75);                                     /* the axe beside it, then back */
-    CHECK(app_item_shown() == I_IRON_AXE && !inv_count(&s->inv, I_IRON_AXE));
+    CHECK(app_item_shown() == I_IRON_SAW && !inv_count(&s->inv, I_IRON_SAW));
     tap(60, 75);
     CHECK(!inv_count(&s->inv, I_IRON_PICK));
     tap(60, 75);
@@ -2965,6 +2971,78 @@ static void test_speedtest19(const Platform *p)
     printf("speed test ok\n");
 }
 
+/* 1.9.8: the bars of 100, what stands on the screen while the night goes by, and the realms' names */
+static int bar_len(const Canvas *c, int x, int y, int from_right)   /* how many of the 80 pixels are lit, on the bar's middle row */
+{
+    int i, n = 0;
+    for (i = 0; i < 80; i++) {
+        uint16_t p = c->px[(y + 3) * c->w + x + (from_right ? 79 - i : i)];
+        int lum = (p & 31) + (p >> 5 & 31) + (p >> 10 & 31);
+        if ((from_right ? 79 - i : i) % 8 && lum > 24) n = i + 1;
+    }
+    return n;
+}
+static void test_bars198_app(const Platform *p)
+{
+    Sim *s;
+    int i, hx = is_ds ? 256 - 91 : 38, fx = is_ds ? hx : 38 + 180 - 88, hy = is_ds ? 3 : 161, fy = is_ds ? 12 : 161, ay = is_ds ? 21 : 152;
+    int skies = 0, shut = 0, back = 0, n, first;
+    uint32_t was;
+    app_init(p);
+    frame(NULL);
+    new_world(0);
+    load_world();
+    s = app_sim();
+    CHECK(!s->creative && s->health == 100 && s->food == 100);
+    for (i = 0; i < ARMOR_N; i++) { s->armor[i].item = (item_t)((i & 1 ? I_DIAMOND_HELMET : I_TUNGSTEN_HELMET) + i); s->armor[i].count = 1; }
+    s->health = 45; s->food = 70; s->tired = 0;
+    if (!is_ds) {                                    /* the PC's glide there, and the hit's trail shrinks after it */
+        frame(NULL);
+        CHECK(bar_len(&top, hx + 8, hy, 0) > 60);
+        for (i = 0; i < 12; i++) { s->health = 45; frame(NULL); }
+        dump("build/t_app/bars_hit.raw", top_px);
+    }
+    for (i = 0; i < 150; i++) { s->health = 45; s->food = 70; s->air = AIR_MAX / 2; frame(NULL); }
+    dump("build/t_app/bars.raw", top_px);
+    printf("  bars: health %d, food %d, armor %d (of 80 pixels)\n", bar_len(&top, hx + 8, hy, 0), bar_len(&top, is_ds ? fx + 8 : fx, fy, !is_ds), bar_len(&top, hx + 8, ay, 0));
+    CHECK(bar_len(&top, hx + 8, hy, 0) == 36 && bar_len(&top, is_ds ? fx + 8 : fx, fy, !is_ds) >= 55);
+    CHECK(bar_len(&top, hx + 8, ay, 0) >= 72 && bar_len(&top, hx + 8, ay, 0) <= 74);           /* two pieces of tungsten, two of diamond: 91 */
+    memset(s->armor, 0, sizeof(s->armor));
+    s->health = 100; s->food = 100;
+
+    /* a night: the bed is where the player stands; the eyes shut, open on the sky over the land, and on the morning */
+    s->time = 14000; s->sleep_from = 14000; s->has_bed = 1; s->spawn_fire = 0; s->ambush = 0;
+    s->bed_x = fx_floor(s->pl.x); s->bed_y = fx_floor(s->pl.y); s->bed_z = fx_floor(s->pl.z);
+    s->sleeping = 1;
+    was = 14000; first = 1; n = 0;
+    while (s->sleeping && n < 1000) {
+        frame(NULL);
+        n++;
+        if (!s->sleeping) break;
+        CHECK(sc.time >= was && sc.time <= 24000);
+        was = sc.time;
+        CHECK(!sc.show_hand && !sc.has_target && !(top_px[96 * 256 + 124] & 0x8000));   /* no crosshair */
+        CHECK(!first || sc.veil < 128);              /* it does not start in the dark */
+        first = 0;
+        if (sc.ey > FXI(CLOUD_Y_OF(sc.w) - 40)) {
+            CHECK(sc.pitch > 0 && !sc.underground && !sc.in_water);
+            if (sc.veil < 20) skies++;
+        } else if (sc.veil >= 240) shut++;
+    }
+    CHECK(n > 290 && n < 320);                      /* 5 seconds of 16 ms frames */
+    CHECK(s->time >= 24000 && s->time < 24010);
+    frame(NULL);
+    CHECK(sc.ey < FXI(CLOUD_Y_OF(sc.w) - 40) && sc.veil > 180);
+    for (i = 0; i < 40; i++) { frame(NULL); back += sc.veil > 0; }
+    CHECK(!sc.veil && back > 20 && back < 35);
+    printf("  a night asleep: %d frames, %d of open sky, eyes shut %d, opening %d\n", n, skies, shut, back);
+    CHECK(skies > 200);
+    CHECK(!strcmp(realm_name(realm_of(0)), "Surface Realm") && !strcmp(realm_name(realm_of(NETHER_X0)), "Molten Realm"));
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    printf("bars and the night ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -3018,6 +3096,7 @@ int main(int argc, char **argv)
     x = fx_floor(sc.ex); y = fx_floor(sc.ey); z = fx_floor(sc.ez);
     tx = sc.tx; ty = sc.ty; tz = sc.tz;
     CHECK(count_blocks(w, x, y, z, B_LAMP) == 0);
+    for (i = -1; i <= 1; i++) if (BLOCKS[world_get(w, x, y + i, z + 1)].flags & BF_PLANT) world_set((World *)w, x, y + i, z + 1, B_AIR);   /* 1.9.8: the first world starts in a meadow: no flower in the way */
 
     press(K_PLACE);
     CHECK(count_blocks(w, x, y, z, B_LAMP) == 1);
@@ -3419,6 +3498,7 @@ int main(int argc, char **argv)
     test_looks097(&p);                               /* 0.9.7 */
     test_stores097(&p);                              /* 0.9.7 */
     test_menus12(&p);                                /* 1.2, the new menus */
+    test_bars198_app(&p);                            /* 1.9.8 */
     if (is_ds) test_speedtest19(&p);                 /* 1.9 */
     if (!is_ds) test_sharp132();                     /* 1.3.2 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */

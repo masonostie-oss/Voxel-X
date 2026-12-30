@@ -14,6 +14,29 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Fixed:** half the ways a door could stand had its handle at the hinge.
 - Only the pictures change: the game plays the same, so replays and worlds do too. On the DSi six doors or lids move at once at most, those within 20 blocks; more just change. The DSi program is 22 KB bigger.
 
+### 1.9.8, tools, armor and ores (built, not on main yet)
+- **Five materials:** wood, copper, iron, tungsten and diamond, for tools and armor alike. Stone and gold tools are gone. Wood mines stone, coal and copper; copper mines iron, lapis, amethyst and shale; iron mines gold, emerald, ruby and tungsten; tungsten mines diamond and obsidian. Diamond digs fastest, and tungsten lasts longest.
+- **Swords** hit for 20, 25, 30, 35 and 40 of 100.
+- **The saw** takes the axe's place: it brings down a whole wild tree, or one log while you sneak, and strips bark.
+- **The shovel** does the hoe's work: a click tills, and loosens rough dirt first. Sneak and click for a path. It puts out campfires too. Hoes are gone.
+- **Shears** cut ripe wheat and cocoa and leave them planted again.
+- **Armor** guards 20 of 100 for each step: a full set of wood 20, copper 40, iron 60, tungsten 80 and diamond 100. Copper turns green as it wears. Chain and gold armor are gone.
+- **Clothes:** the leather hat, coat, pants and boots guard against the cold and powder snow, not against hits, and never wear out.
+- **The gold crown** guards as little as a wooden helmet. From 4.0, Raiders leave you be while you wear it.
+- **Signal flares** (a nitre, a coal or charcoal and a stick make 2): one goes up, hangs and burns red for half a minute, and the map shows it. TNT and gunpowder are gone.
+- **Ruby and tungsten** lie deep in the new land's shale, and small copper veins near the surface get you started. Ruby has no use until 6.0.
+- The pictures are plain recolours for now; their own drawings come with 1.9.8's art.
+
+### 1.9.8, bars, beds and the night (built, not on main yet)
+- **Everything counts to 100.** Health, food, armor and air are smooth bars with a mark at every ten and a small picture each, in place of rows of hearts. On the PC a hit leaves a pale trail that shrinks away. The armor bar takes the colour of what you wear, piece by piece.
+- **Finer hits:** a zombie or skeleton has 100 health and hits for 15, a Vampire hits for 20, a wooden sword hits for 20, a stone one for 25 and an iron one for 30. A fall hurts 5 for each block past 3, half blocks counted. Full armor still takes four fifths off a hit.
+- **Healing** comes a point at a time, as fast in all as before.
+- **Beds work in every realm.** They set your spawn and let you sleep in the Molten Realm too; they no longer blow up.
+- **The night races past:** when you sleep, your eyes close and you watch the moon, the stars and the clouds rush over the land for about 5 seconds until the sun comes up. Woken early, you wake at the hour the night had reached.
+- **The realms have names** on the screen: the Surface Realm and the Molten Realm (the Ashlands are its land). The Outer Realm comes in 4.0.
+- **Fixed:** an Elder Vampire no longer vanishes when the world is saved. A compass on the surface no longer points at a bed in the Molten Realm.
+- **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from 1.9 don't play in 1.9.8. Damage in the statistics is counted anew, in points of 100.
+
 ### 1.8.5, what 1.8 left out (2026-12-26)
 - **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
 - **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.
@@ -326,7 +349,24 @@ Everything below is planned and can change. The full list, with a tick for what'
   - things that move: water, lava, fire, portals, chest lids, doors and bows;
   - health, hunger, armour and air from 0 to 100, beds that don't explode, and a night that races past while you sleep;
   - copper and tungsten gear in place of stone and gold, a saw in place of the axe, a shovel that tills, new armour, a gold crown, Ruby and Tungsten ore, and Signal Flares in place of TNT;
-  - new land from y -96 to 303 with the sea at 75, long mountain ranges, frozen seas with icebergs, and 28 lands;
+  - new land (terrain 12), built on its own branch and not in the game yet, for new worlds only:
+    - **Taller worlds:** from y -96 to 303, with the sea at 75, deeper oceans and clouds at 225. Peaks stop under 240, so there's always sky to build in.
+    - **More hills and valleys:** about 30% of the land is level, down from 56%. Plains stay the flattest.
+    - **Mountain ranges** with foothills, valleys and passes, where mountains stood alone before. There's more high land, and less than half as much of it is too steep to walk up.
+    - **No more sudden peaks out at sea.** Far islands stay within 20 blocks of the sea, low and round, and in cold seas they're bare rock and snow.
+    - **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 117 blocks.
+    - **Coasts** have bays, points, small islands and sea cliffs, and rivers run in wider valleys.
+    - **Slopes show what they're made of:** stone where it's steep, gravel and coarse dirt where it's less so, and clay or sandstone cliffs in hot dry lands. Badlands and deserts carry on up the mountains.
+    - **Uneven slopes:** gentle hills and river banks no longer rise in long even stairs.
+    - **18 big lands** on land, each within 3,000 blocks of the start in 20 test worlds: Plains, Meadow, Shrubland, Forest, Dark Forest, Seasonal Forest (with autumn leaves), Jungle, Savanna, Desert, Badlands, Swamp, Taiga, Snowy Taiga and Tundra, Glacier and Ice Spikes, Highland Crags, Mountain Peaks, coasts and Mushroom Islands. The lands from 1.7 grow on as patches inside them. Oceans come in 3.0 and cave lands in 10.0.
+    - **Swamps are wet:** about a quarter of a swamp is shallow pools with lily pads and reeds, and low ground between them.
+    - **Thinner forests:** about a fifth fewer trees where they were thickest. The Dark Forest is still the thickest.
+    - **New ores:** Ruby, deep down and glowing dimly in the dark, and Tungsten, in the deep shale. Both need an iron pickaxe, and Tungsten smelts into ingots. Their tools and gear come later.
+    - **New ore depths:** every ore is now most common at one depth and rarer away from it. Copper starts just under the grass, iron is at sea depth and in high peaks, and emeralds are only under Mountain Peaks.
+    - **Beta and Classic lands are off the Create screen** for now. They come back after 2.0.
+    - Two old faults fixed: a cave could be missing a few blocks under a gravel vein, and plants could grow differently when a run was played back.
+    - New worlds start on fairly level ground, and the Create screen's map shows ice and snow on the sea.
+    - Making new land takes no longer than before, in old worlds too.
   - small places to find, and six kinds of dungeon;
   - new art in every pack, a swing for each tool, and a camera that turns to show you.
 - **1.9.9, the tutorial:** hints in Settings, and a small Ostie Works island that teaches the basics.
