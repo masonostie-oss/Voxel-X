@@ -94,6 +94,7 @@ static struct {
 
     /* game */
     int playing, tick_acc, since_save, load_total;
+    int still_ms;                                       /* 1.9: how long the player has stood still, for the DSi's autosave */
     int swing_ms;                     /* 0.7.3: time left in the hand's swing */
     fx32 px, py, pz;                  /* position one tick ago */
     int dragging, drag_x, drag_y;
@@ -1130,7 +1131,7 @@ static const uint8_t SETTING_ON[S_COUNT] = {
     ON_PC | ON_DSI,     /* 1.2: the scene behind the menus moves */
     ON_PC,              /* 1.3.2: smooth far textures (the DSi has no mipmaps) */
     ON_PC | ON_DSI,     /* 1.7.6: the surroundings' volume */
-    ON_PC | ON_DSI,     /* 1.9.2: small plants */
+    ON_PC,              /* 1.9.2: small plants (1.9: the DSi's thin out in the fog) */
     ON_DSI,             /* 1.9.3: frame pace (the PC has vsync) */
     ON_PC,              /* 1.9.4: most frames a second (the DSi has its frame pace) */
     ON_DSI,             /* 1.9.5: far pictures (the PC has smooth far textures) */
@@ -1194,6 +1195,7 @@ static void checkpoint_cb(void *ctx, const Column *c)
     if (A.readonly || !A.playing || !save_stash_column(&A.save, c)) checkpoint();
 }
 
+#define DS_STREAM_US 15000   /* 1.9: a DSi frame's loading and meshing together, by the clock */
 #define DS_LOAD_UNITS 6000   /* 0.9.4: a DSi frame's loading, in the core's work units (about 5 ms) */
 /* 0.7.3: load and mesh within a time budget, not a fixed count, so a slow machine loads less per
  * frame and a fast one more. Without a clock, the old fixed counts. At least one of each always runs. */
@@ -1229,6 +1231,7 @@ static void stream_and_mesh(void)
     uint32_t t0, col_us = 4000, all_us = A.p.is_ds ? 6000 : 8000;
     int cols = 0, secs = 0;
     static int mesh_owed;
+    static uint32_t mesh_avg_us = 8000;               /* 1.9: the last few meshes, by the clock */
     if (!A.p.usec) {
         world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);
         if (A.p.is_ds) world_stream_units(&A.w, DS_LOAD_UNITS);   /* 0.9.4: a frame's worth of work units */
@@ -1248,18 +1251,40 @@ static void stream_and_mesh(void)
         A.w.one_go = (uint8_t)A.old_way;           /* 1.9: the speed test's run as 1.8 loaded */
         if (mesh_owed) {
             mesh_owed = 0;
-            while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
+            while (secs < 4 && (!secs || A.p.usec() - t0 + (A.old_way ? 0 : mesh_avg_us) < (A.old_way ? all_us : DS_STREAM_US))) {
+                uint32_t t1 = A.p.usec();
+                int left;
                 secs++;
-                if (!world_mesh_step(&A.w, 1)) break;
+                left = world_mesh_step(&A.w, 1);
+                if (!A.old_way) mesh_avg_us = (mesh_avg_us * 3 + (A.p.usec() - t1)) / 4;
+                if (!left) break;
             }
             ds_load(t0, all_us, 0);               /* load with what is left, only parts that fit */
             return;
         }
         ds_load(t0, DS_LOAD_UNITS, 1);
         if (A.p.usec() - t0 >= col_us && world_missing(&A.w)) { mesh_owed = 1; return; }
-        while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
+        if (A.old_way) {
+            while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
+                secs++;
+                if (!world_mesh_step(&A.w, 1)) break;
+            }
+            return;
+        }
+        /* 1.9: a section's faces take 5 to 20 ms on the DSi. One meshes after the loading only when the last few
+         * meshes' average fits in what is left of the frame's streaming time; otherwise the next frame meshes first */
+        while (secs < 4) {
+            uint32_t used = A.p.usec() - t0, t1;
+            int left;
+            if (used + mesh_avg_us > DS_STREAM_US && (secs || used > 1000)) {
+                if (world_mesh_step(&A.w, 0)) mesh_owed = 1;
+                break;
+            }
+            t1 = A.p.usec();
             secs++;
-            if (!world_mesh_step(&A.w, 1)) break;
+            left = world_mesh_step(&A.w, 1);
+            mesh_avg_us = (mesh_avg_us * 3 + (A.p.usec() - t1)) / 4;
+            if (!left) break;
         }
         return;
     }
@@ -2505,7 +2530,18 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         toast("Some saved blocks were unreadable");
     }
     A.since_save += ms;
-    if (A.since_save > 60000) { int saved; PROF(P_SAVE, saved = checkpoint()); if (saved) toast("Saved"); }
+    {   /* 1.9: on the DSi a save syncs the card some ten times (about 6 KB in all) and can hold a frame for half a second,
+         * so after a minute it waits until you have stood still for a second, and at most three minutes. As 1.8: a minute */
+        static int32_t lx, ly, lz;
+        static uint16_t lyaw;
+        const Player *pl = &A.sim.pl;
+        if (pl->x == lx && pl->y == ly && pl->z == lz && pl->yaw == lyaw) A.still_ms += ms;
+        else A.still_ms = 0;
+        lx = pl->x; ly = pl->y; lz = pl->z; lyaw = pl->yaw;
+    }
+    if (A.since_save > 60000 && (!A.p.is_ds || A.old_way || A.still_ms >= 1000 || A.since_save > 180000)) {
+        int saved; PROF(P_SAVE, saved = checkpoint()); if (saved) toast("Saved");
+    }
 
     prof_screens0 = prof_clock ? prof_clock() : 0;
     game_redraw(top, bot, fresh);
@@ -3765,7 +3801,8 @@ static void settings_screen(Canvas *bot, int back)
         }
         row++;
     }
-    if (A.set_tab == CAT_GRAPHICS && A.p.is_ds) {       /* 1.9.6: Speed, Balanced, Looks, or Custom when anything else is picked */
+    if (0 && A.set_tab == CAT_GRAPHICS && A.p.is_ds) {  /* 1.9.6: Speed, Balanced, Looks, or Custom when anything else is picked.
+                                                         * 1.9: gone, with the DSi's one tuned setup */
         int y = SET_ROW_Y(row), was = ds_preset_now(), pick;
         fill(bot, ox + SET_PX, y, SET_PW, SET_ROW_H, COL(4, 4, 5));
         pick = segments(bot, ox + SET_PX + SET_PW - 2, y, DSPRESET_NAME, 3, was);
@@ -4199,7 +4236,7 @@ static int pano_app_scene(Scene *s)
     s->pitch = -500;
     s->clouds = A.clouds;
     s->mipmaps = !A.p.is_ds && A.mipmaps;               /* 1.3.2 */
-    s->plant_reach = A.plants_near ? 10 : A.p.is_ds ? 20 : 0;   /* 1.9.2 */
+    s->plant_reach = A.p.is_ds ? 0 : A.plants_near ? 10 : 0;   /* 1.9.2; 1.9: the DSi's thin out in the fog */
     s->steady = A.p.is_ds && A.steady;                  /* 1.9.3 */
     s->frame_ms = FPS_MS[A.most_fps & 3];               /* 1.9.4 */
     s->calm = A.p.is_ds && A.calm;                      /* 1.9.5 */
@@ -5426,7 +5463,7 @@ void app_scene(Scene *s)
     s->tick_part = t > FX_ONE - 1 ? FX_ONE - 1 : t < 0 ? 0 : t;
     s->clouds = A.p.is_ds ? A.clouds != 0 : A.clouds;   /* 1.8: the DSi's can be off */
     s->mipmaps = !A.p.is_ds && A.mipmaps;               /* 1.3.2 */
-    s->plant_reach = A.plants_near ? 10 : A.p.is_ds ? 20 : 0;   /* 1.9.2 */
+    s->plant_reach = A.p.is_ds ? 0 : A.plants_near ? 10 : 0;   /* 1.9.2; 1.9: the DSi's thin out in the fog */
     s->steady = A.p.is_ds && A.steady;                  /* 1.9.3 */
     s->frame_ms = FPS_MS[A.most_fps & 3];               /* 1.9.4 */
     s->calm = A.p.is_ds && A.calm;                      /* 1.9.5 */
