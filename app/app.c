@@ -1,6 +1,7 @@
 /* Menus, HUD, game loop and world management. SPDX-License-Identifier: MIT */
 #include "app.h"
 #include "audio.h"
+#include "move.h"
 #include "font.h"
 #include "pano.h"
 #include "../core/prof.h"
@@ -99,6 +100,7 @@ static struct {
     int stalled;                                        /* 1.9: this frame's tick waited for the land */
     uint32_t stream_us, stream_budget;                  /* 1.9: the DSi's last loading time, and the next one's budget */
     int swing_ms;                     /* 0.7.3: time left in the hand's swing */
+    int lid_ms;                       /* 1.9.8: how long the chest's screen has waited for its lid */
     fx32 px, py, pz;                  /* position one tick ago */
     int dragging, drag_x, drag_y;
     char toast[48];
@@ -1417,6 +1419,7 @@ static void start_game(void)
     A.up_ms = 10000; A.pick_item = 0;
     sim_init(&A.sim, A.save.meta.creative);
     fx_reset();                                         /* 0.9.6 */
+    move_reset(); hand_reset();                         /* 1.9.8 */
     A.latch = 0;
     A.bed_wait = 0;
     A.pick = -1;
@@ -1689,6 +1692,8 @@ static int step_sim(const SimIn *in)
     sound_listen(A.sim.pl.x, A.sim.pl.y + EYE_H, A.sim.pl.z);   /* 0.9.1: this tick's sounds, heard from the eye */
     sound_events(A.sim.snd, A.sim.snd_n);
     fx_tick(&A.w, &A.sim, fx_level());               /* 0.9.6: particles from what happened, read only */
+    move_sounds(&A.w, &A.sim);                       /* 1.9.8: what opened or shut */
+    hand_tick(&A.w, &A.sim, fx_level());
     {                                                   /* 0.9: the rain fades in and out */
         int wet = A.sim.raining && !IN_NETHER(fx_floor(A.sim.pl.x)), storm = wet && A.sim.thundering;
         A.rain_lvl += wet ? (A.rain_lvl < 100) : -(A.rain_lvl > 0);
@@ -2624,6 +2629,8 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         A.tick_acc -= 50;
     }
     fx_move(&A.w, ms);                                  /* 0.9.6 */
+    move_frame(&A.w, &A.sim, ms);                       /* 1.9.8 */
+    hand_frame(&A.sim, ms, A.bobbing);
 
     cx = floor_shift(fx_floor(A.sim.pl.x), 4);
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
@@ -2742,6 +2749,9 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (in->pressed & K_PAUSE) open_menu = 1;
     if (in->pressed & K_CRAFT) open_craft = 1;
     if (A.sim.open != OPEN_NONE) open_craft = 1;          /* placed on a table, chest or furnace */
+    if (A.sim.open == OPEN_CHEST && !open_menu && !(in->pressed & K_CRAFT) && move_lid_opening() && (A.lid_ms += ms) < 400)
+        return;                                         /* 1.9.8: the lid goes up first */
+    A.lid_ms = 0;
     if (A.sim.open == OPEN_SIGN) { open_craft = 0; open_menu = 0; set_state(ST_SIGN); return; }   /* 0.8: a sign to write on */
     if (open_menu) { checkpoint(); set_state(ST_PAUSE); }
     else if (open_craft) {
@@ -4354,6 +4364,7 @@ static int pano_app_scene(Scene *s)
     s->calm = A.p.is_ds && A.calm;                      /* 1.9.5 */
     s->bright = A.bright;
     s->cloud_add = (uint32_t)A.pano_ms / 50;
+    s->ms = (uint32_t)A.pano_ms;                        /* 1.9.8: the water moves there too */
     s->tick_part = (A.pano_ms % 50) * FX_ONE / 50;
     s->veil = 256 - (A.pano_fade > 1000 ? 1000 : A.pano_fade) * (256 - MENU_VEIL) / 1000;
     world_cull(&A.w, PANO_X, PANO_Y, PANO_Z);
@@ -5622,8 +5633,6 @@ void app_scene(Scene *s)
         s->nnotes = notes_shown(notes);
         s->notes = notes;
     }
-    s->held = sim_held(&A.sim);
-    s->held_worn = s->held && SLOT_WORN(&A.sim.inv.s[A.sim.inv.sel % HOTBAR_N]);   /* 1.6.5 */
     s->swing = A.swing_ms ? (SWING_MS - A.swing_ms) * 4096 / SWING_MS : 0;
     s->fov = A.p.is_ds ? (A.spy ? 10 : A.zoom_on ? 20 : 70) : A.zoomed ? (A.fov / 4 < 10 ? 10 : A.fov / 4) : A.fov;   /* 0.7.5: zoom */
     if (A.spy && !A.p.is_ds) s->fov = 10;              /* 1.3: a spyglass (the Zoom key gives a quarter of the view) */
@@ -5637,6 +5646,7 @@ void app_scene(Scene *s)
         s->ez += fx_mul(sw, fx_sin(s->yaw));
         s->ey -= dip < 0 ? -dip : dip;
     }
+    hand_scene(s);                                      /* 1.9.8: what it holds, and where it is */
     s->bright = A.bright;
     s->show_hand = A.hand;
     if (A.state != ST_GAME) { s->show_hand = s->has_target = 0; s->veil = MENU_VEIL; }   /* 1.2: a menu lies over the world */

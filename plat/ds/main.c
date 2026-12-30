@@ -9,6 +9,7 @@
 #include "../../app/app.h"
 #include "../../app/audio.h"
 #include "../../app/pano.h"
+#include "../../app/move.h"
 #include "../../core/prof.h"
 #include "title_pic.h"
 
@@ -139,6 +140,10 @@ static int tex_far(const uint16_t *px, int near)
     return !!glAssignColorTable(GL_TEXTURE_2D, near);
 }
 
+static int sky_dim;                    /* Scene.dark for this frame */
+static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
+#include "move_ds.h"                    /* 1.9.8 */
+
 static void gfx_setup(void)
 {
     static uint16_t px[256];
@@ -162,6 +167,7 @@ static void gfx_setup(void)
         glBindTexture(GL_TEXTURE_2D, tex_id[t]);
         ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, px);
     }
+    flow_setup();                              /* 1.9.8: water, lava, fire and portals move */
     ok &= !!glGenTextures(I_END - I_STICK, icon_id);           /* icons for plain items lying on the ground */
     for (t = 0; t < I_END - I_STICK; t++) {
         item_icon((item_t)(I_STICK + t), px);
@@ -228,7 +234,6 @@ static void gfx_setup(void)
 typedef struct { const SecSlot *s; QuadBase qb; fx32 x, y, z; int32_t dist; const Column *col; int inside; } Visible;   /* 0.9.6: col; 1.9: inside */
 static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
 static ViewAuto view_auto;             /* 1.2.4: the Auto view */
-static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
 static QuadView qview;                    /* 1.2.4: the same, as tables (quad_view_in) */
 #define MAX_VIS ((2 * MAX_R + 1) * (2 * MAX_R + 1) * SECS_TALL)   /* 1.6.2: a tall world's 24 */
 static Visible vis[MAX_VIS];
@@ -324,7 +329,6 @@ static void fog_setup(int r)
 
 enum { PASS_LIT, PASS_DARK, PASS_WATER };
 #define DARK_REACH 12                  /* 1.6.3: no unlit face farther than this */
-static int sky_dim;                    /* Scene.dark for this frame */
 static int plant_dist = PLANT_DIST;    /* 1.9.2: small plants are drawn in sections nearer than this (Small plants) */
 static int32_t plant_all_q, plant_none_q;   /* 1.9: small plants: all nearer than the first, none past the second (quarter blocks, squared) */
 
@@ -842,7 +846,8 @@ static void draw_hand(const Scene *sc, int *budget)
     glPushMatrix();
     glLoadIdentity();
     /* the same place as on PC, (0.56, -0.52, -0.72) blocks, times 0.3; f32 here: 1 block = 1024 */
-    glTranslatef32((K * (2294 - s1 / 4)) >> 12, (K * (-2130 + s2 * 12 / 100)) >> 12, (K * (-2949 - s1 / 5)) >> 12);
+    glTranslatef32((K * (2294 - s1 / 4 + sc->hand[0])) >> 12, (K * (-2130 + s2 * 12 / 100 + sc->hand[1])) >> 12,
+                   (K * (-2949 - s1 / 5 + sc->hand[2])) >> 12);   /* 1.9.8: hand */
     glRotateXi(-(s1 * 3641 >> 12));                    /* up to 40 degrees, 32768 a turn */
     if (t >= 0) {
         int S = K * 2 / 5;                             /* 0.4 of a block */
@@ -870,7 +875,8 @@ static void draw_hand(const Scene *sc, int *budget)
                 if (tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px)) stub_id[sc->held - I_STICK] = id;
             }
         }
-        glBindTexture(GL_TEXTURE_2D, sc->held_worn && stub_id[sc->held - I_STICK] ? stub_id[sc->held - I_STICK] : icon_id[sc->held - I_STICK]);
+        if (sc->pull) glBindTexture(GL_TEXTURE_2D, bow_id(sc->pull));   /* 1.9.8 */
+        else glBindTexture(GL_TEXTURE_2D, sc->held_worn && stub_id[sc->held - I_STICK] ? stub_id[sc->held - I_STICK] : icon_id[sc->held - I_STICK]);
         glRotateYi(-1820);                             /* 20 degrees */
         glBegin(GL_QUADS);
         GFX_COLOR = shade[0][l];
@@ -1284,6 +1290,7 @@ static int draw_world(const Scene *sc)
     if (sc->crack) draw_cracks(sc, &budget);    /* 0.9.6 */
     /* 1.4: big paintings and turned signs' boards before creatures and drops (16 quads at most): with a few creatures
      * near, they took the whole of what was held back, and the paintings (whose cells the mesh leaves empty) vanished */
+    draw_moving(sc, &budget);                   /* 1.9.8 */
     draw_paintings(sc, &budget);                /* 0.9.7 */
     draw_sign_boards(sc, &budget);
     draw_drops(sc, &budget);
@@ -1568,6 +1575,7 @@ int main(int argc, char **argv)
             else if (pace == 3 && ow_nds_vblanks() - room_from >= 300) { pace = 2; late = 0; }
         } else { pace = 2; late = 0; room_from = ow_nds_vblanks(); }
         carry0 = ds_usec();
+        flow_show(&sc);                                 /* 1.9.8: first, while the 3D hardware rests */
         if (sc.draw3d || sc.hold) videoBgEnable(0);     /* 1.2: no 3D: the still scene, or the plain colour, shows instead */
         else videoBgDisable(0);
         still_show();

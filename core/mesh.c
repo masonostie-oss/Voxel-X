@@ -86,6 +86,7 @@ VX_HOT void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
             if ((q->face & QUAD_SLOPE) && ((((q->face >> QUAD_ROT_SHIFT) & 1) ? u == w : v == h) == !!(q->face & QUAD_UP)))
                 pos[i][1] = (uint8_t)(pos[i][1] + 4);
         }
+        if (f != 2 && f != 3 && (q->face & QUAD_MIRROR)) uv[i][0] = (uint8_t)(4 - uv[i][0]);   /* 1.9.8: a door */
         if (fine && f != 2 && f != 3 && (q->face & QUAD_LEAN) && v == h) {   /* 1.2: a wall torch's top leans out */
             int d = (q->face >> QUAD_LEAN_SHIFT) & 3, ax = d < 2 ? 2 : 0;
             pos[i][ax] = (uint8_t)(pos[i][ax] + ((d & 1) ? -QUAD_LEAN_Q : QUAD_LEAN_Q));
@@ -166,10 +167,19 @@ static int low_bit(uint32_t bits)
 
 /* slabs, stairs, doors, plants and flowing liquids: each face of each box, in quarter blocks. A face on
  * the edge of the cell is hidden by an opaque neighbour (or the same liquid); faces inside are always drawn */
-static uint8_t cell_light(const World *w, uint8_t l)   /* 1.7.7: a plant cell's light as the mesh keeps it */
+/* 1.9.8: a door's picture has its handle at the right (x 12, 13 of 16). Half the ways a door can stand have the hinge at
+ * that side, so there it's turned round: facing north both shut and open, facing east shut, facing west open */
+int door_mirrored(bid_t id)
 {
-    return w->lean_mesh ? (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15)) : l;
+    const char *p = BLOCKS[id].props, *o;
+    if (!p || !IS_DOOR(state_base(id)) || strncmp(p, "facing=", 7)) return 0;
+    o = strstr(p, "open=true");
+    return p[7] == 'n' || (p[7] == 'e' && !o) || (p[7] == 'w' && o);
 }
+
+static uint32_t mesh_serial;            /* never repeats, even across worlds (1.9.8: mesh_put_back's too) */
+uint8_t mesh_light(const World *w, uint8_t l) { return w->lean_mesh ? (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15)) : l; }
+static uint8_t cell_light(const World *w, uint8_t l) { return mesh_light(w, l); }   /* 1.7.7: a plant cell's light as the mesh keeps it */
 
 static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit, const uint32_t shp[18][18])
 {
@@ -268,6 +278,8 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                 }
                 if (bi->shape >= SHAPE_TORCH_S && bi->shape <= SHAPE_TORCH_W)   /* 1.2: both planes lean out together */
                     q.face = (uint8_t)(q.face | QUAD_LEAN | (bi->shape - SHAPE_TORCH_S) << QUAD_LEAN_SHIFT);
+                if (bi->shape >= SHAPE_PANEL_Z0 && bi->shape <= SHAPE_PANEL_X3 && f != 2 && f != 3 && door_mirrored(blk[p]))
+                    q.face = (uint8_t)(q.face | QUAD_MIRROR);      /* 1.9.8 */
                 q.light = l;
                 if (bi->opaque) {
                     /* 0.8.1: a whole cube drawn as a shape (spruce planks, ore blocks) holds no light of its own;
@@ -541,11 +553,73 @@ static int solid_through(World *w, Column *c, int sy)
     return 1;
 }
 
+/* 18^3 copy of the section and its shell, so inner loops never search for columns */
+static bid_t blk[18 * 18 * 18];
+static uint8_t lit[18 * 18 * 18];
+
+/* 1.9.8: blocks drawn moving are air here. A whole block holds no light, so its cell takes the brightest beside it, or
+ * the faces it uncovers would be black */
+static void take_out(const World *w, const Column *c, int sy)
+{
+    static const int16_t SIDE[6] = { 1, -1, 324, -324, 18, -18 };
+    int i, k;
+    for (i = 0; i < w->out_n; i++) {
+        int32_t x = w->out[i].x - c->cx * 16, y = w->out[i].y - sy * 16, z = w->out[i].z - c->cz * 16;
+        int p, sky = 0, lamp = 0;
+        if (x < -1 || x > 16 || y < -1 || y > 16 || z < -1 || z > 16) continue;
+        p = (int)((y + 1) * 324 + (z + 1) * 18 + x + 1);
+        if (BLOCKS[blk[p]].opaque) {
+            for (k = 0; k < 6; k++) {
+                int q = p + SIDE[k];
+                if ((k == 0 && x == 16) || (k == 1 && x == -1) || (k == 2 && y == 16) || (k == 3 && y == -1)
+                    || (k == 4 && z == 16) || (k == 5 && z == -1)) continue;
+                if (lit[q] >> 4 > sky) sky = lit[q] >> 4;
+                if ((lit[q] & 15) > lamp) lamp = lit[q] & 15;
+            }
+            lit[p] = (uint8_t)(sky << 4 | lamp);
+        }
+        blk[p] = B_AIR;
+    }
+}
+
+int mesh_put_back(World *w, int32_t x, int32_t y, int32_t z)
+{
+    static const int STRIDE[3] = { 1, 18 * 18, 18 };
+    Column *c = world_column(w, floor_shift(x, 4), floor_shift(z, 4)), *nb[3][3];
+    int i, j, k, f, p, lx = x & 15, ly = y & 15, lz = z & 15;
+    SecSlot *s;
+    if (!c || y < W_Y0(w) || y >= W_Y1(w)) return 0;
+    s = c->sec[y >> 4];
+    if (s->dirty) return 0;
+    shell_y0 = W_Y0(w); shell_y1 = W_Y1(w);
+    for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) nb[j][i] = world_column(w, c->cx + i - 1, c->cz + j - 1);
+    for (j = -1; j <= 1; j++) for (k = -1; k <= 1; k++) for (i = -1; i <= 1; i++) {   /* the block and those around it */
+        p = (ly + j + 1) * 324 + (lz + k + 1) * 18 + lx + i + 1;
+        shell_cell(nb, lx + i, (int)y + j, lz + k, &blk[p], &lit[p]);
+    }
+    p = (ly + 1) * 324 + (lz + 1) * 18 + lx + 1;
+    if (blk[p] == B_AIR) return 1;
+    s->rev = ++mesh_serial;
+    if (BLOCKS[blk[p]].shape) {
+        static uint32_t one[18][18];
+        one[ly + 1][lz + 1] = 1u << (lx + 1);
+        shaped_pass(w, s, blk, lit, one);
+        one[ly + 1][lz + 1] = 0;
+    } else for (f = 0; f < 6; f++) {
+        int n = p + STRIDE[AXES[f][0]] * SIGN[f];
+        Quad q;
+        if (BLOCKS[blk[n]].opaque) continue;
+        q.x = (uint8_t)lx; q.y = (uint8_t)ly; q.z = (uint8_t)lz; q.w = q.h = 1; q.face = (uint8_t)f;
+        quad_tex_set(&q, BLOCKS[blk[p]].tex[f]);
+        q.light = mesh_light(w, lit[n]);
+        emit(w, s, q);
+    }
+    return 1;
+}
+
 void mesh_section(World *w, Column *c, int sy)
 {
-    /* 18^3 copy of the section and its shell, so inner loops never search for columns */
-    static bid_t blk[18 * 18 * 18];
-    static uint8_t lit[18 * 18 * 18], fl[18 * 18 * 18];
+    static uint8_t fl[18 * 18 * 18];
     static uint32_t drw[18][18], hid[18][18], drw_t[18][18], hid_t[18][18];   /* 0.8.2: see below */
     static uint32_t shp[18][18], liq[2][18][18], liq_t[2][18][18];               /* 0.9.4: see below */
     static uint16_t mfl[STATE_MAX];
@@ -558,10 +632,7 @@ void mesh_section(World *w, Column *c, int sy)
 
     mesh_free(w, s);
     s->dirty = 0;
-    {
-        static uint32_t serial;       /* never repeats, even across worlds */
-        s->rev = ++serial;
-    }
+    s->rev = ++mesh_serial;
     if (solid_through(w, c, sy)) {                     /* 1.9: deep stone: no face, no way through (4 meshes in 10 were these) */
         memset(s->conn, 0, 6);
         return;
@@ -585,6 +656,7 @@ void mesh_section(World *w, Column *c, int sy)
             }
         }
     }
+    if (w->out_n) take_out(w, c, sy);                  /* 1.9.8 */
 
     /* 0.7.4: a section packed with whole opaque blocks (and the sides of the next sections too) has no face to
      * draw: deep stone with no cave is the common case, so skip the face search there */

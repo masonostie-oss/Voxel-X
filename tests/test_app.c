@@ -810,6 +810,332 @@ static void test_sound091(void)
 /* 0.9.1: the soundtrack. Every song renders in full at 16384 Hz: its length in range, not silent, inside
  * the mixer's range, no clicks, silent at both ends, the same samples for the same seed whatever the chunk
  * size, and a different seed changes the details but not the length */
+/* ---- 1.9.8: things that move ---- */
+#include "../app/move.h"
+typedef struct { int pos[4][3], uv[4][2], tex, face, light; } Mv198;   /* corners in 1/4096 blocks from the block's own corner */
+
+static int mv198_mesh(World *w, int32_t x, int32_t y, int32_t z, int cells, Mv198 out[])   /* the faces the mesh has inside these cells */
+{
+    int n = 0, i, j, k, sy;
+    for (sy = (int)y >> 4; sy <= ((int)y + cells - 1) >> 4; sy++) {
+        const MeshChunk *m;
+        for (m = world_column(w, x >> 4, z >> 4)->sec[sy]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) {
+            const Quad *q = &m->q[i];
+            uint8_t pos[4][3], uv[4][2];
+            int in = 1;                                                       /* corners and texels in quarter blocks */
+            Mv198 *o = &out[n];
+            quad_corners(q, pos, uv);
+            for (j = 0; j < 4; j++) {
+                o->pos[j][0] = pos[j][0] * 1024 - (x & 15) * 4096;
+                o->pos[j][1] = pos[j][1] * 1024 + sy * 65536 - y * 4096;
+                o->pos[j][2] = pos[j][2] * 1024 - (z & 15) * 4096;
+                for (k = 0; k < 3; k++) in &= o->pos[j][k] >= 0 && o->pos[j][k] <= (k == 1 ? cells : 1) * 4096;
+                for (k = 0; k < 2; k++) o->uv[j][k] = uv[j][k] * 4;
+            }
+            if (QUAD_FACE(q) == 2 && o->pos[0][1] == 0) in = 0;               /* the floor's top */
+            o->tex = QUAD_TEX(q); o->face = QUAD_FACE(q); o->light = q->light;
+            if (in) { CHECK(n < 60); n++; }
+        }
+    }
+    return n;
+}
+static int mv198_near(int a, int b, int by) { return a - b <= by && b - a <= by; }
+static int mv198_same(const Mv198 *a, const Mv198 *b, int by, int uv)      /* the same face, whichever corner comes first */
+{
+    int r, i, k;
+    if (a->tex != b->tex || (uv && (a->face != b->face || a->light != b->light))) return 0;
+    for (r = 0; r < 4; r++) {
+        int ok = 1;
+        for (i = 0; i < 4 && ok; i++) {
+            for (k = 0; k < 3; k++) ok &= mv198_near(a->pos[i][k], b->pos[(i + r) & 3][k], by);
+            if (uv) for (k = 0; k < 2; k++) ok &= a->uv[i][k] == b->uv[(i + r) & 3][k];
+        }
+        if (ok) return 1;
+    }
+    return 0;
+}
+static int mv198_all_in(const Mv198 *a, int na, const Mv198 *b, int nb, int by, int uv)   /* every face of a is one of b's */
+{
+    int i, j;
+    for (i = 0; i < na; i++) {
+        for (j = 0; j < nb && !mv198_same(&a[i], &b[j], by, uv); j++) { }
+        if (j == nb) return 0;
+    }
+    return na;
+}
+static int mv198_drawn(World *w, int32_t x, int32_t y, int32_t z, Mv198 out[])   /* the moving faces, the same way */
+{
+    static MoveQuad q[MOVE_QUADS];
+    Scene s;
+    int n, i, j, k;
+    memset(&s, 0, sizeof(s));
+    s.w = w; s.ex = FXI(x); s.ey = FXI(y); s.ez = FXI(z);
+    n = move_quads(&s, NULL, MOVE_QUADS, q);
+    for (i = 0; i < n; i++) {
+        for (j = 0; j < 4; j++) {
+            for (k = 0; k < 3; k++) out[i].pos[j][k] = q[i].q[j][k];
+            out[i].uv[j][0] = q[i].uv[j][0]; out[i].uv[j][1] = q[i].uv[j][1];
+        }
+        out[i].tex = q[i].tex; out[i].face = q[i].face; out[i].light = q[i].light;
+    }
+    return n;
+}
+static void mv198_box(const Mv198 *a, int n, int b[6])
+{
+    int i, j, k;
+    for (k = 0; k < 3; k++) { b[k] = 1 << 30; b[3 + k] = -(1 << 30); }
+    for (i = 0; i < n; i++) for (j = 0; j < 4; j++) for (k = 0; k < 3; k++) {
+        if (a[i].pos[j][k] < b[k]) b[k] = a[i].pos[j][k];
+        if (a[i].pos[j][k] > b[3 + k]) b[3 + k] = a[i].pos[j][k];
+    }
+}
+static int mv198_boxes(const Mv198 *a, int na, const Mv198 *b, int nb, int by)
+{
+    int p[6], q[6], k, ok = 1;
+    mv198_box(a, na, p); mv198_box(b, nb, q);
+    for (k = 0; k < 6; k++) ok &= mv198_near(p[k], q[k], by);
+    return ok;
+}
+static void mv198_noise(Sim *s, int id, int arg, int32_t x, int32_t y, int32_t z)
+{
+    s->snd_n = 1;
+    s->snd[0].id = (uint8_t)id; s->snd[0].arg = (uint8_t)arg; s->snd[0].x = x; s->snd[0].y = (int16_t)y; s->snd[0].z = z;
+}
+
+static void test_moving198(void)
+{
+    static const char *FACE[4] = { "south", "north", "east", "west" };
+    static Sim s, t;
+    static Mv198 was[64], now[64], mv[MOVE_QUADS];
+    static uint16_t still[256], px[256], last[256];
+    World *w = (World *)malloc(sizeof(World)), *v = (World *)malloc(sizeof(World));
+    void *wm = malloc(world_mem_size(2, 6000)), *vm = malloc(world_mem_size(2, 6000));
+    SimIn in;
+    int k, f, h, i, j, st, open, nw, nn, nm, most = 0;
+    int32_t x = 8, y = 101, z = 6, dx, dy, dz;
+
+    /* pictures: each step only moves the still picture's own texels about, at every size; it never stands still, and the
+     * last step runs into the first */
+    for (k = 0; k < FLOW_KINDS; k++) {
+        static const int SIZE[4] = { 8, 16, 32, 64 };
+        int bytes = 0;
+        CHECK(FLOWS[k].steps <= FLOW_MOST && flow_step(k, 0) == 0
+              && flow_step(k, (uint32_t)(FLOWS[k].ms * FLOWS[k].steps)) == 0 && flow_step(k, (uint32_t)FLOWS[k].ms * 3) == 3);
+        for (j = 0; j < 4; j++) for (st = 0; st < FLOWS[k].steps; st++) for (i = 0; i < SIZE[j] * SIZE[j]; i++) {
+            int from = flow_from(k, st, SIZE[j], i % SIZE[j], i / SIZE[j]);
+            CHECK(from < SIZE[j] * SIZE[j] && (from >= 0 || k == FLOW_FIRE));
+        }
+        tex_generate(FLOWS[k].tex, still);
+        flow_pixels(k, FLOWS[k].steps - 1, still, last);
+        for (st = 0; st < FLOWS[k].steps; st++) {
+            int moved = 0;
+            flow_pixels(k, st, still, px);
+            for (i = 0; i < 256; i++) moved += px[i] != last[i];
+            CHECK(moved > 20);
+            memcpy(last, px, sizeof(px));
+            bytes += 512;
+        }
+        (void)bytes;
+    }
+    for (k = 0; k < BOW_PULLS; k++) {                      /* the bow: four pictures, 16 colours at most (the DSi's small kind) */
+        uint16_t pal[16];
+        int np = 0;
+        item_icon(I_BOW, still);
+        bow_pixels(still, k, px);
+        CHECK(!k || memcmp(px, last, sizeof(px)));
+        memcpy(last, px, sizeof(px));
+        for (i = 0; i < 256; i++) if (px[i] & 0x8000) {
+            for (j = 0; j < np && pal[j] != px[i]; j++) { }
+            if (j == np) { CHECK(np < 15); pal[np++] = px[i]; }
+        }
+    }
+
+    world_init(w, wm, 2, 6000);
+    world_reset(w, 4242, NULL);
+    w->smooth = !is_ds; w->lean_mesh = (uint8_t)is_ds;
+    while (world_stream(w, 1)) { }
+    for (dz = -8; dz < 24; dz++) for (dx = -8; dx < 24; dx++) {
+        world_set(w, dx, 100, dz, B_STONE);
+        for (dy = 101; dy < 110; dy++) world_set(w, dx, dy, dz, 0);
+    }
+    while (world_stream(w, 1)) { }
+    sim_init(&s, 0);
+    s.time = 6000;
+    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    move_reset(); hand_reset();
+
+    /* doors, trapdoors and gates, each way round: it starts where the mesh had it, ends where the mesh will have it, and
+     * its faces go back into the mesh exactly as a mesh made afresh has them */
+    for (k = 0; k < 4; k++) for (f = 0; f < 4; f++) for (open = 1; open >= 0; open--) for (h = 0; h < 2; h++) {
+        static const char *NAME[4] = { "oak_door", "iron_door", "trapdoor", "oak_fence_gate" };
+        char p[2][2][80];
+        int cells = k < 2 ? 2 : 1, a, b;
+        for (a = 0; a < 2; a++) for (b = 0; b < cells; b++)
+            if (cells == 2) snprintf(p[a][b], 80, "%s[facing=%s,half=%s,open=%s]", NAME[k], FACE[f], b ? "upper" : "lower", a ? "true" : "false");
+            else snprintf(p[a][b], 80, "%s[facing=%s,open=%s]", NAME[k], FACE[f], a ? "true" : "false");
+        for (b = 0; b < cells; b++) { CHECK(state_from_name(p[!open][b]) > 0 && state_from_name(p[open][b]) > 0); world_set(w, x, y + b, z, state_from_name(p[!open][b])); }
+        while (world_mesh_step(w, 64)) { }
+        nw = mv198_mesh(w, x, y, z, cells, was);
+        for (b = 0; b < cells; b++) world_set(w, x, y + b, z, state_from_name(p[open][b]));
+        mv198_noise(&s, SND_DOOR, !open, x, y + (h && cells == 2), z);      /* the sound may come from either half */
+        move_sounds(w, &s);
+        s.snd_n = 0;
+        CHECK(move_count() == 1 && w->out_n == cells);
+        CHECK(mv198_drawn(w, x, y, z, mv) == 0);                            /* the old mesh still shows it */
+        while (world_mesh_step(w, 64)) { }
+        CHECK(mv198_mesh(w, x, y, z, cells, now) == 0);                     /* and now it's left out */
+        move_frame(w, &s, 0);
+        nm = mv198_drawn(w, x, y, z, mv);
+        CHECK(nm >= 6 && mv198_boxes(was, nw, mv, nm, k == 3 ? 1048 : 24));   /* an open gate's leaves are a quarter block thinner */
+        if (k < 3) CHECK(mv198_all_in(was, nw, mv, nm, 24, 0));
+        if (nm > most) most = nm;
+        move_frame(w, &s, 100);
+        nm = mv198_drawn(w, x, y, z, mv);
+        CHECK(!mv198_boxes(was, nw, mv, nm, k == 3 ? 700 : 400));                          /* half way */
+        move_frame(w, &s, 99);
+        nm = mv198_drawn(w, x, y, z, mv);
+        {
+            uint32_t rev = world_column(w, 0, 0)->sec[(int)y >> 4]->rev;
+            move_frame(w, &s, 16);
+            CHECK(move_count() == 0 && w->out_n == 0 && world_column(w, 0, 0)->sec[(int)y >> 4]->rev != rev
+                  && world_mesh_clean(w, x, y, z));
+        }
+        nn = mv198_mesh(w, x, y, z, cells, now);
+        CHECK(nn > 0 && mv198_boxes(now, nn, mv, nm, 24));
+        if (k < 3 || open) CHECK(mv198_all_in(now, nn, mv, nm, 24, 1));     /* the last picture was the mesh's own (a shut gate's
+                                                                             * rails are whole there, two halves here) */
+        world_remesh(w, x, y, z);
+        while (world_mesh_step(w, 64)) { }
+        nw = mv198_mesh(w, x, y, z, cells, was);
+        CHECK(nw == nn && mv198_all_in(was, nw, now, nn, 0, 1) && mv198_all_in(now, nn, was, nw, 0, 1));
+        if (k == 0) for (i = 0; i < nw; i++) if (was[i].face != 2 && was[i].face != 3) {   /* the handle (texel 12) is never at the hinge */
+            int wide = 0, at = 0, ax;
+            for (ax = 0; ax < 3; ax += 2) {
+                int lo = 4096, hi = 0;
+                for (j = 0; j < 4; j++) { if (was[i].pos[j][ax] < lo) lo = was[i].pos[j][ax]; if (was[i].pos[j][ax] > hi) hi = was[i].pos[j][ax]; }
+                if (hi - lo == 4096) { wide = 1; for (j = 0; j < 4; j++) if (was[i].uv[j][0] == 16) at = was[i].pos[j][ax]; }
+            }
+            if (wide) {                                                      /* the hinge: the corner the shut and open leaf share */
+                static const int HX[4] = { 0, 4096, 0, 4096 }, HZ[4] = { 0, 4096, 4096, 0 };
+                CHECK(at != (was[i].face < 2 ? HZ[f] : HX[f]));
+            }
+        }
+        for (b = 0; b < cells; b++) world_set(w, x, y + b, z, 0);
+    }
+
+    /* a chest, and a large one, in the sim: the lid is up before its screen opens, comes down after, and nothing of it
+     * reaches the game: the same run without any drawing ends the same */
+    world_init(v, vm, 2, 6000);
+    world_reset(v, 4242, NULL);
+    while (world_stream(v, 1)) { }
+    for (dz = -8; dz < 24; dz++) for (dx = -8; dx < 24; dx++) {
+        world_set(v, dx, 100, dz, B_STONE);
+        for (dy = 101; dy < 110; dy++) world_set(v, dx, dy, dz, 0);
+    }
+    while (world_stream(v, 1)) { }
+    s.pl.x = FXI(8) + 400;                                 /* in line with the open leaf too */
+    memcpy(&t, &s, sizeof(t));
+    memset(&in, 0, sizeof(in));
+    for (h = 0; h < 2; h++) {
+        World *o = h ? v : w;
+        Sim *g = h ? &t : &s;
+        sim_set_block(o, g, 8, 101, 4, state_from_name("oak_door[facing=south,half=lower,open=false]"));
+        sim_set_block(o, g, 8, 102, 4, state_from_name("oak_door[facing=south,half=upper,open=false]"));
+        sim_set_block(o, g, 12, 101, 4, B_CHEST);
+        sim_set_block(o, g, 13, 101, 4, B_CHEST);
+    }
+    for (i = 0; i < 90; i++) {
+        in.press = 0;
+        if (i == 5 || i == 20 || i == 22) { in.yaw = 0; in.press = SIM_PLACE; in.pitch = (int16_t)snd_aim(w, &s.pl, 8, 101 + (i != 5), 4); if (i == 22) CHECK(move_count() == 1); }
+        for (h = 0; h < 2; h++) { Sim *g = h ? &t : &s; memset(g->mob, 0, sizeof(g->mob)); if (i == 40) g->pl.x = FXI(12) + 2048; }
+        if (i == 41) { in.pitch = (int16_t)snd_aim(w, &s.pl, 12, 101, 4); in.press = SIM_PLACE; }
+        in.op = i == 60 ? OP_CLOSE : OP_NONE;
+        sim_step(w, &s, &in);
+        move_sounds(w, &s); hand_tick(w, &s, 2);
+        if (i == 41) CHECK(s.open == OPEN_CHEST && move_count() == 2 && move_lid_opening());
+        for (j = 0; j < 3; j++) { move_frame(w, &s, 17); hand_frame(&s, 17, 1); while (world_mesh_step(w, 4)) { } }
+        if (i == 50) {
+            CHECK(!move_lid_opening() && move_count() == 2 && w->out_n == 2);     /* up, and it stays up */
+            nm = mv198_drawn(w, 12, 101, 4, mv);
+            if (nm > most) most = nm;
+            CHECK(nm > 20 && nm <= 40);
+        }
+        if (i == 60) CHECK(s.open == OPEN_NONE && move_count() == 2);
+        sim_step(v, &t, &in);
+    }
+    CHECK(move_count() == 0 && w->out_n == 0);
+    CHECK(sim_digest(&s) == sim_digest(&t));
+    for (dz = 0; dz < 16; dz++) for (dx = 0; dx < 16; dx++) for (dy = 99; dy < 106; dy++) CHECK(world_get(w, dx, dy, dz) == world_get(v, dx, dy, dz));
+    nn = mv198_mesh(w, 12, 101, 4, 1, now);
+    CHECK(nn >= 3);
+
+    /* half way, it turns back from where it is; broken while it moves, it's gone at once; at most six move */
+    {
+        bid_t d[2][2];
+        d[0][0] = state_from_name("oak_door[facing=south,half=lower,open=false]"); d[0][1] = state_from_name("oak_door[facing=south,half=upper,open=false]");
+        d[1][0] = state_from_name("oak_door[facing=south,half=lower,open=true]"); d[1][1] = state_from_name("oak_door[facing=south,half=upper,open=true]");
+        for (j = 1; j >= 0; j--) {
+            for (i = 0; i < 2; i++) world_set(w, 8, 101 + i, 4, d[j][i]);
+            mv198_noise(&s, SND_DOOR, !j, 8, 101, 4);
+            if (!j) nw = mv198_drawn(w, 8, 101, 4, was);
+            move_sounds(w, &s);
+            while (world_mesh_step(w, 64)) { }
+            move_frame(w, &s, 0);
+            if (!j) { nm = mv198_drawn(w, 8, 101, 4, mv); CHECK(nm == nw && mv198_boxes(was, nw, mv, nm, 24)); }
+            move_frame(w, &s, 90);
+        }
+        CHECK(move_count() == 1);
+        world_set(w, 8, 101, 4, 0); world_set(w, 8, 102, 4, 0);
+        move_frame(w, &s, 16);
+        CHECK(move_count() == 0 && w->out_n == 0);
+        for (k = 0; k < 9; k++) {
+            for (i = 0; i < 2; i++) world_set(w, k, 101 + i, 8, d[1][i]);
+            mv198_noise(&s, SND_DOOR, 0, k, 101, 8);
+            move_sounds(w, &s);
+        }
+        CHECK(move_count() == MOVE_MOST && w->out_n == MESH_OUT);
+        while (world_mesh_step(w, 64)) { }
+        for (k = 0; k < 30; k++) move_frame(w, &s, 17);
+        CHECK(move_count() == 0 && w->out_n == 0 && mv198_mesh(w, 8, 101, 8, 2, now) > 0 && mv198_mesh(w, 0, 101, 8, 2, now) > 0);
+        mv198_noise(&s, SND_DOOR, 0, 8, 101, 8);                            /* too far to see: it just changes */
+        s.pl.x += FXI(60);
+        move_sounds(w, &s);
+        CHECK(move_count() == 0);
+        s.pl.x -= FXI(60);
+    }
+
+    /* the hand: with View bobbing off it neither dips nor moves; the bow's string is drawn again after each shot */
+    for (h = 0; h < 2; h++) {
+        Scene c;
+        int low = 0, seen = 0, dip = 0;
+        s.snd_n = 0; s.bow_wait = 0; s.riding = 0;
+        memset(s.inv.s, 0, sizeof(s.inv.s));
+        s.inv.s[0].item = B_STONE; s.inv.s[0].count = 1; s.inv.sel = 0;
+        s.inv.s[1].item = I_BOW; s.inv.s[1].count = 1; s.inv.s[2].item = I_ARROW; s.inv.s[2].count = 9;
+        hand_reset();
+        s.pl.on_ground = 1;
+        for (i = 0; i < 120; i++) {
+            if (i == 10) s.inv.sel = 1;
+            if (i == 30) s.bow_wait = 15;
+            else if (s.bow_wait) s.bow_wait--;
+            s.pl.on_ground = i < 60 || i > 70; s.pl.vy = s.pl.on_ground ? 0 : -4000;
+            hand_tick(w, &s, 0); hand_frame(&s, 50, h);
+            memset(&c, 0, sizeof(c));
+            hand_scene(&c);
+            if (i == 9) CHECK(c.held == B_STONE && c.pull == 0);
+            if (i == 25) CHECK(c.held == I_BOW && c.pull == 1);
+            if (c.hand[1] < 0) low++;
+            if (c.ey < 0) dip++;
+            if (c.pull > 0) seen |= 1 << c.pull;
+        }
+        CHECK(seen == 0x1E);
+        CHECK(h ? low > 0 && dip > 0 : low == 0 && dip == 0);
+    }
+    printf("moving198: water, lava, fire, portals, doors, gates, lids, bow and hand ok; %d faces at most for one (%s)\n", most, is_ds ? "DSi" : "PC");
+    move_reset(); hand_reset();
+    free(w); free(v); free(wm); free(vm);
+}
+
 static void test_song091(void)
 {
     static int16_t buf[1000];
@@ -2952,6 +3278,7 @@ int main(int argc, char **argv)
     tap(35, 176);                                    /* Back to the title (0.9: Back is at the left) */
     test_app09(&p);
     test_sound091();
+    test_moving198();                                /* 1.9.8 */
     if (!is_ds) test_song091();                     /* 0.9.1: the songs do not depend on the layout */
     test_controls092(&p);
     test_dsi094_app();
