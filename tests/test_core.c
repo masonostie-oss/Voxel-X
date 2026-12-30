@@ -10134,6 +10134,22 @@ static void test_known198(void)
     world_set_center(w, 0, 0);
     fill(w);
 
+    /* a boat aimed at the foot of a wall stays in the hand */
+    known_floor(w, &s, &in);
+    for (i = 0; i < 9; i++) world_set(w, 7 + i % 3, 101 + i / 3, 10, B_STONE);
+    in.pitch = -6000;
+    s.pl.pitch = in.pitch;
+    {
+        RayHit r = player_raycast(w, &s.pl);
+        s.inv.s[0].item = I_BOAT; s.inv.s[0].count = 1;
+        in.press = SIM_PLACE;
+        memset(s.mob, 0, sizeof(s.mob));
+        sim_step(w, &s, &in);
+        in.press = 0;
+        for (i = 0, k = 0; i < MOB_MAX; i++) k += s.mob[i].health && s.mob[i].kind == MOB_BOAT;
+        CHECK(r.hit && r.z == 10 && r.y == 101 && !k && s.inv.s[0].count == 1, "1.9.8: a boat never goes into a wall");
+    }
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");
