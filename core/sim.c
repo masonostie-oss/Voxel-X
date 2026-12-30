@@ -2811,6 +2811,12 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
     if (s->has_bed && sim_ready(w, s) && s->pl.x == FXI(s->bed_x) + 2048 && s->pl.y == FXI(s->bed_y) + 2048
         && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
+    else if (!s->has_bed && !s->pl.flying && s->pl.x == FXI(s->spawn_x) + 2048 && s->pl.z == FXI(s->spawn_z) + 2048 && s->spawn_y
+             && s->pl.y == FXI(s->spawn_y) && sim_ready(w, s)) {   /* 1.9.8: at the world's spawn, and something was built there: up to the first room */
+        int32_t y = s->spawn_y;
+        while (y + 2 < W_Y1(w) && !player_box_free(w, s->pl.x, FXI(y), s->pl.z)) y++;
+        if (y != s->spawn_y && y + 2 < W_Y1(w)) { s->pl.y = FXI(y); s->fall_top = s->pl.y; }
+    }
     s->note_n = 0;                                      /* 0.9: only this tick's notes show */
     s->snd_n = 0;                                       /* 0.9.1: and only this tick's sounds play */
     s->ach_n = 0;                                       /* 0.9.3: and only this tick's achievements */

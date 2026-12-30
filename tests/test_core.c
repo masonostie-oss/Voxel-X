@@ -10041,6 +10041,15 @@ static void test_known198(void)
     CHECK(world_get(w, 8, 102, 10) == B_STONE && s.dig_need > 30 && s.dig == 20, "1.9.8: a pickaxe's speed doesn't stay with an empty hand");
     in.held = 0;
 
+    /* a house built over the world's spawn: back to life on top of what stands there, not inside it */
+    known_floor(w, &s, &in);
+    s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 8;
+    for (k = 101; k < 106; k++) for (i = 0; i < 9; i++) world_set(w, 7 + i % 3, k, 7 + i / 3, B_STONE);
+    s.pl.x = FXI(2); s.pl.z = FXI(2);
+    s.health = 0;
+    known_step(w, &s, &in, 30);
+    CHECK(s.health == 100 && s.pl.y == FXI(106) && player_box_free(w, s.pl.x, s.pl.y, s.pl.z), "1.9.8: the spawn built over, you come back on top");
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");
