@@ -398,6 +398,7 @@ void pack_stub(item_t it, uint16_t out[256])
     if (n < 8) item_stub_icon(it, out);
 }
 
+#ifndef __NDS__
 int pack_full(int pic, const uint8_t **px)
 {
     static uint32_t buf[PACK_BIG * PACK_BIG];
@@ -429,3 +430,4 @@ int pack_full(int pic, const uint8_t **px)
     *px = (const uint8_t *)buf;
     return n;
 }
+#endif
