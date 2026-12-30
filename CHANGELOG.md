@@ -14,6 +14,17 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Fixed:** half the ways a door could stand had its handle at the hinge.
 - Only the pictures change: the game plays the same, so replays and worlds do too. On the DSi six doors or lids move at once at most, those within 20 blocks; more just change. The DSi program is 22 KB bigger.
 
+### 1.9.8, small places and dungeons (built, not on main yet)
+- **Small places to find,** about one in every 80 chunks: log cabins, lookouts, stone towers, wells, broken bridges and beached rowboats. Each is built from the wood and stone of its own land: birch and andesite in the birch woods, acacia and granite on the savanna, snow-covered spruce in the taiga.
+- **Some lands have their own:** flat-roofed sandstone houses with a ladder to the roof in the desert and the badlands, huts on stilts in swamps and jungles, and a house under a giant mushroom cap on the mushroom islands.
+- **No two alike:** each is weathered, worn or falling down. Towers have lost a side, roofs have holes, snow drifts against the walls. A third of the wells are dry, with a ladder to the bottom and something left there.
+- **Quiet things** with nothing to take, about one in 115 chunks: rings of standing stones, old fireplaces, broken carts by a drop, cairns on high ground and fallen logs with mushrooms.
+- **Six kinds of dungeon** instead of one: the plain room, a flooded one with a chest under water, one where the roof has come down on a chest, a library, a cell with a hidden room behind its back wall, and two rooms joined by a stair. Near the surface they're cobble (or their dry or wet land's stone), below 0 they're shale.
+- **More than one way through a dungeon:** a torch by the cage still stops it, and now there's water, rubble, shelves, bars or a stair to use too. The flooded one has only zombies, so nothing shoots while you swim.
+- **Chests go by where they are:** food, copper and clothes in cabins, flares, bows and spyglasses up high, fishing rods in boats, gold nuggets in wells. Dungeon chests get better the deeper they are, up to tungsten, rubies, diamonds and now and then a gold crown, and the one that's harder to reach is a step better. Tools and armor in them are used, and can be repaired.
+- **Igloos** come twice as often in open snow, and half of them are worn or snowed in.
+- These come only in land that hasn't been made yet. Making land takes the DSi no more work than before (counted, not yet timed on a DSi).
+
 ### 1.9.8, tools, armor and ores (built, not on main yet)
 - **Five materials:** wood, copper, iron, tungsten and diamond, for tools and armor alike. Stone and gold tools are gone. Wood mines stone, coal and copper; copper mines iron, lapis, amethyst and shale; iron mines gold, emerald, ruby and tungsten; tungsten mines diamond and obsidian. Diamond digs fastest, and tungsten lasts longest.
 - **Swords** hit for 20, 25, 30, 35 and 40 of 100.

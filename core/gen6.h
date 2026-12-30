@@ -39,6 +39,9 @@ int  g6_carve(uint64_t seed, const G6Col *c, int sy, bid_t out[SEC_CELLS]);     
 int  g6_open(uint64_t seed, int32_t x, int y, int32_t z);   /* would caves or lakes remove the ground block here? */
 int  g6_springs(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* nonzero if lava */
 int  g6_dungeon(uint64_t seed, int32_t cx, int32_t cz, Dungeon *d);   /* gen_dungeon for terrain 6 */
+extern const uint8_t DUN_SIZE[DUN_STYLES][2];                          /* 1.9.8: core/place.c: each kind's size, */
+void dungeon_lay(Dungeon *d, uint32_t r);                              /* where its spawner and chests go, */
+void dungeon12_put(uint64_t seed, const Dungeon *d, int32_t ox, int oy, int32_t oz, bid_t out[SEC_CELLS]);   /* and its blocks */
 void g6_nether(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);  /* after nether_section */
 int  g7_extras(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);  /* 1.3: terrain 7's stones and ores */
 void g9_ground(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);  /* 1.6.3: terrain 9's ores, shale and

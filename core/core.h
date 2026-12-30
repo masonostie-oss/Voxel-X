@@ -668,12 +668,23 @@ enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_C
 #define NETHER_MID 393216             /* the overworld's x = 0 comes out here */
 #define IN_NETHER(x) ((x) >= NETHER_X0)
 #define NETHER_LAVA 31                /* its lava sea */
-typedef struct { int32_t x, y, z; int hx, hz; int kind; int nchest; int32_t chest[2][3]; } Dungeon;   /* x, y, z: the spawner */
+typedef struct { int32_t x, y, z; int hx, hz; int kind; int nchest; int32_t chest[2][3];   /* x, y, z: the spawner */
+                 int style, turn, land; int32_t b[6]; uint8_t loot[2]; } Dungeon;   /* 1.9.8: terrain 12's six kinds (DUN_*): which way
+                                       * it lies, its corners (x, y, z twice; b[1] is the floor's own blocks) and its chests' LOOT_ */
+enum { DUN_ROOM, DUN_FLOODED, DUN_FALLEN, DUN_LIBRARY, DUN_CELL, DUN_DOUBLE, DUN_STYLES };
 int  gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d);   /* 0 = none in this column */
 int  gen_dungeon_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z); /* a dungeon put a chest here */
 /* 1.8.4: terrain 11's igloos: in open snowy land, about one column in 24, on level ground; half have a cellar down a
  * ladder under a trapdoor, with a chest and an empty cage. x, y, z: the middle of the floor inside */
-typedef struct { int32_t x, y, z; int cellar; } Igloo;
+typedef struct { int32_t x, y, z; int cellar, state; } Igloo;   /* state: 1.9.8, terrain 12: 0 as ever, 1 worn, 2 snowed in */
+/* 1.9.8: terrain 12's small places (core/place.c): at most one a column and whole inside it. y: the first layer over the
+ * ground; y0 to y1: every height it may reach */
+typedef struct { int32_t x, y, z, chest[3]; int16_t y0, y1; uint32_t r; const void *look; uint8_t kind, turn, w, d, age, land, loot; } Place;
+enum { LOOT_NONE, LOOT_HOME, LOOT_WATCH, LOOT_WATER, LOOT_WELL, LOOT_ICE, LOOT_DUN0, LOOT_DUN1, LOOT_DUN2, LOOT_DUN3, LOOT_BOOKS, LOOT_KINDS };
+int  gen_place(uint64_t seed, int gen, int32_t cx, int32_t cz, Place *p);
+int  gen_place_clears(uint64_t seed, int gen, int32_t X, int32_t Z, int reach);
+int  place_put(const Place *p, int32_t ox, int oy, int32_t oz, bid_t out[SEC_CELLS]);
+int  gen_loot_at(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z);   /* 1.9.8: which LOOT_ a chest the land put here holds, 0 if it didn't */
 int  gen_igloo(uint64_t seed, int gen, int32_t cx, int32_t cz, Igloo *g);
 int  gen_igloo_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z);   /* an igloo's cellar chest is here */
 /* 0.9: a big oak, as terrain 5 grows them and 1 oak sapling in 10 does. r picks the shape. Logs stand at 1..trunk above
