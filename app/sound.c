@@ -759,7 +759,9 @@ static Play play_of(int id, int arg)
     p.f = -1; p.vol = 200; p.lo = 92; p.hi = 108; p.range = 16;
     switch (id) {
     case SND_STEP:   p.f = FX_STEP + m; p.vol = 70; break;
-    case SND_DIG:    p.f = FX_STEP + m; p.vol = 55; p.lo = 48; p.hi = 56; break;
+    case SND_DIG:    p.f = FX_STEP + m; p.vol = 55; p.lo = 48; p.hi = 56;
+        if (arg == SND_DIG_WRONG) { p.f = FX_STEP + MAT_METAL; p.vol = 80; p.lo = 128; p.hi = 140; }   /* 1.9.8: the tool glances off with a clink */
+        break;
     case SND_BREAK:  p.f = FX_BREAK + m; p.vol = 210; p.lo = 76; p.hi = 88; break;
     case SND_PLACE:  p.f = FX_BREAK + m; p.vol = 170; p.lo = 72; p.hi = 84; break;
     case SND_HURT:   p.f = FX_HURT; p.vol = 220; p.lo = 90; p.hi = 110; break;
