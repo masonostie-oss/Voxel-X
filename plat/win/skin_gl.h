@@ -28,35 +28,40 @@ static GLuint skin_tex(int skin, int kind, int flash)
 }
 
 /* called with the matrix on the creature and pictures off, and leaves them off */
-static int skin_draw(const Mob *m, const MobPose *pose, float light)
+static void skin_show(const SkinLook *l, const MobPose *pose, float light)
 {
     static const float SH[6] = { 0.65f, 0.8f, 1.0f, 0.5f, 0.7f, 0.7f };   /* as box16's */
-    SkinLook l;
     int8_t pos[4][3];
     int16_t uv[4][2];
     float k;
     int i, f, v;
-    if (!skin_look(m, &l)) return 0;
     glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, skin_tex(l.skin, l.kind, l.flash));
+    glBindTexture(GL_TEXTURE_2D, skin_tex(l->skin, l->kind, l->flash));
     glBegin(GL_QUADS);
-    for (i = 0; i < l.n; i++) for (f = 0; f < 6; f++) {
-        if (!(l.p[i].faces >> f & 1)) continue;
-        skin_face(&l.p[i], f, pos, uv);
-        k = SH[f] * (l.p[i].b.pad == 3 ? 1.0f : light);     /* a glowing part at full light */
-        if (l.p[i].wool) glColor3f(k * (l.dye & 31) / 31, k * (l.dye >> 5 & 31) / 31, k * (l.dye >> 10 & 31) / 31);
+    for (i = 0; i < l->n; i++) for (f = 0; f < 6; f++) {
+        if (!(l->p[i].faces >> f & 1)) continue;
+        skin_face(&l->p[i], f, pos, uv);
+        k = SH[f] * (l->p[i].b.pad == 3 ? 1.0f : light);     /* a glowing part at full light */
+        if (l->p[i].wool) glColor3f(k * (l->dye & 31) / 31, k * (l->dye >> 5 & 31) / 31, k * (l->dye >> 10 & 31) / 31);
         else glColor3f(k, k, k);
         for (v = 0; v < 4; v++) {
             glTexCoord2f(uv[v][0] / (16.0f * SKIN_W), uv[v][1] / (16.0f * SKIN_H));
-            if (pose && l.p[i].joint) {                      /* a head, an arm, a tail: turned */
+            if (pose && l->p[i].joint) {                      /* a head, an arm, a tail: turned */
                 fx32 at[3];
                 at[0] = pos[v][0] * 4096; at[1] = pos[v][1] * 4096; at[2] = pos[v][2] * 4096;
-                skin_turned(&l, l.p[i].joint, pose, at);
+                skin_turned(l, l->p[i].joint, pose, at);
                 glVertex3f(at[0] / 65536.0f, at[1] / 65536.0f, at[2] / 65536.0f);
             } else glVertex3f(pos[v][0] / 16.0f, pos[v][1] / 16.0f, pos[v][2] / 16.0f);
         }
     }
     glEnd();
     glDisable(GL_TEXTURE_2D);
+}
+
+static int skin_draw(const Mob *m, const MobPose *pose, float light)
+{
+    SkinLook l;
+    if (!skin_look(m, &l)) return 0;
+    skin_show(&l, pose, light);
     return 1;
 }

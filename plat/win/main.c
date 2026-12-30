@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../app/app.h"
+#include "../../app/body.h"
 #include "../../app/font.h"
 #include "../../app/pano.h"
 #include "../../app/move.h"
@@ -801,6 +802,35 @@ static void draw_signs(const Scene *sc, float ex, float ey, float ez)
 
 #include "move_gl.h"                    /* 1.9.8 */
 
+/* the picture of what the hand holds, bound */
+static void bind_held(const Scene *sc)
+{
+    static GLuint stub_tex;
+    static item_t stub_of;
+    static uint32_t stub_rev;
+    if (sc->held_worn) {                             /* 1.6.5: a worn-out tool's stub, drawn when it's first held */
+        if (!stub_tex) glGenTextures(1, &stub_tex);
+        glBindTexture(GL_TEXTURE_2D, stub_tex);
+        if (stub_of != sc->held || stub_rev != pack_rev()) {
+            uint16_t px[256];
+            uint8_t rgba[256 * 4];
+            int i;
+            pack_stub(sc->held, px);
+            for (i = 0; i < 256; i++) {
+                rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
+                rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
+                rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
+                rgba[i * 4 + 3] = (uint8_t)((px[i] & 0x8000) ? 255 : 0);
+            }
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+            stub_of = sc->held;
+            stub_rev = pack_rev();
+        }
+    } else glBindTexture(GL_TEXTURE_2D, sc->pull ? bow_tex(sc->pull) : icon_tex[sc->held - I_STICK]);   /* 1.9.8: pull */
+}
+
 /* 0.7.3: the player's own hand at the bottom right, holding a block as a small cube, an item as its picture, or bare.
  * It swings forward when the player hits or places. Drawn last, over everything, so a wall never cuts into it */
 static void draw_hand(const Scene *sc)
@@ -842,31 +872,8 @@ static void draw_hand(const Scene *sc)
         }
         glEnd();
     } else if (sc->held >= I_STICK && sc->held < I_END) {   /* an item: its picture, held up at a slant */
-        static GLuint stub_tex;
-        static item_t stub_of;
-        static uint32_t stub_rev;
         glEnable(GL_TEXTURE_2D);
-        if (sc->held_worn) {                             /* 1.6.5: a worn-out tool's stub, drawn when it's first held */
-            if (!stub_tex) glGenTextures(1, &stub_tex);
-            glBindTexture(GL_TEXTURE_2D, stub_tex);
-            if (stub_of != sc->held || stub_rev != pack_rev()) {
-                uint16_t px[256];
-                uint8_t rgba[256 * 4];
-                int i;
-                pack_stub(sc->held, px);
-                for (i = 0; i < 256; i++) {
-                    rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
-                    rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
-                    rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
-                    rgba[i * 4 + 3] = (uint8_t)((px[i] & 0x8000) ? 255 : 0);
-                }
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-                stub_of = sc->held;
-                stub_rev = pack_rev();
-            }
-        } else glBindTexture(GL_TEXTURE_2D, sc->pull ? bow_tex(sc->pull) : icon_tex[sc->held - I_STICK]);   /* 1.9.8: pull */
+        bind_held(sc);
         if (hp->tool) {                                  /* 1.9.8: turned over, about its handle's end, and as thick as a dot */
             float S = HAND_TOOL / 4096.0f, x1 = S * 2.5f / 16, y0 = -S * 1.5f / 16;
             glBegin(GL_QUADS);
@@ -903,6 +910,39 @@ static void draw_hand(const Scene *sc)
     glColor3f(1, 1, 1);
     glEnable(GL_CULL_FACE);
     glDisable(GL_TEXTURE_2D);
+}
+
+/* 1.9.8: you, from outside: your body, the armor on it and what you hold (app/body.h) */
+static void draw_body(const Scene *sc, float ex, float ey, float ez)
+{
+    static const float SH[6] = { 0.65f, 0.8f, 1.0f, 0.5f, 0.7f, 0.7f };
+    const Body *y = &sc->body;
+    SkinLook l;
+    BodyHeld h;
+    int i, f, v, t = sc->held ? item_icon_tex(sc->held) : -1;
+    float b = lum(QUAD_LIGHT(world_light(sc->w, fx_floor(y->x), fx_floor(y->y + EYE_H), fx_floor(y->z)), sc->dark));
+    glPushMatrix();
+    glTranslatef(y->x / 4096.0f - ex, y->y / 4096.0f - ey, y->z / 4096.0f - ez);
+    glRotatef(y->yaw * 360.0f / 65536.0f, 0, 1, 0);
+    for (i = 0; i <= ARMOR_N; i++) if (skin_you(y->wear, i, &l)) { l.flash = y->flash; skin_show(&l, &y->pose, b); }
+    glEnable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    for (i = 0; i < 6; i++) {                            /* a picture is as thick as a dot; a block has its six faces at once */
+        body_held(sc, i, &h);
+        if (!h.kind || (h.kind == 2 && i)) break;
+        if (h.kind == 2) glBindTexture(GL_TEXTURE_2D, tex[t]); else if (!i) bind_held(sc);
+        glBegin(GL_QUADS);
+        for (f = 0; f < h.n; f++) {
+            float k = h.kind == 2 ? b * SH[f] : i == 0 || i == 5 ? b : b * 0.62f;
+            if (h.kind == 2) item_color(t, k); else glColor3f(k, k, k);
+            for (v = 0; v < 4; v++) { glTexCoord2f(h.uv[v][0], h.uv[v][1]); glVertex3f(h.q[f][v][0] / 4096.0f, h.q[f][v][1] / 4096.0f, h.q[f][v][2] / 4096.0f); }
+        }
+        glEnd();
+    }
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_TEXTURE_2D);
+    glColor3f(1, 1, 1);
+    glPopMatrix();
 }
 
 /* 0.9.6: what lies on the world's faces: soft shadows under creatures and drops (FX_SHADOW_PC, nearest first) and the
@@ -1116,6 +1156,7 @@ static void draw_world(const Scene *sc, int *quads)
     draw_marks(sc);                                  /* 0.9.6: shadows and cracks */
     draw_drops(sc, ex, ey, ez);
     draw_mobs(sc, ex, ey, ez);
+    if (sc->body.on) draw_body(sc, ex, ey, ez);          /* 1.9.8 */
     draw_notes(sc, ex, ey, ez);                      /* 0.9 */
     draw_paintings(sc, ex, ey, ez);                  /* 0.9.7 */
     draw_signs(sc, ex, ey, ez);

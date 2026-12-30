@@ -188,6 +188,14 @@ void body_shove(const World *w, Player *p, fx32 half_w, fx32 height, int32_t x, 
 
 /* 0.9.3: would the player's box at x,y,z (feet) be clear of blocks? */
 int player_box_free(const World *w, fx32 x, fx32 y, fx32 z) { return !box_hits(w, x, y, z); }
+int body_box_free(const World *w, fx32 x, fx32 y, fx32 z, fx32 half_w, fx32 height)
+{
+    int hit;
+    box_hw = half_w; box_h = height;
+    hit = box_hits(w, x, y, z);
+    box_hw = HALF_W; box_h = HEIGHT;
+    return !hit;
+}
 
 /* 1.7.4: does the body's box touch a block of this kind? */
 static int in_kind(World *w, const Player *p, int kind)

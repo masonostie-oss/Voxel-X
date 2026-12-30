@@ -30,7 +30,7 @@ jobs:
           # 1.2: the six wall torch textures stand upright now (was 22E1A94E). 1.4: stone and dirt finer (was 88625BCF), 41 new textures
           # 1.7: 385 textures (was 340) and 137 icons: mycelium, packed ice, 11 flowers, 6 tall plants, spring plants, sweet berries, bamboo, powder snow, venison
           # 1.9.8: the axes' icons are saws now, and tools and clothes wear the new materials' colours (was E669636C)
-          grep -q "tex 0.9.6: 392 textures, 144 icons, checksum 9A74BABB (1.3's own: 3D98556D, 1.4's: 078DA489)" tests.log
+          grep -q "tex 0.9.6: 392 textures, 144 icons, checksum 9A74BABB (1.3's own: 8B2D34C2, 1.4's: 7676A43B)" tests.log
           # 1.3: terrain 7 holds every new stone and ore; terrains 1 to 6 are pinned in the tests themselves
           grep -q "1.3 stones and ores ok" tests.log
           grep "power cuts" tests.log

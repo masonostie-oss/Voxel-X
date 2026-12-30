@@ -256,6 +256,31 @@ static void test_retro(void)
     printf("  Retro: at most %d colours a picture, %d pairs allowed to look alike\n", most, pairs);
 }
 
+/* 1.9.8: how far apart the solid blocks of the main look are, two by two: steps of 31 a dot and colour, on average. 2 is easy to
+ * tell; the closer ones are a stone and its polish, clays and wools of one dye, earths with one body. None may come closer than
+ * PAIR_LEAST, nor may there be more of them than PAIR_CLOSE: a new block has to look like itself */
+#define PAIR_LEAST 90                     /* hundredths */
+#define PAIR_CLOSE 79
+static void test_pairs(void)
+{
+    static uint16_t px[T_COUNT][256];
+    static uint8_t used[T_COUNT];
+    int i, j, k, c, n = 0, close = 0, least = 99999;
+    memset(used, 0, sizeof(used));
+    for (i = 1; i < B_COUNT; i++) if (BLOCKS[i].solid && !BLOCKS[i].shape && !BLOCKS[i].liquid) used[BLOCKS[i].tex[0]] = 1;
+    for (i = 0; i < T_COUNT; i++) if (used[i]) { look_pixels(LOOK_MAIN, NULL, i, px[i]); n++; }
+    for (i = 0; i < T_COUNT; i++) for (j = i + 1; used[i] && j < T_COUNT; j++) if (used[j]) {
+        int d = 0;
+        for (k = 0; k < 256; k++) for (c = 0; c < 15; c += 5) d += abs((px[i][k] >> c & 31) - (px[j][k] >> c & 31));
+        d = d * 100 / 768;
+        if (d < least) least = d;
+        if (d < 200) close++;
+        if (d < PAIR_LEAST) { printf("FAIL %s and %s are %d.%02d steps apart\n", nm(i), nm(j), d / 100, d % 100); failed = 1; }
+    }
+    CHECK(close <= PAIR_CLOSE, "no more blocks that look alike than there were");
+    printf("  %d solid blocks' pictures: the closest two %d.%02d steps apart, %d pairs under 2\n", n, least / 100, least % 100, close);
+}
+
 /* ---- the starter pack ---- */
 static void test_starter(int look, const char *name)
 {
@@ -425,6 +450,7 @@ int main(void)
     test_names();
     test_classic();
     test_retro();
+    test_pairs();
     test_kinds();
     test_refused();
     test_damaged();

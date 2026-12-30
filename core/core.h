@@ -546,6 +546,7 @@ typedef struct World {
     LightJob *lj;                     /* 0.9.4: the light of the column being loaded in parts */
     Column  *hint;                    /* 0.9.4: the column world_column found last (a guess, checked on every use) */
     uint8_t  smooth;                  /* 0.9.7: smooth lighting (PC): faces whose corners differ are not merged */
+    uint8_t  grass_steps;             /* 1.9.8: a grass block's side over grass one lower wears the top's picture */
     SecSlot *slots;                   /* 1.2.1: the sections the columns point at (for now one per section of every column) */
     int      nslots;
     /* 1.2.3: the section window. Each column holds sections win_lo to win_lo + win_n - 1 in slots; the rest are
@@ -792,6 +793,7 @@ int  player_tick(World *w, Player *p, const TickInput *in);   /* 0.9.4: 1 x, 2 z
 /* the same movement for a creature: its own box (half width, height) and walking speed */
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
 int  player_box_free(const World *w, fx32 x, fx32 y, fx32 z);   /* 0.9.3: the player's box there touches no block */
+int  body_box_free(const World *w, fx32 x, fx32 y, fx32 z, fx32 half_w, fx32 height);   /* 1.9.8: and a box of any size */
 int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);
 void body_shove(const World *w, Player *p, fx32 half_w, fx32 height, int32_t x, int32_t y, int32_t z, int dx, int dy, int dz);   /* 1.9.8 */
 extern int body_through_lily;   /* 1.5: set while a boat moves */

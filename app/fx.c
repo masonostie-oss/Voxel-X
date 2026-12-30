@@ -541,7 +541,7 @@ static fx32 ground_under(const World *w, fx32 x, fx32 y, fx32 z)
 int fx_shadow_quads(const Scene *s, int most, FxShadow out[])
 {
     typedef struct { fx32 x, y, z, r, d; } Cand;
-    static Cand c[MOB_MAX + DROP_MAX];
+    static Cand c[MOB_MAX + DROP_MAX + 1];
     fx32 range = s->fx == FX_DSI ? FXI(16) : FXI(24);
     int nc = 0, i, j, n = 0;
     if (most <= 0) return 0;
@@ -554,6 +554,10 @@ int fx_shadow_quads(const Scene *s, int most, FxShadow out[])
         c[nc].x = m->b.x; c[nc].y = m->b.y; c[nc].z = m->b.z; c[nc].d = d;
         c[nc].r = mob_width(m) + 410;
         if (c[nc].r > FXI(2)) c[nc].r = FXI(2);
+        nc++;
+    }
+    if (s->body.on) {                                /* 1.9.8: and yours */
+        c[nc].x = s->body.x; c[nc].y = s->body.y; c[nc].z = s->body.z; c[nc].d = 0; c[nc].r = 1640;
         nc++;
     }
     for (i = 0; s->drops && i < DROP_MAX; i++) {

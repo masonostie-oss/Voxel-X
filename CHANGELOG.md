@@ -4,6 +4,14 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.8, the art (built on its own branch, not on main yet)
+- **Tools, armor and ores of their own:** all 20 tools, all six sets of armor and the crown, every ore, ruby, tungsten and the signal flare are drawn by hand now, in the main look, Retro and Classic. Copper armor is seen going green in three steps.
+- **Weak old blocks drawn again:** furnace fronts, pistons, log ends, snow, cold campfires, dark wools, terracotta, and cracked and mossy bricks.
+- **Each tool swings its own way:** the pickaxe chops down, the shovel scoops, the saw pulls across and the sword sweeps. A hit pushes your hand back a little, and a block your tool can't mine answers with a dull clink.
+- **See yourself:** V on the PC (Settings, Keys, Camera) or a tap on your face on the DSi's lower screen puts the camera behind you, then before you, then back. You can play that way too. You walk, look about, swing, draw your bow and sit in carts, and every piece of armor shows, each set in its own way. The camera stops at walls. The figure in the item screens is the same you.
+- **Grass carries on down a step:** the side of a grass block with grass one lower before it is green all over (Settings, World, Grass on steps).
+- Only pictures and sounds change: the game plays the same, so replays and worlds do too.
+
 ### 1.9.8, things that move (built on its own branch, not on main yet)
 - **Water, lava, fire and portals move:** water runs, lava folds slowly, flames grow and sink, and a portal winds. Each step is made by the game from the block's own picture.
 - **Doors, trapdoors and gates swing** in a fifth of a second. You can walk through at once. One turned back halfway swings back from where it is.
@@ -53,7 +61,7 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **The gold crown** guards as little as a wooden helmet. From 4.0, Raiders leave you be while you wear it.
 - **Signal flares** (a nitre, a coal or charcoal and a stick make 2): one goes up, hangs and burns red for half a minute, and the map shows it. TNT and gunpowder are gone.
 - **Ruby and tungsten** lie deep in the new land's shale, and small copper veins near the surface get you started. Ruby has no use until 6.0.
-- The pictures are plain recolours for now; their own drawings come with 1.9.8's art.
+- Their own drawings came with 1.9.8's art.
 
 ### 1.9.8, bars, beds and the night (built, not on main yet)
 - **Everything counts to 100.** Health, food, armor and air are smooth bars with a mark at every ten and a small picture each, in place of rows of hearts. On the PC a hit leaves a pale trail that shrinks away. The armor bar takes the colour of what you wear, piece by piece.
