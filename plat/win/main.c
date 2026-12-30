@@ -480,6 +480,7 @@ static void box16(const MobBox *b, float r, float g, float bl, float light)
     }
 }
 
+#include "skin_gl.h"                                /* 1.9.8: painted creatures */
 static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
@@ -500,6 +501,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         glTranslatef(m->b.x / 4096.0f - ex, m->b.y / 4096.0f - ey, m->b.z / 4096.0f - ez);
         glRotatef(m->b.yaw * 360.0f / 65536.0f, 0, 1, 0);
         if (scale > 1) glScalef((float)scale, (float)scale, (float)scale);   /* big slimes */
+        if (skin_draw(m, light)) { glPopMatrix(); continue; }   /* 1.9.8 */
         glBegin(GL_QUADS);
         for (j = 0; j < n; j++) {
             float r = bx[j].r / 31.0f, g = bx[j].g / 31.0f, b = bx[j].b / 31.0f;

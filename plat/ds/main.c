@@ -143,6 +143,7 @@ static int tex_far(const uint16_t *px, int near)
 static int sky_dim;                    /* Scene.dark for this frame */
 static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
 #include "move_ds.h"                    /* 1.9.8 */
+#include "skin_ds.h"                    /* 1.9.8: painted creatures */
 
 static void gfx_setup(void)
 {
@@ -220,6 +221,7 @@ static void gfx_setup(void)
         }
     }
     if (!ok) ow_nds_fatal("Voxel X", "Not enough texture memory.");
+    skin_setup();                                   /* 1.9.8 */
     if (glGenTextures(T_COUNT, far_id))             /* 1.9.5: last, so they never take room the rest need */
         for (t = 0; t < T_COUNT; t++) {
             tex_generate(t, px);
@@ -583,6 +585,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         glRotateYi(m->b.yaw / 2);
         if (scale > 1) glScalef32(inttof32(scale), inttof32(scale), inttof32(scale));   /* big slimes */
         detail = *budget >= 160 && near_eye_n(sc, m->b.x, m->b.z, 8);   /* 0.9.6: eyes, ears and spots only up close, with polygons to spare */
+        if ((drawn = skin_draw(m, l, detail)) != 0) { glPopMatrix(1); *budget -= drawn; continue; }   /* 1.9.8 */
         glBegin(GL_QUADS);
         for (j = 0; j < n; j++) {
             if (bx[j].pad && bx[j].pad != 3 && !detail) continue;   /* 1.8.5: a glowing detail shows from afar */
