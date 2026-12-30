@@ -620,19 +620,19 @@ static const Art GHOST_ART[] = {
 
 /* ---------------------------------------------------------------- the Revenant Raider: a soldier long dead, his ash-grey skin
  * cracked over embers, with a rusted half helm and its torn plume, a crimson tabard, one gilt shoulder plate and a notched
- * cleaver. Left alone his arms hang; roused he holds the blade out, and before a blow he lifts it over his head */
+ * cleaver. Left alone his arms hang; roused he holds the blade out, and before a blow he lifts it across, over his head */
 static const Part RAIDER_PART[] = {
     { P(-4, 0, -2, 0, 12, 2, 0),    ALL & ~UP, -1 }, { P(0, 0, -2, 4, 12, 2, 0), ALL & ~UP, 0 },
     { P(-4, 12, -2, 4, 24, 2, 0),   ALL & ~UP, -1 }, { P(-4, 24, -4, 4, 32, 4, 0), ALL & ~BOTTOM, -1 },
     { P(-8, 12, -2, -4, 24, 2, 0),  ALL, -1 },                 /* 4 left arm */
     { P(-9, 21, -3, -3, 25, 3, 1),  FRONT | BACK | LEFT | UP, -1 },     /* 5 shoulder plate */
     { P(0, 32, -5, 0, 36, 4, 0),    LEFT | RIGHT, -1 },        /* 6 plume */
-    { P(4, 12, -2, 8, 24, 2, 0),    ALL, 4, ON_CALM },         /* 7..9 right arm: hanging, held out, lifted */
+    { P(4, 12, -2, 8, 24, 2, 0),    ALL, 4, ON_CALM },         /* 7..9 right arm: hanging, held out, raised */
     { P(4, 20, -2, 8, 24, 10, 0),   ALL, -1, ON_ROUSED },
-    { P(4, 20, -2, 8, 32, 2, 0),    ALL, 4, ON_ACT },
-    { P(6, 12, 1, 6, 18, 12, 0),    LEFT | RIGHT, -1, ON_CALM },        /* 10..12 the cleaver with it */
+    { P(4, 24, -2, 8, 28, 10, 0),   ALL, 8, ON_ACT },
+    { P(6, 12, 1, 6, 18, 12, 0),    LEFT | RIGHT, -1, ON_CALM },        /* 10..12 the cleaver with it; raised, it lies across, so you see it from the front */
     { P(6, 20, 8, 6, 26, 19, 0),    LEFT | RIGHT, 10, ON_ROUSED },
-    { P(6, 30, 0, 6, 36, 11, 0),    LEFT | RIGHT, 10, ON_ACT },
+    { P(-5, 28, 10, 6, 34, 10, 0),  FRONT | BACK, -1, ON_ACT },
 };
 static const Art RAIDER_ART[] = {
     { 0, F_FRONT, "2992" "2992" "2222" "2332" "2662" "2672" "3443" "3443" "3433" "3333" "2332" "1221" }, { 0, F_BACK, "222226633321" },
@@ -651,6 +651,7 @@ static const Art RAIDER_ART[] = {
     { 8, F_LEFT,  "aa9677764477" "9a96677b4476" "999666bc3376" "999556653355" }, { 8, F_RIGHT, "<" },
     { 8, F_TOP,   "aa9677774477" }, { 8, F_BOT, "999555553355" }, { 8, F_FRONT, "6776" "6666" "5665" "5555" }, { 8, F_BACK, "9" },
     { 10, F_LEFT, ".......4fff" ".....44ffff" "...44.4fff." "d.434fff..." "9d33ff....." "99d........" }, { 10, F_RIGHT, "<" },
+    { 12, F_FRONT, "fff4......." "ffff44....." ".fff4.44..." "...fff434.d" ".....ff33d9" "........d99" }, { 12, F_BACK, "<" },
 };
 #define RAIDER_COLOURS { { 0, 0, 0 }, { 3, 3, 4 }, { 6, 6, 8 }, { 10, 10, 12 }, { 15, 15, 17 }, { 10, 9, 10 }, { 14, 12, 12 }, { 18, 16, 15 }, { 22, 20, 18 }, \
     { 12, 3, 4 }, { 19, 5, 5 }, { 27, 10, 3 }, { 31, 22, 7 }, { 16, 11, 3 }, { 24, 18, 6 }, { 24, 26, 27 } }
