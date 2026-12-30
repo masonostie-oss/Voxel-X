@@ -7,6 +7,7 @@
 static uint8_t *flow_px[FLOW_KINDS];                /* steps one after another */
 static int flow_bytes[FLOW_KINDS], flow_shown[FLOW_KINDS], flow_clear[FLOW_KINDS];   /* clear: colour 0 is see-through */
 
+static const uint16_t *pic_px(int pic);
 /* after each load of the pictures (1.9.7: another look): pal and in as pictures_setup shared them out */
 static void flow_setup(const PackPal *pal, const int *in)
 {
@@ -17,7 +18,7 @@ static void flow_setup(const PackPal *pal, const int *in)
         int clear = 0;
         free(flow_px[k]);
         flow_px[k] = NULL;
-        pack_tex(FLOWS[k].tex, still);
+        memcpy(still, pic_px(FLOWS[k].tex), sizeof(still));     /* the same dots the palettes were shared out for */
         for (i = 0; i < 256; i++) if (!(still[i] & 0x8000)) { clear = 1; break; }
         if (!clear && FLOWS[k].tex == T_FIRE) continue;         /* no see-through colour for its edges: it stays still */
         flow_bytes[k] = p ? 128 : 512;
