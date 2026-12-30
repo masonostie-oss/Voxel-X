@@ -2288,7 +2288,7 @@ static void furnace_look(World *w, const BlockEnt *e)
 static void grow_stack(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     int32_t low = y;
-    while (low > 0 && world_get(w, x, low - 1, z) == id) low--;
+    while (low > W_Y0(w) && world_get(w, x, low - 1, z) == id) low--;   /* 1.9.8: below y 0 too, or it grew without end */
     while (y + 1 < W_Y1(w) && world_get(w, x, y + 1, z) == id) y++;
     if (y - low + 1 >= 3 || y + 1 >= W_Y1(w) || world_get(w, x, y + 1, z) != B_AIR) return;
     if (!plant_ground(w, id, x, y + 1, z)) return;

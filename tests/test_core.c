@@ -10050,6 +10050,25 @@ static void test_known198(void)
     known_step(w, &s, &in, 30);
     CHECK(s.health == 100 && s.pl.y == FXI(106) && player_box_free(w, s.pl.x, s.pl.y, s.pl.z), "1.9.8: the spawn built over, you come back on top");
 
+    /* sugar cane below y 0 stops at three as well */
+    {
+        World *t = new_world(2, 6000);
+        world_set_height(t, TALL_Y0, TALL_HEIGHT);
+        fill(t);
+        sim_init(&s, 0);
+        s.pl.x = FXI(8) + 2048; s.pl.y = FXI(-40); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+        memset(&in, 0, sizeof(in));
+        world_set(t, 8, -41, 8, B_STONE);
+        for (k = 0; k < 8; k++) for (i = 0; i < 9; i++) world_set(t, 7 + i % 3, -40 + k, 7 + i / 3, B_AIR);
+        for (k = 0; k < 24; k++) world_set(t, 10, -40 + k, 8, k ? B_AIR : B_SAND);
+        world_set(t, 11, -40, 8, B_WATER); world_set(t, 10, -41, 8, B_STONE); world_set(t, 11, -41, 8, B_STONE);
+        for (k = 1; k < 4; k++) world_set(t, 10, -40 + k, 8, B_SUGAR_CANE);
+        for (i = 0; i < 40000 && world_get(t, 10, -36, 8) == B_AIR; i++) { s.nticks = 0; s.pl.y = FXI(-40); s.health = 100; s.food = 100; known_step(t, &s, &in, 1); }
+        CHECK(world_get(t, 10, -36, 8) == B_AIR && world_get(t, 10, -37, 8) == B_SUGAR_CANE, "1.9.8: cane below y 0 stops at three");
+        world_reset(t, 0, NULL);
+        free(t);
+    }
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");
