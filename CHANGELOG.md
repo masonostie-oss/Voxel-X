@@ -311,9 +311,11 @@ Everything below is planned and can change.
 ### On the way to 2.0
 - **1.9:** a DSi speed pass on tall worlds, the DSi's section window following you up and down a tall world, and trial conversions of old worlds.
 - **1.9.8, new land (terrain 12):** built on its own branch, not in the game yet. For new worlds only; worlds you already have keep their land.
+  - **Taller worlds:** from y -96 to 303, with the sea at 75, deeper oceans and clouds at 225. Peaks stop under 240, so there's always sky to build in.
+  - **More hills and valleys:** about 30% of the land is level, down from 56%. Plains stay the flattest.
   - **Mountain ranges** with foothills, valleys and passes, where mountains stood alone before. There's more high land, and less than half as much of it is too steep to walk up.
-  - **No more sudden peaks out at sea.** Far islands stay under 90, low and round, and in cold seas they're bare rock and snow.
-  - **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 133 blocks.
+  - **No more sudden peaks out at sea.** Far islands stay within 20 blocks of the sea, low and round, and in cold seas they're bare rock and snow.
+  - **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 117 blocks.
   - **Coasts** have bays, points, small islands and sea cliffs, and rivers run in wider valleys.
   - **Slopes show what they're made of:** stone where it's steep, gravel and coarse dirt where it's less so, and clay or sandstone cliffs in hot dry lands. Badlands and deserts carry on up the mountains.
   - New worlds start on fairly level ground, and the Create screen's map shows ice and snow on the sea.

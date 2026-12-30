@@ -7,9 +7,11 @@ The short overview and how to run the game are in the [README](../README.md); th
 - `core/gen12.c`, called from `core/gen6.c` where `G12` (`g6_gen >= 12`); `GEN_VERSION` 12. Slow noises come from nodes 16 blocks apart (64 kept), quick ones through a memo of the last cell (`PM`). Everything stays a function of the seed and the spot, in the same steps as before.
 - `g12_grid`: ranges (a belt with foothills, cut by passes), gullies, coasts, sea cliffs, islands at `>> 6`, the river valley's width. `g12_land` picks the land, `g12_col` the column's rock (`ROCK_*`) and cold, `g12_surface` the ground by slope in 32nds: stone past about 2 up in 1, loose ground from about 1.
 - `g12_ice`: 0 open water, 1 bare ice, 2 ice under thin snow, 3 a ridge, 4 and up an iceberg (that less 3 high, half as deep again below). `g6_sea_ice` answers it for any spot without loading land. `gen_top` gives the top with the ice, for maps; `gen_surface` still gives the sea floor, so nobody starts on an iceberg.
-- `start_x` starts terrain 12 worlds on fairly level land under 100.
+- **Height and sea by terrain:** `HEIGHT_OF(gen)` (400 from 12: -96 to 303, 25 sections), `Y0_OF`, `SEA_OF(gen)` (75 from 12, 63 before). `SEA_LEVEL` is the older terrains' sea. World.meta keeps the height, and the terrain gives the sea.
+- **Relief:** `flat` (from the rain, where the climate puts grassland) keeps Plains level; elsewhere hills are larger, and `N_VALE` lays valleys and uplands 18 blocks apart with level floors and tops. 9 x 9 plots level within 1 block: 30% of all land, 48% of Plains.
+- `start_x` starts terrain 12 worlds on fairly level land no more than 37 over the sea.
 - All terrains: a column works out only the heights that can hold land or air, and whole stone runs are filled at once. The land is the same.
-- **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands under 90, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides. Not built: arches.
+- **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands low, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides. Not built: arches.
 
 ## Voxel X 1.8, night life
 - **1.8.5 sweep:** `MobBox.pad` 3 = a detail that glows (`BG` in core/mob.c), drawn at full light on both screens and, on the DSi, past the 8-block detail range; the Vampire's eyes use it. `igloo_carve` puts a bed (foot x+1, head x+2, facing east) in every igloo; test_night184 checks it.
