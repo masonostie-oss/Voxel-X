@@ -5915,7 +5915,7 @@ static void test_tex096(void)
      * and Ashstone were redrawn clearer.
      * 1.4: was 88625BCF (1.3's own 1047D2C1); stone and dirt drawn finer, and the ores on stone with them */
     /* 1.9.8: was E669636C; five materials, the saw, no hoes, armor in new colours, the flare */
-    CHECK(sum == 0x70E164C8u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+    CHECK(sum == 0x6A4F1BB2u, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
     CHECK(sum13 == SUM13_PIN, "1.3's textures and icons are the ones pinned");
     CHECK(sum14 == SUM14_PIN, "1.4's textures are the ones pinned");
 }

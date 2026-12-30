@@ -45,6 +45,8 @@ static int vn(int t, int x, int y, int s)
 /* a few steps of light rather than a smooth ramp: reads as hand-placed pixels */
 static int q(int v, int step) { return v >= 0 ? (v + step / 2) / step * step : -((-v + step / 2) / step * step); }
 
+#include "gear_art.h"                             /* 1.9.8: drawn by hand: gear, new ores */
+
 /* ---- stone and things made of it ---- */
 static int stone_v(int t, int x, int y)
 {
@@ -105,7 +107,7 @@ static uint16_t cobble_px(int t, int x, int y, const uint8_t *k, int moss)
 }
 
 /* ---- ores: stone with lumps of the ore, each lit at its top left and shadowed at its lower right ---- */
-static const int8_t ORE_AT[11][6][3] = {                                 /* x, y and shape of each lump */
+static const int8_t ORE_AT[9][6][3] = {                                 /* x, y and shape of each lump */
     { { 1, 1, 0 }, { 9, 0, 1 }, { 5, 6, 2 }, { 12, 7, 0 }, { 0, 11, 1 }, { 8, 12, 2 } },   /* coal */
     { { 2, 1, 1 }, { 10, 3, 3 }, { 6, 7, 2 }, { 0, 9, 3 }, { 11, 11, 1 }, { 0, 0, 9 } },   /* iron */
     { { 1, 2, 3 }, { 9, 1, 1 }, { 5, 8, 3 }, { 12, 8, 2 }, { 1, 12, 1 }, { 0, 0, 9 } },   /* gold */
@@ -114,10 +116,8 @@ static const int8_t ORE_AT[11][6][3] = {                                 /* x, y
     { { 2, 1, 4 }, { 9, 2, 1 }, { 13, 8, 4 }, { 5, 7, 2 }, { 0, 12, 3 }, { 8, 12, 4 } },   /* redstone */
     { { 1, 0, 2 }, { 9, 1, 0 }, { 4, 6, 1 }, { 12, 7, 3 }, { 1, 11, 0 }, { 8, 12, 2 } },  /* 1.3: copper */
     { { 3, 1, 4 }, { 11, 3, 3 }, { 6, 9, 4 }, { 0, 0, 9 }, { 0, 0, 9 }, { 0, 0, 9 } },    /* emerald: three small crystals */
-    { { 0, 1, 1 }, { 7, 0, 0 }, { 12, 4, 2 }, { 3, 6, 0 }, { 9, 9, 1 }, { 2, 12, 2 } }, /* nitre: a pale crust */
-    { { 2, 2, 4 }, { 11, 1, 4 }, { 7, 6, 3 }, { 1, 10, 4 }, { 12, 11, 4 }, { 0, 0, 9 } },   /* 1.9.8: ruby: small cut stones */
-    { { 0, 1, 2 }, { 8, 1, 1 }, { 11, 6, 0 }, { 3, 7, 1 }, { 9, 12, 2 }, { 0, 12, 3 } } };  /* tungsten: heavy crooked lumps */
-static const uint8_t ORE_COL[11][3][3] = {                              /* light, body, dark */
+    { { 0, 1, 1 }, { 7, 0, 0 }, { 12, 4, 2 }, { 3, 6, 0 }, { 9, 9, 1 }, { 2, 12, 2 } } }; /* nitre: a pale crust */
+static const uint8_t ORE_COL[9][3][3] = {                              /* light, body, dark */
     { { 100, 100, 108 }, { 46, 46, 50 }, { 18, 18, 20 } },
     { { 242, 216, 192 }, { 214, 172, 140 }, { 150, 104, 80 } },
     { { 255, 250, 170 }, { 248, 210, 52 }, { 184, 130, 14 } },
@@ -126,9 +126,7 @@ static const uint8_t ORE_COL[11][3][3] = {                              /* light
     { { 255, 124, 112 }, { 216, 24, 20 }, { 126, 8, 8 } },
     { { 240, 160, 110 }, { 196, 104, 66 }, { 82, 150, 120 } },           /* 1.3: copper, its dark edge gone green */
     { { 170, 255, 190 }, { 40, 200, 90 }, { 10, 110, 50 } },
-    { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } },
-    { { 255, 130, 150 }, { 224, 26, 66 }, { 130, 4, 34 } },              /* 1.9.8: ruby, pinker than Spark's red; tungsten, a cold blue steel */
-    { { 214, 226, 240 }, { 140, 156, 180 }, { 44, 52, 74 } } };
+    { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } } };
 /* lump shapes, as bits of a 4x3 box (bit = row * 4 + col): a round lump, two crooked ones, a small one, a cross */
 static const uint16_t LUMP[5] = { 0x6F6, 0x673, 0xE72, 0x073, 0x272 };
 static uint16_t new_stone_px(int t, int x, int y);
@@ -140,8 +138,12 @@ static void ore_tex(int t, uint16_t out[256])
                                   T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE };
     uint8_t m[256];
     int o = 0, i, x, y, sh9 = t >= T_SHALE_ORE && t < T_SHALE_ORE + 9;
-    if (t >= T_RUBY_ORE) { o = 9 + t - T_RUBY_ORE; sh9 = 1; }   /* 1.9.8 */
-    else if (sh9) o = t - T_SHALE_ORE;                       /* 1.6.3: the same dots over shale */
+    if (t >= T_RUBY_ORE) {                               /* 1.9.8: drawn by hand, over the shale */
+        for (i = 0; i < 256; i++) out[i] = ore_rock(1, i % 16, i / 16);
+        gear_draw(ORE_ART, GEAR_N(ORE_ART), t, out);
+        return;
+    }
+    if (sh9) o = t - T_SHALE_ORE;                       /* 1.6.3: the same dots over shale */
     else while (OF[o] != t) o++;
     memset(m, 0, sizeof(m));
     for (i = 0; i < 6; i++) {
@@ -160,7 +162,7 @@ static void ore_tex(int t, uint16_t out[256])
         else if (!up || !lf) c = (!dn || !rt) ? tonek(k[1], 0) : speck(t, x, y, k[0][0], k[0][1], k[0][2], 4);
         else if (!dn || !rt) c = tonek(k[2], 0);
         else c = speck(t, x, y, k[1][0], k[1][1], k[1][2], 6);
-        if ((o == 3 || o == 7 || o == 9) && m[y * 16 + x] && up && lf && dn && rt) c = o == 3 ? rgb(250, 255, 255) : o == 9 ? rgb(255, 214, 222) : rgb(220, 255, 230);   /* a sparkle */
+        if ((o == 3 || o == 7) && m[y * 16 + x] && up && lf && dn && rt) c = o == 3 ? rgb(250, 255, 255) : rgb(220, 255, 230);   /* a sparkle */
         out[y * 16 + x] = c;
     }
 }
@@ -1127,7 +1129,7 @@ void tex_generate(int t, uint16_t out[256])
             else c = tone(134, 96, 66, v + (h % 9 == 0 ? -10 : h % 13 == 0 ? 6 : 0));
         } break;
         case T_COBBLE: { static const uint8_t K[3] = { 130, 130, 134 }; c = cobble_px(t, x, y, K, 0); } break;
-        case T_MOSSY_COBBLE: { static const uint8_t K[3] = { 126, 128, 126 }; c = cobble_px(T_COBBLE, x, y, K, 1); } break;
+        case T_MOSSY_COBBLE: { static const uint8_t K[3] = { 126, 128, 126 }; c = cobble_px(T_COBBLE, x, y, K, 0); } break;
         case T_PLANKS: c = plank_px(t, x, y, WOOD[0]); break;
         case T_BIRCH_PLANKS: c = plank_px(t, x, y, WOOD[1]); break;            /* 0.7.3: pale birch, dark spruce */
         case T_SPRUCE_PLANKS: c = plank_px(t, x, y, WOOD[2]); break;
@@ -1653,6 +1655,7 @@ void tex_generate(int t, uint16_t out[256])
         }
         out[y * 16 + x] = c;
     }
+    if (t == T_MOSSY_COBBLE) gear_draw(ORE_ART, GEAR_N(ORE_ART), t, out);   /* 1.9.8: moss in clumps, over plain cobbles */
 }
 
 /* ---- icons for plain items (original pixel art, drawn by code) ---- */
@@ -1832,6 +1835,7 @@ void item_armor_icon(item_t it, int stage, uint16_t out[256])
     uint8_t c[3];
     memset(out, 0, 256 * sizeof(uint16_t));
     if (!t || t->tool != TOOL_ARMOR) return;
+    if (gear_draw(GEAR_ART, GEAR_N(GEAR_ART), it, out)) return;   /* 1.9.8 */
     armor_rgb(it, stage, c);
     for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
         int on = 0;
@@ -1860,6 +1864,7 @@ void item_icon(item_t it, uint16_t out[256])
     memset(out, 0, 256 * sizeof(uint16_t));
     if (!t || it < I_STICK) return;
     if (dye_color(it) >= 0 && it != I_INK_SAC && it != I_LAPIS) { dye_icon(it, out); return; }   /* 0.8 */
+    if (gear_draw(GEAR_ART, GEAR_N(GEAR_ART), it, out)) return;   /* 1.9.8 */
     if (TIERED(t)) {
         tool_icon(t->tool, TOOL_MAT[tool_mat(t)], out);
         return;
