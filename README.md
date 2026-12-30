@@ -26,7 +26,7 @@ The DSi is the hardware limit on purpose: the aim is to match Beta's *mechanics*
 
 - **Survival:** tools that wear out, drops you pick up, a 36-slot inventory, crafting, furnaces, chests, health and hunger, day and night.
 - **World:** Beta's 11 biomes, continents and rivers, caves, lakes, lava, springs, ores and dungeons, plus the Ashlands (called the Nether before 1.2).
-- **Creatures:** animals, monsters, wolves, slimes, ghasts, arrows and bows, boats and minecarts.
+- **Creatures:** animals, monsters, wolves, slimes, Ghosts and Revenant Raiders in the Ashlands, arrows and bows, boats and minecarts.
 - **Spark dust** (redstone before 1.2): wire, torches, repeaters, pistons, doors, note blocks, jukeboxes, dispensers.
 - **Fire, TNT, weather,** farming, beds, maps, achievements, sound and an original soundtrack.
 - **Controllers and touch:** Xbox-style controller on PC, stylus and buttons on the DSi.

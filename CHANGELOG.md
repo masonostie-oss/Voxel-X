@@ -4,6 +4,20 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.8, creatures and names of our own (built on its own branch, not on main yet)
+- **Ghosts** take the Ghast's place in the Ashlands. A Ghost is about your size, 1 x 2 blocks, and floats just over the ground. It wails for a second while a blue soul flame grows in its hands, then lets it go, slowly. The flame takes 2 hearts, sets nothing alight and breaks no blocks.
+  - Ways to beat one: hit the flame to send it back, hit the Ghost while it wails and no flame comes, shoot it, walk up with a sword, or step behind a wall.
+  - It drops ectoplasm (new), which will brew a healing potion in 6.0, in place of gunpowder. Gunpowder still comes from nitre and charcoal, and from dungeon chests.
+- **Revenant Raiders** take the Zombie Pigman's place: dead soldiers in half helms, with a cleaver. They leave you alone until you hit one, then those within 12 blocks join in (it was 16).
+  - A Raider lifts its arm for half a second before each blow. Step back and it misses, and for a second and a half every hit on it counts twice. Its blow costs 2 hearts (it was 2 and a half).
+  - Out of its sight for 15 seconds, it forgets you.
+  - They drop spoiled meat and gold nuggets in place of cooked porkchops.
+- **Both have their own painted looks and sounds.**
+- **Lightning only burns a pig now.** It no longer turns into a monster.
+- **The last of the Creeper is gone:** its shape, its sound and its numbers.
+- **The 16 achievements have names of our own,** from Pockets Full to Flying Bacon. What you do for each is the same, and the ones you've earned stay earned.
+- Creatures keep their saved numbers. Replays from earlier builds don't play in this one.
+
 ### 1.8.5, what 1.8 left out (2026-12-26)
 - **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
 - **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.
