@@ -10486,6 +10486,70 @@ static void test_known198(void)
     }
     CHECK(ok, "1.9.8: a piston moves you out of its way, never into a wall");
 
+    /* a portal that opens on a grave: everything in it lies on the ground, the armor too */
+    known_floor(w, &s, &in);
+    s.inv.s[0].item = I_DIAMOND; s.inv.s[0].count = 5;
+    s.inv.s[INV_N - 1].item = I_GOLD_INGOT; s.inv.s[INV_N - 1].count = 7;
+    s.armor[1].item = I_IRON_CHEST; s.armor[1].count = 1;
+    ok = grave_make(w, &s) && s.has_grave;
+    sim_drop_ent(w, &s, s.grave_x, s.grave_y, s.grave_z);
+    CHECK(ok && !s.has_grave && !sim_ent(&s, s.grave_x, s.grave_y, s.grave_z) && count_item(&s, I_DIAMOND) == 5 && count_item(&s, I_GOLD_INGOT) == 7
+          && count_item(&s, I_IRON_CHEST) == 1, "1.9.8: a grave in the way of a new portal gives up all it held");
+
+    /* a button pressed just after something beside it changed stays in as long as any other */
+    {
+        int len[2];
+        for (k = 0; k < 2; k++) {
+            bid_t up = (bid_t)state_with(B_BUTTON, "facing=south,powered=false");
+            known_floor(w, &s, &in);
+            world_set(w, 12, 102, 11, B_STONE); world_set(w, 12, 102, 12, up);
+            known_step(w, &s, &in, 3);
+            s.nticks = 0;
+            if (k) sim_set_block(w, &s, 13, 102, 12, B_STONE);
+            rs_use(w, &s, 12, 102, 12);
+            for (i = 0; i < 60 && world_get(w, 12, 102, 12) != up; i++) known_step(w, &s, &in, 1);
+            len[k] = i;
+        }
+        ok = len[0] > 5 && len[0] == len[1];
+        if (!ok) printf("  button: %d and %d ticks\n", len[0], len[1]);
+    }
+    CHECK(ok, "1.9.8: a button never springs back early");
+
+    /* back to life far from where you fell: the chest there has its things from the first tick */
+    known_floor(w, &s, &in);
+    s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 8;
+    world_set(w, 10, 101, 8, B_CHEST);
+    s.ent[0].kind = ENT_CHEST; s.ent[0].x = 10; s.ent[0].y = 101; s.ent[0].z = 8; s.ent[0].s[3].item = I_APPLE; s.ent[0].s[3].count = 4;
+    s.pl.x = FXI(600); s.pl.y = FXI(110);
+    world_set_center(w, 600 >> 4, 0);
+    fill(w);
+    s.creative = 1; s.pl.flying = 1;
+    known_step(w, &s, &in, 12);
+    ok = !sim_ent(&s, 10, 101, 8) && w->park.ent_n == 1;
+    s.creative = 0;
+    while (s.ticks % 10 != 9) known_step(w, &s, &in, 1);
+    s.health = 0;
+    known_step(w, &s, &in, 1);
+    CHECK(ok && fx_floor(s.pl.x) == 8 && sim_ent(&s, 10, 101, 8) && sim_ent(&s, 10, 101, 8)->s[3].count == 4, "1.9.8: a chest where you come back is never empty");
+    world_set_center(w, 0, 0);
+    fill(w);
+
+    /* a boat aimed at the foot of a wall stays in the hand */
+    known_floor(w, &s, &in);
+    for (i = 0; i < 9; i++) world_set(w, 7 + i % 3, 101 + i / 3, 10, B_STONE);
+    in.pitch = -6000;
+    s.pl.pitch = in.pitch;
+    {
+        RayHit r = player_raycast(w, &s.pl);
+        s.inv.s[0].item = I_BOAT; s.inv.s[0].count = 1;
+        in.press = SIM_PLACE;
+        memset(s.mob, 0, sizeof(s.mob));
+        sim_step(w, &s, &in);
+        in.press = 0;
+        for (i = 0, k = 0; i < MOB_MAX; i++) k += s.mob[i].health && s.mob[i].kind == MOB_BOAT;
+        CHECK(r.hit && r.z == 10 && r.y == 101 && !k && s.inv.s[0].count == 1, "1.9.8: a boat never goes into a wall");
+    }
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");

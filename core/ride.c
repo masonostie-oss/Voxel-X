@@ -456,6 +456,7 @@ int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
         int32_t cid = 0;
         if (!(in->press & SIM_PLACE)) return 1;
         if (!lr.hit || lr.y + 1 >= W_Y1(w) || !sim_in_area(s, lr.x, lr.z, 1)) return 1;
+        if (BLOCKS[world_get(w, lr.x, lr.y + 1, lr.z)].solid) return 1;   /* 1.9.8: aimed at the foot of a wall, it went inside the wall */
         if (IS_CHEST_BOAT(it) && !(cid = new_cart_ent(s))) { *ev |= SIM_EV_FULL; return 1; }
         m = mob_add(s, MOB_BOAT, lr.x, lr.y + 1, lr.z);
         if (!m) { BlockEnt *e = cart_ent(s, cid); if (e) memset(e, 0, sizeof(*e)); *ev |= SIM_EV_FULL; return 1; }
