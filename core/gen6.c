@@ -1051,14 +1051,25 @@ static void gen6_rest(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[S
     Col *k = col_get(seed, cx, cz);                     /* the under part may have asked for other columns */
     int oy = sy * 16, x, y, z, i, lamps = *lamps_out;
 
-    /* mushrooms on cave floors, in the dark */
-    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-        int lo = G9 ? TALL_Y0 + 8 : 11, y0 = lo - oy > 1 ? lo - oy : 1, y1 = k->c.h[z + 1][x + 1] - 5 - oy < 15 ? k->c.h[z + 1][x + 1] - 5 - oy : 15;
-        for (y = y0; y <= y1; y++) {
-            uint32_t m;
-            if (out[CIDX(x, y, z)] != B_AIR || !BLOCKS[out[CIDX(x, y - 1, z)]].opaque || !BLOCKS[out[CIDX(x, y - 1, z)]].solid) continue;
-            m = h3(seed, cx * 16 + x, oy + y, cz * 16 + z, S_MUSH);
-            if ((m & 63) == 0) out[CIDX(x, y, z)] = (m >> 8) & 1 ? (lamps = 1, B_BROWN_MUSHROOM) : B_RED_MUSHROOM;
+    /* mushrooms on cave floors, in the dark. 1.9: a layer at a time, in the order the cells lie in memory (each cell's
+     * own column, x and z, up to 5 under its ground): the same mushrooms, as each looks only at itself and the cell under
+     * it, but a sixth of a new column's work on the DSi was walking up one column at a time, 512 bytes a step */
+    {
+        int lo = G9 ? TALL_Y0 + 8 : 11, y0 = lo - oy > 1 ? lo - oy : 1, ymax = -1;
+        int8_t y1[256];
+        for (i = 0; i < 256; i++) {
+            int v = k->c.h[(i >> 4) + 1][(i & 15) + 1] - 5 - oy;
+            y1[i] = (int8_t)(v < 15 ? (v < -1 ? -1 : v) : 15);
+            if (y1[i] > ymax) ymax = y1[i];
+        }
+        for (y = y0; y <= ymax; y++) {
+            const bid_t *row = out + (y << 8), *under = row - 256;
+            for (i = 0; i < 256; i++) {
+                uint32_t m;
+                if (y > y1[i] || row[i] != B_AIR || !BLOCKS[under[i]].opaque || !BLOCKS[under[i]].solid) continue;
+                m = h3(seed, cx * 16 + (i & 15), oy + y, cz * 16 + (i >> 4), S_MUSH);
+                if ((m & 63) == 0) out[(y << 8) | i] = (m >> 8) & 1 ? (lamps = 1, B_BROWN_MUSHROOM) : B_RED_MUSHROOM;
+            }
         }
     }
 

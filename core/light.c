@@ -247,6 +247,7 @@ struct LightJob {
     uint16_t top[16][16];                   /* lowest row (y - W_Y0) still in full sunlight */
     uint16_t gend[16];                      /* where each border's list ends: channel, side and way, in the old order */
     int      sy0, nsec, ncells;             /* 1.6.2: the world's lowest section, its sections and cells */
+    int      skip;                          /* 1.9: a new column's deep stone at the bottom, left out of the job */
     uint8_t  qfull;                         /* 1.6.2: a cell was left out of a full queue */
     uint32_t inq[LJ_N / 32];                /* cells waiting in q, so none waits twice */
     uint32_t q[LJ_Q];
@@ -278,13 +279,33 @@ static int lj_gives(const LightJob *j, int i, int v, int sh, int lamps);
 #define LJ_EMPTY(j) ((j)->head == (j)->tail && !(j)->qfull)   /* 1.6.2: nothing waits, in the queue or left out of it */
 
 /* the column's own flood fill on one channel, up to units cells; the same rule as spread() */
+/* 1.9: a section whose light is one value is read through a page of that value, shared and never written: it gets a
+ * page of its own (sec_light_mut) only when the spread raises a cell in it. Giving every section of a new column a
+ * page, and taking most back after, was a quarter of its light's work on the DSi (writing to memory is slow there) */
+#define LJ_VPAGES 8
+static uint8_t lj_vpage[LJ_VPAGES][SEC_CELLS];
+static int16_t lj_vval[LJ_VPAGES] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+static const uint8_t *lj_read_page(World *w, Section *q)
+{
+    int k;
+    if (q->light) return q->light;
+    for (k = 0; k < LJ_VPAGES && lj_vval[k] != q->light_one; k++) { }
+    if (k < LJ_VPAGES) return lj_vpage[k];
+    for (k = 0; k < LJ_VPAGES && lj_vval[k] >= 0; k++) { }
+    if (k == LJ_VPAGES) return sec_light_mut(w, q);   /* more values than shared pages: a page of its own */
+    memset(lj_vpage[k], q->light_one, SEC_CELLS);
+    lj_vval[k] = q->light_one;
+    return lj_vpage[k];
+}
+#define LJ_SHARED(p) ((const uint8_t *)(p) >= lj_vpage[0] && (const uint8_t *)(p) < lj_vpage[LJ_VPAGES - 1] + SEC_CELLS)
+
 VX_HOT static int lj_spread(World *w, LightJob *j, int units)
 {
     Column *c = j->c;
     uint8_t *L[SECS_TALL];
     const bid_t *B = j->cb;
     int sh = j->sh, sky = sh == 4, s, most = units - units / 5, done = 0;   /* a cell is about 1.25 units */
-    for (s = 0; s < j->nsec; s++) L[s] = sec_light_mut(w, &c->sec[s + j->sy0]->s);   /* 1.6.1: the job's column has its pages */
+    for (s = 0; s < j->nsec; s++) L[s] = (uint8_t *)(uintptr_t)lj_read_page(w, &c->sec[s + j->sy0]->s);   /* 1.6.1; 1.9: shared until written */
 #define LJ_TRY(ok, at, down) if (ok) {                                                                   \
         int n_ = (at), k_;                                                                                \
         bid_t b_ = B[n_];                                                                                 \
@@ -292,7 +313,9 @@ VX_HOT static int lj_spread(World *w, LightJob *j, int units)
         if (k_ < 15) {                                                                                    \
             uint8_t *m_ = &L[n_ >> 12][n_ & 4095];                                                        \
             int v_ = ((down) && sky && level == 15 && (b_ == B_AIR || b_ == B_GLASS)) ? 15 : level - k_;  \
-            if (v_ > ((*m_ >> sh) & 15)) { *m_ = (uint8_t)((*m_ & ~(15 << sh)) | (v_ << sh)); lj_push(j, n_); } \
+            if (v_ > ((*m_ >> sh) & 15)) {                                                                \
+                if (LJ_SHARED(m_)) { L[n_ >> 12] = sec_light_mut(w, &c->sec[(n_ >> 12) + j->sy0]->s); m_ = &L[n_ >> 12][n_ & 4095]; } \
+                *m_ = (uint8_t)((*m_ & ~(15 << sh)) | (v_ << sh)); lj_push(j, n_); }                     \
         } }
     for (;;) {
         while (j->head != j->tail && done < most) {
@@ -357,28 +380,34 @@ static int lj_setup(World *w, Column *c, int lamps, int unpack)
     if (!EMIT_LV[B_LAVA]) for (i = 0; i < STATE_MAX; i++) EMIT_LV[i] = BLOCKS[i].emit;
     j->c = c;
     j->flags = lamps;
-    j->lamps = lamps & LIGHT_ALL;
+    if (unpack) j->skip = 0;                     /* 1.9: kept from light_begin when its steps unpacked the sections */
+    j->lamps = (lamps & LIGHT_ALL) >> j->skip;
     j->blk = !(lamps & LIGHT_FRESH);
     j->head = j->tail = 0;
     j->qfull = 0;
-    j->sy0 = W_SY0(w); j->nsec = w->win_n; j->ncells = j->nsec * SEC_CELLS;   /* 1.6.2: sections counted from the lowest */
+    j->sy0 = W_SY0(w) + j->skip; j->nsec = w->win_n - j->skip; j->ncells = j->nsec * SEC_CELLS;   /* 1.6.2: sections counted from the lowest */
     hi = j->nsec - 1;
     memset(j->inq, 0, (size_t)(j->ncells / 32) * sizeof(uint32_t));
     /* sections of open air above all the ground get full sunlight whole, and the walk down each x, z starts under them */
     if (unpack) for (i = 0; i < j->nsec; i++) sec_unpack(&c->sec[i + j->sy0]->s, &j->cb[i * SEC_CELLS]);   /* 1.6.1; 1.9: or done in LJ_PREP's steps */
     for (; hi >= 0 && !c->sec[hi + j->sy0]->s.nonair; hi--) sky_whole(w, &c->sec[hi + j->sy0]->s, lamps & LIGHT_FRESH);
     if (lamps & LIGHT_FRESH) for (i = 0; i <= hi; i++) sec_light_fill(w, &c->sec[i + j->sy0]->s, 0);
-    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-        for (y = hi * 16 + 15; y >= 0; y--) {
-            int k = y << 8 | z << 4 | x;
-            bid_t b = LJ_B(j, k);
-            uint8_t *l;
-            if (b != B_AIR && b != B_GLASS) break;
-            walked++;
-            l = LJ_LW(w, j, c, k);
-            *l = (uint8_t)(*l | 0xF0);
+    {   /* 1.9: each section's light page looked up once, not once a cell (mountains have long walks down) */
+        uint8_t *L[SECS_TALL];
+        for (i = 0; i <= hi; i++) L[i] = NULL;
+        for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+            for (y = hi * 16 + 15; y >= 0; y--) {
+                int k = y << 8 | z << 4 | x;
+                bid_t b = LJ_B(j, k);
+                uint8_t *l;
+                if (b != B_AIR && b != B_GLASS) break;
+                walked++;
+                if (!L[y >> 4]) L[y >> 4] = sec_light_mut(w, &c->sec[(y >> 4) + j->sy0]->s);
+                l = &L[y >> 4][k & 4095];
+                *l = (uint8_t)(*l | 0xF0);
+            }
+            j->top[z][x] = (uint16_t)(y + 1);
         }
-        j->top[z][x] = (uint16_t)(y + 1);
     }
     j->stage = LJ_SKY_SEED;
     j->sh = 4;
@@ -395,7 +424,10 @@ int light_begin(World *w, Column *c, int lamps)
     if (c->loaded) return lj_begin(w, c, lamps);  /* deep ground in a column in play: at once, as before (it changes meanwhile) */
     j->c = c;
     j->flags = lamps;
-    j->sy0 = W_SY0(w); j->nsec = w->win_n; j->ncells = j->nsec * SEC_CELLS;
+    /* 1.9: deep stone waiting at the bottom of a new column (plain stone, dark, closed) takes no light and gives none:
+     * the job starts above it. When it is made, its own job lights it with the column in play (lj_begin, the whole) */
+    for (j->skip = 0; j->skip < w->win_n - 1 && (c->deep >> j->skip & 1); j->skip++) { }
+    j->sy0 = W_SY0(w) + j->skip; j->nsec = w->win_n - j->skip; j->ncells = j->nsec * SEC_CELLS;
     j->scan = 0;
     j->stage = LJ_PREP;
     return 100;
@@ -591,7 +623,7 @@ int light_step(World *w, int units)
                 if (g == 1 || g == 9) q_clear(w->q_add);
                 for (; k < j->gend[g]; k++) {
                     uint32_t s = j->seed[k] >> 4;
-                    q_push(w, w->q_add, j->c->cx * 16 + (int32_t)(s & 15), (int)(s >> 8) + W_Y0(w), j->c->cz * 16 + (int32_t)((s >> 4) & 15),
+                    q_push(w, w->q_add, j->c->cx * 16 + (int32_t)(s & 15), (int)(s >> 8) + j->sy0 * 16, j->c->cz * 16 + (int32_t)((s >> 4) & 15),
                            (LJ_L(j, j->c, s) >> (ch == CH_SKY ? 4 : 0)) & 15);
                 }
                 spread(w, ch);
