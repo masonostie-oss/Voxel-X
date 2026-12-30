@@ -350,7 +350,7 @@ Everything below is planned and can change. The full list, with a tick for what'
     - **Uneven slopes:** gentle hills and river banks no longer rise in long even stairs.
     - **18 big lands** on land, each within 3,000 blocks of the start in 20 test worlds: Plains, Meadow, Shrubland, Forest, Dark Forest, Seasonal Forest (with autumn leaves), Jungle, Savanna, Desert, Badlands, Swamp, Taiga, Snowy Taiga and Tundra, Glacier and Ice Spikes, Highland Crags, Mountain Peaks, coasts and Mushroom Islands. The lands from 1.7 grow on as patches inside them. Oceans come in 3.0 and cave lands in 10.0.
     - **Swamps are wet:** about a quarter of a swamp is shallow pools with lily pads and reeds, and low ground between them.
-    - **Thinner forests:** about a fifth fewer trees where they were thickest. The Dark Forest is still the thickest.
+    - **Thinner forests:** about a fifth fewer trees where they were thickest. The Dark Forest is still the thickest. Green forest is the common one, and gold autumn woods are a find.
     - **New ores:** Ruby, deep down and glowing dimly in the dark, and Tungsten, in the deep shale. Both need an iron pickaxe, and Tungsten smelts into ingots. Their tools and gear come later.
     - **New ore depths:** every ore is now most common at one depth and rarer away from it. Copper starts just under the grass, iron is at sea depth and in high peaks, and emeralds are only under Mountain Peaks.
     - **Beta and Classic lands are off the Create screen** for now. They come back after 2.0.

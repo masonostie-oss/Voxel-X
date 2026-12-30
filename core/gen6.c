@@ -676,6 +676,7 @@ static void surface(Col *k, uint64_t seed, int x, int z)
 
 static int plant_rate(int b, int what)   /* per mille: 0 tall grass and ferns, 1 flowers (1.7.1: the land's row) */
 {
+    if (G12 && b == LAND_MEADOW && !what) return 300;    /* 1.9.8: wide meadows now: as much grass as the Plains, and more flowers */
     return what ? LANDS[b].flowers : LANDS[b].grass;
 }
 
