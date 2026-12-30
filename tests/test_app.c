@@ -210,7 +210,7 @@ static void test_dsi083(void)
         }
         ents[2].kind = ENT_SIGN; ents[2].x = ex + 1; ents[2].y = (uint8_t)ey; ents[2].z = ez;   /* blank, and no sign block */
         ents[3].kind = ENT_CHEST; ents[3].x = ex; ents[3].y = (uint8_t)ey; ents[3].z = ez + 1;
-        s.ents = ents;
+        s.ents = ents; s.decor = NULL;            /* 1.9: its own block entities, not the app's list */
         world_cull(s.w, ex, ey, ez);
         n = sign_nearest(&s, NULL, 10, 8, pick);
         CHECK(n == 4);
@@ -1930,7 +1930,7 @@ static void test_looks097(const Platform *p)
     CHECK(painting_quad(w, e, 256, q, &kind, mid) && kind == e->burn);
     CHECK(q[0][0] == FXI(bx + 4) && q[1][0] == FXI(bx) && q[0][1] == FXI(by + 5) && q[3][1] == FXI(by + 1)
           && q[0][2] == FXI(bz) - 256 && q[2][2] == q[0][2] && mid[0] == bx + 2 && mid[1] == by + 2);
-    s2 = sc; s2.ents = ts.ent;
+    s2 = sc; s2.ents = ts.ent; s2.decor = NULL;
     s2.ex = FXI(bx) + 2048; s2.ey = FXI(by + 2); s2.ez = FXI(bz - 6);
     CHECK(painting_nearest(&s2, NULL, 32, 8, pick) == 1 && pick[0] == (int)(e - ts.ent));
     start = e->burn;
@@ -2061,7 +2061,7 @@ static void test_looks097(const Platform *p)
     in.sel = 2; in.held = in.press = SIM_PLACE;      /* an empty hand: write on it again */
     sim_step(w, &ts, &in);
     CHECK(ts.open == OPEN_SIGN && ts.open_x == bx && ts.open_y == by + 1 && ts.open_z == bz && e->burn == 0);
-    s2 = sc; s2.ents = ts.ent; s2.ex = ts.pl.x; s2.ey = ts.pl.y; s2.ez = ts.pl.z;
+    s2 = sc; s2.ents = ts.ent; s2.decor = NULL; s2.ex = ts.pl.x; s2.ey = ts.pl.y; s2.ez = ts.pl.z;
     CHECK(sign_turned_nearest(&s2, NULL, 16, 6, pick) == 1);
     printf("looks097: signs 16 ways, dyed and glowing writing, written again ok\n");
     world_set(w, bx, by + 1, bz, B_AIR);
@@ -2679,9 +2679,9 @@ int main(int argc, char **argv)
     tap_row(1); CHECK(setting("invert") == 1);
     tap_row(1); CHECK(setting("invert") == 0);
     tab(0);                                          /* Video */
-    if (is_ds) {                                     /* 1.2.4: 24, 32, Auto */
-        tap(242, row_y(0)); CHECK(setting("dsview") == 0);
-        tap(190, row_y(0)); CHECK(setting("dsview") == 24);   /* 32 -> 24, kept for the world below */
+    if (is_ds) {                                     /* 1.9: 24 blocks only (1.2.4 had 24, 32, Auto) */
+        CHECK(setting("dsview") == 24);
+        tap(242, row_y(0)); CHECK(setting("dsview") == 24);
     }
     else {                                           /* 1.3.2: the PC's view is in Graphics, under the preset */
         tab_graphics();
