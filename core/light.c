@@ -233,7 +233,7 @@ void light_column_once(World *w, Column *c)
 #define LJ_Q 32768                           /* 1.6.2: the queue, a ring; a tall column can hold more cells than it, and then the column
                                               * is walked again for what was left out (light only rises, so the end is the same) */
 #define LJ_SEEDS 8192
-enum { LJ_IDLE, LJ_SKY_SEED, LJ_SKY, LJ_LAMP_SEED, LJ_LAMP, LJ_SCAN_IN, LJ_IMPORT, LJ_IMPORT_SPREAD, LJ_SCAN_OUT, LJ_BORDER };
+enum { LJ_IDLE, LJ_PREP, LJ_SKY_SEED, LJ_SKY, LJ_LAMP_SEED, LJ_LAMP, LJ_SCAN_IN, LJ_IMPORT, LJ_IMPORT_SPREAD, LJ_SCAN_OUT, LJ_BORDER };
 struct LightJob {
     Column  *c;
     uint8_t  stage, sh, over;               /* over: the border list ran out of room (then the old border pass runs) */
@@ -348,7 +348,9 @@ static int lj_gives(const LightJob *j, int i, int v, int sh, int lamps)
     return 0;
 }
 
-static int lj_begin(World *w, Column *c, int lamps)
+static int lj_setup(World *w, Column *c, int lamps, int unpack);
+static int lj_begin(World *w, Column *c, int lamps) { return lj_setup(w, c, lamps, 1); }
+static int lj_setup(World *w, Column *c, int lamps, int unpack)
 {
     LightJob *j = w->lj;
     int x, y, z, i, hi, walked = 0;
@@ -363,7 +365,7 @@ static int lj_begin(World *w, Column *c, int lamps)
     hi = j->nsec - 1;
     memset(j->inq, 0, (size_t)(j->ncells / 32) * sizeof(uint32_t));
     /* sections of open air above all the ground get full sunlight whole, and the walk down each x, z starts under them */
-    for (i = 0; i < j->nsec; i++) sec_unpack(&c->sec[i + j->sy0]->s, &j->cb[i * SEC_CELLS]);   /* 1.6.1 */
+    if (unpack) for (i = 0; i < j->nsec; i++) sec_unpack(&c->sec[i + j->sy0]->s, &j->cb[i * SEC_CELLS]);   /* 1.6.1; 1.9: or done in LJ_PREP's steps */
     for (; hi >= 0 && !c->sec[hi + j->sy0]->s.nonair; hi--) sky_whole(w, &c->sec[hi + j->sy0]->s, lamps & LIGHT_FRESH);
     if (lamps & LIGHT_FRESH) for (i = 0; i <= hi; i++) sec_light_fill(w, &c->sec[i + j->sy0]->s, 0);
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
@@ -384,10 +386,19 @@ static int lj_begin(World *w, Column *c, int lamps)
     return 250 + walked / 8;                     /* work units */
 }
 
+/* 1.9: a new column's 24 sections are unpacked for the job one a step (LJ_PREP), not all in the first piece: that piece
+ * was 20 to 25 ms on the DSi. Nothing else touches the column until its light is done */
 int light_begin(World *w, Column *c, int lamps)
 {
-    w->lj->restarts = w->lj->whole = 0;
-    return lj_begin(w, c, lamps);
+    LightJob *j = w->lj;
+    j->restarts = j->whole = 0;
+    if (c->loaded) return lj_begin(w, c, lamps);  /* deep ground in a column in play: at once, as before (it changes meanwhile) */
+    j->c = c;
+    j->flags = lamps;
+    j->sy0 = W_SY0(w); j->nsec = w->win_n; j->ncells = j->nsec * SEC_CELLS;
+    j->scan = 0;
+    j->stage = LJ_PREP;
+    return 100;
 }
 
 /* the cells that can light anything: the lowest sunlit cell over a block that lets some light in, and sunlit cells
@@ -501,6 +512,7 @@ int light_next_units(const World *w)
 {
     const LightJob *j = w->lj;
     if (j->stage == LJ_IDLE) return 0;
+    if (j->stage == LJ_PREP) return j->scan + 1 >= j->nsec ? 2500 : 1000;   /* 1.9: a section, and the last one starts the light */
     if (j->stage != LJ_BORDER || j->touch != j->touch0) return 100;
     return j->over ? LIGHT_BORDER_UNITS : 150 + j->nseed * 12;
 }
@@ -522,6 +534,13 @@ int light_step(World *w, int units)
             continue;
         }
         switch (j->stage) {
+        case LJ_PREP: {                          /* 1.9: a section unpacked, and when all are, the light begins */
+            const Section *q = &j->c->sec[j->scan + j->sy0]->s;
+            sec_unpack(q, &j->cb[j->scan * SEC_CELLS]);
+            units -= q->bpb ? 1000 : 300;
+            if (++j->scan >= j->nsec) units -= lj_setup(w, j->c, j->flags, 0);
+            break;
+        }
         case LJ_SKY_SEED:
             units = lj_sky_seed(j, units);
             if (j->scan >= 256) j->stage = LJ_SKY;
@@ -564,7 +583,7 @@ int light_step(World *w, int units)
         default: {                                  /* out over the borders, in one go: other columns change here */
             int g, k = 0;
             if (units < start && units < light_next_units(w) && !j->whole) return units;   /* not enough left this time */
-            j->c->loaded = 1;
+            j->c->loaded = 1; world_topo++;
             spread_pops = 0;
             if (j->over) border_pass(w, j->c);
             else for (g = 1; g < 16; g += 2) {

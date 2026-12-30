@@ -1456,7 +1456,26 @@ static void snd_pump(void)
 
 /* 0.7.3: microseconds from the CPU timing timers ow_nds_boot starts (33.514 MHz); wraps about every
  * two minutes, which only cuts one frame's budget short */
-static uint32_t ds_usec(void) { return (uint32_t)((uint64_t)cpuGetTiming() * 1000u / 33514u); }
+/* 1.9: microseconds until the next refresh begins (the screen's line counter: 263 lines of 63.56 us, 192 drawn); 0 inside it */
+static uint32_t to_vblank_us(void)
+{
+    unsigned v = *(volatile uint16_t *)0x04000006;     /* REG_VCOUNT */
+    /* 1.9: in the blanking period (lines 192 to 262) a picture sent now is taken at the next one's start, 455 - v lines on */
+    return v < 192 ? (192 - v) * 6356u / 100u : (455 - v) * 6356u / 100u;
+}
+/* 1.9: microseconds, counted on from the 33.5 MHz timer's steps: the timer itself wraps every 128 s, and reading it
+ * straight sent the clock back once each time (the speed test's averages of thousands of ms) */
+static uint32_t ds_usec(void)
+{
+    static uint32_t last_tick, us;
+    static uint64_t frac;
+    uint32_t t = cpuGetTiming(), d = t - last_tick;
+    last_tick = t;
+    frac += (uint64_t)d * 1000u;
+    us += (uint32_t)(frac / 33514u);
+    frac %= 33514u;
+    return us;
+}
 
 int main(int argc, char **argv)
 {
@@ -1511,6 +1530,7 @@ int main(int argc, char **argv)
     app_init(&p);
     view_auto_init(&view_auto);
 
+    uint32_t carry_us = 0, carry0;
     for (;;) {
         Input in;
         Scene sc;
@@ -1525,22 +1545,33 @@ int main(int argc, char **argv)
             app_frame(&in, ms, &top, &bot);
             PROF(P_SCENE, app_scene(&sc));
             if (sc.draw3d) PROF(P_DRAW, quads = draw_world(&sc));
-            app_prof_frame(ds_usec() - f0);
+            prof_us[P_SCREENS] += carry_us;             /* 1.9: the last frame's screen copies and sound, after its wait */
+            app_prof_frame(ds_usec() - f0 + carry_us);
         }
         if (sc.draw3d && sc.auto_view) view_auto_step(&view_auto, ms);   /* 1.2.4: last frame's length moves the Auto view */
         if (sc.steady && sc.draw3d && !sc.hold) {       /* 1.9.3: Steady shows a new picture every pace refreshes, no sooner */
             int room = ow_nds_vblanks() - vb0 < (uint32_t)pace - 1;   /* done with time left over */
-            while (ow_nds_vblanks() - vb0 < (uint32_t)pace - 1) swiWaitForVBlank();
+            while (ow_nds_vblanks() - vb0 < (uint32_t)pace - 1) {   /* 1.9: the wait loads land, if a part fits */
+                uint32_t l = to_vblank_us();
+                if (!(l > 3000 && app_idle(l - 1000))) swiWaitForVBlank();
+            }
             if (!room || pace == 2) room_from = ow_nds_vblanks();
         }
         if (!sc.hold) glFlush(0);                       /* 1.2: a menu in a world: the last picture of it stays up */
-        swiWaitForVBlank();
+        {                                               /* 1.9: until the screen takes the picture, load land if a part fits;
+                                                         * when that ran past the refresh, the picture is up: no wait */
+            uint32_t vb = ow_nds_vblanks(), l = to_vblank_us();
+            if (l > 3000) app_idle(l - 1000);
+            if (ow_nds_vblanks() == vb) swiWaitForVBlank();
+        }
         used = ow_nds_vblanks() - vb0;
         if (sc.steady && sc.draw3d && !sc.hold) {       /* 10 late frames in a row: one refresh more; 5 seconds with room: one less */
             late = used > (uint32_t)pace ? late + 1 : 0;
-            if (late >= 10 && pace < 3) { pace = 3; late = 0; room_from = ow_nds_vblanks(); }
+            if (0 && late >= 10 && pace < 3) { pace = 3; late = 0; room_from = ow_nds_vblanks(); }   /* 1.9: Steady holds 30: a late
+                                                     * frame shows one refresh later, as on Free, but it never drops to 20 */
             else if (pace == 3 && ow_nds_vblanks() - room_from >= 300) { pace = 2; late = 0; }
         } else { pace = 2; late = 0; room_from = ow_nds_vblanks(); }
+        carry0 = ds_usec();
         if (sc.draw3d || sc.hold) videoBgEnable(0);     /* 1.2: no 3D: the still scene, or the plain colour, shows instead */
         else videoBgDisable(0);
         still_show();
@@ -1555,6 +1586,7 @@ int main(int argc, char **argv)
             dmaCopy(bot_px, bgGetGfxPtr(bg_bot), sizeof(bot_px));
         }
 
+        carry_us = ds_usec() - carry0;
         frames++;
         if (now - fps_from >= 1000) {
             app_set_fps((int)(frames * 1000u / (now - fps_from)), quads);

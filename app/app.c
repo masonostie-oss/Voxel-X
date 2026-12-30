@@ -95,6 +95,9 @@ static struct {
     /* game */
     int playing, tick_acc, since_save, load_total;
     int still_ms;                                       /* 1.9: how long the player has stood still, for the DSi's autosave */
+    uint32_t stalls;                                    /* 1.9: ticks the game waited for the land (the speed test counts them) */
+    int stalled;                                        /* 1.9: this frame's tick waited for the land */
+    uint32_t stream_us, stream_budget;                  /* 1.9: the DSi's last loading time, and the next one's budget */
     int swing_ms;                     /* 0.7.3: time left in the hand's swing */
     fx32 px, py, pz;                  /* position one tick ago */
     int dragging, drag_x, drag_y;
@@ -951,11 +954,12 @@ const char *app_key_name(int k)
     return buf;
 }
 
+#define DS_VIEW_CHOICE 0     /* 1.9: the DSi draws 24 blocks only (32 and Auto stay in the code, off the screen) */
 static void load_settings(void)
 {
     char path[SAVE_PATH_MAX], line[64];
     FILE *f;
-    A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = 32;
+    A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = DS_VIEW_CHOICE ? 32 : 24;   /* 1.9: 24 */
     A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
     A.vol_master = 100; A.vol_music = 70; A.vol_fx = 100;   /* 0.9.1 */
     A.vol_amb = 80;                                     /* 1.7.6 */
@@ -984,6 +988,7 @@ static void load_settings(void)
         if (sscanf(line, "fps=%d", &v) == 1) A.show_fps = !!v;
         if (sscanf(line, "view=%d", &v) == 1 && v >= 4 && v <= 10) A.view = v;
         if (sscanf(line, "dsview=%d", &v) == 1 && (v == 0 || v == 16 || v == 24 || v == 32)) A.ds_view = v == 32 ? 32 : v ? 24 : 0;   /* 1.2.4: 0 Auto */
+        if (!DS_VIEW_CHOICE) A.ds_view = 24;            /* 1.9: 24 only, until 24 holds 30 frames a second */
         if (sscanf(line, "fov=%d", &v) == 1 && v >= 50 && v <= 110) A.fov = v / 10 * 10;
         if (sscanf(line, "bright=%d", &v) == 1 && v >= 0 && v <= 2) A.bright = v;
         if (sscanf(line, "hand=%d", &v) == 1) A.hand = !!v;
@@ -1165,21 +1170,32 @@ static void stats_paths(char *world, char *all, size_t n)
     if (world) path_join(world, n, A.save.dir, "stats.txt");
     if (all) path_join(all, n, A.p.data_dir, "stats.txt");
 }
-static void stats_store(void)
+
+/* 1.9: the DSi's autosave writes the world in its frame, and its maps, the world's statistics and every world's
+ * statistics one a frame after it, so no one frame waits on all of the card's syncs (up to 600 ms). A save that must
+ * be whole now (pausing, leaving, the lid) does all of them at once, the waiting ones too */
+static int save_tail;                       /* 1: the maps next, 2: this world's statistics, 3: every world's */
+static void save_tail_step(int all)
 {
     char w[SAVE_PATH_MAX], a[SAVE_PATH_MAX];
-    stats_paths(w, a, sizeof(w));
-    if (!A.readonly) stats_save(&A.stats, w);
-    stats_save(&A.stats_all, a);
+    while (save_tail) {
+        if (save_tail == 1) { if (!map_flush(&maps)) toast("A map was not saved"); }
+        else {
+            stats_paths(w, a, sizeof(w));
+            if (save_tail == 2) { if (!A.readonly) stats_save(&A.stats, w); }
+            else stats_save(&A.stats_all, a);
+        }
+        save_tail = save_tail == 3 ? 0 : save_tail + 1;
+        if (!all) break;
+    }
 }
-
-static int checkpoint(void)
+static int checkpoint_by(int whole)
 {
     if (!A.playing || A.readonly) return 1;
     A.since_save = 0;
     if (save_checkpoint(&A.save, &A.w, &A.sim)) {
-        if (!map_flush(&maps)) toast("A map was not saved");   /* 0.8.3: after the save, so a map never runs ahead of it */
-        stats_store();                                  /* 0.9.7 */
+        save_tail = 1;                                  /* 0.8.3: maps after the save, so a map never runs ahead of it */
+        if (whole) save_tail_step(1);                   /* 0.9.7: and the statistics */
         return 1;
     }
     if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
@@ -1187,6 +1203,7 @@ static int checkpoint(void)
     else toast("SAVE FAILED: card full or locked?");
     return 0;
 }
+static int checkpoint(void) { return checkpoint_by(1); }
 /* 0.7.4: a column with edits is leaving the view. Keep its edits in memory for the next save rather
  * than saving now, which stalled the game; save now only when that memory is full */
 static void checkpoint_cb(void *ctx, const Column *c)
@@ -1195,6 +1212,10 @@ static void checkpoint_cb(void *ctx, const Column *c)
     if (A.readonly || !A.playing || !save_stash_column(&A.save, c)) checkpoint();
 }
 
+#define DS_FRAME_US 30500     /* 1.9: a frame that shows at two refreshes, with room to spare */
+#define DS_STREAM_LEAST 6000
+#define DS_STREAM_MOST 24000
+#define DS_HELD_US 25000     /* 1.9: and while the game waits for the land */
 #define DS_STREAM_US 15000   /* 1.9: a DSi frame's loading and meshing together, by the clock */
 #define DS_LOAD_UNITS 6000   /* 0.9.4: a DSi frame's loading, in the core's work units (about 5 ms) */
 /* 0.7.3: load and mesh within a time budget, not a fixed count, so a slow machine loads less per
@@ -1214,24 +1235,23 @@ static void ds_load(uint32_t t0, uint32_t until_us, int first)
         }
         return;
     }
-    if (used >= until_us || !(need = world_part_units(&A.w))) return;
-    if (!first && (uint32_t)need > until_us - used) return;
-    world_stream_units(&A.w, need);
-    used = A.p.usec() - t0;
-    if (used >= until_us) return;
-    left = (int)(until_us - used);
-    for (n = 0; n < 64 && (need = world_part_units(&A.w)) != 0 && need <= left; n++) {
+    /* 1.9: the clock before every part: light steps and the land plan cost two or three times their estimates, so
+     * going by estimates after the first part ran a 12 ms budget to 25 to 43 ms. The first part goes if it must */
+    for (n = 0; n < 400 && (need = world_part_units(&A.w)) != 0; n++) {
+        used = A.p.usec() - t0;
+        if (used >= until_us || ((!first || n) && (uint32_t)need > until_us - used)) break;
         world_stream_units(&A.w, need);
-        left -= need;
     }
+    (void)left;
 }
 
+static uint32_t mesh_avg_us = 8000;                   /* 1.9: the DSi's last few meshes, by the clock */
+static int near_two;                                   /* 1.9: a block dug or set: two near sections mesh (both sides of an edge) */
 static void stream_and_mesh(void)
 {
     uint32_t t0, col_us = 4000, all_us = A.p.is_ds ? 6000 : 8000;
     int cols = 0, secs = 0;
     static int mesh_owed;
-    static uint32_t mesh_avg_us = 8000;               /* 1.9: the last few meshes, by the clock */
     if (!A.p.usec) {
         world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);
         if (A.p.is_ds) world_stream_units(&A.w, DS_LOAD_UNITS);   /* 0.9.4: a frame's worth of work units */
@@ -1240,7 +1260,10 @@ static void stream_and_mesh(void)
         return;
     }
     t0 = A.p.usec();
-    world_mesh_near(&A.w, A.p.is_ds ? 2 : 16);     /* 0.7.5: your own digging and building shows first */
+    /* 0.7.5: your own digging and building shows first. 1.9: on the DSi one near section a frame (two took up to 25 ms
+     * before the budget), except the frames just after a dig or a build, when both sides of a section's edge mesh */
+    world_mesh_near(&A.w, !A.p.is_ds ? 16 : near_two ? 2 : 1);
+    if (near_two) near_two--;
     if (A.p.is_ds) {
         /* 0.9.4: new ground loads by the work units the core counts for each part (a microsecond of the DSi's time
          * each): a part that would not fit in what is left of the frame's loading time waits for the next frame, so
@@ -1249,42 +1272,60 @@ static void stream_and_mesh(void)
          * several ms, and both in one frame were the drop when crossing into new ground. When the loading used up
          * the frame's time, this frame meshes nothing and the next one meshes first, before any loading. */
         A.w.one_go = (uint8_t)A.old_way;           /* 1.9: the speed test's run as 1.8 loaded */
-        if (mesh_owed) {
-            mesh_owed = 0;
-            while (secs < 4 && (!secs || A.p.usec() - t0 + (A.old_way ? 0 : mesh_avg_us) < (A.old_way ? all_us : DS_STREAM_US))) {
-                uint32_t t1 = A.p.usec();
-                int left;
-                secs++;
-                left = world_mesh_step(&A.w, 1);
-                if (!A.old_way) mesh_avg_us = (mesh_avg_us * 3 + (A.p.usec() - t1)) / 4;
-                if (!left) break;
+        if (A.old_way) {                           /* as 1.8 */
+            if (mesh_owed) {
+                mesh_owed = 0;
+                while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
+                    secs++;
+                    if (!world_mesh_step(&A.w, 1)) break;
+                }
+                ds_load(t0, all_us, 0);
+                return;
             }
-            ds_load(t0, all_us, 0);               /* load with what is left, only parts that fit */
-            return;
-        }
-        ds_load(t0, DS_LOAD_UNITS, 1);
-        if (A.p.usec() - t0 >= col_us && world_missing(&A.w)) { mesh_owed = 1; return; }
-        if (A.old_way) {
+            ds_load(t0, DS_LOAD_UNITS, 1);
+            if (A.p.usec() - t0 >= col_us && world_missing(&A.w)) { mesh_owed = 1; return; }
             while (secs < 4 && (!secs || A.p.usec() - t0 < all_us)) {
                 secs++;
                 if (!world_mesh_step(&A.w, 1)) break;
             }
             return;
         }
-        /* 1.9: a section's faces take 5 to 20 ms on the DSi. One meshes after the loading only when the last few
-         * meshes' average fits in what is left of the frame's streaming time; otherwise the next frame meshes first */
-        while (secs < 4) {
-            uint32_t used = A.p.usec() - t0, t1;
-            int left;
-            if (used + mesh_avg_us > DS_STREAM_US && (secs || used > 1000)) {
-                if (world_mesh_step(&A.w, 0)) mesh_owed = 1;
-                break;
+        {
+            /* 1.9: the frame's loading and meshing get what the rest of the last frame left of 30.5 ms (two refreshes),
+             * 6 to 24 ms: walking, where drawing is dear, less; flying, where it is cheap, more. While the game waits for
+             * the land the frame is held anyway, so at least 25 ms. Land first (half, at least 6 ms), then meshes while
+             * the last few meshes' average fits; one that doesn't goes first next frame */
+            uint32_t budget = A.stream_budget ? A.stream_budget : DS_STREAM_US, used;
+            if (A.stalled && budget < DS_HELD_US) budget = DS_HELD_US;
+            if (mesh_owed) {
+                mesh_owed = 0;
+                while (secs < 4 && (!secs || A.p.usec() - t0 + mesh_avg_us < budget)) {
+                    uint32_t t1 = A.p.usec();
+                    int left;
+                    secs++;
+                    left = world_mesh_step(&A.w, 1);
+                    mesh_avg_us = (mesh_avg_us * 3 + (A.p.usec() - t1)) / 4;
+                    if (!left) break;
+                }
+                ds_load(t0, budget, 0);           /* load with what is left, only parts that fit */
+            } else {
+                ds_load(t0, budget / 2 > DS_LOAD_UNITS ? budget / 2 : DS_LOAD_UNITS, 1);
+                while (secs < 4) {
+                    uint32_t t1;
+                    int left;
+                    used = A.p.usec() - t0;
+                    if (used + mesh_avg_us > budget && (secs || used > 1000)) {
+                        if (world_mesh_step(&A.w, 0)) mesh_owed = 1;
+                        break;
+                    }
+                    t1 = A.p.usec();
+                    secs++;
+                    left = world_mesh_step(&A.w, 1);
+                    mesh_avg_us = (mesh_avg_us * 3 + (A.p.usec() - t1)) / 4;
+                    if (!left) break;
+                }
             }
-            t1 = A.p.usec();
-            secs++;
-            left = world_mesh_step(&A.w, 1);
-            mesh_avg_us = (mesh_avg_us * 3 + (A.p.usec() - t1)) / 4;
-            if (!left) break;
+            A.stream_us = A.p.usec() - t0;
         }
         return;
     }
@@ -1299,6 +1340,33 @@ static void stream_and_mesh(void)
     }
 }
 
+/* 1.9: the DSi's wait for the screen: a frame that took 35 ms shows at 50, so the 15 ms between were lost. The platform
+ * hands them here, us_left before the picture must be ready: land parts and meshes go while their estimates fit, with
+ * room to spare, and the frame's own timings are left as they were. Returns how many ran */
+int app_idle(uint32_t us_left)
+{
+    uint32_t t0, keep[P_N], used;
+    int n = 0, need;
+    if (!A.p.usec || !A.p.is_ds || A.old_way || !A.playing || A.state != ST_GAME || us_left < 3000) return 0;
+    memcpy(keep, prof_us, sizeof(keep));
+    t0 = A.p.usec();
+    for (; n < 400; n++) {                             /* 1.9: a light job is many small parts */
+        used = A.p.usec() - t0;
+        if (used + 1500 >= us_left) break;
+        need = world_part_units(&A.w);
+        if (need && (uint32_t)need + used + 1500 < us_left) { world_stream_units(&A.w, need); continue; }
+        if (mesh_avg_us + used + 1500 < us_left && world_mesh_step(&A.w, 0)) {
+            uint32_t t1 = A.p.usec();
+            world_mesh_step(&A.w, 1);
+            mesh_avg_us = (mesh_avg_us * 3 + (A.p.usec() - t1)) / 4;
+            continue;
+        }
+        break;
+    }
+    memcpy(prof_us, keep, sizeof(keep));
+    return n;
+}
+
 void app_suspend(void) { if (A.playing && A.state != ST_LOADING) checkpoint(); }
 
 static void init_world_mem(void)
@@ -1307,6 +1375,7 @@ static void init_world_mem(void)
     if (radius > A.p.max_radius) radius = A.p.max_radius;
     world_init(&A.w, A.p.world_mem, radius, A.p.chunks);
     A.w.lean_mesh = (uint8_t)A.p.is_ds;
+    A.w.cull_keep = (uint8_t)(A.p.is_ds && !A.old_way);   /* 1.9 */
     A.w.smooth = (uint8_t)(!A.p.is_ds && A.smooth);     /* 0.9.7 */
 }
 
@@ -1337,6 +1406,7 @@ static void lmap_reset(void);                       /* 0.9.5 */
 
 static void start_game(void)
 {
+    save_tail = 0;                                      /* 1.9: nothing of another world's save waits */
     pano_drop();                                        /* 1.2: the menus' scene used this memory */
     init_world_mem();
     world_reset(&A.w, A.save.meta.seed, &A.save);
@@ -1582,13 +1652,32 @@ static void rumble(int level, int ms)
 /* 0.9.6: how many particles: the PC's setting, the DSi's own few */
 static int fx_level(void) { return A.p.is_ds ? (A.particles == FX_OFF ? FX_OFF : FX_DSI) : A.particles; }   /* 1.8: or none */
 
+/* 1.9: the signs and paintings among the 1,024 block entities. Looking through all of them, three times a frame, was
+ * some 2.5 ms on the DSi (each is a chest's size): now once, when a block is placed or broken, or every half second
+ * (a sign or painting gone in some other way is passed over, as each use checks its kind) */
+#define DECOR_MAX 256
+#define DECOR_EVERY 15
+static int16_t decor_idx[DECOR_MAX];
+static int decor_n, decor_age = DECOR_EVERY, decor_full;
+static void decor_find(void)
+{
+    int i;
+    decor_n = 0; decor_full = 0;
+    for (i = 0; i < ENT_MAX; i++) if (A.sim.ent[i].kind == ENT_SIGN || A.sim.ent[i].kind == ENT_PAINTING) {
+        if (decor_n == DECOR_MAX) { decor_full = 1; break; }
+        decor_idx[decor_n++] = (int16_t)i;
+    }
+    decor_age = 0;
+}
+
 static int step_sim(const SimIn *in)
 {
     uint32_t ev;
     int hp = A.sim.health, i;
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     PROF(P_SIM, ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, &A.stats_all));   /* 0.9.7: counts, changes nothing */
-    if (ev & SIM_EV_STALL) return 0;
+    if (ev & (SIM_EV_BROKE | SIM_EV_PLACED | SIM_EV_BOOM)) { decor_age = DECOR_EVERY; near_two = 2; }   /* 1.9: signs and paintings looked for again */
+    if (ev & SIM_EV_STALL) { A.stalls++; A.stalled = 1; return 0; }
     if (A.sim.health < hp) rumble(50 + (hp - A.sim.health) * 5, 200);   /* 0.9.2: a short shake when hurt */
     for (i = 0; i < A.sim.snd_n; i++) if (A.sim.snd[i].id == SND_EXPLODE) {   /* and a harder one for a blast nearby */
         int32_t dx = A.sim.snd[i].x - fx_floor(A.sim.pl.x), dy = A.sim.snd[i].y - fx_floor(A.sim.pl.y);
@@ -1930,7 +2019,8 @@ static void draw_status(Canvas *top)
  * The map shows the top block of each spot from above, north up, one pixel a block (two on the DSi's large
  * map). Each column's 256 top colours are kept and redone only when that column changes, a few a frame. */
 #define MAP_C 9                             /* columns kept each way: covers the largest map */
-typedef struct { int32_t cx, cz; uint32_t serial, sum; uint8_t ok; int16_t h[256]; uint16_t c[256]; } MapCol;   /* 1.6.2: h 16-bit */
+typedef struct { int32_t cx, cz; uint32_t serial, sum; uint8_t ok; int16_t h[256]; uint16_t c[256];
+                 uint8_t px_ok; uint32_t px_key; uint16_t px[256]; } MapCol;   /* 1.6.2: h 16-bit; 1.9: px, shaded */
 #define NO_TOP (-32768)                     /* 1.6.2: no block in the column (heights below 0 are real now) */
 static MapCol map_cols[MAP_C * MAP_C];
 static uint16_t tex_avg[T_COUNT];           /* each texture's average colour, from its opaque pixels */
@@ -1982,6 +2072,7 @@ static void map_build(MapCol *m, const Column *c)
         m->c[i] = y == NO_TOP ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
     }
     m->cx = c->cx; m->cz = c->cz; m->serial = c->serial; m->sum = col_sum(c); m->ok = 1;
+    m->px_ok = 0;
     map_gen++;
 }
 
@@ -2023,6 +2114,25 @@ static const MapCol *map_col_at(int32_t cx, int32_t cz)
 static const char *const FACING[8] = { "S", "SE", "E", "NE", "N", "NW", "W", "SW" };   /* yaw 0 faces +z: south */
 static const char *facing(void) { return FACING[((A.sim.pl.yaw + 4096) >> 13) & 7]; }
 
+/* 1.9: a kept column's 256 spots as the map shows them, sunlit from the north (its row 0 by the column north of it, mn),
+ * made once and kept until the column or its north neighbour changes: the map redraws when you move a block, and on
+ * the DSi shading every spot each time was some 9 ms */
+static uint32_t map_px_key(const MapCol *mn) { return mn ? (mn->sum ^ mn->serial * 2654435761u) | 1u : 0; }
+static const uint16_t *map_px(MapCol *m, const MapCol *mn)
+{
+    uint32_t key = map_px_key(mn);
+    int i;
+    if (m->px_ok && m->px_key == key) return m->px;
+    for (i = 0; i < 256; i++) {
+        uint16_t col = m->c[i];
+        int hn = i >= 16 ? m->h[i - 16] : mn ? mn->h[240 + i] : m->h[i];
+        if (m->h[i] != hn) col = shade(col, m->h[i] > hn ? 3 : -3);
+        m->px[i] = col;
+    }
+    m->px_ok = 1; m->px_key = key;
+    return m->px;
+}
+
 static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
 {
     int32_t bx = fx_floor(A.sim.pl.x), bz = fx_floor(A.sim.pl.z);
@@ -2052,15 +2162,13 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
             int32_t x = bx - nw / 2 + i;
             int run = 16 - (int)(x & 15), lx = (int)(x & 15), k;
             const MapCol *m = map_col_at(floor_shift(x, 4), floor_shift(z, 4));
-            const MapCol *mn = m ? map_col_at(floor_shift(x, 4), floor_shift(z - 1, 4)) : NULL;
+            const MapCol *mn = m ? map_col_at(floor_shift(x, 4), floor_shift(z, 4) - 1) : NULL;   /* the column north of it */
+            const uint16_t *src = m ? map_px((MapCol *)m, mn) + row + lx : NULL;   /* sunlit from the north, like a paper map */
+            (void)row_n;
             if (run > nw - i) run = nw - i;
+            if (src && direct && scale == 1) { memcpy(&px[i], src, (size_t)run * 2); i += run; continue; }
             for (k = 0; k < run; k++, i++, lx++) {
-                uint16_t col = COL(2, 2, 3);
-                if (m) {
-                    col = m->c[row + lx];
-                    if (mn && m->h[row + lx] != mn->h[row_n + lx])   /* sunlit from the north, like a paper map */
-                        col = shade(col, m->h[row + lx] > mn->h[row_n + lx] ? 3 : -3);
-                }
+                uint16_t col = src ? src[k] : COL(2, 2, 3);
                 if (!direct) fill(c, x0 + i * scale, y0 + j * scale, scale, scale, col);
                 else if (scale == 1) px[i] = col;
                 else {
@@ -2507,9 +2615,12 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     A.swing_ms = A.swing_ms > ms ? A.swing_ms - ms : 0;           /* 0.7.3: the hand swings on a hit or a place, and on and on while digging */
     if ((in->pressed & (K_BREAK | K_PLACE)) || ((in->held & K_BREAK) && !A.swing_ms)) A.swing_ms = SWING_MS;
 
+    A.stalled = 0;                                      /* 1.9: set again if a tick waits; the next frame loads harder */
     A.tick_acc += ms > 250 ? 250 : ms;
     while (A.tick_acc >= 50) {
-        if (!tick(in->held)) { if (A.tick_acc > 50) A.tick_acc = 50; break; }
+        int ok;
+        PROF_REST(P_TICK, ok = tick(in->held));
+        if (!ok) { if (A.tick_acc > 50) A.tick_acc = 50; break; }
         A.tick_acc -= 50;
     }
     fx_move(&A.w, ms);                                  /* 0.9.6 */
@@ -2518,7 +2629,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
     world_set_center(&A.w, cx, cz);
     world_set_eye(&A.w, fx_floor(A.sim.pl.y));       /* 1.6.5 */
-    stream_and_mesh();
+    PROF_REST(P_KEEP, stream_and_mesh());
     if (map_mode() != 2 && !holding_map()) PROF(P_SCREENS, map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6));   /* 0.7.5; 0.8.3: a held map keeps its own picture */
 
     if (A.w.newer && !A.readonly) {
@@ -2539,8 +2650,9 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         else A.still_ms = 0;
         lx = pl->x; ly = pl->y; lz = pl->z; lyaw = pl->yaw;
     }
-    if (A.since_save > 60000 && (!A.p.is_ds || A.old_way || A.still_ms >= 1000 || A.since_save > 180000)) {
-        int saved; PROF(P_SAVE, saved = checkpoint()); if (saved) toast("Saved");
+    if (save_tail) PROF(P_SAVE, save_tail_step(0));    /* 1.9: the autosave's maps and statistics, one a frame */
+    else if (A.since_save > 60000 && (!A.p.is_ds || A.old_way || A.still_ms >= 1000 || A.since_save > 180000)) {
+        int saved; PROF(P_SAVE, saved = checkpoint_by(!A.p.is_ds || A.old_way)); if (saved) toast("Saved");
     }
 
     prof_screens0 = prof_clock ? prof_clock() : 0;
@@ -3659,7 +3771,7 @@ static int setting_row(Canvas *c, int ox, int k, int y)
             text(c, px + 3, y + 4, buf, COL(30, 30, 30), 1);
             return slider(c, r - 78, y, v, 4, 10, 1);
         }
-        if (A.p.max_radius < 3) {                       /* not enough memory for 32 */
+        if (A.p.max_radius < 3 || !DS_VIEW_CHOICE) {    /* not enough memory for 32; 1.9: the DSi's one setup is 24 */
             text(c, px + 3, y + 4, "View: 24 blocks (fixed)", COL(22, 22, 22), 1);
             return v;
         }
@@ -4810,6 +4922,13 @@ static void delete_screen(Canvas *bot, int back)
  * 15 s, run 15 s, fly 20 s over new land, then 20 s back. Then it all again the way 1.8 did it (old_way), from a new
  * world, to compare. Each frame adds into a few totals; nothing is written until the end: speedtest.txt beside
  * settings.txt, and one still results screen until a button is pressed */
+#ifdef DRAW_LISTS                                   /* 1.9: the draw lists test build keeps its own results */
+#define BENCH_FILE "speedtest-lists.txt"
+#define BENCH_BUILD ", draw lists"
+#else
+#define BENCH_FILE "speedtest.txt"
+#define BENCH_BUILD ""
+#endif
 #define BENCH_SEED 20261226u
 #define BENCH_PARTS 4
 static const char *const BENCH_PART[BENCH_PARTS] = { "Walk", "Run", "Fly new", "Fly back" };
@@ -4820,6 +4939,8 @@ typedef struct {
     uint32_t slow[P_N], slow_n;            /* and in the frames over 33 ms */
     uint32_t worst_part[P_N];              /* the worst frame's */
     int32_t x0, z0, x1, y1, z1;            /* where the part began and ended */
+    uint32_t stalls;                       /* ticks the game waited for the land */
+    uint32_t missing;                      /* frames with land near the player not yet made */
 } BenchRes;
 static struct {
     int on, pass, part, done, stopped, frames_in, stuck;
@@ -4829,6 +4950,8 @@ static struct {
     int have_pend;
     BenchRes r[2][BENCH_PARTS];
     Stats keep_all;
+    int keep_steady;                       /* the player's Frame pace: the test runs on Free, so runs compare */
+    uint32_t stalls0;
     char file[SAVE_PATH_MAX];
 } B;
 
@@ -4856,6 +4979,7 @@ static void bench_start(void)
     memset(&B, 0, sizeof(B));
     B.on = 1;
     B.keep_all = A.stats_all;                            /* the test's walking and flying don't count in your statistics */
+    B.keep_steady = A.steady; A.steady = 0;
     prof_clock = A.p.usec;
     A.old_way = 0;
     bench_world();
@@ -4867,23 +4991,25 @@ static void bench_write(void)
     char all[SAVE_PATH_MAX];
     int pass, k, j;
     static const char *const PN[P_N] = { "land", "light", "colours", "faces", "game", "saving", "screens", "scene",
-                                         "drawing", "the rest" };
-    path_join(B.file, sizeof(B.file), A.p.data_dir, "speedtest.txt");
+                                         "drawing", "loading upkeep", "ticks", "the rest" };
+    path_join(B.file, sizeof(B.file), A.p.data_dir, BENCH_FILE);
     if ((f = fopen(B.file, "a")) == NULL) return;
-    fprintf(f, "Voxel X %s speed test%s\n", VERSION, B.stopped ? " (stopped early)" : "");
+    fprintf(f, "Voxel X %s%s speed test%s\n", VERSION, BENCH_BUILD, B.stopped ? " (stopped early)" : "");
     if (A.ds_view) fprintf(f, "view %d, ", A.ds_view); else fprintf(f, "view Auto, ");
-    fprintf(f, "particles %s, clouds %s, small plants %s, frame pace %s, far pictures %s, brightness %s\n",
-            A.particles == FX_OFF ? "off" : "on", A.clouds ? "on" : "off", PLANTS_NAME[A.plants_near],
-            PACE_NAME[A.steady], FARPIC_NAME[A.calm], BRIGHT_NAME[A.bright]);
+    fprintf(f, "particles %s, clouds %s, small plants %s, frame pace Free for the test (yours %s), far pictures %s, brightness %s\n",
+            A.particles == FX_OFF ? "off" : "on", A.clouds ? "on" : "off", A.p.is_ds ? "thin in the fog" : PLANTS_NAME[A.plants_near],
+            PACE_NAME[B.keep_steady], FARPIC_NAME[A.calm], BRIGHT_NAME[A.bright]);
     for (pass = 0; pass < 2; pass++) for (k = 0; k < BENCH_PARTS; k++) {
         const BenchRes *r = &B.r[pass][k];
         if (!r->frames) continue;
-        fprintf(f, "%s, %s: %u frames, %u.%u fps, %u ms a frame, worst %u ms, %u over 33 ms, %u over 50 ms\n",
+        fprintf(f, "%s, %s: %u frames, %u.%u fps, %u ms a frame, worst %u ms, %u over 36 ms, %u over 53 ms\n",
                 pass ? "as 1.8" : "now", BENCH_PART[k], (unsigned)r->frames, (unsigned)(r->frames * 1000u / (r->ms ? r->ms : 1)),
                 (unsigned)(r->frames * 10000u / (r->ms ? r->ms : 1) % 10), (unsigned)(r->ms / r->frames), (unsigned)r->worst,
                 (unsigned)r->over33, (unsigned)r->over50);
+        fprintf(f, "  took %u.%u s for %u.%u s of play; the game waited %u ticks (a twentieth of a second each) for the land; %u frames with land still to load in view\n", (unsigned)(r->ms / 1000), (unsigned)(r->ms / 100 % 10),
+                (unsigned)(BENCH_TICKS[k] / 20), (unsigned)(BENCH_TICKS[k] % 20 / 2), (unsigned)r->stalls, (unsigned)r->missing);
         fprintf(f, "  from %d %d to %d %d %d\n", (int)r->x0, (int)r->z0, (int)r->x1, (int)r->y1, (int)r->z1);
-        fprintf(f, "  ms a frame in each part (all frames / frames over 33 ms / the worst frame):");
+        fprintf(f, "  ms a frame in each part (all frames / frames over 36 ms / the worst frame):");
         for (j = 0; j < P_N; j++)
             fprintf(f, " %s %u.%u/%u.%u/%u.%u", PN[j], (unsigned)(r->part[j] / r->frames / 1000), (unsigned)(r->part[j] / r->frames / 100 % 10),
                     (unsigned)(r->slow_n ? r->slow[j] / r->slow_n / 1000 : 0), (unsigned)(r->slow_n ? r->slow[j] / r->slow_n / 100 % 10 : 0),
@@ -4912,6 +5038,7 @@ static void bench_finish(int stopped)
     prof_clock = NULL;
     B.on = 0;
     B.done = 1;
+    A.steady = B.keep_steady;
     bench_write();
     set_state(ST_SPEEDTEST);
 }
@@ -4928,15 +5055,24 @@ static void bench_record(int ms)
     r->x1 = fx_floor(A.sim.pl.x); r->y1 = fx_floor(A.sim.pl.y); r->z1 = fx_floor(A.sim.pl.z);
     r->frames++;
     r->ms += (uint32_t)ms;
+    r->stalls = A.stalls - B.stalls0;
+    if (world_missing(&A.w)) r->missing++;
+    for (k = 0; k < P_N; k++) if (B.pend[k] > (uint32_t)ms * 1000u + 100000u) B.pend[k] = 0;   /* a clock that stepped back: no sample */
     for (k = 0; k < P_N; k++) r->part[k] += B.pend[k];
     if ((uint32_t)ms > r->worst) { r->worst = (uint32_t)ms; memcpy(r->worst_part, B.pend, sizeof(r->worst_part)); }
-    if (ms > 33) { r->over33++; r->slow_n++; for (k = 0; k < P_N; k++) r->slow[k] += B.pend[k]; }
-    if (ms > 50) r->over50++;
+    if (ms > 36) { r->over33++; r->slow_n++; for (k = 0; k < P_N; k++) r->slow[k] += B.pend[k]; }   /* 1.9: late: past 2 refreshes (33.4 ms) */
+    if (ms > 53) r->over50++;
     B.have_pend = 0;
 }
 
 void app_prof_frame(uint32_t frame_us)
 {
+    {   /* 1.9: the next frame's loading gets what the rest of this one left of two refreshes */
+        uint32_t other = frame_us > A.stream_us ? frame_us - A.stream_us : 0;
+        A.stream_budget = other + DS_STREAM_LEAST < DS_FRAME_US ? DS_FRAME_US - other : DS_STREAM_LEAST;
+        if (A.stream_budget > DS_STREAM_MOST) A.stream_budget = DS_STREAM_MOST;
+        A.stream_us = 0;
+    }
     uint32_t parts = 0;
     int k;
     for (k = 0; k < P_N; k++) if (k != P_OTHER) parts += prof_us[k];
@@ -4962,6 +5098,7 @@ static void bench_input(Input *in, int ms)
         if ((world_missing(&A.w) || B.settle_ms < 5000) && B.settle_ms < 30000) return;
         B.part = 0; B.part_tick = s->ticks; B.frames_in = 0;
         A.since_save = 0;
+        B.stalls0 = A.stalls;
     }
     t = s->ticks - B.part_tick;
     if (t >= BENCH_TICKS[B.part]) {
@@ -4971,6 +5108,7 @@ static void bench_input(Input *in, int ms)
             return;
         }
         B.part_tick = s->ticks; t = 0; B.frames_in = 0;
+        B.stalls0 = A.stalls;
         if (B.part == 2) s->pl.flying = 1;
 
     }
@@ -4985,7 +5123,9 @@ static void bench_input(Input *in, int ms)
     }
     else {                                               /* flying 12 over the ground, looking a little down, as you would */
         int32_t x = fx_floor(s->pl.x), z = fx_floor(s->pl.z), y;
-        for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w) && !BLOCKS[world_get(&A.w, x, y, z)].solid && !BLOCKS[world_get(&A.w, x, y, z)].liquid; y--) { }
+        y = fx_floor(s->pl.y) + 24;                       /* 1.9: from a little above, not the sky's top (384 looks a frame) */
+        if (y > W_Y1(&A.w) - 1) y = W_Y1(&A.w) - 1;
+        for (; y > W_Y0(&A.w) && !BLOCKS[world_get(&A.w, x, y, z)].solid && !BLOCKS[world_get(&A.w, x, y, z)].liquid; y--) { }
         s->pl.flying = 1; s->pl.yaw = (uint16_t)(B.part == 2 ? 16384 : 49152); s->pl.vy = 0;
         if (y > W_Y0(&A.w)) s->pl.y += (FXI(y + 12) - s->pl.y) / 8;   /* eased, so a hill lifts it over a few frames */
         s->pl.pitch = -1800;
@@ -4996,30 +5136,33 @@ static void bench_input(Input *in, int ms)
 
 static void speedtest_screen(Canvas *bot)
 {
-    char buf[64];
+    char buf[96];
     int pass, k, y = 6;
     label(bot, y, B.stopped ? "Speed test (stopped early)" : "Speed test results", COL(31, 31, 22)); y += 12;
-    if (A.ds_view) snprintf(buf, sizeof(buf), "Voxel X %s, view %d", VERSION, A.ds_view);
-    else snprintf(buf, sizeof(buf), "Voxel X %s, view Auto", VERSION);
+    if (A.ds_view) snprintf(buf, sizeof(buf), "Voxel X %s%s, view %d, Free", VERSION, BENCH_BUILD, A.ds_view);
+    else snprintf(buf, sizeof(buf), "Voxel X %s, view Auto, pace Free", VERSION);
     label(bot, y, buf, COL(24, 24, 26)); y += 14;
-    text(bot, 4, y, "            fps worst >33 >50 most", COL(22, 26, 30), 1); y += 10;
+    text(bot, 4, y, "          fps time worst >36 >53 most", COL(22, 26, 30), 1); y += 10;
     for (pass = 0; pass < 2; pass++) {
         text(bot, 4, y, pass ? "As 1.8 did it" : "Now", COL(31, 28, 12), 1); y += 10;
         for (k = 0; k < BENCH_PARTS; k++) {
-            static const char *const SHORT[P_N] = { "land", "light", "colour", "faces", "game", "save", "screen", "scene", "draw", "rest" };
+            static const char *const SHORT[P_N] = { "land", "light", "colour", "faces", "game", "save", "screen", "scene", "draw", "upkeep", "ticks", "rest" };
             const BenchRes *r = &B.r[pass][k];
             uint32_t most = 0, j, *from = r->slow_n ? (uint32_t *)r->slow : (uint32_t *)r->part;
             for (j = 1; j < P_N; j++) if (from[j] > from[most]) most = j;
             if (!r->frames) snprintf(buf, sizeof(buf), "%-9s  -", BENCH_PART[k]);
-            else snprintf(buf, sizeof(buf), "%-9s %3u %4u %4u %3u %s", BENCH_PART[k], (unsigned)(r->frames * 1000u / (r->ms ? r->ms : 1)),
-                          (unsigned)r->worst, (unsigned)r->over33, (unsigned)r->over50, SHORT[most]);
+            else snprintf(buf, sizeof(buf), "%-8s %3u %2u/%-2u %4u %4u %3u %s", BENCH_PART[k], (unsigned)(r->frames * 1000u / (r->ms ? r->ms : 1)),
+                          (unsigned)((r->ms + 500) / 1000), (unsigned)(BENCH_TICKS[k] / 20), (unsigned)r->worst, (unsigned)r->over33,
+                          (unsigned)r->over50, SHORT[most]);
             text(bot, 4, y, buf, COL(30, 30, 30), 1); y += 10;
         }
-        y += 2;
+        snprintf(buf, sizeof(buf), "held for land, s: %u.%u %u.%u %u.%u %u.%u", (unsigned)B.r[pass][0].stalls / 20, (unsigned)B.r[pass][0].stalls % 20 / 2,
+                 (unsigned)B.r[pass][1].stalls / 20, (unsigned)B.r[pass][1].stalls % 20 / 2, (unsigned)B.r[pass][2].stalls / 20,
+                 (unsigned)B.r[pass][2].stalls % 20 / 2, (unsigned)B.r[pass][3].stalls / 20, (unsigned)B.r[pass][3].stalls % 20 / 2);
+        text(bot, 4, y, buf, COL(20, 24, 28), 1); y += 10;
     }
-    label(bot, 151, "most: the biggest part of the slow frames", COL(18, 20, 22));
-    label(bot, 163, "Saved in voxel-x/speedtest.txt", COL(22, 22, 23));
-    label(bot, 176, "Press any button", COL(31, 31, 22));
+    label(bot, 168, "time: s taken/planned  most: slowest part", COL(18, 20, 22));
+    label(bot, 179, "Saved: " BENCH_FILE "; press a button", COL(31, 31, 22));
 }
 
 static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
@@ -5472,6 +5615,8 @@ void app_scene(Scene *s)
     s->arrows = A.sim.arrow;
     s->falls = A.sim.fall;
     s->ents = A.sim.ent;
+    if (++decor_age >= DECOR_EVERY) decor_find();     /* 1.9 */
+    s->decor = decor_full ? NULL : decor_idx; s->ndecor = decor_n;
     {
         static NoteFx notes[NOTE_SHOW];             /* 0.9 */
         s->nnotes = notes_shown(notes);
@@ -5541,12 +5686,13 @@ static int sign_written(const BlockEnt *e)
 int sign_nearest(const Scene *s, const Frustum *view, int range, int most, int out[])
 {
     int32_t dist[16], lim;
-    int i, j, n = 0;
+    int k, j, n = 0;
     if (!s->ents || !s->w || most <= 0 || range <= 0) return 0;
     if (most > 16) most = 16;
     if (range > 30) range = 30;
     lim = (FXI(range) >> 6) * (FXI(range) >> 6);
-    for (i = 0; i < ENT_MAX; i++) {
+    for (k = 0; k < (s->decor ? s->ndecor : ENT_MAX); k++) {
+        int i = s->decor ? s->decor[k] : k;
         const BlockEnt *e = &s->ents[i];
         fx32 dx, dy, dz;
         int32_t ax, ay, az, d;
