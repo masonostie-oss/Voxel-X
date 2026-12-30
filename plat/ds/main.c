@@ -12,7 +12,6 @@
 #include "../../app/pack.h"
 #include "../../core/prof.h"
 #include "title_pic.h"
-#include "title_retro.h"
 
 #define PLANT_DIST (20 * 20)            /* plants are drawn in sections nearer than this (blocks, squared) */
 #define MAX_SUBMIT 1500                 /* quads sent per frame: each takes 4 of the hardware's 6,144 vertices (0.7.6: only
@@ -1407,11 +1406,36 @@ static void still_copy(const uint8_t *pic, const uint8_t *pal)
     }
 }
 
-/* 1.9.7: the scene in the look in use: the main look's and Retro's are in the program, a saved pack brings its own */
+/* 1.9.7: Retro's scene isn't in the program (96 KB) but a file inside the .nds, read here when Retro is picked. rom is the
+ * .nds itself, as the launcher names it. The header at 0x48 says where the list of files is; its first entry is where the
+ * one file starts and ends (tools/title_pic.c makes it). 0: no name, not there, or damaged, and the usual scene stays */
+#define VXS_BYTES (8 + 512 + STILL_W * (STILL_TOP + STILL_BOT))
+static const char *rom;
+static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static int still_retro(void)
+{
+    FILE *f = rom ? fopen(rom, "rb") : NULL;
+    uint8_t h[8], *d = NULL;
+    int n = 0, k = 1, ok = 0;
+    if (!f) return 0;
+    if (fseek(f, 0x48, SEEK_SET) || fread(h, 1, 4, f) != 4) goto end;
+    if (fseek(f, (long)le32(h), SEEK_SET) || fread(h, 1, 8, f) != 8) goto end;
+    if (le32(h + 4) - le32(h) != VXS_BYTES || fseek(f, (long)le32(h), SEEK_SET)) goto end;
+    if (!(d = (uint8_t *)malloc(VXS_BYTES))) goto end;
+    for (; n < VXS_BYTES && k > 0; n += k) k = (int)fread(d + n, 1, VXS_BYTES - n < 256 ? (size_t)(VXS_BYTES - n) : 256, f);   /* small pieces: pack_vxp.c says why */
+    ok = n == VXS_BYTES && !memcmp(d, "VXS1", 4) && ow_crc32(0, d + 8, VXS_BYTES - 8) == le32(d + 4);
+    if (ok) still_copy(d + 520, d + 8);
+end:
+    free(d);
+    fclose(f);
+    return ok;
+}
+
+/* 1.9.7: the scene in the look in use: a saved pack brings its own */
 static void still_look(void)
 {
     const uint8_t *pal, *pic = app_look_still(&pal);
-    if (!pic && pack_look() == LOOK_RETRO) { pic = (const uint8_t *)RETRO_PIC; pal = (const uint8_t *)RETRO_PAL; }
+    if (!pic && pack_look() == LOOK_RETRO && still_retro()) return;
     if (!pic) { pic = (const uint8_t *)TITLE_PIC; pal = (const uint8_t *)TITLE_PAL; }
     still_copy(pic, pal);
 }
@@ -1540,7 +1564,7 @@ int main(int argc, char **argv)
     uint32_t room_from = 0;                         /* 1.9.3: Frame pace Steady: since when every frame had room to spare */
     int pace = 2, late = 0;                         /* the screen refreshes a frame: 2 (30 a second) or 3 (20) */
     char root[8];
-    (void)argc; (void)argv;
+    if (argc > 0 && argv && argv[0] && argv[0][0]) rom = argv[0];
 
     ow_nds_boot();
     if (!ow_nds_storage(root, sizeof(root))) fatal("Could not open the SD card.");
