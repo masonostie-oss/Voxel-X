@@ -4,6 +4,17 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9, speed (2026-12-30)
+- **Smoother on the DSi.** On Mason's DSi at 24 blocks, walking went from 20 to 41 frames a second, running from 26 to 50 and flying from 25 to 33 or 36, against 1.8's way in the same speed test.
+- **Ready-made draw lists** send each section's faces to the DSi's 3D hardware in one go. A section whose lists don't fit is drawn face by face as before.
+- **Fewer freezes.** New land is made in small steps in the frame's spare time, the autosave spreads its writing over several frames and waits until you stand still, and the bottom screen redraws only its map when you move.
+- **Flying keeps up with the land.** Open sky and deep stone cost almost nothing to make, the land loads a column further ahead while you fly fast, and the game waits far less for the land. Over steep hills it can still wait about 2 seconds in 20.
+- **Small plants thin out in the fog** on the DSi rather than popping in at one distance.
+- **One DSi profile.** The DSi keeps 24 blocks. Its Graphics page has Frame pace (Free or Steady), Far pictures (Sharp or Calm), clouds and particles. The PC gains Most frames (60, 120, 144 or Free) and Small plants (Far or Near).
+- **No limit on chests, furnaces, signs and paintings:** the ones far away wait with the world.
+- **A speed test in Settings** plays a set route by itself, walking, running, flying and flying over hills it finds, then writes its results to voxel-x/speedtest.txt, with the time the game waited for land.
+- The land of every terrain comes out exactly as before, and worlds from 1.8 open as they were.
+
 ### 1.8.5, what 1.8 left out (2026-12-26)
 - **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
 - **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.
@@ -309,7 +320,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change. The full list, with a tick for what's done, is the To add tab of the Voxel X plan doc.
 
 ### On the way to 2.0
-- **1.9, speed:** smoother walking, running and flying on the DSi at 24 blocks, speed settings that never change the game, and no limit on the chests, furnaces, signs and paintings in a world.
 - **1.9.7, texture packs:** a page to pick or import a look, with Classic and Retro built in.
 - **1.9.8, the rebuild,** in seven builds:
   - painted creature skins;

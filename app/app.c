@@ -4942,9 +4942,9 @@ static void delete_screen(Canvas *bot, int back)
  * 15 s, run 15 s, fly 20 s over new land, then 20 s back. Then it all again the way 1.8 did it (old_way), from a new
  * world, to compare. Each frame adds into a few totals; nothing is written until the end: speedtest.txt beside
  * settings.txt, and one still results screen until a button is pressed */
-#ifdef DRAW_LISTS                                   /* 1.9: the draw lists test build keeps its own results */
-#define BENCH_FILE "speedtest-lists.txt"
-#define BENCH_BUILD ", draw lists"
+#ifdef NO_LISTS                                     /* 1.9: the build without draw lists keeps its own results */
+#define BENCH_FILE "speedtest-nolists.txt"
+#define BENCH_BUILD ", no lists"
 #else
 #define BENCH_FILE "speedtest.txt"
 #define BENCH_BUILD ""
