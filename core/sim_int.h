@@ -96,6 +96,7 @@ uint32_t portal_tick(World *w, Sim *s);                       /* standing in one
 void     portal_arrive(World *w, Sim *s);                     /* the far side is loaded: find or build its portal */
 void     sim_wear(Sim *s, uint32_t *ev);                      /* the held tool wears by one use */
 void     sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]);   /* what a dungeon chest holds */
+void     place_loot(int kind, uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N]);   /* 1.9.8: a LOOT_ kind of chest, terrain 12 (place.c) */
 int      portal_try(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* 0.9: lights a frame this cell is inside of: 1 if lit */
 int      rs_block_powered(const World *w, int32_t x, int32_t y, int32_t z);   /* 0.9: core/redstone.c: power reaches this cell */
 /* core/fire.c (0.9): fire and TNT */

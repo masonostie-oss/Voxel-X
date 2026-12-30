@@ -8855,6 +8855,144 @@ static void test_ores198(void)
           && BLOCKS[B_RUBY_ORE].tier == 3 && BLOCKS[B_TUNGSTEN_ORE].tier == 3 && BLOCKS[B_RUBY_ORE].emit == 3, "1.9.8: what ruby and tungsten give, for an iron pickaxe");
 }
 
+/* 1.9.8: terrain 12's small places and its six kinds of dungeon (core/place.c): how often, whole inside their column,
+ * nothing in them that makes a room somebody's, a chest that opens on sensible things, cages that work, and what the DSi draws */
+static int places_opens(World *w, Sim *s, int32_t x, int y, int32_t z)   /* stands in front of a chest (or on it) and uses it */
+{
+    static const int8_t AX[5] = { 0, 0, 2, -2, 0 }, AZ[5] = { 2, -2, 0, 0, 0 };
+    int i, n = 0, dy;
+    for (i = 0; i < 5; i++) for (dy = 0; dy < 3; dy++) {
+        SimIn in;
+        uint32_t ev;
+        memset(&in, 0, sizeof(in));
+        s->creative = 1; s->pl.flying = 1; s->open = OPEN_NONE;
+        s->pl.x = FXI(x + AX[i]) + 2048; s->pl.z = FXI(z + AZ[i]) + 2048; s->pl.y = FXI(y + dy - 1);
+        s->pl.vx = s->pl.vy = s->pl.vz = 0; s->fall_top = s->pl.y;
+        if (!aim_at(w, s, &in, x, y, z)) continue;
+        in.press = SIM_PLACE;
+        ev = sim_step(w, s, &in);
+        if (!(ev & SIM_EV_OPEN_CHEST)) continue;
+        for (i = 0; i < CHEST_N; i++) n += sim_slot(s, SLOT_C + i)->count > 0;
+        s->open = OPEN_NONE;
+        return n;
+    }
+    return -1;
+}
+
+static void test_places198(void)
+{
+    static const char *const NAME[15] = { "cabins", "huts", "stilt huts", "cap huts", "lookouts", "towers", "wells", "dry wells", "bridges", "rowboats",
+                                          "fireplaces", "carts", "fallen logs", "rings", "cairns" };
+    static bid_t a[SEC_CELLS], b[SEC_CELLS];
+    static Sim s;
+    int kind[15] = { 0 }, style[DUN_STYLES] = { 0 }, cols = 0, loot = 0, quiet = 0, out = 0, owned = 0, lost = 0, empty = 0, unlike = 0, wrong = 0, state[3] = { 0 };
+    int seedn, i, k, y, best[LOOT_KINDS] = { 0 }, gear = 0;
+    int32_t cx, cz;
+    for (seedn = 0; seedn < 2; seedn++) for (cz = -110; cz < 110; cz++) for (cx = -110; cx < 110; cx++) {
+        uint64_t seed = 1000 + (uint64_t)seedn * 7919;
+        int32_t c[2][3];
+        int nc = 0, y0 = 0, y1 = -1, lk[2] = { 0 }, had;
+        Place p;
+        Dungeon d;
+        Igloo g;
+        cols++;
+        wrong += gen_place(seed, 11, cx, cz, &p);
+        if (gen_igloo(seed, 12, cx, cz, &g)) state[g.state]++;
+        if (gen_place(seed, 12, cx, cz, &p)) {
+            had = kind[p.kind]++;
+            if (p.kind < 10) loot++; else quiet++;
+            out += floor_shift(p.x, 4) != cx || floor_shift(p.x + p.w - 1, 4) != cx || floor_shift(p.z, 4) != cz || floor_shift(p.z + p.d - 1, 4) != cz;
+            if (p.loot) { memcpy(c[nc], p.chest, sizeof(c[0])); lk[nc++] = p.loot; }
+            if (had < 6) { y0 = p.y0; y1 = p.y1; }
+        } else if (gen_dungeon(seed, 12, cx, cz, &d)) {
+            had = style[d.style]++;
+            out += floor_shift(d.b[0], 4) != cx || floor_shift(d.b[3], 4) != cx || floor_shift(d.b[2], 4) != cz || floor_shift(d.b[5], 4) != cz;
+            for (i = 0; i < d.nchest; i++) { memcpy(c[nc], d.chest[i], sizeof(c[0])); lk[nc++] = d.loot[i]; }
+            if (had < 6) { y0 = d.b[1]; y1 = d.b[4]; }
+        }
+        for (i = 0; i < nc; i++) {                      /* what the chests hold */
+            Slot sl[CHEST_N];
+            int n = 0, used = 0;
+            if (gen_loot_at(seed, 12, c[i][0], c[i][1], c[i][2]) != lk[i] || gen_loot_at(seed, 12, c[i][0], c[i][1] + 1, c[i][2])) wrong++;
+            place_loot(lk[i], seed, c[i][0], c[i][1], c[i][2], sl);
+            for (k = 0; k < CHEST_N; k++) if (sl[k].count) {
+                const ItemInfo *t = item_info(sl[k].item);
+                n++;
+                if (!t || sl[k].count > t->stack || (t->uses && (!sl[k].used || sl[k].used >= t->uses))) wrong++;
+                used += t && t->uses > 0;
+            }
+            if (n < 4) empty++;
+            gear += used; best[lk[i]]++;
+        }
+        for (k = floor_shift(y0, 4); y1 >= y0 && k <= floor_shift(y1, 4); k++) {   /* what stands there, and the same whatever was asked for before */
+            gen_section(seed, 12, cx, k, cz, a);
+            gen_section(seed + 1, 12, cx + 3, k, cz, b); gen_section(seed, 12, cx + 4, k, cz, b); gen_section(seed, 12, cx, k, cz + 4, b); gen_section(seed, 12, cx + 1, k, cz, b);
+            gen_section(seed, 12, cx, k, cz, b);
+            unlike += memcmp(a, b, sizeof(a)) != 0;
+            for (i = 0; i < SEC_CELLS; i++) { int q = state_base(a[i]); owned += IS_DOOR(q) || IS_TRAPDOOR(q) || IS_GATE(q) || q == B_BED || q == B_CAMPFIRE || q == B_CAMPFIRE_OUT; }
+            for (i = 0; i < nc; i++) if (floor_shift(c[i][1], 4) == k) lost += state_base(a[CIDX(c[i][0] & 15, c[i][1] & 15, c[i][2] & 15)]) != B_CHEST;
+        }
+    }
+    printf("  1.9.8 places in %d columns:", cols);
+    for (i = 0; i < 15; i++) printf(" %d %s%s", kind[i], NAME[i], i < 14 ? "," : "\n");
+    printf("  1.9.8: something to find in 1 column of %d, something quiet in 1 of %d; igloos %d, worn %d, snowed in %d; dungeons: %d plain, %d flooded, %d fallen in, %d libraries, %d cells, %d double\n",
+           cols / (loot ? loot : 1), cols / (quiet ? quiet : 1), state[0], state[1], state[2], style[0], style[1], style[2], style[3], style[4], style[5]);
+    printf("  1.9.8: %d out of their column, %d chests missing, %d nearly empty, %d wrong, %d sections unlike, %d used tools and armor in the chests\n", out, lost, empty, wrong, unlike, gear);
+    for (i = 0, k = 0; i < 15; i++) k += kind[i] > 0;
+    CHECK(k >= 14 && cols / loot >= 60 && cols / loot <= 130 && cols / quiet >= 60 && cols / quiet <= 200 && state[0] && state[1] && state[2], "1.9.8: every kind of small place, about as often as planned");
+    for (i = 0, k = 0; i < DUN_STYLES; i++) k += style[i] > 20;
+    CHECK(k == DUN_STYLES && !out && !lost && !empty && !wrong && !unlike, "1.9.8: six kinds of dungeon, whole in their column, chests with things in them");
+    CHECK(!owned, "1.9.8: no door, bed or campfire in a place: in a cave near one, monsters would cost the DSi a long look");
+
+    {   /* the first of each: the chest opens, the cage works, and the DSi's view of it fits */
+        World *w = new_world(2, 4500);
+        int seen[15] = { 0 }, dun[DUN_STYLES] = { 0 }, most = 0, mostd = 0, opened = 0, chests = 0, cages = 0, in_dun[DUN_STYLES] = { 0 };
+        ds_cull = 1;
+        for (cz = -60; cz < 60; cz++) for (cx = -60; cx < 60; cx++) {
+            Place p;
+            Dungeon d;
+            int pl = gen_place(1000, 12, cx, cz, &p) && !seen[p.kind], dn = !pl && gen_dungeon(1000, 12, cx, cz, &d) && !dun[d.style], yaw, n;
+            if (!pl && !dn) continue;
+            world_reset(w, 1000, NULL);
+            world_set_height(w, TALL_Y0, HEIGHT_OF(12));
+            w->gen = 12; w->lean_mesh = 1;
+            world_set_center(w, cx, cz);
+            world_set_eye(w, pl ? p.y : d.y);
+            fill(w);
+            while (world_mesh_step(w, 64)) { }
+            sim_init(&s, 1); s.time = 1000;
+            if (pl) {
+                seen[p.kind] = 1;
+                for (yaw = 0; yaw < 65536; yaw += 8192) {   /* from 10 blocks off, all round it */
+                    n = ds_view_quads(w, FXI(p.x + p.w / 2) - fx_sin((uint16_t)yaw) * 10, FXI(p.y + 3), FXI(p.z + p.d / 2) - fx_cos((uint16_t)yaw) * 10, (uint16_t)yaw);
+                    if (n > most) most = n;
+                }
+                if (p.loot) { chests++; opened += places_opens(w, &s, p.chest[0], (int)p.chest[1], p.chest[2]) > 3; }
+            } else {
+                SimIn in;
+                dun[d.style] = 1;
+                for (yaw = 0; yaw < 65536; yaw += 8192) {
+                    n = ds_view_quads(w, FXI(d.x) + 2048, FXI(d.y + 1) + 2048, FXI(d.z) + 2048, (uint16_t)yaw);
+                    if (n > mostd) mostd = n;
+                    if (n > in_dun[d.style]) in_dun[d.style] = n;
+                }
+                for (i = 0; i < d.nchest; i++) { chests++; opened += places_opens(w, &s, d.chest[i][0], (int)d.chest[i][1], d.chest[i][2]) > 3; }
+                s.pl.x = FXI(d.x) + 2048; s.pl.z = FXI(d.z) + 2048; s.pl.y = FXI(d.y + 1); s.pl.flying = 1; s.pl.vx = s.pl.vy = s.pl.vz = 0;
+                memset(&in, 0, sizeof(in));
+                for (k = 0; k < 2000 && !spawner_mobs(&s); k++) sim_step(w, &s, &in);
+                cages += spawner_mobs(&s) > 0;
+            }
+        }
+        for (i = 0, k = 0; i < DUN_STYLES; i++) k += dun[i];
+        for (i = 0, y = 0; i < 15; i++) y += seen[i];
+        printf("  1.9.8: %d places and %d dungeons walked up to: %d of %d chests open, %d cages work; the DSi draws %d faces at most by a place, inside a dungeon %d (plain %d, flooded %d, fallen in %d, library %d, cell %d, double %d; room for 1386)\n",
+               y, k, opened, chests, cages, most, mostd, in_dun[0], in_dun[1], in_dun[2], in_dun[3], in_dun[4], in_dun[5]);
+        CHECK(y >= 13 && k == DUN_STYLES && opened == chests && cages == DUN_STYLES && most < 1386 && mostd < 1386, "1.9.8: their chests open, their cages work and the DSi can draw them");
+        ds_cull = 0;
+        free(w);
+    }
+}
+
 /* 1.9.8: terrain 12: mountain ranges, low far islands, frozen seas, slopes, and what the DSi draws there */
 int g6_sea_ice(uint64_t seed, int32_t x, int32_t z);
 static void test_terrain12(void)
@@ -9943,6 +10081,7 @@ int main(void)
     test_tall162();
     test_terrain163();
     test_terrain12();
+    test_places198();
     test_tools164();
     test_deep165();
     test_lands172();

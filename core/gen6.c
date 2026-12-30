@@ -572,6 +572,7 @@ static void find_trees(Col *k, uint64_t seed)
                 flat = top_rel(k, seed, x + FX[d2] * q2, z + FZ[d2] * q2, &rn) == H && !g6_open(seed, ox + x + FX[d2] * q2, H, oz + z + FZ[d2] * q2);
             if (!flat) continue;
         }
+        if (G12 && gen_place_clears(seed, 12, ox + x, oz + z, kind >= TK_15 + TS_FALLEN_OAK && kind <= TK_15 + TS_FALLEN_JUNGLE ? 8 : kind == TK_15 + TS_BOULDER ? 3 : 2)) continue;   /* 1.9.8 */
         t = &k->tree[k->ntree++];
         t->x = (int16_t)x; t->z = (int16_t)z; t->h = (int16_t)H; t->kind = (uint8_t)kind; t->trunk = (uint8_t)T;
         t->r = kind == TK_BIG ? s ^ 0x5A5A5A5Au : kind >= TK_15 ? s : h3(seed, ox + x, 11, oz + z, S_LEAF);

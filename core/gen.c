@@ -746,14 +746,28 @@ static void tall_section(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t ou
  * a snow floor, a doorway to the south with a short tunnel, a torch, a table and a furnace; under half of them a
  * ladder down from a trapdoor to a stone brick cellar 9 below, with a chest and an empty cage */
 #define IGLOO_DOWN 9
+static int igloo_find(uint64_t seed, int gen, int32_t cx, int32_t cz, Igloo *g);
 int gen_igloo(uint64_t seed, int gen, int32_t cx, int32_t cz, Igloo *g)
+{
+    static struct { uint64_t seed; int32_t cx, cz; int ok, has; Igloo g; } seen[8];   /* 1.9.8: trees keep off them now, so they are asked for often */
+    int at = (cx & 1) | (cz & 3) << 1;
+    if (gen < 12) return igloo_find(seed, gen, cx, cz, g);
+    if (hash3(seed, cx, 0x1610, cz, 4451) % 12 != 0) return 0;
+    if (!seen[at].ok || seen[at].seed != seed || seen[at].cx != cx || seen[at].cz != cz) {
+        seen[at].has = igloo_find(seed, gen, cx, cz, &seen[at].g);
+        seen[at].seed = seed; seen[at].cx = cx; seen[at].cz = cz; seen[at].ok = 1;
+    }
+    if (seen[at].has) *g = seen[at].g;
+    return seen[at].has;
+}
+static int igloo_find(uint64_t seed, int gen, int32_t cx, int32_t cz, Igloo *g)
 {
     uint32_t h = hash3(seed, cx, 0x1610, cz, 4451);
     int32_t x = cx * 16 + 8, z = cz * 16 + 8, H, i, j;
     int b;
-    if (gen < 11 || h % 24 != 0 || IN_NETHER(x)) return 0;
+    if (gen < 11 || h % (gen >= 12 ? 12 : 24) != 0 || IN_NETHER(x)) return 0;   /* 1.9.8: terrain 12's open snow is smaller, so twice as many */
     b = gen_biome_at(seed, gen, x, z);
-    if (!biome_snowy(b) || land_of(b)->trees >= 4 || land_of(b)->base == BIOME_OCEAN || land_of(b)->base == BIOME_RIVER
+    if (!biome_snowy(b) || land_of(b)->trees >= (gen >= 12 ? 7 : 4) || land_of(b)->base == BIOME_OCEAN || land_of(b)->base == BIOME_RIVER
         || land_of(b)->base == BIOME_MOUNTAINS || land_of(b)->base == BIOME_BEACH) return 0;
     H = gen_surface(seed, gen, x, z);
     if (H <= SEA_OF(gen) + 1) return 0;
@@ -763,6 +777,7 @@ int gen_igloo(uint64_t seed, int gen, int32_t cx, int32_t cz, Igloo *g)
     }
     g->x = x; g->y = H + 1; g->z = z;
     g->cellar = (int)((h >> 8) & 1);
+    g->state = gen < 12 || (h >> 9 & 1) ? 0 : 1 + (int)(h >> 10 & 1);   /* 1.9.8: half of them are as ever, a quarter worn, a quarter snowed in */
     return 1;
 }
 
@@ -793,6 +808,7 @@ static void igloo_carve(const Igloo *g, int32_t ox, int oy, int32_t oz, bid_t ou
             if (dy <= 1) id = d2 >= 5 ? B_SNOW : B_AIR;
             else if (dy == 2) id = d2 >= 3 && d2 <= 8 ? B_SNOW : d2 < 3 ? B_AIR : B_AIR;
             else if (dy == 3) id = d2 <= 4 ? B_SNOW : B_AIR;
+            if (g->state == 1 && id == B_SNOW && dy >= 1 && dx + dz > -dy && gen_hash((uint32_t)g->x, dx, dy, dz, (uint32_t)g->z) % 5 < 3) id = B_AIR;   /* 1.9.8: worn: the dome has come in on one side */
             igloo_put(out, ox, oy, oz, g->x + dx, y0 + dy, g->z + dz, id);
         }
     }
@@ -803,11 +819,29 @@ static void igloo_carve(const Igloo *g, int32_t ox, int oy, int32_t oz, bid_t ou
         igloo_put(out, ox, oy, oz, g->x + 1, y0 + dy, g->z + 4, B_SNOW);
     }
     for (dx = -1; dx <= 1; dx++) { igloo_put(out, ox, oy, oz, g->x + dx, y0 + 2, g->z + 4, B_SNOW); igloo_put(out, ox, oy, oz, g->x + dx, y0 - 1, g->z + 4, B_SNOW); }
+    if (g->state == 1) {                                /* 1.9.8: worn: snow blew in, the torch and the bed are long gone */
+        igloo_put(out, ox, oy, oz, g->x + 1, y0, g->z + 1, B_SNOW);
+        igloo_put(out, ox, oy, oz, g->x + 1, y0, g->z, B_SNOW_LAYER);
+        igloo_put(out, ox, oy, oz, g->x, y0, g->z + 1, B_SNOW_LAYER);
+        igloo_put(out, ox, oy, oz, g->x - 1, y0, g->z - 1, B_TABLE);
+        goto cellar;
+    }
+    if (g->state == 2) {                                /* snowed in: the tunnel is full, and drifts lie round the dome */
+        for (dy = 0; dy <= 1; dy++) igloo_put(out, ox, oy, oz, g->x, y0 + dy, g->z + 4, B_SNOW);
+        igloo_put(out, ox, oy, oz, g->x, y0, g->z + 3, B_SNOW);
+        for (dz = -5; dz <= 5; dz++) for (dx = -5; dx <= 5; dx++) {
+            int d2 = dx * dx + dz * dz, up;
+            if (d2 <= 10 || d2 > 27 || (dz > 3 && dx > -2 && dx < 2)) continue;
+            up = (int)(gen_hash((uint32_t)g->x, dx >> 1, 0, dz >> 1, (uint32_t)g->z) % 3u) + (d2 < 18);
+            for (dy = -1; dy <= up - 1 && dy < 2; dy++) igloo_put(out, ox, oy, oz, g->x + dx, y0 + dy, g->z + dz, B_SNOW);
+        }
+    }
     igloo_put(out, ox, oy, oz, g->x + 1, y0, g->z - 1, B_TORCH);
     igloo_put(out, ox, oy, oz, g->x - 1, y0, g->z - 1, B_TABLE);
     igloo_put(out, ox, oy, oz, g->x - 1, y0, g->z + 1, (bid_t)state_with(B_FURNACE, "facing=east"));
     igloo_put(out, ox, oy, oz, g->x + 1, y0, g->z, (bid_t)state_with(B_BED, "facing=east,part=foot"));   /* 1.8.5: a bed, as planned */
     igloo_put(out, ox, oy, oz, g->x + 2, y0, g->z, (bid_t)state_with(B_BED, "facing=east,part=head"));
+cellar:
     if (!g->cellar) return;
     igloo_put(out, ox, oy, oz, g->x, y0 - 1, g->z - 1, (bid_t)state_with(B_TRAPDOOR, "facing=south,open=false"));
     {
@@ -856,7 +890,12 @@ int gen_section_step(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid
     } else if (gen >= 2) lamps = gen2_section(seed, gen, cx, sy, cz, out);
     else gen1_section(seed, cx, sy, cz, out);
     if (gen >= 7) lamps |= g7_extras(seed, cx, sy, cz, out);    /* 1.3: new stones, copper, emerald, nitre and geodes */
-    if (gen >= 4 && sy * SEC_N < 60) {                  /* dungeons sit between y 11 and 46 */
+    if (gen >= 12) {                                    /* 1.9.8: small places and the six kinds of dungeon, all their own column's */
+        Dungeon d;
+        Place p;
+        if (sy * SEC_N < 60 && gen_dungeon(seed, gen, cx, cz, &d)) dungeon12_put(seed, &d, cx * 16, sy * SEC_N, cz * 16, out);
+        if (sy >= 3 && gen_place(seed, gen, cx, cz, &p)) lamps |= place_put(&p, cx * 16, sy * SEC_N, cz * 16, out);
+    } else if (gen >= 4 && sy * SEC_N < 60) {           /* dungeons sit between y 11 and 46 */
         int i, j;
         Dungeon d;
         for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++)

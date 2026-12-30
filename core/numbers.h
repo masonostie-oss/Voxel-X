@@ -98,6 +98,13 @@ enum { GAME_NUMBERS(N_) };
 #endif
 #undef N_
 
+/* 1.9.8: how often terrain 12's columns try for a small place, and for something quiet with nothing to take, of 1,024. Most
+ * land turns a try away (too steep, wet or cut by a cave): see docs/FEATURES.md for what comes out. Plain numbers, not in
+ * the list above: a change to them is a change to the land */
+#define PLACE_TRIES 26
+#define WILD_TRIES  60
+#define WATER_TRIES 200              /* of the two together: up to here a column by the water still tries for a bridge or a boat */
+
 #define ELDER_HEALTH 200              /* 1.8.3: the Elder Vampire's (1.9.8: a name) */
 #define MOBS_VEHICLE_HEALTH 25        /* a boat's and a cart's, as in the table: five knocks with a bare hand */
 #define AMBUSH_HURT 5                 /* 1.8.2: the first hit of what wakes you outside, which never kills */
