@@ -66,9 +66,6 @@ static const char ORE[9][72] = {
     "CCBCCCCB B_BC_CB_ ___B____ ________ __CCC___ CCB_BCCC BB___B_B ________"       /* nitre: a crust hanging from the cracks */
 };
 /* things to pick up */
-static const char PICK[]    = "..CCBB.. .C...cB. ....c.cB ...c...B ..c....B .c.....A c....... b.......";
-static const char SHOVEL[]  = ".....CC. ....CBBB ....BBBA ...cBBA. ...c.... ..c..... .c...... c.......";
-static const char SWORD[]   = "......CC .....CBC ....CBA. b..CBA.. .bCBA... ..bA.... .c.b.... c.......";
 static const char HELMET[]  = "........ .CCCCCB. CCBBBBBA CBBBBBBA CBA..CBA CB....BA ........ ........";
 static const char CHEST[]   = "CB....CB CCB..CBB CBBBBBBA ABBBBBAA .CBBBBA. .CBBBBA. .CBBBBA. .BAAAAA.";
 static const char LEGS[]    = ".CCCCCB. .CBBBBA. .CBBBBA. .CB..BA. .CB..BA. .CB..BA. .CB..BA. .BA..AA.";
@@ -343,22 +340,38 @@ static const Art ART[] = {
     { T_WHEAT + 7, "", ".k...k.. .d.k.d.k .kld.kld .dck.dck .k.d.k.d .d.k.d.k .d.d.d.d .c.d.c.d" },
     { T_FIRE, "", "...g.... .g.gg..g .ggjg.gg ggjjgggj gjkjjgjj gjkkjjkj jkllkkkj jllllllj" },
     /* items: tools */
-#define TOOLS(w, r) { PIC_ITEM + I_##w##_PICK - I_STICK, r, PICK }, { PIC_ITEM + I_##w##_SHOVEL - I_STICK, r, SHOVEL }, \
-        { PIC_ITEM + I_##w##_SWORD - I_STICK, r, SWORD }
-    TOOLS(WOOD, "bcd"), TOOLS(COPPER, "aij"), TOOLS(IRON, "345"), TOOLS(DIAMOND, "tuv"),   /* 1.9.8: copper and tungsten: recolours for now */
-#define ARMOUR(w, r) { PIC_ITEM + I_##w##_HELMET - I_STICK, r, HELMET }, { PIC_ITEM + I_##w##_CHEST - I_STICK, r, CHEST }, \
-        { PIC_ITEM + I_##w##_LEGS - I_STICK, r, LEGS }, { PIC_ITEM + I_##w##_BOOTS - I_STICK, r, BOOTS }
-    ARMOUR(LEATHER, "bcd"), ARMOUR(WOOD, "7cd"), ARMOUR(COPPER, "aij"), ARMOUR(IRON, "345"), ARMOUR(DIAMOND, "tuv"),
 #define ITEM(i) PIC_ITEM + I_##i - I_STICK
-    /* 1.9.8: each material its own shape: tungsten is heavy and square */
+    /* 1.9.8: each material its own shape: wood blunt, copper round, iron slim, tungsten square, diamond jagged */
+    { ITEM(WOOD_PICK), "bcd", "........ .CCBB... .BBBeB.. ....cBB. ...c.BA. ..c..AA. .c...... b......." },
+    { ITEM(WOOD_SAW), "bcd", "........ .....CB. ....CBBA ...CBBA. ..CBBA.. .cBA.A.. c.c..... .cc....." },
+    { ITEM(WOOD_SHOVEL), "bcd", "........ .....CB. ....CBBA ....BBBA ...cAAA. ..c..... .c...... c......." },
+    { ITEM(WOOD_SWORD), "bcd", "........ .....CC. ....CBB. b..CBBA. .bCBBA.. ..bBA... .c.b.... c......." },
+    { ITEM(COPPER_PICK), "aij", ".CCB.... .BBBBB.. ...ACBB. ...c.BB. ..c..ABB .c....BB c.....A. b......." },
+    { ITEM(COPPER_SAW), "aij", "....CCB. ...CCBBA ..CCBBA. ..CBBAA. .cBBA... c.cA.... c.c..... .c......" },
+    { ITEM(COPPER_SHOVEL), "aij", "....CC.. ...CCBB. ...CBBBA ....BBBA ...c.AA. ..c..... .c...... c......." },
+    { ITEM(COPPER_SWORD), "aij", ".....CC. ....CCBB ...CCBBA b..CBBA. .bCBA... ..bA.... .c.b.... c......." },
+    { ITEM(IRON_PICK), "345", "..CCBB.. .C...cB. C...c.cB ...c...B ..c....B .c....A. c....... b......." },
+    { ITEM(IRON_SAW), "345", ".......C .....CCB ....CBBA ...CBBA. ..CBBA.. .cBA.A.. c.c..... .cc....." },
+    { ITEM(IRON_SHOVEL), "345", ".......C ....CCCB ...CCBBA ...CBBBA ...cBBA. ..c.A... .c...... c......." },
+    { ITEM(IRON_SWORD), "345", "......CC .....CBC ....CBA. b..CBA.. .bCBA... ..bA.... .c.b.... c......." },
     { ITEM(TUNGSTEN_PICK), "q24", ".CCB.... CBBBBB.. .AAcBBA. ...c.BB. ..c..BBA .c..CBBA c...ABBA b....AA." },
-    { ITEM(TUNGSTEN_SAW), "q24", "....CCCB ...CBBA. ..CBBAA. .bBBA... cccAA... c.cA.... ccc..... ........" },
+    { ITEM(TUNGSTEN_SAW), "q24", "....CCCB ...CBBAA ..CBBAA. .bBBA.A. cccAA... c.cA.... ccc..... ........" },
     { ITEM(TUNGSTEN_SHOVEL), "q24", "....CCCB ...CCBBA ...CBBBA ...BBBAA ...cAAA. ..c..... .c...... c......." },
     { ITEM(TUNGSTEN_SWORD), "q24", ".....CCB ....CBBA ...CBBA. CBCBBA.. .BBBA... ..AB.... .c.AB... c......." },
-    { ITEM(TUNGSTEN_HELMET), "q24", ".CCCBBA. .CBBBBA. .AAAAAA. .CCBBBA. .B0..0A. .B0..0A. .BA..BA. ........" },
-    { ITEM(TUNGSTEN_CHEST), "q24", "CCB..BBA CBBCCBBA AACBBBAA ..CBBB.. ..AAAA.. ..CBBB.. ..BBBA.. ..AAAA.." },
-    { ITEM(TUNGSTEN_LEGS), "q24", ".CCBBBA. .CBBBBA. .AAAAAA. .CB..BA. CCB..CBA BBA..BBA .CB..BA. .AA..AA." },
-    { ITEM(TUNGSTEN_BOOTS), "q24", "........ ........ .CB..CB. .AA..AA. .CB..BA. CCB..CBA BBA..BBA AAA..AAA" },
+    { ITEM(DIAMOND_PICK), "tuv", "C.C.C... .CBCBB.. ..A.cBC. ...c.BB. ..c..ABC .c....B. c.....CB b......." },
+    { ITEM(DIAMOND_SAW), "tuv", ".....C.C ....CCCB ..C.CBBA ..CCBBA. .cCBBA.. c.cA.A.. ccc..... ........" },
+    { ITEM(DIAMOND_SHOVEL), "tuv", "....C.CC ...CBCCB ....CBB. ...CBBBA ...cBA.. ..c.A... .c...... c......." },
+    { ITEM(DIAMOND_SWORD), "tuv", "......CC ....C.CB ....CCB. C..CBBA. .CCBA... ..BA.B.. .c.A.... c......." },
+    /* armor: one plain shape in three tones, with a mark or two of its material */
+#define ARMOUR(w, r, h, c, l, b) { ITEM(w##_HELMET), r, h }, { ITEM(w##_CHEST), r, c }, { ITEM(w##_LEGS), r, l }, { ITEM(w##_BOOTS), r, b }
+    ARMOUR(LEATHER, "abc", "........ ..CCBB.. ..CBBB.. .eeeeee. BBBBBBBA .AAAAAA. ........ ........", "CB.CB.CB CCBABBBB CBBABBBA CBBABBBA .CBdBBA. .CBABBA. .CBdBBA. .CBABBA.", ".eeeeee. .CBBBBA. .CB..BA. .CB..BA. .CB..BA. .CB..BA. .CB..BA. .BA..AA.", "........ ........ .ee.ee.. .CB.CB.. .CB.CB.. CBB.BBB. CBBABBBA AAA.AAA."),
+    ARMOUR(WOOD, "7cd", "........ .CACBAB. .CACBAB. .CACBAB. .eeeeee. .CA..AB. .CA..AB. ........", "CB....CB CCACBABB CBACBABB AeeeeeeA .CACBAB. .CACBAB. .eeeeee. .CACBAB.", ".eeeeee. .CACBAB. .CA..AB. .CA..AB. .ee..ee. .CA..AB. .CA..AB. .CA..AB.", "........ ........ .CB.CB.. .ee.ee.. .CB.CB.. CBB.BBB. CBBABBBA AAA.AAA."),
+    ARMOUR(COPPER, "aij", "........ ..CCCB.. .CCBBBB. CCBBBBBA CBBBBBBA CBA..CBA .B....A. ........", CHEST, LEGS, BOOTS),
+    ARMOUR(IRON, "345", HELMET, CHEST, LEGS, BOOTS),
+    ARMOUR(TUNGSTEN, "q23", "........ .CCCCCB. .CBBBBA. .CBBBBA. AAAAAAAA .CB..BA. .CB..BA. ........", "CCB..CBA CBBCCBBA CBBBBBBA ABBBBBAA .CBBBBA. .CBBBBA. .CBBBBA. .AAAAAA.", ".CCCCCB. .CBBBBA. .AAAAAA. .CB..BA. .CB..BA. .CB..BA. .CB..BA. .AA..AA.", "........ ........ .CB.CB.. .CB.CB.. .BB.BB.. CBB.BBB. CBBABBBA AAAAAAAA"),
+    ARMOUR(DIAMOND, "tuv", "C..CC..B CB.CB.BB CCBBBBBA CBBBBBBA CBBBBBBA CBA..CBA CB....BA ........", CHEST, LEGS, BOOTS),
+    { ITEM(GOLD_CROWN), "jkl", "........ C..CC..C CB.CB.CB CCBCBCBB CBBgBBBA CBBBBBBA AAAAAAAA ........" }, { ITEM(FLARE), "fgh", "....l.k. .....5l. ....jl.. ...CB... ..CBA... .eee.... CBA..... BA......" },
+    { ITEM(ECTOPLASM), "rsv", "........ ...C.... ..CCB... .CCBBB.. .C5BBBA. .CBBBBA. ..BBAA.. ........" },
     { ITEM(FISHING_ROD), "", "......d4 .....d.4 ....d..4 ...d...4 ..c....4 .c....24 b.....2. a......." },
     { ITEM(FLINT_STEEL), "", ".444.... 4...3... 4....... 3...22.. .33.212. ...2122. ...2221. ....11.." },
     { ITEM(SHEARS), "", "5.....5. .5...54. .45.54.. ..454... ..g4g... .g...g.. g.g.g.g. .g...g.." },

@@ -315,7 +315,7 @@ static int own16(int look, const Pack *p, int pic, uint16_t out[256])
 {
     switch (look) {
     case LOOK_CLASSIC:
-        if (!classic_has(pic)) return 0;
+        if (!classic_has(pic)) return classic_new(pic, out);   /* 1.9.8 */
         if (pic < PIC_ITEM) classic_tex(pic, out);
         else if (pic < PIC_SUN) classic_icon((item_t)(I_STICK + pic - PIC_ITEM), out);
         else if (pic < PIC_CRACK) classic_sky(pic - PIC_SUN, out);
@@ -382,6 +382,20 @@ void pack_icon(item_t it, uint16_t out[256])
     else memset(out, 0, 256 * sizeof(uint16_t));
 }
 
+/* 1.9.8: a piece of copper armor part way green (stage 1 to 3): the main look has drawings of it, any other look's own
+ * picture turns green by as much */
+void pack_armor(item_t it, int stage, uint16_t out[256])
+{
+    int i;
+    if (cur == LOOK_MAIN || !own16(cur, cur_pack, PIC_ITEM + it - I_STICK, out)) { item_armor_icon(it, stage, out); return; }
+    for (i = 0; i < 256; i++) {
+        int r = out[i] & 31, g = out[i] >> 5 & 31, b = out[i] >> 10 & 31, l = (r * 3 + g * 5 + b) / 9, k = stage * 10;
+        if (!(out[i] & 0x8000)) continue;
+        r += (l * 19 / 32 - r) * k / 32; g += (l * 38 / 32 - g) * k / 32; b += (l * 30 / 32 - b) * k / 32;
+        out[i] = (uint16_t)(0x8000 | (b > 31 ? 31 : b) << 10 | (g > 31 ? 31 : g) << 5 | (r > 31 ? 31 : r));
+    }
+}
+
 /* a worn-out tool: Classic's is Classic's; a pack's or Retro's is its tool snapped off short, when it draws one along
  * the usual line, the handle low on the left; anything else as the main set does it */
 void pack_stub(item_t it, uint16_t out[256])
@@ -394,7 +408,7 @@ void pack_stub(item_t it, uint16_t out[256])
     for (i = 0; i < 256; i++) {
         int x = i & 15, y = i >> 4, u = x / 2 * 2 - y / 2 * 2;   /* cut in steps of two dots, so an 8 x 8 picture keeps its size of dot */
         if (!(out[i] & 0x8000)) continue;
-        if (head && u > 2) out[i] = 0;
+        if (head && (u > 2 || (t->tool == TOOL_PICK && u > -9 && (x + y < 11 || x + y > 20)))) out[i] = 0;
         else if (!head) out[i] = (uint16_t)(0x8000 | (((out[i] >> 1) & 0x3DEF) + ((out[i] >> 2) & 0x1CE7)));   /* three quarters as bright */
         n += (out[i] & 0x8000) != 0;
     }
