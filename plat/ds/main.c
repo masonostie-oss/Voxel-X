@@ -225,7 +225,7 @@ static void gfx_setup(void)
 
 #define MAX_R 3                         /* largest radius the DS front end supports */
 
-typedef struct { const SecSlot *s; QuadBase qb; fx32 x, y, z; int32_t dist; const Column *col; } Visible;   /* 0.9.6: col */
+typedef struct { const SecSlot *s; QuadBase qb; fx32 x, y, z; int32_t dist; const Column *col; int inside; } Visible;   /* 0.9.6: col; 1.9: inside */
 static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
 static ViewAuto view_auto;             /* 1.2.4: the Auto view */
 static Frustum view;                      /* 0.7.6: this frame's frustum, for each quad */
@@ -260,6 +260,7 @@ static int gather(const Scene *sc)
             v.dist = dx * dx + dy * dy + dz * dz;
             if (v.dist > (reach + 14) * (reach + 14)) continue;    /* 0.7.6: wholly past the round view */
             quad_base_set(&qview, &v.qb, v.x, v.y, v.z);   /* 1.2.4 */
+            v.inside = view_holds(&view, v.x + FXI(8), v.y + FXI(8), v.z + FXI(8), FXI(14));   /* 1.9: no view test a quad */
             for (j = n++; j > 0 && vis[j - 1].dist > v.dist; j--) vis[j] = vis[j - 1];
             vis[j] = v;
         }
@@ -347,7 +348,7 @@ static int npick[3];
 static uint8_t vis_listed[MAX_VIS];     /* 1.9 test build: this visible section's lit faces come from its draw lists */
 #endif
 
-static void sort_quads(int n, int dark, int most)
+VX_HOT static void sort_quads(int n, int dark, int most)
 {
     int i, j, p;
     const MeshChunk *c;
@@ -384,7 +385,7 @@ static void sort_quads(int n, int dark, int most)
                 if (IS_NEAR_PLANT_TEX(QUAD_TEX(q)) && v->dist > (IS_SMALL_PLANT_TEX(QUAD_TEX(q)) ? plant_dist : PLANT_DIST)) continue;   /* grass and
                                                          * flowers: near only; 0.9: ferns; 1.9.2: Small plants sets how near */
                 if (v->dist > (reach - 14) * (reach - 14) && !quad_within(q, v->x, v->y, v->z, reach)) continue;   /* 0.7.6: round view */
-                if (!quad_view_in(&qview, &v->qb, q)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
+                if (!v->inside && !quad_view_in(&qview, &v->qb, q)) continue;   /* 0.7.6: off screen, so the hardware would drop it */
                 picks[p][npick[p]].q = q;
                 picks[p][npick[p]].vi = (uint16_t)i;
                 npick[p]++;
@@ -394,7 +395,7 @@ static void sort_quads(int n, int dark, int most)
     }
 }
 
-static void draw_pass(int pass, int *budget)
+VX_HOT static void draw_pass(int pass, int *budget)
 {
     int i, k, last = -1, tk = 0, at = -1, last_far = 0, uvs = 6, lift;
     glPolyFmt(pass == PASS_WATER ? POLY_ALPHA(20) | POLY_CULL_BACK | POLY_ID(2) | POLY_FOG

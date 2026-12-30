@@ -1197,27 +1197,30 @@ static void checkpoint_cb(void *ctx, const Column *c)
 #define DS_LOAD_UNITS 6000   /* 0.9.4: a DSi frame's loading, in the core's work units (about 5 ms) */
 /* 0.7.3: load and mesh within a time budget, not a fixed count, so a slow machine loads less per
  * frame and a fast one more. Without a clock, the old fixed counts. At least one of each always runs. */
-/* 1.9: the DSi's loading by its clock: a part at a time while the frame's loading time lasts. The core's estimate of
- * a part (world_part_units) only says whether the next one fits in what is left; what a part really took is read
- * off the clock, so an estimate that is off no longer makes a frame long, or the loading slow. first: the first part
- * runs even if it does not fit (or nothing would ever load) */
+/* 1.9: the DSi's loading by its clock and the core's estimates together: the clock says how much of the frame's
+ * loading time is left (read before the first part and after it, so one part that ran long ends the frame's
+ * loading), then parts go by their estimates (world_part_units) while they fit in what is left. first: the first
+ * part runs even if it does not fit, or nothing would ever load */
 static void ds_load(uint32_t t0, uint32_t until_us, int first)
 {
-    int n;
+    uint32_t used = A.p.usec() - t0;
+    int n, need, left;
     if (A.old_way) {                                    /* as 1.8: by the estimates alone */
-        uint32_t used = A.p.usec() - t0;
         if (first ? used < 5000 : used < until_us) {
-            int left = (int)((first ? 5000 : until_us) - used), need = world_part_units(&A.w);
+            left = (int)((first ? 5000 : until_us) - used); need = world_part_units(&A.w);
             if (first || (need && need <= left)) world_stream_units(&A.w, left);
         }
         return;
     }
-    for (n = 0; n < 64; n++) {
-        uint32_t used = A.p.usec() - t0;
-        int need = world_part_units(&A.w);
-        if (!need || used >= until_us) break;
-        if ((!first || n) && (uint32_t)need > until_us - used) break;
+    if (used >= until_us || !(need = world_part_units(&A.w))) return;
+    if (!first && (uint32_t)need > until_us - used) return;
+    world_stream_units(&A.w, need);
+    used = A.p.usec() - t0;
+    if (used >= until_us) return;
+    left = (int)(until_us - used);
+    for (n = 0; n < 64 && (need = world_part_units(&A.w)) != 0 && need <= left; n++) {
         world_stream_units(&A.w, need);
+        left -= need;
     }
 }
 
