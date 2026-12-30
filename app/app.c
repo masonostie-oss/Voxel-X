@@ -1507,7 +1507,11 @@ static int free_folder(char *dir, size_t n, const char *root)
 
 /* the terrains a new world can have. Default is always the newest and changes with updates; Classic is 1.0's (6), held
  * as it was, and only shows once there is a newer one to tell it from; Beta is the first (1). Names on screen only: a
- * world keeps the number it was made with. */
+ * world keeps the number it was made with. 1.9.8: both are off the list for now, as neither has copper: they come back
+ * with flat and other world types once the new land and its structures are finished (set OLD_LANDS to 1). */
+#ifndef OLD_LANDS
+#define OLD_LANDS 0
+#endif
 #define TERRAIN_BETA    1
 #define TERRAIN_CLASSIC 6
 static int terrain_list(const char **name, int *gen)
@@ -1515,6 +1519,7 @@ static int terrain_list(const char **name, int *gen)
     int n = 0;
     if (gen) gen[n] = GEN_VERSION;
     name[n++] = "Default";
+    if (!OLD_LANDS) return n;
     if (GEN_VERSION > TERRAIN_CLASSIC) { if (gen) gen[n] = TERRAIN_CLASSIC; name[n++] = "Classic"; }
     if (gen) gen[n] = TERRAIN_BETA;
     name[n++] = "Beta";
@@ -2978,7 +2983,7 @@ static const item_t ITEM_ROWS[] = {
     B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS, B_BAMBOO, ROW,
     B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, ROW,
     B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,   /* 1.6.3 */
-    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK, ROW,
+    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_RUBY_ORE, B_TUNGSTEN_ORE, B_BONE_BLOCK, ROW,   /* 1.9.8: ruby and tungsten */
     B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD,
     B_LARGE_AMETHYST_BUD, B_AMETHYST_CLUSTER, ROW,   /* 1.3; 1.4.1: the buds */
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,
@@ -3003,8 +3008,8 @@ static const item_t ITEM_ROWS[] = {
     I_SEEDS, I_WHEAT, I_SUGAR, I_EGG, I_MILK_BUCKET, I_BOWL,
     GROUP(G_ITEMS),
     I_STICK, I_COAL, I_CHARCOAL, I_FLINT, I_BRICK, I_CLAY_BALL, I_SNOWBALL, ROW,
-    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, I_COPPER_INGOT, I_EMERALD, ROW,
-    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_NITRE, I_AMETHYST_SHARD, I_GOLD_NUGGET, ROW,                               /* 1.3; 1.8.3 the nugget */
+    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, I_COPPER_INGOT, I_EMERALD, I_RUBY, ROW,
+    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT, I_NITRE, I_AMETHYST_SHARD, I_GOLD_NUGGET, ROW,                               /* 1.3; 1.8.3 the nugget */
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_GUNPOWDER, I_FANG, ROW,
     I_PAPER, I_BOOK,
     ROWS_END
@@ -4741,11 +4746,13 @@ static void new_screen(const Input *in, Canvas *top, Canvas *bot, int back)
     text(bot, x + 5, y + (h - 10) / 2, "Difficulty", COL(30, 30, 30), 1);
     A.new_diff = choose(bot, cx, full, y + 1, h - 2, diff, 4, A.new_diff);
     y += p;
-    row_bg(bot, x, y, ds ? w : side - x + 2, h);
-    text(bot, x + 5, y + (h - 10) / 2, "Terrain", COL(30, 30, 30), 1);
     v = terrain_list(terr, NULL);                       /* three names need the room beside the map in the narrow window */
-    A.new_terrain = choose(bot, v > 2 && side - cx < 130 ? x + 50 : cx, side, y + 1, h - 2, terr, v, A.new_terrain);
-    y += p;
+    if (v > 1) {                                        /* 1.9.8: no row while there is nothing to choose */
+        row_bg(bot, x, y, ds ? w : side - x + 2, h);
+        text(bot, x + 5, y + (h - 10) / 2, "Terrain", COL(30, 30, 30), 1);
+        A.new_terrain = choose(bot, v > 2 && side - cx < 130 ? x + 50 : cx, side, y + 1, h - 2, terr, v, A.new_terrain);
+        y += p;
+    }
     row_bg(bot, x, y, ds ? w : side - x + 2, h);
     text(bot, x + 5, y + (h - 10) / 2, "Seed", COL(30, 30, 30), 1);
     if (field(bot, cx, y + 1, side - cx - 30, h - 2, A.new_seed_txt, A.new_field == 2)) { if (ds) { type_open(TYPE_SEED, A.new_seed_txt); return; } A.new_field = 2; }

@@ -2590,7 +2590,7 @@ static int section_grows(const Section *sec)
     int i;
     switch (sec->bpb) {
     case 0:  return growable(sec->one, state_base(sec->one));
-    case 4:  for (i = 0; i < 16; i++) if (growable(sec->pal16[i], state_base(sec->pal16[i]))) return 1; return 0;
+    case 4:  for (i = 0; i < sec->pal_n; i++) if (growable(sec->pal16[i], state_base(sec->pal16[i]))) return 1; return 0;   /* 1.9.8: only the kinds in use: what lies past them is left over from another section */
     case 8:  for (i = 0; i < sec->pal_n; i++) if (growable(sec->pal[i], state_base(sec->pal[i]))) return 1; return 0;
     default: return 1;
     }

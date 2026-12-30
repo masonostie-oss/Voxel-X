@@ -17,6 +17,7 @@
 #define SALT_FOSSIL 0x6AC3u
 #define G9 (g6_gen >= 9)        /* 1.6.3: terrain 9, from -96 to 287 */
 #define GKEY (g6_gen >= 12 ? 3 : g6_gen >= 10 ? 2 : G9)   /* 1.7.2: which land a cache entry holds: terrain 10's lands differ from 9's */
+#define G12 (g6_gen >= 12)   /* as gen6_int.h */
 #define SEA6 SEA_OF(g6_gen)      /* 1.9.8 */
 #define BASE(b) (LANDS[b].base)   /* 1.7.2: the Beta land a land follows */
 #define CAVE_LO9 (-88)          /* its worm caves reach down to here, */
@@ -617,6 +618,7 @@ static int lakes_near(uint64_t seed, int32_t cx, int32_t cz, const Lake *out[4])
 typedef struct { uint64_t seed; int32_t cx, cz; int sy, ok, g9; uint16_t m[256]; } OpenMask;
 static OpenMask open_cache[4];
 static unsigned open_next;
+static OpenMask *open_last;                             /* 1.9.8: the one handed out last: never the next to go, as a vein holds two at once */
 
 static const uint16_t *open_mask(uint64_t seed, int32_t cx, int sy, int32_t cz, const G6Col *c)
 {
@@ -626,9 +628,10 @@ static const uint16_t *open_mask(uint64_t seed, int32_t cx, int sy, int32_t cz, 
     int i, n, y, z;
     for (i = 0; i < 4; i++) {
         o = &open_cache[i];
-        if (o->ok && o->seed == seed && o->cx == cx && o->cz == cz && o->sy == sy && o->g9 == GKEY) return o->m;
+        if (o->ok && o->seed == seed && o->cx == cx && o->cz == cz && o->sy == sy && o->g9 == GKEY) { open_last = o; return o->m; }
     }
     n = lakes_near(seed, cx, cz, lk);                   /* first: building a lake looks up ground heights */
+    if (&open_cache[open_next & 3] == open_last) open_next++;
     o = &open_cache[open_next++ & 3];
     o->ok = 0;
     worm_region(seed, cx * 16, sy * 16, cz * 16, o->m);
@@ -646,6 +649,7 @@ static const uint16_t *open_mask(uint64_t seed, int32_t cx, int sy, int32_t cz, 
         }
     }
     o->seed = seed; o->cx = cx; o->cz = cz; o->sy = sy; o->ok = 1; o->g9 = GKEY;
+    open_last = o;
     return o->m;
 }
 
@@ -879,8 +883,23 @@ static const Ore9 ORES9[] = {
     { B_REDSTONE_ORE, -92, -60, 0, 20,  7, 0 }, { B_DIAMOND_ORE, -92, -72, -8, 4,  7, 0 },
     { B_EMERALD_ORE, 88, 164, 240,  3,  2, 100 },
 };
+/* 1.9.8: terrain 12's: the blueprint's depths. Ruby and tungsten lie only in the shale, tungsten above the diamonds it
+ * leads to; emeralds only under Mountain Peaks (high 1); and a few small veins of copper just under the grass (high 2:
+ * their heights count down from the ground) */
+static const Ore9 ORES12[] = {
+    { B_DIRT,         0,  92, 180, 20, 28, 0 }, { B_GRAVEL,    -64,  56, 180, 10, 28, 0 },
+    { B_GRANITE,      0,  56, 120, 10, 33, 0 }, { B_DIORITE,     0,  56, 120, 10, 33, 0 },
+    { B_ANDESITE,     0,  56, 120, 10, 33, 0 }, { B_TUFF,      -90, -45,   0,  6, 33, 0 },
+    { B_COAL_ORE,     0,  88, 190, 30, 22, 0 }, { B_COPPER_ORE, -24,  48, 120, 12, 10, 0 },
+    { B_IRON_ORE,   -80,   0,  80, 26,  8, 0 }, { B_IRON_ORE,  112, 176, 240, 10,  8, 124 },
+    { B_GOLD_ORE,   -80, -28,  24,  4,  8, 0 }, { B_LAPIS_ORE,  -72, -16,  40,  4,  6, 0 },
+    { B_REDSTONE_ORE, -92, -60, 0, 18,  7, 0 }, { B_DIAMOND_ORE, -92, -72, -16, 4,  7, 0 },
+    { B_EMERALD_ORE, 88, 164, 240,  6,  2, 1 }, { B_RUBY_ORE,  -92, -68, -24,  3,  5, 0 },
+    { B_TUNGSTEN_ORE, -92, -56, -32, 7, 6, 0 }, { B_COPPER_ORE, -10,  -6,  -4,  1,  5, 2 },
+};
 #define ORE9_N ((int)(sizeof(ORES9) / sizeof(ORES9[0])))
-#define ORE9_TRIES 177
+#define ORE12_N ((int)(sizeof(ORES12) / sizeof(ORES12[0])))
+#define ORE9_TRIES 191
 typedef struct { uint64_t seed; int32_t cx, cz; int ok; uint8_t xz[ORE9_TRIES]; int16_t y[ORE9_TRIES]; uint32_t vs[ORE9_TRIES]; } Ore9Chunk;
 static Ore9Chunk ore9_cache[16];
 
@@ -888,16 +907,23 @@ static const Ore9Chunk *ore9_get(uint64_t seed, int32_t cx, int32_t cz)
 {
     Ore9Chunk *e = &ore9_cache[(cx & 3) | ((cz & 3) << 2)];
     uint32_t rs;
-    int k, t, n = 0;
-    if (e->ok && e->seed == seed && e->cx == cx && e->cz == cz) return e;
+    const Ore9 *tab = G12 ? ORES12 : ORES9;
+    int k, t, n = 0, kinds = G12 ? ORE12_N : ORE9_N, ok = 1 + G12;
+    if (e->ok == ok && e->seed == seed && e->cx == cx && e->cz == cz) return e;
     rs = gen_hash(seed, cx, 0x0E, cz, SALT_ORE + 9) | 1u;
-    for (k = 0; k < ORE9_N; k++) for (t = 0; t < ORES9[k].tries; t++, n++) {
-        const Ore9 *o = &ORES9[k];
+    for (k = 0; k < kinds; k++) for (t = 0; t < tab[k].tries; t++, n++) {
+        const Ore9 *o = &tab[k];
         e->xz[n] = (uint8_t)(rnd(&rs, 16) | (rnd(&rs, 16) << 4));
-        e->y[n] = (int16_t)(o->lo + rnd(&rs, (uint32_t)(o->best - o->lo + 1)) + rnd(&rs, (uint32_t)(o->hi - o->best + 1)));
+        if (G12) {                                      /* 1.9.8: most of all at the best height, fewer and fewer up to the ends */
+            int up = rnd(&rs, (uint32_t)(o->hi - o->lo + 1)) >= o->best - o->lo, w = up ? o->hi - o->best + 1 : o->best - o->lo + 1;
+            int a = rnd(&rs, (uint32_t)w), b = rnd(&rs, (uint32_t)w);
+            if (b < a) a = b;
+            e->y[n] = (int16_t)(up ? o->best + a : o->best - a);
+        } else e->y[n] = (int16_t)(o->lo + rnd(&rs, (uint32_t)(o->best - o->lo + 1)) + rnd(&rs, (uint32_t)(o->hi - o->best + 1)));
+        if (o->high == 2) e->y[n] = (int16_t)(e->y[n] + g6_surface(seed, cx * 16 + (e->xz[n] & 15), cz * 16 + (e->xz[n] >> 4)));
         e->vs[n] = xs(&rs);
     }
-    e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1;
+    e->seed = seed; e->cx = cx; e->cz = cz; e->ok = ok;
     return e;
 }
 
@@ -939,18 +965,20 @@ void g9_ground(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
 {
     const G6Col *col = g6_col(seed, cx, cz);
     int32_t i, j;
-    int oy = sy * 16, k, t, n, x, y, z;
+    const Ore9 *tab = G12 ? ORES12 : ORES9;
+    int oy = sy * 16, k, t, n, x, y, z, kinds = G12 ? ORE12_N : ORE9_N, peaks;
     OreCtx o;
     if (oy > col->maxh) return;                         /* no stone in the section */
+    peaks = land_home(col->biome[8][8]) == LAND_STONY_PEAKS || land_home(col->biome[2][2]) == LAND_STONY_PEAKS || land_home(col->biome[13][13]) == LAND_STONY_PEAKS;
     o.seed = seed; o.cx = cx; o.cz = cz; o.sy = sy; o.m[0] = o.m[1] = NULL;
     for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
         const Ore9Chunk *e = ore9_get(seed, cx + i, cz + j);
-        for (n = k = 0; k < ORE9_N; k++) {
-            const Ore9 *ok = &ORES9[k];
+        for (n = k = 0; k < kinds; k++) {
+            const Ore9 *ok = &tab[k];
             int reach = (ok->n >> 3) + 2;
             for (t = 0; t < ok->tries; t++, n++) {
                 int vx = i * 16 + (e->xz[n] & 15), vz = j * 16 + (e->xz[n] >> 4), vy = e->y[n];
-                if (ok->high && col->maxh < ok->high) continue;   /* this column's own ground decides */
+                if (ok->high == 1 ? !peaks : col->maxh < ok->high) continue;   /* this column's own ground decides */
                 if (vy + reach < oy || vy - reach > oy + 15 || vx + reach < 0 || vx - reach > 15 || vz + reach < 0 || vz - reach > 15) continue;
                 vein(&o, cx * 16 + vx, vy, cz * 16 + vz, ok->n, e->vs[n], ok->id, cx * 16, oy, cz * 16, out);
             }
@@ -961,7 +989,7 @@ void g9_ground(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
         if (bl == LAND_BADLANDS || bl == LAND_WOODED_BADLANDS || bl == LAND_ERODED_BADLANDS) {
             uint32_t rs = gen_hash(seed, cx, 0x10, cz, SALT_ORE + 11) | 1u;
             for (t = 0; t < 20; t++) {
-                int vx = rnd(&rs, 16), vz = rnd(&rs, 16), vy = 32 + rnd(&rs, 49);
+                int vx = rnd(&rs, 16), vz = rnd(&rs, 16), vy = SEA6 - 31 + rnd(&rs, 49);
                 uint32_t vs = xs(&rs);
                 if (vy + 3 < oy || vy - 3 > oy + 15) continue;
                 vein(&o, cx * 16 + vx, vy, cz * 16 + vz, 8, vs, B_GOLD_ORE, cx * 16, oy, cz * 16, out);
@@ -986,7 +1014,7 @@ static int rock(bid_t id)
     return id == B_STONE || id == B_DIRT || id == B_COAL_ORE || id == B_IRON_ORE || id == B_GOLD_ORE || id == B_DIAMOND_ORE
         || id == B_REDSTONE_ORE || id == B_LAPIS_ORE || id == B_SANDSTONE || id == B_CLAY
         || id == B_DEEPSLATE || ore_of_shale(id) || id == B_TUFF || id == B_GRANITE || id == B_DIORITE || id == B_ANDESITE
-        || id == B_COPPER_ORE || id == B_EMERALD_ORE;      /* 1.6.3: terrain 9 lays these first (the older ones, after) */
+        || id == B_COPPER_ORE || id == B_EMERALD_ORE || id == B_RUBY_ORE || id == B_TUNGSTEN_ORE;      /* 1.6.3: terrain 9 lays these first (the older ones, after) */
 }
 
 #define SPRING_TRIES 16

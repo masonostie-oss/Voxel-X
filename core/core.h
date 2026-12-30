@@ -126,6 +126,7 @@ enum {
     B_POWDER_SNOW,                                     /* 1.7.6: snow you sink into */
     B_CAMPFIRE, B_CAMPFIRE_OUT,                        /* 1.8.2: sets your spawn; water puts it out */
     B_GRAVE,                                           /* 1.8.4: what you carried when you died; it can't be broken */
+    B_RUBY_ORE, B_TUNGSTEN_ORE,                        /* 1.9.8: both only in shale, deep down */
     B_COUNT
 };
 enum {
@@ -198,6 +199,7 @@ enum {
     T_POWDER_SNOW,                                     /* 1.7.6 */
     T_CAMPFIRE_TOP, T_CAMPFIRE_OUT_TOP, T_CAMPFIRE_SIDE,   /* 1.8.2 */
     T_GRAVE, T_GRAVE_TOP,                              /* 1.8.4 */
+    T_RUBY_ORE, T_TUNGSTEN_ORE,                        /* 1.9.8 */
     T_COUNT
 };
 /* A block STATE is a block plus its properties (for example a log lying along x).
@@ -799,6 +801,7 @@ enum {
     I_SWEET_BERRIES,                                                    /* 1.7.4 */
     I_VENISON, I_COOKED_VENISON, I_POWDER_SNOW_BUCKET,                  /* 1.7.6 */
     I_FANG, I_GOLD_NUGGET, I_SPOILED_MEAT,                              /* 1.8.3: the Vampire's, and a zombie's */
+    I_RUBY, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT,                           /* 1.9.8 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR, TOOL_HOE };   /* 0.7.1: armor (tier = its slot) */
