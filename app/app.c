@@ -3051,7 +3051,7 @@ static void doll(Canvas *c, int x, int y, int s, const uint8_t wear[4], int what
         if (!(p->faces & 2) || !(parts >> p->id & 1)) continue;      /* 2: its front */
         for (v = 0; v < b->y1 - b->y0; v++) for (u = 0; u < b->x1 - b->x0; u++) {
             int k = art[l.skin == SKIN_GEAR][(p->uv[1][1] + v) * SKIN_W + p->uv[1][0] + u];
-            if (k) fill(c, x + (8 + b->x0 + u) * s, y + (32 - b->y1 + v) * s, s, s, pal[k]);
+            if (k) fill(c, x + (8 + b->x0 + u) * s, y + (32 - b->y1 + v) * s, s, s, (uint16_t)(pal[k] | 0x8000));   /* bit 15: seen on the DSi */
         }
     }
 }

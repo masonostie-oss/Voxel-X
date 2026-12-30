@@ -1177,6 +1177,7 @@ static void view_198(void)
     s->inv.s[s->inv.sel].item = I_IRON_PICK; s->inv.s[s->inv.sel].count = 1; s->inv.s[s->inv.sel].used = 0;
     frame(NULL);
     CHECK(!sc.view && !sc.body.on && sc.show_hand);
+    if (is_ds) for (i = 0; i < 256; i++) CHECK(bot_px[(9 + i / 16) * 256 + 92 + i % 16] & 0x8000);        /* your face on its button, seen on the DSi */
     view_next();
     for (i = 0; i < 80; i++) frame(NULL);
     far = -view_off(1);
