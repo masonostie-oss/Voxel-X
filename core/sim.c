@@ -2132,7 +2132,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
 {
     Player *p = &s->pl;
     if (s->creative) return;
-    if (p->flying || p->in_water || player_in_web(w, p) || player_on_ladder(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
+    if (p->flying || p->in_water || rules_soft_land(w, p) || player_in_web(w, p) || player_on_ladder(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
     else if (p->on_ground) {
         fx32 d = s->fall_top - p->y;
         if (d > FXI(FALL_SAFE)) *ev |= hurt(s, rules_fall(d), HURT_FALL);

@@ -9879,6 +9879,58 @@ static void test_gear198(void)
     free(w);
 }
 
+/* ---- 1.9.8: faults that block games of this kind are known for, each made to happen here and then mended ---- */
+static void known_floor(World *w, Sim *s, SimIn *in)     /* a stone floor at y 100 with 39 of air over it, the player in its middle */
+{
+    int i, k;
+    for (i = 0; i < 24 * 24; i++) for (k = 100; k < 140; k++) world_set(w, i % 24 - 4, k, i / 24 - 4, k == 100 ? B_STONE : B_AIR);
+    sim_init(s, 0);
+    s->time = 1000;
+    memset(in, 0, sizeof(*in));
+    s->pl.x = FXI(8) + 2048; s->pl.y = FXI(101); s->pl.z = FXI(8) + 2048; s->fall_top = s->pl.y;
+}
+static uint32_t known_step(World *w, Sim *s, const SimIn *in, int n)   /* with no creatures about */
+{
+    uint32_t ev = 0;
+    while (n-- > 0) { memset(s->mob, 0, sizeof(s->mob)); ev |= sim_step(w, s, in); }
+    return ev;
+}
+
+static void test_known198(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int i, k, n, ok;
+    world_reset(w, 4242, NULL);
+    fill(w);
+
+    /* a fast fall into a pool a block deep: it reached the floor in one tick and hurt as stone does */
+    for (n = 0, ok = 1; n < 30; n++) {
+        for (k = 0; k < 2; k++) {
+            known_floor(w, &s, &in);
+            world_set(w, 8, 101, 8, k ? B_POWDER_SNOW : B_WATER);
+            s.pl.y = FXI(108 + n) + 137 * n; s.fall_top = s.pl.y;
+            for (i = 0; i < 90; i++) { s.nticks = 0; known_step(w, &s, &in, 1); if (s.health < 100) ok = 0; }
+            if (s.pl.y >= FXI(102)) ok = 0;
+        }
+        known_floor(w, &s, &in);
+        world_set(w, 12, 101, 12, B_WATER);
+        put_mob(&s, 0, MOB_COW, 100, FXI(12) + 2048, FXI(108 + n) + 137 * n, FXI(12) + 2048);
+        for (i = 0; i < 60; i++) { s.nticks = 0; sim_step(w, &s, &in); }
+        if (s.mob[0].kind != MOB_COW || s.mob[0].health < 100) ok = 0;
+    }
+    CHECK(ok, "1.9.8: a fall into water or powder snow a block deep never hurts, from any height");
+    known_floor(w, &s, &in);
+    s.pl.y = FXI(111); s.fall_top = s.pl.y;
+    known_step(w, &s, &in, 60);
+    CHECK(s.health < 100, "1.9.8: the same fall onto stone does");
+
+    world_reset(w, 0, NULL);
+    free(w);
+    printf("1.9.8 known faults ok\n");
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -9963,6 +10015,7 @@ int main(void)
     test_corners19();
     test_bars198();
     test_gear198();
+    test_known198();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

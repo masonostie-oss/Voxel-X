@@ -62,6 +62,14 @@ int rules_fall(fx32 d)
     return (int)(((int64_t)past * FALL_HURT + FX_ONE / 2) >> 12);
 }
 
+/* 1.9.8: does the body stand in water or powder snow now? Player.in_water is from before the move, so a fast fall that
+ * went through a shallow pool to its floor in one tick was taken as a fall onto stone */
+int rules_soft_land(const World *w, const Player *b)
+{
+    bid_t at = world_get(w, fx_floor(b->x), fx_floor(b->y + 2048), fx_floor(b->z));
+    return BLOCKS[at].liquid != LIQ_NONE || at == B_POWDER_SNOW;
+}
+
 /* ---- creatures: falls and drowning ----
  * After a creature's move (y0: its height before). A head under water uses up its breath (15 seconds, as the
  * player's), then hurts DROWN_HURT a second; squid, ghasts and vehicles never drown. falls: it takes Beta's fall damage,
@@ -77,7 +85,7 @@ void rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls)
         else if (s->mob_air[i] < AIR_MAX) s->mob_air[i]++;
         else if (m->age % 20 == 0) { mob_hurt_env(s, m, DROWN_HURT); if (!m->health) return; }
     }
-    if (!falls || m->b.in_water || m->b.flying) { s->mob_fall[i] = 0; return; }
+    if (!falls || m->b.in_water || m->b.flying || rules_soft_land(w, &m->b)) { s->mob_fall[i] = 0; return; }
     if (m->b.y < y0) s->mob_fall[i] += y0 - m->b.y;
     if (m->b.on_ground) {
         fx32 d = s->mob_fall[i];
