@@ -5488,7 +5488,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x09223070u,   /* 1.9.8: was 88D07A56, health and damage count to 100 and new ores moved state ids. 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0x50A60A8Fu,   /* 1.9.8: was 09223070, room for 128 stacks on the ground, so a big blast keeps more of what it broke. Was 88D07A56, health and damage count to 100 and new ores moved state ids. 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -9972,6 +9972,37 @@ static void test_known198(void)
         }
         CHECK(ok, "1.9.8: a door never takes the place of a slab, a torch, a sign or a flower");
     }
+
+    /* what three full chests held stays on the ground, kept through a save; what you left far off waits, unaged; with no
+     * room left the far one goes, not the one at your feet */
+    known_floor(w, &s, &in);
+    s.pl.x = FXI(-3) + 2048; s.pl.z = FXI(-3) + 2048;
+    known_step(w, &s, &in, 1);
+    sim_drop_item(&s, FXI(300), FXI(80), FXI(300), I_DIAMOND, 1);
+    for (i = 0; i < 81; i++) {
+        Slot q;
+        memset(&q, 0, sizeof(q));
+        q.item = I_WOOD_PICK; q.count = 1; q.used = (uint16_t)(i + 1);
+        sim_drop_slot(&s, FXI(2 + i % 9) + 2048, FXI(101), FXI(2 + i / 9) + 2048, &q);
+    }
+    known_step(w, &s, &in, 200);
+    for (i = 0, k = 0, n = -1; i < DROP_MAX; i++) { k += s.drop[i].k.count && s.drop[i].k.item == I_WOOD_PICK; if (s.drop[i].k.count && s.drop[i].k.item == I_DIAMOND) n = i; }
+    CHECK(k == 81 && n >= 0 && !s.drop[n].age, "1.9.8: 81 stacks lie on the ground, and a thing far away does not grow old");
+    {
+        static Save sv;
+        WorldMeta m;
+        memset(&m, 0, sizeof(m)); m.seed = 4242; strcpy(m.name, "Drops");
+        CHECK(system("rm -rf build/t_drops198") == 0, "clear");
+        mkdir("build/t_drops198", 0777);
+        ok = save_create(&sv, "build/t_drops198", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, "build/t_drops198");
+        for (i = 0, k = 0; i < DROP_MAX; i++) k += sv.sim.drop[i].k.count != 0;
+        CHECK(ok && k == 82, "1.9.8: and all of them are in the save");
+    }
+    for (i = 0; i < DROP_MAX - 82; i++) sim_drop_item(&s, FXI(2 + i % 12) + 2048, FXI(110 + 2 * (i / 12)), FXI(14), I_STICK, 64);
+    for (i = 0, k = 0; i < DROP_MAX; i++) k += s.drop[i].k.count != 0;
+    ok = k == DROP_MAX;
+    sim_drop_item(&s, FXI(12), FXI(101), FXI(3), I_GOLD_INGOT, 1);
+    CHECK(ok && !count_item(&s, I_DIAMOND) && count_item(&s, I_GOLD_INGOT) == 1 && count_item(&s, I_WOOD_PICK) == 81, "1.9.8: with no room left, the one far away goes first");
 
     world_reset(w, 0, NULL);
     free(w);

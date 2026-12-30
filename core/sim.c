@@ -276,8 +276,14 @@ static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait)
         if (d->wait < wait) d->wait = (uint8_t)wait;
     }
     if (!left.count) return;
-    if (free < 0)                                     /* all in use: the oldest goes */
-        for (free = 0, i = 1; i < DROP_MAX; i++) if (s->drop[i].age > s->drop[free].age) free = i;
+    if (free < 0) {                                   /* all in use: one left behind far away goes, else the oldest */
+        int64_t far = 0;
+        for (i = 0; i < DROP_MAX; i++) {
+            int64_t dx = fx_floor(s->drop[i].x) - fx_floor(s->pl.x), dz = fx_floor(s->drop[i].z) - fx_floor(s->pl.z), dd = dx * dx + dz * dz;
+            if (dd > far && !near_player(s, s->drop[i].x, s->drop[i].z)) { far = dd; free = i; }
+        }
+        if (free < 0) for (free = 0, i = 1; i < DROP_MAX; i++) if (s->drop[i].age > s->drop[free].age) free = i;
+    }
     d = &s->drop[free];
     memset(d, 0, sizeof(*d));
     d->x = x; d->y = y; d->z = z;
@@ -320,9 +326,9 @@ static uint32_t drops_tick(World *w, Sim *s)
         fx32 ny, top;
         int32_t cy;
         if (!d->k.count) continue;
-        if (++d->age >= DROP_AGE) { memset(d, 0, sizeof(*d)); continue; }
-        if (d->wait) d->wait--;
         if (!near_player(s, d->x, d->z) || fx_floor(d->y) < s->area_y0) continue;   /* 1.6.5: or under where the tick works */
+        if (++d->age >= DROP_AGE) { memset(d, 0, sizeof(*d)); continue; }   /* 1.9.8: only near you: what you left behind waits for you */
+        if (d->wait) d->wait--;
         cy = fx_floor(d->y);
         top = block_top(world_get(w, fx_floor(d->x), cy, fx_floor(d->z)));
         if (top && d->y < FXI(cy) + top) {           /* inside a block (one was placed on it): pop out on top */
