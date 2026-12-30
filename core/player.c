@@ -171,6 +171,21 @@ int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, f
     return hit;
 }
 
+/* 1.9.8: a block that came into the cell x, y, z (a piston) pushes a body out of it along dx, dy, dz, and no farther than the
+ * next block lets it. It moved a whole block whatever stood there, so a piston could push you into a wall */
+void body_shove(const World *w, Player *p, fx32 half_w, fx32 height, int32_t x, int32_t y, int32_t z, int dx, int dy, int dz)
+{
+    int axis = dx ? 0 : dy ? 1 : 2, up = dx + dy + dz > 0;
+    fx32 lo = axis == 0 ? p->x - half_w : axis == 1 ? p->y : p->z - half_w, hi = lo + (axis == 1 ? height : 2 * half_w);
+    fx32 cell = FXI(axis == 0 ? x : axis == 1 ? y : z), d = up ? cell + FX_ONE - lo : cell - hi;
+    if ((d > 0) != up) return;
+    box_hw = half_w; box_h = height;
+    loose = 1; lx = p->x; ly = p->y; lz = p->z;         /* it is inside the block that pushes it */
+    step_axis(w, p, axis, d);
+    loose = 0;
+    box_hw = HALF_W; box_h = HEIGHT;
+}
+
 /* 0.9.3: would the player's box at x,y,z (feet) be clear of blocks? */
 int player_box_free(const World *w, fx32 x, fx32 y, fx32 z) { return !box_hits(w, x, y, z); }
 

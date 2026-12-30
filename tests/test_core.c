@@ -10069,6 +10069,23 @@ static void test_known198(void)
         free(t);
     }
 
+    /* a piston pushes you clear of the block it moves, and against a wall no farther than the wall */
+    for (n = 0, ok = 1; n < 3; n++) {                    /* open ground, a wall two blocks on, and lifted straight up */
+        known_floor(w, &s, &in);
+        world_set(w, n == 2 ? 8 : 7, n == 2 ? 101 : 102, 8, B_STONE);
+        world_set(w, n == 2 ? 8 : 6, n == 2 ? 100 : 102, 8, (bid_t)state_with(B_PISTON, n == 2 ? "facing=up,extended=false" : "facing=east,extended=false"));
+        if (n == 1) for (k = 101; k < 104; k++) for (i = 0; i < 9; i++) world_set(w, 9 + i / 3, k, 7 + i % 3, B_STONE);
+        s.pl.x = n == 2 ? FXI(8) + 2048 : FXI(8) + 1300; if (n == 2) s.pl.y = FXI(102);
+        known_step(w, &s, &in, 2);
+        world_set(w, n == 2 ? 7 : 5, n == 2 ? 99 : 101, 8, B_STONE);
+        sim_set_block(w, &s, n == 2 ? 7 : 5, n == 2 ? 100 : 102, 8, (bid_t)state_with(B_REDSTONE_TORCH, "facing=up,lit=true"));
+        known_step(w, &s, &in, 6);
+        k = n == 2 ? s.pl.y == FXI(103) && world_get(w, 8, 102, 8) == B_STONE
+                   : world_get(w, 8, 102, 8) == B_STONE && (n ? s.pl.x <= FXI(9) - 1229 && s.pl.x > FXI(8) : s.pl.x == FXI(9) + 1229 && player_box_free(w, s.pl.x, s.pl.y, s.pl.z));
+        if (!k) { printf("  piston case %d: at %d %d, block %d\n", n, (int)s.pl.x, (int)s.pl.y, world_get(w, 8, 102, 8)); ok = 0; }
+    }
+    CHECK(ok, "1.9.8: a piston moves you out of its way, never into a wall");
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");
