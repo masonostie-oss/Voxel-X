@@ -397,6 +397,13 @@ int    sec_pool_used(const struct World *w);   /* in half pages */
 /* One merged rectangle of faces. Coordinates are local to the section, in blocks;
  * a FINE quad (a face of a slab, stair or door) has them in quarter blocks instead. */
 /* light: high 4 bits sky light, low 4 bits block light; the renderer dims sky light at night */
+/* 1.9: the DSi runs a few of its busiest loops from its fast memory for code (ITCM, 32 KB, no waiting on the main memory)
+ * and as ARM code rather than Thumb. Elsewhere (the PC, tests, the stand-in DSi) it means nothing */
+#if defined(__NDS__) && defined(ARM9) && !defined(SX_NDS_H) && !defined(VX_NO_ITCM)
+#define VX_HOT __attribute__((__section__(".itcm.text.vx"), __target__("arm"), __noinline__))
+#else
+#define VX_HOT
+#endif
 typedef struct { uint8_t step, lamps; } GenStep;   /* 1.9: see gen_section_step */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
 /* 1.3.1: a texture number has 9 bits. tex holds the low 8 and h's top bit the 9th (h is at most 64): read them with
@@ -694,6 +701,7 @@ int  quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach);
 typedef struct { fx32 sy, cy, sp, cp, tx, ty; } Frustum;
 void view_set(Frustum *v, uint16_t yaw, int16_t pitch, fx32 tan_x, fx32 tan_y);
 int  view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R);
+int  view_holds(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R);   /* 1.9: all of the ball is in view */
 int  quad_in_view(const Frustum *v, const Quad *q, fx32 rx, fx32 ry, fx32 rz);   /* rel = section corner minus eye */
 /* 1.2.4: quad_in_view's answer, quicker for many quads of one section. The view's depth, side and up are linear, so a
  * quad's are its section corner's plus a table entry for each axis: no multiplying per quad but two. Where that sum is

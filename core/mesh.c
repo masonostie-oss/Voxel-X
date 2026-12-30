@@ -41,9 +41,29 @@ static const int8_t SIGN[6] = { 1, -1, 1, -1, 1, -1 };
 /* 1 when u x v points into the block, so the corner order must be reversed */
 static const uint8_t FLIP[6] = { 1, 0, 1, 0, 0, 1 };
 
-void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
+/* 1.9: which corners of a whole-block face take its width and its height, after FLIP (the loop below, worked out once) */
+static const uint8_t CORNER_U[6][4] = { {0,0,1,1}, {0,1,1,0}, {0,0,1,1}, {0,1,1,0}, {0,1,1,0}, {0,0,1,1} };
+static const uint8_t CORNER_V[6][4] = { {0,1,1,0}, {0,0,1,1}, {0,1,1,0}, {0,0,1,1}, {0,0,1,1}, {0,1,1,0} };
+
+VX_HOT void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
 {
     int f = QUAD_FACE(q), fine = q->face & QUAD_FINE, sc = fine ? 1 : 4;
+    if (!fine) {                                      /* 1.9: whole blocks, most faces drawn: the same corners, quicker */
+        const uint8_t *a = AXES[f], *cu = CORNER_U[f], *cv = CORNER_V[f];
+        int w = q->w * 4, h = QUAD_H(q) * 4, i, top = f == 2 || f == 3;
+        uint8_t b[3];
+        b[0] = (uint8_t)(q->x * 4); b[1] = (uint8_t)(q->y * 4); b[2] = (uint8_t)(q->z * 4);
+        if (SIGN[f] > 0) b[a[0]] = (uint8_t)(b[a[0]] + 4);
+        for (i = 0; i < 4; i++) {
+            int u = cu[i] ? w : 0, v = cv[i] ? h : 0;
+            pos[i][0] = b[0]; pos[i][1] = b[1]; pos[i][2] = b[2];
+            pos[i][a[1]] = (uint8_t)(pos[i][a[1]] + u);
+            pos[i][a[2]] = (uint8_t)(pos[i][a[2]] + v);
+            uv[i][0] = (uint8_t)u;
+            uv[i][1] = (uint8_t)(top ? v : h - v);
+        }
+        return;
+    }
     const uint8_t *a = AXES[f];
     int base[3], w = q->w * sc, h = QUAD_H(q) * sc, u0 = 0, v0 = 0, i;
     base[0] = q->x * sc; base[1] = q->y * sc; base[2] = q->z * sc;
@@ -730,7 +750,7 @@ void mesh_section(World *w, Column *c, int sy)
     shaped_pass(w, s, blk, lit, shp);
 }
 
-int quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach)
+VX_HOT int quad_within(const Quad *q, fx32 rx, fx32 ry, fx32 rz, int reach)
 {
     int sc = (q->face & QUAD_FINE) ? 1 : 4, k;
     int32_t e = (q->w > QUAD_H(q) ? q->w : QUAD_H(q)) * sc, d = 0;
@@ -775,7 +795,7 @@ static inline int view_test(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R,
 }
 #undef VIEW_MUL
 
-int view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
+VX_HOT int view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
 {
     if (VIEW_NEAR(rx, 262143) && VIEW_NEAR(ry, 262143) && VIEW_NEAR(rz, 262143) && VIEW_NEAR(R, 262143)
         && VIEW_NEAR(v->sy, FX_ONE) && VIEW_NEAR(v->cy, FX_ONE) && VIEW_NEAR(v->sp, FX_ONE) && VIEW_NEAR(v->cp, FX_ONE)
@@ -784,6 +804,22 @@ int view_in(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
     return view_test(v, rx, ry, rz, R, 0);
 }
 #undef VIEW_NEAR
+
+/* 1.9: is all of the ball (centre r, radius R) inside the view? Then nothing in it needs its own test. Never says yes
+ * for a ball that view_in would cut: each side is taken R (1 + its slope) inside, more than the ball needs */
+int view_holds(const Frustum *v, fx32 rx, fx32 ry, fx32 rz, fx32 R)
+{
+    fx32 flat = fx_mul(rx, v->sy) + fx_mul(rz, v->cy);
+    fx32 depth = fx_mul(flat, v->cp) + fx_mul(ry, v->sp);
+    fx32 side = fx_mul(rz, v->sy) - fx_mul(rx, v->cy);
+    fx32 up = fx_mul(ry, v->cp) - fx_mul(flat, v->sp);
+    if (depth < R) return 0;
+    if (side < 0) side = -side;
+    if (up < 0) up = -up;
+    if (side + R + fx_mul(R, v->tx) > fx_mul(depth, v->tx)) return 0;
+    if (up + R + fx_mul(R, v->ty) > fx_mul(depth, v->ty)) return 0;
+    return 1;
+}
 
 void view_auto_init(ViewAuto *a) { a->reach = VIEW_AUTO_MAX; a->over = a->calm = 0; }
 
@@ -827,7 +863,7 @@ void quad_base_set(const QuadView *qv, QuadBase *b, fx32 rx, fx32 ry, fx32 rz)
     b->u = fx_mul(ry, v->cp) - fx_mul(flat, v->sp);
 }
 
-int quad_view_in(const QuadView *qv, const QuadBase *b, const Quad *q)
+VX_HOT int quad_view_in(const QuadView *qv, const QuadBase *b, const Quad *q)
 {
     int fine = q->face & QUAD_FINE, kx = fine ? 2 * q->x + 1 : 8 * q->x + 4, ky = fine ? 2 * q->y + 1 : 8 * q->y + 4,
         kz = fine ? 2 * q->z + 1 : 8 * q->z + 4;
