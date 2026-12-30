@@ -16,8 +16,20 @@ static int mover_player;   /* 0.9.4: the player is the body being moved (sneakin
 /* 0.8: as in Beta, a fence stops bodies as a whole cell one and a half blocks tall, so nothing jumps it */
 static const Shape FENCE_BOX = { 1, { { 0, 0, 0, 4, 6, 4 }, { 0, 0, 0, 0, 0, 0 } } };
 
+/* 1.9.8: a body already inside a block (a door shut on it, sand or a tree came down on it) could not take a step in any
+ * direction. While loose is set, the boxes that hold the body at lx, ly, lz are let through; every other one still stops it */
+static int loose, may_loose;   /* may_loose: a walking body (not a boat, a cart or a falling block) is being moved */
+static fx32 lx, ly, lz;
+static int in_box(int32_t i, int32_t j, int32_t k, const uint8_t *q, fx32 x, fx32 y, fx32 z)
+{
+    return x - box_hw < FXI(i) + q[3] * 1024 && x + box_hw > FXI(i) + q[0] * 1024 &&
+           y < FXI(j) + q[4] * 1024 && y + box_h > FXI(j) + q[1] * 1024 &&
+           z - box_hw < FXI(k) + q[5] * 1024 && z + box_hw > FXI(k) + q[2] * 1024;
+}
+
 static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
 {
+    static const uint8_t WHOLE[6] = { 0, 0, 0, 4, 4, 4 };
     const fx32 hw = box_hw, ht = box_h;
     int32_t x0 = fx_floor(x - hw), x1 = fx_floor(x + hw - 1);
     int32_t y0 = fx_floor(y), y1 = fx_floor(y + ht - 1);
@@ -38,7 +50,10 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
         if (b->shape == SHAPE_FENCE || b->shape == SHAPE_WALL || b->shape == SHAPE_GATE_X || b->shape == SHAPE_GATE_Z)
             sh = &FENCE_BOX;                          /* 1.4: walls and shut gates stand as tall as fences */
         else if (j < y0) continue;                    /* the cell below counts only for a fence's top half */
-        else if (!b->shape || b->shape == SHAPE_BARS) return 1;   /* 1.4: bars stop you along their whole cell */
+        else if (!b->shape || b->shape == SHAPE_BARS) {           /* 1.4: bars stop you along their whole cell */
+            if (loose && in_box(i, j, k, WHOLE, lx, ly, lz)) continue;
+            return 1;
+        }
         else sh = &SHAPES[b->shape];                  /* slabs, stairs, doors: only their boxes */
         bx = sh->box; nb = sh->n;
         if (stairs_shaped(b->shape)) {                /* 1.4.1: as the stairs beside them turn them */
@@ -46,18 +61,14 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
             s4[0] = world_get(w, i + 1, j, k); s4[1] = world_get(w, i - 1, j, k); s4[2] = world_get(w, i, j, k + 1); s4[3] = world_get(w, i, j, k - 1);
             nb = stairs_boxes(id, s4, corner); bx = corner;
         }
-        for (n = 0; n < nb; n++) {
-            const uint8_t *q = bx[n];
-            if (x - hw < FXI(i) + q[3] * 1024 && x + hw > FXI(i) + q[0] * 1024 &&
-                y < FXI(j) + q[4] * 1024 && y + ht > FXI(j) + q[1] * 1024 &&
-                z - hw < FXI(k) + q[5] * 1024 && z + hw > FXI(k) + q[2] * 1024) return 1;
-        }
+        for (n = 0; n < nb; n++)
+            if (in_box(i, j, k, bx[n], x, y, z) && !(loose && in_box(i, j, k, bx[n], lx, ly, lz))) return 1;
     }
     return 0;
 }
 
 /* move along one axis in sub-block steps; returns 1 if something stopped us */
-static int move_axis(const World *w, Player *p, int axis, fx32 d)
+static int step_axis(const World *w, Player *p, int axis, fx32 d)
 {
     while (d != 0) {
         fx32 step = d > 2048 ? 2048 : d < -2048 ? -2048 : d;
@@ -68,6 +79,10 @@ static int move_axis(const World *w, Player *p, int axis, fx32 d)
             /* creep up to the obstacle */
             fx32 s = step > 0 ? 64 : -64;
             int i;
+            if (axis != 1 && may_loose && !loose && box_hits(w, p->x, p->y, p->z)) {   /* 1.9.8: inside it already: out it goes, sideways */
+                loose = 1; lx = p->x; ly = p->y; lz = p->z;
+                continue;
+            }
             for (i = 0; i < 32; i++) {
                 nx = p->x + (axis == 0 ? s : 0);
                 ny = p->y + (axis == 1 ? s : 0);
@@ -81,6 +96,13 @@ static int move_axis(const World *w, Player *p, int axis, fx32 d)
         d -= step;
     }
     return 0;
+}
+
+static int move_axis(const World *w, Player *p, int axis, fx32 d)
+{
+    int hit = step_axis(w, p, axis, d);
+    loose = 0;
+    return hit;
 }
 
 /* walking into something half a block high (a slab, a stair) steps up onto it */
@@ -106,9 +128,9 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed);
 int player_tick(World *w, Player *p, const TickInput *in)
 {
     int hit;
-    mover_player = 1;
+    mover_player = may_loose = 1;
     hit = move_body(w, p, in, p->flying ? PL_FLY : in->sprint ? PL_SPRINT : PL_WALK);
-    mover_player = 0;
+    mover_player = may_loose = 0;
     return hit;
 }
 
@@ -129,8 +151,9 @@ static void edge_guard(const World *w, const Player *p, fx32 *mx, fx32 *mz)
 
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed)
 {
-    box_hw = half_w; box_h = height;
+    box_hw = half_w; box_h = height; may_loose = 1;
     (void)move_body(w, p, in, speed);
+    may_loose = 0;
     box_hw = HALF_W; box_h = HEIGHT;
 }
 

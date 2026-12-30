@@ -9926,6 +9926,29 @@ static void test_known198(void)
     known_step(w, &s, &in, 60);
     CHECK(s.health < 100, "1.9.8: the same fall onto stone does");
 
+    /* a door shut on you, or a tree or sand come down on you: you can walk out of it, though not on into the next wall */
+    for (n = 0, ok = 1; n < 12; n++) {
+        static const int8_t D[4][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } };
+        int d = n % 4, what = n / 4, wall = n % 2;
+        fx32 far;
+        known_floor(w, &s, &in);
+        if (wall) for (i = 0; i < 25; i++) if (i % 5 == 0 || i % 5 == 4 || i < 5 || i >= 20) for (k = 101; k < 104; k++) world_set(w, 6 + i % 5, k, 6 + i / 5, B_STONE);
+        if (what == 0) for (k = 0; k < 2; k++) world_set(w, 8, 101 + k, 8, (bid_t)state_with(B_DOOR, k ? "facing=south,half=upper,open=true" : "facing=south,half=lower,open=true"));
+        s.pl.x = FXI(8) + 2300; s.pl.z = FXI(8) + 1300;
+        known_step(w, &s, &in, 2);
+        if (!player_box_free(w, s.pl.x, s.pl.y, s.pl.z)) ok = 0;
+        if (what == 0) rs_door_set(w, &s, 8, 101, 8, 0, 0);
+        else for (k = 0; k < 2; k++) world_set(w, 8, 101 + k, 8, what == 1 ? B_LOG : B_SAND);
+        if (player_box_free(w, s.pl.x, s.pl.y, s.pl.z)) ok = 0;
+        in.yaw = (uint16_t)(d * 16384); in.fwd = 1;
+        known_step(w, &s, &in, 30);
+        far = D[d][0] ? (s.pl.x - FXI(8) - 2300) * D[d][0] : (s.pl.z - FXI(8) - 1300) * D[d][1];
+        if (far < FX_ONE || !player_box_free(w, s.pl.x, s.pl.y, s.pl.z) || s.pl.y != FXI(101)) ok = 0;
+        if (wall && (s.pl.x < FXI(7) || s.pl.x > FXI(10) || s.pl.z < FXI(7) || s.pl.z > FXI(10))) ok = 0;
+        if (!ok) { printf("  shut in: case %d went %d, at %d %d %d\n", n, (int)far, (int)s.pl.x, (int)s.pl.y, (int)s.pl.z); break; }
+    }
+    CHECK(ok, "1.9.8: a door, a tree or sand that lands on you lets you walk out");
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");
