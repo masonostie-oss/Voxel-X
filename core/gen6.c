@@ -479,7 +479,7 @@ static void tree_emit(const Tree *t, Emit *e)
 }
 
 /* trees per 5 x 5 cell, in percent, by land (1.7.1: its row) */
-static int tree_chance(int b) { return LANDS[b].trees; }
+static int tree_chance(int b) { int t = LANDS[b].trees; return G12 && t >= 30 ? t - t / (t >= 50 ? 5 : 8) : t; }   /* 1.9.8: forests a little thinner, the thickest most */
 static int grassy(int b) { return LANDS[b].flags & LF_GRASSY; }
 
 static int32_t floor5(int32_t v) { return v >= 0 ? v / 5 : -((-v + 4) / 5); }
@@ -770,7 +770,7 @@ static void plant(Col *k, uint64_t seed, int x, int z)
     uint32_t r = h3(seed, X, 14, Z, S_PLANT), q = (uint32_t)pick(r >> 4, 1000);
     bid_t top = k->top[z][x], id = B_AIR;
     k->plant[z][x] = B_AIR; k->ph[z][x] = 0;
-    if (H < SEA6 || H > WORLD_H - 5) return;
+    if (H < SEA6 || H > (G12 ? 200 : WORLD_H - 5)) return;
     if (H == SEA6 && !snowy(b) && (top == B_GRASS || top == B_SAND || top == B_DIRT) && (r & 3) == 1) {
         for (d = 0; d < 4; d++) {                       /* sugar cane beside open water */
             int ni = i + (d == 2) - (d == 3), nj = j + (d == 0) - (d == 1), nb = k->rb[ni][nj];

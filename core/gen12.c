@@ -8,7 +8,7 @@
  * the caches only save work. Once 1.9.8 ships its output must never change. SPDX-License-Identifier: MIT */
 #include "gen6_int.h"
 
-enum { S_BELT = 6321, S_COAST = 6331, S_GULLY = 6341, S_ISLE = 6351, S_ICE12 = 6361, S_EDGE = 6381, S_VALE = 6391 };
+enum { S_BELT = 6321, S_COAST = 6331, S_GULLY = 6341, S_ISLE = 6351, S_ICE12 = 6361, S_EDGE = 6381, S_VALE = 6391, S_ROUGH = 6401 };
 
 /* pn2 with the last cell's four gradients kept: next door the cell is nearly always the same one. The same number */
 typedef struct { uint64_t seed; int32_t gx, gz; int ok; int8_t g[8]; } Memo;
@@ -34,7 +34,7 @@ static int32_t pm(Memo *m, uint64_t seed, int32_t x, int32_t z, int sh, uint32_t
 }
 enum { M_COAST0, M_COAST1, M_COAST2, M_HILL0, M_HILL1, M_FOOT, M_RIDGE0, M_RIDGE1, M_GULLY, M_TEMP, M_TEDGE, M_RAIN, M_REDGE,
        M_ISL0, M_ISL1, M_ISL2, M_WIND, M_WIDE, M_VAR,
-       M_SOIL, M_SOIL1, M_POWDER, M_CLAY, M_BEACH, M_MASK, M_BERG0, M_BERG1, M_BERG2, M_CRK0, M_CRK1, M_BENDX, M_BENDZ, M_RDG, M_SNOWF, M_ROCK, M_ALL };
+       M_SOIL, M_SOIL1, M_POWDER, M_CLAY, M_BEACH, M_MASK, M_BERG0, M_BERG1, M_BERG2, M_CRK0, M_CRK1, M_BENDX, M_BENDZ, M_RDG, M_SNOWF, M_ROCK, M_ROUGH, M_ALL };
 static Memo memos[M_ALL];
 #define PM(k, x, z, sh, salt) pm(&memos[k], seed, (x), (z), (sh), (salt))
 
@@ -255,9 +255,14 @@ int g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2,
 void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, const GPt *g11, int fx, int fz,
              int32_t x, int32_t z, ColR *o)
 {
-    int32_t h16 = BLEND(h16), riv = BLEND(riv), cont = BLEND(cont), amp16 = BLEND(amp16), land = h16, v;
+    int32_t h16 = BLEND(h16), riv = BLEND(riv), cont = BLEND(cont), amp16 = BLEND(amp16), land = h16, v, a;
     uint32_t j = h3(seed, x >> 1, 0, z >> 1, S_JIT);
     int H, ts, t0 = BLEND(temp), r = BLEND(rain), var2 = BLEND(var2);
+    /* quick unevenness, as much as the ground slopes, up to about a block: gentle slopes would else step down in long
+     * even stairs. Level ground stays level */
+    v = g11->h16 - g00->h16; a = g10->h16 - g01->h16;
+    v = ((v < 0 ? -v : v) + (a < 0 ? -a : a) - 11) * 14 >> 4;
+    if (v > 2) h16 += (PM(M_ROUGH, x, z, 3, S_ROUGH) * (v > 16 ? 16 : v)) >> 14;
     v = riv < 0 ? -riv : riv;
     if (v < 8192) {                                       /* rivers: down to the sea, a valley either side */
         if (v < WC) {
