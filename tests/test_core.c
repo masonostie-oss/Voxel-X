@@ -10086,6 +10086,16 @@ static void test_known198(void)
     }
     CHECK(ok, "1.9.8: a piston moves you out of its way, never into a wall");
 
+    /* a portal that opens on a grave: everything in it lies on the ground, the armor too */
+    known_floor(w, &s, &in);
+    s.inv.s[0].item = I_DIAMOND; s.inv.s[0].count = 5;
+    s.inv.s[INV_N - 1].item = I_GOLD_INGOT; s.inv.s[INV_N - 1].count = 7;
+    s.armor[1].item = I_IRON_CHEST; s.armor[1].count = 1;
+    ok = grave_make(w, &s) && s.has_grave;
+    sim_drop_ent(w, &s, s.grave_x, s.grave_y, s.grave_z);
+    CHECK(ok && !s.has_grave && !sim_ent(&s, s.grave_x, s.grave_y, s.grave_z) && count_item(&s, I_DIAMOND) == 5 && count_item(&s, I_GOLD_INGOT) == 7
+          && count_item(&s, I_IRON_CHEST) == 1, "1.9.8: a grave in the way of a new portal gives up all it held");
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");

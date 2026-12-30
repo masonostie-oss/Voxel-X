@@ -1302,8 +1302,11 @@ void sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     BlockEnt *e = sim_ent(s, x, y, z);
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (e) {
-        if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
-        memset(e, 0, sizeof(*e));
+        for (; e; e = sim_ent(s, x, y, z)) {            /* 1.9.8: all of them: a grave keeps two, and the second was lost to view */
+            if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
+            memset(e, 0, sizeof(*e));
+        }
+        if (s->has_grave && s->grave_x == x && s->grave_y == y && s->grave_z == z) s->has_grave = 0;
     } else if (state_base(world_get(w, x, y, z)) == B_CHEST && loot_chest(w, x, y, z)) {
         Slot loot[CHEST_N];
         dungeon_loot(w->seed, x, y, z, loot);
