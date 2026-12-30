@@ -82,7 +82,10 @@ void body_scene(Scene *s, const Sim *sim, fx32 walk, int amp)
     if (s->held) y->pose.arm[0] = (int16_t)(y->pose.arm[0] / 2 + DEG(kind == SWING_SCOOP ? 20 : kind == SWING_CHOP ? 30 : 24));
     if (s->swing) arm_at(kind, s->swing, &y->pose.arm[0], &y->pose.across);
     if (s->pull > 1) { y->pose.arm[0] = y->pose.arm[1] = (int16_t)(y->pose.pitch + DEG(88)); y->pose.across = DEG(6); }   /* a drawn bow */
-    if (sim->riding) y->pose.leg[0] = y->pose.leg[1] = DEG(80);                         /* sitting */
+    if (sim->riding) {                                      /* sitting: your hips on the seat, and back a little for your legs */
+        y->pose.leg[0] = y->pose.leg[1] = DEG(80);
+        y->x -= fx_mul(1400, fx_sin(y->yaw)); y->y -= 2560; y->z -= fx_mul(1400, fx_cos(y->yaw));
+    }
     room = camera_room(s->w, s, dx * k, dy * k, dz * k);
     if (b.dist > room) b.dist = room;
     y->on = (uint8_t)(b.dist >= CAMERA_NEAR);
