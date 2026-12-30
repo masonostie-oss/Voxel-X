@@ -8410,6 +8410,51 @@ static void test_steps19(void)
     printf("sections in steps ok (%d sections, %d steps)\n", n, steps);
 }
 
+/* 1.9: quad_corners' quick way for whole-block faces gives the corners of the general way (as it was to 1.8), and
+ * view_holds never says a ball is all in view when a point of it is out */
+static void test_corners19(void)
+{
+    static const uint8_t AX[6][3] = { {0,2,1}, {0,2,1}, {1,0,2}, {1,0,2}, {2,0,1}, {2,0,1} };
+    static const int8_t SG[6] = { 1, -1, 1, -1, 1, -1 };
+    static const uint8_t FL[6] = { 1, 0, 1, 0, 0, 1 };
+    int f, w, h, x, bad = 0, n = 0, holds = 0, wrong = 0;
+    for (f = 0; f < 6; f++) for (w = 1; w <= 16; w += 3) for (h = 1; h <= 16; h += 5) for (x = 0; x < 16; x += 7) {
+        Quad q;
+        uint8_t pos[4][3], uv[4][2];
+        int base[3], i;
+        memset(&q, 0, sizeof(q));
+        q.x = (uint8_t)x; q.y = (uint8_t)(15 - x); q.z = (uint8_t)(x / 2); q.w = (uint8_t)w; q.h = (uint8_t)h; q.face = (uint8_t)f;
+        quad_tex_set(&q, 300);
+        quad_corners(&q, pos, uv);
+        base[0] = q.x * 4; base[1] = q.y * 4; base[2] = q.z * 4;
+        if (SG[f] > 0) base[AX[f][0]] += 4;
+        for (i = 0; i < 4; i++) {
+            int k = FL[f] ? (4 - i) & 3 : i, u = (k == 1 || k == 2) ? w * 4 : 0, v = k >= 2 ? h * 4 : 0, p[3];
+            p[0] = base[0]; p[1] = base[1]; p[2] = base[2];
+            p[AX[f][1]] += u; p[AX[f][2]] += v;
+            if (pos[i][0] != (uint8_t)p[0] || pos[i][1] != (uint8_t)p[1] || pos[i][2] != (uint8_t)p[2] || uv[i][0] != u
+                || uv[i][1] != ((f == 2 || f == 3) ? v : h * 4 - v)) bad++;
+        }
+        n++;
+    }
+    CHECK(!bad, "quad_corners' quick way gives the same corners");
+    for (f = 0; f < 4000; f++) {
+        Frustum v;
+        fx32 cx = (fx32)((unsigned)f * 7919u % 120u) * FX_ONE - FXI(60), cy = (fx32)((unsigned)f * 104729u % 60u) * FX_ONE - FXI(30), cz = (fx32)((unsigned)f * 1299709u % 120u) * FX_ONE - FXI(60);
+        view_set(&v, (uint16_t)(f * 977), (int16_t)((f * 31) % 8000 - 4000), 3824, 2868);
+        if (view_holds(&v, cx, cy, cz, FXI(14))) {
+            int k;
+            holds++;
+            for (k = 0; k < 26; k++) {
+                fx32 dx = (k % 3 - 1) * FXI(8), dy = (k / 3 % 3 - 1) * FXI(8), dz = (k / 9 - 1) * FXI(8);   /* inside the ball of 14 */
+                if (!view_in(&v, cx + dx, cy + dy, cz + dz, 0)) wrong++;
+            }
+        }
+    }
+    CHECK(holds > 50 && !wrong, "a ball all in view has every point of it in view");
+    printf("quick corners and whole sections in view ok (%d quads, %d balls)\n", n, holds);
+}
+
 static void test_ents19(void)
 {
     World *wa = goon_land(), *wb = goon_land();
@@ -9531,6 +9576,7 @@ int main(void)
     test_cover19();
     test_skin198();
     test_steps19();
+    test_corners19();
     test_numbers();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));

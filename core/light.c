@@ -58,7 +58,7 @@ static uint32_t spread_pops;   /* 0.9.4: the stepped light counts its work by th
 /* 0.9.4: the same steps in the same order as before, a third quicker: the cell is found by its index in its column,
  * the four columns beside the one it is in are looked up once each (not once per step across), and a cell at light 1
  * or less, which can raise nothing, is passed over */
-static void spread(World *w, int ch)
+VX_HOT static void spread(World *w, int ch)
 {
     LightNode n;
     Column *home = NULL, *side[4] = { NULL, NULL, NULL, NULL };
@@ -278,7 +278,7 @@ static int lj_gives(const LightJob *j, int i, int v, int sh, int lamps);
 #define LJ_EMPTY(j) ((j)->head == (j)->tail && !(j)->qfull)   /* 1.6.2: nothing waits, in the queue or left out of it */
 
 /* the column's own flood fill on one channel, up to units cells; the same rule as spread() */
-static int lj_spread(World *w, LightJob *j, int units)
+VX_HOT static int lj_spread(World *w, LightJob *j, int units)
 {
     Column *c = j->c;
     uint8_t *L[SECS_TALL];
@@ -441,7 +441,7 @@ static int lj_lamps(World *w, LightJob *j, int units)
  * side (g >> 1) & 3, from the neighbour into the column when g is even, out of it when odd. Two kinds of cell are
  * passed over, as they can never take light in or give any: the column's own cells in full sunlight (sunlight can
  * only come in below them), and, when a new column found no lamps, its block light, which is all dark */
-static void lj_scan(World *w, LightJob *j, int g)
+VX_HOT static void lj_scan(World *w, LightJob *j, int g)
 {
     int ch = g >> 3, side = (g >> 1) & 3, out = g & 1, sh = ch == CH_SKY ? 4 : 0, i, y;
     Column *c = j->c, *n = world_column(w, c->cx + NB[side][0], c->cz + NB[side][1]);

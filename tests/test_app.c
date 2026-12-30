@@ -1401,7 +1401,33 @@ static void test_load095(const Platform *p)
  * read back. The PC's Low preset picks Near */
 static void test_plants192(const Platform *p)
 {
-    int row = is_ds ? 3 : 6;                         /* the DSi: Speed or looks, particles, clouds, then this; the PC: under the preset and five more */
+    int row = 6;                                     /* the PC: under the preset and five more */
+    if (is_ds) {                                     /* 1.9: the DSi has no Small plants: they thin out in the fog */
+        tap_settings();
+        tab_graphics();
+        CHECK(setting("plants") <= 0);
+        settings_back();
+        tap_play();
+        tap_world(0);
+        load_world();
+        CHECK(sc.draw3d && sc.plant_reach == 0);
+        press(K_PAUSE);
+        tap(128, 158);                               /* Save and Quit */
+        frame(NULL);
+        tap_settings();                              /* 1.9.3: the DSi's Frame pace, under Clouds: Free, Steady */
+        tab_graphics();
+        tap(240, row_y(2));
+        CHECK(setting("pace") == 1);
+        tap(192, row_y(2));
+        CHECK(setting("pace") == 0);
+        tap(240, row_y(3));                          /* 1.9.5: Far pictures, under Frame pace: Sharp, Calm */
+        CHECK(setting("farpictures") == 1);
+        tap(203, row_y(3));
+        CHECK(setting("farpictures") == 0);
+        settings_back();
+        printf("1.9 dsi: no Small plants row, frame pace and far pictures\n");
+        return;
+    }
     tap_settings();
     tab_graphics();
     CHECK(setting("plants") <= 0);
@@ -1422,29 +1448,11 @@ static void test_plants192(const Platform *p)
     settings_back();
     press(K_PAUSE);
     frame(NULL);
-    CHECK(sc.draw3d && sc.plant_reach == (is_ds ? 20 : 0));
+    CHECK(sc.draw3d && sc.plant_reach == 0);
     press(K_PAUSE);
     tap(128, 158);                                   /* Save and Quit */
     frame(NULL);
-    if (is_ds) {                                     /* 1.9.3: the DSi's Frame pace, under Small plants: Free, Steady */
-        tap_settings();
-        tab_graphics();
-        tap(240, row_y(4));
-        CHECK(setting("pace") == 1);
-        tap(192, row_y(4));
-        CHECK(setting("pace") == 0);
-        tap(240, row_y(5));                          /* 1.9.5: Far pictures, under Frame pace: Sharp, Calm */
-        CHECK(setting("farpictures") == 1);
-        tap(203, row_y(5));
-        CHECK(setting("farpictures") == 0);
-        tap(124, row_y(0));                          /* 1.9.6: Speed or looks: Speed, Balanced, Looks */
-        CHECK(setting("particles") == FX_OFF && setting("clouds") == 0 && setting("plants") == 1 && setting("pace") == 1 && setting("farpictures") == 0);
-        tap(240, row_y(0));
-        CHECK(setting("particles") == FX_ALL && setting("clouds") == 1 && setting("plants") == 0 && setting("pace") == 0 && setting("farpictures") == 1);
-        tap(203, row_y(5));                          /* Sharp again: as a new game starts, which none of the three is */
-        CHECK(setting("farpictures") == 0);
-        settings_back();
-    } else {                                         /* the PC has vsync; 1.9.4: and Most frames, under view bobbing in Video */
+    {                                                /* the PC has vsync; 1.9.4: and Most frames, under view bobbing in Video */
         CHECK(setting("pace") == -99 && setting("mostfps") == 1);   /* 120 to start with, as before */
         tap_settings();
         tab(0);
@@ -1512,9 +1520,9 @@ static void test_fx096(const Platform *p)
         CHECK(setting("particles") != FX_OFF);       /* on to start with */
         tap_settings();
         tab_graphics();
-        tap(240, row_y(1));                          /* Particles: On, Off (1.9.6: under Speed or looks) */
+        tap(240, row_y(0));                          /* Particles: On, Off (1.9: first again, Speed or looks is gone) */
         CHECK(setting("particles") == FX_OFF);
-        tap(208, row_y(2));                          /* Clouds: Off, Flat */
+        tap(208, row_y(1));                          /* Clouds: Off, Flat */
         CHECK(setting("clouds") == 0);
         dump("build/t_app/graphics185_dsi.raw", bot_px);
         settings_back();
@@ -1522,9 +1530,9 @@ static void test_fx096(const Platform *p)
         frame(NULL);
         tap_settings();
         tab_graphics();
-        tap(214, row_y(1));
+        tap(214, row_y(0));
         CHECK(setting("particles") == FX_ALL);
-        tap(240, row_y(2));
+        tap(240, row_y(1));
         CHECK(setting("clouds") == 1);
         settings_back();
         printf("1.8 dsi graphics page ok: particles and clouds can be turned off\n");
