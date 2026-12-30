@@ -10,6 +10,10 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **Height and sea by terrain:** `HEIGHT_OF(gen)` (400 from 12: -96 to 303, 25 sections), `Y0_OF`, `SEA_OF(gen)` (75 from 12, 63 before). `SEA_LEVEL` is the older terrains' sea. World.meta keeps the height, and the terrain gives the sea.
 - **Relief:** `flat` (from the rain, where the climate puts grassland) keeps Plains level; elsewhere hills are larger, and `N_VALE` lays valleys and uplands 18 blocks apart with level floors and tops. 9 x 9 plots level within 1 block: 30% of all land, 48% of Plains.
 - `start_x` starts terrain 12 worlds on fairly level land no more than 37 over the sea.
+- **Lands** (`g12_land`, `g12_fit`): 18 on land, with the 1.7 lands as patches; `land_home(b)` gives the big land a patch belongs to and `land_name(b)` its name. New ids `LAND_GREEN_TAIGA`, `LAND_GIANT_TAIGA`, `LAND_SEASONAL`, `LAND_GLACIER`. Trees `TS_TALL_SPRUCE` and `TS_TALL_PINE` are the giants with full tops, terrain 12 only. `M_ROUGH` and `S_ROUGH` step slopes and river banks unevenly without adding lone bumps (about 0.5 in 1,000 columns).
+- **Ores** (`ORES12` in core/gen6_under.c): depths with a true peak. `B_RUBY_ORE` (`emit` 3; `GLOW_LV` in core/mesh.c draws it at level 6, not full light), `B_TUNGSTEN_ORE`, `I_RUBY`, `I_RAW_TUNGSTEN`, `I_TUNGSTEN_INGOT`. Checked by `test_ores198`.
+- **Create screen:** `OLD_LANDS` 0 in app/app.c hides Beta and Classic; 1 brings them back.
+- **Fixed for every terrain:** `open_mask` could reuse the cave mask a vein still held (`open_last`), about 1 section in 144,000; `section_grows` read palette entries past `pal_n`.
 - All terrains: a column works out only the heights that can hold land or air, and whole stone runs are filled at once. The land is the same.
 - **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands low, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides. Not built: arches.
 

@@ -279,7 +279,12 @@ void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, cons
             int32_t rh = (SEA12 - 1) * 16 - (((WC - v) * 93) >> 8);
             if (rh < h16) h16 = rh;
         } else if (h16 > (SEA12 - 1) * 16) {
-            int32_t f = ((v - WC) * BLEND(vs)) >> 12;
+            int32_t f = (v - WC) * BLEND(vs) >> 12;
+            if (f > 16 && f < 270) {                      /* the banks step unevenly too, by a block or two, high ones or low */
+                int32_t amp = f < 44 ? f - 16 : 28, up = h16 - (SEA12 - 1) * 16;
+                if (up > 320) amp = amp * 320 / up;
+                f += (PM(M_ROUGH, x, z, 3, S_ROUGH) * amp) >> 15;
+            }
             if (f < 256) h16 = (SEA12 - 1) * 16 + (((h16 - (SEA12 - 1) * 16) * fade(f)) >> 8);
         }
     }

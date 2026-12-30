@@ -318,6 +318,13 @@ Everything below is planned and can change.
   - **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 117 blocks.
   - **Coasts** have bays, points, small islands and sea cliffs, and rivers run in wider valleys.
   - **Slopes show what they're made of:** stone where it's steep, gravel and coarse dirt where it's less so, and clay or sandstone cliffs in hot dry lands. Badlands and deserts carry on up the mountains.
+  - **Uneven slopes:** gentle hills and river banks no longer rise in long even stairs.
+  - **18 big lands** on land, each within 3,000 blocks of the start in 20 test worlds: Plains, Meadow, Shrubland, Forest, Dark Forest, Seasonal Forest (with autumn leaves), Jungle, Savanna, Desert, Badlands, Swamp, Taiga, Snowy Taiga and Tundra, Glacier and Ice Spikes, Highland Crags, Mountain Peaks, coasts and Mushroom Islands. The lands from 1.7 grow on as patches inside them. Oceans come in 3.0 and cave lands in 10.0.
+  - **Thinner forests:** about a fifth fewer trees where they were thickest. The Dark Forest is still the thickest.
+  - **New ores:** Ruby, deep down and glowing dimly in the dark, and Tungsten, in the deep shale. Both need an iron pickaxe, and Tungsten smelts into ingots. Their tools and gear come later.
+  - **New ore depths:** every ore is now most common at one depth and rarer away from it. Copper starts just under the grass, iron is at sea depth and in high peaks, and emeralds are only under Mountain Peaks.
+  - **Beta and Classic lands are off the Create screen** for now. They come back after 2.0.
+  - Two old faults fixed: a cave could be missing a few blocks under a gravel vein, and plants could grow differently when a run was played back.
   - New worlds start on fairly level ground, and the Create screen's map shows ice and snow on the sea.
   - Making new land takes no longer than before, in old worlds too.
 - **2.0 Tall Lands:** the release. Old worlds convert to 384 tall, with a backup first.

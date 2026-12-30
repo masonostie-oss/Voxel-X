@@ -797,6 +797,7 @@ static void plant(Col *k, uint64_t seed, int x, int z)
         id = q < 10 ? B_DEAD_BUSH : q < 34 ? B_SHORT_DRY_GRASS : q < 44 ? B_TALL_DRY_GRASS : B_AIR;
         goto done;
     }
+    if (G12 && top == B_MYCELIUM) { n = 1; id = q < 14 ? B_RED_MUSHROOM : q < 28 ? B_BROWN_MUSHROOM : B_AIR; goto done; }   /* 1.9.8: the mushroom islands' own */
     if (top != B_GRASS && !(G10 && top == B_PODZOL)) return;   /* 1.7.3: ferns on the podzol of old forests */
     n = 1;
     if (G10 && (id = spring10(k, seed, b, X, Z, i, j, &n)) != B_AIR) goto done;   /* 1.7.4 */

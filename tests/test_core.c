@@ -8868,7 +8868,7 @@ static void test_ores198(void)
     printf("  1.9.8: copper within 16 of the ground in %d of %d chunks\n", near, chunks);
     CHECK(near * 10 >= chunks * 4, "1.9.8: copper near the grass");
     CHECK(BLOCKS[B_RUBY_ORE].drop == I_RUBY && BLOCKS[B_TUNGSTEN_ORE].drop == I_RAW_TUNGSTEN && item_info(I_RAW_TUNGSTEN)->smelt == I_TUNGSTEN_INGOT
-          && BLOCKS[B_RUBY_ORE].tier == 3 && BLOCKS[B_TUNGSTEN_ORE].tier == 3 && BLOCKS[B_RUBY_ORE].emit == 4, "1.9.8: what ruby and tungsten give, for an iron pickaxe");
+          && BLOCKS[B_RUBY_ORE].tier == 3 && BLOCKS[B_TUNGSTEN_ORE].tier == 3 && BLOCKS[B_RUBY_ORE].emit == 3, "1.9.8: what ruby and tungsten give, for an iron pickaxe");
 }
 
 /* 1.9.8: terrain 12: mountain ranges, low far islands, frozen seas, slopes, and what the DSi draws there */

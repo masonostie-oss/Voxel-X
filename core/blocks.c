@@ -539,7 +539,7 @@ BlockInfo BLOCKS[STATE_MAX] = {
     [B_GRAVE]          = { "Grave", "grave", NULL, 1, 1, 0, { T_GRAVE, T_GRAVE, T_GRAVE_TOP, T_GRAVE_TOP, T_GRAVE, T_GRAVE },
       B_AIR, 255, TOOL_NONE, 0, SHAPE_CUBE, 0, 0, 0 },
     /* 1.9.8: deep in the shale, an iron pickaxe for both. Ruby glows a little, so it shows red in a dark cave */
-    [B_RUBY_ORE]       = { "Ruby ore", "ruby_ore", NULL, 1, 1, 4, { T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE },
+    [B_RUBY_ORE]       = { "Ruby ore", "ruby_ore", NULL, 1, 1, 3, { T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE, T_RUBY_ORE },
       I_RUBY, 45, TOOL_PICK, 3, SHAPE_CUBE, 0, 0, 0 },
     [B_TUNGSTEN_ORE]   = CUBE("Tungsten ore", "tungsten_ore", T_TUNGSTEN_ORE, I_RAW_TUNGSTEN, 45, TOOL_PICK, 3),
 #undef CUBE
