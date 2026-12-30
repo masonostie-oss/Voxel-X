@@ -886,7 +886,7 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
 
 /* ---- health ---- */
 /* 0.7.1: armor, as in Beta: helmet 3, chestplate 8, leggings 6, boots 3 points when new, fewer as it wears;
- * 20 points take off 80 % of a hit. 0.9.7: as in Beta it guards against everything but hunger (falls, drowning, lava
+ * 20 points take off 80 % of a hit (1.9.8: 100 points, 15, 40, 30 and 15, so the bar runs smoothly). 0.9.7: as in Beta it guards against everything but hunger (falls, drowning, lava
  * and fire too; see rules_armor_guards). Each hit wears every piece worn */
 static const uint8_t ARMOR_PTS[ARMOR_N] = ARMOR_NUMBERS;
 int sim_armor(const Sim *s)
@@ -898,15 +898,15 @@ int sim_armor(const Sim *s)
         if (!t || t->tool != TOOL_ARMOR || !t->uses) continue;
         n += (ARMOR_PTS[i] * (t->uses - k->used) + t->uses - 1) / t->uses;
     }
-    return n > 20 ? 20 : n;
+    return n > 100 ? 100 : n;
 }
 
 static int armor_cut(Sim *s, int dmg)
 {
-    int pts = sim_armor(s), i, total, wear_by = dmg / 4 > 1 ? dmg / 4 : 1;
+    int pts = sim_armor(s), i, total, wear_by = dmg / 20 > 1 ? dmg / 20 : 1;
     if (!pts) return dmg;
-    total = dmg * (25 - pts) + s->armor_carry;
-    s->armor_carry = (uint8_t)(total % 25);
+    total = dmg * (125 - pts) + s->armor_carry;
+    s->armor_carry = (uint8_t)(total % 125);
     for (i = 0; i < ARMOR_N; i++) {
         Slot *k = &s->armor[i];
         const ItemInfo *t = k->count ? item_info(k->item) : NULL;
@@ -915,7 +915,7 @@ static int armor_cut(Sim *s, int dmg)
         k->used = (uint16_t)(k->used + wear_by);
         if (k->used >= t->uses) k->used = t->uses;
     }
-    return total / 25;
+    return total / 125;
 }
 
 static uint32_t hurt(Sim *s, int dmg, int cause)
@@ -928,10 +928,10 @@ static uint32_t hurt(Sim *s, int dmg, int cause)
         dmg = armor_cut(s, dmg);
         if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
     }
-    if (s->soft_hit && cause >= HURT_MOB) {           /* 1.8.2: woken by it: half a heart, and never the last */
-        dmg = 1;
+    if (s->soft_hit && cause >= HURT_MOB) {           /* 1.8.2: woken by it: a scratch, and never the last */
+        dmg = AMBUSH_HURT;
         s->soft_hit = 0;
-        if (s->health <= 1) return SIM_EV_HURT;
+        if (s->health <= AMBUSH_HURT) return SIM_EV_HURT;
     }
     s->last_hurt = (uint8_t)cause;
     stats_taken(dmg >= s->health ? s->health : dmg);    /* 0.9.7: counts only */
@@ -1651,7 +1651,7 @@ static uint32_t eat_cake(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_
     int bites = BLOCKS[id].level + 1;
     char p[12];
     if (s->food >= FOOD_MAX || s->creative) return 0;
-    s->food = (uint8_t)(s->food + 3 > FOOD_MAX ? FOOD_MAX : s->food + 3);
+    s->food = (uint8_t)(s->food + CAKE_FOOD > FOOD_MAX ? FOOD_MAX : s->food + CAKE_FOOD);
     if (bites >= 6) set_block(w, s, x, y, z, B_AIR);
     else {
         snprintf(p, sizeof(p), "bites=%d", bites);
@@ -2110,7 +2110,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
     if (p->flying || p->in_water || player_in_web(w, p) || player_on_ladder(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
     else if (p->on_ground) {
         fx32 d = s->fall_top - p->y;
-        if (d > FXI(FALL_SAFE)) *ev |= hurt(s, fx_floor(d - FXI(FALL_SAFE) + FX_ONE - 1), HURT_FALL);
+        if (d > FXI(FALL_SAFE)) *ev |= hurt(s, rules_fall(d), HURT_FALL);
         if (d >= 2048) trample(w, s);                   /* 0.8: a jump or a fall, not a step up */
         s->fall_top = p->y;
     } else if (p->y > s->fall_top) s->fall_top = p->y;
@@ -2122,13 +2122,13 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
         s->air = AIR_MAX;
     }
     if (s->ticks % 10 == 0) {                           /* 0.9.3: a head inside a whole solid block (sand fell on it, a piston
-                                                         * pushed one in) chokes, 1 every half second, as in Beta */
+                                                         * pushed one in) chokes, CHOKE_HURT every half second, as in Beta */
         int k, in = 0;
         for (k = 0; k < 4 && !in; k++) {
             bid_t at = world_get(w, fx_floor(p->x + (k & 1 ? 1106 : -1106)), fx_floor(p->y + EYE_H), fx_floor(p->z + (k & 2 ? 1106 : -1106)));
             in = BLOCKS[at].solid && BLOCKS[at].opaque && !BLOCKS[at].liquid && (BLOCKS[at].shape == SHAPE_CUBE || BLOCKS[at].shape == SHAPE_BLOCK);
         }
-        if (in) *ev |= hurt(s, 1, HURT_SUFFOCATE);
+        if (in) *ev |= hurt(s, CHOKE_HURT, HURT_SUFFOCATE);
     }
     /* lava burns; cactus pricks anything leaning on it */
     if (s->ticks % 10 == 0) {
@@ -2149,12 +2149,12 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
             for (i = 0; i < ARMOR_N; i++) leather |= s->armor[i].count && s->armor[i].item >= I_LEATHER_HELMET && s->armor[i].item <= I_LEATHER_BOOTS;
             if (powder && !leather && !s->creative) s->frost = (uint8_t)(s->frost + 10 > FROST_FULL + 20 ? FROST_FULL + 20 : s->frost + 10);
             else s->frost = (uint8_t)(s->frost > 20 ? s->frost - 20 : 0);
-            if (s->frost >= FROST_FULL && s->ticks % 40 == 0) *ev |= hurt(s, 1, HURT_FREEZE);
+            if (s->frost >= FROST_FULL && s->ticks % 40 == 0) *ev |= hurt(s, COLD_HURT, HURT_FREEZE);
         }
         if (lava) *ev |= hurt(s, LAVA_HURT, HURT_LAVA);
-        else if (prick) *ev |= hurt(s, 1, HURT_CACTUS);
+        else if (prick) *ev |= hurt(s, PRICK_HURT, HURT_CACTUS);
         else if (berry && !s->pl.flying && s->ticks % 20 == 0       /* 1.7.4: thorns scratch a body pushing through at a walk, */
-                 && (p->vx > 200 || p->vx < -200 || p->vz > 200 || p->vz < -200)) *ev |= hurt(s, 1, HURT_BUSH);   /* not one sneaking */
+                 && (p->vx > 200 || p->vx < -200 || p->vz > 200 || p->vz < -200)) *ev |= hurt(s, PRICK_HURT, HURT_BUSH);   /* not one sneaking */
     }
     {                                                   /* 0.9: fire hurts and sets the player alight for 15 seconds (lava 30),
                                                          * burning hurts once a second, and water puts it out, as in Beta */
@@ -2168,21 +2168,22 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
         else if (p->in_water == LIQ_LAVA) s->burn = 600;
         if (fire) {
             if (s->burn < 300) s->burn = 300;
-            if (s->ticks % 10 == 0) *ev |= hurt(s, 1, HURT_FIRE);
-        } else if (s->burn && p->in_water != LIQ_LAVA && !(--s->burn % 20)) *ev |= hurt(s, 1, HURT_FIRE);
+            if (s->ticks % 10 == 0) *ev |= hurt(s, BURN_HURT, HURT_FIRE);
+        } else if (s->burn && p->in_water != LIQ_LAVA && !(--s->burn % 20)) *ev |= hurt(s, BURN_HURT, HURT_FIRE);
     }
     rules_player_tick(s);                               /* 0.9.7: Peaceful heals and keeps the food full */
     /* 1.8.3: what monsters left on you, and the World setting for hunger */
-    if (s->fx_hunger) { s->fx_hunger--; s->tired = (uint16_t)(s->tired + 25); }   /* about a point of food in 2 s */
+    if (s->fx_hunger) { s->fx_hunger--; s->tired = (uint16_t)(s->tired + 25); }   /* about 5 of the 100 food in 2 s */
     if (s->fx_slow) s->fx_slow--;
     if (s->fx_noheal) s->fx_noheal--;
     if (!s->rules[RULE_HUNGER]) { s->tired = 0; if (s->food < FOOD_MAX) s->food = FOOD_MAX; }
     /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
     while (s->tired >= HUNGER_COST) { s->tired = (uint16_t)(s->tired - HUNGER_COST); if (s->food) s->food--; }
-    if (s->ticks % HEAL_EVERY == 0 && s->health) {
-        if (s->food >= HEAL_FOOD && s->health < HEALTH_MAX && !s->fx_noheal) { s->health++; s->tired = (uint16_t)(s->tired + HEAL_TIRED); }
-        else if (!s->food && s->health > rules_starve_floor(s)) *ev |= hurt(s, 1, HURT_STARVE);   /* 0.9.7: the floor by difficulty */
+    if (s->ticks % HEAL_EVERY == 0 && s->health && s->food >= HEAL_FOOD && s->health < HEALTH_MAX && !s->fx_noheal) {   /* 1.9.8: a point at a time */
+        s->health++;
+        s->tired = (uint16_t)(s->tired + HEAL_TIRED);
     }
+    if (s->ticks % STARVE_EVERY == 0 && !s->food && s->health > rules_starve_floor(s)) *ev |= hurt(s, STARVE_HURT, HURT_STARVE);   /* 0.9.7: the floor by difficulty */
     if (!s->health) {                                   /* everything carried stays where the player fell */
         /* 0.9.7: a stats hook for deaths (cause s->last_hurt) can go here */
         if (!s->rules[RULE_KEEP] && !grave_make(w, s)) {   /* 1.8.3: World settings: keep your things; 1.8.4: else a grave */
@@ -2678,17 +2679,31 @@ void sim_catch_up_sleep(World *w, Sim *s, uint32_t t)
         if (s->ent[i].kind == ENT_FURNACE) for (k = 0; k < t && k < 64u * 200u; k++) furnace_tick(&s->ent[i]);
 }
 
-/* 1.8.2: asleep, then morning: the time jumps to sunrise, the rain stops, the land near and the furnaces catch up; a
- * hurt wakes the player at once, and so does what waits outside, if anything does */
+/* 1.8.2: asleep, then morning: the rain stops, the land near and the furnaces catch up; a hurt wakes the player at once,
+ * and so does what waits outside, if anything does. 1.9.8: the night races past in those 5 seconds instead of the time
+ * jumping to sunrise at the end, so you see it go; woken early, you keep the time that passed. SLEEP_END: when it ends */
+#define AMBUSH_EARLY 600                                /* what waits outside wakes you in the last of the night */
+uint32_t sim_sleep_end(const Sim *s)
+{
+    uint32_t end = (s->sleep_from / DAY_TICKS + 1) * DAY_TICKS;
+    if (s->ambush) end = end - AMBUSH_EARLY > s->sleep_from ? end - AMBUSH_EARLY : s->sleep_from;
+    return end;
+}
 static uint32_t sleep_tick(World *w, Sim *s, int health0)
 {
-    uint32_t jump;
+    uint32_t end, jump;
     if (!s->sleeping) return 0;
-    if (s->health < health0 || !s->health || s->riding) { s->sleeping = 0; s->ambush = 0; return 0; }
-    if (++s->sleeping < SLEEP_TICKS) return 0;
+    if (s->health < health0 || !s->health || s->riding) {
+        s->sleeping = 0; s->ambush = 0;
+        if (s->time > s->sleep_from) sim_catch_up_sleep(w, s, s->time - s->sleep_from);
+        return 0;
+    }
+    s->sleeping++;
+    end = sim_sleep_end(s);
+    if (end > s->time) s->time += (end - s->time) / (uint32_t)(SLEEP_TICKS + 1 - s->sleeping);   /* the last tick lands on it */
+    if (s->sleeping < SLEEP_TICKS) return 0;
     s->sleeping = 0;
-    jump = (s->time / DAY_TICKS + 1) * DAY_TICKS - s->time;
-    s->time += jump;
+    jump = s->time - s->sleep_from;
     weather_clear(w, s);
     sim_catch_up_sleep(w, s, jump);
     s->pl.y = FXI(s->bed_y) + 2048 + 1024;
@@ -2696,7 +2711,6 @@ static uint32_t sleep_tick(World *w, Sim *s, int health0)
         int32_t bx = fx_floor(s->pl.x), by = fx_floor(s->pl.y), bz = fx_floor(s->pl.z), i;
         static const int8_t D[4][2] = { { 2, 0 }, { -2, 0 }, { 0, 2 }, { 0, -2 } };
         s->ambush = 0;
-        s->time = (s->time / DAY_TICKS) * DAY_TICKS - 600;   /* still the last of the night */
         for (i = 0; i < 4; i++) {
             Mob *m;
             if (BLOCKS[world_get(w, bx + D[i][0], by, bz + D[i][1])].solid || BLOCKS[world_get(w, bx + D[i][0], by + 1, bz + D[i][1])].solid) continue;
@@ -2770,9 +2784,9 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
 
     t.fwd = in->fwd; t.strafe = in->strafe; t.jump = in->jump; t.down = in->down;
     /* 0.9.4: sprinting (later Minecraft's): asked for, going forward, not sneaking, flying, riding or swimming, and with
-     * more than 3 drumsticks of food (any in creative). A wall it runs into stops it (below) */
+     * more than SPRINT_FOOD of food (any in creative). A wall it runs into stops it (below) */
     s->sprinting = (uint8_t)((in->held & SIM_SPRINT) && in->fwd > 0 && !in->down && !s->pl.flying && !s->riding
-                             && !s->pl.in_water && (s->creative || s->food > 6));
+                             && !s->pl.in_water && (s->creative || s->food > SPRINT_FOOD));
     t.sprint = s->sprinting;
     if ((in->held & SIM_AUTOJUMP) && !t.jump && !s->riding && auto_jump(w, s, &t)) t.jump = 1;   /* 0.9.4 */
     if (!s->creative && !s->pl.flying) {                 /* moving and jumping make the player hungry */
@@ -2895,6 +2909,7 @@ uint32_t sim_digest(const Sim *s)
     if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
     if (s->sleeping | s->spawn_fire | s->ambush | s->soft_hit)   /* 1.8.2: likewise */
         h = mix32(h, s->sleeping | ((uint32_t)s->spawn_fire << 8) | ((uint32_t)s->ambush << 9) | ((uint32_t)s->soft_hit << 16));
+    if (s->sleeping) h = mix32(h, s->sleep_from);       /* 1.9.8 */
     if (s->fx_hunger | s->fx_slow | s->fx_noheal) h = mix32(mix32(h, s->fx_hunger | (uint32_t)s->fx_slow << 16), s->fx_noheal);   /* 1.8.3 */
     if (memcmp(s->rules, RULE_START, RULE_N)) { int r; for (r = 0; r < RULE_N; r++) h = mix32(h, 0x80000000u | (uint32_t)r << 8 | s->rules[r]); }
     if (s->has_grave) h = mix32(mix32(mix32(h, (uint32_t)s->grave_x), (uint32_t)s->grave_y), (uint32_t)s->grave_z);   /* 1.8.4 */
@@ -2946,8 +2961,8 @@ uint32_t sim_scripted(World *w, const char *record_to)
     slots_add(sp->inv.s, INV_N, I_COAL, 3);
     slots_add(sp->inv.s, INV_N, B_IRON_ORE, 2);
     slots_add(sp->inv.s, INV_N, I_APPLE, 2);
-    sp->health = 14;
-    sp->food = 12;
+    sp->health = 70;
+    sp->food = 60;
     if (record_to) recording = rec_start(&rec, record_to, w->seed, w->gen, sp, &w->park);
     for (t = 0; t < 1200; t++) {
         in.press = 0; in.op = 0; in.a = in.b = 0; in.craft = 0;
@@ -3198,6 +3213,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[RS_BURN_MAX + 21] = s->has_grave;                 /* 1.8.4 */
     ow_w32(o + RS_BURN_MAX + 22, (uint32_t)s->grave_x); ow_w32(o + RS_BURN_MAX + 26, (uint32_t)s->grave_y); ow_w32(o + RS_BURN_MAX + 30, (uint32_t)s->grave_z);
     ow_w32(o + RS_BURN_MAX + 34, (uint32_t)s->stood_x); ow_w32(o + RS_BURN_MAX + 38, (uint32_t)s->stood_y); ow_w32(o + RS_BURN_MAX + 42, (uint32_t)s->stood_z);
+    ow_w32(o + RS_BURN_MAX + 46, s->sleep_from);        /* 1.9.8 */
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
@@ -3252,7 +3268,7 @@ void sim_unpack(Sim *s, const uint8_t *o)
     for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_unpack(&s->fall[i], o);
     s->portal = o[0]; s->port_cool = o[1] ? 1 : 0; s->port_build = o[2] ? 1 : 0;   /* 0.7 */
     o = get_slots(o + 3, s->armor, ARMOR_N);           /* 0.7.1 */
-    s->armor_carry = (uint8_t)(o[0] % 25);
+    s->armor_carry = (uint8_t)(o[0] % 125);
     s->has_bed = o[1] ? 1 : 0;                          /* 0.8 */
     s->bed_x = (int32_t)ow_r32(o + 2); s->bed_y = (int32_t)ow_r32(o + 6); s->bed_z = (int32_t)ow_r32(o + 10);
     s->map_next = (uint16_t)ow_r16(o + 14);             /* 0.8.3 */
@@ -3308,4 +3324,5 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->has_grave = o[RS_BURN_MAX + 21];                 /* 1.8.4 */
     s->grave_x = (int32_t)ow_r32(o + RS_BURN_MAX + 22); s->grave_y = (int32_t)ow_r32(o + RS_BURN_MAX + 26); s->grave_z = (int32_t)ow_r32(o + RS_BURN_MAX + 30);
     s->stood_x = (int32_t)ow_r32(o + RS_BURN_MAX + 34); s->stood_y = (int32_t)ow_r32(o + RS_BURN_MAX + 38); s->stood_z = (int32_t)ow_r32(o + RS_BURN_MAX + 42);
+    s->sleep_from = ow_r32(o + RS_BURN_MAX + 46);       /* 1.9.8 */
 }

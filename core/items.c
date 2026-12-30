@@ -9,7 +9,7 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Coal",           "coal",           64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0, 0 },
     { "Charcoal",       "charcoal",       64, TOOL_NONE, 0, 1, 0, 0, 0, 1600, 0, 0 },
     { "Iron ingot",     "iron_ingot",     64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Apple",          "apple",          64, TOOL_NONE, 0, 1, 0, 4, 0, 0, 0, 0 },
+    { "Apple",          "apple",          64, TOOL_NONE, 0, 1, 0, 20, 0, 0, 0, 0 },
     T("Wooden pickaxe", "wooden_pickaxe", TOOL_PICK,   1, 2, 59),
     T("Wooden axe",     "wooden_axe",     TOOL_AXE,    1, 2, 59),
     T("Wooden shovel",  "wooden_shovel",  TOOL_SHOVEL, 1, 2, 59),
@@ -36,8 +36,8 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     T("Diamond shovel", "diamond_shovel", TOOL_SHOVEL, 4, 8, 1561),
     T("Diamond sword",  "diamond_sword",  TOOL_SWORD,  4, 1, 1561),
     /* 0.6: what creatures leave, and the bow */
-    { "Raw porkchop",   "porkchop",       64, TOOL_NONE, 0, 1, 0, 3, 0, 0, I_COOKED_PORKCHOP, 0 },
-    { "Cooked porkchop","cooked_porkchop",64, TOOL_NONE, 0, 1, 0, 8, 0, 0, 0, 0 },
+    { "Raw porkchop",   "porkchop",       64, TOOL_NONE, 0, 1, 0, 15, 0, 0, I_COOKED_PORKCHOP, 0 },
+    { "Cooked porkchop","cooked_porkchop",64, TOOL_NONE, 0, 1, 0, 40, 0, 0, 0, 0 },
     { "Leather",        "leather",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Feather",        "feather",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "String",         "string",         64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
@@ -61,7 +61,7 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Paper",          "paper",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Sugar",          "sugar",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Bowl",           "bowl",           64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Mushroom stew",  "mushroom_stew",  16, TOOL_NONE, 0, 1, 0, 6, 0, 0, 0, I_BOWL },
+    { "Mushroom stew",  "mushroom_stew",  16, TOOL_NONE, 0, 1, 0, 30, 0, 0, 0, I_BOWL },
     { "Clay ball",      "clay_ball",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, I_BRICK, 0 },
     { "Brick",          "brick",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Lapis lazuli",   "lapis_lazuli",   64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
@@ -89,12 +89,12 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     T("Diamond hoe",    "diamond_hoe",    TOOL_HOE,    4, 1, 1561),
     { "Seeds",          "wheat_seeds",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Wheat",          "wheat",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Bread",          "bread",          64, TOOL_NONE, 0, 1, 0, 5, 0, 0, 0, 0 },
+    { "Bread",          "bread",          64, TOOL_NONE, 0, 1, 0, 25, 0, 0, 0, 0 },
     { "Book",           "book",           64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     T("Fishing rod",    "fishing_rod",    TOOL_NONE,   0, 1, 64),
-    { "Raw fish",       "cod",            64, TOOL_NONE, 0, 1, 0, 2, 0, 0, I_COOKED_FISH, 0 },
-    { "Cooked fish",    "cooked_cod",     64, TOOL_NONE, 0, 1, 0, 5, 0, 0, 0, 0 },
-    { "Golden apple",   "golden_apple",    1, TOOL_NONE, 0, 1, 0, 20, 0, 0, 0, 0 },
+    { "Raw fish",       "cod",            64, TOOL_NONE, 0, 1, 0, 10, 0, 0, I_COOKED_FISH, 0 },
+    { "Cooked fish",    "cooked_cod",     64, TOOL_NONE, 0, 1, 0, 25, 0, 0, 0, 0 },
+    { "Golden apple",   "golden_apple",    1, TOOL_NONE, 0, 1, 0, 100, 0, 0, 0, 0 },
     { "Compass",        "compass",        64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Clock",          "clock",          64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Map",            "map",             1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
@@ -113,7 +113,7 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Bone meal",      "bone_meal",      64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Cocoa beans",    "cocoa_beans",    64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },   /* 0.8.1 */
     /* 0.9 */
-    { "Cookie",         "cookie",          8, TOOL_NONE, 0, 1, 0, 1, 0, 0, 0, 0 },
+    { "Cookie",         "cookie",          8, TOOL_NONE, 0, 1, 0, 5, 0, 0, 0, 0 },
     { "Boat",           "boat",            1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Minecart",       "minecart",        1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Storage minecart","chest_minecart", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
@@ -140,13 +140,13 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Jungle boat with a chest", "jungle_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Acacia boat with a chest", "acacia_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Dark oak boat with a chest", "dark_oak_chest_boat", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Sweet berries", "sweet_berries", 64, TOOL_NONE, 0, 1, 0, 2, 0, 0, 0, 0 },   /* 1.7.4: one drumstick; planted, a bush */
-    { "Raw venison",   "venison",       64, TOOL_NONE, 0, 1, 0, 3, 0, 0, I_COOKED_VENISON, 0 },   /* 1.7.6: from the Stag */
-    { "Cooked venison", "cooked_venison", 64, TOOL_NONE, 0, 1, 0, 8, 0, 0, 0, 0 },
+    { "Sweet berries", "sweet_berries", 64, TOOL_NONE, 0, 1, 0, 10, 0, 0, 0, 0 },   /* 1.7.4: one drumstick; planted, a bush */
+    { "Raw venison",   "venison",       64, TOOL_NONE, 0, 1, 0, 15, 0, 0, I_COOKED_VENISON, 0 },   /* 1.7.6: from the Stag */
+    { "Cooked venison", "cooked_venison", 64, TOOL_NONE, 0, 1, 0, 40, 0, 0, 0, 0 },
     { "Powder snow bucket", "powder_snow_bucket", 1, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, I_BUCKET },   /* 1.7.6 */
     { "Fang", "fang", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },                  /* 1.8.3: a Vampire's; night vision in 6.0 */
     { "Gold nugget", "gold_nugget", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
-    { "Spoiled meat", "spoiled_meat", 64, TOOL_NONE, 0, 1, 0, 2, 0, 0, 0, 0 },  /* 1.8.3: a zombie's; one bite in three makes you hungry */
+    { "Spoiled meat", "spoiled_meat", 64, TOOL_NONE, 0, 1, 0, 10, 0, 0, 0, 0 },  /* 1.8.3: a zombie's; one bite in three makes you hungry */
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];

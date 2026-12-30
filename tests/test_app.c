@@ -733,14 +733,14 @@ static void test_sound091(void)
     in.held = 0;
     CHECK(world_get(w, 8, 101, 4) == B_AIR && n == 1 && arg == MAT_WOOD && k >= 2);
     s.pl.y = FXI(110); s.fall_top = s.pl.y;                 /* a fall that hurts */
-    CHECK(snd_run(w, &s, &in, 40, SND_HURT, NULL) >= 1 && s.health < 20);
+    CHECK(snd_run(w, &s, &in, 40, SND_HURT, NULL) >= 1 && s.health < 100);
     world_set(w, 20, 101, 20, B_AIR);                       /* TNT, well away: the fuse, then the blast */
     CHECK(tnt_prime(w, &s, 20, 101, 20, 10));
     CHECK(snd_seen(&s, SND_FUSE, NULL) == 1);
     CHECK(snd_run(w, &s, &in, 30, SND_EXPLODE, NULL) == 1);
     /* a note block on stone is a bass drum; on planks, a bass */
     s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0;
-    s.fall_top = s.pl.y; s.health = 20;
+    s.fall_top = s.pl.y; s.health = 100;
     sim_set_block(w, &s, 8, 101, 6, B_NOTE_BLOCK);
     memset(&s.inv.s[0], 0, sizeof(Slot));
     snd_run(w, &s, &in, 2, 0, NULL);
@@ -1060,10 +1060,10 @@ static void test_controls092(const Platform *p)
     printf("controller items screen ok\n");
 
     /* hurt: a fall shakes the controller */
-    s->health = 20;
+    s->health = 100;
     s->pl.y += FXI(12);
-    for (i = 0; i < 300 && s->health >= 20; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
-    CHECK(s->health < 20 && app_rumble() > 0);
+    for (i = 0; i < 300 && s->health >= 100; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK(s->health < 100 && app_rumble() > 0);
     for (i = 0; i < 40; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(app_rumble() == 0);
     printf("controller rumble ok\n");
@@ -1613,7 +1613,7 @@ static void test_fx096(const Platform *p)
     s2 = sc;
     s2.mobs = mobs;
     s2.drops = NULL;
-    mobs[0].kind = MOB_PIG; mobs[0].health = 10;
+    mobs[0].kind = MOB_PIG; mobs[0].health = 50;
     mobs[0].b.x = app_sim()->pl.x + FXI(2); mobs[0].b.y = app_sim()->pl.y; mobs[0].b.z = app_sim()->pl.z;
     while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y), fx_floor(mobs[0].b.z)) != B_AIR) mobs[0].b.y += FX_ONE;
     while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y) - 1, fx_floor(mobs[0].b.z)) == B_AIR) mobs[0].b.y -= FX_ONE;

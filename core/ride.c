@@ -676,7 +676,7 @@ uint32_t ride_tick(World *w, Sim *s, Mob *m)
     int ridden = IDX(s, m) + 1 == s->riding;
     uint32_t ev = 0;
     rails_init();
-    if (m->health < 5 && m->age % 10 == 0) m->health++;   /* a knock wears off, as Beta's damage does */
+    if (m->health < MOBS_VEHICLE_HEALTH && m->age % 2 == 0) m->health++;   /* a knock wears off, as Beta's damage does */
     if (m->kind == MOB_BOAT) { ev = boat_tick(w, s, m); if (!m->health) return ev; }
     else cart_tick(w, s, m, ridden);
     {                                                   /* 0.9.1: a rolling cart rumbles, a moving boat laps the water */

@@ -136,7 +136,7 @@ int sim_compass(const Sim *s, int32_t *x, int32_t *z)
         }
         return found;
     }
-    if (s->has_bed) { *x = s->bed_x; *z = s->bed_z; return 1; }
+    if (s->has_bed && !IN_NETHER(s->bed_x)) { *x = s->bed_x; *z = s->bed_z; return 1; }
     *x = s->spawn_x; *z = s->spawn_z;
     return 1;
 }

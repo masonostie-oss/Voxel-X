@@ -150,6 +150,7 @@ int      rules_monster(int kind);                      /* a monster Peaceful tak
 int      rules_sleep_ambush(const Sim *s);            /* 1.8.2: something may wake you outside */
 int      rules_damage(const Sim *s, int dmg, int cause);   /* a hit on the player, scaled by the difficulty (0: none) */
 int      rules_armor_guards(int cause);                /* armour cuts it: everything but starving, as in Beta */
+int      rules_fall(fx32 d);                           /* 1.9.8: what a fall of d hurts */
 int      rules_starve_floor(const Sim *s);             /* the health starving stops at (0: it can kill) */
 void     rules_player_tick(Sim *s);                    /* Peaceful: slow healing, and food that never runs down */
 void     rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls);   /* after a creature moved: falls, drowning */

@@ -799,7 +799,7 @@ typedef struct {
     uint8_t tool, tier;   /* TOOL_*, 1 wood or gold, 2 stone, 3 iron, 4 diamond */
     uint8_t speed;        /* digging speed with the right block, hand = 1 */
     uint16_t uses;        /* 0 = never wears out */
-    uint8_t food;         /* hunger it fills when eaten (half drumsticks) */
+    uint8_t food;         /* points of food it gives when eaten, of 100 (before 1.9.8: half drumsticks, of 20) */
     uint8_t burn_pad;
     uint16_t burn;        /* furnace fuel, ticks */
     item_t smelt;         /* what a furnace makes of it, 0 = nothing */
@@ -953,10 +953,10 @@ enum { RULE_MONSTERS, RULE_KEEP, RULE_AMBUSH, RULE_GRIEF, RULE_HUNGER, RULE_FIRE
 extern const uint8_t RULE_START[RULE_N];          /* 1, 0, 1, 1, 1, 1, 1: as the game always was */
 enum { SAY_NONE, SAY_SPAWN_SET, SAY_SPAWN_RISK, SAY_FIRE_OUT, SAY_SLEEP_SAFE, SAY_SLEEP_RISK, SAY_AMBUSH,   /* 1.8.2 */
        SAY_GRAVE_BACK, SAY_GRAVE_FULL, SAY_FROST, SAY_GRAVE_MADE };   /* 1.8.4: everything back from a grave, or not all of it; a Frost Construct made */
-#define SLEEP_TICKS 100                               /* 1.8.2: 5 seconds asleep, then morning */
+#define SLEEP_TICKS 100                               /* 1.8.2: 5 seconds asleep, then morning (1.9.8: the night races past in them) */
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER, OPEN_STONECUTTER };   /* 1.4.1: a stonecutter's recipes */   /* 0.9: a dispenser's 9 slots */
-#define HEALTH_MAX 20
-#define FOOD_MAX   20
+#define HEALTH_MAX 100                /* 1.9.8: health, food and armor run from 0 to 100 (were 20 half hearts) */
+#define FOOD_MAX   100
 #define DROP_MAX   64
 /* an item stack lying in the world */
 typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Drop;
@@ -1109,7 +1109,7 @@ typedef struct {
     uint8_t   port_cool;              /* ticks before a portal can take the player again */
     uint8_t   port_build;             /* 1: just went through; find or build the portal on this side once the land is in */
     Slot      armor[ARMOR_N];         /* 0.7.1: helmet, chestplate, leggings, boots */
-    uint8_t   armor_carry;            /* damage armor took off, in 25ths, carried to the next hit */
+    uint8_t   armor_carry;            /* damage armor took off, in 125ths, carried to the next hit */
     uint8_t   has_bed;                /* 0.8: slept in a bed, so the player comes back to life there while it stands */
     int32_t   bed_x, bed_y, bed_z;    /* that bed's foot */
     uint16_t  map_next;               /* 0.8.3: maps handed out so far; a map stack's used is its number + 1 (map_0 is 1), 0 = blank */
@@ -1150,13 +1150,14 @@ typedef struct {
     uint8_t   sleeping;               /* 1.8.2: ticks asleep (0 awake); at SLEEP_TICKS it is morning (packed, saved and hashed) */
     uint8_t   spawn_fire;             /* 1.8.2: has_bed's spot is a campfire, not a bed (packed, saved and hashed) */
     uint8_t   ambush;                 /* 1.8.2: something waits to wake the player outside (packed, saved and hashed) */
-    uint16_t  soft_hit;               /* 1.8.2: ticks left in which a monster's hit costs half a heart and can't kill */
+    uint16_t  soft_hit;               /* 1.8.2: ticks left in which a monster's hit costs AMBUSH_HURT and can't kill */
     uint8_t   say;                    /* 1.8.2: SAY_*: this tick's word to the player (not saved, packed or hashed) */
     uint16_t  fx_hunger, fx_slow, fx_noheal;   /* 1.8.3: ticks left: hungry, slowed, no healing from food (packed, saved, hashed) */
     uint8_t   rules[8];               /* 1.8.3: World settings, RULE_* (packed, saved; hashed when not as they start) */
     uint8_t   has_grave;              /* 1.8.4: the newest grave, shown on the map and the death screen (packed, saved, hashed) */
     int32_t   grave_x, grave_y, grave_z;
     int32_t   stood_x, stood_y, stood_z;   /* 1.8.4: the last safe ground stood on, for a grave (packed, saved; not hashed) */
+    uint32_t  sleep_from;             /* 1.9.8: the world time the player fell asleep (packed and saved; hashed while asleep) */
     uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
@@ -1178,11 +1179,16 @@ int      music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, c
                                                                * block or jukebox at x,y,z; 0 if it is neither */
 int      sim_compass(const Sim *s, int32_t *x, int32_t *z);   /* 1.8.4: where a compass points: your bed or campfire, else the start;
                                                                * in the Ashlands the nearest portal you know. 0: nowhere (it spins) */
-int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..20 (worn armor counts less as it wears out) */
+int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..100 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */
 void     sim_init(Sim *s, int creative);
 /* a tick needs the terrain around the player; false means "stream more first" */
 int      sim_ready(const World *w, const Sim *s);
+uint32_t sim_sleep_end(const Sim *s);  /* 1.9.8: the world time a sleep ends at (while s->sleeping) */
+/* 1.9.8: the three realms, by the x a thing is at. Names on the screen only: saves and code keep nether */
+enum { REALM_SURFACE, REALM_MOLTEN, REALM_OUTER };      /* the Outer Realm comes in 4.0 */
+int         realm_of(int32_t x);
+const char *realm_name(int realm);
 /* returns SIM_EV_* bits; SIM_EV_STALL (nothing changed) if the terrain is not there yet */
 uint32_t sim_step(World *w, Sim *s, const SimIn *in);
 uint32_t sim_digest(const Sim *s);    /* hash + player + inventory + health, time and block entities */
@@ -1199,7 +1205,7 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + 1 + MOB_MAX * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
                         + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
-                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8 + 25)   /* 1.8.4: the grave, where you last stood. 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8 + 25 + 4)   /* 1.8.4: the grave, where you last stood. 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
 int      can_reach_table(const Sim *s);
@@ -1224,7 +1230,9 @@ int  replay_end(ReplayRun *r, uint32_t *digest, uint32_t *ticks, int *complete);
 /* ---- save files (see core/save.c) ---- */
 #define SAVE_PATH_MAX   512
 #define SAVE_FORMAT     3             /* the newest format this build writes (3: survival state in level.oww) */
-#define DATA_VERSION    22            /* the block/item set this build knows (22: 1.9 chests and the rest far away wait in the commit, so 1.8 opens these worlds read-only; 21: 1.8 creatures wait far away in the commit, so 1.7.7 opens these worlds read-only; 20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
+#define DATA_OLDEST     23            /* 1.9.8: the rules changed too much to take older worlds along (Mason, December 30: old worlds stay
+                                       * as they are, and open in the version that made them): one before this doesn't open and isn't touched */
+#define DATA_VERSION    23            /* the block/item set this build knows (23: 1.9.8 health, food and armor from 0 to 100; 22: 1.9 chests and the rest far away wait in the commit, so 1.8 opens these worlds read-only; 21: 1.8 creatures wait far away in the commit, so 1.7.7 opens these worlds read-only; 20: 1.2.3 more than 1,024 regions and Limited worlds, so 1.2.2 opens these worlds read-only; 19: 1.2.2 heights of block entities and block updates saved 16-bit, so 1.2 opens these worlds read-only; 18: 1.2 portal ratio per world, up to 64 portal pairs and the players list saved, so 1.1 opens these worlds read-only; 17: 1.1 portal pairs saved, stews and saddles in stacks of 16, so 1.0 opens these worlds read-only; 16: 0.9.7 huge mushroom blocks, turned signs, big paintings, difficulty and creatures' falls and breath saved; 15: 0.9.3 the locked chest, more than 24 creatures and vehicles saved; 14: 0.9 fire, TNT, rails, music blocks, boats and carts, weather, terrain 5; 13: 0.8.3 numbered maps with map_N.dat files, up to 1024 chests, furnaces and signs, so 0.8.2 opens these worlds read-only; 12: 0.8.1 cocoa beans; 11: 0.8 home and farming; 10: 0.7.3 birch and spruce wood; 9: 0.7.1 saplings, iron door, slabs, ore blocks, armor; 8: 0.7 redstone and the Nether; 7: 0.6.1 shears, eggs, milk, saddles; 6: 0.6 creatures' items, wool, dungeons) */
 #define REGION_SHIFT    5             /* a region is 32 x 32 columns */
 #define REGION_CACHE    4             /* regions whose index is in memory; a view window of up to 32 columns never needs more */
 #define REGION_COLS     (1 << (2 * REGION_SHIFT))
@@ -1262,6 +1270,7 @@ struct Save {
     WorldMeta meta;
     int       readonly;               /* made by a newer build: never write */
     int       too_new;                /* set when save_open refused for that reason */
+    int       too_old;                /* 1.9.8: and for this one: from before DATA_OLDEST */
     int       full;                   /* 1.2.1: the last checkpoint failed for lack of room (1.2.3: memory) for its regions */
     int       unsafe;                 /* a compaction could not be committed: reopen before saving */
     uint32_t  seq;                    /* id of the next checkpoint */

@@ -183,7 +183,8 @@ uint32_t home_campfire(World *w, Sim *s, int32_t x, int32_t y, int32_t z, item_t
 
 /* the use button on a bed. The first use makes it the spawn point (with a word of warning outside at night); the next,
  * at night, is sleep: 5 seconds, then morning. Inside a closed room with some light, nothing wakes you; outside, one
- * night in ten something does, and its first hit costs half a heart and can't kill */
+ * night in ten something does, and its first hit is a scratch and can't kill. 1.9.8: a bed works in every realm: until now
+ * it blew up in the Molten Realm, where nothing waits outside (Vampires live on the surface) */
 uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
@@ -191,12 +192,6 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     int inside;
     if (state_base(id) != B_BED) return 0;
     if (strstr(BLOCKS[id].props, "part=head") && !home_bed_other(w, id, x, y, z, &fx, &fz)) return 0;
-    if (IN_NETHER(x)) {                                 /* 0.9: as in Beta, a bed used in the Nether is gone in a blast that sets fires */
-        int32_t ox, oz;
-        if (home_bed_other(w, id, x, y, z, &ox, &oz) && state_base(world_get(w, ox, y, oz)) == B_BED) sim_set_block(w, s, ox, y, oz, B_AIR);
-        sim_set_block(w, s, x, y, z, B_AIR);
-        return mob_explode(w, s, FXI(x) + 2048, FXI(y) + 2048, FXI(z) + 2048, 5, HURT_BLAST, 1);
-    }
     inside = home_room_closed(w, fx, y + 1, fz) && (world_light(w, fx, y + 1, fz) & 15) >= 1;
     if (!s->has_bed || s->spawn_fire || s->bed_x != fx || s->bed_y != y || s->bed_z != fz) {
         set_spawn(s, 0, fx, y, fz);
@@ -206,7 +201,8 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (!sim_bed_time(s)                               /* 0.9: or a thunderstorm */
         || (!inside && mob_monster_near(s, FXI(fx) + 2048, FXI(y), FXI(fz) + 2048, 8))) return SIM_EV_NO_SLEEP;
     s->sleeping = 1;
-    s->ambush = !inside && rules_sleep_ambush(s) && sim_rand(s) % 10 == 0;
+    s->ambush = !inside && !IN_NETHER(x) && rules_sleep_ambush(s) && sim_rand(s) % 10 == 0;
+    s->sleep_from = s->time;                            /* 1.9.8 */
     s->say = inside ? SAY_SLEEP_SAFE : SAY_SLEEP_RISK;
     s->pl.x = FXI(fx) + 2048; s->pl.z = FXI(fz) + 2048; s->pl.y = FXI(y) + 2048 + 1024;   /* lying on the bed */
     s->pl.vx = s->pl.vy = s->pl.vz = 0;

@@ -12,10 +12,10 @@
 
 #define MOB_ROW(name, health, hw, h, speed, hostile, dmg, drop, most) { name, health, hw, h, speed, hostile, dmg, drop, most },
 #ifdef NUMBERS_LIVE
-#define MOB_HEALTH_TOP 200
+#define MOB_HEALTH_TOP 255
 MobInfo MOBS[MOB_KINDS] = { MOB_NUMBERS(MOB_ROW) };
 #else
-#define MOB_HEALTH_TOP 20             /* a creature saved with more than this is damaged data: raise it with the numbers */
+#define MOB_HEALTH_TOP ELDER_HEALTH   /* a creature saved with more than this is damaged data: raise it with the numbers */
 static const MobInfo MOBS[MOB_KINDS] = { MOB_NUMBERS(MOB_ROW) };   /* core/numbers.h */
 #define MOB_FITS(name, health, hw, h, speed, hostile, dmg, drop, most) && (health) <= MOB_HEALTH_TOP
 typedef char mob_health_fits[WOLF_HEALTH <= MOB_HEALTH_TOP MOB_NUMBERS(MOB_FITS) ? 1 : -1];
@@ -31,8 +31,9 @@ fx32 mob_height(const Mob *m) { return m->kind == MOB_SLIME ? MOBS[MOB_SLIME].h 
 
 static int mob_max_health(const Mob *m)
 {
-    if (m->kind == MOB_SLIME) return m->size * m->size;
+    if (m->kind == MOB_SLIME) return m->size * m->size * 5;
     if (m->kind == MOB_WOLF && (m->flags & MF_TAMED)) return WOLF_HEALTH;
+    if (m->kind == MOB_VAMPIRE && MONSTER_KIND(m) == MK_ELDER) return ELDER_HEALTH;   /* 1.9.8: was lost when the world was saved */
     return MOBS[m->kind].health;
 }
 
@@ -86,7 +87,7 @@ int mob_monster_near(const Sim *s, fx32 x, fx32 y, fx32 z, int r)
 
 static int melee_dmg(const Mob *m)
 {
-    if (m->kind == MOB_SLIME) return m->size >= 2 ? m->size : 0;   /* the smallest slimes only push */
+    if (m->kind == MOB_SLIME) return m->size >= 2 ? m->size * 5 : 0;   /* the smallest slimes only push */
     return MOBS[m->kind].dmg;
 }
 
@@ -426,7 +427,7 @@ static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int 
     d = len3(s->pl.x - x, s->pl.y + PL_H / 2 - y, s->pl.z - z);
     if (d < reach) {
         fx32 kx = s->pl.x - x, kz = s->pl.z - z, kl = len3(kx, 0, kz);
-        ev |= sim_hurt(s, fx_floor((reach - d) * 3), cause);
+        ev |= sim_hurt(s, fx_floor((reach - d) * BLAST_HURT), cause);
         if (kl > 0) { s->pl.vx += fx_div(kx, kl) / 2; s->pl.vz += fx_div(kz, kl) / 2; }
         s->pl.vy = 1800;
     }
@@ -434,7 +435,7 @@ static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int 
         Mob *m = &s->mob[n];
         if (!m->health) continue;
         d = len3(m->b.x - x, m->b.y - y, m->b.z - z);
-        if (d < reach) mob_damage(s, m, fx_floor((reach - d) * 3), 0, 0, 0);
+        if (d < reach) mob_damage(s, m, fx_floor((reach - d) * BLAST_HURT), 0, 0, 0);
     }
     s->hash = sim_mix(s->hash, 0xB0000000u ^ (uint32_t)cx ^ ((uint32_t)cz << 12) ^ ((uint32_t)cy << 24));
     return ev;
@@ -468,10 +469,10 @@ uint32_t mob_lightning(Sim *s, fx32 x, fx32 y, fx32 z)
         if (m->kind == MOB_CREEPER) m->extra |= MX_CHARGED;
         m->flags |= MF_BURNING;
         if (m->kind != MOB_GHAST && s->mob_burn[i] < 160) s->mob_burn[i] = 160;   /* 0.9: alight for 8 s, as in Beta */
-        mob_damage(s, m, 5, 0, 0, 0);
+        mob_damage(s, m, BOLT_HURT, 0, 0, 0);
     }
     if (s->health && near_bolt(s->pl.x - x, s->pl.y - y, s->pl.z - z)) {
-        ev |= sim_hurt(s, 5, HURT_LIGHTNING);
+        ev |= sim_hurt(s, BOLT_HURT, HURT_LIGHTNING);
         if (s->burn < 160) s->burn = 160;               /* 0.9: alight for 8 s */
     }
     return ev;
@@ -640,7 +641,7 @@ static int skeleton_arrow_hit(Sim *s, const Arrow *a)
         if (!m->health || !inside_mob(m, a->x, a->y, a->z) || (m->kind == MOB_SKELETON && a->age < 4)) continue;
         x = m->b.x; y = m->b.y + mob_height(m) / 2; z = m->b.z;
         creeper = m->kind == MOB_CREEPER || m->kind == MOB_VAMPIRE;   /* 1.8.3: the Vampire leaves the disc now */
-        mob_damage(s, m, 4, a->vx / 5, a->vz / 5, 0);
+        mob_damage(s, m, 20, a->vx / 5, a->vz / 5, 0);
         if (creeper && !m->health) sim_drop_item(s, x, y, z, sim_rand(s) % 2 ? I_DISC_CAT : I_DISC_13, 1);
         return 1;
     }
@@ -668,7 +669,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
                         && !(a->pad == ARROW_FROST && m->kind == MOB_FROST)   /* 1.8.4: its own snowballs fly on */
                         && !(IS_VEHICLE(m->kind) && n + 1 == s->riding)) {   /* 0.9: not the boat or cart it was shot from */
                         if (a->from == ARROW_FIREBALL_BACK) {      /* 0.7.2: a fireball sent back hits hard, then bursts */
-                            mob_damage(s, m, 20, a->vx / 5, a->vz / 5, 1);
+                            mob_damage(s, m, 100, a->vx / 5, a->vz / 5, 1);
                             ev |= explode(w, s, a->x, a->y, a->z, 1, HURT_MOB + MOB_GHAST);
                         } else if (a->from == ARROW_PLAYER) mob_damage(s, m, BOW_HURT, a->vx / 5, a->vz / 5, a->pad != ARROW_DISPENSED);   /* 0.9.1 */
                         else { m->b.vx += a->vx / 8; m->b.vz += a->vz / 8; if (a->from == ARROW_EGG) egg_hatch(w, s, a); }   /* a snowball only pushes */
@@ -680,7 +681,7 @@ static uint32_t arrows_tick(World *w, Sim *s)
                 if (!gone && a->pad == ARROW_DISPENSED && s->health && a->x > s->pl.x - PL_HW && a->x < s->pl.x + PL_HW
                     && a->z > s->pl.z - PL_HW && a->z < s->pl.z + PL_HW && a->y > s->pl.y && a->y < s->pl.y + PL_H) {
                     /* 0.9.1: what a dispenser shoots hits the player too, as in Beta: an arrow hurts, a snowball or egg pushes */
-                    if (a->from == ARROW_PLAYER) ev |= sim_hurt(s, 3, HURT_ARROW);
+                    if (a->from == ARROW_PLAYER) ev |= sim_hurt(s, SKELETON_HURT, HURT_ARROW);
                     s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
                     gone = 1;
                 }
@@ -807,7 +808,7 @@ int mob_attack(World *w, Sim *s, uint32_t *ev)
     if (fireball_back(w, s, ev)) return 1;
     hit = mob_looked_at(w, s);
     if (!hit) return 0;
-    if (t && t->tool == TOOL_SWORD) dmg = SWORD_HURT + t->tier;   /* wood and gold 4, stone 5, iron 6, diamond 7 */
+    if (t && t->tool == TOOL_SWORD) dmg = SWORD_HURT + SWORD_STEP * t->tier;
     else if (weapon) dmg = TOOL_HURT;                   /* 0.8.3: held armor, a hoe, a rod or flint and steel hit as a hand does */
     wolves_go_for(s, hit);
     if (mob_damage(s, hit, dmg, fx_sin(p->yaw) * 2 / 5, fx_cos(p->yaw) * 2 / 5, 1)) {
@@ -878,7 +879,7 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
         if ((m->flags & MF_TAMED) && m->health < WOLF_HEALTH && (it == I_SPOILED_MEAT || it == I_PORKCHOP || it == I_COOKED_PORKCHOP
                                                               || it == I_VENISON || it == I_COOKED_VENISON)) {   /* 1.8.3: meat heals, spoiled too */
             if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
-            m->health = (uint8_t)(m->health + 4 > WOLF_HEALTH ? WOLF_HEALTH : m->health + 4);
+            m->health = (uint8_t)(m->health + 20 > WOLF_HEALTH ? WOLF_HEALTH : m->health + 20);
         } else if (m->flags & MF_TAMED) {
             m->flags ^= MF_SIT;
             m->foe = 0; m->extra &= (uint8_t)~MX_PATH;
@@ -1036,8 +1037,8 @@ static void mob_fire(World *w, Sim *s, Mob *m)
     if (m->b.in_water == LIQ_LAVA) *burn = 600;
     if (fire) {
         if (*burn < 300) *burn = 300;
-        if (m->age % 10 == 0) { m->hurt = 0; mob_damage(s, m, 1, 0, 0, 0); }
-    } else if (*burn && m->b.in_water != LIQ_LAVA && !(--*burn % 20)) { m->hurt = 0; mob_damage(s, m, 1, 0, 0, 0); }
+        if (m->age % 10 == 0) { m->hurt = 0; mob_damage(s, m, BURN_HURT, 0, 0, 0); }
+    } else if (*burn && m->b.in_water != LIQ_LAVA && !(--*burn % 20)) { m->hurt = 0; mob_damage(s, m, BURN_HURT, 0, 0, 0); }
     if (m->health && *burn) m->flags |= MF_BURNING;
 }
 
@@ -1564,7 +1565,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         in.jump = m->b.in_water == LIQ_WATER && water_above && (m->fuse == 1 || (m->fuse == 2 && m->age % 3 == 0));
         if (m->b.in_water != LIQ_WATER) in.fwd = 0;
         body_move(w, &m->b, &in, hw, h, speed);
-        if (m->b.in_water != LIQ_WATER && m->age % 20 == 0) { m->hurt = 0; mob_damage(s, m, 1, 0, 0, 0); if (!m->health) return ev; }
+        if (m->b.in_water != LIQ_WATER && m->age % 20 == 0) { m->hurt = 0; mob_damage(s, m, 5, 0, 0, 0); if (!m->health) return ev; }
     } else {
         walk = in.fwd;
         if (walk) {                                     /* a block in the way: jump it, or climb it (spiders) */
@@ -1620,11 +1621,11 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             && sim_bed_time(s) == 0 && sim_rain_at(w, s, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z)) != 1) {   /* 0.9: rain puts it out; a thunderstorm is too dark */
             m->flags |= MF_BURNING;
             m->hurt = 0;
-            mob_damage(s, m, 2, 0, 0, 0);
+            mob_damage(s, m, 10, 0, 0, 0);
             if (!m->health) return ev;
         }
     }
-    if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0 && m->kind != MOB_GHAST && m->kind != MOB_PIGMAN) { m->hurt = 0; mob_damage(s, m, 4, 0, 0, 0); }
+    if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0 && m->kind != MOB_GHAST && m->kind != MOB_PIGMAN) { m->hurt = 0; mob_damage(s, m, LAVA_HURT, 0, 0, 0); }
     if (m->health) mob_fire(w, s, m);                   /* 0.9 */
     return ev;
 }
@@ -1765,7 +1766,7 @@ static void frost_after(World *w, Sim *s, Mob *m)
     int hot;
     if (m->age % 20 == 0) m->timer = (uint16_t)hot_land(w, x, z);   /* the land looked up once a second (timer: 1 hot) */
     hot = m->timer == 1;
-    if (m->age % 20 == 0 && hot) { m->hurt = 0; mob_damage(s, m, 1, 0, 0, 0); return; }   /* it melts */
+    if (m->age % 20 == 0 && hot) { m->hurt = 0; mob_damage(s, m, 5, 0, 0, 0); return; }   /* it melts */
     if (!hot && m->b.on_ground && world_get(w, x, y, z) == B_AIR && BLOCKS[g].solid && BLOCKS[g].opaque && BLOCKS[g].shape == SHAPE_CUBE
         && g != B_ICE && g != B_PACKED_ICE)
         sim_set_block(w, s, x, y, z, B_SNOW_LAYER);   /* its trail */
@@ -1889,7 +1890,7 @@ static void spawn_try(World *w, Sim *s, int group)
         if (BASE_LAND(b) == BIOME_DESERT || b == LAND_BADLANDS || b == LAND_WOODED_BADLANDS || b == LAND_ERODED_BADLANDS) mk = MK_DESERT;
         else if (biome_snowy(b)) mk = MK_SNOW;
         if (kind == MOB_VAMPIRE && sim_difficulty(s) == DIFF_HARD && sim_rand(s) % 20 == 0) mk = MK_ELDER;   /* the rare Elder */
-        if (mk == MK_ELDER) m->health = 40;
+        if (mk == MK_ELDER) m->health = ELDER_HEALTH;
         m->extra = (uint8_t)((m->extra & ~0x30) | mk << 4);
     }
 }
