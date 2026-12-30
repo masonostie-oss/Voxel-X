@@ -83,6 +83,7 @@ typedef struct {
     void (*set_fullscreen)(int on);
     int  (*is_fullscreen)(void);
     void (*set_vsync)(int on);
+    void (*open_folder)(const char *path);   /* 1.9.7: shows a folder in the system's file window, or NULL */
 } Platform;
 
 /* 0.9: a note floating up from a note block or a playing jukebox, in its pitch's colour (0..31 a channel) */

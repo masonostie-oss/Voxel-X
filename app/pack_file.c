@@ -355,6 +355,22 @@ static void read_txt(Pack *p, const char *t, size_t n)
     }
 }
 
+/* pack_peek: only these pictures are opened */
+static const int *peek;
+static int peek_n;
+static int skipped(Pack *p, const char *name)
+{
+    char base[48];
+    size_t l = strlen(name);
+    int pic, i;
+    if (!peek || l < 5 || l - 4 >= sizeof(base)) return 0;
+    memcpy(base, name, l - 4); base[l - 4] = 0;
+    if ((pic = pic_find(base)) < 0) return 0;
+    for (i = 0; i < peek_n; i++) if (peek[i] == pic) return 0;
+    p->n++;
+    return 1;
+}
+
 /* one file of a pack by its name inside it. 0: it's broken, and why is in err */
 static int one_file(Pack *p, const char *name, const uint8_t *d, size_t n, char err[PACK_ERR])
 {
@@ -404,6 +420,7 @@ static int from_folder(Pack *p, const char *path, char err[PACK_ERR])
             if (snprintf(full, sizeof(full), "%s/%s%s", path, SUB[k], e->d_name) >= (int)sizeof(full)
                 || snprintf(name, sizeof(name), "%s%s", SUB[k], e->d_name) >= (int)sizeof(name)) continue;
             if (is_folder(full)) continue;
+            if (skipped(p, name)) continue;
             b = read_all(full, PNG_BYTES, &n);
             if (!b) { snprintf(err, PACK_ERR, "%.40s can't be read, or is too large", e->d_name); closedir(d); return 0; }
             total += n;
@@ -471,6 +488,7 @@ static int from_zip(Pack *p, const char *path, char err[PACK_ERR])
                 size_t l = strlen(in);
                 if (memcmp(name, in_dir, root)) continue;
                 if (strcmp(in, "pack.txt") && (l < 5 || strcmp(in + l - 4, ".png"))) continue;
+                if (skipped(p, in)) continue;
                 if (off > n - 30 || le32(z + off) != 0x04034B50) goto done;
                 i = (size_t)off + 30 + le16(z + off + 26) + le16(z + off + 28);
                 if (i > n || packed > n - i) goto done;
@@ -515,6 +533,15 @@ Pack *pack_open(const char *path, char err[PACK_ERR])
         return NULL;
     }
     err[0] = 0;
+    return p;
+}
+
+Pack *pack_peek(const char *path, const int *want, int n, char err[PACK_ERR])
+{
+    Pack *p;
+    peek = want; peek_n = n;
+    p = pack_open(path, err);
+    peek = NULL;
     return p;
 }
 

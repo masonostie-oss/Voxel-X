@@ -68,6 +68,8 @@ int  retro_pic(int pic, uint16_t out[64]);
 
 /* pack_file.c. path is a folder or a .zip. NULL if the pack can't be used, with why in plain words in err */
 Pack *pack_open(const char *path, char err[PACK_ERR]);
+/* only the n pictures in want, for a list of packs; the rest are counted, not opened */
+Pack *pack_peek(const char *path, const int *want, int n, char err[PACK_ERR]);
 void  pack_free(Pack *p);
 /* writes a whole pack of the look (LOOK_PACK: p) into the new folder dir, ready to draw over; 0 with why in err */
 int   pack_write(const char *dir, const char *name, int look, const Pack *p, char err[PACK_ERR]);
