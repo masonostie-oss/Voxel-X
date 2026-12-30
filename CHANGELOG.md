@@ -16,6 +16,9 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **Changing tools in the middle of a block** starts it over, at the new tool's speed.
 - **A piston** never pushes you into a wall.
 - **Sugar cane and cactus** deep down stop at three blocks as well.
+- **A portal that opens on a grave** spills everything in it; armor and the last pockets used to be lost.
+- **Chests are full the moment you arrive** through a portal or wake at a far bed; they could look empty for half a second.
+- **A button** never springs back early, and **a boat** never goes into a wall.
 - Replays from earlier builds of 1.9.8 don't play in this one.
 
 ### 1.9.8, tools, armor and ores (built, not on main yet)

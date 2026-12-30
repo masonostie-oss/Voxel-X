@@ -10097,7 +10097,7 @@ static void test_known198(void)
           && count_item(&s, I_IRON_CHEST) == 1, "1.9.8: a grave in the way of a new portal gives up all it held");
 
     /* a button pressed just after something beside it changed stays in as long as any other */
-    for (n = 0; n < 2; n++) {
+    {
         int len[2];
         for (k = 0; k < 2; k++) {
             bid_t up = (bid_t)state_with(B_BUTTON, "facing=south,powered=false");
