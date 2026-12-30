@@ -985,7 +985,7 @@ typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2
 #define ARROW_MAX 16
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };   /* 16 and 32: mob.c's own */
 #define MS_PENNED 0x80                 /* 1.5: in size (a slime's alone), an animal in a pen: kept when you go far */
-enum { MX_SADDLE = 1, MX_PATH = 2, MX_STRIPED = 8 };   /* 1.7.6: a jungle spider */
+enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4 /* unused since 1.8.3; Studio-X names it */, MX_STRIPED = 8 };   /* 1.7.6: a jungle spider */
 /* 1.8.3: a zombie's, skeleton's or Vampire's kind, in extra bits 4..5: dusty in deserts, pale in snow, and the Elder Vampire */
 enum { MK_PLAIN, MK_DESERT, MK_SNOW, MK_ELDER };
 #define MONSTER_KIND(m) (((m)->extra >> 4) & 3)
