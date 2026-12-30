@@ -386,7 +386,7 @@ int g6_biome(uint64_t seed, int32_t x, int32_t z)
 int g6_grid_biome(uint64_t seed, int32_t gx, int32_t gz)
 {
     GPt g = grid_point(seed, gx, gz);
-    if (G12) { int H = (g.h16 + 8) >> 4; return g6_land_fit(g12_land(g.temp, g.rain, g.cont, H, g.mt, g.ero, g.var, g.var2, g.ts), g.ts); }   /* 1.9.8 */
+    if (G12) { int H = (g.h16 + 8) >> 4; return g12_fit(g12_land(g.temp, g.rain, g.cont, H, g.mt, g.ero, g.var, g.var2, g.ts), g.ts); }   /* 1.9.8 */
     if (G10) return g6_land_fit(land10(g.temp, g.rain, g.ero, g.cont, (g.h16 + 8) >> 4, g.amp16, g.var, g.var2), g.ts);   /* 1.7.2 */
     return g6_climate_biome(g.temp, g.rain);
 }
@@ -549,7 +549,7 @@ static void find_trees(Col *k, uint64_t seed)
             {
                 uint32_t s2 = (s ^ (s >> 15)) * 2246822519u;    /* a hash of its own for these choices */
                 if (LANDS[r.biome].mix == MIX_PINE && pick(s2 >> 16, 3) == 0)   /* 1.7.5: giants in the old forests, */
-                    t15 = r.biome == LAND_OLD_PINE ? TS_GIANT_PINE : TS_GIANT_SPRUCE;
+                    t15 = r.biome == LAND_GIANT_TAIGA ? (s2 >> 24 & 3) == 0 ? TS_TALL_PINE : TS_TALL_SPRUCE : r.biome == LAND_OLD_PINE ? TS_GIANT_PINE : TS_GIANT_SPRUCE;
                 if (LANDS[r.biome].mix == MIX_PINE && pick(s2 >> 16, 3) == 1 && pick(s2, 5) == 0) t15 = TS_BOULDER;   /* mossy boulders, */
                 else if ((t15 < 0 || t15 == TS_JUNGLE) && pick(s2, 14) == 13 && LANDS[r.biome].mix != MIX_ACACIA && LANDS[r.biome].mix != MIX_DARK)
                 t15 = kind == TK_BIRCH ? TS_FALLEN_BIRCH : kind == TK_SPRUCE ? TS_FALLEN_SPRUCE   /* and now and then a fallen tree */
@@ -699,8 +699,8 @@ static bid_t flower10(uint64_t seed, int b, int32_t X, int32_t Z, uint32_t r)
     case BIOME_PLAINS: case LAND_SUNFLOWER_PLAINS:      /* tulips grow in patches of one colour */
         if (pn2(seed, X, Z, 4, S_PATCH + 3) > 9000) return (bid_t)(B_RED_TULIP + (h3(seed, X >> 4, 17, Z >> 4, S_PATCH) & 3));
         USE(PLAIN); break;
-    case BIOME_FOREST: case LAND_BIRCH_FOREST: case LAND_TALL_BIRCH: case LAND_DARK_FOREST: USE(WOOD); break;
-    case LAND_WINDSWEPT_HILLS: case LAND_GRAVELLY_HILLS: case LAND_WINDSWEPT_FOREST: USE(HILL); break;
+    case BIOME_FOREST: case LAND_BIRCH_FOREST: case LAND_TALL_BIRCH: case LAND_DARK_FOREST: case LAND_SEASONAL: USE(WOOD); break;
+    case LAND_WINDSWEPT_HILLS: case LAND_GRAVELLY_HILLS: case LAND_WINDSWEPT_FOREST: case LAND_GREEN_TAIGA: USE(HILL); break;
     default: break;
     }
 #undef USE
@@ -719,7 +719,7 @@ static bid_t tall10(int b, uint32_t r, int what)   /* what: 0 tall grass, 1 fern
         return B_AIR;
     }
     if (what == 1) {
-        int old = b == LAND_OLD_PINE || b == LAND_OLD_SPRUCE;
+        int old = b == LAND_OLD_PINE || b == LAND_OLD_SPRUCE || b == LAND_GIANT_TAIGA;
         if (BASE(b) == BIOME_TAIGA || BASE(b) == BIOME_RAINFOREST) return q < (old ? 5 : 2) ? B_LARGE_FERN : B_AIR;
         return B_AIR;
     }

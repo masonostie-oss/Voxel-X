@@ -1699,7 +1699,7 @@ static int land_animal(int b, int kind, uint32_t r)
 static int wolf_coat_of(int b)
 {
     if (land_of(b)->flags & LF_SNOWY) return b == LAND_OLD_PINE || b == LAND_OLD_SPRUCE ? 2 : 1;
-    if (b == LAND_OLD_PINE || b == LAND_OLD_SPRUCE) return 2;
+    if (b == LAND_OLD_PINE || b == LAND_OLD_SPRUCE || b == LAND_GIANT_TAIGA) return 2;
     if (BASE_LAND(b) == BIOME_SAVANNA) return 4;
     if (BASE_LAND(b) == BIOME_FOREST || BASE_LAND(b) == BIOME_SEASONAL_FOREST || BASE_LAND(b) == BIOME_TAIGA) return 3;
     return 0;

@@ -287,7 +287,8 @@ bid_t tall_upper(bid_t b);                                                      
 enum { TS_JUNGLE, TS_JUNGLE_BIG, TS_ACACIA, TS_DARK_OAK, TS_DARK_OAK_BIG,
        TS_GIANT_SPRUCE, TS_GIANT_PINE,                 /* 1.7.5: on 2 by 2 trunks, in old spruce and pine forests (and four saplings) */
        TS_FALLEN_OAK, TS_FALLEN_BIRCH, TS_FALLEN_SPRUCE, TS_FALLEN_JUNGLE,   /* 1.7.5: a log on its side by its stump */
-       TS_ICE_SPIKE, TS_BOULDER };                     /* 1.7.5: not trees, but placed as trees are */
+       TS_ICE_SPIKE, TS_BOULDER,                       /* 1.7.5: not trees, but placed as trees are */
+       TS_TALL_SPRUCE, TS_TALL_PINE };                 /* 1.9.8: the giants again, their tops grown over (terrain 12) */
 enum { TP_LEAF, TP_LOG, TP_BRANCH, TP_ROOT };
 typedef void (*TreePut)(void *ctx, int x, int y, int z, bid_t id, int how);
 void tree_shape(int kind, uint32_t r, int x, int h, int z, TreePut put, void *ctx);   /* h: the ground under it */
@@ -606,7 +607,9 @@ enum { LAND_MEADOW = BIOME_ALL, LAND_SUNFLOWER_PLAINS, LAND_FLOWER_FOREST, LAND_
        LAND_BADLANDS, LAND_WOODED_BADLANDS, LAND_ERODED_BADLANDS, LAND_SNOWY_TAIGA, LAND_OLD_PINE, LAND_OLD_SPRUCE,
        LAND_ICE_SPIKES, LAND_GROVE, LAND_SNOWY_SLOPES, LAND_WINDSWEPT_HILLS, LAND_GRAVELLY_HILLS, LAND_WINDSWEPT_FOREST,
        LAND_JAGGED_PEAKS, LAND_FROZEN_PEAKS, LAND_STONY_PEAKS, LAND_SNOWY_BEACH, LAND_STONY_SHORE, LAND_FROZEN_RIVER,
-       LAND_MUSHROOM_FIELDS, LAND_ALL };
+       LAND_MUSHROOM_FIELDS,
+       LAND_GREEN_TAIGA, LAND_GIANT_TAIGA, LAND_SEASONAL, LAND_GLACIER,   /* 1.9.8: terrain 12's own */
+       LAND_ALL };
 /* 1.7.2: the trees a land grows (terrain 10): Beta's lands keep their own ways (MIX_BETA) */
 enum { MIX_BETA, MIX_OAK, MIX_FOREST, MIX_BIRCH, MIX_TALL_BIRCH, MIX_DARK, MIX_JUNGLE, MIX_BAMBOO, MIX_ACACIA, MIX_SPRUCE,
        MIX_PINE, MIX_MIXED };
@@ -624,6 +627,8 @@ typedef struct {
 } Land;
 extern const Land LANDS[LAND_ALL];
 const Land *land_of(int b);           /* any number: an unknown one is the Plains */
+int  land_home(int b);                /* 1.9.8: the big land that terrain 12 counts this one a patch of (itself if it is one) */
+const char *land_name(int b);         /* 1.9.8: that big land's name */
 int  biome_snowy(int b);                                          /* 0.9.5: snow falls and still water freezes */
 int  biome_dry(int b);                                            /* 0.9.5: no rain or snow */
 int  biome_wolves(int b);                                         /* 0.9.5: wolves can spawn */

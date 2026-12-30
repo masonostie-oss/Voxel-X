@@ -4450,6 +4450,8 @@ static uint16_t biome_col(int b)
     case BIOME_SNOWY: case BIOME_TUNDRA: case BIOME_ICE_DESERT: return COL(28, 29, 30);
     case BIOME_TAIGA: return COL(14, 20, 16);
     case BIOME_FOREST: case BIOME_SEASONAL_FOREST: return COL(7, 15, 5);
+    case LAND_GREEN_TAIGA: return COL(8, 15, 9);        /* 1.9.8: terrain 12's own */
+    case LAND_SEASONAL: return COL(18, 15, 5);
     case BIOME_RAINFOREST: return COL(5, 17, 4);
     case BIOME_SWAMP: return COL(10, 13, 7);
     case BIOME_SAVANNA: return COL(20, 20, 9);
@@ -4469,8 +4471,8 @@ static uint16_t biome_col(int b)
     case LAND_BADLANDS: case LAND_ERODED_BADLANDS: return COL(24, 13, 6);
     case LAND_WOODED_BADLANDS: return COL(20, 14, 7);
     case LAND_SNOWY_TAIGA: return COL(20, 24, 23);
-    case LAND_OLD_PINE: case LAND_OLD_SPRUCE: return COL(11, 15, 9);
-    case LAND_ICE_SPIKES: return COL(22, 27, 30);
+    case LAND_OLD_PINE: case LAND_OLD_SPRUCE: case LAND_GIANT_TAIGA: return COL(11, 15, 9);
+    case LAND_ICE_SPIKES: case LAND_GLACIER: return COL(22, 27, 30);
     case LAND_GROVE: return COL(24, 27, 26);
     case LAND_SNOWY_SLOPES: case LAND_JAGGED_PEAKS: return COL(29, 30, 31);
     case LAND_FROZEN_PEAKS: return COL(23, 26, 30);

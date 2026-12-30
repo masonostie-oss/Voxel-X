@@ -86,7 +86,7 @@ int g12_cool(int H) { return H > 104 ? (H - 104) * 6 : 0; }     /* high ground i
 void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
 {
     int32_t X = gx * 4, Z = gz * 4, nx = X >> 4, nz = Z >> 4, fx = gx & 3, fz = gz & 3, v[N_ALL];
-    int32_t wx, wz, cont, ero, hill, riv, h16, L, e, a, a16, rug, m = 0, mt, sw, t, r, belt, foot, near, cliff, w, lm, flat;
+    int32_t wx, wz, cont, ero, hill, riv, h16, L, e, a, a16, rug, m = 0, mt, sw, t, r, q, belt, foot, near, cliff, w, lm, flat;
     const Node *n00 = node(seed, nx, nz), *n10 = fx ? node(seed, nx + 1, nz) : n00;
     const Node *n01 = fz ? node(seed, nx, nz + 1) : n00, *n11 = !fz ? n10 : !fx ? n01 : node(seed, nx + 1, nz + 1);
     int i;
@@ -101,10 +101,12 @@ void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
     if (near > 0)
         cont += ((PM(M_COAST0, wx, wz, 7, S_COAST) / 6 + PM(M_COAST1, X, Z, 6, S_COAST + 1) / 16 + PM(M_COAST2, X, Z, 5, S_COAST + 2) / 40) * near) >> 8;
 
-    r = 500 + (((v[N_RAIN] + ((PM(M_RAIN, X, Z, 7, S_RAIN + 1) * 85) >> 8)) * 7) >> 8) + PM(M_REDGE, X, Z, 5, S_EDGE + 1) / 450;
+    q = PM(M_RAIN, X, Z, 7, S_RAIN + 1);
+    r = 500 + (((v[N_RAIN] + ((q * 85) >> 8)) * 7) >> 8) + PM(M_REDGE, X, Z, 5, S_EDGE + 1) / 450;
     /* how much this is a plain: where neither dry nor wet, which is where the climate puts the grassland */
     a = r - 400; if (a < 0) a = -a;
     flat = fade(clampi(((300 - a) * 380) >> 8, 0, 256));
+    r -= (((q * 55) >> 8) * 7) >> 8;                          /* the lands take less of the quick part, so they run wider */
 
     hill = PM(M_HILL0, X, Z, 7, S_HILL) + PM(M_HILL1, X, Z, 6, S_HILL + 1) / 2;   /* as terrain 9's: broad, their tops level off */
     a = hill < 0 ? -hill : hill;
@@ -165,7 +167,7 @@ void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
     if (h16 > 224 * 16) h16 = 224 * 16;
 
     /* climate, without the height's cold: that goes by each column's own height */
-    t = 540 + (((v[N_TEMP] + ((PM(M_TEMP, X, Z, 7, S_TEMP + 1) * 85) >> 8)) * 7) >> 8) + PM(M_TEDGE, X, Z, 5, S_EDGE) / 450;
+    t = 540 + (((v[N_TEMP] + ((PM(M_TEMP, X, Z, 7, S_TEMP + 1) * 30) >> 8)) * 7) >> 8) + PM(M_TEDGE, X, Z, 5, S_EDGE) / 450;
     o->ts = (int16_t)clampi(540 + ((v[N_TEMP] * 7) >> 8), -2000, 2000);
     a = t - g12_cool(h16 >> 4);
     sw = (clampi(((r - 700) * 51) >> 4, 0, 256) * clampi(((a - 330) * 41) >> 3, 0, 256)) >> 8;   /* swamps are flat */
@@ -207,8 +209,11 @@ void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
     o->rain = (int16_t)clampi(r, -200, 1200);
 }
 
-/* the lands, as terrain 10's (gen6.c's land10), but for the mountains: heights by how far into them the spot is, and
- * the badlands' clay carries on up their mountainsides and under the edges of the dry lands beside them */
+/* the lands: the blueprint's, fewer and bigger than terrain 10's, with the old ones left as patches in them. Heat and rain
+ * choose the land, the height and how far into the mountains the spot is lift it to crags and peaks; var (patches about
+ * 128 blocks across) picks what grows where inside it, and var2 (about 1,000) only parts the Dark Forest from the Forest
+ * and the badlands from the desert, whose clay carries on up their mountainsides and under the edges of the dry lands
+ * beside them. Snow lies below 330, a green taiga up to 430, so the cold comes on by steps */
 int g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2, int ts)
 {
     int t = t0 - g12_cool(H), b = g6_climate_biome(t, r), hot = t0 >= 760 && ts >= 620;
@@ -222,32 +227,37 @@ int g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2,
         if (t < 330 && t0 < 550) return r >= 500 ? LAND_GROVE : LAND_SNOWY_SLOPES;
         if (t < 330) return LAND_WINDSWEPT_HILLS;
         if (b == BIOME_SAVANNA || b == BIOME_DESERT) return LAND_WINDSWEPT_SAVANNA;
-        return r > 600 ? LAND_WINDSWEPT_FOREST : var2 > 9000 ? LAND_GRAVELLY_HILLS : LAND_WINDSWEPT_HILLS;
+        return r > 600 ? LAND_WINDSWEPT_FOREST : var > 9000 ? LAND_GRAVELLY_HILLS : LAND_WINDSWEPT_HILLS;
     }
     if (H >= 104 && mt > 60 && t >= 330 && b != BIOME_DESERT && b != BIOME_SWAMP)
         return b == BIOME_SAVANNA ? LAND_WINDSWEPT_SAVANNA : r > 600 ? LAND_WINDSWEPT_FOREST : LAND_WINDSWEPT_HILLS;
+    if (t >= 330 && t < 430 && r >= 450) return var > 9000 ? LAND_GIANT_TAIGA : LAND_GREEN_TAIGA;
+    if (r >= 750 && t >= 430 && t < 780) b = BIOME_SWAMP;
     switch (b) {
-    case BIOME_ICE_DESERT: return var > 11000 ? LAND_ICE_SPIKES : b;
-    case BIOME_TAIGA:
-        if (t < 230) return LAND_SNOWY_TAIGA;
-        return var2 > 8000 ? (var > 0 ? LAND_OLD_SPRUCE : LAND_OLD_PINE) : b;
+    case BIOME_ICE_DESERT: return var > 9000 ? LAND_ICE_SPIKES : LAND_GLACIER;
+    case BIOME_TUNDRA: return b;
+    case BIOME_TAIGA: return var > 11000 ? BIOME_TUNDRA : LAND_SNOWY_TAIGA;   /* open clearings */
     case BIOME_PLAINS:
-        if (H > 97 && var > 6000) return LAND_MEADOW;
+        if (H > 95) return LAND_MEADOW;                  /* the uplands */
         return var < -11000 ? LAND_SUNFLOWER_PLAINS : b;
     case BIOME_FOREST:
-        if (var > 10000) return LAND_FLOWER_FOREST;
-        if (var2 > 9000) return LAND_DARK_FOREST;
-        if (var2 < -9000) return var < -4000 ? LAND_TALL_BIRCH : LAND_BIRCH_FOREST;
-        return b;
-    case BIOME_SEASONAL_FOREST: return var2 < -10000 ? LAND_BIRCH_FOREST : b;
+        if (var2 > 6000) return LAND_DARK_FOREST;
+        return var > 10000 ? LAND_FLOWER_FOREST : var < -14500 ? LAND_TALL_BIRCH : var < -11000 ? LAND_BIRCH_FOREST : b;
+    case BIOME_SEASONAL_FOREST: return var < -12000 ? LAND_BIRCH_FOREST : LAND_SEASONAL;
     case BIOME_SAVANNA:
-        if (t < 620) return BIOME_PLAINS;
+        if (t < 620) return H > 95 ? LAND_MEADOW : BIOME_PLAINS;
         return H >= 97 && mt < 40 ? LAND_SAVANNA_PLATEAU : b;
-    case BIOME_RAINFOREST:
-        if (r < 830) return LAND_SPARSE_JUNGLE;
-        return var2 > 7000 ? LAND_BAMBOO_JUNGLE : var2 < -4000 ? b : LAND_JUNGLE;
+    case BIOME_RAINFOREST: return r < 830 ? LAND_SPARSE_JUNGLE : var > 8000 ? LAND_BAMBOO_JUNGLE : LAND_JUNGLE;
     default: return b;
     }
+}
+
+/* snow only where the slow heat is cold and hot lands only where it is hot (as g6_land_fit), in terrain 12's own lands */
+int g12_fit(int b, int ts)
+{
+    if ((LANDS[b].flags & LF_SNOWY) && ts >= 470 && LANDS[b].base == BIOME_TAIGA) return LAND_GREEN_TAIGA;
+    b = g6_land_fit(b, ts);
+    return b == BIOME_SEASONAL_FOREST ? LAND_SEASONAL : b;
 }
 
 #define BLEND(f) (((g00->f * (4 - fx) + g10->f * fx) * (4 - fz) + (g01->f * (4 - fx) + g11->f * fx) * fz) >> 4)
@@ -302,9 +312,9 @@ void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, cons
         o->biome = BLEND(ero) < -4000 ? LAND_STONY_SHORE : o->temp < 330 ? LAND_SNOWY_BEACH : BIOME_BEACH;
     else {
         o->biome = g12_land(t0, r, cont, H, BLEND(mt), BLEND(ero), BLEND(var), var2, ts);
-        if (o->biome == BIOME_SWAMP && H > SEA12 + 8) o->biome = BIOME_FOREST;
+        if (o->biome == BIOME_SWAMP && H > SEA12 + 8) o->biome = var2 > -3000 ? LAND_DARK_FOREST : BIOME_FOREST;   /* wet, but too high for a swamp */
     }
-    o->biome = g6_land_fit(o->biome, ts);
+    o->biome = g12_fit(o->biome, ts);
     if (o->biome == LAND_FROZEN_RIVER && H < SEA12) o->cold = 255;   /* plain ice, as ever */
 }
 
@@ -343,7 +353,12 @@ void g12_surface(uint64_t seed, int32_t X, int32_t Z, int H, int b, int slope, i
         break;
     case LAND_STONY_SHORE: top = under = B_STONE; break;
     case LAND_MUSHROOM_FIELDS: top = B_MYCELIUM; break;
-    case LAND_ICE_SPIKES: top = B_SNOW; break;
+    case LAND_ICE_SPIKES: top = B_SNOW; under = B_PACKED_ICE; ud = 4; break;
+    case LAND_GLACIER:                                  /* packed ice under snow, swept bare in streaks and on its steps */
+        if (cliff && slope >= 80) { top = under = B_STONE; break; }
+        n = PM(M_SOIL, X, Z, 3, S_SOIL);
+        top = cliff || loose || n > 6500 ? B_PACKED_ICE : B_SNOW; under = B_PACKED_ICE; ud = 6;
+        break;
     case LAND_FROZEN_PEAKS:                             /* snow, with packed ice where the wind scoured it, crags of stone */
         m = PM(M_SOIL1, X, Z, 2, S_SOIL + 1);
         if (cliff) { top = under = B_STONE; break; }
@@ -370,10 +385,12 @@ void g12_surface(uint64_t seed, int32_t X, int32_t Z, int H, int b, int slope, i
         }
         if (H > 138 && n + (H - 156) * 700 > 0) { top = under = n > 7000 && rock == ROCK_STONE ? B_GRAVEL : stone; break; }   /* bare heights */
         switch (b) {
-        case LAND_OLD_PINE: case LAND_OLD_SPRUCE:      /* the forest floor: podzol, worn bare in places */
+        case LAND_GIANT_TAIGA:                          /* the forest floor: podzol, worn bare in places */
             top = n > 9000 ? B_COARSE_DIRT : PM(M_SOIL1, X, Z, 2, S_SOIL + 1) < 6000 ? B_PODZOL : B_GRASS;
             break;
         case LAND_BAMBOO_JUNGLE: if (n > 3000) top = B_PODZOL; break;
+        case LAND_GREEN_TAIGA: if (n > 8000) top = B_PODZOL; break;
+        case LAND_SEASONAL: if (n > 11000) top = B_COARSE_DIRT; break;
         case LAND_GRAVELLY_HILLS: if (n > -3000) top = under = B_GRAVEL; break;
         case LAND_WINDSWEPT_HILLS: case LAND_WINDSWEPT_FOREST: if (n > 12000) top = under = B_STONE; break;
         case LAND_WINDSWEPT_SAVANNA: if (n > 6000) top = B_COARSE_DIRT; break;
