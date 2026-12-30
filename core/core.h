@@ -576,6 +576,8 @@ int  gen_section_step(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bi
 int  gen_section(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);   /* 0.9.4: nonzero if it may hold a light-giving block */
 int  gen_height(uint64_t seed, int32_t x, int32_t z);              /* version 1 ground height */
 int  gen_surface(uint64_t seed, int gen, int32_t x, int32_t z);    /* ground height for that version */
+int  gen_top(uint64_t seed, int gen, int32_t x, int32_t z, int *ice);   /* 1.9.8: the highest thing you'd see from above there, trees and
+                                       * plants aside: the ground, the sea, or what floats on it (ice: 0 none, 1 flat, 2 snowed over or an iceberg) */
 enum { BIOME_PLAINS, BIOME_FOREST, BIOME_DESERT, BIOME_SNOWY, BIOME_MOUNTAINS, BIOME_OCEAN, BIOME_COUNT };
 int  gen_biome(uint64_t seed, int32_t x, int32_t z);              /* version 2 biome */
 /* 0.9.5: terrain 6's Beta biomes, after the five it shares with version 2 (plains, forest, desert, mountains and ocean;

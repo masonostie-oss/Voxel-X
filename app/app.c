@@ -1292,11 +1292,30 @@ static void smooth_apply(void)
         for (sy = W_SY0(&A.w); sy < W_SY1(&A.w); sy++) A.w.cols[i].sec[sy]->dirty = 1;
 }
 
+/* where a new world begins: the first dry land east of the middle. 1.9.8: in terrain 12 it is fairly level and not up
+ * a mountain, so nobody starts out on a cliff */
+static int32_t start_x(uint64_t seed, int gen)
+{
+    int32_t x = 8, dry = -1;
+    int i, k;
+    for (i = 0; i < 200; i++, x += 16) {
+        int h = gen_surface(seed, gen, x, 8), lo = h, hi = h;
+        if (h <= SEA_LEVEL) continue;
+        if (gen < 12) return x;
+        if (dry < 0) dry = x;
+        for (k = 0; k < 4; k++) {
+            int q = gen_surface(seed, gen, x + (k == 0) * 6 - (k == 1) * 6, 8 + (k == 2) * 6 - (k == 3) * 6);
+            if (q < lo) lo = q;
+            if (q > hi) hi = q;
+        }
+        if (h < 100 && hi - lo <= 4 && lo >= SEA_LEVEL) return x;
+    }
+    return dry >= 0 ? dry : x;
+}
+
 static void spawn(uint64_t seed, int gen, Player *p)
 {
-    int32_t x = 8, z = 8;
-    int i;
-    for (i = 0; i < 200 && gen_surface(seed, gen, x, z) <= SEA_LEVEL; i++) x += 16;
+    int32_t x = start_x(seed, gen), z = 8;
     memset(p, 0, sizeof(*p));
     p->x = FXI(x) + 2048;
     p->z = FXI(z) + 2048;
@@ -4336,15 +4355,19 @@ static void smap_step(int rows)
         smap->gen = -1;
     }
     if (smap->gen != gen || smap->seed != A.new_seed) {
-        smap->gen = gen; smap->seed = A.new_seed; smap->row = 0; smap->sx = 8;
-        for (i = 0; i < 200 && gen_surface(A.new_seed, gen, smap->sx, 8) <= SEA_LEVEL; i++) smap->sx += 16;
+        smap->gen = gen; smap->seed = A.new_seed; smap->row = 0; smap->sx = start_x(A.new_seed, gen);
     }
     for (k = 0; k < rows && smap->row < SMAP_N; k++, smap->row++)
         for (i = 0; i < SMAP_N; i++) {
             int32_t x = smap->sx + (i - SMAP_N / 2) * SMAP_STEP, z = 8 + (smap->row - SMAP_N / 2) * SMAP_STEP;
             int h = gen_surface(A.new_seed, gen, x, z), up = smap->row ? smap->h[i] : h;
             uint16_t c;
-            if (h <= SEA_LEVEL) c = shade(COL(6, 11, 25), h < SEA_LEVEL - 8 ? -3 : h < SEA_LEVEL - 3 ? 0 : 3);
+            if (h <= SEA_LEVEL) {
+                int ice = 0;
+                if (gen >= 12) gen_top(A.new_seed, gen, x, z, &ice);   /* 1.9.8: frozen seas, and what lies on them */
+                c = ice ? ice > 1 ? COL(29, 30, 31) : COL(18, 23, 30)
+                    : shade(COL(6, 11, 25), h < SEA_LEVEL - 8 ? -3 : h < SEA_LEVEL - 3 ? 0 : 3);
+            }
             else {
                 c = biome_col(gen_biome_at(A.new_seed, gen, x, z));
                 if (h > 96) c = shade(c, 3);

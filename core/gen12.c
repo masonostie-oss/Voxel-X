@@ -84,7 +84,7 @@ int g12_cool(int H) { return H > 92 ? (H - 92) * 6 : 0; }     /* high ground is 
 void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
 {
     int32_t X = gx * 4, Z = gz * 4, nx = X >> 4, nz = Z >> 4, fx = gx & 3, fz = gz & 3, v[N_ALL];
-    int32_t wx, wz, cont, ero, hill, riv, h16, L, e, a, a16, rug, m = 0, mt, sw, t, r, belt, foot, near, cliff, w;
+    int32_t wx, wz, cont, ero, hill, riv, h16, L, e, a, a16, rug, m = 0, mt, sw, t, r, belt, foot, near, cliff, w, lm;
     const Node *n00 = node(seed, nx, nz), *n10 = fx ? node(seed, nx + 1, nz) : n00;
     const Node *n01 = fz ? node(seed, nx, nz + 1) : n00, *n11 = !fz ? n10 : !fx ? n01 : node(seed, nx + 1, nz + 1);
     int i;
@@ -121,15 +121,16 @@ void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
 
     /* mountains: long belts where a very slow noise crosses zero, foothills either side, passes where they dip.
      * A crest runs down the belt's middle, spurs lead off it, gullies run down between them */
-    rug = ((clampi(((-ero - 5500) * 37) >> 10, 0, 256)) * L) >> 8;
+    lm = clampi(((cont + 2200) * 70) >> 11, 0, 256);          /* they stand back from the sea */
+    rug = ((clampi(((-ero - 5500) * 37) >> 10, 0, 256)) * lm) >> 8;
     rug >>= 1;                                                /* lone mountains stay, lower */
     belt = v[N_BELT] < 0 ? -v[N_BELT] : v[N_BELT];
-    foot = belt < 9000 ? 256 - ((belt * 29) >> 10) : 0;
+    foot = belt < 10400 ? 256 - ((belt * 25) >> 10) : 0;
     if (foot) {
         int32_t k = fade(clampi(v[N_PASS] / 32 + 220, 0, 256));
-        int32_t bs = fade(clampi(256 - ((belt * 60) >> 10), 0, 256));
-        foot = (((fade(foot) * k) >> 8) * L) >> 8;
-        bs = (((bs * k) >> 8) * L) >> 8;
+        int32_t bs = fade(clampi(256 - ((belt * 46) >> 10), 0, 256));
+        foot = (((fade(foot) * k) >> 8) * lm) >> 8;
+        bs = (((bs * k) >> 8) * lm) >> 8;
         if (rug < bs) rug = bs;
     }
     if (foot < rug) foot = rug;
@@ -145,7 +146,7 @@ void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
             if (m > 256) m = 256;
             m = (rug * m) >> 8;
             g = PM(M_GULLY, X + (rd >> 9), Z - (rd >> 9), 5, S_GULLY); if (g < 0) g = -g;
-            h16 += (m * 166 * 16 + rug * 14 * 16) >> 8;
+            h16 += (m * 160 * 16 + rug * 18 * 16) >> 8;
             h16 -= (((g * 14) >> 11) * clampi(m + rug / 3, 0, 256)) >> 8;
         }
     }
@@ -180,7 +181,7 @@ void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
     w = clampi(150 + ((h16 - 66 * 16) >> 1), 150, 330) + (PM(M_WIDE, X, Z, 8, S_RWZ) >> 8);
     riv = (riv >> 3) * w >> 5;
     a = h16 > 70 * 16 ? (h16 - 70 * 16) >> 4 : 0;
-    o->vs = (int16_t)(1048576 / (790 + a * 34));              /* 1327 for the plains' valley */
+    o->vs = (int16_t)(1048576 / (790 + a * 46));              /* 1327 for the plains' valley */
 
     o->h16 = h16;
     o->cont = (int16_t)clampi(cont, -32000, 32000);
@@ -198,10 +199,9 @@ void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
 
 /* the lands, as terrain 10's (gen6.c's land10), but for the mountains: heights by how far into them the spot is, and
  * the badlands' clay carries on up their mountainsides and under the edges of the dry lands beside them */
-int g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2, int ts, int *rock)
+int g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2, int ts)
 {
-    int t = t0 - g12_cool(H), b = g6_climate_biome(t, r), hot = t0 >= 760 && ts >= 620, clay = hot && var2 > 5000 && r < 420;
-    *rock = clay ? ROCK_CLAY : hot && r < 340 ? ROCK_SAND : ROCK_STONE;
+    int t = t0 - g12_cool(H), b = g6_climate_biome(t, r), hot = t0 >= 760 && ts >= 620;
     if (cont < -5200 && H >= SEA_LEVEL)                   /* islands far out at sea: bare rock and snow in the cold ones */
         return t0 < 330 && ts < 470 ? LAND_SNOWY_SLOPES : LAND_MUSHROOM_FIELDS;
     if (hot && r < 320 && var2 > 6000 && H < 175)
@@ -247,7 +247,7 @@ void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, cons
 {
     int32_t h16 = BLEND(h16), riv = BLEND(riv), cont = BLEND(cont), amp16 = BLEND(amp16), land = h16, v;
     uint32_t j = h3(seed, x >> 1, 0, z >> 1, S_JIT);
-    int H, ts, t0;
+    int H, ts, t0 = BLEND(temp), r = BLEND(rain), var2 = BLEND(var2);
     v = riv < 0 ? -riv : riv;
     if (v < 8192) {                                       /* rivers: down to the sea, a valley either side */
         if (v < WC) {
@@ -269,21 +269,24 @@ void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, cons
     }
     o->amp16 = amp16;
     o->cont = cont;
-    t0 = BLEND(temp) + (int)(j & 31) - 16;                /* jitter: no smooth lines between lands */
-    o->temp = t0 - g12_cool(H);
-    o->rain = BLEND(rain) + (int)((j >> 5) & 31) - 16;
-    o->rock = ROCK_STONE;
     ts = BLEND(ts);
-    o->cold = H < SEA_LEVEL && !o->river && ts < 470 && o->temp < 370 ? clampi((372 - o->temp) >> 1, 1, 255) : 0;
+    /* the rock and the ice go by the climate itself; the lands get some jitter, so no smooth lines part them */
+    o->cold = H < SEA_LEVEL && !o->river && ts < 470 ? clampi((372 - t0) >> 1, 0, 255) : 0;
+    o->rock = t0 < 750 || ts < 620 ? ROCK_STONE : r < 420 && var2 > 5000 ? ROCK_CLAY : r < 340 ? ROCK_SAND : ROCK_STONE;
+    t0 += (int)(j & 31) - 16;
+    r += (int)((j >> 5) & 31) - 16;
+    o->temp = t0 - g12_cool(H);
+    o->rain = r;
     if (o->river) o->biome = o->temp < 330 ? LAND_FROZEN_RIVER : BIOME_RIVER;
     else if (H < SEA_LEVEL && cont < -1000 && o->temp >= 330) o->biome = BIOME_OCEAN;
     else if (H >= SEA_LEVEL && H <= SEA_LEVEL + 1 && cont < -1200 && cont >= -5200)
         o->biome = BLEND(ero) < -4000 ? LAND_STONY_SHORE : o->temp < 330 ? LAND_SNOWY_BEACH : BIOME_BEACH;
     else {
-        o->biome = g12_land(t0, o->rain, cont, H, BLEND(mt), BLEND(ero), BLEND(var), BLEND(var2), ts, &o->rock);
+        o->biome = g12_land(t0, r, cont, H, BLEND(mt), BLEND(ero), BLEND(var), var2, ts);
         if (o->biome == BIOME_SWAMP && H > SEA_LEVEL + 8) o->biome = BIOME_FOREST;
     }
     o->biome = g6_land_fit(o->biome, ts);
+    if (o->biome == LAND_FROZEN_RIVER && H < SEA_LEVEL) o->cold = 255;   /* plain ice, as ever */
 }
 
 /* ---- the surface ----
@@ -372,15 +375,15 @@ void g12_surface(uint64_t seed, int32_t X, int32_t Z, int H, int b, int slope, i
 int g12_ice(uint64_t seed, int32_t X, int32_t Z, int depth, int cold)
 {
     int32_t mask = PM(M_MASK, X, Z, 8, S_ICE12), a, t, b;
+    int32_t wx = X + (PM(M_BENDX, X, Z, 4, S_ICE12 + 4) >> 11), wz = Z + (PM(M_BENDZ, X, Z, 4, S_ICE12 + 5) >> 11);
     if (depth >= 5) {
-        b = PM(M_BERG0, X, Z, 5, S_ICE12 + 1) + PM(M_BERG1, X, Z, 4, S_ICE12 + 2) / 3 + mask / 8 - 13000;
+        b = PM(M_BERG0, wx, wz, 5, S_ICE12 + 1) + PM(M_BERG1, X, Z, 4, S_ICE12 + 2) / 3 + mask / 8 - 13000;
         if (b > 0) {                                    /* steep sides, a top that leans one way or the other */
             int cap = clampi(5 + ((PM(M_BERG2, X, Z, 6, S_ICE12 + 3) + (b >> 1)) >> 10), 2, G12_BERG), up = 1 + (b * 3 >> 9);
             return 3 + (up < cap ? up : cap);
         }
     }
     if (depth >= 2) {
-        int32_t wx = X + (PM(M_BENDX, X, Z, 5, S_ICE12 + 4) >> 11), wz = Z + (PM(M_BENDZ, X, Z, 5, S_ICE12 + 5) >> 11);
         a = PM(M_CRK0, wx, wz, 6, S_ICE12 + 6) + PM(M_CRK1, wx, wz, 5, S_ICE12 + 7) / 4;
         if (a < 0) a = -a;
         t = clampi(1100 + mask / 8, 500, 2600);
@@ -389,5 +392,5 @@ int g12_ice(uint64_t seed, int32_t X, int32_t Z, int depth, int cold)
         a = PM(M_RDG, wx, wz, 6, S_ICE12 + 8); if (a < 0) a = -a;
         if (a < 420 && cold >= 40) return 3;
     } else if (cold < 21) return 0;
-    return PM(M_SNOWF, X, Z, 5, S_ICE12 + 9) > 2500 ? 2 : 1;
+    return PM(M_SNOWF, wx + (wx >> 2), wz + (wx >> 2), 5, S_ICE12 + 9) + mask / 4 > 2500 ? 2 : 1;   /* slanted, so no edge follows the grid */
 }

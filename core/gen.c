@@ -218,6 +218,18 @@ int gen_surface(uint64_t seed, int gen, int32_t x, int32_t z)
     return gen >= 2 ? gen2_height(seed, x, z, NULL) : gen_height(seed, x, z);
 }
 
+/* 1.9.8: gen_surface answers with the sea's floor, which is what spawn points want (never on an iceberg); a map wants this */
+int gen_top(uint64_t seed, int gen, int32_t x, int32_t z, int *ice)
+{
+    int h = gen_surface(seed, gen, x, z), v = 0;
+    *ice = 0;
+    if (h >= SEA_LEVEL) return h;
+    if (gen >= 12) v = g6_sea_ice(seed, x, z);
+    else if (biome_snowy(gen_biome_at(seed, gen, x, z))) v = 1;
+    *ice = v > 1 ? 2 : v;
+    return SEA_LEVEL + (v > 3 ? v - 3 : v == 3);
+}
+
 enum { TREE_OAK, TREE_BIRCH, TREE_SPRUCE, TREE_BIG };
 
 /* 0.9: big oaks. A trunk of 6 to 9, then 3 or 4 branches out to leaf clusters 2 or 3 blocks off (as in Beta, smaller) */

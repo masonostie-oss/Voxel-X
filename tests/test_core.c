@@ -8222,7 +8222,9 @@ static void test_night184(void)
         int32_t dx = 0, dz = 0, found = 0;
         for (z = -60; z <= 60 && !found; z++) for (x = -60; x <= 60 && !found; x++) {
             int b = gen_biome_at(11, GEN_VERSION, x * 64, z * 64);
-            if (land_of(b)->base == BIOME_DESERT) { dx = x * 64; dz = z * 64; found = 1; }
+            if (land_of(b)->base == BIOME_DESERT && gen_surface(11, GEN_VERSION, x * 64, z * 64) < 90   /* well inside one, on low land */
+                && land_of(gen_biome_at(11, GEN_VERSION, x * 64 + 24, z * 64 + 24))->base == BIOME_DESERT
+                && land_of(gen_biome_at(11, GEN_VERSION, x * 64 - 24, z * 64 - 24))->base == BIOME_DESERT) { dx = x * 64; dz = z * 64; found = 1; }
         }
         if (found) {
             World *w2 = new_world(2, 3000);
@@ -8695,21 +8697,22 @@ static void test_herds181(void)
 static void test_lands_dsi17(void)
 {
     World *w = new_world(2, 4500);                      /* Near: 24 blocks */
-    int b, worst = 0, worst_b = 0, over = 0, done = 0, g, bamboo = 0;
+    int b, worst = 0, worst_b = 0, over = 0, done = 0, g, bamboo = 0, most_of[2] = { 0 };
     ds_cull = 1;
-    for (g = 10; g <= 10; g++)
+    for (g = 10; g <= 12; g += 2)                       /* 1.9.8: and terrain 12's */
     for (b = 0; b < LAND_ALL; b++) {
         int s, i, j, found = 0, yaw, most = 0;
         int32_t X = 0, Z = 0;
+        int off = g == 12 && b == LAND_STONY_SHORE ? 6 : 16;   /* 1.9.8: a narrow strip under the cliffs */
         int wet = b == BIOME_OCEAN || b == BIOME_RIVER || b == LAND_FROZEN_RIVER;   /* 1.7.7: stand on the water's top */
         if (b == BIOME_SNOWY || b == BIOME_MOUNTAINS) continue;
         for (s = 0; s < 4 && !found; s++) for (j = -30; j <= 30 && !found; j++) for (i = -30; i <= 30 && !found; i++) {
             int32_t x = i * 96, z = j * 96;
-            if (gen_biome_at(1000 + (uint64_t)s * 7919, g, x, z) == b && gen_biome_at(1000 + (uint64_t)s * 7919, g, x + 16, z + 16) == b
-                && gen_biome_at(1000 + (uint64_t)s * 7919, g, x - 16, z - 16) == b
+            if (gen_biome_at(1000 + (uint64_t)s * 7919, g, x, z) == b && gen_biome_at(1000 + (uint64_t)s * 7919, g, x + off, z + off) == b
+                && gen_biome_at(1000 + (uint64_t)s * 7919, g, x - off, z - off) == b
                 && (wet ? gen_surface(1000 + (uint64_t)s * 7919, g, x, z) < SEA_LEVEL : gen_surface(1000 + (uint64_t)s * 7919, g, x, z) >= SEA_LEVEL)) { X = x; Z = z; found = 1 + s; }
         }
-        if (!found) { printf("  1.7: no %s found for the DSi check\n", LANDS[b].name); continue; }
+        if (!found) { printf("  1.7: no %s found for the DSi check in terrain %d\n", LANDS[b].name, g); continue; }
         world_reset(w, 1000 + (uint64_t)(found - 1) * 7919, NULL);
         world_set_height(w, TALL_Y0, TALL_HEIGHT);
         w->gen = (uint16_t)g; w->lean_mesh = 1;
@@ -8730,12 +8733,14 @@ static void test_lands_dsi17(void)
         done++;
         if (most > worst) { worst = most; worst_b = b; }
         if (b == LAND_BAMBOO_JUNGLE) bamboo = most;
+        most_of[g > 10] += most;
         if (most >= 1386) { over++; printf("  1.7: %s's busiest DSi view is %d faces\n", LANDS[b].name, most); }
     }
     ds_cull = 0;
     w->lean_mesh = 0;
-    printf("  1.7: the DSi's busiest Near view (24 blocks) in %d of terrain 10's 44 lands: %d faces at most (%s; room for 1386); the bamboo jungle %d\n", done, worst, LANDS[worst_b].name, bamboo);
-    CHECK(done == 44 && !over, "1.7: every land's busiest DSi view fits");
+    printf("  1.7: the DSi's busiest Near view (24 blocks) in %d of the 44 lands, terrain 10's and 12's: %d faces at most (%s; room for 1386); the bamboo jungle %d\n", done, worst, LANDS[worst_b].name, bamboo);
+    printf("  1.9.8: the busiest view averages %d faces over terrain 10's lands, %d over terrain 12's\n", most_of[0] / 44, most_of[1] / 44);
+    CHECK(done == 88 && !over, "1.7: every land's busiest DSi view fits");
     {                                                   /* 1.7.7: a stem of 12 bamboo is one face a side, not 12 */
         int y, q = 0, k;
         const MeshChunk *m;
@@ -8752,6 +8757,129 @@ static void test_lands_dsi17(void)
         CHECK(q > 0 && q <= 8, "1.7.7: a bamboo stem draws one face a side");
     }
     free(w);
+}
+
+/* 1.9.8: terrain 12: mountain ranges, low far islands, frozen seas, slopes, and what the DSi draws there */
+int g6_sea_ice(uint64_t seed, int32_t x, int32_t z);
+static void test_terrain12(void)
+{
+    static uint8_t seen[LAND_ALL];
+    static int h[2501];
+    static bid_t out[SEC_CELLS], lone[SEC_CELLS];
+    int s, i, j, k, missing = 0, islands = 0, high = 0, sea_rise = 0, land_rise = 0, longest = 0, ice = 0, dull = 0;
+    int steep[2] = { 0 }, land[2] = { 0 }, up[2] = { 0 }, plots = 0, level = 0, x, z, ok;
+    for (s = 0; s < 6; s++) {
+        uint64_t seed = 1000 + (uint64_t)s * 7919;
+        memset(seen, 0, sizeof(seen));
+        for (z = -5000; z < 5000; z += 40) for (x = -5000; x < 5000; x += 40) {
+            int b = gen_biome_at(seed, 12, x, z), g;
+            seen[b] = 1;
+            if (b == LAND_MUSHROOM_FIELDS) { int H = gen_surface(seed, 12, x, z); islands++; if (H > high) high = H; }
+            if ((x + z) % 400) continue;
+            for (g = 0; g < 2; g++) {                    /* how much is too steep to walk up, and how much stands high */
+                int H = gen_surface(seed, g ? 12 : 11, x, z), d = gen_surface(seed, g ? 12 : 11, x + 1, z) - H, e = gen_surface(seed, g ? 12 : 11, x, z + 1) - H;
+                if (H < SEA_LEVEL) continue;
+                land[g]++; steep[g] += d > 1 || d < -1 || e > 1 || e < -1; up[g] += H > 110;
+            }
+            if (b == BIOME_PLAINS && gen_surface(seed, 12, x, z) >= SEA_LEVEL) {
+                int lo = 999, hi = -999;
+                for (j = -4; j <= 4; j++) for (i = -4; i <= 4; i++) { int H = gen_surface(seed, 12, x + i, z + j); if (H < lo) lo = H; if (H > hi) hi = H; }
+                plots++; level += hi - lo <= 2;
+            }
+        }
+        for (i = 0; i < LAND_ALL; i++) if (!seen[i] && i != BIOME_SNOWY && i != BIOME_MOUNTAINS) { missing++; printf("  terrain 12: world %d has no %s within 5,000\n", s, LANDS[i].name); }
+        for (j = 0; j < 4; j++) {                       /* straight flights, 10 km each: how suddenly land rises */
+            int32_t Z = (j - 2) * 2311 + 77;
+            int cool = 0;
+            for (i = 0; i <= 2500; i++) h[i] = gen_surface(seed, 12, (i - 1250) * 4, Z);
+            for (i = 9; i <= 2500; i++) {
+                int lo = 999;
+                if (cool) { cool--; continue; }
+                for (k = 1; k <= 9; k++) if (h[i - k] < lo) lo = h[i - k];
+                if ((lo < SEA_LEVEL ? SEA_LEVEL : lo) + 100 > h[i]) continue;
+                if (lo < SEA_LEVEL) sea_rise++; else land_rise++;
+                cool = 40;
+            }
+        }
+        for (j = 0; j < 12; j++) {                      /* and bare flat ice in a line */
+            int run = 0;
+            for (x = -4000; x < 4000; x++) {
+                if (!run && (x & 15)) continue;
+                run = g6_sea_ice(seed, x, (j - 6) * 611 + 31) == 1 ? run + 1 : 0;
+                if (run > longest) longest = run;
+            }
+        }
+        for (z = -4000; z < 4000; z += 251) for (x = -4000; x < 4000; x += 251) {   /* something to see within 32 on every frozen sea */
+            int near = 0;
+            if (g6_sea_ice(seed, x, z) != 1) continue;
+            ice++;
+            for (j = -32; j <= 32 && !near; j += 4) for (i = -32; i <= 32 && !near; i += 4)
+                near = i * i + j * j <= 1024 && g6_sea_ice(seed, x + i, z + j) != 1;
+            dull += !near;
+        }
+    }
+    printf("  terrain 12: far islands reach y %d (%d spots); 240 km flown: %d rises of 100 out of the sea, %d inland; bare ice at most %d in a line, %d of %d spots with nothing within 32\n",
+           high, islands, sea_rise, land_rise, longest, dull, ice);
+    printf("  terrain 12: too steep to walk up %d.%d%% (terrain 11: %d.%d%%), over 110 %d.%d%% (%d.%d%%); %d of %d Plains plots close to level\n",
+           steep[1] * 100 / land[1], steep[1] * 1000 / land[1] % 10, steep[0] * 100 / land[0], steep[0] * 1000 / land[0] % 10,
+           up[1] * 100 / land[1], up[1] * 1000 / land[1] % 10, up[0] * 100 / land[0], up[0] * 1000 / land[0] % 10, level, plots);
+    CHECK(!missing, "1.9.8: every land within 5,000 blocks in 6 worlds");
+    CHECK(islands > 100 && high < 90, "1.9.8: far islands stay low");
+    CHECK(!sea_rise && land_rise * 100 <= 240 / 2 * 1, "1.9.8: nothing rises 100 out of the sea, and seldom inland");
+    CHECK(longest > 8 && longest <= 300 && ice > 50 && dull * 100 <= ice, "1.9.8: no endless bare ice");
+    CHECK(steep[1] * land[0] < steep[0] * land[1] && level * 2 > plots, "1.9.8: easier to walk than terrain 11, and Plains as level");
+    /* the maps' and the made land's answers are the same: the ground, the ice and the icebergs' tops */
+    ok = 1; k = 0;
+    for (s = 0; s < 2500 && k < 60; s++) {
+        int32_t cx = (s % 50) * 9 - 225, cz = (s / 50) * 9 - 225;
+        int bergs = 0, v[256];
+        if (gen_surface(2000, 12, cx * 16 + 8, cz * 16 + 8) >= SEA_LEVEL || !g6_sea_ice(2000, cx * 16 + 8, cz * 16 + 8)) continue;
+        k++;
+        for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) bergs |= (v[z * 16 + x] = g6_sea_ice(2000, cx * 16 + x, cz * 16 + z)) > 3;
+        gen_section(2000, 12, cx, 4, cz, out);
+        for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+            int w = v[z * 16 + x], flag, top = gen_top(2000, 12, cx * 16 + x, cz * 16 + z, &flag);
+            if (top < SEA_LEVEL || gen_surface(2000, 12, cx * 16 + x, cz * 16 + z) >= SEA_LEVEL) continue;
+            if (w > 3 && (out[CIDX(x, top - 64, z)] != B_SNOW || out[CIDX(x, top - 63, z)] != B_AIR)) ok = 0;
+            if (w == 2 && out[CIDX(x, 0, z)] != B_SNOW_LAYER) ok = 0;
+            if (w <= 1 && out[CIDX(x, 0, z)] != B_AIR && out[CIDX(x, 0, z)] != B_LILY_PAD) ok = 0;
+        }
+        for (i = 2; i <= 4; i++) {                      /* and a section comes out the same whatever was made before it */
+            gen_section(2000, 12, cx, i, cz, out);
+            gen_section(2000, 12, cx + 40, i, cz, lone); gen_section(2000, 12, cx + 41, i, cz + 1, lone); gen_section(2000, 12, cx + 42, i, cz + 2, lone); gen_section(9, 12, cx, 7 - i, cz, lone);
+            gen_section(2000, 12, cx, i, cz, lone);
+            if (memcmp(out, lone, sizeof(out))) ok = 0;
+        }
+    }
+    CHECK(k == 60 && ok, "1.9.8: maps and land agree about what lies on a frozen sea");
+    /* the DSi over ice and on a mountain pass, 24 blocks */
+    {
+        World *w = new_world(2, 4500);
+        int most[2] = { 0 }, n[2] = { 0 }, yaw;
+        ds_cull = 1;
+        for (s = 0; s < 1600 && (n[0] < 8 || n[1] < 8); s++) {
+            int32_t X = (s % 40) * 131 - 2600, Z = (s / 40) * 131 - 2600;
+            int f = g6_sea_ice(4242, X, Z), H = gen_surface(4242, 12, X, Z), what = f ? 0 : 1, top;
+            if (f ? n[0] >= 8 : n[1] >= 8 || H < 125 || H > 160) continue;
+            world_reset(w, 4242, NULL);
+            world_set_height(w, TALL_Y0, TALL_HEIGHT);
+            w->gen = 12; w->lean_mesh = 1;
+            world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
+            world_set_eye(w, H);
+            fill(w);
+            while (world_mesh_step(w, 64)) { }
+            for (top = W_Y1(w) - 1; top > 0 && !BLOCKS[world_get(w, X, top, Z)].solid; top--) { }
+            for (yaw = 0; yaw < 65536; yaw += 8192) {
+                int q = ds_view_quads(w, FXI(X) + 2048, FXI(top + 1) + 6554, FXI(Z) + 2048, (uint16_t)yaw);
+                if (q > most[what]) most[what] = q;
+            }
+            n[what]++;
+        }
+        ds_cull = 0; w->lean_mesh = 0;
+        printf("  terrain 12: the DSi's busiest view on %d frozen seas %d faces, on %d mountainsides %d (room for 1386)\n", n[0], most[0], n[1], most[1]);
+        CHECK(n[0] == 8 && n[1] == 8 && most[0] <= 1000 && most[1] < 1386, "1.9.8: frozen seas and mountainsides fit the DSi");
+        free(w);
+    }
 }
 
 static void test_terrain163(void)
@@ -9404,6 +9532,7 @@ int main(void)
     test_packed161();
     test_tall162();
     test_terrain163();
+    test_terrain12();
     test_tools164();
     test_deep165();
     test_lands172();

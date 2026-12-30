@@ -84,7 +84,7 @@ int g6_land_fit(int L, int ts);
 void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o);             /* a grid point, 4 blocks apart */
 void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, const GPt *g11, int fx, int fz,
              int32_t x, int32_t z, ColR *o);                              /* one column between four of them */
-int  g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2, int ts, int *rock);   /* the land there */
+int  g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2, int ts);   /* the land there */
 typedef struct { bid_t top, under; int ud, sd; } G12Top;                   /* the surface: under goes ud deep, sandstone sd more */
 void g12_surface(uint64_t seed, int32_t X, int32_t Z, int H, int b, int slope, int rise, int shore, int rock, G12Top *o);
 /* what lies on a cold sea: 0 open water, 1 bare ice, 2 ice under thin snow, 3 a ridge one high, 4 and up an iceberg (n - 3) high */

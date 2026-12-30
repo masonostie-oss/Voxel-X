@@ -243,10 +243,12 @@ static void col_calc(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g
 /* the 3D noise of one column, blended from its 4 lattice columns */
 typedef struct { int H, amp16; int32_t ny[Y3_N9]; } Col3;
 
-static void col3_blend(const int16_t *c00, const int16_t *c10, const int16_t *c01, const int16_t *c11, int fx, int fz, Col3 *o)
+/* 1.9.8: only as much of it as can matter: between y0 and y1, for heights from the ground's lowest to its highest */
+static void col3_blend(const int16_t *c00, const int16_t *c10, const int16_t *c01, const int16_t *c11, int fx, int fz, int y0, int y1, Col3 *o)
 {
-    int j, n = G9 ? Y3_N9 : Y3_N;
-    for (j = 0; j < n; j++) {
+    int j = y0 > Y3_0 ? (y0 - Y3_0) >> 3 : 0, n = G9 ? Y3_N9 : Y3_N, n1 = ((y1 - Y3_0) >> 3) + 2;
+    if (n > n1) n = n1;
+    for (; j < n; j++) {
         int32_t a = c00[j] + (((c10[j] - c00[j]) * fx) >> 2), b = c01[j] + (((c11[j] - c01[j]) * fx) >> 2);
         o->ny[j] = a + (((b - a) * fz) >> 2);
     }
@@ -263,12 +265,15 @@ static inline int solid3(const Col3 *c, int y)
     return (c->H - y) * 16 + 8 + ((n * c->amp16) >> 15) > 0;
 }
 
+/* 1.9.8: how far the 3D noise can move a column's ground either way: at H - reach3 and under all is solid, over H + reach3 none is */
+static inline int reach3(int amp16) { return (amp16 + 15) >> 4; }
+
 /* the highest solid block of a column */
 static int top3(const Col3 *c)
 {
     int b, hi, lo, y;
     if (!c->amp16) return c->H;
-    b = (c->amp16 + 15) >> 4;
+    b = reach3(c->amp16);
     hi = c->H + b + 1 < (G9 ? TOP9 - 1 : WORLD_H - 1) ? c->H + b + 1 : (G9 ? TOP9 - 1 : WORLD_H - 1);
     lo = c->H - b > FLAT3 + 1 ? c->H - b : FLAT3 + 1;
     for (y = hi; y >= lo; y--) if (solid3(c, y)) return y;
@@ -331,7 +336,8 @@ static int top_rel(const Col *k, uint64_t seed, int x, int z, ColR *r)
     int gx = (x + 8) >> 2, gz = (z + 8) >> 2;
     col_rel(k, seed, x, z, r);
     c3.H = r->H2; c3.amp16 = r->amp16;
-    if (r->amp16) col3_blend(k->lat[gz][gx], k->lat[gz][gx + 1], k->lat[gz + 1][gx], k->lat[gz + 1][gx + 1], x & 3, z & 3, &c3);
+    if (r->amp16) col3_blend(k->lat[gz][gx], k->lat[gz][gx + 1], k->lat[gz + 1][gx], k->lat[gz + 1][gx + 1], x & 3, z & 3,
+                             r->H2 - reach3(r->amp16), r->H2 + reach3(r->amp16) + 1, &c3);
     return top3(&c3) + spire(seed, k->c.cx * 16 + x, k->c.cz * 16 + z, r);
 }
 
@@ -346,14 +352,24 @@ static int point(uint64_t seed, int32_t x, int32_t z, ColR *r)
     c3.H = r->H2; c3.amp16 = r->amp16;
     if (r->amp16) {
         int16_t c[4][Y3_N9];
-        int i, j, n = G9 ? Y3_N9 : Y3_N;
-        for (i = 0; i < 4; i++) for (j = 0; j < n; j++) c[i][j] = lat_val(seed, gx + (i & 1), j + (Y3_0 >> 3), gz + (i >> 1));
-        col3_blend(c[0], c[1], c[2], c[3], x & 3, z & 3, &c3);
+        int i, j, n = G9 ? Y3_N9 : Y3_N, y0 = r->H2 - reach3(r->amp16), y1 = r->H2 + reach3(r->amp16) + 1, j0 = y0 > Y3_0 ? (y0 - Y3_0) >> 3 : 0;
+        if (n > ((y1 - Y3_0) >> 3) + 2) n = ((y1 - Y3_0) >> 3) + 2;
+        for (i = 0; i < 4; i++) for (j = j0; j < n; j++) c[i][j] = lat_val(seed, gx + (i & 1), j + (Y3_0 >> 3), gz + (i >> 1));
+        col3_blend(c[0], c[1], c[2], c[3], x & 3, z & 3, y0, y1, &c3);
     }
     return top3(&c3) + spire(seed, x, z, r);
 }
 
 int g6_surface(uint64_t seed, int32_t x, int32_t z) { ColR r; return point(seed, x, z, &r); }
+
+/* 1.9.8: what lies on terrain 12's sea or lake there, as g12_ice, without loading land: 0 for open water, or no water */
+int g6_sea_ice(uint64_t seed, int32_t x, int32_t z)
+{
+    ColR r;
+    int H = point(seed, x, z, &r);
+    if (!G12 || H >= SEA_LEVEL || !r.cold) return 0;
+    return r.biome == LAND_FROZEN_RIVER ? 1 : g12_ice(seed, x, z, SEA_LEVEL - H, r.cold);
+}
 
 int g6_biome(uint64_t seed, int32_t x, int32_t z)
 {
@@ -370,7 +386,7 @@ int g6_biome(uint64_t seed, int32_t x, int32_t z)
 int g6_grid_biome(uint64_t seed, int32_t gx, int32_t gz)
 {
     GPt g = grid_point(seed, gx, gz);
-    if (G12) { int rock, H = (g.h16 + 8) >> 4; return g6_land_fit(g12_land(g.temp, g.rain, g.cont, H, g.mt, g.ero, g.var, g.var2, g.ts, &rock), g.ts); }   /* 1.9.8 */
+    if (G12) { int H = (g.h16 + 8) >> 4; return g6_land_fit(g12_land(g.temp, g.rain, g.cont, H, g.mt, g.ero, g.var, g.var2, g.ts), g.ts); }   /* 1.9.8 */
     if (G10) return g6_land_fit(land10(g.temp, g.rain, g.ero, g.cont, (g.h16 + 8) >> 4, g.amp16, g.var, g.var2), g.ts);   /* 1.7.2 */
     return g6_climate_biome(g.temp, g.rain);
 }
@@ -916,11 +932,18 @@ static bid_t band(uint64_t seed, int tilt, int y)
 
 static void land(const Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
 {
-    int x, z, y, deep = G9 && oy <= TALL_Y0 + 4;
+    int x, z, y, deep = G9 && oy <= TALL_Y0 + 4, solid = !deep && (G9 || oy > 0);
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
         int H = k->c.h[z + 1][x + 1], amp = k->amp[z + 1][x + 1];
         bid_t top = k->top[z][x], under = k->under[z][x];
         int ud = k->udeep[z][x], sd = ud + k->sdeep[z][x], tilt = 0, bands = G10 && under == B_TERRACOTTA;
+        /* 1.9.8: rock from top to bottom, as most of a column under its ground is: past the surface's blocks, and past
+         * where the 3D noise reaches and the 8 it counts */
+        if (solid && ((!amp || oy + 23 <= FLAT3) ? H - oy - 15 > sd : sd < 8 && k->h2[z + 1][x + 1] - reach3(amp) >= oy + 23)) {
+            bid_t *p = &out[CIDX(x, 0, z)];
+            for (y = 0; y < 16; y++, p += 256) *p = B_STONE;
+            continue;
+        }
         if (bands) tilt = pn2(seed, k->c.cx * 16 + x, k->c.cz * 16 + z, 6, S_BAND + 1) / 5000;
         if (!amp || oy + 23 <= FLAT3) {                  /* plain ground: solid up to H */
             for (y = 0; y < 16; y++) {
@@ -939,7 +962,7 @@ static void land(const Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
             if (G10 && (top == B_TERRACOTTA || top == B_RED_SAND || top == B_SNOW || top == B_PACKED_ICE || top == B_MYCELIUM
                         || top == B_GRAVEL)) lower = top;  /* 1.7.3 */
             c3.H = k->h2[z + 1][x + 1]; c3.amp16 = amp;
-            col3_blend(k->lat[gz][gx], k->lat[gz][gx + 1], k->lat[gz + 1][gx], k->lat[gz + 1][gx + 1], x & 3, z & 3, &c3);
+            col3_blend(k->lat[gz][gx], k->lat[gz][gx + 1], k->lat[gz + 1][gx], k->lat[gz + 1][gx + 1], x & 3, z & 3, oy, ys, &c3);
             if (ys > (G9 ? 255 : WORLD_H - 1)) { ys = G9 ? 255 : WORLD_H - 1; run = 0; }   /* 1.6.3: terrain 9's lattice ends at 256 */
             for (y = ys; y >= oy; y--) {
                 s = solid3(&c3, y);
@@ -1006,7 +1029,7 @@ static void ice12(Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
     int x, z, y;
     if (!k->ice_ok) {
         for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) if (k->ice[z][x])
-            k->ice[z][x] = (uint8_t)(k->lo[z + 1][x + 1] ? 0 : g12_ice(seed, k->c.cx * 16 + x, k->c.cz * 16 + z, SEA_LEVEL - k->c.h[z + 1][x + 1], k->ice[z][x]));
+            k->ice[z][x] = (uint8_t)(k->lo[z + 1][x + 1] ? 0 : k->c.biome[z][x] == LAND_FROZEN_RIVER ? 1 : g12_ice(seed, k->c.cx * 16 + x, k->c.cz * 16 + z, SEA_LEVEL - k->c.h[z + 1][x + 1], k->ice[z][x]));
         k->ice_ok = 1;
     }
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {

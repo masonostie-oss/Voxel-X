@@ -1017,6 +1017,11 @@ static void test_controls092(const Platform *p)
     pad_press(PAD_RIGHT); CHECK(s->inv.sel == (sel + 1) % HOTBAR_N);
     pad_press(PAD_LEFT); CHECK(s->inv.sel == sel);
     s->inv.s[sel].item = B_DIRT; s->inv.s[sel].count = 5; s->inv.s[sel].used = 0;
+    {                                                /* on open, level ground, wherever this world began */
+        World *w = (World *)sc.w;
+        int32_t X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z), a, b, c;
+        for (c = -4; c <= 4; c++) for (a = -4; a <= 4; a++) for (b = -1; b <= 3; b++) world_set(w, X + a, Y + b, Z + c, b < 0 ? B_DIRT : B_AIR);
+    }
     s->pl.pitch = -8000;                             /* look at the ground ahead */
     pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(sc.has_target);
@@ -1903,6 +1908,7 @@ static void test_looks097(const Platform *p)
     /* a wall 6 x 6 high in the air, facing north; a Sim of the test's own stands in front */
     sim_init(&ts, 0);
     ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by - 2); ts.pl.z = FXI(bz - 5) + 2048;
+    ts.area_cx = bx >> 4; ts.area_cz = bz >> 4;       /* wherever this world began */
     for (k = 0; k < 6; k++) for (i = 0; i < 6; i++) world_set(w, bx + i, by + k, bz, B_STONE);
     memset(&r, 0, sizeof(r));
     r.hit = 1; r.x = bx + 2; r.y = by + 2; r.z = bz; r.px = bx + 2; r.py = by + 2; r.pz = bz - 1;
@@ -2220,6 +2226,7 @@ static void test_stores097(const Platform *p)
         in.press = 0;
     }
     CHECK(state_base(world_get(w, bx, y0 + 1, bz + 1)) != B_CHEST);
+    in.held = 0;                                     /* or a leaf behind it would go next */
     for (i = 0; i < 10; i++) sim_step_stats(w, &s, &in, &st, &st2);
     eb = sim_ent(&s, bx + 1, y0 + 1, bz + 1);
     CHECK(stores_total(&s, B_COBBLE) == found && stores_total(&s, B_SAND) == 0 && eb && eb->s[4].count == 33);
