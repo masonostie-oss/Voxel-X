@@ -4,6 +4,16 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.8, bars, beds and the night (built, not on main yet)
+- **Everything counts to 100.** Health, food, armor and air are smooth bars with a mark at every ten and a small picture each, in place of rows of hearts. On the PC a hit leaves a pale trail that shrinks away. The armor bar takes the colour of what you wear, piece by piece.
+- **Finer hits:** a zombie or skeleton has 100 health and hits for 15, a Vampire hits for 20, an iron sword hits for 25. A fall hurts 5 for each block past 3, half blocks counted. Full armor still takes four fifths off a hit.
+- **Healing** comes a point at a time, as fast in all as before.
+- **Beds work in every realm.** They set your spawn and let you sleep in the Molten Realm too; they no longer blow up.
+- **The night races past:** when you sleep, your eyes close and you watch the moon, the stars and the clouds rush over the land for about 5 seconds until the sun comes up. Woken early, you wake at the hour the night had reached.
+- **The realms have names** on the screen: the Surface Realm and the Molten Realm (the Ashlands are its land). The Outer Realm comes in 4.0.
+- **Fixed:** an Elder Vampire no longer vanishes when the world is saved. A compass on the surface no longer points at a bed in the Molten Realm.
+- **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from 1.9 don't play in 1.9.8. Damage in the statistics is counted anew, in points of 100.
+
 ### 1.8.5, what 1.8 left out (2026-12-26)
 - **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
 - **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.

@@ -1999,6 +1999,7 @@ void mob_pack(const Mob *m, uint8_t *o)
 
 void mob_unpack(Mob *m, const uint8_t *o)
 {
+    int top;
     m->b.x = (fx32)ow_r32(o); m->b.y = (fx32)ow_r32(o + 4); m->b.z = (fx32)ow_r32(o + 8);
     m->b.vx = (fx32)ow_r32(o + 12); m->b.vy = (fx32)ow_r32(o + 16); m->b.vz = (fx32)ow_r32(o + 20);
     m->b.yaw = (uint16_t)ow_r16(o + 24); m->b.pitch = (int16_t)ow_r16(o + 26);
@@ -2006,7 +2007,8 @@ void mob_unpack(Mob *m, const uint8_t *o)
     m->kind = o[29]; m->health = o[30]; m->hurt = o[31]; m->flags = o[32]; m->fuse = o[33];
     m->age = (uint16_t)ow_r16(o + 34); m->wait = (uint16_t)ow_r16(o + 36); m->cool = o[38];
     m->size = 1; m->extra = m->ride = m->foe = 0; m->timer = 0; m->wx = m->wz = 0;   /* the extras follow in their own bytes */
-    if (m->kind >= MOB_KINDS || m->health > MOB_HEALTH_TOP) memset(m, 0, sizeof(*m));
+    top = MOB_HEALTH_TOP;
+    if (m->kind >= MOB_KINDS || m->health > top) memset(m, 0, sizeof(*m));
 }
 
 /* the 0.6.1 extras; ride and foe are passed through as they are (callers renumber them) */

@@ -1179,6 +1179,7 @@ int      music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, c
                                                                * block or jukebox at x,y,z; 0 if it is neither */
 int      sim_compass(const Sim *s, int32_t *x, int32_t *z);   /* 1.8.4: where a compass points: your bed or campfire, else the start;
                                                                * in the Ashlands the nearest portal you know. 0: nowhere (it spins) */
+int      sim_armor_piece(const Sim *s, int i);   /* 1.9.8: one worn piece's part of that */
 int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..100 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */
 void     sim_init(Sim *s, int creative);

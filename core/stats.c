@@ -17,7 +17,8 @@ static const char *const NAMES[SG_N] = {
 };
 static const char *const KEYS[SG_N] = {
     "ticks", "walk", "swim", "dive", "fall", "climb", "fly", "cart", "boat", "pig",
-    "jumps", "dropped", "dealt", "taken", "deaths", "kills", "fish", "opened", "created", "mined", "crafted"
+    "jumps", "dropped", "dealt100", "taken100",   /* 1.9.8: in points of 100 (dealt and taken were half hearts) */
+    "deaths", "kills", "fish", "opened", "created", "mined", "crafted"
 };
 
 const char *stats_name(int g) { return g >= 0 && g < SG_N ? NAMES[g] : ""; }

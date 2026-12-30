@@ -1553,6 +1553,11 @@ int main(int argc, char **argv)
             }
             if (!room || pace == 2) room_from = ow_nds_vblanks();
         }
+        {                                               /* 1.9.8: eyes closing and opening: the top screen's own dimmer */
+            static int dim;
+            int d = sc.draw3d && sc.veil > 0 ? sc.veil * 16 / 256 : 0;
+            if (d != dim) setBrightness(1, -(dim = d));
+        }
         if (!sc.hold) glFlush(0);                       /* 1.2: a menu in a world: the last picture of it stays up */
         {                                               /* 1.9: until the screen takes the picture, load land if a part fits;
                                                          * when that ran past the refresh, the picture is up: no wait */

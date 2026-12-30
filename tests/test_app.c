@@ -756,7 +756,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0xD4177FCFu);   /* 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0xDBB8AED8u);   /* 1.9.8: was D4177FCF, health and damage count to 100. 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -2511,6 +2511,78 @@ static void test_speedtest19(const Platform *p)
     printf("speed test ok\n");
 }
 
+/* 1.9.8: the bars of 100, what stands on the screen while the night goes by, and the realms' names */
+static int bar_len(const Canvas *c, int x, int y, int from_right)   /* how many of the 80 pixels are lit, on the bar's middle row */
+{
+    int i, n = 0;
+    for (i = 0; i < 80; i++) {
+        uint16_t p = c->px[(y + 3) * c->w + x + (from_right ? 79 - i : i)];
+        int lum = (p & 31) + (p >> 5 & 31) + (p >> 10 & 31);
+        if ((from_right ? 79 - i : i) % 8 && lum > 24) n = i + 1;
+    }
+    return n;
+}
+static void test_bars198_app(const Platform *p)
+{
+    Sim *s;
+    int i, hx = is_ds ? 256 - 91 : 38, fx = is_ds ? hx : 38 + 180 - 88, hy = is_ds ? 3 : 161, fy = is_ds ? 12 : 161, ay = is_ds ? 21 : 152;
+    int skies = 0, shut = 0, back = 0, n, first;
+    uint32_t was;
+    app_init(p);
+    frame(NULL);
+    new_world(0);
+    load_world();
+    s = app_sim();
+    CHECK(!s->creative && s->health == 100 && s->food == 100);
+    for (i = 0; i < ARMOR_N; i++) { s->armor[i].item = (item_t)((i & 1 ? I_DIAMOND_HELMET : I_GOLD_HELMET) + i); s->armor[i].count = 1; }
+    s->health = 45; s->food = 70; s->tired = 0;
+    if (!is_ds) {                                    /* the PC's glide there, and the hit's trail shrinks after it */
+        frame(NULL);
+        CHECK(bar_len(&top, hx + 8, hy, 0) > 60);
+        for (i = 0; i < 12; i++) { s->health = 45; frame(NULL); }
+        dump("build/t_app/bars_hit.raw", top_px);
+    }
+    for (i = 0; i < 150; i++) { s->health = 45; s->food = 70; s->air = AIR_MAX / 2; frame(NULL); }
+    dump("build/t_app/bars.raw", top_px);
+    printf("  bars: health %d, food %d, armor %d (of 80 pixels)\n", bar_len(&top, hx + 8, hy, 0), bar_len(&top, is_ds ? fx + 8 : fx, fy, !is_ds), bar_len(&top, hx + 8, ay, 0));
+    CHECK(bar_len(&top, hx + 8, hy, 0) == 36 && bar_len(&top, is_ds ? fx + 8 : fx, fy, !is_ds) >= 55);
+    CHECK(bar_len(&top, hx + 8, ay, 0) == 80);
+    memset(s->armor, 0, sizeof(s->armor));
+    s->health = 100; s->food = 100;
+
+    /* a night: the bed is where the player stands; the eyes shut, open on the sky over the land, and on the morning */
+    s->time = 14000; s->sleep_from = 14000; s->has_bed = 1; s->spawn_fire = 0; s->ambush = 0;
+    s->bed_x = fx_floor(s->pl.x); s->bed_y = fx_floor(s->pl.y); s->bed_z = fx_floor(s->pl.z);
+    s->sleeping = 1;
+    was = 14000; first = 1; n = 0;
+    while (s->sleeping && n < 1000) {
+        frame(NULL);
+        n++;
+        if (!s->sleeping) break;
+        CHECK(sc.time >= was && sc.time <= 24000);
+        was = sc.time;
+        CHECK(!sc.show_hand && !sc.has_target && !(top_px[96 * 256 + 124] & 0x8000));   /* no crosshair */
+        CHECK(!first || sc.veil < 128);              /* it does not start in the dark */
+        first = 0;
+        if (sc.ey > FXI(CLOUD_Y_OF(sc.w) - 40)) {
+            CHECK(sc.pitch > 0 && !sc.underground && !sc.in_water);
+            if (sc.veil < 20) skies++;
+        } else if (sc.veil >= 240) shut++;
+    }
+    CHECK(n > 290 && n < 320);                      /* 5 seconds of 16 ms frames */
+    CHECK(s->time >= 24000 && s->time < 24010);
+    frame(NULL);
+    CHECK(sc.ey < FXI(CLOUD_Y_OF(sc.w) - 40) && sc.veil > 180);
+    for (i = 0; i < 40; i++) { frame(NULL); back += sc.veil > 0; }
+    CHECK(!sc.veil && back > 20 && back < 35);
+    printf("  a night asleep: %d frames, %d of open sky, eyes shut %d, opening %d\n", n, skies, shut, back);
+    CHECK(skies > 200);
+    CHECK(!strcmp(realm_name(realm_of(0)), "Surface Realm") && !strcmp(realm_name(realm_of(NETHER_X0)), "Molten Realm"));
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    printf("bars and the night ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -2963,6 +3035,7 @@ int main(int argc, char **argv)
     test_looks097(&p);                               /* 0.9.7 */
     test_stores097(&p);                              /* 0.9.7 */
     test_menus12(&p);                                /* 1.2, the new menus */
+    test_bars198_app(&p);                            /* 1.9.8 */
     if (is_ds) test_speedtest19(&p);                 /* 1.9 */
     if (!is_ds) test_sharp132();                     /* 1.3.2 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */

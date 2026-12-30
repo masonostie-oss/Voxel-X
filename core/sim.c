@@ -889,15 +889,17 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
  * 20 points take off 80 % of a hit (1.9.8: 100 points, 15, 40, 30 and 15, so the bar runs smoothly). 0.9.7: as in Beta it guards against everything but hunger (falls, drowning, lava
  * and fire too; see rules_armor_guards). Each hit wears every piece worn */
 static const uint8_t ARMOR_PTS[ARMOR_N] = ARMOR_NUMBERS;
+int sim_armor_piece(const Sim *s, int i)
+{
+    const Slot *k = &s->armor[i];
+    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    if (!t || t->tool != TOOL_ARMOR || !t->uses) return 0;
+    return (ARMOR_PTS[i] * (t->uses - k->used) + t->uses - 1) / t->uses;
+}
 int sim_armor(const Sim *s)
 {
     int i, n = 0;
-    for (i = 0; i < ARMOR_N; i++) {
-        const Slot *k = &s->armor[i];
-        const ItemInfo *t = k->count ? item_info(k->item) : NULL;
-        if (!t || t->tool != TOOL_ARMOR || !t->uses) continue;
-        n += (ARMOR_PTS[i] * (t->uses - k->used) + t->uses - 1) / t->uses;
-    }
+    for (i = 0; i < ARMOR_N; i++) n += sim_armor_piece(s, i);
     return n > 100 ? 100 : n;
 }
 

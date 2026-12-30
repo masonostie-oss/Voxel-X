@@ -32,7 +32,7 @@ Still open: whether the newest spawn point used wins; whether a campfire put out
 ## Edge cases
 
 1. **The wake-up hit.** *(suggested)* it can never be the one that kills you. Open.
-2. **Beds in the Ashlands and End.** *(suggested)* they still explode, as a hazard, since they no longer matter for spawn. Open.
+2. **Beds in the Ashlands and End.** Decided December 30: they don't explode anywhere; they set your spawn and let you sleep in every realm. Built in 1.9.8.
 3. **A soul campfire versus Minecraft's respawn anchor.** Open, for 4.0.
 4. **A campfire that goes out.** Decided: only flowing water puts it out; rain never does. Open: whether your spawn stays until the block is broken.
 5. **Catching up overnight.** Decided: furnaces, crops and ageing catch up by the time that passed; redstone and creatures are not sped up.
