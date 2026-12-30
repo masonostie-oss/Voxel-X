@@ -484,6 +484,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
     static const MobBox EGG = { -1, -1, -1, 1, 2, 1, 31, 30, 27, 0 };
+    static const MobBox SOUL[2] = { { -2, -2, -2, 2, 3, 3, 27, 31, 31, 0 }, { -3, -1, -5, 3, 2, 1, 11, 27, 28, 0 } };
     int i, j, n;
     if (!sc->mobs) return;
     glDisable(GL_TEXTURE_2D);
@@ -505,8 +506,6 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         for (j = 0; j < n; j++) {
             float r = bx[j].r / 31.0f, g = bx[j].g / 31.0f, b = bx[j].b / 31.0f;
             if (m->hurt) { r = 1.0f; g *= 0.5f; b *= 0.5f; }                 /* just hit: red */
-            else if (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) r = g = b = 1.0f;   /* about to blow */
-            else if (m->kind == MOB_CREEPER && (m->extra & MX_CHARGED)) { r = r * 0.5f + 0.25f; g = g * 0.6f + 0.3f; b = 1.0f; }   /* 0.9: charged: a blue glow */
             else if (m->flags & MF_BURNING) { r = 1.0f; g = g * 0.6f + 0.3f; b *= 0.3f; }
             box16(&bx[j], r, g, b, bx[j].pad == 3 ? 1.0f : light);   /* 1.8.5: a glowing detail at full light */
         }
@@ -541,7 +540,10 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         glRotatef(yaw_toward(a->vx, a->vz) * 360.0f / 65536.0f, 0, 1, 0);
         glBegin(GL_QUADS);
         if (a->from == ARROW_EGG || a->from == ARROW_SNOWBALL) box16(&EGG, 1.0f, 0.97f, a->from == ARROW_EGG ? 0.88f : 1.0f, 1.0f);   /* a thrown egg or snowball */
-        else box16(&STICK, STICK.r / 31.0f, STICK.g / 31.0f, STICK.b / 31.0f, 1.0f);
+        else if (a->from == ARROW_FIREBALL || a->from == ARROW_FIREBALL_BACK) {   /* 1.9.8: a soul flame, bright in a paler shell */
+            box16(&SOUL[0], 0.85f, 1.0f, 1.0f, 1.0f);
+            box16(&SOUL[1], 0.35f, 0.85f, 0.88f, 1.0f);
+        } else box16(&STICK, STICK.r / 31.0f, STICK.g / 31.0f, STICK.b / 31.0f, 1.0f);
         glEnd();
         glPopMatrix();
     }

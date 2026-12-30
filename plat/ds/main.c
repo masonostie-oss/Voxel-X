@@ -517,9 +517,7 @@ static void box16(const MobBox *b, int tint, int l)
     static const uint8_t face_shade[6] = { 4, 5, 2, 3, 0, 1 };
     int f, k, r = b->r, g = b->g, bl = b->b;
     if (tint == 1) { r = 31; g /= 2; bl /= 2; }
-    else if (tint == 2) r = g = bl = 31;
     else if (tint == 3) { r = 31; g = g * 3 / 5 + 9; bl = bl * 3 / 10; }
-    else if (tint == 4) { r = r / 2 + 8; g = g * 3 / 5 + 9; bl = 31; }   /* 0.9: a charged creeper's blue glow */
     for (f = 0; f < 6; f++) {
         int v = shade[face_shade[f]][l] & 31;
         GFX_COLOR = RGB15(r * v / 31, g * v / 31, bl * v / 31);
@@ -563,6 +561,7 @@ static void draw_mobs(const Scene *sc, int *budget)
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
     static const MobBox EGG = { -1, -1, -1, 1, 2, 1, 31, 30, 27, 0 };
     static const MobBox BOBBER = { -1, -1, -1, 1, 2, 1, 30, 6, 6, 0 };   /* 0.8: a red bobber; 0.8.3: and its line */
+    static const MobBox SOUL = { -3, -2, -3, 3, 3, 3, 16, 30, 30, 0 };   /* 1.9.8: a soul flame */
     int i, j, n;
     if (!sc->mobs) return;
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(5) | POLY_FOG);
@@ -575,8 +574,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         if (!world_point_seen(sc->w, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z))) continue;   /* 0.7.5: behind walls */
         n = mob_model(m, &bx, &scale);
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(m->b.x), fx_floor(m->b.y + FX_ONE / 2), fx_floor(m->b.z)), sky_dim);
-        tint = m->hurt ? 1 : (m->kind == MOB_CREEPER && (m->fuse / 4) & 1) ? 2 : (m->flags & MF_BURNING) ? 3
-             : (m->kind == MOB_CREEPER && (m->extra & MX_CHARGED)) ? 4 : 0;   /* 0.9 */
+        tint = m->hurt ? 1 : (m->flags & MF_BURNING) ? 3 : 0;
         glPushMatrix();
         glTranslatef32((m->b.x - sc->ex) / 4, (m->b.y - sc->ey) / 4, (m->b.z - sc->ez) / 4);
         glRotateYi(m->b.yaw / 2);
@@ -599,7 +597,8 @@ static void draw_mobs(const Scene *sc, int *budget)
         glTranslatef32((a->x - sc->ex) / 4, (a->y - sc->ey - (BOBBER_BITING(a) ? 480 : 0)) / 4, (a->z - sc->ez) / 4);   /* a biting bobber ducks */
         if (a->from != ARROW_BOBBER) glRotateYi(yaw_toward(a->vx, a->vz) / 2);
         glBegin(GL_QUADS);
-        box16(a->from == ARROW_BOBBER ? &BOBBER : a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? &EGG : &STICK, 0, 15);   /* a thrown egg is a small white box */
+        box16(a->from == ARROW_BOBBER ? &BOBBER : a->from == ARROW_EGG || a->from == ARROW_SNOWBALL ? &EGG
+              : a->from == ARROW_FIREBALL || a->from == ARROW_FIREBALL_BACK ? &SOUL : &STICK, 0, 15);   /* a thrown egg is a small white box */
         glPopMatrix(1);
         *budget -= 6;
         if (a->from == ARROW_BOBBER && *budget >= 1) *budget -= draw_rod_line(sc, a);

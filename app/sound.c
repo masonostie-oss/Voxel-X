@@ -13,8 +13,8 @@ enum {
     FX_BREAK = FX_STEP + MAT_COUNT,            /* a block breaking or being placed */
     FX_HURT = FX_BREAK + MAT_COUNT,
     FX_PIG, FX_PIG_HURT, FX_COW, FX_COW_HURT, FX_SHEEP, FX_SHEEP_HURT, FX_CHICKEN, FX_CHICKEN_HURT,
-    FX_ZOMBIE, FX_ZOMBIE_HURT, FX_SKELETON, FX_SKELETON_HURT, FX_CREEPER_HURT, FX_SPIDER, FX_SPIDER_HURT,
-    FX_SQUID_HURT, FX_WOLF, FX_WOLF_HURT, FX_SLIME, FX_SLIME_HURT, FX_GHAST, FX_GHAST_HURT, FX_PIGMAN, FX_PIGMAN_HURT,
+    FX_ZOMBIE, FX_ZOMBIE_HURT, FX_SKELETON, FX_SKELETON_HURT, FX_SPIDER, FX_SPIDER_HURT,
+    FX_SQUID_HURT, FX_WOLF, FX_WOLF_HURT, FX_SLIME, FX_SLIME_HURT, FX_GHOST, FX_GHOST_HURT, FX_RAIDER, FX_RAIDER_HURT,
     FX_EXPLODE, FX_FUSE, FX_FIRE, FX_LAVA, FX_FIZZ, FX_SPLASH, FX_SWIM, FX_WATER, FX_RAIN, FX_THUNDER,
     FX_DOOR_OPEN, FX_DOOR_SHUT, FX_CLICK, FX_PISTON, FX_BOW, FX_WHOOSH, FX_ARROW_HIT, FX_EAT, FX_POP,
     FX_TOOL_BREAK, FX_PORTAL, FX_PORTAL_GO, FX_RUMBLE, FX_FLINT,
@@ -28,8 +28,8 @@ static const char *const FX_NAME[] = {
     "step stone", "step wood", "step gravel", "step grass", "step sand", "step glass", "step cloth", "step snow", "step metal",
     "break stone", "break wood", "break gravel", "break grass", "break sand", "break glass", "break cloth", "break snow", "break metal",
     "hurt", "pig", "pig hurt", "cow", "cow hurt", "sheep", "sheep hurt", "chicken", "chicken hurt",
-    "zombie", "zombie hurt", "skeleton", "skeleton hurt", "creeper hurt", "spider", "spider hurt",
-    "squid hurt", "wolf", "wolf hurt", "slime", "slime hurt", "ghast", "ghast hurt", "pigman", "pigman hurt",
+    "zombie", "zombie hurt", "skeleton", "skeleton hurt", "spider", "spider hurt",
+    "squid hurt", "wolf", "wolf hurt", "slime", "slime hurt", "ghost", "ghost hurt", "raider", "raider hurt",
     "explode", "fuse", "fire", "lava", "fizz", "splash", "swim", "water", "rain", "thunder",
     "door open", "door shut", "click", "piston", "bow", "whoosh", "arrow hit", "eat", "pop",
     "tool break", "portal", "portal go", "rumble", "flint",
@@ -41,7 +41,7 @@ static const uint16_t FX_RATE[] = {
     11025, 11025, 11025, 11025, 11025, 11025, 11025, 11025, 11025,
     11025, 11025, 11025, 11025, 11025, 11025, 11025, 11025, 11025,
     11025, 8192, 8192, 8192, 8192, 8192, 8192, 11025, 11025,
-    8192, 8192, 11025, 11025, 11025, 11025, 11025,
+    8192, 8192, 11025, 11025, 11025, 11025,
     8192, 8192, 11025, 8192, 8192, 8192, 11025, 8192, 8192,
     8192, 11025, 11025, 11025, 11025, 11025, 11025, 11025, 11025, 6000,
     11025, 11025, 16384, 11025, 11025, 11025, 11025, 11025, 16384,
@@ -52,8 +52,8 @@ static const uint16_t FX_MS[] = {
     120, 130, 120, 130, 130, 110, 110, 140, 160,
     260, 280, 240, 220, 240, 420, 200, 240, 340,
     200, 360, 240, 620, 260, 480, 260, 260, 200,
-    620, 300, 300, 200, 220, 180, 140,
-    260, 260, 300, 220, 200, 900, 360, 520, 360,
+    620, 300, 300, 200, 180, 140,
+    260, 260, 300, 220, 200, 980, 320, 560, 320,
     1400, 700, 500, 160, 420, 480, 300, 420, 500, 2200,
     340, 260, 50, 260, 300, 340, 150, 240, 60,
     280, 1200, 1100, 420, 150,
@@ -331,9 +331,6 @@ static void make_creature(int f)
     case FX_SKELETON_HURT:
         for (k = 0; k < 6; k++) { int at = k * 22 + (int)rnd(10); hiss(at, 25, 1, 6, 1, 2600, 2200, 40, 0, 22000); knock(at, 900, 98, 6, 9000); }
         break;
-    case FX_CREEPER_HURT:                          /* a papery crackle */
-        hiss(0, 210, 3, 55, 1, 2200, 1200, 60, 45, 26000);
-        break;
     case FX_SPIDER:                                /* a tiny chitter: Voxel X's spiders are bee sized */
         for (k = 0; k < 7; k++) knock(k * 24 + (int)rnd(10), 3200 + (int)rnd(1400), 95, 3, 18000);
         hiss(0, 170, 10, 0, 2, 5000, 5500, 40, 30, 3000);
@@ -363,21 +360,27 @@ static void make_creature(int f)
         bubble(0, 220, 35, 22000);
         hiss(0, 150, 3, 35, 0, 1200, 400, 70, 10, 14000);
         break;
-    case FX_GHAST:                                 /* a high, eerie, wavering cry */
-        v.hz0 = 560 * 16; v.hz1 = 470 * 16; v.f1 = 900; v.f2 = 1600; v.q = 40; v.breath = 25; v.wave = 2; v.att = 160; v.vib = 5; v.vib_pct = 4; v.rel_pct = 45;
-        voice(0, 880, &v, 28000);
+    case FX_GHOST:                                 /* 1.9.8: a hollow moan that rises and falls away, and a colder one over it */
+        v.hz0 = 230 * 16; v.hz1 = 330 * 16; v.f1 = 420; v.f2 = 900; v.q = 45; v.breath = 60; v.wave = 2; v.att = 220; v.vib = 4; v.vib_pct = 3; v.rel_pct = 10;
+        voice(0, 520, &v, 24000);
+        v.hz0 = 330 * 16; v.hz1 = 205 * 16; v.att = 40; v.rel_pct = 60;
+        voice(470, 480, &v, 24000);
+        v.hz0 = 500 * 16; v.hz1 = 415 * 16; v.f1 = 1000; v.f2 = 1900; v.breath = 80; v.att = 260; v.rel_pct = 50;
+        voice(180, 640, &v, 9000);
         break;
-    case FX_GHAST_HURT:
-        v.hz0 = 1150 * 16; v.hz1 = 850 * 16; v.f1 = 1300; v.f2 = 2400; v.q = 40; v.breath = 40; v.wave = 2; v.att = 10; v.vib = 9; v.vib_pct = 5;
-        voice(0, 350, &v, 28000);
+    case FX_GHOST_HURT:                            /* a gasp drawn inward */
+        v.hz0 = 300 * 16; v.hz1 = 620 * 16; v.f1 = 700; v.f2 = 1700; v.q = 35; v.breath = 85; v.wave = 2; v.att = 110; v.vib = 11; v.vib_pct = 4; v.rel_pct = 20;
+        voice(0, 300, &v, 26000);
         break;
-    case FX_PIGMAN:                                /* a grumbling snort */
-        v.hz0 = 135 * 16; v.hz1 = 110 * 16; v.f1 = 560; v.f2 = 1300; v.q = 22; v.breath = 40; v.wave = 1; v.att = 20; v.am = 29; v.am_pct = 50;
-        voice(0, 520, &v, 28000);
+    case FX_RAIDER:                                /* a dry growl inside a helmet, and a plate that shifts */
+        v.hz0 = 74 * 16; v.hz1 = 60 * 16; v.f1 = 330; v.f2 = 720; v.q = 40; v.breath = 70; v.att = 60; v.am = 17; v.am_pct = 60; v.rel_pct = 45;
+        voice(0, 540, &v, 27000);
+        knock(90, 1250, 97, 5, 5000); knock(400, 980, 97, 6, 6000);
         break;
-    default:                                       /* pigman hurt: a snarl */
-        v.hz0 = 210 * 16; v.hz1 = 150 * 16; v.f1 = 700; v.f2 = 1500; v.q = 22; v.breath = 55; v.wave = 1; v.att = 8; v.am = 37; v.am_pct = 50;
-        voice(0, 340, &v, 28000);
+    default:                                       /* raider hurt: a cough of ash and a clank */
+        v.hz0 = 118 * 16; v.hz1 = 82 * 16; v.f1 = 520; v.f2 = 1050; v.q = 26; v.breath = 80; v.att = 6; v.am = 27; v.am_pct = 45;
+        voice(0, 280, &v, 26000);
+        knock(0, 1500, 98, 5, 9000); knock(35, 1130, 98, 6, 7000);
         break;
     }
 }
@@ -390,7 +393,7 @@ static void make_fx(int f)
     Vox v;
     if (f < FX_BREAK) { make_step(f - FX_STEP, 0); return; }
     if (f < FX_HURT) { make_step(f - FX_BREAK, 1); return; }
-    if (f >= FX_PIG && f <= FX_PIGMAN_HURT) { make_creature(f); return; }
+    if (f >= FX_PIG && f <= FX_RAIDER_HURT) { make_creature(f); return; }
     memset(&v, 0, sizeof(v));
     switch (f) {
     case FX_HURT:                                  /* a thump and a short grunt */
@@ -741,10 +744,10 @@ static const uint32_t NOTE_STEP[NOTE_PITCHES] = {
     32768, 34716, 36781, 38968, 41285, 43740, 46341, 49097, 52016, 55109, 58386, 61858, 65536,
     69433, 73562, 77936, 82570, 87480, 92682, 98193, 104032, 110218, 116772, 123715, 131072 };
 static const int8_t MOB_IDLE[MOB_PIGMAN + 1] = { FX_PIG, FX_COW, FX_SHEEP, FX_CHICKEN, FX_ZOMBIE, FX_SKELETON, -1, FX_SPIDER,
-                                                 -1, FX_WOLF, FX_SLIME, FX_GHAST, FX_PIGMAN };
+                                                 -1, FX_WOLF, FX_SLIME, FX_GHOST, FX_RAIDER };
 static const int8_t MOB_PAIN[MOB_PIGMAN + 1] = { FX_PIG_HURT, FX_COW_HURT, FX_SHEEP_HURT, FX_CHICKEN_HURT, FX_ZOMBIE_HURT,
-                                                 FX_SKELETON_HURT, FX_CREEPER_HURT, FX_SPIDER_HURT, FX_SQUID_HURT, FX_WOLF_HURT,
-                                                 FX_SLIME_HURT, FX_GHAST_HURT, FX_PIGMAN_HURT };
+                                                 FX_SKELETON_HURT, -1, FX_SPIDER_HURT, FX_SQUID_HURT, FX_WOLF_HURT,
+                                                 FX_SLIME_HURT, FX_GHOST_HURT, FX_RAIDER_HURT };
 
 /* what a sound event plays: the effect, its loudness (256 full), pitch range and how far it carries */
 typedef struct { int f, vol, lo, hi, range; } Play;
@@ -760,7 +763,7 @@ static Play play_of(int id, int arg)
     case SND_BREAK:  p.f = FX_BREAK + m; p.vol = 210; p.lo = 76; p.hi = 88; break;
     case SND_PLACE:  p.f = FX_BREAK + m; p.vol = 170; p.lo = 72; p.hi = 84; break;
     case SND_HURT:   p.f = FX_HURT; p.vol = 220; p.lo = 90; p.hi = 110; break;
-    case SND_MOB_IDLE:  p.f = MOB_IDLE[k]; p.vol = k == MOB_SPIDER ? 50 : 190; p.lo = 85; p.hi = 115; if (k == MOB_GHAST) p.range = 40; break;
+    case SND_MOB_IDLE:  p.f = MOB_IDLE[k]; p.vol = k == MOB_SPIDER ? 50 : 190; p.lo = 85; p.hi = 115; if (k == MOB_GHAST) { p.vol = 100; p.lo = 62; p.hi = 74; p.range = 24; } break;
     case SND_MOB_HURT:  p.f = MOB_PAIN[k]; p.vol = k == MOB_SPIDER ? 70 : 210; p.lo = 85; p.hi = 115; break;
     case SND_MOB_DEATH: p.f = MOB_PAIN[k]; p.vol = k == MOB_SPIDER ? 70 : 220; p.lo = 68; p.hi = 80; break;
     case SND_EXPLODE: p.f = FX_EXPLODE; p.vol = arg ? 170 : 256; p.lo = arg ? 120 : 85; p.hi = arg ? 135 : 105; p.range = 32; break;
@@ -788,7 +791,10 @@ static Play play_of(int id, int arg)
     case SND_BOAT:   p.f = FX_SWIM; p.vol = 80; p.lo = 65; p.hi = 80; break;
     case SND_DISPENSE: p.f = FX_CLICK; p.vol = 130; p.lo = arg ? 118 : 98; p.hi = arg ? 122 : 102; break;
     case SND_FLINT:  p.f = FX_FLINT; p.vol = 140; p.lo = 90; p.hi = 115; break;
-    case SND_FIREBALL: p.f = FX_WHOOSH; p.vol = 220; p.lo = 55; p.hi = 65; p.range = 32; break;
+    case SND_FIREBALL:                             /* 1.9.8: a soul flame: let go, the wail before it, or going out */
+        p.f = arg == 1 ? FX_GHOST : arg == 2 ? FX_FIZZ : FX_WHOOSH; p.vol = arg == 1 ? 230 : arg == 2 ? 120 : 170;
+        p.lo = arg == 1 ? 104 : arg == 2 ? 60 : 78; p.hi = arg == 1 ? 116 : arg == 2 ? 70 : 88; p.range = 32;
+        break;
     case SND_NOTE: {                               /* Beta: the block under it picks the instrument; heard far */
         static const int8_t INSTR[5] = { FX_HARP, FX_BASSDRUM, FX_SNARE, FX_STICKS, FX_BASS };
         int ins = arg >> 5;

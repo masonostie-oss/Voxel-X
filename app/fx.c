@@ -157,7 +157,14 @@ static void dust(fx32 x, fx32 y, fx32 z, int power)
     p->vy = rf(100, 500);
 }
 
-/* a big puff cloud: TNT and creepers (r 2 blocks), a fireball's smaller burst (r 1) */
+/* 1.9.8: a lick of soul flame, cold blue */
+static void soul(fx32 x, fx32 y, fx32 z, fx32 spread)
+{
+    Part *p = spawn(FXK_FLAME, x + rf(-spread, spread), y + rf(-spread, spread), z + rf(-spread, spread), 300 + rr(350), 2, rr(3) ? COL(12, 27, 28) : COL(25, 31, 31));
+    p->vy = rf(300, 1500);
+}
+
+/* a big puff cloud: TNT (r 2 blocks) and small ones (r 1) */
 static void blast(fx32 x, fx32 y, fx32 z, int r, int n)
 {
     while (n-- > 0) {
@@ -223,6 +230,9 @@ void fx_sound(const World *w, const SoundEv *e, int n, fx32 ex, fx32 ey, fx32 ez
             break;
         case SND_FIZZ:                               /* lava meets water, a torch washed off, a fire put out */
             for (k = many(8, level); k > 0; k--) smoke(x + rf(-1600, 1600), y + rf(0, 1600), z + rf(-1600, 1600), 1);
+            break;
+        case SND_FIREBALL:                           /* 1.9.8: a soul flame goes out */
+            if (e[i].arg == 2) for (k = many(14, level); k > 0; k--) soul(x, y, z, 2400);
             break;
         case SND_FIRE:
             if (level != FX_DSI || (rnd() & 1)) smoke(x + rf(-1600, 1600), y + rf(0, 2400), z + rf(-1600, 1600), 1);
@@ -338,11 +348,11 @@ void fx_tick(const World *w, const Sim *s, int level)
         was_wet[i] = (uint8_t)wet;
     }
     if (level == FX_OFF) return;
-    for (i = 0; i < ARROW_MAX; i++) {                /* a ghast's fireball trails smoke */
+    for (i = 0; i < ARROW_MAX; i++) {                /* 0.7: a soul flame leaves licks of itself behind */
         const Arrow *a = &s->arrow[i];
         if (!a->age || (a->from != ARROW_FIREBALL && a->from != ARROW_FIREBALL_BACK)) continue;
         if ((level == FX_DSI && (ticks & 1)) || dist_max(a->x - ex, a->y - ey, a->z - ez) > FXI(32)) continue;
-        smoke(a->x + rf(-1024, 1024), a->y + rf(-1024, 1024), a->z + rf(-1024, 1024), 1);
+        soul(a->x, a->y, a->z, 1024);
     }
     for (i = 0; i < FALL_MAX; i++) {                 /* lit TNT smokes from its top */
         const Fall *f = &s->fall[i];

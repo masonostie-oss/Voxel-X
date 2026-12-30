@@ -48,17 +48,23 @@
     N(SWORD_HURT,           3,    0,    40, HEARTS, "Fighting", "A sword, and 1 a level")              /* wood and gold 4, stone 5, iron 6, diamond 7 */ \
     N(BOW_HURT,             6,    0,    60, HEARTS, "Fighting", "Your arrow") \
     N(SKELETON_HURT,        3,    0,    40, HEARTS, "Fighting", "A skeleton's arrow") \
-    N(CREEPER_FUSE,        30,    1,   250, TICKS,  "Fighting", "Creeper: hiss to bang") \
-    N(CREEPER_POWER,        3,    1,     8, PLAIN,  "Fighting", "Creeper: size of the blast")          /* a charged one: twice that */ \
     N(TNT_FUSE,            80,    1,   250, TICKS,  "Fighting", "TNT: lit to bang")                    /* 4 seconds, as in Beta */ \
     N(TNT_POWER,            4,    1,     8, PLAIN,  "Fighting", "TNT: size of the blast") \
-    N(GHAST_WAIT,          60,   10,   200, TICKS,  "Fighting", "Ghast: between fireballs") \
+    N(GHAST_WAIT,          60,   10,   200, TICKS,  "Fighting", "Ghost: between soul flames") \
+    N(GHOST_WAIL,          20,    1,   200, TICKS,  "Fighting", "Ghost: its wail before a flame")      /* 1.9.8: a second's warning; a hit breaks it */ \
+    N(GHOST_NEAR,           6,    2,    15, PLAIN,  "Fighting", "Ghost: comes this near") \
+    N(FLAME_SPEED,       1434,  200,  6000, SPEED,  "Fighting", "Ghost: speed of a soul flame")        /* 7 blocks a second */ \
+    N(FLAME_HURT,           4,    0,    40, HEARTS, "Fighting", "Ghost: a soul flame") \
+    N(RAIDER_SWING,        10,    1,   100, TICKS,  "Fighting", "Raider: arm up before a blow")        /* 1.9.8: half a second to step back in */ \
+    N(RAIDER_DAZED,        30,    1,   150, TICKS,  "Fighting", "Raider: off balance after a miss")    /* hits count twice */ \
+    N(RAIDER_CALL,         12,    0,    32, PLAIN,  "Fighting", "Raider: others this near join in") \
+    N(RAIDER_FORGET,      300,   20,  6000, TICKS,  "Fighting", "Raider: forgets you, out of sight")   /* 15 seconds */ \
     /* ---- creatures as a whole (mob.c). What each kind is like: MOB_NUMBERS, below */ \
     N(MOB_SIGHT,           16,    2,    40, PLAIN,  "Creatures", "Blocks away they see you") \
     N(ANIMALS_MAX,          8,    0,    24, PLAIN,  "Creatures", "Animals near you, most")             /* 24 creatures in all (CREATURE_MAX) */ \
     N(MONSTERS_MAX,         8,    0,    24, PLAIN,  "Creatures", "Monsters near you, most") \
     N(SQUID_MAX,            4,    0,    24, PLAIN,  "Creatures", "Squid near you, most") \
-    N(GHASTS_MAX,           2,    0,     8, PLAIN,  "Creatures", "Ghasts near you, most") \
+    N(GHASTS_MAX,           2,    0,     8, PLAIN,  "Creatures", "Ghosts near you, most") \
     N(WOLF_HEALTH,         20,    1,   200, HEARTS, "Creatures", "A tame wolf's health") \
     N(WOLF_HURT,            4,    0,    40, HEARTS, "Creatures", "A tame wolf's bite") \
     /* ---- the world's own time (sim.c, fire.c, weather.c, redstone.c, portal.c, ride.c) */ \
@@ -96,13 +102,13 @@ enum { GAME_NUMBERS(N_) };
     M("Chicken",   4,  819, 2867, 380, 0, 0, I_FEATHER,   2) \
     M("Zombie",   20, 1229, 7373, 470, 1, 3, I_SPOILED_MEAT, 2)   /* 1.8.3: our own spoiled meat, not feathers */ \
     M("Skeleton", 20, 1229, 7373, 470, 1, 0, I_ARROW,     2) \
-    M("Creeper",  20, 1229, 6963, 450, 1, 0, I_GUNPOWDER, 2) \
+    M("(gone)",   20, 1229, 6963, 450, 1, 0, 0,           0)   /* the Creeper's number until 1.8.3, never used again */ \
     M("Spider",   16, 1434, 2048, 650, 1, 2, I_STRING,    2)   /* 0.7.3: about a bee's size (Beta's was 1.4 wide, 0.9 tall) */ \
     M("Squid",    10, 1638, 3891, 330, 0, 0, I_INK_SAC,   3)   /* 0.6.1 */ \
     M("Wolf",      8, 1229, 3482, 520, 0, 2, 0,           0) \
     M("Slime",    16, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2)   /* box and health for size 1; see mob_width */ \
-    M("Ghast",    10, 8192,16384, 260, 1, 0, I_GUNPOWDER, 2)   /* 0.7: the Nether */ \
-    M("Zombie Pigman", 20, 1229, 7373, 470, 0, 5, I_COOKED_PORKCHOP, 1)   /* leaves you be until one is hit */ \
+    M("Ghost",    10, 1843, 8192, 260, 1, 0, I_ECTOPLASM, 1)   /* 0.7: the Ashlands; 1.9.8: 1 x 2, its flame is FLAME_HURT */ \
+    M("Revenant Raider", 20, 1229, 7373, 470, 0, 4, I_SPOILED_MEAT, 1)   /* leaves you be until one is hit */ \
     M("Boat",      5, 3072, 2458,   0, 0, 0, I_BOAT,      1)   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */ \
     M("Minecart",  5, 2007, 2867,   0, 0, 0, I_MINECART,  1)   /* 0.98 x 0.7 */ \
     M("Mossback Stag", 10, 1843, 5734, 420, 0, 0, I_LEATHER, 2)   /* 1.7.6: a calm deer of the mushroom islands */ \

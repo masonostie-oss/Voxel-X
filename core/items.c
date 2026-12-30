@@ -147,6 +147,7 @@ static NUM_TABLE ItemInfo PLAIN[I_END - I_STICK] = {
     { "Fang", "fang", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },                  /* 1.8.3: a Vampire's; night vision in 6.0 */
     { "Gold nugget", "gold_nugget", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },
     { "Spoiled meat", "spoiled_meat", 64, TOOL_NONE, 0, 1, 0, 2, 0, 0, 0, 0 },  /* 1.8.3: a zombie's; one bite in three makes you hungry */
+    { "Ectoplasm", "ectoplasm", 64, TOOL_NONE, 0, 1, 0, 0, 0, 0, 0, 0 },        /* 1.9.8: a Ghost's; the healing potion in 6.0 */
 };
 
 static ItemInfo BLOCK_ITEMS[B_COUNT];
@@ -916,7 +917,7 @@ const item_t CREATIVE_ITEMS[] = {
     B_POPPY, B_BLUE_ORCHID, B_ALLIUM, B_AZURE_BLUET, B_RED_TULIP, B_ORANGE_TULIP, B_WHITE_TULIP, B_PINK_TULIP, B_OXEYE_DAISY,
     B_CORNFLOWER, B_LILY_OF_THE_VALLEY, B_SUNFLOWER, B_LILAC, B_ROSE_BUSH, B_PEONY, B_LONG_GRASS, B_LARGE_FERN,
     B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS, B_BAMBOO, I_SWEET_BERRIES,
-    I_VENISON, I_COOKED_VENISON, B_POWDER_SNOW, I_POWDER_SNOW_BUCKET, B_CAMPFIRE, I_FANG, I_GOLD_NUGGET, I_SPOILED_MEAT,
+    I_VENISON, I_COOKED_VENISON, B_POWDER_SNOW, I_POWDER_SNOW_BUCKET, B_CAMPFIRE, I_FANG, I_GOLD_NUGGET, I_SPOILED_MEAT, I_ECTOPLASM,
     B_LOCKED_CHEST,                                     /* 0.9.3, and the plain items creative never offered */
     I_STICK, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_APPLE, I_PORKCHOP,
     I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_GUNPOWDER, I_FLINT,

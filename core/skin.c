@@ -1,7 +1,6 @@
 /* 1.9.8: painted creatures. A creature with a skin keeps its blocky shape, but its eyes, spots and clothes are painted on one
  * 64 x 32 picture of at most 15 colours in place of being small boxes of their own: fewer faces for the DSi, more to look at.
- * Everything here is only for drawing: nothing in the game reads it. Boats, carts and the old
- * Creeper are drawn as before (mob.c).
+ * Everything here is only for drawing: nothing in the game reads it. Boats and carts are drawn as before (mob.c).
  *
  * The art (skin_art.h) is drawn by hand, a face at a time, as seen from outside, one letter a texel: 1..9 a..f are the
  * creature's colours, dark ones first, and . is a gap. Where each face lies on the picture follows from the boxes alone
@@ -11,7 +10,7 @@
 
 enum { F_BACK, F_FRONT, F_TOP, F_BOT, F_LEFT, F_RIGHT };   /* -z, +z, +y, -y, -x, +x: the order both renderers' box16 has */
 enum { BACK = 1 << F_BACK, FRONT = 1 << F_FRONT, UP = 1 << F_TOP, BOTTOM = 1 << F_BOT, LEFT = 1 << F_LEFT, RIGHT = 1 << F_RIGHT, ALL = 63 };
-enum { ON_ALWAYS, ON_SADDLE, ON_TAME, ON_MOSS };           /* when a part is there */
+enum { ON_ALWAYS, ON_SADDLE, ON_TAME, ON_MOSS, ON_CALM, ON_ROUSED, ON_ACT };           /* when a part is there; the last three: at rest, angry, about to strike */
 enum { WOOL = 1 };                                         /* and it takes the dye's colour */
 
 /* one face's art. Sides are as you see them when you stand there: on F_LEFT the creature looks to the right, on F_RIGHT to the
@@ -55,8 +54,8 @@ static const Skin SKINS[SKIN_N] = {
     { SKIN(WOLF),     { 3, 4, 5, 6 }, 4, 5, SKIN_WOLF, WOLF_COLOURS },
     { SKIN(SITTING),  { 0 }, 0, 5, SKIN_WOLF, WOLF_COLOURS },
     { SKIN(SLIME),    { 0 }, 0, 1, SKIN_SLIME, SLIME_COLOURS },
-    { SKIN(GHAST),    { 0 }, 0, 1, SKIN_GHAST, GHAST_COLOURS },
-    { SKIN(PIGMAN),   { 0, 1 }, 2, 1, SKIN_PIGMAN, PIGMAN_COLOURS },
+    { SKIN(GHOST),    { 0 }, 0, 1, SKIN_GHOST, GHOST_COLOURS },
+    { SKIN(RAIDER),   { 0, 1 }, 2, 1, SKIN_RAIDER, RAIDER_COLOURS },
 };
 static const uint8_t GOLD[16][3] = SPIDER_GOLD;
 
@@ -192,9 +191,10 @@ int skin_look(const Mob *m, SkinLook *l)
         [MOB_COW] = SKIN_COW + 1, [MOB_ZOMBIE] = SKIN_ZOMBIE + 1, [MOB_PIG] = SKIN_PIG + 1, [MOB_SHEEP] = SKIN_SHEEP + 1,
         [MOB_CHICKEN] = SKIN_CHICKEN + 1, [MOB_SKELETON] = SKIN_SKELETON + 1, [MOB_VAMPIRE] = SKIN_VAMPIRE + 1, [MOB_SPIDER] = SKIN_SPIDER + 1,
         [MOB_BAT] = SKIN_BAT + 1, [MOB_FROST] = SKIN_FROST + 1, [MOB_STAG] = SKIN_STAG + 1, [MOB_SQUID] = SKIN_SQUID + 1,
-        [MOB_WOLF] = SKIN_WOLF + 1, [MOB_SLIME] = SKIN_SLIME + 1, [MOB_GHAST] = SKIN_GHAST + 1, [MOB_PIGMAN] = SKIN_PIGMAN + 1 };
+        [MOB_WOLF] = SKIN_WOLF + 1, [MOB_SLIME] = SKIN_SLIME + 1, [MOB_GHAST] = SKIN_GHOST + 1, [MOB_PIGMAN] = SKIN_RAIDER + 1 };
     const Skin *s;
     int i, n = 0, step, moving, k = m->kind < MOB_KINDS ? OF[m->kind] - 1 : -1;
+    int pose = m->kind == MOB_GHAST ? (GHOST_WAILS(m) ? ON_ACT : ON_CALM) : RAIDER_LIFTS(m) ? ON_ACT : (m->flags & MF_ANGRY) ? ON_ROUSED : ON_CALM;
     if (k < 0) return 0;
     if (k == SKIN_SHEEP && (m->flags & MF_SHEARED)) k = SKIN_SHORN;
     if (k == SKIN_WOLF && (m->flags & MF_SIT)) k = SKIN_SITTING;
@@ -213,7 +213,7 @@ int skin_look(const Mob *m, SkinLook *l)
     for (i = 0; i < s->nparts; i++) {                      /* the parts that come and go are last, so legs keep their numbers */
         const Part *p = &s->part[i];
         if ((p->when == ON_SADDLE && !(m->extra & MX_SADDLE)) || (p->when == ON_TAME && !(m->flags & MF_TAMED))
-            || (p->when == ON_MOSS && (m->flags & MF_SHEARED))) continue;
+            || (p->when == ON_MOSS && (m->flags & MF_SHEARED)) || (p->when >= ON_CALM && p->when != pose)) continue;
         l->p[n].b = p->b;
         l->p[n].faces = p->faces;
         l->p[n].wool = (uint8_t)(p->wool && !l->flash);
