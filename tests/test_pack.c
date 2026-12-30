@@ -45,7 +45,7 @@ static void test_names(void)
         if (classic_has(i)) sum = ow_crc32(sum, b, strlen(b) + 1);
     }
     CHECK(pic_find("blocks/stoen") < 0 && pic_find("stone") < 0 && pic_find("items/stone") < 0, "an unknown name isn't found");
-    CHECK(sum == 0x956BD046u, "the names of 1.9.7's pictures never change (packs go by them)");   /* 1.9.8: without the 26 items that left */
+    CHECK(sum == 0x956BD046u, "the names of 1.9.7's pictures never change (packs go by them)");   /* 1.9.8: without the 25 items that left */
     printf("  names: %d pictures, checksum %08X\n", PIC_COUNT, (unsigned)sum);
 }
 
