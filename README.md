@@ -64,7 +64,8 @@ Next is 2.0, built through 1.2 to 1.9; the road to 10.0 is in [`CHANGELOG.md`](C
   the Zoom button zooms in until you tap it again, and a tap on the map makes it bigger or hides it.
 
 - **Texture packs** (Settings, Graphics): Voxel X, Classic and Retro are in the game. Your own go in `packs`, next to `saves`: a
-  folder or a .zip each, or drop the .zip on the window. Starter pack makes one to draw over; Save for DSi makes the DSi's copy.
+  folder or a .zip each, or drop the .zip on the window. Starter pack makes one to draw over; Save for DSi makes the DSi's
+  copy, which goes in `voxel-x/packs` on its SD card.
 
 ## World folders
 Each world is a folder holding:
