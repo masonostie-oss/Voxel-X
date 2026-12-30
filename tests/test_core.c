@@ -10096,6 +10096,25 @@ static void test_known198(void)
     CHECK(ok && !s.has_grave && !sim_ent(&s, s.grave_x, s.grave_y, s.grave_z) && count_item(&s, I_DIAMOND) == 5 && count_item(&s, I_GOLD_INGOT) == 7
           && count_item(&s, I_IRON_CHEST) == 1, "1.9.8: a grave in the way of a new portal gives up all it held");
 
+    /* a button pressed just after something beside it changed stays in as long as any other */
+    for (n = 0; n < 2; n++) {
+        int len[2];
+        for (k = 0; k < 2; k++) {
+            bid_t up = (bid_t)state_with(B_BUTTON, "facing=south,powered=false");
+            known_floor(w, &s, &in);
+            world_set(w, 12, 102, 11, B_STONE); world_set(w, 12, 102, 12, up);
+            known_step(w, &s, &in, 3);
+            s.nticks = 0;
+            if (k) sim_set_block(w, &s, 13, 102, 12, B_STONE);
+            rs_use(w, &s, 12, 102, 12);
+            for (i = 0; i < 60 && world_get(w, 12, 102, 12) != up; i++) known_step(w, &s, &in, 1);
+            len[k] = i;
+        }
+        ok = len[0] > 5 && len[0] == len[1];
+        if (!ok) printf("  button: %d and %d ticks\n", len[0], len[1]);
+    }
+    CHECK(ok, "1.9.8: a button never springs back early");
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");

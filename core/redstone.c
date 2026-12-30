@@ -477,7 +477,8 @@ uint32_t rs_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     int b = kind_of(id);
     rs_init();
     if (b == B_LEVER) changed(w, s, x, y, z, LEVER[DIR[id]][!ON[id]]);
-    else if (b == B_BUTTON) { if (!ON[id]) changed(w, s, x, y, z, BUTTON[button_i(state_base(id))][DIR[id]][1]); }
+    else if (b == B_BUTTON) { if (!ON[id]) sim_unschedule(s, x, y, z);   /* 1.9.8: an older look at it would spring it back at once */
+                              if (!ON[id]) changed(w, s, x, y, z, BUTTON[button_i(state_base(id))][DIR[id]][1]); }
     else if (b == B_REPEATER) sim_set_block(w, s, x, y, z, REP[DIR[id]][BLOCKS[id].level % 4 + 1][ON[id]]);
     else return 0;
     sim_sound(s, SND_CLICK, x, y, z, b == B_LEVER && ON[id]);   /* 0.9.1: 1 a lever pulled off */

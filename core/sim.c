@@ -469,6 +469,17 @@ static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     t->wait = (uint16_t)d;                              /* 0: look at the block once it is near */
 }
 
+void sim_unschedule(Sim *s, int32_t x, int32_t y, int32_t z)   /* 1.9.8: a waiting look at this block is dropped */
+{
+    int i;
+    for (i = 0; i < s->nticks; i++)
+        if (s->tick[i].x == x && s->tick[i].z == z && s->tick[i].y == y) {
+            memmove(&s->tick[i], &s->tick[i + 1], sizeof(s->tick[0]) * (size_t)(s->nticks - 1 - i));
+            s->nticks--;
+            return;
+        }
+}
+
 static void schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     schedule(w, s, x, y, z);
