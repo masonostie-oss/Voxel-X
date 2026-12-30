@@ -162,7 +162,7 @@ int skin_set(int k) { return SKINS[k].set; }
 void skin_colours(int k, int kind, uint16_t pal[16])
 {
     static const int8_t K[4][3] = { { 0, 0, 0 }, { 6, 3, -4 }, { 4, 6, 8 }, { -6, -4, -3 } };
-    static const uint8_t COAT[5][3] = { { 25, 25, 25 }, { 30, 30, 30 }, { 8, 8, 9 }, { 18, 12, 7 }, { 26, 21, 13 } };
+    static const uint8_t COAT[5][3] = { { 25, 25, 25 }, { 31, 30, 24 }, { 8, 8, 9 }, { 18, 12, 7 }, { 26, 21, 13 } };
     int i, c, set = SKINS[k].set;
     for (i = 0; i < 16; i++) {
         pal[i] = 0;
