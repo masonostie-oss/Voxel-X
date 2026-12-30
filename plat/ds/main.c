@@ -1062,7 +1062,7 @@ static void dl_free(DlEntry *e)
     int i;
     for (i = 0; i < e->nsub; i++) free(e->sub[i].w);
     free(e->sub);
-    dl_bytes -= e->bytes;
+    dl_bytes -= e->bytes < dl_bytes ? e->bytes : dl_bytes;   /* 1.9: never below zero, or no list is made again */
     memset(e, 0, sizeof(*e));
     e->s = DL_GONE;
 }
@@ -1511,6 +1511,9 @@ int main(int argc, char **argv)
     p.chunks = chunks;
     p.entropy = ow_nds_entropy;
     p.usec = ds_usec;
+#ifdef DRAW_LISTS
+    save_low_memory = dl_drop_all;              /* 1.9: a save short of memory takes the lists' back; they are made again */
+#endif
 
     lcdMainOnTop();
     videoSetMode(MODE_5_3D);

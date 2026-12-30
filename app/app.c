@@ -1198,7 +1198,8 @@ static int checkpoint_by(int whole)
         if (whole) save_tail_step(1);                   /* 0.9.7: and the statistics */
         return 1;
     }
-    if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
+    if (save_nomem) toast("SAVE FAILED: out of memory, try again");   /* 1.9: not the card's fault either */
+    else if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
     else if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
     else toast("SAVE FAILED: card full or locked?");
     return 0;

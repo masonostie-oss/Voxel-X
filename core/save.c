@@ -56,12 +56,21 @@ static OwLog LOG = { REC_MAGIC, NULL, 0 };
 int save_test_region_cap;
 
 /* 1.2.3: room in recbuf for a payload of pay bytes; 0 = out of memory */
+void (*save_low_memory)(void);          /* 1.9: set by a platform with memory it can give back (the DSi's draw lists) */
+int save_nomem;                         /* 1.9: the last save found no memory for its buffer */
+int save_test_fail_alloc;               /* tests: the next n tries to make the buffer fail, as if memory were short */
 static int rec_room(uint32_t pay)
 {
     uint8_t *b;
-    if (pay <= LOG.pay_max && recbuf) return 1;
+    if (pay <= LOG.pay_max && recbuf && !save_test_fail_alloc) return 1;
     if (pay < PAY_MAX) pay = PAY_MAX;
-    if (pay > 0x4000000u || !(b = (uint8_t *)realloc(recbuf, (size_t)HDR_LEN + pay + 4))) return 0;
+    if (pay > 0x4000000u) { save_nomem = 1; return 0; }
+    b = save_test_fail_alloc > 0 ? (save_test_fail_alloc--, NULL) : (uint8_t *)realloc(recbuf, (size_t)HDR_LEN + pay + 4);
+    if (!b && save_low_memory) {                /* 1.9: what can be made again is given back, then once more */
+        save_low_memory();
+        b = save_test_fail_alloc > 0 ? (save_test_fail_alloc--, NULL) : (uint8_t *)realloc(recbuf, (size_t)HDR_LEN + pay + 4);
+    }
+    if (!b) { save_nomem = 1; return 0; }
     recbuf = LOG.buf = b;
     LOG.pay_max = pay;
     return 1;
@@ -1176,6 +1185,7 @@ static int checkpoint_once(Save *s, World *w, const Sim *sim);
 int save_checkpoint(Save *s, World *w, const Sim *sim)
 {
     s->full = 0;
+    save_nomem = 0;
     /* 0.7.4: with stashed sections the regions to write can outnumber the cache. Then the stash goes
      * first, under the last committed player state (an older, whole state), then the rest */
     if (s->nstash && !s->readonly && !s->unsafe) {
