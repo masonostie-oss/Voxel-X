@@ -8,7 +8,7 @@
  * the caches only save work. Once 1.9.8 ships its output must never change. SPDX-License-Identifier: MIT */
 #include "gen6_int.h"
 
-enum { S_BELT = 6321, S_COAST = 6331, S_GULLY = 6341, S_ISLE = 6351, S_ICE12 = 6361, S_EDGE = 6381, S_VALE = 6391, S_ROUGH = 6401 };
+enum { S_BELT = 6321, S_COAST = 6331, S_GULLY = 6341, S_ISLE = 6351, S_ICE12 = 6361, S_EDGE = 6381, S_VALE = 6391, S_ROUGH = 6401, S_POOL = 6411 };
 
 /* pn2 with the last cell's four gradients kept: next door the cell is nearly always the same one. The same number */
 typedef struct { uint64_t seed; int32_t gx, gz; int ok; int8_t g[8]; } Memo;
@@ -34,7 +34,7 @@ static int32_t pm(Memo *m, uint64_t seed, int32_t x, int32_t z, int sh, uint32_t
 }
 enum { M_COAST0, M_COAST1, M_COAST2, M_HILL0, M_HILL1, M_FOOT, M_RIDGE0, M_RIDGE1, M_GULLY, M_TEMP, M_TEDGE, M_RAIN, M_REDGE,
        M_ISL0, M_ISL1, M_ISL2, M_WIND, M_WIDE, M_VAR,
-       M_SOIL, M_SOIL1, M_POWDER, M_CLAY, M_BEACH, M_MASK, M_BERG0, M_BERG1, M_BERG2, M_CRK0, M_CRK1, M_BENDX, M_BENDZ, M_RDG, M_SNOWF, M_ROCK, M_ROUGH, M_ALL };
+       M_SOIL, M_SOIL1, M_POWDER, M_CLAY, M_BEACH, M_MASK, M_BERG0, M_BERG1, M_BERG2, M_CRK0, M_CRK1, M_BENDX, M_BENDZ, M_RDG, M_SNOWF, M_ROCK, M_ROUGH, M_POOL, M_ALL };
 static Memo memos[M_ALL];
 #define PM(k, x, z, sh, salt) pm(&memos[k], seed, (x), (z), (sh), (salt))
 
@@ -267,7 +267,7 @@ void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, cons
 {
     int32_t h16 = BLEND(h16), riv = BLEND(riv), cont = BLEND(cont), amp16 = BLEND(amp16), land = h16, v, a;
     uint32_t j = h3(seed, x >> 1, 0, z >> 1, S_JIT);
-    int H, ts, t0 = BLEND(temp), r = BLEND(rain), var2 = BLEND(var2);
+    int H, ts, pool = 0, t0 = BLEND(temp), r = BLEND(rain), var2 = BLEND(var2);
     /* quick unevenness, as much as the ground slopes, up to about a block: gentle slopes would else step down in long
      * even stairs. Level ground stays level */
     v = g11->h16 - g00->h16; a = g10->h16 - g01->h16;
@@ -286,6 +286,17 @@ void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, cons
                 f += (PM(M_ROUGH, x, z, 3, S_ROUGH) * amp) >> 15;
             }
             if (f < 256) h16 = (SEA12 - 1) * 16 + (((h16 - (SEA12 - 1) * 16) * fade(f)) >> 8);
+        }
+    }
+    /* a swamp's pools: shallow, with low ground between them */
+    if (r > 740 && t0 < 860 && h16 > (SEA12 - 2) * 16 && h16 < (SEA12 + 6) * 16) {
+        int32_t t = t0 - g12_cool(h16 >> 4), d;
+        t = clampi(t < 605 ? t - 430 : 780 - t, 0, 32) * clampi(r - 740, 0, 32) >> 2;
+        if (t > 0 && (d = PM(M_POOL, x, z, 4, S_POOL) + 3500) > 0) {
+            d = (d * t >> 8) * clampi((SEA12 + 6) * 16 - h16, 0, 64) / 10000;
+            t = h16 - (SEA12 - 2) * 16;
+            h16 -= d < t ? d : t;
+            pool = d > 0 && land >= (SEA12 + 1) * 16;
         }
     }
     H = (h16 + 8) >> 4;
@@ -312,8 +323,8 @@ void g12_col(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g01, cons
     o->temp = t0 - g12_cool(H);
     o->rain = r;
     if (o->river) o->biome = o->temp < 330 ? LAND_FROZEN_RIVER : BIOME_RIVER;
-    else if (H < SEA12 && cont < -1000 && o->temp >= 330) o->biome = BIOME_OCEAN;
-    else if (H >= SEA12 && H <= SEA12 + 1 && cont < -1200 && cont >= -5200)
+    else if (H < SEA12 && cont < -1000 && o->temp >= 330 && !pool) o->biome = BIOME_OCEAN;
+    else if (H >= SEA12 && H <= SEA12 + 1 && cont < -1200 && cont >= -5200 && !pool)
         o->biome = BLEND(ero) < -4000 ? LAND_STONY_SHORE : o->temp < 330 ? LAND_SNOWY_BEACH : BIOME_BEACH;
     else {
         o->biome = g12_land(t0, r, cont, H, BLEND(mt), BLEND(ero), BLEND(var), var2, ts);
