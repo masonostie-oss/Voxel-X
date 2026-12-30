@@ -211,9 +211,12 @@ void g12_grid(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
 
 /* the lands: the blueprint's, fewer and bigger than terrain 10's, with the old ones left as patches in them. Heat and rain
  * choose the land, the height and how far into the mountains the spot is lift it to crags and peaks; var (patches about
- * 128 blocks across) picks what grows where inside it, and var2 (about 1,000) only parts the Dark Forest from the Forest
+ * 128 blocks across) picks what grows where inside it, and var2 (about 1,000) only parts the Dark and gold woods from the Forest
  * and the badlands from the desert, whose clay carries on up their mountainsides and under the edges of the dry lands
  * beside them. Snow lies below 330, a green taiga up to 430, so the cold comes on by steps */
+#ifndef SEASON_GOLD
+#define SEASON_GOLD (-7500)   /* var2 below this: a gold wood, about a sixth of what is green */
+#endif
 int g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2, int ts)
 {
     int t = t0 - g12_cool(H), b = g6_climate_biome(t, r), hot = t0 >= 760 && ts >= 620;
@@ -243,7 +246,9 @@ int g12_land(int t0, int r, int cont, int H, int mt, int ero, int var, int var2,
     case BIOME_FOREST:
         if (var2 > 6000) return LAND_DARK_FOREST;
         return var > 10000 ? LAND_FLOWER_FOREST : var < -14500 ? LAND_TALL_BIRCH : var < -11000 ? LAND_BIRCH_FOREST : b;
-    case BIOME_SEASONAL_FOREST: return var < -12000 ? LAND_BIRCH_FOREST : LAND_SEASONAL;
+    case BIOME_SEASONAL_FOREST:                          /* green, and now and then a whole wood turned gold */
+        if (var2 < SEASON_GOLD) return var < -14500 ? LAND_BIRCH_FOREST : LAND_SEASONAL;
+        return var > 10000 ? LAND_FLOWER_FOREST : var < -14500 ? LAND_TALL_BIRCH : var < -11000 ? LAND_BIRCH_FOREST : BIOME_FOREST;
     case BIOME_SAVANNA:
         if (t < 620) return H > 95 ? LAND_MEADOW : BIOME_PLAINS;
         return H >= 97 && mt < 40 ? LAND_SAVANNA_PLATEAU : b;
