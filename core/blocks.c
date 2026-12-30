@@ -553,7 +553,7 @@ bid_t shale_of_ore(bid_t id)
     for (i = 0; i < 9; i++) if (SHALE_ORES_OF[i] == id) return (bid_t)(B_SHALE_ORE + i);
     return 0;
 }
-typedef char tex_fits_quad[T_COUNT <= 512 ? 1 : -1];   /* 1.3.1: a quad and the mesh key keep 9 bits of texture */
+typedef char tex_fits_quad[T_COUNT <= TEX_MAX ? 1 : -1];   /* 1.9.8: a quad and the mesh key keep 10 bits of texture (9 from 1.3.1) */
 typedef char blocks_fit_below_items[(int)B_COUNT <= (int)I_STICK ? 1 : -1];
 int STATE_COUNT = B_COUNT;
 

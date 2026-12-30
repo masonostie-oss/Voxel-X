@@ -379,8 +379,8 @@ static int32_t plant_all_q, plant_none_q;   /* 1.9: small plants: all nearer tha
 static int plant_keep(const Quad *q, const Visible *v)
 {
     int sc = (q->face & QUAD_FINE) ? 1 : 4;
-    int32_t x = floor_shift(v->x, 10) + q->x * sc + q->w * sc / 2, y = floor_shift(v->y, 10) + q->y * sc,
-            z = floor_shift(v->z, 10) + q->z * sc + q->w * sc / 2, d = x * x + y * y + z * z;
+    int32_t x = floor_shift(v->x, 10) + q->x * sc + QUAD_W(q) * sc / 2, y = floor_shift(v->y, 10) + q->y * sc,
+            z = floor_shift(v->z, 10) + q->z * sc + QUAD_W(q) * sc / 2, d = x * x + y * y + z * z;
     uint32_t h;
     if (d <= plant_all_q) return 1;
     if (d >= plant_none_q) return 0;
@@ -489,7 +489,7 @@ VX_HOT static void draw_pass(int pass, int *budget)
         col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
         /* 0.9.6: biome colours from the column. A face a block or less across (leaves, mostly) takes one; a wider
          * one (merged grass) one at each corner, so borders blend */
-        if (tk && ((q->face & QUAD_FINE) ? q->w > 4 || QUAD_H(q) > 4 : q->w > 1 || QUAD_H(q) > 1)) {
+        if (tk && ((q->face & QUAD_FINE) ? QUAD_W(q) > 4 || QUAD_H(q) > 4 : QUAD_W(q) > 1 || QUAD_H(q) > 1)) {
             const uint8_t *m = lv_mul[col & 31];
             const uint16_t *tt = v->col->tint[tk - 1];
             for (k = 0; k < 4; k++) {
@@ -1188,7 +1188,7 @@ static int dl_build(DlEntry *e, const Visible *v, int far, int plants)
                 if (QUAD_TEX(q) != t || q->light == 0) continue;
                 quad_corners(q, pos, uv);
                 col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
-                if (tk && ((q->face & QUAD_FINE) ? q->w > 4 || QUAD_H(q) > 4 : q->w > 1 || QUAD_H(q) > 1)) {
+                if (tk && ((q->face & QUAD_FINE) ? QUAD_W(q) > 4 || QUAD_H(q) > 4 : QUAD_W(q) > 1 || QUAD_H(q) > 1)) {
                     const uint8_t *m = lv_mul[col & 31];
                     const uint16_t *tt = v->col->tint[tk - 1];
                     for (i2 = 0; i2 < 4; i2++) {

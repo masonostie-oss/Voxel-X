@@ -2351,7 +2351,7 @@ static void test_looks097(const Platform *p)
     world_set(w, bx, by + 1, bz, B_STONE);
     looks_quads(w, 1, 0, ex, ey, ez, &near0, &lost0);
     fq = looks_quad_at(w, bx - 1, by, bz, 2);        /* the floor beside the block: its own quad, two corners shaded */
-    CHECK(fq && fq->w == 1 && fq->h == 1 && quad_smooth(w, world_column(w, bx >> 4, bz >> 4), by >> 4, fq, cn));
+    CHECK(fq && QUAD_W(fq) == 1 && QUAD_H(fq) == 1 && quad_smooth(w, world_column(w, bx >> 4, bz >> 4), by >> 4, fq, cn));
     for (k = 0, n = 0; k < 4; k++) {
         uint8_t pos[4][3], uv[4][2];
         quad_corners(fq, pos, uv);
@@ -2362,7 +2362,7 @@ static void test_looks097(const Platform *p)
     CHECK(n == 2);
     for (i = 0, n = 0; i < 4; i++) {
         const Quad *cq = looks_quad_at(w, bx - 3 + (i & 1) * 6, by, bz - 3 + (i >> 1) * 6, 2);
-        n += cq && cq->w == 1 && cq->h == 1;
+        n += cq && QUAD_W(cq) == 1 && QUAD_H(cq) == 1;
     }
     CHECK(n == 0);                                   /* the floor's far corners are even: merged into bigger quads */
     world_set(w, bx, by + 1, bz, B_AIR);
