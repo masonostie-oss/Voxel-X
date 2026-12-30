@@ -281,6 +281,23 @@ static void test_starter(int look, const char *name)
     pack_free(p);
 }
 
+/* ---- the game itself never sees a pack: the same simulation with every look ---- */
+static void test_same_sim(void)
+{
+    static World w;
+    uint32_t first = 0, d;
+    int k;
+    world_init(&w, malloc(world_mem_size(6, 5000)), 6, 5000);
+    for (k = LOOK_MAIN; k <= LOOK_RETRO; k++) {
+        pack_use(k, NULL);
+        d = sim_selftest(&w);
+        if (!k) first = d;
+        CHECK(d == first, "the simulation is the same with every look");
+    }
+    pack_use(LOOK_MAIN, NULL);
+    printf("  same simulation with every look: %08X\n", (unsigned)first);
+}
+
 int main(void)
 {
     registry_init();
@@ -293,6 +310,7 @@ int main(void)
     test_starter(LOOK_MAIN, "Voxel X");
     test_starter(LOOK_CLASSIC, "Classic");
     test_starter(LOOK_RETRO, "Retro");
+    test_same_sim();
     if (failed) return 1;
     printf("all pack tests passed\n");
     return 0;
