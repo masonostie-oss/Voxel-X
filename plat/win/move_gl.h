@@ -1,30 +1,31 @@
 /* 1.9.8: things that move, on the PC (app/move.h): part of plat/win/main.c. SPDX-License-Identifier: MIT */
 
-/* water, lava, fire and portals: their picture's next step, when it's due. still is made once: a texture pack's own
- * pictures go in here (any size n) when packs are in */
+/* water, lava, fire and portals: their picture's next step, when it's due, at whatever size the look in use has it */
 static void flow_show(const Scene *sc)
 {
-    static uint8_t still[FLOW_KINDS][256 * 4], now[256 * 4], mip[8 * 8 * 4];
-    static int shown[FLOW_KINDS], made;
-    int k, i, c, n = 16;
-    if (!made) {
+    static uint8_t *still[FLOW_KINDS], now[PACK_BIG * PACK_BIG * 4], mip[PACK_BIG * PACK_BIG];   /* mip: a quarter of it at most */
+    static int size[FLOW_KINDS], shown[FLOW_KINDS];
+    static uint32_t rev;
+    static int made;
+    int k, i, c;
+    if (!made || rev != pics_rev) {                          /* 1.9.7: another texture pack */
         for (k = 0; k < FLOW_KINDS; k++) {
-            uint16_t px[256];
-            tex_generate(FLOWS[k].tex, px);
-            for (i = 0; i < 256; i++) {
-                still[k][i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
-                still[k][i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
-                still[k][i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
-                still[k][i * 4 + 3] = (uint8_t)((px[i] & 0x8000) ? (FLOWS[k].tex == T_WATER ? 170 : 255) : 0);
-            }
+            int n;
+            const uint8_t *px = pic_rgba(FLOWS[k].tex, &n);
+            free(still[k]);
+            size[k] = n;
             shown[k] = -1;
+            still[k] = (uint8_t *)malloc((size_t)(n * n * 4));
+            if (!still[k]) continue;
+            memcpy(still[k], px, (size_t)(n * n * 4));
+            if (FLOWS[k].tex == T_WATER) for (i = 0; i < n * n; i++) if (still[k][i * 4 + 3]) still[k][i * 4 + 3] = 170;
         }
-        made = 1;
+        made = 1; rev = pics_rev;
     }
     for (k = 0; k < FLOW_KINDS; k++) {
-        int st = flow_step(k, sc->ms), lv, s = n, x, y;
+        int st = flow_step(k, sc->ms), n = size[k], lv, s = n, x, y;
         const uint8_t *src = now;
-        if (st == shown[k]) continue;
+        if (st == shown[k] || !still[k]) continue;
         shown[k] = st;
         for (i = 0; i < n * n; i++) {
             int from = flow_from(k, st, n, i % n, i / n);
@@ -69,11 +70,12 @@ static void draw_moving(const Scene *sc)
 static GLuint bow_tex(int pull)
 {
     static GLuint id[BOW_PULLS + 1];
-    if (!id[pull]) {
+    static uint32_t rev[BOW_PULLS + 1];
+    if (!id[pull] || rev[pull] != pics_rev) {
         uint16_t still[256], px[256];
         uint8_t rgba[256 * 4];
         int i;
-        item_icon(I_BOW, still);
+        pack_icon(I_BOW, still);
         bow_pixels(still, pull - 1, px);
         for (i = 0; i < 256; i++) {
             rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
@@ -81,7 +83,8 @@ static GLuint bow_tex(int pull)
             rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
             rgba[i * 4 + 3] = (uint8_t)((px[i] & 0x8000) ? 255 : 0);
         }
-        glGenTextures(1, &id[pull]);
+        if (!id[pull]) glGenTextures(1, &id[pull]);
+        rev[pull] = pics_rev;
         glBindTexture(GL_TEXTURE_2D, id[pull]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);

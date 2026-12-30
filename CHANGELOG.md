@@ -37,6 +37,15 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Fixed:** an Elder Vampire no longer vanishes when the world is saved. A compass on the surface no longer points at a bed in the Molten Realm.
 - **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from 1.9 don't play in 1.9.8. Damage in the statistics is counted anew, in points of 100.
 
+### 1.9.7, texture packs (being built on its own branch, beside 1.9)
+- **A Texture packs page** in Settings, Graphics, on the PC and the DSi: pick how the whole game looks. It changes at once, in a world too, and the land behind the menus changes with it. The game remembers your pick.
+- **Three looks of its own:** Voxel X (the usual one), Classic (every picture as it was up to 1.9, kept for good) and Retro (8 x 8, drawn from scratch for every block and item in 36 colours, with a shape of its own for every ore).
+- **Your own packs:** a folder or a .zip in `packs`, beside your worlds, or dropped on the window. Pictures can be 8, 16, 32, 64 or 128 dots across, each its own size, and a pack may hold just the few you changed: the rest stay the game's.
+- **Starter pack** writes every picture of the look you have on into a new folder, with a note on how to draw over them. Reload shows what you've drawn.
+- **Save for DSi** makes one small file of a pack for the DSi, with the menus' picture drawn in that look too. Copy it to `voxel-x/packs` on its SD card, and it's in the DSi's list. Changing looks takes the DSi a second or two.
+- A pack that is damaged says which picture and why, and the pictures you had stay. If a pack has gone when the game starts, it says so and shows its usual look.
+- Blocks you can't see through stay that way in every pack, so no pack helps you find ores. Packs change only what's drawn: worlds, saves and replays are the same with any of them.
+
 ### 1.8.5, what 1.8 left out (2026-12-26)
 - **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
 - **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.

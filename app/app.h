@@ -83,6 +83,8 @@ typedef struct {
     void (*set_fullscreen)(int on);
     int  (*is_fullscreen)(void);
     void (*set_vsync)(int on);
+    int packs;                        /* 1.9.7: it loads its pictures again when pack_rev() moves: texture packs can be picked */
+    void (*open_folder)(const char *path);   /* 1.9.7: shows a folder in the system's file window, or NULL */
 } Platform;
 
 /* 0.9: a note floating up from a note block or a playing jukebox, in its pitch's colour (0..31 a channel) */
@@ -141,6 +143,8 @@ typedef struct {
 } Scene;
 
 void app_init(const Platform *p);
+const uint16_t *app_picture(int pic);      /* 1.9.7: a picture of the look in use as the menus hold it (pack.h's numbers), or NULL: ask pack_pixels */
+const uint8_t *app_look_still(const uint8_t **pal);   /* 1.9.7 (DSi): the menus' scene of a pack saved for it (pack_vxp.c), or NULL */
 int  app_frame(const Input *in, int ms, Canvas *top, Canvas *bottom); /* 0 = quit */
 void app_scene(Scene *s);
 int  app_wants_mouse(void);

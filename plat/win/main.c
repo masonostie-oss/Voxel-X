@@ -11,6 +11,7 @@
 #include "../../app/font.h"
 #include "../../app/pano.h"
 #include "../../app/move.h"
+#include "../../app/pack.h"
 #include "../../app/audio.h"
 #include <mmsystem.h>
 
@@ -125,67 +126,79 @@ static void item_color(int t, float l)
     glColor3f(l * (c & 31) / 31.0f, l * ((c >> 5) & 31) / 31.0f, l * ((c >> 10) & 31) / 31.0f);
 }
 
-static void sky_setup(void)
+/* 1.9.7: a picture of the look in use as red green blue alpha bytes, at its own size (8 to PACK_BIG across). Gives the size */
+static const uint8_t *pic_rgba(int pic, int *size)
 {
-    int t, i;
-    glGenTextures(2, sky_tex);
-    for (t = 0; t < 2; t++) {
-        uint16_t px[256];
-        uint8_t rgba[256 * 4];
-        sky_texture(t, px);
-        for (i = 0; i < 256; i++) {
-            rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
-            rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
-            rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
-            rgba[i * 4 + 3] = 255;
-        }
-        glBindTexture(GL_TEXTURE_2D, sky_tex[t]);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    static uint8_t rgba[256 * 4];
+    const uint8_t *big;
+    uint16_t px[256];
+    int i;
+    if ((*size = pack_full(pic, &big)) > 0) return big;
+    pack_pixels(pic, px);
+    for (i = 0; i < 256; i++) {
+        rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
+        rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
+        rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
+        rgba[i * 4 + 3] = px[i] & 0x8000 ? 255 : 0;
     }
+    *size = 16;
+    return rgba;
+}
+static void tex_sharp(GLuint t)
+{
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 }
 
-static void gl_setup(void)
+/* 1.9.7: every picture of the look in use: at the start, and again when another texture pack is picked */
+static uint32_t pics_rev;
+static void pictures_setup(void)
 {
-    int t, i;
-    glGenTextures(T_COUNT, tex);
-    glGenTextures(I_END - I_STICK, icon_tex);
-    for (t = 0; t < T_COUNT + I_END - I_STICK; t++) {
-        uint16_t px[256];
-        uint8_t rgba[256 * 4];
-        if (t < T_COUNT) tex_generate(t, px);
-        else item_icon((item_t)(I_STICK + t - T_COUNT), px);
-        for (i = 0; i < 256; i++) {
-            int r = px[i] & 31, g = (px[i] >> 5) & 31, b = (px[i] >> 10) & 31;
-            rgba[i * 4] = (uint8_t)(r * 255 / 31);
-            rgba[i * 4 + 1] = (uint8_t)(g * 255 / 31);
-            rgba[i * 4 + 2] = (uint8_t)(b * 255 / 31);
-            rgba[i * 4 + 3] = (uint8_t)((px[i] & 0x8000) ? (t == T_WATER ? 170 : 255) : 0);
+    static uint8_t own[PACK_BIG * PACK_BIG * 4], mip[PACK_BIG * PACK_BIG];   /* the smaller copies: half as large each way at most */
+    int t, i, n;
+    pics_rev = pack_rev();
+    for (t = 0; t < PIC_COUNT; t++) {
+        const uint8_t *px = pic_rgba(t, &n);
+        size_t len = (size_t)(n * n * 4);
+        int solid = 1;
+        tex_sharp(t < T_COUNT ? tex[t] : t < PIC_SUN ? icon_tex[t - PIC_ITEM] : t < PIC_CRACK ? sky_tex[t - PIC_SUN] : crack_gl[t - PIC_CRACK]);
+        if (t == T_WATER || t >= PIC_SUN) {              /* water lets the ground through; the sun and moon fill their square; */
+            memcpy(own, px, len);                        /* cracks are dark lines a little see-through, lighter chips more so */
+            for (i = 0; i < n * n; i++) {
+                uint8_t *a = &own[i * 4 + 3];
+                *a = t == T_WATER ? (*a ? 170 : 0) : t < PIC_CRACK ? 255 : !*a ? 0 : own[i * 4] < 82 ? 170 : 110;
+            }
+            px = own;
         }
-        glBindTexture(GL_TEXTURE_2D, t < T_COUNT ? tex[t] : icon_tex[t - T_COUNT]);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         if (t < T_COUNT && t != T_WATER) {             /* 1.3.2: a solid texture gets its smaller copies, for far away */
-            uint8_t mip[8 * 8 * 4], *src = rgba;
-            int solid = 1, s = 16, lv, j, c;
-            for (i = 0; i < 256; i++) solid &= rgba[i * 4 + 3] == 255;
-            for (lv = 1; solid && lv <= 4; lv++) {      /* each a quarter the size: the average of each 2 x 2 */
-                static uint8_t keep[8 * 8 * 4];
+            const uint8_t *src = px;
+            int s = n, lv, j, c;
+            for (i = 0; i < n * n; i++) solid &= px[i * 4 + 3] == 255;
+            for (lv = 1; solid && s > 1; lv++) {        /* each a quarter the size: the average of each 2 x 2 */
                 s /= 2;
-                for (j = 0; j < s; j++) for (i = 0; i < s; i++) for (c = 0; c < 4; c++) {
+                for (j = 0; j < s; j++) for (i = 0; i < s; i++) for (c = 0; c < 4; c++) {   /* in place: each lands at or before what it's made from */
                     int w2 = s * 2, a = src[((2 * j) * w2 + 2 * i) * 4 + c] + src[((2 * j) * w2 + 2 * i + 1) * 4 + c]
                            + src[((2 * j + 1) * w2 + 2 * i) * 4 + c] + src[((2 * j + 1) * w2 + 2 * i + 1) * 4 + c];
                     mip[(j * s + i) * 4 + c] = (uint8_t)((a + 2) / 4);
                 }
                 glTexImage2D(GL_TEXTURE_2D, lv, GL_RGBA, s, s, 0, GL_RGBA, GL_UNSIGNED_BYTE, mip);
-                memcpy(keep, mip, sizeof(uint8_t) * (size_t)(s * s * 4));
-                src = keep;
+                src = mip;
             }
             tex_mip[t] = (uint8_t)solid;
         }
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);   /* the whole size last */
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);   /* the whole size last */
     }
+    mip_on = 0;                                         /* set_mipmaps puts them to use again */
+}
+
+static void gl_setup(void)
+{
+    glGenTextures(T_COUNT, tex);
+    glGenTextures(I_END - I_STICK, icon_tex);
+    glGenTextures(2, sky_tex);                          /* 0.9.6 */
+    glGenTextures(CRACK_STAGES, crack_gl);
+    pictures_setup();
     glGenTextures(1, &overlay_tex);
     glBindTexture(GL_TEXTURE_2D, overlay_tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -211,25 +224,22 @@ static void gl_setup(void)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE, f);
     }
-    {   /* 0.9.6: the digging cracks (dark lines a little see-through, lighter chips more so) and the soft shadow */
+    {   /* 0.9.6: the soft shadow under creatures and items */
         uint16_t px[256];
         uint8_t rgba[256 * 4], al[256];
-        glGenTextures(CRACK_STAGES, crack_gl);
-        for (t = 0; t <= CRACK_STAGES; t++) {
-            if (t < CRACK_STAGES) crack_tex(t, px);
-            else shadow_tex(px, al);
-            for (i = 0; i < 256; i++) {
-                rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
-                rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
-                rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
-                rgba[i * 4 + 3] = t == CRACK_STAGES ? al[i] : !(px[i] & 0x8000) ? 0 : (px[i] & 31) < 10 ? 170 : 110;
-            }
-            if (t == CRACK_STAGES) glGenTextures(1, &shadow_gl);
-            glBindTexture(GL_TEXTURE_2D, t < CRACK_STAGES ? crack_gl[t] : shadow_gl);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, t < CRACK_STAGES ? GL_NEAREST : GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, t < CRACK_STAGES ? GL_NEAREST : GL_LINEAR);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        int i;
+        shadow_tex(px, al);
+        for (i = 0; i < 256; i++) {
+            rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
+            rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
+            rgba[i * 4 + 2] = (uint8_t)(((px[i] >> 10) & 31) * 255 / 31);
+            rgba[i * 4 + 3] = al[i];
         }
+        glGenTextures(1, &shadow_gl);
+        glBindTexture(GL_TEXTURE_2D, shadow_gl);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     }
     {   /* 0.9.7: the paintings, at most 64 x 64 (a 4 x 3 picture leaves its last 16 rows empty), about 100 KB */
         static uint8_t rgba[64 * 64 * 4];
@@ -251,7 +261,6 @@ static void gl_setup(void)
         }
     }
     lists = glGenLists(SLOTS * 3);                  /* 1.9.2: the ground, water, and small plants */
-    sky_setup();                                    /* 0.9.6 */
 }
 
 /* microseconds, for the per-frame budgets */
@@ -833,15 +842,16 @@ static void draw_hand(const Scene *sc)
     } else if (sc->held >= I_STICK && sc->held < I_END) {   /* an item: its picture, held up at a slant */
         static GLuint stub_tex;
         static item_t stub_of;
+        static uint32_t stub_rev;
         glEnable(GL_TEXTURE_2D);
         if (sc->held_worn) {                             /* 1.6.5: a worn-out tool's stub, drawn when it's first held */
             if (!stub_tex) glGenTextures(1, &stub_tex);
             glBindTexture(GL_TEXTURE_2D, stub_tex);
-            if (stub_of != sc->held) {
+            if (stub_of != sc->held || stub_rev != pack_rev()) {
                 uint16_t px[256];
                 uint8_t rgba[256 * 4];
                 int i;
-                item_stub_icon(sc->held, px);
+                pack_stub(sc->held, px);
                 for (i = 0; i < 256; i++) {
                     rgba[i * 4] = (uint8_t)((px[i] & 31) * 255 / 31);
                     rgba[i * 4 + 1] = (uint8_t)(((px[i] >> 5) & 31) * 255 / 31);
@@ -852,6 +862,7 @@ static void draw_hand(const Scene *sc)
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
                 stub_of = sc->held;
+                stub_rev = pack_rev();
             }
         } else glBindTexture(GL_TEXTURE_2D, sc->pull ? bow_tex(sc->pull) : icon_tex[sc->held - I_STICK]);   /* 1.9.8: pull */
         glRotatef(-20.0f, 0, 1, 0);
@@ -1389,6 +1400,14 @@ static void audio_close(void)
 
 /* ---------------------------------------------------------------- main */
 static unsigned drives(void) { return GetLogicalDrives(); }
+#ifndef SX_PC                                       /* Studio-X's stand-in PC has no file window */
+static void open_folder(const char *path)           /* 1.9.7 */
+{
+    char full[MAX_PATH];
+    DWORD n = GetFullPathNameA(path, sizeof(full), full, NULL);
+    if (n && n < sizeof(full)) ShellExecuteA(win.hwnd, "explore", full, NULL, NULL, SW_SHOWNORMAL);
+}
+#endif
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
@@ -1418,6 +1437,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     p.set_fullscreen = set_fullscreen;
     p.is_fullscreen = is_fullscreen;
     p.set_vsync = set_vsync;
+    p.packs = 1;                                    /* 1.9.7 */
+#ifndef SX_PC
+    p.open_folder = open_folder;
+#endif
     if (!p.world_mem) {
         ow_win_alert(&win, "Not enough memory.");
         return 1;
@@ -1483,6 +1506,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         }
 
         if (!app_frame(&in, ms, &canvas, &canvas)) break;
+        if (pics_rev != pack_rev()) pictures_setup();   /* 1.9.7: another texture pack */
         pad_rumble(win.focused ? app_rumble() : 0);   /* 0.9.2 */
         ow_win_end_frame(&win);
 

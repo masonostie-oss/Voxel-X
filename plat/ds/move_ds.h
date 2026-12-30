@@ -5,36 +5,33 @@
  * where it lies. That happens in the blank before the 3D hardware starts on the next picture (line 214), and is left
  * for the next frame when there isn't time: a step late is never seen */
 static uint8_t *flow_px[FLOW_KINDS];                /* steps one after another */
-static int flow_bytes[FLOW_KINDS], flow_shown[FLOW_KINDS];
+static int flow_bytes[FLOW_KINDS], flow_shown[FLOW_KINDS], flow_clear[FLOW_KINDS];   /* clear: colour 0 is see-through */
 
-static void flow_setup(void)
+/* after each load of the pictures (1.9.7: another look): pal and in as pictures_setup shared them out */
+static void flow_setup(const PackPal *pal, const int *in)
 {
     static uint16_t still[256], px[256];
     int k, i, st, c;
     for (k = 0; k < FLOW_KINDS; k++) {
-        uint16_t pal[16];
-        int np = 0, clear = 0, few = 1;
-        tex_generate(FLOWS[k].tex, still);
+        const PackPal *p = in[FLOWS[k].tex] < 0 ? NULL : &pal[in[FLOWS[k].tex]];   /* NULL: in full colour */
+        int clear = 0;
+        free(flow_px[k]);
+        flow_px[k] = NULL;
+        pack_tex(FLOWS[k].tex, still);
         for (i = 0; i < 256; i++) if (!(still[i] & 0x8000)) { clear = 1; break; }
-        np = clear;
-        pal[0] = 0;
-        for (i = 0; i < 256 && few; i++) {          /* the palette tex_upload made, in its order */
-            if (!(still[i] & 0x8000)) continue;
-            for (c = clear; c < np && pal[c] != (still[i] & 0x7FFF); c++) { }
-            if (c == np) { if (np == 16) few = 0; else pal[np++] = (uint16_t)(still[i] & 0x7FFF); }
-        }
         if (!clear && FLOWS[k].tex == T_FIRE) continue;         /* no see-through colour for its edges: it stays still */
-        flow_bytes[k] = few ? 128 : 512;
+        flow_bytes[k] = p ? 128 : 512;
+        flow_clear[k] = p && p->clear;
         flow_px[k] = (uint8_t *)malloc((size_t)(flow_bytes[k] * FLOWS[k].steps));
         if (!flow_px[k]) continue;                  /* no room: that picture stays still */
         for (st = 0; st < FLOWS[k].steps; st++) {
             uint8_t *o = flow_px[k] + st * flow_bytes[k];
             flow_pixels(k, st, still, px);
-            if (!few) { memcpy(o, px, 512); continue; }
+            if (!p) { memcpy(o, px, 512); continue; }
             memset(o, 0, 128);
             for (i = 0; i < 256; i++) {
                 c = 0;
-                if (px[i] & 0x8000) for (c = clear; pal[c] != (px[i] & 0x7FFF); c++) { }
+                if (px[i] & 0x8000) for (c = p->clear; c < 15 && p->c[c] != (px[i] & 0x7FFF); c++) { }
                 o[i / 2] |= (uint8_t)(c << (i % 2 * 4));
             }
         }
@@ -54,7 +51,7 @@ static void flow_show(const Scene *sc)              /* right after the wait for 
         glBindTexture(GL_TEXTURE_2D, tex_id[FLOWS[k].tex]);
         glTexImage2D(GL_TEXTURE_2D, 0, flow_bytes[k] == 128 ? GL_RGB16 : GL_RGBA, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0,
                      TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T
-                     | (flow_bytes[k] == 128 && FLOWS[k].tex == T_FIRE ? GL_TEXTURE_COLOR0_TRANSPARENT : 0), flow_px[k] + st * flow_bytes[k]);
+                     | (flow_clear[k] ? GL_TEXTURE_COLOR0_TRANSPARENT : 0), flow_px[k] + st * flow_bytes[k]);
 #else
         {
             const uint32_t *from = (const uint32_t *)(flow_px[k] + st * flow_bytes[k]);
@@ -95,13 +92,15 @@ static void draw_moving(const Scene *sc, int *budget)
 }
 
 /* a held bow's pictures (Scene.pull 1..4), each made the first time it's held so: 128 bytes */
+static int bow_ids[BOW_PULLS + 1];
+static void bow_forget(void) { memset(bow_ids, 0, sizeof(bow_ids)); }   /* 1.9.7: the pictures were loaded anew */
 static int bow_id(int pull)
 {
-    static int id[BOW_PULLS + 1];
+    int *id = bow_ids;
     if (!id[pull]) {
         static uint16_t still[256], px[256];
         int t = 0;
-        item_icon(I_BOW, still);
+        pack_icon(I_BOW, still);
         bow_pixels(still, pull - 1, px);
         if (glGenTextures(1, &t)) {
             glBindTexture(GL_TEXTURE_2D, t);

@@ -3,6 +3,7 @@
 #include "../app/app.h"
 #include "../app/font.h"
 #include "../app/pano.h"
+#include "../app/pack.h"
 #include "../app/audio.h"
 #include "../core/sim_int.h"
 #include <dirent.h>
@@ -2907,6 +2908,132 @@ static void item_screens(void)
     printf("1.2.5 item screens: craft by tap, needs a table, parts, Ready, quick make, other way, creative slots\n");
 }
 
+/* 1.9.7 (PC): the Texture packs page: a look picked is kept and there at the next start; a pack that breaks or goes away
+ * never takes the pictures with it; a .zip dropped on the window goes in packs/; the starter pack */
+static int pack_line(const char *want)              /* settings.txt has this pack line; "" for none */
+{
+    FILE *f = fopen("build/t_app/settings.txt", "r");
+    char line[128], got[128] = "";
+    CHECK(f);
+    while (fgets(line, sizeof(line), f)) if (!strncmp(line, "pack=", 5)) { line[strcspn(line, "\r\n")] = 0; strcpy(got, line + 5); }
+    fclose(f);
+    return !strcmp(got, want);
+}
+static void packs_page(void) { tap_settings(); tab_graphics(); tap(200, row_y(is_ds ? 4 : 7)); frame(NULL); frame(NULL); }
+static void pack_row(int i) { int k; tap(150, 61 + i * 29); for (k = 0; is_ds && k < 4; k++) frame(NULL); }
+static void test_packs197(const Platform *p)
+{
+    Input in;
+    uint16_t a[256], b[256];
+    uint32_t rev;
+    int i;
+    char err[PACK_ERR];
+    FILE *f;
+    if (is_ds) {                                        /* the DSi: the same looks, and packs the PC saved */
+        app_init(p);
+        frame(NULL);
+        packs_page();
+        pack_row(2);
+        CHECK(pack_look() == LOOK_RETRO && pack_line("retro"));
+        dump("build/t_app/packs_ds.raw", bot_px);
+        CHECK(vxp_save("build/t_app/packs/Old handheld.vxp", "Old handheld", "Mason", LOOK_RETRO, NULL, err));
+        CHECK((f = fopen("build/t_app/packs/hurt.vxp", "wb")) != NULL);
+        fputs("VXP1 cut short", f);
+        fclose(f);
+        app_init(p);
+        CHECK(pack_look() == LOOK_RETRO);
+        frame(NULL);
+        packs_page();
+        for (i = 0; i < 4; i++) frame(NULL);
+        dump("build/t_app/packs_ds2.raw", bot_px);
+        tap(150, 53 + 3 * 29);                          /* a damaged one: a message says so, and Retro stays */
+        for (i = 0; i < 4; i++) frame(NULL);
+        CHECK(pack_look() == LOOK_RETRO && pack_line("retro"));
+        press(K_OK);
+        tap(230, 177);                                  /* the next page */
+        frame(NULL);
+        tap(150, 53);
+        for (i = 0; i < 4; i++) frame(NULL);
+        CHECK(pack_look() == LOOK_SAVED && pack_line("file:Old handheld.vxp"));
+        app_init(p);
+        CHECK(pack_look() == LOOK_SAVED);               /* there again at the next start */
+        retro_pic(T_STONE, a);
+        pack_tex(T_STONE, b);
+        CHECK(a[0] == b[0] && a[63] == b[255]);
+        CHECK(!remove("build/t_app/packs/Old handheld.vxp"));
+        app_init(p);
+        CHECK(pack_look() == LOOK_MAIN && pack_line(""));
+        press(K_OK);
+        printf("texture packs page and packs from the PC ok\n");
+        return;
+    }
+    app_init(p);
+    frame(NULL);
+    CHECK(pack_look() == LOOK_MAIN);
+    packs_page();
+    pack_row(2);
+    CHECK(pack_look() == LOOK_RETRO && pack_line("retro"));
+    dump("build/t_app/packs.raw", top_px);
+    app_init(p);                                        /* the next start */
+    CHECK(pack_look() == LOOK_RETRO);
+    retro_pic(T_STONE, a);
+    pack_tex(T_STONE, b);
+    CHECK(a[0] == b[0] && a[63] == b[255]);
+    frame(NULL);
+    packs_page();
+    pack_row(1);
+    CHECK(pack_look() == LOOK_CLASSIC && pack_line("classic"));
+    tap(95, 33);                                        /* Starter pack, of Classic */
+    CHECK((f = fopen("build/t_app/packs/My pack/blocks/stone.png", "rb")) != NULL);
+    fclose(f);
+    press(K_OK);                                        /* its message: OK, back on the page that shows it */
+    frame(NULL); frame(NULL); frame(NULL);
+    pack_row(3);
+    CHECK(pack_look() == LOOK_PACK && pack_line("file:My pack"));
+    app_init(p);
+    CHECK(pack_look() == LOOK_PACK);
+    pack_tex(T_STONE, a); classic_tex(T_STONE, b);
+    CHECK(!memcmp(a, b, sizeof(a)));
+    frame(NULL);
+    packs_page();
+    tap(160, 33);                                       /* Save for DSi */
+    for (i = 0; i < 4; i++) frame(NULL);
+    CHECK((f = fopen("build/t_app/packs/My pack.vxp", "rb")) != NULL);
+    fclose(f);
+    press(K_OK);
+    CHECK((f = fopen("build/t_app/packs/My pack/blocks/stone.png", "wb")) != NULL);   /* broken while it is worn */
+    fputs("not a picture", f);
+    fclose(f);
+    rev = pack_rev();
+    tap(225, 33);                                       /* Reload: says why, and the old pictures stay */
+    CHECK(pack_look() == LOOK_PACK && pack_rev() == rev);
+    pack_tex(T_STONE, a);
+    CHECK(!memcmp(a, b, sizeof(a)));
+    press(K_OK);
+    app_init(p);                                        /* but it can't start with it: the game's own look, and the file says so */
+    CHECK(pack_look() == LOOK_MAIN && pack_line(""));
+    press(K_OK);
+    memset(&in, 0, sizeof(in));
+    in.dropped = "tests/pack/kinds.zip";
+    frame(&in);
+    CHECK((f = fopen("build/t_app/packs/kinds.zip", "rb")) != NULL);
+    fclose(f);
+    for (i = 0; i < 200; i++) frame(NULL);              /* "Added" fades */
+    pack_row(3);
+    CHECK(pack_look() == LOOK_PACK && pack_line("file:kinds.zip"));
+    in.dropped = "tests/test_app.c";                    /* not a .zip: no pack */
+    frame(&in);
+    CHECK(pack_line("file:kinds.zip"));
+    app_init(p);
+    CHECK(!remove("build/t_app/packs/kinds.zip"));      /* gone at the next start */
+    app_init(p);
+    CHECK(pack_look() == LOOK_MAIN && pack_line(""));
+    press(K_OK);
+    /* a starter pack is written once: never over one that is there */
+    CHECK(!pack_write("build/t_app/packs/My pack", "My pack", LOOK_MAIN, NULL, err));
+    printf("texture packs page, kept looks, broken and missing packs ok\n");
+}
+
 /* 1.9: the DSi's speed test plays by itself in a world of its own, writes speedtest.txt, shows its results until a
  * button, and leaves the worlds and the statistics as they were */
 static int count_worlds(void)
@@ -3061,6 +3188,7 @@ int main(int argc, char **argv)
     p.world_mem = malloc(world_mem_size(p.max_radius, p.chunks));
     p.entropy = entropy;
     p.usec = fake_usec;
+    p.packs = 1;                                     /* 1.9.7 */
     CHECK(system("rm -rf build/t_app && mkdir -p build") == 0);
     app_init(&p);
     frame(NULL);
@@ -3494,6 +3622,7 @@ int main(int argc, char **argv)
     test_load095(&p);
     test_fx096(&p);
     test_plants192(&p);
+    test_packs197(&p);                               /* 1.9.7 */
     test_sky096();                                   /* 0.9.6 */
     test_looks097(&p);                               /* 0.9.7 */
     test_stores097(&p);                              /* 0.9.7 */

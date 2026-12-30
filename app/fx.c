@@ -3,6 +3,7 @@
  * drops) and writes neither, and the random numbers are this file's own, so the game runs exactly the same with
  * particles on or off. Integer only (fx32), so the DSi runs it quickly. SPDX-License-Identifier: MIT */
 #include "app.h"
+#include "pack.h"
 #include <string.h>
 
 enum { FXK_BIT, FXK_SMOKE, FXK_FLAME, FXK_DUST, FXK_DROP, FXK_BLAST, FXK_SPARK };   /* a spark falls like a bit, and glows */
@@ -77,12 +78,14 @@ static uint16_t tpal[T_COUNT][4];
 static uint8_t tdone[T_COUNT];
 static uint16_t tex_colour(int t)
 {
+    static uint32_t rev;
+    if (rev != pack_rev()) { memset(tdone, 0, sizeof(tdone)); rev = pack_rev(); }   /* 1.9.7: another texture pack */
     if (t < 0 || t >= T_COUNT) return COL(16, 16, 16);
     if (!tdone[t]) {
         static uint16_t px[256];
         static const uint8_t AT[4] = { 0x37, 0x6A, 0xA5, 0xC9 };   /* spread over the picture */
         int k, i;
-        tex_generate(t, px);
+        pack_tex(t, px);
         for (k = 0; k < 4; k++) {
             tpal[t][k] = COL(16, 16, 16);
             for (i = 0; i < 256; i++) {               /* the first drawn texel from there on */
@@ -332,7 +335,7 @@ void fx_crumbs(const World *w, const Sim *s, item_t it, int level)
     (void)w;
     set_level(level);
     if (level == FX_OFF || it < I_STICK || it >= I_END) return;
-    item_icon(it, px);
+    pack_icon(it, px);
     for (k = many(9, level); k > 0; k--) {
         uint16_t c = COL(20, 14, 8);
         Part *p;

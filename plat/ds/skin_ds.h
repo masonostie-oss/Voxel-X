@@ -24,6 +24,7 @@ static void skin_setup(void)            /* at the end of gfx_setup: what doesn't
     static uint8_t px[SKIN_W * SKIN_H], nib[SKIN_W * SKIN_H / 2] __attribute__((aligned(4)));
     uint16_t pal[16];
     int k, i;
+    memset(skin_id, 0, sizeof(skin_id)); memset(skin_pal, 0, sizeof(skin_pal));   /* 1.9.7: another look loads all pictures anew */
     vramSetBankG(VRAM_G_TEX_PALETTE_SLOT1);         /* 16 KB more for palettes: bank F has under 1 KB left */
     for (i = 1; i < 3; i++) { skin_flash(i, pal); flash_pal[i] = skin_keep(pal); }
     for (k = 0; k < SKIN_N; k++) {
@@ -70,6 +71,7 @@ static void skin_make_ready(int k)
     int i, f, n;
     for (i = 0; skin_still(k, i, &p); i++) {
         SkinCorner *c;
+        if (skin_ready[k][i].c) continue;          /* made already */
         for (f = n = 0; f < 6; f++) n += p.faces >> f & 1;
         if (!(c = (SkinCorner *)malloc(sizeof(SkinCorner) * 4 * (size_t)n))) return;
         skin_ready[k][i].c = c; skin_ready[k][i].y0 = p.b.y0; skin_ready[k][i].z0 = p.b.z0;
