@@ -1393,11 +1393,9 @@ static void still_move(const StillView *v)
 }
 
 /* the scene's dots and its 256 colours (two bytes each, lowest first) into both screens' picture memory */
-static const uint8_t *still_up;
 static void still_copy(const uint8_t *pic, const uint8_t *pal)
 {
     int i;
-    still_up = pic;
     DC_FlushRange(pic, STILL_W * (STILL_TOP + STILL_BOT));
     dmaCopyHalfWords(3, pic, bgGetGfxPtr(bg_still), STILL_W * STILL_TOP);
     dmaCopyHalfWords(3, pic + STILL_W * STILL_TOP, bgGetGfxPtr(bg_still_sub), STILL_W * STILL_BOT);
@@ -1412,10 +1410,10 @@ static void still_copy(const uint8_t *pic, const uint8_t *pal)
 /* 1.9.7: the scene in the look in use: the main look's and Retro's are in the program, a saved pack brings its own */
 static void still_look(void)
 {
-    const uint8_t *pal = (const uint8_t *)TITLE_PAL, *pic = app_look_still(&pal);
+    const uint8_t *pal, *pic = app_look_still(&pal);
     if (!pic && pack_look() == LOOK_RETRO) { pic = (const uint8_t *)RETRO_PIC; pal = (const uint8_t *)RETRO_PAL; }
     if (!pic) { pic = (const uint8_t *)TITLE_PIC; pal = (const uint8_t *)TITLE_PAL; }
-    if (pic != still_up || pic == app_look_still(&pal)) still_copy(pic, pal);
+    still_copy(pic, pal);
 }
 
 static void still_setup(void)

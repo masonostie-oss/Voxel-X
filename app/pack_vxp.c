@@ -41,7 +41,7 @@ Vxp *vxp_open(const char *path, char err[PACK_ERR])
     FILE *f = fopen(path, "rb");
     Vxp *v = (Vxp *)calloc(1, sizeof(*v));
     uint8_t h[VXP_HEAD];
-    uint32_t len, want;
+    uint32_t len, want, at;
     int i, k;
     snprintf(err, PACK_ERR, "It can't be read");
     if (!f || !v) goto bad;
@@ -53,7 +53,9 @@ Vxp *vxp_open(const char *path, char err[PACK_ERR])
     if (len != want || !v->n || v->n > VXP_PICS || !v->pals || v->pals > VXP_PALS) goto bad;
     if (!(v->d = (uint8_t *)malloc(len))) { snprintf(err, PACK_ERR, "There isn't enough memory"); goto bad; }
     memcpy(v->d, h, VXP_HEAD);
-    if (fread(v->d + VXP_HEAD, 1, len - VXP_HEAD, f) != len - VXP_HEAD || fgetc(f) != EOF || ow_crc32(0, v->d + 8, len - 8) != g32(h + 4)) goto bad;
+    for (at = VXP_HEAD; at < len; at += k)          /* in small pieces: one long read came back wrong from an emulated card */
+        if ((k = (int)fread(v->d + at, 1, len - at < 256 ? len - at : 256, f)) <= 0) goto bad;
+    if (fgetc(f) != EOF || ow_crc32(0, v->d + 8, len - 8) != g32(h + 4)) goto bad;
     v->pal = v->d + VXP_HEAD;
     v->rec = v->pal + v->pals * VXP_PAL;
     v->still_pal = v->rec + v->n * VXP_REC;
