@@ -159,7 +159,7 @@ static void gfx_setup(void)
     glClearDepth(GL_MAX_DEPTH);
     glViewport(0, 0, 255, 191);
     vramSetBankA(VRAM_A_TEXTURE);
-    vramSetBankD(VRAM_D_TEXTURE_SLOT1);
+    vramSetBankD(VRAM_D_TEXTURE);              /* 1.9: slot 3, its own: libnds places a picture by its bank's address, so at slot 1 every picture in D drew as nothing */
     vramSetBankF(VRAM_F_TEX_PALETTE);          /* 1.3: the 16-colour textures' palettes (32 bytes each, 16 KB) */    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
     ok &= !!glGenTextures(T_COUNT, tex_id);
     for (t = 0; t < T_COUNT; t++) {
