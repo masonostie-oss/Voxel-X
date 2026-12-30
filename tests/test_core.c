@@ -5507,7 +5507,7 @@ static void test_dsi094(void)
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
     CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
-    CHECK(blast == 0x88D07A56u,   /* 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0x9745E8AEu,   /* 1.9.8: was 88D07A56, plain items start at 1024 (with 512 it still is). 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -9406,6 +9406,69 @@ static void test_numbers(void)
     printf("  numbers: %d in the list, all in range\n", n);
 }
 
+/* 1.9.8: room for more kinds: states found by name and by their properties, the numbers left, every item in a save at
+ * once, and statistics for every block and item, kept by name */
+static void test_room198(void)
+{
+    static Stats a, b;
+    static Sim s, t;
+    static Save sv;
+    WorldMeta m;
+    World *w = new_world(2, 6000);
+    int i, bad = 0, n = 0, k = 0;
+    FILE *f;
+    registry_init();
+    for (i = 0; i < STATE_COUNT; i++)
+        if (BLOCKS[i].props) bad += state_with((bid_t)state_base((bid_t)i), BLOCKS[i].props) != i;
+    CHECK(!bad, "each state is found from its block and its properties");
+    CHECK(state_with(B_LOG, "axis=q") == B_LOG && state_with(B_STONE, "axis=x") == B_STONE, "properties a block hasn't give the block");
+    CHECK(state_from_name("oak_log") == -1 && state_from_name("oak_log[axis=x") == -1 && state_from_name("oak_log[]") == -1
+          && state_from_name("") == -1 && state_from_name("[") == -1 && state_from_name("stone[axis=x]") == -1
+          && state_from_name("oak_logs[axis=x]") == -1 && state_from_name("air") == B_AIR && state_from_name("stone") == B_STONE,
+          "only whole names are known");
+    CHECK(STATE_MAX - STATE_COUNT >= 256 && I_STICK - B_COUNT >= 64, "room left for kinds (raise STATE_MAX, or I_STICK, in core.h)");
+    printf("  room: %d states of %d, %d blocks of %d, %d pictures of 512, %d kinds of item\n", STATE_COUNT, STATE_MAX, B_COUNT,
+           I_STICK, T_COUNT, STAT_ITEMS - 1);
+
+    /* every item there is, in chests, saved and opened again */
+    CHECK(system("rm -rf build/t_room198") == 0, "clear");
+    mkdir("build/t_room198", 0777);
+    memset(&m, 0, sizeof(m)); m.seed = 5; strcpy(m.name, "Room");
+    CHECK(save_create(&sv, "build/t_room198", &m), "a world for the items");
+    world_reset(w, 5, &sv);
+    fill(w);
+    sim_init(&s, 0);
+    for (i = 1; i < STAT_ITEMS; i++) {
+        BlockEnt *e = &s.ent[k];
+        if (!n) { memset(e, 0, sizeof(*e)); e->kind = ENT_CHEST; e->x = k & 7; e->y = 100; e->z = k >> 3; }
+        e->s[n].item = STAT_ITEM(i); e->s[n].count = 1;
+        if (++n == CHEST_N) { n = 0; k++; }
+    }
+    CHECK(save_checkpoint(&sv, w, &s) && save_open(&sv, "build/t_room198"), "saved and opened");
+    t = sv.sim;
+    for (i = 0, bad = 0; i <= k; i++) for (n = 0; n < CHEST_N; n++) {
+        item_t was = s.ent[i].s[n].item, now = t.ent[i].s[n].item;
+        bad += was != now && strcmp(item_id_name(was), item_id_name(now));   /* the crop comes back as the item wheat */
+    }
+    CHECK(!bad, "every kind of item at once comes back from a save");
+
+    /* statistics: every slot there and back, in a file that names things */
+    for (i = 1, bad = 0; i < STAT_ITEMS; i++) bad += STAT_SLOT(STAT_ITEM(i)) != i;
+    CHECK(!bad && !STAT_SLOT(I_END) && !STAT_SLOT(I_STICK - 1), "statistics have a place for each item");
+    memset(&a, 0, sizeof(a));
+    for (i = 1; i < STAT_BLOCKS; i++) a.mined[i] = (uint32_t)i;
+    for (i = 1; i < STAT_ITEMS; i++) if (item_from_name(item_id_name(STAT_ITEM(i))) == STAT_ITEM(i)) a.crafted[i] = a.used[i] = a.broken[i] = (uint32_t)i * 3;
+    a.kills[MOB_PIG] = 4;
+    CHECK(stats_save(&a, "build/t_room198/s.txt") && stats_load(&b, "build/t_room198/s.txt"), "statistics written and read");
+    CHECK(!memcmp(a.mined, b.mined, sizeof(a.mined)) && !memcmp(a.crafted, b.crafted, sizeof(a.crafted)) && !memcmp(a.used, b.used, sizeof(a.used))
+          && !memcmp(a.broken, b.broken, sizeof(a.broken)) && b.kills[MOB_PIG] == 4, "every block and item keeps its count");
+    f = fopen("build/t_room198/old.txt", "w");
+    CHECK(f != NULL, "an older file");
+    if (f) { fputs("voxel-x stats 1\nmined.1=7\nmined.99999=1\ncrafted.5=2\nmined.no_such=3\nused.no_such=3\n", f); fclose(f); }
+    CHECK(stats_load(&b, "build/t_room198/old.txt") && b.mined[B_STONE] == 7 && b.crafted[B_PLANKS] == 2 && !b.mined[0] && !b.used[0],
+          "an older file's block numbers still count; unknown names are skipped");
+}
+
 int main(void)
 {
     World *a = new_world(2, 6000), *b = new_world(2, 6000);
@@ -9488,6 +9551,7 @@ int main(void)
     test_steps19();
     test_corners19();
     test_numbers();
+    test_room198();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

@@ -3,6 +3,17 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.9.8, room for more kinds (branch room-1.9.8)
+- **`STATE_MAX` 4096** (was 2048; 1,557 used). About 64 bytes a state on the DSi, used or not: 40 in `BLOCKS`, the rest in 19 small tables. No file holds a state's number, so raising it again is that one line. A state's number is 16 bits everywhere (sections, meshes, saves' palettes).
+- **Names:** the 128 KB table of written-out names is gone. `state_name` puts a name together when asked; `state_from_name` and `state_with` look in `name_head`/`name_next` (10 KB, filled at the end of `registry_init`) instead of comparing against every state.
+- **`I_STICK` 1024** (was 512; 383 blocks used). Replays hold raw item numbers and check `I_END`, so older ones are refused without a new REPLAY_VERSION. DATA_VERSION stays.
+- **Statistics:** `STAT_SLOT`/`STAT_ITEM` leave out the gap between blocks and items; stats.txt says `mined.stone=5`. Lines with a number (before 1.9.8) are still read as blocks. Before this, blocks from 256 and plain items from 512 weren't counted.
+- **A commit's item names:** `NAMES_MAX` 1024 (was 512, and there are 522 kinds of item); a compile check keeps it above the number of items.
+- **DSi:** program 2,871 KB, was 2,859. In the review's DSi model (24 blocks, Free) walk, run and flight keep their frame rates within 1 to 2%, which is how much runs differ.
+- **Still 512:** pictures (`T_COUNT` 390). A face keeps 9 bits of picture number (`Quad`, and the mesh key). The top bit of `Quad.w` is free for a 10th, but every place that reads `w` would have to leave it out; not tried.
+- **Checks:** test_room198. Digests F6BD101C and 9745E8AE; with `I_STICK` put back to 512 they are the old D4177FCF and 88D07A56. A trial with all 4,096 states filled in gives the same land, meshes, light and digests.
+- **Joining another branch:** add blocks and items as before. The two digests must be taken again; to prove a change harmless, try it with `I_STICK` 512 first. Never store a block or item number in a file.
+
 ## Voxel X 1.8, night life
 - **1.8.5 sweep:** `MobBox.pad` 3 = a detail that glows (`BG` in core/mob.c), drawn at full light on both screens and, on the DSi, past the 8-block detail range; the Vampire's eyes use it. `igloo_carve` puts a bed (foot x+1, head x+2, facing east) in every igloo; test_night184 checks it.
 - **1.8.1 waiting creatures** (`Park` in `World`, core/mob.c): an animal, a tame or saddled one, a boat or a cart past `PARK_GO` (96) is packed (`mob_pack`, `mobx_pack`, burning, breath, fall, time left: `PARK_BYTES` 65) and kept world-wide; `park_tick` brings back up to 4 a pass within `PARK_BACK` (80), nearest first. Kept in the commit's tail (`park_write`, `park_read`), not per column in the region files as planned: simpler, and written with the rest of the commit at once. `herds_tick`: a new column with `gen_hash(...) % 8 == 0` gets 2 to 4 from the hash alone (no `sim_rand`), on grass, podzol or coarse dirt (mycelium for the Stag), 24 or more off and not within 60 degrees ahead. Animal refill: by day, behind the player, 24 or more off, under 4 within 48. The 1.5 pen guard is gone.

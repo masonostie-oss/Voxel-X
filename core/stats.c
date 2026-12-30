@@ -60,9 +60,9 @@ void stats_kill(int kind)
 
 static void add_item(int which, item_t it, uint32_t n)   /* 0 crafted, 1 used, 2 broken */
 {
-    int i;
-    if (!it || it >= STAT_ITEMS) return;
-    for (i = 0; i < 2; i++) if (cur[i]) (which == 0 ? cur[i]->crafted : which == 1 ? cur[i]->used : cur[i]->broken)[it] += n;
+    int i, k = STAT_SLOT(it);
+    if (!k) return;
+    for (i = 0; i < 2; i++) if (cur[i]) (which == 0 ? cur[i]->crafted : which == 1 ? cur[i]->used : cur[i]->broken)[k] += n;
 }
 
 static uint32_t isqrt64(uint64_t v)
@@ -172,7 +172,13 @@ uint32_t sim_step_stats(World *w, Sim *s, const SimIn *in, Stats *world, Stats *
     return ev;
 }
 
-/* ---- files: one "key=value" a line; lists as "mined.<id>=n". Unknown keys are skipped, missing ones stay 0 ---- */
+/* ---- files: one "key=value" a line; lists as "mined.<name>=n" (1.9.8; "mined.<id>=n" before, still read for the
+ * blocks). Unknown keys and names are skipped, missing ones stay 0 ---- */
+static void put_named(FILE *f, const char *key, item_t it, uint32_t v)
+{
+    const ItemInfo *t = v ? item_info(it) : NULL;
+    if (t) fprintf(f, "%s.%s=%lu\n", key, t->id_name, (unsigned long)v);
+}
 int stats_save(const Stats *st, const char *path)
 {
     char tmp[SAVE_PATH_MAX + 8];
@@ -182,11 +188,11 @@ int stats_save(const Stats *st, const char *path)
     if (!(f = fopen(tmp, "w"))) return 0;
     fprintf(f, "voxel-x stats 1\n");
     for (i = 0; i < SG_N; i++) if (st->gen[i]) fprintf(f, "%s=%lu\n", KEYS[i], (unsigned long)st->gen[i]);
-    for (i = 0; i < STAT_BLOCKS; i++) if (st->mined[i]) fprintf(f, "mined.%d=%lu\n", i, (unsigned long)st->mined[i]);
+    for (i = 0; i < STAT_BLOCKS; i++) put_named(f, "mined", (item_t)i, st->mined[i]);
     for (i = 0; i < STAT_ITEMS; i++) {
-        if (st->crafted[i]) fprintf(f, "crafted.%d=%lu\n", i, (unsigned long)st->crafted[i]);
-        if (st->used[i]) fprintf(f, "used.%d=%lu\n", i, (unsigned long)st->used[i]);
-        if (st->broken[i]) fprintf(f, "broken.%d=%lu\n", i, (unsigned long)st->broken[i]);
+        put_named(f, "crafted", STAT_ITEM(i), st->crafted[i]);
+        put_named(f, "used", STAT_ITEM(i), st->used[i]);
+        put_named(f, "broken", STAT_ITEM(i), st->broken[i]);
     }
     for (i = 0; i < STAT_MOBS; i++) if (st->kills[i]) fprintf(f, "kill.%d=%lu\n", i, (unsigned long)st->kills[i]);
     if (st->has_deepest) fprintf(f, "deepest=%ld\n", (long)st->deepest);
@@ -222,8 +228,11 @@ int stats_load(Stats *st, const char *path)
         sv = strtol(eq + 1, NULL, 10);
         if ((dot = strchr(line, '.')) != NULL) {
             *dot = 0;
-            id = atoi(dot + 1);
-            if (id < 0) continue;
+            if (dot[1] >= '0' && dot[1] <= '9') id = atoi(dot + 1);
+            else if (line[0] == 'm') {                   /* mined: blocks only (the crop and the item wheat share a name) */
+                for (id = B_COUNT - 1; id > 0 && strcmp(BLOCKS[id].id_name, dot + 1); id--) { }
+            } else { id = item_from_name(dot + 1); id = id > 0 ? STAT_SLOT(id) : 0; }
+            if (id < 0 || (!id && line[0] != 'k')) continue;
             if (!strcmp(line, "mined") && id < STAT_BLOCKS) st->mined[id] = (uint32_t)v;
             else if (!strcmp(line, "crafted") && id < STAT_ITEMS) st->crafted[id] = (uint32_t)v;
             else if (!strcmp(line, "used") && id < STAT_ITEMS) st->used[id] = (uint32_t)v;

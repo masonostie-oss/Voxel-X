@@ -1148,10 +1148,33 @@ static int find_base(bid_t id)
     return B_AIR;
 }
 
+/* 1.9.8: finds a state by its name without looking at every state: name_head holds the first state of each hash, and
+ * name_next the next one with the same hash (0: no more; air is not listed). It took the place of a list of every
+ * name written out, 128 KB on the DSi and twice that with room for 4,096 states */
+#define NAME_HEADS 1024
+static uint16_t name_head[NAME_HEADS], name_next[STATE_MAX];
+
+static unsigned name_hash(const char *idn, size_t nid, const char *props, size_t npr)
+{
+    uint32_t h = 2166136261u;
+    size_t i;
+    for (i = 0; i < nid; i++) h = (h ^ (uint8_t)idn[i]) * 16777619u;
+    if (props) h = (h ^ '[') * 16777619u;
+    for (i = 0; i < npr; i++) h = (h ^ (uint8_t)props[i]) * 16777619u;
+    return (h ^ h >> 10 ^ h >> 20) & (NAME_HEADS - 1);
+}
+
 static void block_tables(void)
 {
     int i;
-    for (i = 0; i < STATE_MAX; i++) base_of[i] = (uint16_t)find_base((bid_t)i);
+    for (i = 0; i < STATE_MAX; i++)             /* 1.9.8: a block's states mostly stand together: the one before knows */
+        base_of[i] = i > B_COUNT && i < STATE_COUNT && BLOCKS[i].id_name == BLOCKS[i - 1].id_name ? base_of[i - 1] : (uint16_t)find_base((bid_t)i);
+    for (i = STATE_COUNT - 1; i > 0; i--) {     /* from the last, so that the lowest id comes first */
+        const char *n = BLOCKS[i].id_name, *p = BLOCKS[i].props;
+        unsigned h = name_hash(n, strlen(n), p, p ? strlen(p) : 0);
+        name_next[i] = name_head[h];
+        name_head[h] = (uint16_t)i;
+    }
     for (i = 0; i < STATE_MAX; i++) {                /* past STATE_COUNT the entries are empty, as BLOCKS is */
         const BlockInfo *b = &BLOCKS[i];
         int leaves = IS_LEAVES(i);
@@ -1446,52 +1469,64 @@ int state_base(bid_t id)
     return find_base(id);                      /* while the registry is still being built */
 }
 
+/* the state with this id_name and props, from the name index, no lower than from; -1 if there is none */
+static int find_state(const char *idn, size_t nid, const char *props, size_t npr, int from)
+{
+    int i;
+    for (i = name_head[name_hash(idn, nid, props, npr)]; i; i = name_next[i]) {
+        const BlockInfo *b = &BLOCKS[i];
+        if (i < from || (b->id_name != idn && (strncmp(b->id_name, idn, nid) || b->id_name[nid]))) continue;
+        if (!props ? !b->props : b->props && !strncmp(b->props, props, npr) && !b->props[npr]) return i;
+    }
+    return -1;
+}
+
 int state_with(bid_t base, const char *props)
 {
     int i;
     registry_init();
     if (BLOCKS[base].props && !strcmp(BLOCKS[base].props, props)) return base;
-    for (i = B_COUNT; i < STATE_COUNT; i++)
+    if (tables_ready) {
+        i = find_state(BLOCKS[base].id_name, strlen(BLOCKS[base].id_name), props, strlen(props), B_COUNT);
+        return i < 0 ? base : i;
+    }
+    for (i = B_COUNT; i < STATE_COUNT; i++)     /* while the registry is still being built */
         if (BLOCKS[i].id_name == BLOCKS[base].id_name && BLOCKS[i].props && !strcmp(BLOCKS[i].props, props)) return i;
     return base;
 }
 
-/* stored names, built once so section loads can compare strings instead of formatting them */
-static char NAMES[STATE_MAX][64];   /* 0.7: powered doors need more than 48 */
-static int names_built;
-
-static void build_names(void)
-{
-    int i;
-    registry_init();
-    if (names_built == STATE_COUNT) return;
-    for (i = 0; i < STATE_COUNT; i++) {
-        const BlockInfo *b = &BLOCKS[i];
-        int len = b->props ? snprintf(NAMES[i], sizeof(NAMES[i]), "%s[%s]", b->id_name, b->props)
-                           : snprintf(NAMES[i], sizeof(NAMES[i]), "%s", b->id_name);
-        if (len < 0 || (size_t)len >= sizeof(NAMES[i])) NAMES[i][0] = 0;
-    }
-    names_built = STATE_COUNT;
-}
+/* stored names: "oak_log[axis=x]", or "stone" without properties; at most STATE_NAME_MAX letters */
+#define STATE_NAME_MAX 63
 
 int state_name(bid_t id, char *out, size_t n)
 {
-    size_t len;
-    build_names();
+    size_t a, p;
+    const BlockInfo *b;
+    registry_init();
     if (id >= STATE_COUNT) return -1;
-    len = strlen(NAMES[id]);
-    if (len >= n) return -1;
-    memcpy(out, NAMES[id], len + 1);
-    return (int)len;
+    b = &BLOCKS[id];
+    a = strlen(b->id_name);
+    p = b->props ? strlen(b->props) + 2 : 0;
+    if (a + p >= n || a + p > STATE_NAME_MAX) return -1;
+    memcpy(out, b->id_name, a);
+    if (p) {
+        out[a] = '[';
+        memcpy(out + a + 1, b->props, p - 2);
+        out[a + p - 1] = ']';
+    }
+    out[a + p] = 0;
+    return (int)(a + p);
 }
 
 int state_from_name(const char *name)
 {
-    int i;
-    build_names();
-    for (i = 0; i < STATE_COUNT; i++)
-        if (!strcmp(NAMES[i], name)) return i;
-    return -1;
+    size_t n = strlen(name), a;
+    const char *br = strchr(name, '[');
+    registry_init();
+    if (!br) return strcmp(name, "air") ? find_state(name, n, NULL, 0, 1) : B_AIR;
+    a = (size_t)(br - name);
+    if (name[n - 1] != ']') return -1;
+    return find_state(name, a, br + 1, n - a - 2, 1);
 }
 
 
