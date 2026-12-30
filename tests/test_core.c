@@ -10030,6 +10030,17 @@ static void test_known198(void)
     CHECK(world_get(w, 12, 101, 12) == B_SAND && BLOCKS[world_get(w, 6, 101, 12)].liquid == LIQ_WATER && s.nticks <= TICK_MAX && s.nticks > TICK_MAX / 2,
           "1.9.8: updates waiting far away never stop the ones near you");
 
+    /* another tool half way through a block: it starts over at its own speed */
+    known_floor(w, &s, &in);
+    world_set(w, 8, 102, 10, B_STONE);
+    s.inv.s[0].item = I_DIAMOND_PICK; s.inv.s[0].count = 1;
+    in.held = SIM_BREAK;
+    known_step(w, &s, &in, 2);
+    in.sel = 1;
+    known_step(w, &s, &in, 20);
+    CHECK(world_get(w, 8, 102, 10) == B_STONE && s.dig_need > 30 && s.dig == 20, "1.9.8: a pickaxe's speed doesn't stay with an empty hand");
+    in.held = 0;
+
     world_reset(w, 0, NULL);
     free(w);
     printf("1.9.8 known faults ok\n");

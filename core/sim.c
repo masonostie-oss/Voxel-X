@@ -2821,6 +2821,8 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (pitch > PITCH_MAX) pitch = PITCH_MAX;
     if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
     s->pl.pitch = (int16_t)pitch;
+    if (s->digging && s->inv.sel != in->sel % HOTBAR_N) { s->digging = 0; s->dig = 0; }   /* 1.9.8: another tool starts the block over:
+                                                         * it kept the first one's speed, so a pickaxe's dig wore nothing */
     s->inv.sel = (uint8_t)(in->sel % HOTBAR_N);
     {                                                   /* 0.8.3: a blank map held in the overworld gets the next number */
         Slot *k = &s->inv.s[s->inv.sel];
