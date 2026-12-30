@@ -100,7 +100,7 @@ void world_reset(World *w, uint64_t seed, Save *save)
         w->cols[i].loaded = 0;
         w->cols[i].unsaved = 0;
     }
-    if (save && save->meta.height == TALL_HEIGHT && save->meta.min_y == TALL_Y0) { y0 = TALL_Y0; h = TALL_HEIGHT; }   /* 1.6.2 */
+    if (save && (save->meta.height == TALL_HEIGHT || save->meta.height == HEIGHT_OF(12)) && save->meta.min_y == TALL_Y0) { y0 = TALL_Y0; h = save->meta.height; }   /* 1.6.2 */
     if (y0 != w->y0 || y0 + h != w->y1) world_set_height(w, y0, h);
     w->seed = seed;
     w->save = save;

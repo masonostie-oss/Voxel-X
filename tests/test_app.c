@@ -2110,7 +2110,7 @@ static void test_stores097(const Platform *p)
     SimIn in;
     Input key;
     char path[96];
-    int32_t bx, bz, y0 = 110, x, y;
+    int32_t bx, bz, y0 = 130, x, y;
     int i, found, lo, hi, clip0 = app_text_clipped(NULL);
     uint32_t ev, day;
     (void)p;

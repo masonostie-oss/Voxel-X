@@ -8755,11 +8755,11 @@ static void test_lands_dsi17(void)
             int32_t x = i * 96, z = j * 96;
             if (gen_biome_at(1000 + (uint64_t)s * 7919, g, x, z) == b && gen_biome_at(1000 + (uint64_t)s * 7919, g, x + off, z + off) == b
                 && gen_biome_at(1000 + (uint64_t)s * 7919, g, x - off, z - off) == b
-                && (wet ? gen_surface(1000 + (uint64_t)s * 7919, g, x, z) < SEA_LEVEL : gen_surface(1000 + (uint64_t)s * 7919, g, x, z) >= SEA_LEVEL)) { X = x; Z = z; found = 1 + s; }
+                && (gen_surface(1000 + (uint64_t)s * 7919, g, x, z) < SEA_OF(g)) == wet) { X = x; Z = z; found = 1 + s; }
         }
         if (!found) { printf("  1.7: no %s found for the DSi check in terrain %d\n", LANDS[b].name, g); continue; }
         world_reset(w, 1000 + (uint64_t)(found - 1) * 7919, NULL);
-        world_set_height(w, TALL_Y0, TALL_HEIGHT);
+        world_set_height(w, TALL_Y0, HEIGHT_OF(g));
         w->gen = (uint16_t)g; w->lean_mesh = 1;
         world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
         world_set_eye(w, gen_surface(1000 + (uint64_t)(found - 1) * 7919, g, X, Z));
@@ -8810,9 +8810,9 @@ static void test_terrain12(void)
 {
     static uint8_t seen[LAND_ALL];
     static int h[2501];
-    static bid_t out[SEC_CELLS], lone[SEC_CELLS];
+    static bid_t out[SEC_CELLS], lone[SEC_CELLS], two[2][SEC_CELLS];
     int s, i, j, k, missing = 0, islands = 0, high = 0, sea_rise = 0, land_rise = 0, longest = 0, ice = 0, dull = 0;
-    int steep[2] = { 0 }, land[2] = { 0 }, up[2] = { 0 }, plots = 0, level = 0, x, z, ok;
+    int steep[2] = { 0 }, land[2] = { 0 }, up[2] = { 0 }, plots = 0, level = 0, all = 0, flat = 0, pflat = 0, x, z, ok;
     for (s = 0; s < 6; s++) {
         uint64_t seed = 1000 + (uint64_t)s * 7919;
         memset(seen, 0, sizeof(seen));
@@ -8823,13 +8823,14 @@ static void test_terrain12(void)
             if ((x + z) % 400) continue;
             for (g = 0; g < 2; g++) {                    /* how much is too steep to walk up, and how much stands high */
                 int H = gen_surface(seed, g ? 12 : 11, x, z), d = gen_surface(seed, g ? 12 : 11, x + 1, z) - H, e = gen_surface(seed, g ? 12 : 11, x, z + 1) - H;
-                if (H < SEA_LEVEL) continue;
-                land[g]++; steep[g] += d > 1 || d < -1 || e > 1 || e < -1; up[g] += H > 110;
+                if (H < SEA_OF(g ? 12 : 11)) continue;
+                land[g]++; steep[g] += d > 1 || d < -1 || e > 1 || e < -1; up[g] += H > SEA_OF(g ? 12 : 11) + 47;
             }
-            if (b == BIOME_PLAINS && gen_surface(seed, 12, x, z) >= SEA_LEVEL) {
+            if (gen_surface(seed, 12, x, z) >= SEA_OF(12)) {
                 int lo = 999, hi = -999;
                 for (j = -4; j <= 4; j++) for (i = -4; i <= 4; i++) { int H = gen_surface(seed, 12, x + i, z + j); if (H < lo) lo = H; if (H > hi) hi = H; }
-                plots++; level += hi - lo <= 2;
+                all++; flat += hi - lo <= 1;
+                if (b == BIOME_PLAINS) { plots++; level += hi - lo <= 2; pflat += hi - lo <= 1; }
             }
         }
         for (i = 0; i < LAND_ALL; i++) if (!seen[i] && i != BIOME_SNOWY && i != BIOME_MOUNTAINS) { missing++; printf("  terrain 12: world %d has no %s within 5,000\n", s, LANDS[i].name); }
@@ -8841,8 +8842,8 @@ static void test_terrain12(void)
                 int lo = 999;
                 if (cool) { cool--; continue; }
                 for (k = 1; k <= 9; k++) if (h[i - k] < lo) lo = h[i - k];
-                if ((lo < SEA_LEVEL ? SEA_LEVEL : lo) + 100 > h[i]) continue;
-                if (lo < SEA_LEVEL) sea_rise++; else land_rise++;
+                if ((lo < SEA_OF(12) ? SEA_OF(12) : lo) + 100 > h[i]) continue;
+                if (lo < SEA_OF(12)) sea_rise++; else land_rise++;
                 cool = 40;
             }
         }
@@ -8865,11 +8866,13 @@ static void test_terrain12(void)
     }
     printf("  terrain 12: far islands reach y %d (%d spots); 240 km flown: %d rises of 100 out of the sea, %d inland; bare ice at most %d in a line, %d of %d spots with nothing within 32\n",
            high, islands, sea_rise, land_rise, longest, dull, ice);
-    printf("  terrain 12: too steep to walk up %d.%d%% (terrain 11: %d.%d%%), over 110 %d.%d%% (%d.%d%%); %d of %d Plains plots close to level\n",
+    printf("  terrain 12: too steep to walk up %d.%d%% (terrain 11: %d.%d%%), over 47 above the sea %d.%d%% (%d.%d%%); %d of %d Plains plots close to level\n",
            steep[1] * 100 / land[1], steep[1] * 1000 / land[1] % 10, steep[0] * 100 / land[0], steep[0] * 1000 / land[0] % 10,
            up[1] * 100 / land[1], up[1] * 1000 / land[1] % 10, up[0] * 100 / land[0], up[0] * 1000 / land[0] % 10, level, plots);
+    printf("  terrain 12: %d%% of all land is level ground, %d%% of the Plains\n", flat * 100 / all, pflat * 100 / plots);
+    CHECK(flat * 100 >= all * 25 && flat * 100 <= all * 35 && pflat * all > flat * plots, "1.9.8: about 30% level ground, and the Plains the flattest");
     CHECK(!missing, "1.9.8: every land within 5,000 blocks in 6 worlds");
-    CHECK(islands > 100 && high < 90, "1.9.8: far islands stay low");
+    CHECK(islands > 100 && high < SEA_OF(12) + 27, "1.9.8: far islands stay low");
     CHECK(!sea_rise && land_rise * 100 <= 240 / 2 * 1, "1.9.8: nothing rises 100 out of the sea, and seldom inland");
     CHECK(longest > 8 && longest <= 300 && ice > 50 && dull * 100 <= ice, "1.9.8: no endless bare ice");
     CHECK(steep[1] * land[0] < steep[0] * land[1] && level * 2 > plots, "1.9.8: easier to walk than terrain 11, and Plains as level");
@@ -8878,18 +8881,19 @@ static void test_terrain12(void)
     for (s = 0; s < 2500 && k < 60; s++) {
         int32_t cx = (s % 50) * 9 - 225, cz = (s / 50) * 9 - 225;
         int bergs = 0, v[256];
-        if (gen_surface(2000, 12, cx * 16 + 8, cz * 16 + 8) >= SEA_LEVEL || !g6_sea_ice(2000, cx * 16 + 8, cz * 16 + 8)) continue;
+        if (gen_surface(2000, 12, cx * 16 + 8, cz * 16 + 8) >= SEA_OF(12) || !g6_sea_ice(2000, cx * 16 + 8, cz * 16 + 8)) continue;
         k++;
         for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) bergs |= (v[z * 16 + x] = g6_sea_ice(2000, cx * 16 + x, cz * 16 + z)) > 3;
-        gen_section(2000, 12, cx, 4, cz, out);
+#define AT12(y) two[((y) - 64) >> 4][CIDX(x, (y) & 15, z)]
+        for (i = 0; i < 2; i++) gen_section(2000, 12, cx, 4 + i, cz, two[i]);   /* 64 to 95 */
         for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
             int w = v[z * 16 + x], flag, top = gen_top(2000, 12, cx * 16 + x, cz * 16 + z, &flag);
-            if (top < SEA_LEVEL || gen_surface(2000, 12, cx * 16 + x, cz * 16 + z) >= SEA_LEVEL) continue;
-            if (w > 3 && (out[CIDX(x, top - 64, z)] != B_SNOW || out[CIDX(x, top - 63, z)] != B_AIR)) ok = 0;
-            if (w == 2 && out[CIDX(x, 0, z)] != B_SNOW_LAYER) ok = 0;
-            if (w <= 1 && out[CIDX(x, 0, z)] != B_AIR && out[CIDX(x, 0, z)] != B_LILY_PAD) ok = 0;
+            if (top < SEA_OF(12) || gen_surface(2000, 12, cx * 16 + x, cz * 16 + z) >= SEA_OF(12)) continue;
+            if (w > 3 && (AT12(top) != B_SNOW || AT12(top + 1) != B_AIR)) ok = 0;
+            if (w == 2 && AT12(SEA_OF(12) + 1) != B_SNOW_LAYER) ok = 0;
+            if (w <= 1 && AT12(SEA_OF(12) + 1) != B_AIR && AT12(SEA_OF(12) + 1) != B_LILY_PAD) ok = 0;
         }
-        for (i = 2; i <= 4; i++) {                      /* and a section comes out the same whatever was made before it */
+        for (i = 3; i <= 5; i++) {                      /* and a section comes out the same whatever was made before it */
             gen_section(2000, 12, cx, i, cz, out);
             gen_section(2000, 12, cx + 40, i, cz, lone); gen_section(2000, 12, cx + 41, i, cz + 1, lone); gen_section(2000, 12, cx + 42, i, cz + 2, lone); gen_section(9, 12, cx, 7 - i, cz, lone);
             gen_section(2000, 12, cx, i, cz, lone);
@@ -8907,21 +8911,21 @@ static void test_terrain12(void)
         for (s = 0; s < 4000 && spots < 10; s++) {
             int32_t X = (s % 80) * 67 - 2600, Z = (s / 80) * 67 - 2600;
             Mob *q, *b;
-            for (k = 0; k < 24 && (g6_sea_ice(4242, X, Z) || gen_surface(4242, 12, X, Z) >= SEA_LEVEL - 4 || !g6_sea_ice(4242, X + 2, Z) || !g6_sea_ice(4242, X - 2, Z)); k++) X++;
+            for (k = 0; k < 24 && (g6_sea_ice(4242, X, Z) || gen_surface(4242, 12, X, Z) >= SEA_OF(12) - 4 || !g6_sea_ice(4242, X + 2, Z) || !g6_sea_ice(4242, X - 2, Z)); k++) X++;
             if (k == 24) continue;
             spots++;
             world_reset(w, 4242, NULL);
-            world_set_height(w, TALL_Y0, TALL_HEIGHT);
+            world_set_height(w, TALL_Y0, HEIGHT_OF(12));
             w->gen = 12;
             world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
-            world_set_eye(w, SEA_LEVEL);
+            world_set_eye(w, SEA_OF(12));
             fill(w);
             sim_init(&v, 1);
-            v.pl.x = FXI(X) + FXI(12); v.pl.y = FXI(SEA_LEVEL + 20); v.pl.z = FXI(Z) + 2048; v.pl.flying = 1; v.creative = 1;
-            q = mob_add(&v, MOB_SQUID, X, SEA_LEVEL - 3, Z); b = mob_add(&v, MOB_BOAT, X, SEA_LEVEL, Z);
+            v.pl.x = FXI(X) + FXI(12); v.pl.y = FXI(SEA_OF(12) + 20); v.pl.z = FXI(Z) + 2048; v.pl.flying = 1; v.creative = 1;
+            q = mob_add(&v, MOB_SQUID, X, SEA_OF(12) - 3, Z); b = mob_add(&v, MOB_BOAT, X, SEA_OF(12), Z);
             for (k = 0; k < 600; k++) sim_step(w, &v, &in);
             squid += q->health > 0 && q->kind == MOB_SQUID && q->b.in_water == LIQ_WATER;
-            boats += b->health > 0 && b->kind == MOB_BOAT && b->b.y > FXI(SEA_LEVEL - 1) && b->b.y < FXI(SEA_LEVEL + 1);
+            boats += b->health > 0 && b->kind == MOB_BOAT && b->b.y > FXI(SEA_OF(12) - 1) && b->b.y < FXI(SEA_OF(12) + 1);
             if (!(squid == spots && boats == spots)) printf("  crack %d %d: squid h %d y %d water %d; boat h %d y %d\n", (int)X, (int)Z, q->health, fx_floor(q->b.y), q->b.in_water, b->health, fx_floor(b->b.y));
         }
         printf("  terrain 12: in %d cracks under 4 wide, %d squid still swim and %d boats still float after 30 seconds\n", spots, squid, boats);
@@ -8938,7 +8942,7 @@ static void test_terrain12(void)
             int f = g6_sea_ice(4242, X, Z), H = gen_surface(4242, 12, X, Z), what = f ? 0 : 1, top;
             if (f ? n[0] >= 8 : n[1] >= 8 || H < 125 || H > 160) continue;
             world_reset(w, 4242, NULL);
-            world_set_height(w, TALL_Y0, TALL_HEIGHT);
+            world_set_height(w, TALL_Y0, HEIGHT_OF(12));
             w->gen = 12; w->lean_mesh = 1;
             world_set_center(w, floor_shift(X, 4), floor_shift(Z, 4));
             world_set_eye(w, H);
@@ -9410,7 +9414,8 @@ static void test_tall123(void)
     Column *c;
     int i, ok, n;
     uint32_t ev;
-    CHECK(system("rm -rf build/t_t123 build/t_r123") == 0, "clear");
+    CHECK(system("rm -rf build/t_t123 build/t_r123 build/t_t198") == 0, "clear");
+    mkdir("build/t_t198", 0777);
     mkdir("build/t_t123", 0777);
     mkdir("build/t_r123", 0777);
     /* tall storage. 1.6.2: a tall world plays from -96 to 287, sections -6 to 17, and saves and opens as one */
@@ -9441,6 +9446,17 @@ static void test_tall123(void)
     world_reset(w, 9, &sv);
     fill(w);
     CHECK(world_get(w, 3, -96, 0) == lob[3] && world_get(w, 0, 287, 0) == hib[15 << 8], "and load back into a tall world");
+    /* 1.9.8: a terrain 12 world is 400 tall, to 303, and says so in its save */
+    memset(&m, 0, sizeof(m)); m.seed = 9; m.gen_version = 12; strcpy(m.name, "Taller");
+    CHECK(save_create(&sv, "build/t_t198", &m) && sv.meta.height == 400 && sv.meta.min_y == -96 && sv.sec_rows == 25, "a new world plays from -96 to 303");
+    world_reset(w, 9, &sv);
+    fill(w);
+    world_set(w, 1, 303, 1, B_GLASS); world_set(w, 1, -95, 1, B_GLASS); world_set(w, 2, 304, 1, B_GLASS);
+    ok = W_Y1(w) == 304 && world_get(w, 1, 303, 1) == B_GLASS && world_get(w, 2, 304, 1) == B_AIR && (world_light(w, 5, 303, 5) >> 4) == 15;
+    CHECK(ok && save_checkpoint(&sv, w, &s) && save_open(&sv, "build/t_t198") && !sv.readonly, "its highest block is set and saved");
+    world_reset(w, 9, &sv);
+    fill(w);
+    CHECK(world_get(w, 1, 303, 1) == B_GLASS && world_get(w, 1, -95, 1) == B_GLASS, "and is there when it opens again");
     /* a world's regions: no fixed most */
     memset(&m, 0, sizeof(m)); m.seed = 9; strcpy(m.name, "Wide");
     CHECK(save_create(&sv, "build/t_r123", &m) && sv.sec_lo == 0 && sv.sec_rows == WORLD_SECS_Y, "a 128-tall world's save as before");

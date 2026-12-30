@@ -18,7 +18,9 @@ enum { S_WX = 6101, S_WZ, S_CONT = 6111, S_ERO = 6121, S_HILL = 6131, S_RIDGE = 
 #define G10 (g6_gen >= 10) /* 1.7.2: terrain 10: terrain 9's land with about 40 lands on it */
 #define G12 (g6_gen >= 12) /* 1.9.8: terrain 12: mountain ranges, gentler islands, frozen seas (core/gen12.c) */
 #define BASE(b) (LANDS[b].base)   /* 1.7.2: the Beta land a land follows (itself for Beta's) */
-#define FLAT3 (SEA_LEVEL + 2)   /* at and under this the ground is 2D only, so water never hangs over air */
+#define SEA12 SEA_OF(12)
+#define SEA6 SEA_OF(g6_gen)  /* 1.9.8: the sea of the terrain being made */
+#define FLAT3 (SEA6 + 2)   /* at and under this the ground is 2D only, so water never hangs over air */
 #define WC   110         /* river noise: the channel */
 #define WV   900         /*              and its valley */
 

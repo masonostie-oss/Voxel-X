@@ -1328,7 +1328,7 @@ static int32_t start_x(uint64_t seed, int gen)
     int i, k;
     for (i = 0; i < 200; i++, x += 16) {
         int h = gen_surface(seed, gen, x, 8), lo = h, hi = h;
-        if (h <= SEA_LEVEL) continue;
+        if (h <= SEA_OF(gen)) continue;
         if (gen < 12) return x;
         if (dry < 0) dry = x;
         for (k = 0; k < 4; k++) {
@@ -1336,7 +1336,7 @@ static int32_t start_x(uint64_t seed, int gen)
             if (q < lo) lo = q;
             if (q > hi) hi = q;
         }
-        if (h < 100 && hi - lo <= 4 && lo >= SEA_LEVEL) return x;
+        if (h < SEA_OF(gen) + 37 && hi - lo <= 4 && lo >= SEA_OF(gen)) return x;
     }
     return dry >= 0 ? dry : x;
 }
@@ -4211,7 +4211,7 @@ static void pano_frame(int ms)
         init_world_mem();
         world_reset(&A.w, PANO_SEED, NULL);
         A.w.gen = PANO_GEN;
-        if (PANO_GEN >= GEN_TALL) world_set_height(&A.w, TALL_Y0, TALL_HEIGHT);   /* 1.6.4 */
+        if (PANO_GEN >= GEN_TALL) world_set_height(&A.w, TALL_Y0, HEIGHT_OF(PANO_GEN));   /* 1.6.4 */
         world_set_center(&A.w, floor_shift(PANO_X, 4), floor_shift(PANO_Z, 4));
         A.pano = PANO_LOAD;
     }
@@ -4402,15 +4402,15 @@ static void smap_step(int rows)
             int32_t x = smap->sx + (i - SMAP_N / 2) * SMAP_STEP, z = 8 + (smap->row - SMAP_N / 2) * SMAP_STEP;
             int h = gen_surface(A.new_seed, gen, x, z), up = smap->row ? smap->h[i] : h;
             uint16_t c;
-            if (h <= SEA_LEVEL) {
+            if (h <= SEA_OF(gen)) {
                 int ice = 0;
                 if (gen >= 12) gen_top(A.new_seed, gen, x, z, &ice);   /* 1.9.8: frozen seas, and what lies on them */
                 c = ice ? ice > 1 ? COL(29, 30, 31) : COL(18, 23, 30)
-                    : shade(COL(6, 11, 25), h < SEA_LEVEL - 8 ? -3 : h < SEA_LEVEL - 3 ? 0 : 3);
+                    : shade(COL(6, 11, 25), h < SEA_OF(gen) - 8 ? -3 : h < SEA_OF(gen) - 3 ? 0 : 3);
             }
             else {
                 c = biome_col(gen_biome_at(A.new_seed, gen, x, z));
-                if (h > 96) c = shade(c, 3);
+                if (h > SEA_OF(gen) + 33) c = shade(c, 3);
                 c = shade(c, h > up + 1 ? 2 : h < up - 1 ? -3 : 0);     /* lit from the north, as the map is */
             }
             smap->h[i] = (uint8_t)h;
@@ -5330,10 +5330,10 @@ static void surroundings_frame(int32_t x, int32_t y, int32_t z, int sky, int net
     static int tick;
     static uint8_t lvl[6];
     static const int8_t DX[5] = { 0, 12, -12, 0, 0 }, DZ[5] = { 0, 0, 0, 12, -12 };
-    int k, add[6] = { 0 }, night = sky_dark(A.sim.time) >= 6, wet = 100 - A.rain_lvl;
+    int k, add[6] = { 0 }, night = sky_dark(A.sim.time) >= 6, wet = 100 - A.rain_lvl, sea = SEA_OF(A.w.gen);
     if (tick++ % 10) { sound_surroundings(lvl); return; }
     if (nether) { memset(lvl, 0, sizeof(lvl)); sound_surroundings(lvl); return; }
-    if (sky <= 3 && y < SEA_LEVEL + 8) {                /* under the ground */
+    if (sky <= 3 && y < sea + 8) {                /* under the ground */
         memset(lvl, 0, sizeof(lvl));
         lvl[5] = (uint8_t)(35 + sky * 18);
         sound_surroundings(lvl);
@@ -5350,9 +5350,9 @@ static void surroundings_frame(int32_t x, int32_t y, int32_t z, int sky, int net
         }
         if (base == BIOME_SWAMP) add[3] += night ? 70 : 30;
         else if (base == BIOME_RIVER) add[3] += night ? 20 : 0;
-        if ((base == BIOME_OCEAN || base == BIOME_BEACH) && y < SEA_LEVEL + 20) add[4] += 70;
+        if ((base == BIOME_OCEAN || base == BIOME_BEACH) && y < sea + 20) add[4] += 70;
     }
-    add[0] += y > 90 ? (y - 90) * 2 * 5 : 0;
+    add[0] += y > sea + 27 ? (y - sea - 27) * 2 * 5 : 0;
     for (k = 0; k < 6; k++) {
         int v = add[k] / 5;
         if (k == 1 || k == 2 || k == 3) v = v * wet / 100;   /* rain hushes the creatures */

@@ -77,9 +77,9 @@ static void grid_calc(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
     /* swamps are flat: near the swamp climate the land sinks toward the sea */
     sw = (clampi(((r - 700) * 51) >> 4, 0, 256) * clampi(((t - 330) * 41) >> 3, 0, 256)) >> 8;
     sw = (sw * clampi(((780 - t) * 41) >> 3, 0, 256)) >> 8;
-    sw = (sw * clampi((SEA_LEVEL + 22) * 16 - h16, 0, 256)) >> 8;   /* only the lowland: mountains stay */
+    sw = (sw * clampi((SEA6 + 22) * 16 - h16, 0, 256)) >> 8;   /* only the lowland: mountains stay */
     if (sw > 0) {
-        int32_t s16 = (SEA_LEVEL + 1) * 16 + ((hill * 175) >> 16);
+        int32_t s16 = (SEA6 + 1) * 16 + ((hill * 175) >> 16);
         if (h16 > s16) h16 -= ((h16 - s16) * sw) >> 8;
     }
     o->h16 = h16;
@@ -91,8 +91,8 @@ static void grid_calc(uint64_t seed, int32_t gx, int32_t gz, GPt *o)
     if (G10 && cont < -6000) {                                /* 1.7.2: now and then an island far out at sea */
         int32_t isl = pn2(seed, wx, wz, 7, S_VAR2 + 5) + pn2(seed, wx, wz, 5, S_VAR2 + 6) / 4;
         if (isl > 17000) {
-            int32_t top = (SEA_LEVEL - 6) * 16 + (((isl - 17000) * 7) >> 2);   /* to about 10 over the sea */
-            if (top > (SEA_LEVEL + 10) * 16) top = (SEA_LEVEL + 10) * 16 + ((top - (SEA_LEVEL + 10) * 16) >> 3);
+            int32_t top = (SEA6 - 6) * 16 + (((isl - 17000) * 7) >> 2);   /* to about 10 over the sea */
+            if (top > (SEA6 + 10) * 16) top = (SEA6 + 10) * 16 + ((top - (SEA6 + 10) * 16) >> 3);
             if (top > o->h16) o->h16 = top;
         }
     }
@@ -156,7 +156,7 @@ int g6_land_fit(int L, int ts)
 static int land10(int t, int r, int32_t ero, int32_t cont, int H, int amp, int32_t var, int32_t var2)
 {
     int b = g6_climate_biome(t, r), t0 = t + (H > 88 ? (H - 88) * 8 : 0);   /* t0: the climate before height cooled it */
-    if (cont < -5200 && H >= SEA_LEVEL) return LAND_MUSHROOM_FIELDS;   /* islands far out at sea */
+    if (cont < -5200 && H >= SEA6) return LAND_MUSHROOM_FIELDS;   /* islands far out at sea */
     if (H >= 150) return t < 200 && t0 < 550 ? (ero < -9000 ? LAND_JAGGED_PEAKS : LAND_FROZEN_PEAKS) : LAND_STONY_PEAKS;
     if (H >= 110 && amp) {                                /* mountainsides; over hot lands they stay bare, not snowy */
         if (t < 330 && t0 < 550) return r >= 500 ? LAND_GROVE : LAND_SNOWY_SLOPES;
@@ -207,14 +207,14 @@ static void col_calc(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g
     j = h3(seed, x >> 1, 0, z >> 1, S_JIT);
     v = riv < 0 ? -riv : riv;
     if (v < WV) {                                         /* rivers: down to the sea, a valley either side */
-        int32_t rh = (SEA_LEVEL - 1) * 16 - (v < WC ? (((WC - v) * 93) >> 8) : 0);
-        if (v >= WC && h16 > (SEA_LEVEL - 1) * 16) rh = (SEA_LEVEL - 1) * 16 + (((h16 - (SEA_LEVEL - 1) * 16) * fade(((v - WC) * 83) >> 8)) >> 8);
+        int32_t rh = (SEA6 - 1) * 16 - (v < WC ? (((WC - v) * 93) >> 8) : 0);
+        if (v >= WC && h16 > (SEA6 - 1) * 16) rh = (SEA6 - 1) * 16 + (((h16 - (SEA6 - 1) * 16) * fade(((v - WC) * 83) >> 8)) >> 8);
         if (rh < h16) h16 = rh;
     }
     H = (h16 + 8) >> 4;
     o->H2 = H;
-    o->river = v < WC && land >= (SEA_LEVEL - 1) * 16;
-    amp16 = (amp16 * clampi((H - (SEA_LEVEL + 6)) * 32, 0, 256)) >> 8;
+    o->river = v < WC && land >= (SEA6 - 1) * 16;
+    amp16 = (amp16 * clampi((H - (SEA6 + 6)) * 32, 0, 256)) >> 8;
     if (H + ((amp16 + 15) >> 4) > (G9 ? TOP9 - 2 : 124)) amp16 = ((G9 ? TOP9 - 2 : 124) - H) * 16;
     o->amp16 = amp16 < 0 ? 0 : amp16;
     o->cont = cont;
@@ -223,20 +223,20 @@ static void col_calc(uint64_t seed, const GPt *g00, const GPt *g10, const GPt *g
     if (G10) {                                            /* 1.7.2: terrain 10's lands, and its cold shores */
         int ts = BLEND(ts);
         if (o->river) o->biome = o->temp < 330 ? LAND_FROZEN_RIVER : BIOME_RIVER;
-        else if (H < SEA_LEVEL && cont < -1000 && o->temp >= 330) o->biome = BIOME_OCEAN;
-        else if (H >= SEA_LEVEL && H <= SEA_LEVEL + 1 && cont < -1200 && cont >= -5200)
+        else if (H < SEA6 && cont < -1000 && o->temp >= 330) o->biome = BIOME_OCEAN;
+        else if (H >= SEA6 && H <= SEA6 + 1 && cont < -1200 && cont >= -5200)
             o->biome = BLEND(ero) < -4000 ? LAND_STONY_SHORE : o->temp < 330 ? LAND_SNOWY_BEACH : BIOME_BEACH;
         else {
             o->biome = land10(o->temp, o->rain, BLEND(ero), cont, H, o->amp16, BLEND(var), BLEND(var2));
-            if (o->biome == BIOME_SWAMP && H > SEA_LEVEL + 8) o->biome = BIOME_FOREST;
+            if (o->biome == BIOME_SWAMP && H > SEA6 + 8) o->biome = BIOME_FOREST;
         }
         o->biome = g6_land_fit(o->biome, ts);
     } else if (o->river) o->biome = BIOME_RIVER;
-    else if (H < SEA_LEVEL && cont < -1000 && o->temp >= 330) o->biome = BIOME_OCEAN;   /* colder seas freeze */
-    else if (H >= SEA_LEVEL && H <= SEA_LEVEL + 1 && cont < -1200 && o->temp >= 330 && !o->amp16) o->biome = BIOME_BEACH;
+    else if (H < SEA6 && cont < -1000 && o->temp >= 330) o->biome = BIOME_OCEAN;   /* colder seas freeze */
+    else if (H >= SEA6 && H <= SEA6 + 1 && cont < -1200 && o->temp >= 330 && !o->amp16) o->biome = BIOME_BEACH;
     else {
         o->biome = g6_climate_biome(o->temp, o->rain);
-        if (o->biome == BIOME_SWAMP && H > SEA_LEVEL + 8) o->biome = BIOME_FOREST;
+        if (o->biome == BIOME_SWAMP && H > SEA6 + 8) o->biome = BIOME_FOREST;
     }
 }
 
@@ -322,7 +322,7 @@ static void col_rel(const Col *k, uint64_t seed, int x, int z, ColR *o)   /* x, 
 static int spire(uint64_t seed, int32_t X, int32_t Z, const ColR *r)
 {
     int32_t a, b;
-    if (!G10 || r->biome != LAND_ERODED_BADLANDS || r->amp16 || r->H2 < SEA_LEVEL + 3) return 0;
+    if (!G10 || r->biome != LAND_ERODED_BADLANDS || r->amp16 || r->H2 < SEA6 + 3) return 0;
     a = pn2(seed, X, Z, 3, S_SPIRE) + pn2(seed, X, Z, 2, S_SPIRE + 1) / 3;
     if (a < 11000) return 0;
     b = pn2(seed, X, Z, 6, S_SPIRE + 2);                 /* some stretches carry tall ones, some only stubs */
@@ -367,8 +367,8 @@ int g6_sea_ice(uint64_t seed, int32_t x, int32_t z)
 {
     ColR r;
     int H = point(seed, x, z, &r);
-    if (!G12 || H >= SEA_LEVEL || !r.cold) return 0;
-    return r.biome == LAND_FROZEN_RIVER ? 1 : g12_ice(seed, x, z, SEA_LEVEL - H, r.cold);
+    if (!G12 || H >= SEA6 || !r.cold) return 0;
+    return r.biome == LAND_FROZEN_RIVER ? 1 : g12_ice(seed, x, z, SEA6 - H, r.cold);
 }
 
 int g6_biome(uint64_t seed, int32_t x, int32_t z)
@@ -394,7 +394,7 @@ int g6_grid_biome(uint64_t seed, int32_t gx, int32_t gz)
 /* ---- trees ---- */
 typedef struct { bid_t *out; int oy; Col *k; } Emit;
 enum { PUT_LEAF, PUT_LOG, PUT_BRANCH, PUT_DIRT, PUT_VINE };
-#define Y_TOP (G9 ? TALL_Y0 + TALL_HEIGHT : WORLD_H)   /* 1.6.3: above the highest block */
+#define Y_TOP (Y0_OF(g6_gen) + HEIGHT_OF(g6_gen))   /* 1.6.3: above the highest block */
 
 /* into a section (out), or into the ring's record of tree blocks above the ground (k). Leaves only fill air, a trunk
  * goes anywhere above its own ground, a branch into air, leaves or plants. The record keeps exactly the cells that
@@ -414,7 +414,7 @@ static void emit(Emit *e, int x, int y, int z, bid_t id, int how)
         Col *k = e->k;
         int i = z + 1, j = x + 1;
         if (how == PUT_DIRT || x < -1 || x > 16 || z < -1 || z > 16) return;
-        if (y <= k->c.h[i][j] || (k->c.wet[i][j] && y <= SEA_LEVEL)) return;
+        if (y <= k->c.h[i][j] || (k->c.wet[i][j] && y <= SEA6)) return;
         if (!k->lo[i][j] || y < k->lo[i][j]) k->lo[i][j] = (uint8_t)y;
         if (y > k->hi[i][j]) k->hi[i][j] = (uint8_t)y;
     }
@@ -500,7 +500,7 @@ static void find_trees(Col *k, uint64_t seed)
             if (pick(c >> 8, 100) >= 12) continue;
             H = top_rel(k, seed, x, z, &r);
             s = h3(seed, ox + x, 10, oz + z, S_TREE + 1);
-            if (H < SEA_LEVEL + 1 || g6_open(seed, ox + x, H, oz + z)) continue;
+            if (H < SEA6 + 1 || g6_open(seed, ox + x, H, oz + z)) continue;
             t = &k->tree[k->ntree++];
             t->x = (int16_t)x; t->z = (int16_t)z; t->h = (int16_t)H; t->kind = (uint8_t)(TK_15 + TS_ICE_SPIKE);
             t->trunk = (uint8_t)tree_height(TS_ICE_SPIKE, s); t->r = s; t->vines = 0;
@@ -558,7 +558,7 @@ static void find_trees(Col *k, uint64_t seed)
             if (t15 >= 0) { kind = TK_15 + t15; T = tree_height(t15, s); }
         }
         if (kind == TK_BIG) { BigOak o; big_oak_shape(s ^ 0x5A5A5A5Au, &o); T = o.trunk + 3; }
-        if (H < SEA_LEVEL + 2 || H >= (k->gen >= 2 ? 170 : 106) || H + T + 4 > Y_TOP - 1 || !grassy(r.biome)) continue;
+        if (H < SEA6 + 2 || H >= (G12 ? 182 : k->gen >= 2 ? 170 : 106) || H + T + 4 > Y_TOP - 1 || !grassy(r.biome)) continue;
         if (k->gen >= 3 && r.biome == LAND_WOODED_BADLANDS && H < 88) continue;   /* 1.7.3: its wood grows only up high */
         for (d = 0; d < 4; d++) {                       /* no trees on stone cliffs */
             int nh = top_rel(k, seed, x + (d == 0) - (d == 1), z + (d == 2) - (d == 3), &rn);
@@ -608,33 +608,33 @@ static void surface(Col *k, uint64_t seed, int x, int z)
         if (nh - H >= 3 || H - nh >= 3) steep = 1;
         if (k->c.wet[nz][nx]) shore = 1;
     }
-    if (H < SEA_LEVEL) {                                /* under water: sand and gravel beds, clay in the shallows */
+    if (H < SEA6) {                                /* under water: sand and gravel beds, clay in the shallows */
         if (BASE(b) == BIOME_RIVER) top = under = (r & 3) == 0 ? B_GRAVEL : B_SAND;
-        else if (BASE(b) == BIOME_OCEAN) top = under = H < SEA_LEVEL - 14 ? ((r & 1) ? B_GRAVEL : B_SAND) : (pick(r >> 8, 7) == 0 ? B_GRAVEL : B_SAND);
+        else if (BASE(b) == BIOME_OCEAN) top = under = H < SEA6 - 14 ? ((r & 1) ? B_GRAVEL : B_SAND) : (pick(r >> 8, 7) == 0 ? B_GRAVEL : B_SAND);
         else if (BASE(b) == BIOME_SWAMP) top = under = B_DIRT;
         else top = under = (r & 7) == 0 ? B_GRAVEL : B_SAND;
         ud = 2;
-        if (H >= SEA_LEVEL - 6 && BASE(b) != BIOME_RIVER && pn2(seed, X, Z, 3, S_CLAY) < -9000) top = under = B_CLAY;
-    } else if (steep && H > SEA_LEVEL + 2) {
+        if (H >= SEA6 - 6 && BASE(b) != BIOME_RIVER && pn2(seed, X, Z, 3, S_CLAY) < -9000) top = under = B_CLAY;
+    } else if (steep && H > SEA6 + 2) {
         top = under = B_STONE;                           /* bare cliffs */
     } else if (BASE(b) == BIOME_BEACH) {
         top = under = pn2(seed, X, Z, 4, S_GRAV + 1) > 9000 ? B_GRAVEL : B_SAND;   /* some gravel beaches */
         sd = 2;
     } else if (BASE(b) == BIOME_DESERT || BASE(b) == BIOME_ICE_DESERT) {
         top = under = B_SAND; ud = 4; sd = 3;
-    } else if (shore && H <= SEA_LEVEL + 1 && !snowy(b) && BASE(b) != BIOME_SWAMP) {
+    } else if (shore && H <= SEA6 + 1 && !snowy(b) && BASE(b) != BIOME_SWAMP) {
         top = under = B_SAND; sd = 1;                    /* river and lake banks */
     } else if (H >= 106) {
         top = under = B_STONE;                           /* bare peaks */
     }
-    if (G10 && H >= SEA_LEVEL) {                        /* 1.7.3: terrain 10, each land's own ground */
+    if (G10 && H >= SEA6) {                        /* 1.7.3: terrain 10, each land's own ground */
         int32_t n = pn2(seed, X, Z, 3, S_SOIL), m = pn2(seed, X, Z, 2, S_SOIL + 1);
         switch (b) {
         case LAND_BADLANDS: case LAND_ERODED_BADLANDS: case LAND_WOODED_BADLANDS:
             /* bands of coloured clay all the way down to the sea, red sand on the low flats, a grassy wood up high */
-            top = under = B_TERRACOTTA; ud = clampi(H - (SEA_LEVEL - 12), 3, 120); sd = 0;
+            top = under = B_TERRACOTTA; ud = clampi(H - (SEA6 - 12), 3, 120); sd = 0;
             if (b == LAND_WOODED_BADLANDS && H >= 88 && !steep) top = n > 4000 ? B_COARSE_DIRT : B_GRASS;
-            else if (!steep && H <= SEA_LEVEL + 6 + (int)(r & 3)) top = B_RED_SAND;
+            else if (!steep && H <= SEA6 + 6 + (int)(r & 3)) top = B_RED_SAND;
             break;
         case LAND_OLD_PINE: case LAND_OLD_SPRUCE:      /* the forest floor: podzol, worn bare in places */
             if (!steep && H < 106) top = n > 9000 ? B_COARSE_DIRT : m < 6000 ? B_PODZOL : B_GRASS;
@@ -770,8 +770,8 @@ static void plant(Col *k, uint64_t seed, int x, int z)
     uint32_t r = h3(seed, X, 14, Z, S_PLANT), q = (uint32_t)pick(r >> 4, 1000);
     bid_t top = k->top[z][x], id = B_AIR;
     k->plant[z][x] = B_AIR; k->ph[z][x] = 0;
-    if (H < SEA_LEVEL || H > WORLD_H - 5) return;
-    if (H == SEA_LEVEL && !snowy(b) && (top == B_GRASS || top == B_SAND || top == B_DIRT) && (r & 3) == 1) {
+    if (H < SEA6 || H > WORLD_H - 5) return;
+    if (H == SEA6 && !snowy(b) && (top == B_GRASS || top == B_SAND || top == B_DIRT) && (r & 3) == 1) {
         for (d = 0; d < 4; d++) {                       /* sugar cane beside open water */
             int ni = i + (d == 2) - (d == 3), nj = j + (d == 0) - (d == 1), nb = k->rb[ni][nj];
             if (k->c.wet[ni][nj] && (BASE(nb) == BIOME_RIVER || !snowy(nb))) n = 1;
@@ -784,7 +784,7 @@ static void plant(Col *k, uint64_t seed, int x, int z)
             n = 1 + pick(r >> 16, 3);
             for (d = 0; d < 4; d++) {
                 int ni = i + (d == 2) - (d == 3), nj = j + (d == 0) - (d == 1);
-                if (BASE(k->rb[ni][nj]) != BIOME_DESERT || k->c.h[ni][nj] > H || k->c.h[ni][nj] < SEA_LEVEL
+                if (BASE(k->rb[ni][nj]) != BIOME_DESERT || k->c.h[ni][nj] > H || k->c.h[ni][nj] < SEA6
                     || (k->lo[ni][nj] && k->lo[ni][nj] <= H + n)) return;
             }
             id = B_CACTUS;
@@ -841,7 +841,7 @@ static Col *col_build(Col *k, uint64_t seed, int32_t cx, int32_t cz)
         ColR r;
         int h = top_rel(k, seed, x, z, &r);
         k->c.h[z + 1][x + 1] = (int16_t)h;
-        k->c.wet[z + 1][x + 1] = (uint8_t)(h < SEA_LEVEL);
+        k->c.wet[z + 1][x + 1] = (uint8_t)(h < SEA6);
         k->amp[z + 1][x + 1] = (int16_t)r.amp16;
         k->h2[z + 1][x + 1] = (int16_t)r.H2;
         k->rb[z + 1][x + 1] = (uint8_t)r.biome;
@@ -866,7 +866,7 @@ static Col *col_build(Col *k, uint64_t seed, int32_t cx, int32_t cz)
         else surface(k, seed, x, z);
         plant(k, seed, x, z);
         k->snow[z][x] = 0;
-        if (snowy(k->c.biome[z][x]) && H >= SEA_LEVEL) {
+        if (snowy(k->c.biome[z][x]) && H >= SEA6) {
             if (hi > H) k->snow[z][x] = hi + 1 < Y_TOP ? 2 : 0;    /* on the tree's top */
             else if (k->plant[z][x] == B_AIR && H + 1 < Y_TOP && k->top[z][x] != B_SNOW) k->snow[z][x] = 1;   /* 1.7.3: not on snow blocks */
         }
@@ -951,7 +951,7 @@ static void land(const Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
                 bid_t id;
                 if (deep ? floor_at(seed, k->c.cx * 16 + x, wy, k->c.cz * 16 + z) : wy == 0 && !G9) id = B_BEDROCK;
                 else if (d >= 0) id = d == 0 ? top : d <= ud ? under : d <= sd ? B_SANDSTONE : B_STONE;
-                else id = wy <= SEA_LEVEL ? B_WATER : B_AIR;
+                else id = wy <= SEA6 ? B_WATER : B_AIR;
                 if (bands && id == B_TERRACOTTA) id = band(seed, tilt, wy);
                 out[CIDX(x, y, z)] = id;
             }
@@ -970,7 +970,7 @@ static void land(const Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
                     bid_t id;
                     if (y == 0 && !G9) id = B_BEDROCK;
                     else if (s) id = run == 0 ? (y == H ? top : lower) : run <= ud ? under : run <= sd ? B_SANDSTONE : B_STONE;
-                    else id = y <= SEA_LEVEL ? B_WATER : B_AIR;
+                    else id = y <= SEA6 ? B_WATER : B_AIR;
                     if (bands && id == B_TERRACOTTA) id = band(seed, tilt, y);
                     out[CIDX(x, y - oy, z)] = id;
                 }
@@ -999,7 +999,7 @@ int gen6_step(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS
     switch (step) {
     case 0: return 1;
     case 1:
-        if (oy > k->c.maxh + 3 && oy > SEA_LEVEL) memset(out, 0, SEC_CELLS * sizeof(bid_t));   /* sky: only trees and snow */
+        if (oy > k->c.maxh + 3 && oy > SEA6) memset(out, 0, SEC_CELLS * sizeof(bid_t));   /* sky: only trees and snow */
         else land(k, seed, oy, out);
         return 1;
     case 2:
@@ -1029,18 +1029,18 @@ static void ice12(Col *k, uint64_t seed, int oy, bid_t out[SEC_CELLS])
     int x, z, y;
     if (!k->ice_ok) {
         for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) if (k->ice[z][x])
-            k->ice[z][x] = (uint8_t)(k->lo[z + 1][x + 1] ? 0 : k->c.biome[z][x] == LAND_FROZEN_RIVER ? 1 : g12_ice(seed, k->c.cx * 16 + x, k->c.cz * 16 + z, SEA_LEVEL - k->c.h[z + 1][x + 1], k->ice[z][x]));
+            k->ice[z][x] = (uint8_t)(k->lo[z + 1][x + 1] ? 0 : k->c.biome[z][x] == LAND_FROZEN_RIVER ? 1 : g12_ice(seed, k->c.cx * 16 + x, k->c.cz * 16 + z, SEA6 - k->c.h[z + 1][x + 1], k->ice[z][x]));
         k->ice_ok = 1;
     }
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
-        int v = k->ice[z][x], H = k->c.h[z + 1][x + 1], up = v > 3 ? v - 3 : v == 3, y0 = SEA_LEVEL - (v > 3 ? (v - 3) * 3 / 2 : 0), y1 = SEA_LEVEL + up;
+        int v = k->ice[z][x], H = k->c.h[z + 1][x + 1], up = v > 3 ? v - 3 : v == 3, y0 = SEA6 - (v > 3 ? (v - 3) * 3 / 2 : 0), y1 = SEA6 + up;
         if (!v) continue;
         if (y0 <= H) y0 = H + 1;
         for (y = y0 > oy ? y0 : oy; y <= y1 && y < oy + 16; y++) {
             bid_t *q = &out[CIDX(x, y - oy, z)];
-            if (*q == B_WATER || *q == B_AIR) *q = v > 3 ? (y == y1 ? B_SNOW : B_PACKED_ICE) : y > SEA_LEVEL ? B_SNOW : B_ICE;
+            if (*q == B_WATER || *q == B_AIR) *q = v > 3 ? (y == y1 ? B_SNOW : B_PACKED_ICE) : y > SEA6 ? B_SNOW : B_ICE;
         }
-        if (v == 2 && SEA_LEVEL + 1 >= oy && SEA_LEVEL + 1 < oy + 16 && out[CIDX(x, SEA_LEVEL + 1 - oy, z)] == B_AIR) out[CIDX(x, SEA_LEVEL + 1 - oy, z)] = B_SNOW_LAYER;
+        if (v == 2 && SEA6 + 1 >= oy && SEA6 + 1 < oy + 16 && out[CIDX(x, SEA6 + 1 - oy, z)] == B_AIR) out[CIDX(x, SEA6 + 1 - oy, z)] = B_SNOW_LAYER;
     }
 }
 
@@ -1085,15 +1085,15 @@ static void gen6_rest(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[S
     }
 
     /* 1.5: terrain 8's lily pads on the swamp's still water */
-    if (k->gen && SEA_LEVEL + 1 >= oy && SEA_LEVEL + 1 <= oy + 15)
+    if (k->gen && SEA6 + 1 >= oy && SEA6 + 1 <= oy + 15)
         for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
             int32_t X = cx * 16 + x, Z = cz * 16 + z;
             if (BASE(k->c.biome[z][x]) != BIOME_SWAMP || !k->c.wet[z + 1][x + 1] || k->hi[z + 1][x + 1]) continue;
-            if (h3(seed, X, 16, Z, S_PLANT) % 14 || out[CIDX(x, SEA_LEVEL + 1 - oy, z)] != B_AIR) continue;
-            out[CIDX(x, SEA_LEVEL + 1 - oy, z)] = B_LILY_PAD;
+            if (h3(seed, X, 16, Z, S_PLANT) % 14 || out[CIDX(x, SEA6 + 1 - oy, z)] != B_AIR) continue;
+            out[CIDX(x, SEA6 + 1 - oy, z)] = B_LILY_PAD;
         }
 
-    if (G12 && k->ice_any && oy <= SEA_LEVEL + G12_BERG && oy + 15 >= SEA_LEVEL - G12_BERG * 3 / 2) ice12(k, seed, oy, out);   /* 1.9.8 */
+    if (G12 && k->ice_any && oy <= SEA6 + G12_BERG && oy + 15 >= SEA6 - G12_BERG * 3 / 2) ice12(k, seed, oy, out);   /* 1.9.8 */
 
     /* thin snow on the ground or the tree tops, ice on still sea and lakes under the open sky (rivers keep flowing) */
     for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
@@ -1104,8 +1104,8 @@ static void gen6_rest(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[S
                 && (sy0 == oy || out[CIDX(x, sy0 - 1 - oy, z)] != B_ICE))   /* not on a frozen lake's ice */
                 out[CIDX(x, sy0 - oy, z)] = B_SNOW_LAYER;
         }
-        if (!G12 && H < SEA_LEVEL && snowy(b) && !k->lo[z + 1][x + 1] && SEA_LEVEL >= oy && SEA_LEVEL < oy + 16
-            && out[CIDX(x, SEA_LEVEL - oy, z)] == B_WATER) out[CIDX(x, SEA_LEVEL - oy, z)] = B_ICE;
+        if (!G12 && H < SEA6 && snowy(b) && !k->lo[z + 1][x + 1] && SEA6 >= oy && SEA6 < oy + 16
+            && out[CIDX(x, SEA6 - oy, z)] == B_WATER) out[CIDX(x, SEA6 - oy, z)] = B_ICE;
     }
 
     lamps |= g6_springs(seed, cx, sy, cz, out);

@@ -12,16 +12,19 @@
 #define SEC_CELLS    4096
 #define WORLD_SECS_Y 8
 #define WORLD_H      128            /* the height of worlds made before 1.6 (y 0 to 127) */
-/* 1.2.3: the engine holds and saves worlds up to 384 tall. 1.6.2: tall worlds play in y -96 to 287 (sections -6 to 17);
+/* 1.2.3: the engine holds and saves worlds up to 384 tall (1.9.8: 400). 1.6.2: tall worlds play in y -96 to 287 (sections
+ * -6 to 17), and terrain 12's to 303 (18);
  * each world plays from World.y0 to World.y1 - 1 (W_Y0, W_Y1), sections W_SY0 to W_SY1 - 1, and a column's sections
  * outside that are absent (NULL). Worlds made before 1.6 keep 0 to 127 */
 #define SEC_BELOW    6              /* engine sections below y 0 (1.6.2: was 4) */
-#define SECS_TALL    24             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
+#define SECS_TALL    25             /* engine sections in all: -SEC_BELOW to SECS_TALL - SEC_BELOW - 1 */
 #define TALL_MIN_Y   (-SEC_BELOW * SEC_N)
 #define TALL_H       (SECS_TALL * SEC_N)
 #define SEC_BIT(sy)  (1u << ((sy) + SEC_BELOW))   /* 1.2.3: a section's bit in Column.unsaved */
 #define TALL_Y0      (-96)          /* 1.6.2: tall new worlds' lowest block and their height */
 #define TALL_HEIGHT  384
+#define HEIGHT_OF(gen) ((gen) >= 12 ? 400 : (gen) >= GEN_TALL ? TALL_HEIGHT : WORLD_H)   /* 1.9.8: a terrain's whole height, from Y0_OF */
+#define Y0_OF(gen)   ((gen) >= GEN_TALL ? TALL_Y0 : 0)
 #define GEN_TALL     9              /* 1.6.2: worlds on this terrain and newer are made tall */
 #define W_Y0(w)      ((w)->y0)      /* 1.6.2: a world's lowest y, and one past its highest */
 #define W_Y1(w)      ((w)->y1)
@@ -29,7 +32,8 @@
 #define W_SY1(w)     ((w)->y1 >> 4)
 #define W_TALL(w)    ((w)->y1 - (w)->y0 > WORLD_H)
 #define NO_Y         (-32768)       /* 1.6.2: "no height" (0 and -1 are real heights in a tall world) */
-#define SEA_LEVEL    63
+#define SEA_LEVEL    63             /* terrains 1 to 11 */
+#define SEA_OF(gen)  ((gen) >= 12 ? 75 : SEA_LEVEL)   /* 1.9.8: each world's own, by the terrain it saves */
 #define GEN_VERSION  12               /* the newest terrain; 1.9.8: 12, mountain ranges and frozen seas; 1.8.4: 11, terrain 10's land with igloos in it; 1 (classic), 2 and 3 stay selectable or readable; 0.9: 5; 0.9.5: 6;
                                        * 1.3: 7 (terrain 6 with the new stones and ores). 1.5: 8 (terrain 7 with the new woods' trees).
                                        * 1.6: 9, tall, y -96 to 287 (GEN_TALL). 1.7: 10, terrain 9's land with about 40 lands.
@@ -660,7 +664,7 @@ void light_column(World *w, Column *c);            /* the whole column's light i
 void light_column_once(World *w, Column *c);       /* 0.9.4: 0.9.3's one-go pass, for the tests to check against */
 /* 0.9.4: a new column's light in steps of work units (about a microsecond of the DSi's time each). The column stays
  * unloaded until its last step, which crosses the borders in one go (about LIGHT_BORDER_UNITS) and loads it */
-#define LIGHT_FRESH 0x1000000                      /* in lamps: the column's light is not set yet (a new column); 1.6.2: past 24 bits */
+#define LIGHT_FRESH 0x40000000                     /* in lamps: the column's light is not set yet (a new column); 1.6.2: past the sections' bits */
 #define LIGHT_ALL   0xFFFFFF                       /* every section: a bit for each of the column's sections, from its lowest */
 #define LIGHT_BORDER_UNITS 2500
 int    light_begin(World *w, Column *c, int lamps); /* lamps: sections to look for lamps in; returns units used */

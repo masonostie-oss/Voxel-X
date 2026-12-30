@@ -17,6 +17,7 @@
 #define SALT_FOSSIL 0x6AC3u
 #define G9 (g6_gen >= 9)        /* 1.6.3: terrain 9, from -96 to 287 */
 #define GKEY (g6_gen >= 12 ? 3 : g6_gen >= 10 ? 2 : G9)   /* 1.7.2: which land a cache entry holds: terrain 10's lands differ from 9's */
+#define SEA6 SEA_OF(g6_gen)      /* 1.9.8 */
 #define BASE(b) (LANDS[b].base)   /* 1.7.2: the Beta land a land follows */
 #define CAVE_LO9 (-88)          /* its worm caves reach down to here, */
 #define CAVE_HI9 230            /* and up to here */
@@ -462,10 +463,10 @@ static int hs_get(HSrc *s, int x, int z)                /* x, z: -1 to 16 */
 static int sea_skin_lo(HSrc *s, int x, int z)
 {
     static const int8_t D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-    int h = hs_get(s, x, z), lo = h < SEA_LEVEL ? h - 4 : 32767, i;
+    int h = hs_get(s, x, z), lo = h < SEA6 ? h - 4 : 32767, i;
     for (i = 0; i < 4; i++) {
         int hn = hs_get(s, x + D[i][0], z + D[i][1]);
-        if (hn < SEA_LEVEL && hn - 1 < lo) lo = hn - 1;
+        if (hn < SEA6 && hn - 1 < lo) lo = hn - 1;
     }
     return lo;
 }
@@ -476,7 +477,7 @@ static int sandy(HSrc *s, int x, int z, int h)
 {
     int b = s->c ? s->c->biome[z][x] : g6_biome(s->seed, s->x0 + x, s->z0 + z);
     b = BASE(b);
-    return b == BIOME_DESERT || b == BIOME_BEACH || b == BIOME_ICE_DESERT || h < SEA_LEVEL + 3;
+    return b == BIOME_DESERT || b == BIOME_BEACH || b == BIOME_ICE_DESERT || h < SEA6 + 3;
 }
 
 static void skin_pass(uint16_t m[256], int y0, HSrc *s)
@@ -559,7 +560,7 @@ static void lake_build(uint64_t seed, int32_t cx, int32_t cz, Lake *L)
     if (!any) return;
     if (surface) {
         int wl = minh;
-        if (wl < SEA_LEVEL || maxf > wl + 4 || wl + 4 > (G9 ? 240 : WORLD_H - 2)) return;
+        if (wl < SEA6 || maxf > wl + 4 || wl + 4 > (G9 ? 240 : WORLD_H - 2)) return;
         if (lake_bad_biome(g6_biome(seed, L->x0 + 8, L->z0 + 8)) || lake_bad_biome(g6_biome(seed, L->x0, L->z0))
             || lake_bad_biome(g6_biome(seed, L->x0 + 15, L->z0)) || lake_bad_biome(g6_biome(seed, L->x0, L->z0 + 15))
             || lake_bad_biome(g6_biome(seed, L->x0 + 15, L->z0 + 15))) return;
@@ -653,7 +654,7 @@ int g6_open(uint64_t seed, int32_t x, int y, int32_t z)
     static const OpenMask *last;                        /* the section asked about last time, if still held */
     const uint16_t *m;
     int32_t cx = floor_shift(x, 4), cz = floor_shift(z, 4);
-    if (G9 ? y < TALL_Y0 + 1 || y >= TALL_Y0 + TALL_HEIGHT : y < 1 || y >= WORLD_H) return 0;
+    if (G9 ? y < TALL_Y0 + 1 || y >= TALL_Y0 + HEIGHT_OF(g6_gen) : y < 1 || y >= WORLD_H) return 0;
     if (last && last->ok && last->cx == cx && last->cz == cz && last->sy == floor_shift(y, 4) && last->seed == seed && last->g9 == GKEY) m = last->m;
     else {
         m = open_mask(seed, cx, floor_shift(y, 4), cz, NULL);
