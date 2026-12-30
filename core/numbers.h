@@ -54,9 +54,9 @@
     N(BOLT_HURT,           25,    0,   200, HEARTS, "Hunger and health", "Struck by lightning") \
     /* ---- fighting (mob.c, fire.c) */ \
     N(HAND_HURT,            5,    0,   200, HEARTS, "Fighting", "A bare hand") \
-    N(TOOL_HURT,           10,    0,   200, HEARTS, "Fighting", "A pickaxe, axe or shovel") \
+    N(TOOL_HURT,           10,    0,   200, HEARTS, "Fighting", "A pickaxe, saw or shovel") \
     N(SWORD_HURT,          15,    0,   200, HEARTS, "Fighting", "A sword, and more a level:") \
-    N(SWORD_STEP,           5,    0,    50, HEARTS, "Fighting", "A sword, each level")                 /* wood and gold 20, stone 25, iron 30, diamond 35 */ \
+    N(SWORD_STEP,           5,    0,    50, HEARTS, "Fighting", "A sword, each level")                 /* wood 20, copper 25, iron 30, tungsten 35, diamond 40 */ \
     N(BOW_HURT,            30,    0,   200, HEARTS, "Fighting", "Your arrow") \
     N(SKELETON_HURT,       15,    0,   100, HEARTS, "Fighting", "A skeleton's arrow") \
     N(BLAST_HURT,          15,    0,   100, HEARTS, "Fighting", "A blast, each block nearer than its edge") \
