@@ -1390,12 +1390,14 @@ static void audio_close(void)
 
 /* ---------------------------------------------------------------- main */
 static unsigned drives(void) { return GetLogicalDrives(); }
+#ifndef SX_PC                                       /* Studio-X's stand-in PC has no file window */
 static void open_folder(const char *path)           /* 1.9.7 */
 {
     char full[MAX_PATH];
     DWORD n = GetFullPathNameA(path, sizeof(full), full, NULL);
     if (n && n < sizeof(full)) ShellExecuteA(win.hwnd, "explore", full, NULL, NULL, SW_SHOWNORMAL);
 }
+#endif
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
@@ -1426,7 +1428,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     p.is_fullscreen = is_fullscreen;
     p.set_vsync = set_vsync;
     p.packs = 1;                                    /* 1.9.7 */
+#ifndef SX_PC
     p.open_folder = open_folder;
+#endif
     if (!p.world_mem) {
         ow_win_alert(&win, "Not enough memory.");
         return 1;
