@@ -1264,7 +1264,8 @@ static int checkpoint_by(int whole)
         if (whole) save_tail_step(1);                   /* 0.9.7: and the statistics */
         return 1;
     }
-    if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
+    if (save_nomem) toast("SAVE FAILED: out of memory, try again");   /* 1.9: not the card's fault either */
+    else if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
     else if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
     else toast("SAVE FAILED: card full or locked?");
     return 0;
@@ -3050,7 +3051,7 @@ static void doll(Canvas *c, int x, int y, int s, const uint8_t wear[4], int what
         if (!(p->faces & 2) || !(parts >> p->id & 1)) continue;      /* 2: its front */
         for (v = 0; v < b->y1 - b->y0; v++) for (u = 0; u < b->x1 - b->x0; u++) {
             int k = art[l.skin == SKIN_GEAR][(p->uv[1][1] + v) * SKIN_W + p->uv[1][0] + u];
-            if (k) fill(c, x + (8 + b->x0 + u) * s, y + (32 - b->y1 + v) * s, s, s, pal[k]);
+            if (k) fill(c, x + (8 + b->x0 + u) * s, y + (32 - b->y1 + v) * s, s, s, (uint16_t)(pal[k] | 0x8000));   /* bit 15: seen on the DSi */
         }
     }
 }
@@ -5175,7 +5176,7 @@ static void delete_screen(Canvas *bot, int back)
 #define BENCH_BUILD ", no lists"
 #else
 #define BENCH_FILE "speedtest.txt"
-#define BENCH_BUILD ""
+#define BENCH_BUILD (A.p.is_ds ? ", draw lists" : "")
 #endif
 #define BENCH_SEED 20261226u
 #define BENCH_PARTS 5

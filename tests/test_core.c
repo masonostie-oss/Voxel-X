@@ -356,6 +356,9 @@ static long region_bytes(const char *dir)
     return n;
 }
 
+static int low_calls;
+static void low_mem(void) { low_calls++; }   /* 1.9: stands in for the DSi giving back its draw lists */
+
 static void test_save(World *a, World *b)
 {
     static Save s;
@@ -420,6 +423,12 @@ static void test_save(World *a, World *b)
         s.live = &a->park;
     }
     CHECK(save_checkpoint(&s, a, &sim), "checkpoint");
+    low_calls = 0; save_low_memory = low_mem; save_test_fail_alloc = 1;   /* 1.9 */
+    CHECK(save_checkpoint(&s, a, &sim) && low_calls == 1 && !save_nomem, "1.9: a save short of memory gives back what it can and saves");
+    low_calls = 0; save_test_fail_alloc = 2;
+    CHECK(!save_checkpoint(&s, a, &sim) && low_calls == 1 && save_nomem, "1.9: still short, the save fails and says why");
+    save_test_fail_alloc = 0; save_low_memory = NULL;
+    CHECK(save_checkpoint(&s, a, &sim) && !save_nomem, "1.9: and saves again once there is room");
     before = disk_state(b, TS_DIR, &q);
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
     CHECK(q.x == FXI(3) && q.y == FXI(-2) && q.yaw == 40000 && q.pitch == -1200, "player position");

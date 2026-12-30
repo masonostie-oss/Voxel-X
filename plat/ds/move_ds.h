@@ -66,7 +66,7 @@ static void flow_show(const Scene *sc)              /* right after the wait for 
 #endif
         flow_shown[k] = st;
     }
-    if (open) { vramSetBankA(VRAM_A_TEXTURE); vramSetBankD(VRAM_D_TEXTURE_SLOT1); }
+    if (open) { vramSetBankA(VRAM_A_TEXTURE); vramSetBankD(VRAM_D_TEXTURE_SLOT3); }
 }
 
 /* ---- doors and lids on their way */

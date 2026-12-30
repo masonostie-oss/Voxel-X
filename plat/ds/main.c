@@ -272,7 +272,7 @@ static void gfx_setup(void)
     glClearDepth(GL_MAX_DEPTH);
     glViewport(0, 0, 255, 191);
     vramSetBankA(VRAM_A_TEXTURE);
-    vramSetBankD(VRAM_D_TEXTURE_SLOT1);
+    vramSetBankD(VRAM_D_TEXTURE_SLOT3);      /* 1.9.8: slot 3, where libnds takes bank D to be: in slot 1 every picture past bank A drew as nothing */
     vramSetBankF(VRAM_F_TEX_PALETTE);          /* 1.3: the 16-colour textures' palettes (32 bytes each, 16 KB) */    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
 }
 
@@ -1151,7 +1151,7 @@ static void dl_free(DlEntry *e)
     int i;
     for (i = 0; i < e->nsub; i++) free(e->sub[i].w);
     free(e->sub);
-    dl_bytes -= e->bytes;
+    dl_bytes -= e->bytes < dl_bytes ? e->bytes : dl_bytes;   /* 1.9: never below zero, or no list is made again */
     memset(e, 0, sizeof(*e));
     e->s = DL_GONE;
 }
@@ -1649,6 +1649,9 @@ int main(int argc, char **argv)
     p.entropy = ow_nds_entropy;
     p.usec = ds_usec;
     p.packs = 1;                                    /* 1.9.7 */
+#ifdef DRAW_LISTS
+    save_low_memory = dl_drop_all;              /* 1.9: a save short of memory takes the lists' back; they are made again */
+#endif
 
     lcdMainOnTop();
     videoSetMode(MODE_5_3D);

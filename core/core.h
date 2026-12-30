@@ -1365,6 +1365,9 @@ struct Save {
     struct { int32_t cx, cz; int sy; uint32_t off, len; } stash[SAVE_STASH_MAX];
     uint8_t   stash_data[SAVE_STASH_BYTES];
 };
+extern void (*save_low_memory)(void);   /* 1.9: called once when a save finds no memory, to give some back */
+extern int save_nomem;                  /* 1.9: the last save failed for want of memory */
+extern int save_test_fail_alloc;        /* tests only */
 int  save_read_meta(const char *dir, WorldMeta *m);   /* 1 = a world.meta this build can parse */
 int  save_create(Save *s, const char *dir, const WorldMeta *m);
 int  save_open(Save *s, const char *dir);             /* 0 = cannot open; s->too_new says if a newer build is needed */
