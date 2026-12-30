@@ -119,7 +119,7 @@ static const Art ART[] = {
     { T_LAVA, "", "jjkkjjgg jkllkjjg jjkkjjjj gjjjjgjj ggjjgggj jjjggkkj kkjjjkll lkjjjjkk" },
     /* rock */
     { T_COBBLE, "134", COBBLE }, { T_COBBLED_SHALE, "012", COBBLE },
-    { T_MOSSY_COBBLE, "", "1oon144n o33n1n33 n3331331 1331no43 oo143333 n14333on n1n33n1o 11nnn143" },
+    { T_MOSSY_COBBLE, "", "on14noop n1334oon 1on33n41 oopo1133 nnon1333 4314n1no 3331noop 133441on" },
     { T_SHALE, "", "11111199 99111111 11111111 11111111 19991111 11111100 11111111 91111119" },
     { T_POLISHED_SHALE, "012", POLISH }, { T_SHALE_BRICKS, "012", SBRICKS }, { T_SHALE_TILES, "", "32202110 22201110 22201110 00000000 21103220 11102220 11102220 00000000" }, { T_CHISELED_SHALE, "012", CARVED },
     { T_CRACKED_SHALE_BRICKS, "012", CRACKED },
@@ -151,6 +151,8 @@ static const Art ART[] = {
     { T_SHALE_ORE, "003", ORE[0] }, { T_SHALE_ORE + 1, "ide", ORE[1] }, { T_SHALE_ORE + 2, "jkl", ORE[2] }, { T_SHALE_ORE + 3, "tuv", ORE[3] },
     { T_SHALE_ORE + 4, "qrs", ORE[4] }, { T_SHALE_ORE + 5, "fgh", ORE[5] }, { T_SHALE_ORE + 6, "tij", ORE[6] }, { T_SHALE_ORE + 7, "nop", ORE[7] },
     { T_SHALE_ORE + 8, "345", ORE[8] },
+    { T_RUBY_ORE, "fgz", "_CCB____ _CBBA_C_ __BA_CBA ______A_ ___CCB__ C__CBBA_ BA__BA__ A_______" },   /* 1.9.8: ruby: round cut stones; tungsten: square lumps */
+    { T_TUNGSTEN_ORE, "q24", "CCB_____ CBB_CCB_ AABBCBB_ __AA_BBA _____AA_ _CCB____ _CBB_CCB _AAA_ABB" },
     /* metal and gems */
     { T_IRON_BLOCK, "345", PLATES }, { T_GOLD_BLOCK, "jkll", SHINE }, { T_DIAMOND_BLOCK, "tuv5", FACETS }, { T_EMERALD_BLOCK, "nop5", FACETS },
     { T_LAPIS_BLOCK, "", "sssssssr srrrrkrq srkrrrrq srrrrrrq srrrkrrq skrrrrkq srrrrrrq rqqqqqqq" },
@@ -343,11 +345,20 @@ static const Art ART[] = {
     /* items: tools */
 #define TOOLS(w, r) { PIC_ITEM + I_##w##_PICK - I_STICK, r, PICK }, { PIC_ITEM + I_##w##_SHOVEL - I_STICK, r, SHOVEL }, \
         { PIC_ITEM + I_##w##_SWORD - I_STICK, r, SWORD }
-    TOOLS(WOOD, "bcd"), TOOLS(COPPER, "aij"), TOOLS(IRON, "345"), TOOLS(TUNGSTEN, "923"), TOOLS(DIAMOND, "tuv"),   /* 1.9.8: copper and tungsten: recolours for now */
+    TOOLS(WOOD, "bcd"), TOOLS(COPPER, "aij"), TOOLS(IRON, "345"), TOOLS(DIAMOND, "tuv"),   /* 1.9.8: copper and tungsten: recolours for now */
 #define ARMOUR(w, r) { PIC_ITEM + I_##w##_HELMET - I_STICK, r, HELMET }, { PIC_ITEM + I_##w##_CHEST - I_STICK, r, CHEST }, \
         { PIC_ITEM + I_##w##_LEGS - I_STICK, r, LEGS }, { PIC_ITEM + I_##w##_BOOTS - I_STICK, r, BOOTS }
-    ARMOUR(LEATHER, "bcd"), ARMOUR(WOOD, "7cd"), ARMOUR(COPPER, "aij"), ARMOUR(IRON, "345"), ARMOUR(TUNGSTEN, "923"), ARMOUR(DIAMOND, "tuv"),
+    ARMOUR(LEATHER, "bcd"), ARMOUR(WOOD, "7cd"), ARMOUR(COPPER, "aij"), ARMOUR(IRON, "345"), ARMOUR(DIAMOND, "tuv"),
 #define ITEM(i) PIC_ITEM + I_##i - I_STICK
+    /* 1.9.8: each material its own shape: tungsten is heavy and square */
+    { ITEM(TUNGSTEN_PICK), "q24", ".CCB.... CBBBBB.. .AAcBBA. ...c.BB. ..c..BBA .c..CBBA c...ABBA b....AA." },
+    { ITEM(TUNGSTEN_SAW), "q24", "....CCCB ...CBBA. ..CBBAA. .bBBA... cccAA... c.cA.... ccc..... ........" },
+    { ITEM(TUNGSTEN_SHOVEL), "q24", "....CCCB ...CCBBA ...CBBBA ...BBBAA ...cAAA. ..c..... .c...... c......." },
+    { ITEM(TUNGSTEN_SWORD), "q24", ".....CCB ....CBBA ...CBBA. CBCBBA.. .BBBA... ..AB.... .c.AB... c......." },
+    { ITEM(TUNGSTEN_HELMET), "q24", ".CCCBBA. .CBBBBA. .AAAAAA. .CCBBBA. .B0..0A. .B0..0A. .BA..BA. ........" },
+    { ITEM(TUNGSTEN_CHEST), "q24", "CCB..BBA CBBCCBBA AACBBBAA ..CBBB.. ..AAAA.. ..CBBB.. ..BBBA.. ..AAAA.." },
+    { ITEM(TUNGSTEN_LEGS), "q24", ".CCBBBA. .CBBBBA. .AAAAAA. .CB..BA. CCB..CBA BBA..BBA .CB..BA. .AA..AA." },
+    { ITEM(TUNGSTEN_BOOTS), "q24", "........ ........ .CB..CB. .AA..AA. .CB..BA. CCB..CBA BBA..BBA AAA..AAA" },
     { ITEM(FISHING_ROD), "", "......d4 .....d.4 ....d..4 ...d...4 ..c....4 .c....24 b.....2. a......." },
     { ITEM(FLINT_STEEL), "", ".444.... 4...3... 4....... 3...22.. .33.212. ...2122. ...2221. ....11.." },
     { ITEM(SHEARS), "", "5.....5. .5...54. .45.54.. ..454... ..g4g... .g...g.. g.g.g.g. .g...g.." },
@@ -360,10 +371,10 @@ static const Art ART[] = {
     { ITEM(SADDLE), "", "........ .cccccc. cbbbbbbb ccbbbbcb .ab..ab. .ab..ab. .44..44. ........" },
     /* what comes out of the ground */
     { ITEM(COAL), "012", LUMP }, { ITEM(CHARCOAL), "0ab", LUMP }, { ITEM(RAW_IRON), "ide", LUMP }, { ITEM(RAW_GOLD), "jkl", LUMP },
-    { ITEM(RAW_COPPER), "tij", LUMP }, { ITEM(NITRE), "345", LUMP }, { ITEM(RAW_TUNGSTEN), "923", LUMP },
+    { ITEM(RAW_COPPER), "tij", LUMP }, { ITEM(NITRE), "345", LUMP }, { ITEM(RAW_TUNGSTEN), "q24", LUMP },
     { ITEM(FLINT), "", "........ ....21.. ...2211. ..22110. ..21110. .221100. .21100.. ..000..." },
     { ITEM(IRON_INGOT), "3455", INGOT }, { ITEM(GOLD_INGOT), "jkl5", INGOT }, { ITEM(COPPER_INGOT), "ijde", INGOT }, { ITEM(BRICK), "fghh", INGOT },
-    { ITEM(DIAMOND), "tuv5", GEM }, { ITEM(RUBY), "fgz5", GEM }, { ITEM(TUNGSTEN_INGOT), "9234", INGOT },
+    { ITEM(DIAMOND), "tuv5", GEM }, { ITEM(RUBY), "fgz5", GEM }, { ITEM(TUNGSTEN_INGOT), "q245", INGOT },
     { ITEM(EMERALD), "", "...pp... ..p5po.. ..ppoo.. ..pooo.. ..pooo.. ..oonn.. ...nn... ........" },
     { ITEM(AMETHYST_SHARD), "", "......z. .....zy. ....zyx. ...5yx.. ..zyx... .zyx.... .yx..... ........" },
     { ITEM(LAPIS), "", "........ ..ss.... .srrr... srkrrr.. srrrrrq. .rrrkqq. ..rqqq.. ........" },
@@ -451,7 +462,7 @@ int retro_pic(int pic, uint16_t out[64])
     for (i = 0; i < 64; i++) {
         char c = a->p[i / 8 * 9 + i % 8];
         if (c == '_') {                                  /* the rock round an ore: this look's own stone or shale */
-            const Art *r = &ART[at[pic >= T_SHALE_ORE && pic < T_SHALE_ORE + 9 ? T_SHALE : T_STONE] - 1];
+            const Art *r = &ART[at[(pic >= T_SHALE_ORE && pic < T_SHALE_ORE + 9) || pic == T_RUBY_ORE || pic == T_TUNGSTEN_ORE ? T_SHALE : T_STONE] - 1];
             c = r->p[i / 8 * 9 + i % 8];
             if (c >= 'A' && c <= 'F') c = r->ramp[c - 'A'];
         }
