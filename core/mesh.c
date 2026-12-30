@@ -410,20 +410,47 @@ static uint32_t grow_run(uint32_t b, uint32_t avail)
  * cell has). Regions are the same cells as the cell-by-cell flood found, so every face mask is the same; on the DSi
  * a sea or a cave section flooded each of its thousands of open cells with six table checks, 0.5 million
  * instructions, and now takes about 1 in 20 of that */
+static void connect_open(SecSlot *s, const uint16_t open[256]);
 void section_connect(SecSlot *s)
 {
-    static const uint8_t POP4[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
-    static uint16_t open[256], stack_r[256 * 8], stack_b[256 * 8];
-    static uint16_t seen[256];
+    static uint16_t open[256];
     const bid_t *b = sec_blocks(s);
-    int r, solid = 0, top;
-    memset(s->conn, 0x3F, 6);
+    int r;
     for (r = 0; r < 256; r++) {
         const bid_t *c = b + r * 16;
         uint32_t bits = 0;
         int x;
         for (x = 0; x < 16; x++) if (!(BLOCK_FL[c[x]] & BFL_CUBE)) bits |= 1u << x;
         open[r] = (uint16_t)bits;
+    }
+    connect_open(s, open);
+}
+
+/* 1.9: the same, from the rows of the shell mesh_section has just made (the section's own cells in the middle of each
+ * 18-cell row), so the section isn't unpacked a second time */
+static void section_connect_shell(SecSlot *s, const bid_t *blk)
+{
+    static uint16_t open[256];
+    int r;
+    for (r = 0; r < 256; r++) {
+        const bid_t *c = &blk[((r >> 4) + 1) * 324 + ((r & 15) + 1) * 18 + 1];
+        uint32_t bits = 0;
+        int x;
+        for (x = 0; x < 16; x++) if (!(BLOCK_FL[c[x]] & BFL_CUBE)) bits |= 1u << x;
+        open[r] = (uint16_t)bits;
+    }
+    connect_open(s, open);
+}
+
+static void connect_open(SecSlot *s, const uint16_t open[256])
+{
+    static const uint8_t POP4[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+    static uint16_t stack_r[256 * 8], stack_b[256 * 8];
+    static uint16_t seen[256];
+    int r, solid = 0, top;
+    memset(s->conn, 0x3F, 6);
+    for (r = 0; r < 256; r++) {
+        uint32_t bits = open[r];
         solid += 16 - POP4[bits & 15] - POP4[bits >> 4 & 15] - POP4[bits >> 8 & 15] - POP4[bits >> 12];
     }
     if (solid < 256) return;                /* too few to wall anything off */
@@ -642,7 +669,6 @@ void mesh_section(World *w, Column *c, int sy)
         memset(s->conn, 0, 6);
         return;
     }
-    section_connect(s);
     {
         /* 0.7.4: the 3 x 3 columns around are looked up once, not once per shell cell (same values as world_get
          * and world_light give) */
@@ -661,6 +687,7 @@ void mesh_section(World *w, Column *c, int sy)
             }
         }
     }
+    section_connect_shell(s, blk);                     /* 1.9: from the shell, after it is made */
     if (w->out_n) take_out(w, c, sy);                  /* 1.9.8 */
 
     /* 0.7.4: a section packed with whole opaque blocks (and the sides of the next sections too) has no face to
