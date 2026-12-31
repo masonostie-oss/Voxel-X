@@ -333,6 +333,7 @@ void fx_sound(const World *w, const SoundEv *e, int n, fx32 ex, fx32 ey, fx32 ez
 void fx_crumbs(const World *w, const Sim *s, item_t it, int level);   /* 1.9.8: bits of what is being eaten, by the mouth */
 void fx_move(const World *w, int ms);    /* each frame: the particles fly, fall and fade */
 int  fx_count(void);                      /* particles alive */
+void fx_beam(int on, fx32 x, fx32 y, fx32 z);   /* 1.9.9: a soft light standing there (the tutorial's list), up to 4 of the quads below */
 int  fx_particle_quads(const Scene *s, int most, FxQuad out[]);
 int  fx_shadow_quads(const Scene *s, int most, FxShadow out[]);
 /* the dug block's faces that face the eye (at most 3), a little out from it, and their texels (0..16) */

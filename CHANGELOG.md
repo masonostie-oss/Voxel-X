@@ -18,6 +18,20 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **PC:** fireflies over the grass on dry nights, more of them in swamps and by firefly bushes, and leaves falling from oak, birch, acacia and dark oak in the colour of their land. Particles set to Fewer shows a third of them, and Off none.
 - **PC:** with the window behind another the game draws 15 frames a second, and 5 when it's minimised, so it leaves the computer alone. Worlds still load at full speed.
 
+### 1.9.9, the tutorial (2026-12-31)
+- **A Tutorial tab, last in Settings:** ten topics of short pages with the buttons you use right now, whether keys, a controller or the DSi's.
+- **Create tutorial map:** makes a small island with the Ostie Works building on it, as often as you like, each a world of its own in your list. From inside a world it asks once and saves that one first.
+- **The island:** a wood, a cliff with ores and a cave, a meadow and a field, a shed with a wall missing, an old cellar, a cart down to the dock and a boat. Signs say what to do at each place.
+- **Nights are calm there:** one zombie comes out of the old cellar and no other monsters. Achievements and all-world statistics don't count on the island.
+- **Easy to find your way:** signs stand where you're already looking, a line of color in the floor leads to each wing, and lamps in the water lead the boat round.
+- **A sign by the front door teaches zoom.** Things far off are worth a look.
+- **Signs far off on the DSi** can be read while you zoom in: their writing shows from 24 blocks then, not 10.
+- **Signs that change:** do what a sign says and it tells you where to go next. Stuck at one place for two minutes, it takes turns with a second hint.
+- **Things to do,** in the pause menu where other worlds have Achievements: eleven things with a tick for each one done, in any order you like. Pick one and a soft light stands where it is, with a yellow cross on the map.
+- **The big doors** in the hall open when all eleven are done. What's behind them is for you to see.
+- **Six secrets,** and no sign counts them.
+- What you've done is saved with that world, so you can stop halfway. On the island nothing wakes you when you sleep outside.
+
 ### 1.9.8, the rebuild (2026-12-30)
 New tools, armor, ores, land, creatures and places, and a second look at everything you see, hold and hit.
 - **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from earlier versions don't play in 1.9.8.
@@ -463,8 +477,7 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 Everything below is planned and can change. The full list, with a tick for what's done, is the To add tab of the Voxel X plan doc.
 
 ### On the way to 2.0
-- **1.9.9, the tutorial:** hints in Settings, and a small Ostie Works island that teaches the basics.
-- **2.0:** the release, with all of that in it.
+- **2.0:** the release, with all of 1.1 to 1.9.9 in it and a last round of small fixes.
 
 Worlds made before 1.9.8 aren't converted. They stay where they are, untouched, and the list of worlds says they come from an older version. Worlds made in 2.0 or later open in every version after it.
 

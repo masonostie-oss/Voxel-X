@@ -110,6 +110,16 @@ static void sign_set(BlockEnt *e, int i, int c)
     else memset(k, 0, sizeof(*k));
 }
 
+void (*sign_words)(int n, char out[SIGN_LINES][SIGN_COLS + 1]);
+void sign_number(BlockEnt *e, int n) { sign_set(e, 0, '#'); sign_set(e, 1, '0' + n / 10); sign_set(e, 2, '0' + n % 10); e->burn_max = 1; }   /* burn_max: the mark of a numbered one */
+int sign_numbered(const BlockEnt *e)                    /* 1.9.9 */
+{
+    int a, b;
+    if (!e || e->kind != ENT_SIGN || sign_get(e, 0) != '#' || sign_get(e, 3) || !(e->burn_max & 1)) return -1;
+    a = sign_get(e, 1) - '0'; b = sign_get(e, 2) - '0';
+    return a >= 0 && a <= 9 && b >= 0 && b <= 9 ? a * 10 + b : -1;
+}
+
 int sign_char(const BlockEnt *e, int i)
 {
     int c;
@@ -120,7 +130,14 @@ int sign_char(const BlockEnt *e, int i)
 
 int sign_line(const BlockEnt *e, int line, char out[SIGN_COLS + 1])
 {
-    int n = 0;
+    int n = 0, say = sign_words ? sign_numbered(e) : -1;
+    if (say >= 0 && line >= 0 && line < SIGN_LINES) {   /* 1.9.9 */
+        char t[SIGN_LINES][SIGN_COLS + 1];
+        memset(t, 0, sizeof(t));
+        sign_words(say, t);
+        if (out) memcpy(out, t[line], SIGN_COLS + 1);
+        return (int)strlen(t[line]);
+    }
     if (e && e->kind == ENT_SIGN && line >= 0 && line < SIGN_LINES)
         while (n < SIGN_COLS && sign_get(e, line * SIGN_COLS + n)) {
             if (out) out[n] = (char)sign_char(e, line * SIGN_COLS + n);
@@ -183,6 +200,7 @@ static uint32_t sign_use(World *w, Sim *s, Slot *k, item_t it, int32_t x, int32_
     BlockEnt *e = sim_ent(s, x, y, z);
     int c = it ? dye_color(it) : -1;
     if (!e || e->kind != ENT_SIGN) return 0;
+    if (sign_numbered(e) >= 0) return SIM_EV_CLICK;    /* 1.9.9: the tutorial's own words stay */
     if (c >= 0 || it == I_GLOWSTONE_DUST) {
         int was = e->cook;
         if (c >= 0) e->cook = (uint16_t)((e->cook & ~31) | (c + 1));
@@ -2113,6 +2131,8 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     if (!a || !b || a == b || !a->count) return;
     if (s->open == OPEN_FURNACE && in->b == SLOT_C + FURN_OUT) return;   /* the output only empties */
     if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && b->count && b->item != a->item) return;   /* 0.8.2: nor swaps something in */
+    if (s->limited == EDGE_KIND_ISLAND && s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_COPPER_INGOT || (item_info(a->item) && item_info(a->item)->food)))
+        sim_achieve(s, a->item == I_COPPER_INGOT ? ACH_IRON : ACH_FISH);   /* 1.9.9: the tutorial's stops take any metal, any meal */
     if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_IRON_INGOT || a->item == I_COOKED_FISH))
         sim_achieve(s, a->item == I_IRON_INGOT ? ACH_IRON : ACH_FISH);   /* 0.9.3: taken out of the furnace, as in Beta */
     t = item_info(a->item);
@@ -2630,7 +2650,7 @@ static int auto_jump(const World *w, const Sim *s, const TickInput *t)
 /* 1.2.3: the world's edge (see EDGE_*) */
 int32_t sim_edge(const Sim *s, int ashlands)
 {
-    int32_t e = s->limited ? EDGE_LIMITED : EDGE_UNLIMITED;
+    int32_t e = s->limited == EDGE_KIND_ISLAND ? ISLAND_EDGE : s->limited ? EDGE_LIMITED : EDGE_UNLIMITED;
     return ashlands ? e / (s->port_ratio == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD) : e;
 }
 
@@ -2646,8 +2666,8 @@ static fx32 edge_axis(fx32 v, int32_t mid, int32_t e, fx32 *speed, int *held)
 static uint32_t edge_hold(Sim *s)
 {
     int ash = IN_NETHER(fx_floor(s->pl.x)), held = 0;
-    int32_t e = sim_edge(s, ash), mx = ash ? NETHER_MID : 0;
-    fx32 nx = edge_axis(s->pl.x, mx, e, &s->pl.vx, &held), nz = edge_axis(s->pl.z, 0, e, &s->pl.vz, &held);
+    int32_t e = sim_edge(s, ash), mid = !ash && s->limited == EDGE_KIND_ISLAND ? ISLAND_MID : 0, mx = ash ? NETHER_MID : mid;
+    fx32 nx = edge_axis(s->pl.x, mx, e, &s->pl.vx, &held), nz = edge_axis(s->pl.z, mid, e, &s->pl.vz, &held);
     if (!held) return 0;
     if (s->riding) { Mob *m = &s->mob[s->riding - 1]; m->b.x += nx - s->pl.x; m->b.z += nz - s->pl.z; m->b.vx = m->b.vz = 0; }
     s->pl.x = nx; s->pl.z = nz;
@@ -2984,6 +3004,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     }
 
     ev |= sleep_tick(w, s, health0);                    /* 1.8.2 */
+    if (s->limited == EDGE_KIND_ISLAND) sim_island_tick(w, s, ev);   /* 1.9.9 */
     if (s->soft_hit) s->soft_hit--;
     s->ticks++;
     s->time++;
@@ -3303,7 +3324,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[0] = s->port_has_from;
     for (i = 0; i < 3; i++) ow_w32(o + 1 + i * 4, (uint32_t)s->port_from[i]);
     o += 13;
-    o[0] = (uint8_t)(s->port_ratio | (s->limited ? 0x80 : 0)); o[1] = s->nplayers;   /* 1.2: portal ratio, players list.
+    o[0] = (uint8_t)(s->port_ratio | (s->limited ? 0x80 : 0) | (s->limited == EDGE_KIND_ISLAND ? 0x40 : 0)); o[1] = s->nplayers;   /* 1.2: portal ratio, players list.
                                                          * 1.2.3: the top bit Limited, so the packed state keeps its size and
                                                          * replays from 1.2.2 still play */
     for (i = 0; i < PLAYERS_MAX; i++) {
@@ -3413,8 +3434,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->port_has_from = o[0] ? 1 : 0;
     for (i = 0; i < 3; i++) s->port_from[i] = (int32_t)ow_r32(o + 1 + i * 4);
     o += 13;
-    s->port_ratio = (o[0] & 0x7F) == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2 */
-    s->limited = o[0] >> 7;                             /* 1.2.3 */
+    s->port_ratio = (o[0] & 0x3F) == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2 */
+    s->limited = (uint8_t)((o[0] & 0xC0) == 0xC0 ? EDGE_KIND_ISLAND : o[0] >> 7);                             /* 1.2.3 */
     s->nplayers = o[1] >= 1 && o[1] <= PLAYERS_MAX ? o[1] : 1;
     for (i = 0; i < PLAYERS_MAX; i++) {
         s->player_list[i].id = ow_r32(o + 2 + i * (4 + PLAYER_NAME_MAX));

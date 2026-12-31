@@ -317,6 +317,22 @@ static int32_t new_cart_ent(Sim *s)
     return id + 1;
 }
 
+/* 1.9.9: a creature or vehicle the tutorial map starts with; store: a storage cart with something in it */
+void sim_island_mob(Sim *s, int kind, int32_t x, int32_t y, int32_t z, int store)
+{
+    Mob *m = mob_add(s, kind, x, y, z);
+    if (!m) return;
+    if (kind == MOB_MINECART || kind == MOB_BOAT) { m->b.yaw = 16384; m->wait = 0; }   /* facing east */
+    if (store) {
+        int32_t id = new_cart_ent(s);
+        BlockEnt *e = cart_ent(s, id);
+        if (!e) return;
+        m->extra = CART_STORAGE << 4; m->wx = id;
+        e->s[12].item = I_COPPER_INGOT; e->s[12].count = 5;
+        e->s[14].item = I_DIAMOND; e->s[14].count = 1;
+    }
+}
+
 void ride_forget(Sim *s, const Mob *m)
 {
     BlockEnt *e = HOLDS_CHEST(m) ? cart_ent(s, m->wx) : NULL;

@@ -41,8 +41,8 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 ## 2. Status at a glance
 
 - **On main:** 1.9.8. Everything from 0.3 to 1.9.8 is on main, each version tested and played before it was merged.
-- **Built, not merged:** 1.9.9, the tutorial island, on its own branch.
-- **Next:** 1.9.9, then 2.0, the next public release.
+- **On main:** 1.9.9, the tutorial island.
+- **Next:** 2.0, the next public release.
 - **On hardware:** Mason plays each version on a real DSi and PC. The last speed test reported from that DSi was a 1.9.8 test build, at 24 blocks with Frame pace on Free: walking 39 frames a second, running 53, flying 25 and 26, flying over hills 31. The build that was merged came later. Mason tried it, but there are no speed numbers for it, so none are claimed.
 
 What each version brought: the [change log](../CHANGELOG.md). One line for each so far: [Project_History.md](Project_History.md), section 2.

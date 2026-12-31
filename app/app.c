@@ -24,7 +24,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.9.8"
+#define VERSION "1.9.9"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -1523,7 +1523,7 @@ static void start_game(void)
     A.pick = -1;
     if (A.save.has_player) A.sim = A.save.sim;
     else spawn(A.save.meta.seed, A.w.gen, &A.sim.pl);
-    A.sim.limited = A.save.meta.limited;                /* 1.2.3: world.meta says; older worlds are Unlimited */
+    A.sim.limited = gen_island(A.save.meta.seed) ? EDGE_KIND_ISLAND : A.save.meta.limited;                /* 1.2.3: world.meta says; older worlds are Unlimited */
     A.at_edge = 0;
     {                                                   /* 0.9.7: this world's statistics; a world from before has none yet */
         char sp[SAVE_PATH_MAX];
@@ -1550,10 +1550,15 @@ static void start_game(void)
     set_state(ST_LOADING);
 }
 
+static void isle_reset(void);
+static void isle_after(void);                           /* 1.9.9: hints_page.h */
+static int isle_leave(void);
+static void new_world_begin(void);
 static void finish_loading(void)
 {
     int32_t x = fx_floor(A.sim.pl.x), z = fx_floor(A.sim.pl.z);
-    if (!A.save.has_player) {
+    if (!A.save.has_player && gen_island(A.w.seed)) checkpoint();   /* 1.9.9: sim_island_start has put you in the hall */
+    else if (!A.save.has_player) {
         int y, k;
         for (k = 0; k < 16; k++, x += 2) {              /* 1.6.3: not on a tree's top: a few steps on to open ground */
             bid_t b;
@@ -1572,6 +1577,7 @@ static void finish_loading(void)
         A.sim.spawn_x = x; A.sim.spawn_y = y + 1; A.sim.spawn_z = z;
         checkpoint();
     }
+    isle_reset();                                       /* 1.9.9 */
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     A.tick_acc = 0;
     A.rain_lvl = A.sim.raining && !IN_NETHER(x) ? 100 : 0;   /* 0.9: a world saved in the rain opens in it */
@@ -1742,7 +1748,7 @@ static int notes_shown(NoteFx out[NOTE_SHOW])
 static void earn(int a)
 {
     char t[sizeof(A.toast)];
-    if (A.sim.creative || !ach_earn(&A.ach, a)) return;
+    if (A.sim.creative || gen_island(A.w.seed) || !ach_earn(&A.ach, a)) return;   /* 1.9.9: none in the tutorial */
     snprintf(t, sizeof(t), "Achievement: %s", ach_name(a));
     toast(t);
     store_settings();
@@ -1812,7 +1818,7 @@ static int step_sim(const SimIn *in)
     uint32_t ev;
     int hp = A.sim.health, i;
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
-    PROF(P_SIM, ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, &A.stats_all));   /* 0.9.7: counts, changes nothing */
+    PROF(P_SIM, ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, gen_island(A.w.seed) ? NULL : &A.stats_all));   /* 0.9.7: counts, changes nothing */
     if (ev & (SIM_EV_BROKE | SIM_EV_PLACED | SIM_EV_BOOM)) { decor_age = DECOR_EVERY; near_two = 2; }   /* 1.9: signs and paintings looked for again */
     if (ev & SIM_EV_STALL) { A.stalls++; A.stalled = 1; return 0; }
     if (A.sim.health < hp) rumble(50 + hp - A.sim.health, 200);   /* 0.9.2: a short shake when hurt */
@@ -1872,7 +1878,7 @@ static int step_sim(const SimIn *in)
         snprintf(rn, sizeof(rn), "The %s", realm_name(realm_of(fx_floor(A.sim.pl.x))));
         toast(rn);
     }
-    if ((ev & SIM_EV_EDGE) && !A.at_edge) toast(A.sim.limited ? "The edge of this Limited world" : "The edge of the world");   /* 1.2.3 */
+    if ((ev & SIM_EV_EDGE) && !A.at_edge) toast(A.sim.limited == EDGE_KIND_ISLAND ? "The sea goes on, but this map ends here" : A.sim.limited ? "The edge of this Limited world" : "The edge of the world");   /* 1.2.3 */
     A.at_edge = (ev & SIM_EV_EDGE) != 0;
     if (ev & SIM_EV_SLEPT) toast("Good morning!");   /* 0.8; 1.8.2: the bed was home already */
     switch (A.sim.say) {                            /* 1.8.2 */
@@ -1894,6 +1900,7 @@ static int step_sim(const SimIn *in)
     }
     if (ev & SIM_EV_DIED) dead_begin();             /* 0.6.1: what did it; 2.0: on a screen of its own */
     for (i = 0; i < A.sim.ach_n; i++) earn(A.sim.ach[i]);   /* 0.9.3: last, so its toast shows */
+    if (A.sim.limited == EDGE_KIND_ISLAND) isle_after();   /* 1.9.9 */
     return 1;
 }
 
@@ -2374,8 +2381,10 @@ static void map_cross(Canvas *c, int x0, int y0, int nw, int nh, int scale, int3
     fill(c, px, py - 2, 1, 5, col); fill(c, px - 2, py - 1, 5, 1, col);
 }
 
+static int isle_at_beam(int32_t *x, int32_t *z);
 static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
 {
+    int32_t gx, gz;
     int32_t bx = fx_floor(A.sim.pl.x), bz = fx_floor(A.sim.pl.z);
     int nw = w / scale, nh = h / scale, i, j, t;
     int direct = x0 >= 0 && y0 >= 0 && x0 + nw * scale <= c->w && y0 + nh * scale <= c->h && !IN_NETHER(bx);
@@ -2423,6 +2432,7 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
         map_cross(c, x0, y0, nw, nh, scale, grave_at[i][0] - (bx - nw / 2), grave_at[i][2] - (bz - nh / 2), i || !A.sim.has_grave ? GRAVE_OLD : GRAVE_NEW);
     for (i = 0; i < ARROW_MAX; i++) if (A.sim.arrow[i].age && A.sim.arrow[i].from == ARROW_FLARE)   /* 1.9.8: a burning flare, in red */
         map_cross(c, x0, y0, nw, nh, scale, fx_floor(A.sim.arrow[i].x) - (bx - nw / 2), fx_floor(A.sim.arrow[i].z) - (bz - nh / 2), COL(31, 8, 5));
+    if (isle_at_beam(&gx, &gz)) map_cross(c, x0, y0, nw, nh, scale, gx - (bx - nw / 2), gz - (bz - nh / 2), COL(31, 28, 8));   /* 1.9.9: the stop picked on the tutorial's list */
     {   /* you: a white dot with a line the way you face */
         int cx = x0 + (nw / 2) * scale + scale / 2, cy = y0 + (nh / 2) * scale + scale / 2;
         fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
@@ -3024,6 +3034,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.sim.open == OPEN_CHEST && !open_menu && !(in->pressed & K_CRAFT) && move_lid_opening() && (A.lid_ms += ms) < 400)
         return;                                         /* 1.9.8: the lid goes up first */
     A.lid_ms = 0;
+    if (isle_leave()) return;                           /* 1.9.9 */
     if (A.sim.open == OPEN_SIGN) { open_craft = 0; open_menu = 0; set_state(ST_SIGN); return; }   /* 0.8: a sign to write on */
     if (open_menu) { checkpoint(); set_state(ST_PAUSE); }
     else if (open_craft) {
@@ -3878,9 +3889,9 @@ static void title_art(Canvas *top)
  * Two-state settings are switches, numbers are sliders, short lists of named values are segmented
  * buttons. Which settings a build shows is still SETTING_ON[] and setting_shown(); a tab with nothing
  * shown is left out. Laid out on 256x192 and centred on a wider PC canvas. */
-enum { CAT_VIDEO, CAT_GRAPHICS, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_PAD, CAT_KEYS, CAT_COUNT };   /* 0.9.1: Audio; 0.9.2: Gamepad;
+enum { CAT_VIDEO, CAT_GRAPHICS, CAT_CONTROLS, CAT_MAP, CAT_WORLD, CAT_AUDIO, CAT_PAD, CAT_KEYS, CAT_TUTORIAL /* 1.9.9 */, CAT_COUNT };   /* 0.9.1: Audio; 0.9.2: Gamepad;
                                                                                     * 0.9.4: Keys (PC), out of Controls */
-static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Graphics", "Controls", "Map", "World", "Audio", "Gamepad", "Keys" };
+static const char *const CAT_NAME[CAT_COUNT] = { "Video", "Graphics", "Controls", "Map", "World", "Audio", "Gamepad", "Keys", "Tutorial" };
 static const uint8_t SETTING_CAT[S_COUNT] = {
     CAT_CONTROLS, CAT_CONTROLS,                         /* look speed, invert */
     CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO, CAT_VIDEO,   /* view, field of view, brightness, hand, FPS */
@@ -4177,6 +4188,7 @@ static void pad_panel(Canvas *c, int ox, int row)
     for (i = 0; i < 8; i++) text(c, x, y + 14 + i * 11, LINES[i], COL(24, 24, 26), 1);
 }
 
+#include "hints_page.h"
 static void packs_open(void);                          /* 1.9.7: pack_page.h */
 static const char *pack_label(void);
 static void settings_screen(Canvas *bot, int back)
@@ -4185,6 +4197,7 @@ static void settings_screen(Canvas *bot, int back)
     int ox = (bot->w - 256) / 2, has[CAT_COUNT] = { 0 }, k, cat, j = 0, row = 0;
     int pressed = -1, nv = 0;
     for (k = 0; k < S_COUNT; k++) if (setting_shown(k)) has[setting_cat(k)] = 1;
+    has[CAT_TUTORIAL] = 1;                              /* 1.9.9 */
     has[CAT_KEYS] = !A.p.is_ds;                         /* 0.9.4: the DSi's buttons are fixed */
     if (A.set_tab < 0 || A.set_tab >= CAT_COUNT || !has[A.set_tab])
         for (A.set_tab = 0; A.set_tab < CAT_COUNT - 1 && !has[A.set_tab]; A.set_tab++) {}
@@ -4200,10 +4213,10 @@ static void settings_screen(Canvas *bot, int back)
     {
         int ntab = 0, step, h;
         for (cat = 0; cat < CAT_COUNT; cat++) ntab += has[cat];
-        step = ntab > 7 ? 18 : 20; h = ntab > 7 ? 16 : 18;   /* 1.3.2: eight fit 18 apart (the PC's Graphics) */
+        step = ntab > 8 ? 16 : ntab > 7 ? 18 : 20; h = ntab > 8 ? 15 : ntab > 7 ? 16 : 18;   /* 1.9.9: nine at 16 */   /* 1.3.2: eight fit 18 apart (the PC's Graphics) */
         for (cat = 0; cat < CAT_COUNT; cat++) {
             if (!has[cat]) continue;
-            if (button_lit(bot, ox + SET_TAB_X, 24 + j * step, SET_TAB_W, h, CAT_NAME[cat], cat == A.set_tab)) A.set_tab = cat;   /* 0.9.4: 20 apart (was 24): seven fit */
+            if (button_lit(bot, ox + SET_TAB_X, 24 + j * step, SET_TAB_W, h, CAT_NAME[cat], cat == A.set_tab)) { A.set_tab = cat; hint_topic = -1; hint_ask = 0; }   /* 0.9.4: 20 apart (was 24): seven fit */
             j++;
         }
     }
@@ -4258,6 +4271,11 @@ static void settings_screen(Canvas *bot, int back)
     }
     if (A.set_tab == CAT_KEYS && !A.p.is_ds) keys_panel(bot, ox, row);   /* 0.9; 0.9.4: its own tab */
     if (A.set_tab == CAT_PAD) pad_panel(bot, ox, row);    /* 0.9.2 */
+    if (A.set_tab == CAT_TUTORIAL) {                    /* 1.9.9 */
+        int page = hint_topic >= 0;
+        if (hints_panel(bot, ox, back)) return;
+        if (page) back = 0;                             /* Back closes the page first */
+    }
     {                                                   /* 0.9.2: a swipe up or down the panel: the next or last tab */
         int sw = swipe(ox + SET_PX, 20, SET_PW, 146, 0), t = A.set_tab;
         while (sw && (t = (t + sw + CAT_COUNT) % CAT_COUNT) != A.set_tab && !has[t]) {}
@@ -5121,6 +5139,7 @@ static void worlds_screen(Canvas *bot, int back)
     if (!A.n_ent) {
         label(bot, 92, "No worlds yet", COL(26, 26, 26));
         label(bot, 108, "Create one to start playing.", COL(20, 22, 24));
+        label(bot, 128, "New here? See Settings, Tutorial.", COL(20, 22, 24));   /* 1.9.9 */
     }
     for (i = 0; i < per && A.page * per + i < A.n_ent; i++) {
         Entry *e = &A.ent[A.page * per + i];
@@ -5159,8 +5178,8 @@ static void world_screen(Canvas *bot, int back)
     label(bot, 7, m->name[0] ? m->name : A.wfolder, COL(31, 31, 31));
     u64_text(seed, m->seed);
     snprintf(row[0][0], 40, "Mode"); snprintf(row[0][1], 40, "%s", m->creative ? "Creative" : "Survival");
-    snprintf(row[1][0], 40, "Terrain"); snprintf(row[1][1], 40, "%s", terrain_name(m->gen_version));
-    snprintf(row[2][0], 40, "Seed"); snprintf(row[2][1], 40, "%.16s", seed);
+    snprintf(row[1][0], 40, "Terrain"); snprintf(row[1][1], 40, "%s", gen_island(m->seed) ? "Tutorial island" : terrain_name(m->gen_version));
+    snprintf(row[2][0], 40, "Seed"); snprintf(row[2][1], 40, "%.16s", gen_island(m->seed) ? "None" : seed);
     snprintf(row[3][0], 40, "Size");
     if (b < 1024u * 1024u) snprintf(row[3][1], 40, "%u KB", (unsigned)((b + 1023) / 1024));
     else snprintf(row[3][1], 40, "%u.%u MB", (unsigned)(b >> 20), (unsigned)(((b & 0xFFFFFu) * 10u) >> 20));
@@ -5176,7 +5195,7 @@ static void world_screen(Canvas *bot, int back)
     if (m->data_version >= DATA_OLDEST && button_lit(bot, bx, 24, 88, 40, "Play", 1)) { open_world(A.wfolder); return; }
     if (button(bot, bx, 68, 88, 28, "Rename")) { type_open(TYPE_RENAME, m->name); return; }
     if (button(bot, bx, 100, 88, 28, "Delete")) { set_state(ST_DELETE); return; }
-    if (m->limited && !note && button(bot, bx, 132, 88, 22, "Unlimited")) { set_state(ST_UNLIMIT); return; }   /* 1.2.3 */
+    if (m->limited && !gen_island(m->seed) && !note && button(bot, bx, 132, 88, 22, "Unlimited")) { set_state(ST_UNLIMIT); return; }   /* 1.2.3 */
     if (button(bot, x, 166, 72, 22, "Back") || back) worlds_again(ST_WORLDS);
 }
 
@@ -5761,6 +5780,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     }
 
     case ST_SETTINGS:
+        hint_top = A.playing ? NULL : top;              /* 1.9.9: in a world the top screen shows the game */
         settings_screen(bot, back);
         break;
 
@@ -5814,12 +5834,13 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         else if (button(bot, BX, 86, BW, 24, "World settings")) { A.rules_back = ST_PAUSE; set_state(ST_RULES); }   /* 1.8.3: the difficulty is there now */
         else if (button(bot, BX, 114, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
         else if (button(bot, BX, 142, BW, 24, "Save and Quit")) leave_game();
-        else if (button(bot, BX, 170, BW / 2, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
+        else if (button(bot, BX, 170, BW / 2, 18, gen_island(A.w.seed) ? "Things to do" : "Achievements")) set_state(ST_ACH);   /* 0.9.3; 1.9.9: the tutorial's list */
         else if (button(bot, BX + BW / 2 + 4, 170, BW / 2 - 4, 18, "Statistics")) { A.stat_page = 0; set_state(ST_STATS); }   /* 0.9.7 */
         break;
 
     case ST_ACH: {                                     /* 0.9.3: Beta's 16, two columns: earned bright, open grey, locked dark */
         int n = 0, cw = (bot->w - 8) / 2;
+        if (gen_island(A.w.seed)) { isle_list(bot, back); break; }   /* 1.9.9 */
         for (i = 0; i < ACH_COUNT; i++) n += (int)(A.ach >> i & 1);
         snprintf(buf, sizeof(buf), "Achievements %d / %d", n, ACH_COUNT);
         label(bot, 6, buf, COL(31, 31, 31));
@@ -5883,6 +5904,7 @@ void app_init(const Platform *p)
     if (A.p.set_fullscreen && A.fullscreen) A.p.set_fullscreen(1);
     set_state(ST_TITLE);
     packs_start(A.p.packs ? look : LOOK_MAIN);          /* 1.9.7 */
+    sign_words = hint_sign;                             /* 1.9.9 */
 }
 
 /* 0.9.1: what the music and the rain do this frame: the title's song out of a world; in one, its songs (night ones at

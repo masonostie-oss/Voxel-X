@@ -16,6 +16,18 @@ The short overview and how to run the game are in the [README](../README.md); kn
 - **Opening with no memory** (`parse_commit`, `save_open`): the draw lists are given back and it tries once more; then the world isn't opened (`save_nomem`). Seen only in an emulator with far less memory than a DSi.
 - **Checks:** `test_small20` in test_core and `test_small20_app` in test_app; `test_tree_to_diamond20` plays a new terrain 12 world from bare hands to a diamond pickaxe by the game's own rules (digging, picking up, crafting at the table, smelting); only the walking between is skipped.
 
+## Voxel X 1.9.9, the tutorial
+
+- **The island is a seed:** `ISLAND_SEED` (core/core.h) on the newest terrain. `gen_island` is asked wherever land, biome, tint, dungeons or loot come from the seed, so saves, copies and replays need nothing new. The seed's low byte is the island's number: a later island with new wings gets a seed of its own and old maps keep theirs.
+- **Its blocks:** tools/island/island.py lays it out, tools/island/words.py has every sign and page with their limits checked, and tools/island/pack.py turns both into core/island_data.h (21 KB: 49 columns packed one by one, blocks by name) and app/hints_data.h. core/island.c unpacks one column at a time into 12 KB, taken the first time such a map is open. The DSi program is 36 KB bigger.
+- **What a new map starts with** (`sim_island_start`): you in the hall in the early morning, 25 signs, 9 chests, 3 furnaces, 7 animals, two carts and a boat.
+- **Signs** keep a number, not words (`sign_number`, marked in burn_max); `sign_words` lets app/hints_page.h fill in the buttons in use as the sign is drawn.
+- **Rules there:** `Sim.limited` is `EDGE_KIND_ISLAND` (the edge 72 from block 8), no natural animals, monsters or bats, one zombie at a time from the cage, no achievements, nothing in the all-world statistics.
+- **Checks:** test_core `test_island199` (blocks, signs, chests, loading order, the cart ride, a night, the edge, saving, and the DSi's busiest view: 1,177 of 1,386 faces from 536 places, and a walk over the pond's stones and up the trail), test_app `test_island199_app` (the tab, two maps, the signs' buttons).
+- **The stops** (`sim_island_tick`, core/island.c, last in each Sim tick there): 11 tests on what the game already counts, and 6 secrets. They're kept in one `ENT_CART` record off the map (x -1, a number no cart gets), so saves, copies and replays carry them with no new format: burn has a bit for each stop, the doors and the ring; burn_max the secrets; the slots' counts how long you've been stuck where. `isle_says` turns a sign's first number into the one it shows now. The big doors open by a Spark torch set under each one, the ring's tinted glass turns to lamps one at a time, both only while you're near enough to see it.
+- **The list** (`isle_list`, app/hints_page.h) takes `ST_ACH` there. The light is `fx_beam`: 4 see-through faces, never drawn over 22 blocks off, for the DSi's corners. `isle_leave` answers the button by your name.
+- **Checks of the stops:** `test_isle_stops199`: each stop first in a new map, ticking no other; all of them backwards; the second hint; the doors, the button, the secrets and the ring; packed for a replay. In test_app: the list, the light, the button, and the map opened again.
+
 ## Voxel X 1.9.8, the rebuild: numbers for the whole
 - **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick F024DA1B, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
 - **DSi:** the program is 3,273 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.

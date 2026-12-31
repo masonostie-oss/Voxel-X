@@ -102,8 +102,8 @@ static int setting(const char *key)
 static int row_y(int row) { return 24 + row * 21 + 9; }
 /* 0.9.4: tabs 20 apart (was 24). 1.3.2: the PC has Graphics second, so its eight are 18 apart; 1.8: so has the
  * DSi, its six still 20 apart. cat counts Video, Controls, Map, World, Audio, then the PC's Gamepad and Keys */
-static void tab(int cat) { int j = cat >= 1 ? cat + 1 : cat; if (is_ds) tap(29, 33 + j * 20); else tap(29, 32 + j * 18); }
-static void tab_graphics(void) { if (is_ds) tap(29, 33 + 20); else tap(29, 32 + 18); }   /* 1.3.2 (PC); 1.8 (DSi) */
+static void tab(int cat) { int j = cat >= 1 ? cat + 1 : cat; if (is_ds) tap(29, 33 + j * 20); else tap(29, 31 + j * 16); }   /* 1.9.9: nine on the PC, 16 apart */
+static void tab_graphics(void) { if (is_ds) tap(29, 33 + 20); else tap(29, 31 + 16); }   /* 1.3.2 (PC); 1.8 (DSi) */
 static void tap_row(int row) { tap(140, row_y(row)); }
 static void row_minus(int row) { tap(182, row_y(row)); }
 static void row_plus(int row) { tap(246, row_y(row)); }
@@ -1556,7 +1556,7 @@ static void test_controls092(const Platform *p)
         int32_t X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z), a, b, c;
         for (c = -4; c <= 4; c++) for (a = -4; a <= 4; a++) for (b = -1; b <= 3; b++) world_set(w, X + a, Y + b, Z + c, b < 0 ? B_DIRT : B_AIR);
     }
-    s->pl.pitch = -8000;                             /* look at the ground ahead */
+    s->pl.pitch = -4500;                             /* look at the ground ahead */
     pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(sc.has_target);
     pad_frame(0, 0, 0, 0, 0, 0, 255);               /* RT: a hit, and the hand swings */
@@ -3578,6 +3578,95 @@ static void test_small20_app(const Platform *p)
     printf("2.0 small fixes ok\n");
 }
 
+/* 1.9.9: the Tutorial tab: its pages, the map it makes, the signs in the buttons in use, and what the island leaves out */
+static void test_island199_app(const Platform *p)
+{
+    Sim *s = app_sim();
+    const Stats *all;
+    char line[SIGN_COLS + 1];
+    uint32_t walked;
+    int i, k, n = 0;
+    app_init(p);
+    for (i = 0; i < 4; i++) frame(NULL);
+    tap_settings();
+    tab(is_ds ? 5 : 7);
+    dump(is_ds ? "build/t_app/tut_ds.raw" : "build/t_app/tut_pc.raw", is_ds ? bot_px : top_px);
+    tap(208, 76);                                    /* Nights */
+    frame(NULL);
+    dump(is_ds ? "build/t_app/tut_page_ds.raw" : "build/t_app/tut_page_pc.raw", is_ds ? bot_px : top_px);
+    if (is_ds) dump("build/t_app/tut_page_ds_top.raw", top_px);
+    for (i = 0; i < 6; i++) tap(236, 159);           /* > round and past the end */
+    press(K_BACK);                                   /* back to the topics, still in Settings */
+    tap(150, 33);                                    /* Create tutorial map */
+    load_world();
+    CHECK(s->limited == EDGE_KIND_ISLAND);
+    CHECK(fx_floor(s->pl.x) == 8 && fx_floor(s->pl.y) == 80 && fx_floor(s->pl.z) == 6);
+    for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_SIGN && sign_numbered(&s->ent[i]) >= 0) {
+        n++;
+        for (k = 0; k < SIGN_LINES; k++) CHECK(sign_line(&s->ent[i], k, line) <= SIGN_COLS && !strchr(line, '{'));
+        if (sign_numbered(&s->ent[i]) == 0) { sign_line(&s->ent[i], 0, line); CHECK(!strcmp(line, is_ds ? "D-pad: walk" : "WASD: walk")); sign_line(&s->ent[i], 3, line); CHECK(!strcmp(line, "Then go outside")); }
+    }
+    CHECK(n == 25);
+    all = app_stats(1); walked = all->gen[SG_WALK];
+    { Input in; memset(&in, 0, sizeof(in)); in.held = K_UP; for (i = 0; i < 60; i++) frame(&in); }
+    CHECK(app_stats(1)->gen[SG_WALK] == walked && app_stats(0)->gen[SG_WALK] > 0);   /* its steps are not in every world's */
+    dump(is_ds ? "build/t_app/tut_hall_ds.raw" : "build/t_app/tut_hall_pc.raw", top_px);
+    /* its list, in Achievements' place: one stop is done (out of the door), and a pick puts a light there */
+    s->pl.x = FXI(56 - 48) + 2048; s->pl.y = FXI(81); s->pl.z = FXI(61 - 48) + 2048; s->fall_top = s->pl.y;
+    for (i = 0; i < 40; i++) frame(NULL);
+    CHECK(sim_island_done(s) == 1);
+    dump(is_ds ? "build/t_app/tut_done_ds.raw" : "build/t_app/tut_done_pc.raw", top_px);
+    press(K_PAUSE);
+    dump(is_ds ? "build/t_app/tut_pause_ds.raw" : "build/t_app/tut_pause_pc.raw", is_ds ? bot_px : top_px);
+    tap(80, 179);
+    frame(NULL);
+    dump(is_ds ? "build/t_app/tut_list_ds.raw" : "build/t_app/tut_list_pc.raw", is_ds ? bot_px : top_px);
+    tap(180, 91);                                    /* Sleep till dawn */
+    {
+        FxQuad q[8];
+        Scene sc;
+        for (i = 0; i < 4; i++) frame(NULL);
+        app_scene(&sc);
+        CHECK(sc.draw3d && fx_particle_quads(&sc, 8, q) >= 4 && q[0].light == 15 && q[0].alpha > q[3].alpha);
+        for (k = 0; k < 4; k++) for (n = 0; n < 4; n++) for (i = 0; i < 3; i++) CHECK(q[k].q[n][i] < FXI(32) && q[k].q[n][i] > -FXI(32));
+    }
+    dump(is_ds ? "build/t_app/tut_light_ds.raw" : "build/t_app/tut_light_pc.raw", is_ds ? bot_px : top_px);
+    /* the button by your name: the map is saved, and the screen for a new world comes */
+    s->pl.x = FXI(57 - 48) + 2048; s->pl.y = FXI(81); s->pl.z = FXI(40 - 48) + 2048; s->pl.yaw = 32768; s->pl.pitch = -4500; s->fall_top = s->pl.y;
+    for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_CART && s->ent[i].x == -1) { s->ent[i].burn = 0x7FF; s->ent[i].burn_max |= 0x25; }   /* as if all of it was done, and three secrets */
+    for (i = 0; i < 160; i++) frame(NULL);
+    CHECK(s->limited == EDGE_KIND_ISLAND && s->ticks > 60 && sim_island_done(s) == 0xFFF);
+    CHECK(strstr(BLOCKS[world_get(sc.w, 57 - 48, 81, 43 - 48)].props, "open=true") != NULL);
+    CHECK(!system("sleep 2"));                       /* the list has the last played on top, by the second */
+    press(K_PLACE);
+    for (i = 0; i < 60; i++) frame(NULL);
+    dump(is_ds ? "build/t_app/tut_own_ds.raw" : "build/t_app/tut_own_pc.raw", is_ds ? bot_px : top_px);
+    CHECK(!app_wants_mouse());
+    /* opened again: what was done still is, and the button doesn't go off by itself */
+    tap(36, 177);                                    /* Back */
+    for (i = 0; i < 3; i++) press(K_BACK);
+    tap_play();
+    tap_world(0);
+    load_world();
+    CHECK(s->limited == EDGE_KIND_ISLAND && sim_island_done(s) == 0xFFF && sim_island_found(s) == 0x25);
+    CHECK(strstr(BLOCKS[world_get(sc.w, 57 - 48, 81, 43 - 48)].props, "open=true") != NULL);
+    for (i = 0; i < 100; i++) frame(NULL);
+    CHECK(app_wants_mouse());
+    /* a second one, from inside the first: asked once, saved, and named 2 */
+    press(K_PAUSE);
+    tap(128, 130);
+    tab(is_ds ? 5 : 7);
+    tap(150, 33);
+    CHECK(s->ticks > 40);                             /* asked first: still in the old one */
+    tap(150, 33);
+    load_world();
+    CHECK(s->limited == EDGE_KIND_ISLAND);
+    CHECK(!system("cat build/t_app/saves/*/world.meta | grep -aq 'Ostie Works Tutorial 2'"));
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    printf("1.9.9 tutorial tab and map ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -4047,6 +4136,7 @@ int main(int argc, char **argv)
     test_menus12(&p);                                /* 1.2, the new menus */
     test_bars198_app(&p);                            /* 1.9.8 */
     test_small20_app(&p);                            /* 2.0 */
+    test_island199_app(&p);                          /* 1.9.9 */
     if (is_ds) test_speedtest19(&p);                 /* 1.9 */
     if (!is_ds) test_sharp132();                     /* 1.3.2 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */

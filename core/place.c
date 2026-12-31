@@ -656,7 +656,7 @@ int gen_loot_at(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z)
     Dungeon d;
     Place p;
     int i;
-    if (gen < 12) return 0;
+    if (gen < 12 || gen_island(seed)) return 0;         /* 1.9.9: the island's chests are filled when it is made */
     if (gen_igloo_chest(seed, gen, x, y, z)) return LOOT_ICE;
     if (gen_dungeon(seed, gen, cx, cz, &d)) for (i = 0; i < d.nchest; i++) if (d.chest[i][0] == x && d.chest[i][1] == y && d.chest[i][2] == z) return d.loot[i];
     if (gen_place(seed, gen, cx, cz, &p) && p.loot && p.chest[0] == x && p.chest[1] == y && p.chest[2] == z) return p.loot;
