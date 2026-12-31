@@ -25,7 +25,7 @@ typedef struct {
     int  look_lost;                   /* the window lost focus during mouse-look this frame */
     char dropped[520];                /* file or folder dragged onto the window, '/' separators */
     void (*on_close)(void);           /* called on close and on Windows shutting down */
-    int64_t qpc_freq, qpc_last;
+    int64_t qpc_freq, qpc_last;       /* qpc_last = the time handed out so far */
 } OwWin;
 
 /* makes the window (hidden) and its OpenGL context, vsync on. 1 = ready. */
@@ -35,7 +35,8 @@ void ow_win_alert(OwWin *w, const char *msg);
 /* handles waiting messages; returns 0 once the window has been closed */
 int  ow_win_pump(OwWin *w);
 /* milliseconds since the last call that returned non-zero; if fewer than min_ms have passed it
- * sleeps the rest and returns 0 (pump again, then call again) */
+ * sleeps the rest and returns 0 (pump again, then call again). The part of a millisecond left over counts towards
+ * the next frame, so the milliseconds add up to the real time (ow_frame.h). */
 int  ow_win_elapsed(OwWin *w, int min_ms);
 /* mouse-look: want = 1 hides the cursor and reports movement since the last frame in *dx, *dy */
 void ow_win_look(OwWin *w, int want, int *dx, int *dy);

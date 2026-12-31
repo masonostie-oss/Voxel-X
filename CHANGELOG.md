@@ -110,6 +110,7 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **Worlds are saved by name, not number,** so more room never changes how a world opens, now or later.
 - **Statistics count everything again:** since 1.4, plain items (tools, food and the rest) and the blocks that came after it went uncounted. Counts are kept by name from now on.
 - **Fixed in the test builds:** together-1 to 4 and the first tutorial build stopped at the start once a block had been mined, because the statistics were read before the game had set up its blocks. The file was fine, and so were the worlds.
+- **The PC game keeps real time.** Its clock dropped the leftover part of every frame's last millisecond, so days, creatures and crops ran at 96% speed on a 60 or 120 Hz screen and 86 to 95% on a 144 Hz one. Most frames at 144 now fits a 144 Hz screen too. The DSi never had this.
 - **Packs from 1.9.7** still work. Pictures in them for things that are gone now, like the golden pickaxe, are passed over without a word.
 
 ### 1.9.7, texture packs (2026-12-30)
