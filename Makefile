@@ -16,7 +16,7 @@ test: build/test_ow build/test_core build/test_app build/test_pack build/title_p
 	./build/test_pack
 	./build/title_pic check
 
-build/test_app: $(CORE) $(APP) core/core.h core/numbers.h core/sim_int.h $(OWH) app/app.h app/font.h app/audio.h app/pack.h app/pack_page.h app/swing.h app/body.h core/skin.h app/move.h tests/test_app.c
+build/test_app: $(CORE) $(APP) core/core.h core/numbers.h core/sim_int.h $(OWH) app/app.h app/font.h app/audio.h app/pack.h app/pack_page.h app/swing.h app/body.h core/skin.h app/move.h app/held.h tests/test_app.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(CORE) $(APP) tests/test_app.c -o $@
 

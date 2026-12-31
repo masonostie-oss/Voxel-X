@@ -2,6 +2,7 @@
  * Usage: test_app [ds]     SPDX-License-Identifier: MIT */
 #include "../app/app.h"
 #include "../app/body.h"
+#include "../app/held.h"
 #include "../app/swing.h"
 #include "../app/font.h"
 #include "../app/pano.h"
@@ -829,6 +830,20 @@ static int mv198_mesh(World *w, int32_t x, int32_t y, int32_t z, int cells, Mv19
             uint8_t pos[4][3], uv[4][2];
             int in = 1;                                                       /* corners and texels in quarter blocks */
             Mv198 *o = &out[n];
+            if (IS_CHEST_TEX(QUAD_TEX(q)) && (q->face & QUAD_FINE)) {         /* 2.0: a chest, in sixteenths */
+                uint16_t cp[4][3];
+                chest_corners(q, cp, uv);
+                for (j = 0; j < 4; j++) {
+                    o->pos[j][0] = cp[j][0] * 256 - (x & 15) * 4096;
+                    o->pos[j][1] = cp[j][1] * 256 + sy * 65536 - y * 4096;
+                    o->pos[j][2] = cp[j][2] * 256 - (z & 15) * 4096;
+                    for (k = 0; k < 3; k++) in &= o->pos[j][k] >= 0 && o->pos[j][k] <= 4096;
+                    for (k = 0; k < 2; k++) o->uv[j][k] = uv[j][k];
+                }
+                o->tex = QUAD_TEX(q); o->face = QUAD_FACE(q); o->light = q->light;
+                if (in) { CHECK(n < 60); n++; }
+                continue;
+            }
             quad_corners(q, pos, uv);
             for (j = 0; j < 4; j++) {
                 o->pos[j][0] = pos[j][0] * 1024 - (x & 15) * 4096;
@@ -1171,7 +1186,7 @@ static void view_198(void)
     Slot keep = s->armor[1], hand = s->inv.s[s->inv.sel];
     uint16_t yaw = s->pl.yaw;
     int16_t pitch = s->pl.pitch;
-    BodyHeld h;
+    Held h;
     fx32 far;
     int i, x, y, z, X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z);
     bid_t was[7][3][13];
@@ -1187,12 +1202,12 @@ static void view_198(void)
     far = -view_off(1);
     CHECK(sc.view == VIEW_BEHIND && sc.body.on && !sc.show_hand && sc.yaw == 0 && far > FXI(3) && far <= FXI(4));   /* you look along +z */
     CHECK(!sc.body.wear[0] && sc.body.wear[1] == skin_gear(I_IRON_CHEST, 0) + 1);
-    body_held(&sc, 0, &h);
-    CHECK(h.kind == 1 && h.n == 1 && h.q[0][0][0] < 0 && h.q[0][0][0] > -FXI(1));                         /* in the right hand */
+    body_held(&sc, &h);
+    CHECK(h.kind == HOLD_PICK && h.flat && h.n == 1 && h.q[0].q[0][0] < 0 && h.q[0].q[0][0] > -FXI(2));   /* in the right hand */
     s->inv.s[s->inv.sel].item = B_DIRT;
     frame(NULL);
-    body_held(&sc, 0, &h);
-    CHECK(h.kind == 2 && h.n == 6);
+    body_held(&sc, &h);
+    CHECK(h.kind == HOLD_BLOCK && h.n == 6);
     for (x = 0; x < 7; x++) for (y = 0; y < 3; y++) world_set(w, X + x - 3, Y + y, Z - 3, B_STONE);       /* a wall behind you */
     frame(NULL);
     CHECK(-view_off(1) < far && sc.ez > FXI(Z - 2));
@@ -1210,6 +1225,45 @@ static void view_198(void)
     CHECK(swing_kind(I_IRON_PICK) == SWING_CHOP && swing_kind(I_WOOD_SHOVEL) == SWING_SCOOP && swing_kind(I_COPPER_SAW) == SWING_SAW
           && swing_kind(I_DIAMOND_SWORD) == SWING_SWEEP && swing_kind(0) == SWING_PLAIN && swing_kind(B_DIRT) == SWING_PLAIN);
     printf("1.9.8 the camera ok\n");
+}
+
+/* 2.0: every thing has a shape in every place; what leads (a pick's point, a blade's edge, a bow's wood) is ahead */
+static void test_held20(void)
+{
+    int it, place, i, v, n = 0;
+    for (it = 1; it < I_END; it++) {
+        int k = hold_kind((item_t)it);
+        if (it >= B_COUNT && it < I_STICK) continue;
+        if (it < B_COUNT && !BLOCKS[it].name) continue;
+        CHECK(k > HOLD_NONE && k < HOLD_KINDS);
+        for (place = 0; place < HELD_PLACES; place++) {
+            const Held *h = held_shape((item_t)it, place);
+            CHECK(h->kind == k && h->n > 0 && h->n <= HELD_QUADS && h == held_shape((item_t)it, place));
+            for (i = 0; i < h->n; i++) {
+                CHECK(h->q[i].tex >= -1 && h->q[i].tex < T_COUNT);
+                for (v = 0; v < 4; v++) CHECK(h->q[i].uv[v][0] <= 16 && h->q[i].uv[v][1] <= 16);
+            }
+        }
+        if (k < HOLD_BLOCK) {
+            const HeldQuad *q = &held_shape((item_t)it, HELD_EYE)->q[0];   /* corners: lower left, lower right, upper right, upper left */
+            if (k == HOLD_PICK || k == HOLD_SHOVEL || k == HOLD_SAW || k == HOLD_SWORD || k == HOLD_BOW || k == HOLD_ROD)
+                CHECK(q->q[1][2] < q->q[3][2] - 512 && q->q[2][1] > q->q[0][1] + 1024);   /* its lower right side is ahead, its tip up */
+        }
+        n++;
+    }
+    CHECK(hold_kind(0) == HOLD_NONE && !held_shape(0, HELD_EYE)->n);
+    for (i = 0; i < 3; i++) {                              /* each look's bow has its wood at the lower right, where held.c looks for it */
+        char err[PACK_ERR];
+        uint16_t px[256];
+        int wood = 0, none = 0;
+        CHECK(pack_wear(i, "", err));
+        pack_icon(I_BOW, px);
+        for (v = 8; v < 14; v++) wood += (px[v * 17] & 0x8000) != 0;
+        for (v = 0; v < 5; v++) none += (px[v * 17] & 0x8000) != 0;
+        CHECK(wood > 0 && !none);
+    }
+    { char err[PACK_ERR]; pack_wear(0, "", err); }
+    printf("2.0 %d things held\n", n);
 }
 
 static void test_creatures198(void)
@@ -3835,6 +3889,7 @@ int main(int argc, char **argv)
     test_app09(&p);
     test_sound091();
     test_moving198();                                /* 1.9.8 */
+    test_held20();
     test_creatures198();
     if (!is_ds) test_song091();                     /* 0.9.1: the songs do not depend on the layout */
     test_controls092(&p);

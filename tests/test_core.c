@@ -3179,7 +3179,8 @@ static void test_speed082(void)
     /* 1.3.1: F823C3CA (was 52461166): spruce planks are a plain cube now, so their faces merge; with spruce planks drawn as a
      * shape again the same meshes and light give 52461166, so only their quads changed */
     /* 1.5: C17F01D8 (was F823C3CA): the DSi's lean mesh leaves out trunk sides inside leaves; without that, F823C3CA */
-    CHECK(all == 0xC17F01D8u, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
+    /* 2.0: 99936740 (was C17F01D8): chests are smaller than a block; with chests as whole blocks again, C17F01D8 */
+    CHECK(all == 0x99936740u, "meshes and light are the same as 0.8.1 made them, plus brown mushroom light, less floating snow");
     CHECK(cull == 0x6740A5BFu, "the cave walk sees the same sections as in 0.8.1");
 
     {   /* the tables say what BLOCKS says, and state_base gives what its old search gave */
@@ -5500,10 +5501,11 @@ static void test_dsi094(void)
      * gives FF52968E and 1FDA7426, and the speed changes on top of it give the same, so they still change nothing */
     /* 1.3.1: DEECE3CC (was FF52968E): the TNT, note blocks and dispensers there are plain cubes now (see 0.8.2's check) */
     /* 1.5: 80DAD36F (was DEECE3CC): trunk sides inside leaves left out of the lean mesh */
-    CHECK(mesh == 0x80DAD36Fu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
+    /* 2.0: 15919DBF (was 80DAD36F): chests are smaller than a block, as in 0.8.2's check */
+    CHECK(mesh == 0x15919DBFu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
     printf("BLASTPIN %08X\n", (unsigned)blast);
-    CHECK(blast == 0xF024DA1Bu,   /* 1.9.8: was 066BADDF, running water has a picture number of its own in the mesh. Before: was 09223070, plain items start at 1024, and room for 128 stacks on the ground, so a big blast keeps more of what it broke. Was 88D07A56, health and damage count to 100 and new ores moved state ids. 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0xA2F1F9FAu,   /* 2.0: was F024DA1B, a chest near by is smaller than a block.  1.9.8: was 066BADDF, running water has a picture number of its own in the mesh. Before: was 09223070, plain items start at 1024, and room for 128 stacks on the ground, so a big blast keeps more of what it broke. Was 88D07A56, health and damage count to 100 and new ores moved state ids. 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -5929,7 +5931,8 @@ static void test_tex096(void)
      * and Ashstone were redrawn clearer.
      * 1.4: was 88625BCF (1.3's own 1047D2C1); stone and dirt drawn finer, and the ores on stone with them */
     /* 1.9.8: was E669636C; the art: gear, ores, gems and the weak old blocks drawn again */
-    CHECK(sum == 0x9A74BABBu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
+    /* 2.0: was 9A74BABB; chests drawn again */
+    CHECK(sum == 0x0845513Eu, "the 0.9.6 textures and icons are the ones pinned (redraw one on purpose: pin the new checksum)");
     CHECK(sum13 == SUM13_PIN, "1.3's textures and icons are the ones pinned");
     CHECK(sum14 == SUM14_PIN, "1.4's textures are the ones pinned");
 }
@@ -10874,6 +10877,62 @@ static void test_cut198(void)
     printf("1.9.8: statistics cut short at each of %d bytes, and world.meta: %d lost\n", len, bad);
 }
 
+/* 2.0: a chest is 14 sixteenths each way, a large one one long box; what you bump into, stand on and aim at agree, light goes by it */
+static void test_chest20(void)
+{
+    World *w = new_world(2, 3000);
+    static Sim s;
+    SimIn in;
+    RayHit r;
+    uint8_t b[6];
+    int x, y, z, i, n = 0;
+    const MeshChunk *m;
+    memset(&in, 0, sizeof(in));
+    world_reset(w, 4242, NULL);
+    fill(w);
+    for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) for (y = 100; y < 110; y++) world_set(w, x, y, z, y == 100 ? B_STONE : B_AIR);
+    world_set(w, 4, 101, 4, B_CHEST);
+    world_set(w, 8, 101, 8, B_CHEST); world_set(w, 9, 101, 8, B_CHEST);
+    CHECK(block_top16(B_CHEST) == 14 && block_top16(B_STONE) == 16 && block_top16(B_PLANK_SLAB) == 8 && !block_top16(B_AIR), "a chest is 14 sixteenths high");
+    chest_box(chest_pair(w, 4, 101, 4), b); CHECK(b[0] == 1 && b[3] == 15 && b[2] == 1 && b[5] == 15, "a chest alone");
+    chest_box(chest_pair(w, 8, 101, 8), b); CHECK(b[0] == 1 && b[3] == 16, "a large chest's west half reaches its other half");
+    chest_box(chest_pair(w, 9, 101, 8), b); CHECK(b[0] == 0 && b[3] == 15, "and its east half");
+    sim_init(&s, 0); s.time = 6000;
+    s.pl.x = FXI(4) + 2048; s.pl.z = FXI(4) + 2048; s.pl.y = FXI(104); s.fall_top = s.pl.y;
+    for (i = 0; i < 60; i++) sim_step(w, &s, &in);
+    CHECK(s.pl.on_ground && s.pl.y >= FXI(101) + 3584 && s.pl.y < FXI(101) + 3584 + 64, "you stand on its lid");
+    s.pl.x = FXI(9); s.pl.z = FXI(8) + 2048; s.pl.y = FXI(104); s.fall_top = s.pl.y;
+    for (i = 0; i < 60; i++) sim_step(w, &s, &in);
+    CHECK(s.pl.on_ground && s.pl.y >= FXI(101) + 3584 && s.pl.y < FXI(101) + 3584 + 64, "and where a large one's halves meet");
+    s.pl.y = FXI(101); s.pl.x = FXI(4) + 2048; s.pl.z = FXI(2); s.pl.yaw = 0;       /* walked into from the north: past the cell's edge, up to the chest */
+    in.fwd = 1;
+    for (i = 0; i < 40; i++) sim_step(w, &s, &in);
+    CHECK(s.pl.z + 1228 > FXI(4) + 64 && s.pl.z + 1228 <= FXI(4) + 256 + 64, "you walk up to its side, a sixteenth in");
+    in.fwd = 0;
+    s.pl.x = FXI(4) + 128; s.pl.z = FXI(2); s.pl.yaw = 0; s.pl.pitch = -2600;       /* aimed along the gap beside it */
+    r = player_raycast(w, &s.pl); CHECK(!r.hit || !(r.x == 4 && r.y == 101 && r.z == 4), "the gap beside it isn't the chest");
+    s.pl.x = FXI(4) + 400;
+    r = player_raycast(w, &s.pl); CHECK(r.hit && r.x == 4 && r.y == 101 && r.z == 4 && r.pz == 3, "a sixteenth on it is, by the side it was hit from");
+    CHECK(world_light(w, 4, 101, 4) >> 4 == 15 && world_light(w, 8, 101, 8) >> 4 == 15, "daylight reaches round it");
+    while (world_mesh_step(w, 1000)) { }
+    for (m = world_column(w, 0, 0)->sec[6]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) if (IS_CHEST_TEX(QUAD_TEX(&m->q[i]))) {
+        uint16_t p[4][3];
+        uint8_t uv[4][2];
+        int k, v, out = 0, ex = m->q[i].x >> 2;
+        chest_corners(&m->q[i], p, uv);
+        for (v = 0; v < 4; v++) {
+            for (k = 0; k < 3; k += 2) out |= ex < 7 ? p[v][k] < 64 || p[v][k] > 80 : p[v][k] < 128 || p[v][k] > 160;
+            out |= p[v][1] < 80 || p[v][1] > 94 || uv[v][0] > 16 || uv[v][1] > 16;
+        }
+        CHECK(!out, "every face is where the chest is");
+        n++;
+    }
+    /* one alone: 4 sides, a top, a latch of 5 faces. A large one: 2 long sides and a top of 4 parts, 2 ends, a latch of 2 fronts, 2 tops, 2 bottoms and 2 ends */
+    CHECK(n == 10 + 12 + 2 + 8, "their faces: none where a large one's halves meet, none on the ground");
+    printf("  2.0 chests: %d faces, 14 sixteenths each way\n", n);
+    free(w);
+}
+
 int main(void)
 {
     World *a, *b;
@@ -10970,6 +11029,7 @@ int main(void)
     test_known198();
     test_numbers();
     test_room198();
+    test_chest20();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

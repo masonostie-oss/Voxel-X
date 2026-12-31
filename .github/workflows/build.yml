@@ -31,7 +31,7 @@ jobs:
           # 1.7: 385 textures (was 340) and 137 icons: mycelium, packed ice, 11 flowers, 6 tall plants, spring plants, sweet berries, bamboo, powder snow, venison
           # 1.9.8: the axes' icons are saws now, and tools and clothes wear the new materials' colours (was E669636C)
           # and running water and lava have picture numbers of their own, the same dots as the still ones (was 392)
-          grep -q "tex 0.9.6: 394 textures, 144 icons, checksum 9A74BABB (1.3's own: 8B2D34C2, 1.4's: 7676A43B)" tests.log
+          grep -q "tex 0.9.6: 394 textures, 144 icons, checksum 0845513E (1.3's own: 8B2D34C2, 1.4's: 7676A43B)" tests.log
           # 1.3: terrain 7 holds every new stone and ore; terrains 1 to 6 are pinned in the tests themselves
           grep -q "1.3 stones and ores ok" tests.log
           grep "power cuts" tests.log
