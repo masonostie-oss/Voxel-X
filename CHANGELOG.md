@@ -112,7 +112,7 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **Fixed in the test builds:** together-1 to 4 and the first tutorial build stopped at the start once a block had been mined, because the statistics were read before the game had set up its blocks. The file was fine, and so were the worlds.
 - **Packs from 1.9.7** still work. Pictures in them for things that are gone now, like the golden pickaxe, are passed over without a word.
 
-### 1.9.7, texture packs (ready, waiting for a yes to join the game)
+### 1.9.7, texture packs (2026-12-30)
 - **A Texture packs page** in Settings, Graphics, on the PC and the DSi: pick how the whole game looks. It changes at once, in a world too, and the land behind the menus changes with it. The game remembers your pick.
 - **Three looks of its own:** Voxel X (the usual one), Classic (every picture as it was up to 1.9, kept for good) and Retro (8 x 8, drawn from scratch for every block and item in 36 colours, with a shape of its own for every ore).
 - **Your own packs:** a folder or a .zip in `packs`, beside your worlds, or dropped on the window. Pictures can be 8, 16, 32, 64 or 128 dots across, each its own size, and a pack may hold just the few you changed: the rest stay the game's.
