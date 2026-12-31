@@ -4279,7 +4279,7 @@ static void test_ride09(void)
         mob_remove(&s, m);
     }
 
-    /* a boat sits on water, is paddled the way the rider looks, and breaks up on a bank */
+    /* a boat sits on water, is paddled the way the rider looks, and stops at a bank */
     for (z = 14; z < 23; z++) for (x = 16; x < 23; x++) { world_set(w, x, 99, z, B_STONE); world_set(w, x, 100, z, B_WATER); }
     while (world_stream(w, 1)) { }
     s.pl.x = FXI(19) + 2048; s.pl.y = FXI(102); s.pl.z = FXI(16) + 2048;
@@ -4294,9 +4294,11 @@ static void test_ride09(void)
     in.fwd = 0;
     boat_dx = m->b.x - (FXI(19) + 2048);
     CHECK(boat_dx > 2048 && s.pl.y == m->b.y + 205, "paddling moves it the way the rider looks");
-    m->b.vx = 1500;
-    step_n(w, &s, &in, 20);
-    CHECK(!m->health && !s.riding && count_item(&s, B_PLANKS) == 3 && count_item(&s, I_STICK) == 2, "a fast knock on the bank breaks it into planks and sticks");
+    for (k = 0; k < 12; k++) { m->b.vx = k & 1 ? -3000 : 3000; m->b.vz = k & 2 ? -2000 : 1500; step_n(w, &s, &in, 20); }
+    CHECK(m->health == MOBS_VEHICLE_HEALTH && s.riding == ci + 1 && !count_item(&s, B_PLANKS) && !count_item(&s, I_STICK),
+          "1.9.8: however hard it runs into the banks it stops, whole, with you in it");
+    s.riding = 0;
+    mob_remove(&s, m);
     m = mob_add(&s, MOB_BOAT, 17, 101, 18);
     step_n(w, &s, &in, 20);
     s.pl.x = FXI(15) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(18) + 2048;
@@ -4306,6 +4308,7 @@ static void test_ride09(void)
     }
     for (k = 0; k < 30 && m->health; k++) { in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0; sim_step(w, &s, &in); }
     CHECK(found && !m->health && count_item(&s, I_BOAT) == 1, "punched, it gives the boat back");
+    CHECK(!count_item(&s, B_PLANKS) && !count_item(&s, I_STICK), "and no planks or sticks");
 
     /* a slope is drawn tilted, a block high */
     while (world_mesh_near(w, 100)) { }
@@ -10744,6 +10747,82 @@ static void test_first198(void)
     remove("build/first198.txt");
 }
 
+/* 1.9.8: a furnace that came with the land keeps things like one you put down: it had nothing kept for it, so its screen flickered
+ * open and shut. A cabin's own, made by the land; a chest with nothing in it either; one you placed; and no room for one more */
+static void test_found198(void)
+{
+    const uint64_t seed = 1000;
+    const char *dir = "build/t_found198";
+    World *w = new_world(2, 6000);
+    static Sim s, back;
+    static Save sv, sv2;
+    WorldMeta m;
+    SimIn in;
+    BlockEnt *e = NULL;
+    int32_t fx = 0, fy = 0, fz = 0;
+    int cx, cz, x, y, z, n, k, made = 0, found = 0, saved = 0;
+    uint32_t ev;
+    memset(&m, 0, sizeof(m)); memset(&in, 0, sizeof(in));
+    m.seed = seed; m.gen_version = 12; strcpy(m.name, "Found");
+    mkdir(dir, 0777);
+    CHECK(!system("rm -f build/t_found198/*") && save_create(&sv, dir, &m), "a world to look in");
+    for (n = 0; n < 8000 && !found; n++) {            /* the nearest place with a furnace in it */
+        Place p;
+        cx = n % 90 - 45; cz = n / 90 - 45;
+        if (!gen_place(seed, 12, cx, cz, &p)) continue;
+        world_reset(w, seed, &sv);
+        w->gen = 12;
+        world_set_center(w, cx, cz);
+        while (world_stream(w, 8)) { }
+        for (x = cx * 16 - 16; x < cx * 16 + 32 && !found; x++) for (z = cz * 16 - 16; z < cz * 16 + 32 && !found; z++)
+            for (y = 76; y < 200; y++) if (state_base(world_get(w, x, y, z)) == B_FURNACE) { fx = x; fy = y; fz = z; found = 1; break; }
+    }
+    CHECK(found, "a cabin with a furnace");
+    if (!found) return;
+    sim_init(&s, 1);
+    for (k = 1; k < 4; k++) { world_set(w, fx, fy + k, fz, B_AIR); }
+    s.pl.x = FXI(fx) + 2048; s.pl.y = FXI(fy + 1); s.pl.z = FXI(fz) + 2048; s.pl.on_ground = 1;
+    in.pitch = -16000;
+    CHECK(!sim_ent(&s, fx, fy, fz), "the land keeps nothing for it");
+    for (n = 0; n < 3; n++) {                          /* used, used again, and with a chest in its place */
+        if (n == 2) { e = sim_ent(&s, fx, fy, fz); memset(e, 0, sizeof(*e)); world_set(w, fx, fy, fz, B_CHEST); }
+        ev = click(w, &s, &in);
+        e = sim_ent(&s, fx, fy, fz);
+        made += (ev & (n == 2 ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE)) && e && e->kind == (n == 2 ? ENT_CHEST : ENT_FURNACE) && sim_slot(&s, SLOT_C) == &e->s[0];
+        for (k = 0, x = 0; k < ENT_MAX; k++) x += s.ent[k].kind != 0;
+        made += x == 1;
+        s.open = OPEN_NONE;
+        step_n(w, &s, &in, 8);
+    }
+    CHECK(made == 6, "it opens, with one place kept for it, however often");
+    memset(e, 0, sizeof(*e));
+    world_set(w, fx, fy, fz, B_FURNACE);
+    for (k = 0; k < ENT_MAX; k++) { s.ent[k].kind = ENT_SIGN; s.ent[k].x = 100000 + k; s.ent[k].y = 1; s.ent[k].z = 100000; }
+    ev = click(w, &s, &in);
+    CHECK((ev & SIM_EV_FULL) && s.open == OPEN_NONE, "no room for one more: it says so and stays shut");
+    memset(s.ent, 0, sizeof(s.ent));
+    step_n(w, &s, &in, 8);
+    click(w, &s, &in);
+    e = sim_ent(&s, fx, fy, fz);
+    if (e) {
+        e->s[FURN_IN].item = B_COBBLE; e->s[FURN_IN].count = 3; e->s[FURN_FUEL].item = I_COAL; e->s[FURN_FUEL].count = 1;
+        s.open = OPEN_NONE;
+        step_n(w, &s, &in, 230);
+        CHECK(e->s[FURN_OUT].item == B_STONE && e->s[FURN_OUT].count == 1 && BLOCKS[world_get(w, fx, fy, fz)].emit, "it cooks, and its front is lit");
+        CHECK(save_checkpoint(&sv, w, &s), "saved");
+        if (save_open(&sv2, dir)) {
+            BlockEnt *b;
+            int id = -1;
+            back = sv2.sim;
+            b = sim_ent(&back, fx, fy, fz);
+            id = b != NULL;
+            saved = id && !memcmp(b, e, sizeof(*b));
+        }
+        CHECK(saved, "and it's there with its things when the world opens again");
+    }
+    printf("  1.9.8: a cabin's furnace at %d %d %d opens, cooks and is kept\n", (int)fx, (int)fy, (int)fz);
+}
+
 /* 1.9.8: the power goes while a small file is being saved: a second process is stopped at each byte. Statistics, and a world's meta */
 static void test_cut198(void)
 {
@@ -10802,6 +10881,7 @@ int main(void)
     mkdir("build", 0777);
     test_first198();
     test_cut198();
+    test_found198();
     a = new_world(2, 6000); b = new_world(2, 6000);
     test_math();
     test_load_order(a, b);

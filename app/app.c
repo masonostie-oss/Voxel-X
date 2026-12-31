@@ -3723,7 +3723,10 @@ static int inv_screen(const Input *in, Canvas *bot)
         A.search[0] = 0;
         return 0;
     }
-    if (A.sim.open != OPEN_NONE && !AT_BENCH() && !sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z)) return 0;
+    if (A.sim.open != OPEN_NONE && !AT_BENCH() && !sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z)) {
+        screen_tick(OP_CLOSE, 0, 0, 0);                  /* 1.9.8: shut for good: left open, the screen came back at every other frame */
+        return 0;
+    }
     return 1;
 }
 

@@ -587,7 +587,7 @@ Built on branch `world-0.9` from Mason's "Start 0.9" and merged to main 2026-12-
 - Music (core/music.c): note blocks (ENT_NOTE), jukeboxes and discs (ENT_JUKEBOX), dispensers (ENT_DISPENSER, 9 slots). Floating notes as in Beta; sound came in 0.9.1.
 - DATA_VERSION 14, REPLAY_VERSION 14. Sim digest 955D3B09 (the new blocks moved variant state ids, as in 0.8); self-check 9D79E90B and the gen 2 and gen 3 numbers are unchanged. New: `gen 5: ferns 784, dead bushes 27, tall grass 1941, big oaks 6, small oaks 78, oak logs 392`.
 - Chain armor stays uncraftable in survival (Beta's recipe uses fire). Mason, 2026-12-17: it becomes craftable from chains when chains are added after 1.0.
-- For Mason: a punched boat drops the boat item (Beta drops planks and sticks only on a crash); rain spells last 0.5 to 1 day as in Beta's code.
+- For Mason: a punched boat drops the boat item (Beta drops planks and sticks only on a crash; since 1.9.8 a boat never breaks in a crash); rain spells last 0.5 to 1 day as in Beta's code.
 
 ### Explored maps and more block entities (0.8.3)
 Built on branch `083-map`: two leftovers.

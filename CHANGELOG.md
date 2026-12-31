@@ -113,6 +113,8 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **Statistics count everything again:** since 1.4, plain items (tools, food and the rest) and the blocks that came after it went uncounted. Counts are kept by name from now on.
 - **Fixed in the test builds:** together-1 to 4 and the first tutorial build stopped at the start once a block had been mined, because the statistics were read before the game had set up its blocks. The file was fine, and so were the worlds.
 - **A power cut can't take your settings.** The achievements, your name, the volumes and the keys used to be wiped if the power went while they were being saved. Now the old file stays until the new one is whole on the card. Statistics are saved with the same care, a damaged world name file is read from its spare, and an imported world is only listed once all of it is there.
+- **Furnaces you find work.** One in a cabin, or an igloo since 1.8.4, flickered open and shut when you used it. It opens and keeps what you put in, like one you placed.
+- **Boats don't break when they run into things.** They stop with a soft knock and you stay in. Hit one to break it, and it drops the boat (and a chest boat its chest and what was in it).
 - **Packs from 1.9.7** still work. Pictures in them for things that are gone now, like the golden pickaxe, are passed over without a word.
 
 ### 1.9.7, texture packs (2026-12-30)

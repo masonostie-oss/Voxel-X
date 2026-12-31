@@ -3086,6 +3086,36 @@ static void item_screens(void)
     press(K_CRAFT);
     CHECK(app_wants_mouse());
     s->creative = (uint8_t)c0;
+    {   /* 1.9.8: a furnace that came with the land (a cabin's, an igloo's) has nothing kept for it yet: its screen opened and shut
+         * at every frame. It stays open, shuts once, and holds what is put in */
+        int32_t bx = fx_floor(s->pl.x), by = fx_floor(s->pl.y) - 1, bz = fx_floor(s->pl.z);
+        static const char *const HOW[3] = { "facing=south", "facing=south,lit=true", "facing=north" };
+        int16_t pitch = s->pl.pitch;
+        bid_t was = world_get(w, bx, by, bz), over = world_get(w, bx, by + 1, bz);
+        BlockEnt *e;
+        world_set(w, bx, by + 1, bz, B_AIR);               /* the fern you stand in */
+        for (i = 0; i < 4; i++) {                      /* the last a chest with nothing kept for it */
+            int shut = 0;
+            if ((e = sim_ent(s, bx, by, bz)) != NULL) memset(e, 0, sizeof(*e));
+            world_set(w, bx, by, bz, i == 3 ? (bid_t)B_CHEST : (bid_t)state_with(B_FURNACE, HOW[i]));
+            s->pl.pitch = -16000;
+            frame(NULL);
+            press(K_PLACE);
+            CHECK(s->open == (i == 3 ? OPEN_CHEST : OPEN_FURNACE));
+            for (k = 0; k < 40; k++) frame(NULL);      /* a chest's lid takes a moment */
+            for (k = 0; k < 30; k++) { frame(NULL); shut += app_wants_mouse(); }
+            CHECK(!shut && (e = sim_ent(s, bx, by, bz)) != NULL);
+            if (i == 0) dump("build/t_app/furnace198.raw", is_ds ? bot_px : top_px);
+            press(K_CRAFT);
+            CHECK(s->open == OPEN_NONE && app_wants_mouse());
+            for (k = 0; k < 40; k++) frame(NULL);
+            CHECK(app_wants_mouse());                  /* and it doesn't come back by itself */
+        }
+        if ((e = sim_ent(s, bx, by, bz)) != NULL) memset(e, 0, sizeof(*e));
+        world_set(w, bx, by, bz, was);
+        world_set(w, bx, by + 1, bz, over);
+        s->pl.pitch = pitch;
+    }
     printf("1.2.5 item screens: craft by tap, needs a table, parts, Ready, quick make, other way, creative slots\n");
 }
 
