@@ -403,8 +403,8 @@ static void held_draw(const Scene *sc, item_t it, const Held *h, float b)   /* s
             glVertex3f(q->q[v][0] / 4096.0f + t[0], q->q[v][1] / 4096.0f + t[1], q->q[v][2] / 4096.0f + t[2]);
         }
         for (i = 0; i < 64; i++) {                       /* each column's left and right side, then each row's top and lower side */
-            int row = i >= 32, far = i & 1;
-            float n = (float)((i & 31) >> 1), at = (n + (float)far) / 16.0f, c = (n + 0.5f) / 16.0f, l = b * (row ? far ? 0.55f : 0.85f : far ? 0.6f : 0.75f);
+            int row = i >= 32, back = i & 1;
+            float n = (float)((i & 31) >> 1), at = (n + (float)back) / 16.0f, c = (n + 0.5f) / 16.0f, l = b * (row ? back ? 0.55f : 0.85f : back ? 0.6f : 0.75f);
             const float *along = row ? r : u, *over = row ? u : r;
             if (row) at = 1.0f - at;                     /* rows are counted from the top */
             if (q->tex >= 0) item_color(q->tex, l); else glColor3f(l, l, l);

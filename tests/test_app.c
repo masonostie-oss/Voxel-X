@@ -1079,7 +1079,7 @@ static void test_moving198(void)
             CHECK(!move_lid_opening() && move_count() == 2 && w->out_n == 2);     /* up, and it stays up */
             nm = mv198_drawn(w, 12, 101, 4, mv);
             if (nm > most) most = nm;
-            CHECK(nm > 20 && nm <= 40);
+            CHECK(nm > 40 && nm <= 70);                                             /* 2.0: both halves of one long chest */
         }
         if (i == 60) CHECK(s.open == OPEN_NONE && move_count() == 2);
         sim_step(v, &t, &in);
@@ -1253,16 +1253,13 @@ static void test_held20(void)
     }
     CHECK(hold_kind(0) == HOLD_NONE && !held_shape(0, HELD_EYE)->n);
     for (i = 0; i < 3; i++) {                              /* each look's bow has its wood at the lower right, where held.c looks for it */
-        char err[PACK_ERR];
         uint16_t px[256];
         int wood = 0, none = 0;
-        CHECK(pack_wear(i, "", err));
-        pack_icon(I_BOW, px);
+        look_pixels(i == 0 ? LOOK_MAIN : i == 1 ? LOOK_CLASSIC : LOOK_RETRO, NULL, pic_find("items/bow"), px);
         for (v = 8; v < 14; v++) wood += (px[v * 17] & 0x8000) != 0;
         for (v = 0; v < 5; v++) none += (px[v * 17] & 0x8000) != 0;
         CHECK(wood > 0 && !none);
     }
-    { char err[PACK_ERR]; pack_wear(0, "", err); }
     printf("2.0 %d things held\n", n);
 }
 

@@ -60,7 +60,7 @@ static void test_classic(void)
         look_pixels(LOOK_CLASSIC, NULL, i, px);
         sum = ow_crc32(sum, px, sizeof(px));
     }
-    CHECK(sum == 0xC3B4DEA4u, "Classic is 1.9's pictures, frozen");
+    CHECK(sum == 0x17724AE2u, "Classic is 1.9's pictures, frozen");   /* 2.0: was C3B4DEA4; only its three chest pictures changed, for the smaller chest */
     printf("  Classic: checksum %08X\n", (unsigned)sum);
 }
 
