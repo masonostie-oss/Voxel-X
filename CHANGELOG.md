@@ -4,21 +4,21 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### 1.9.9, the tutorial
+### 1.9.9, the tutorial (2026-12-31)
 - **A Tutorial tab, last in Settings:** ten topics of short pages with the buttons you use right now, whether keys, a controller or the DSi's.
 - **Create tutorial map:** makes a small island with the Ostie Works building on it, as often as you like, each a world of its own in your list. From inside a world it asks once and saves that one first.
 - **The island:** a wood, a cliff with ores and a cave, a meadow and a field, a shed with a wall missing, an old cellar, a cart down to the dock and a boat. Signs say what to do at each place.
 - **Nights are calm there:** one zombie comes out of the old cellar and no other monsters. Achievements and all-world statistics don't count on the island.
-- **Cleaned up after its first walk:** signs stand where you're already looking, paths are level with steps, a line of color in the floor leads to each wing, stone walls hold the banks by the cove, and lamps in the water lead the boat round. The Forge's furnaces hold what you put in them.
-- **Three things more to find:** a sign by the front door that teaches zoom, stones to jump across the pond to a chest with a spyglass, and a trail up the cliff to a lookout, with something to read from there.
+- **Easy to find your way:** signs stand where you're already looking, a line of color in the floor leads to each wing, and lamps in the water lead the boat round.
+- **A sign by the front door teaches zoom.** Things far off are worth a look.
 - **Signs far off on the DSi** can be read while you zoom in: their writing shows from 24 blocks then, not 10.
 - **Signs that change:** do what a sign says and it tells you where to go next. Stuck at one place for two minutes, it takes turns with a second hint.
 - **Things to do,** in the pause menu where other worlds have Achievements: eleven things with a tick for each one done, in any order you like. Pick one and a soft light stands where it is, with a yellow cross on the map.
-- **The big doors** in the hall open when all eleven are done. Behind them are the sea, a stone with your name, and a button that saves the island and takes you to making your own world.
-- **Six secrets,** and no sign counts them. Something in the hall lights up when you've found them all.
+- **The big doors** in the hall open when all eleven are done. What's behind them is for you to see.
+- **Six secrets,** and no sign counts them.
 - What you've done is saved with that world, so you can stop halfway. On the island nothing wakes you when you sleep outside.
 
-### 1.9.8, the rebuild (ready, waiting for a yes to join the game)
+### 1.9.8, the rebuild (2026-12-30)
 New tools, armor, ores, land, creatures and places, and a second look at everything you see, hold and hit.
 - **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from earlier versions don't play in 1.9.8.
 
@@ -463,10 +463,15 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 Everything below is planned and can change. The full list, with a tick for what's done, is the To add tab of the Voxel X plan doc.
 
 ### On the way to 2.0
-- **1.9.9, the tutorial:** hints in Settings, and a small Ostie Works island that teaches the basics.
-- **2.0:** the release, with all of that in it.
+- **2.0:** the release, with all of 1.1 to 1.9.9 in it and a last round of small fixes.
 
 Worlds made before 1.9.8 aren't converted. They stay where they are, untouched, and the list of worlds says they come from an older version. Worlds made in 2.0 or later open in every version after it.
+
+### The PC upgrade, after 2.0
+One engine for both machines, with a list of limits for each, so the PC is no longer held to what a DSi can do. The DSi plays as it does now. The steps get their own version numbers when each one starts.
+- **Right after 2.0:** the limits for each machine, then a bigger living world on the PC: 144 by 144 blocks alive around you, and about 100 creatures.
+- **After Copper Wire:** new drawing on the PC, looking the same at first, with sharp menus and today's drawing kept as Basic for old PCs. Voxel X moves onto Studio X's shared menus, sound, settings and saves with it. Then sun shadows, warm light, and water that moves and reflects the sky, each with its own switch, and a view of up to 512 blocks. These come before 3.0, because its seas need the new water.
+- **Any time after those:** far land, simple mountains on the horizon.
 
 ### The big releases
 - **2.1, Copper Wire:** it takes the place of Spark, on one line, with covers in 16 colours.
