@@ -444,7 +444,8 @@ VX_HOT static void sort_quads(int n, int dark, int most)
                 if (hi > b1) hi = b1;
             for (j = lo; j < hi; j++) {
                 const Quad *q = &c->q[j - b0];
-                p = IS_WATER_TEX(QUAD_TEX(q)) ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
+                p = q->tex;                              /* the low byte of its picture is enough to rule nearly every quad out */
+                p = (p == (T_WATER & 255) || p == (T_WATER_FLOW & 255)) && IS_WATER_TEX(QUAD_TEX(q)) ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
 #ifdef DRAW_LISTS
                 if (p == PASS_LIT && vis_listed[i]) continue;   /* 1.9 test build */
 #endif
