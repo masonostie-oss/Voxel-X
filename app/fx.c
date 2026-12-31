@@ -462,12 +462,38 @@ void fx_move(const World *w, int ms)
 }
 
 /* ---------------------------------------------------------------- quads */
+/* 1.9.9: the light: four faces one on the other, fading upward, turned to the eye. Never drawn further than 22 blocks off (the
+ * DSi's corners reach 32), but that way: it is there to walk toward */
+static int beam_on;
+static fx32 beam_at[3];
+void fx_beam(int on, fx32 x, fx32 y, fx32 z) { beam_on = on; beam_at[0] = x; beam_at[1] = y; beam_at[2] = z; }
+static int beam_quads(const Scene *s, FxQuad out[])
+{
+    static const uint8_t A_[4] = { 17, 13, 9, 4 };
+    fx32 d[3], m, wx = -fx_cos(s->yaw) / 4, wz = fx_sin(s->yaw) / 4, lo, hi;
+    int i, c;
+    for (i = 0; i < 3; i++) d[i] = beam_at[i] - (i == 0 ? s->ex : i == 1 ? s->ey : s->ez);
+    m = dist_max(d[0], 0, d[2]);
+    if (m > FXI(22)) for (i = 0; i < 3; i++) d[i] = (d[i] >> 4) * (FXI(22) >> 4) / (m >> 8);
+    lo = d[1] < -FXI(20) ? -FXI(20) : d[1];
+    for (i = 0; i < 4; i++, lo = hi) {
+        hi = lo + FXI(5);
+        for (c = 0; c < 4; c++) {
+            int right = c == 1 || c == 2;
+            out[i].q[c][0] = d[0] + (right ? wx : -wx); out[i].q[c][1] = c >= 2 ? hi : lo; out[i].q[c][2] = d[2] + (right ? wz : -wz);
+        }
+        out[i].col = COL(31, 28, 13); out[i].alpha = A_[i]; out[i].light = 15;
+    }
+    return 4;
+}
+
 int fx_particle_quads(const Scene *s, int most, FxQuad out[])
 {
     fx32 sy = fx_sin(s->yaw), cy = fx_cos(s->yaw), sp = fx_sin((uint16_t)s->pitch), cp = fx_cos((uint16_t)s->pitch);
     fx32 R[3], U[3], F[3], far = s->fx == FX_DSI ? FXI(24) : FXI(48);
     int i, n = 0, k, c;
-    if (s->fx == FX_OFF || most <= 0) return 0;
+    if (beam_on && most >= 4) n = beam_quads(s, out);
+    if (s->fx == FX_OFF || most <= n) return n;
     R[0] = -cy; R[1] = 0; R[2] = sy;                 /* the eye's right, up and ahead */
     U[0] = -fx_mul(sy, sp); U[1] = cp; U[2] = -fx_mul(cy, sp);
     F[0] = fx_mul(sy, cp); F[1] = sp; F[2] = fx_mul(cy, cp);

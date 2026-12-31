@@ -26,6 +26,7 @@
 #define KEEP_FOR_THINGS 150             /* 0.7.6: held back from the ground for creatures, drops, water and the hand */
 #define BLOCK_V16  1024                 /* 1 block = 0.25 GL units */
 #define SIGN_RANGE 10                   /* 0.8.3: signs nearer than this many blocks show their writing, */
+#define SIGN_RANGE_ZOOM 24              /* 1.9.9: and this many while zoomed in, which is when they can be read */
 #define SIGN_MOST  4                    /* only the nearest few, */
 #define COVER_LIFT 24                   /* 1.9: leaf litter and wildflowers this far over the ground, 1/43 block */
 #define SIGN_QUADS 96                   /* and at most this many letters a frame (a quad each), out of the shared budget */
@@ -868,7 +869,7 @@ static void draw_sign_text(const Scene *sc, int *budget)
     static SignGlyph gl[SIGN_CHARS];
     int pick[SIGN_MOST], n, i, j, left = *budget - 6;
     if (left > SIGN_QUADS) left = SIGN_QUADS;
-    if (left <= 0 || !(n = sign_nearest(sc, &view, SIGN_RANGE, SIGN_MOST, pick))) return;
+    if (left <= 0 || !(n = sign_nearest(sc, &view, sc->fov < 70 ? SIGN_RANGE_ZOOM : SIGN_RANGE, SIGN_MOST, pick))) return;
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(7) | POLY_FOG);
     glBindTexture(GL_TEXTURE_2D, font_id);
     for (i = 0; i < n; i++) {
@@ -1374,7 +1375,7 @@ static int draw_world(const Scene *sc)
     if (sc->rain || sc->bolt) draw_weather(sc, &budget);   /* 0.9 */
     draw_pass(PASS_WATER, &budget);
     draw_shadows(sc, &budget);                  /* 0.9.6: after the water, so they never take its quads */
-    if (sc->fx != FX_OFF) draw_particles(sc, &budget);
+    draw_particles(sc, &budget);
     if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */
     draw_sky(sc, &k, &budget);                  /* 0.9.6: last, from what is left */
     return MAX_SUBMIT - budget;

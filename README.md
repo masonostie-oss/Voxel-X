@@ -58,10 +58,11 @@ The big steps since 1.0:
 - **1.8, night life:** campfires, quick sleep, the Vampire, graves, World settings, and crops that grow while you're away.
 - **1.9, speed:** about twice as quick on foot on the DSi. 1.9.7 adds texture packs.
 - **1.9.8, the rebuild:** new tools, armor, bars, land, places and art, painted creatures, and water, doors and chests that move.
+- **1.9.9, the tutorial:** hints in Settings, and a small island that teaches the basics.
 
 The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
 
-Next is 1.9.9 (the tutorial), then 2.0; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
+Next is 2.0; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
 
 ## Documentation
 
