@@ -6,7 +6,8 @@
 #include "pack.h"
 #include <string.h>
 
-enum { FXK_BIT, FXK_SMOKE, FXK_FLAME, FXK_DUST, FXK_DROP, FXK_BLAST, FXK_SPARK };   /* a spark falls like a bit, and glows */
+enum { FXK_BIT, FXK_SMOKE, FXK_FLAME, FXK_DUST, FXK_DROP, FXK_BLAST, FXK_SPARK,   /* a spark falls like a bit, and glows */
+       FXK_FIREFLY, FXK_LEAF };                         /* 2.0, PC: specks over the grass at night, leaves falling in woods */
 typedef struct {
     fx32 x, y, z, vx, vy, vz;                       /* blocks, and blocks a second (1/4096) */
     uint16_t age, life;                             /* ms; life 0 = a free entry */
@@ -253,7 +254,7 @@ void fx_sound(const World *w, const SoundEv *e, int n, fx32 ex, fx32 ey, fx32 ez
 }
 
 /* ---------------------------------------------------------------- now and then: torches, fire, furnaces, redstone */
-enum { FXE_NONE, FXE_TORCH, FXE_RTORCH, FXE_FIRE, FXE_FURNACE, FXE_WIRE, FXE_LAVA, FXE_PORTAL, FXE_SPAWNER };
+enum { FXE_NONE, FXE_TORCH, FXE_RTORCH, FXE_FIRE, FXE_FURNACE, FXE_WIRE, FXE_LAVA, FXE_PORTAL, FXE_SPAWNER, FXE_LEAVES, FXE_BUSH };
 static uint8_t emit[STATE_MAX];                     /* FXE_* | detail << 4 */
 static int emit_ok;
 static void emit_init(void)
@@ -277,9 +278,52 @@ static void emit_init(void)
         else if (b->liquid == LIQ_LAVA && b->level == 0) k = FXE_LAVA;
         else if (base == B_PORTAL) k = FXE_PORTAL;
         else if (base == B_SPAWNER) k = FXE_SPAWNER;
+        else if (base == B_FIREFLY_BUSH) k = FXE_BUSH;
+        else if (IS_LEAVES(base) && WOOD_OF(base) != WOOD_SPRUCE && WOOD_OF(base) != WOOD_JUNGLE) k = FXE_LEAVES;   /* needles and big wet leaves stay on */
         emit[id] = (uint8_t)(k | d << 4);
     }
     emit_ok = 1;
+}
+
+/* ---------------------------------------------------------------- 2.0: fireflies and falling leaves (PC) */
+#define FLIES_MOST 14                               /* alive at once with Particles on All, by grass; twice that in a swamp */
+#define LEAVES_MOST 36
+static int n_flies, n_leaves, flies_on;             /* alive now, and whether it is a night for them; counted each tick */
+
+static void firefly(const World *w, fx32 x, fx32 y, fx32 z)
+{
+    if (world_get(w, fx_floor(x), fx_floor(y), fx_floor(z)) != B_AIR) return;
+    spawn(FXK_FIREFLY, x, y, z, 3500 + rr(3500), 2, rr(3) ? COL(27, 31, 9) : COL(31, 29, 11));
+    n_flies++;
+}
+
+/* one goes up here and there round the player: over grass under the open sky, on a dry night, in lands neither cold nor bare */
+static void flies_tick(const World *w, int32_t px, int32_t py, int32_t pz, int level)
+{
+    int32_t x = px + rr(33) - 16, z = pz + rr(33) - 16, y;
+    const Land *l;
+    int k, most = many(FLIES_MOST, level);
+    if (!flies_on || n_flies >= most * 2) return;
+    for (y = py + 6, k = 0; k < 14 && world_get(w, x, y, z) != B_GRASS; k++) y--;
+    if (k == 14 || (world_light(w, x, y + 2, z) >> 4) < 14) return;
+    l = land_of(gen_biome_at(w->seed, w->gen, x, z));
+    if (!(l->flags & LF_GRASSY) || (l->flags & (LF_SNOWY | LF_DRY))) return;
+    if (n_flies >= most && l != land_of(BIOME_SWAMP)) return;
+    firefly(w, FXI(x) + rf(0, FX_ONE), FXI(y + 1) + rf(1600, 9000), FXI(z) + rf(0, FX_ONE));
+}
+
+static void leaf(const World *w, int32_t x, int32_t y, int32_t z, bid_t id)
+{
+    int t = BLOCKS[id].tex[2];
+    uint16_t col = tex_colour(t), k;
+    const Column *c;
+    if (world_get(w, x, y - 1, z) != B_AIR || world_get(w, x, y - 2, z) != B_AIR || n_leaves >= many(LEAVES_MOST, lvl_now)) return;
+    if (tint_kind(t) && (c = world_column(w, floor_shift(x, 4), floor_shift(z, 4))) != NULL) {   /* the land's own leaf colour */
+        k = c->tint[tint_kind(t) - 1][(z & 15) * TINT_N + (x & 15)];
+        col = COL((col & 31) * (k & 31) / 31, (col >> 5 & 31) * (k >> 5 & 31) / 31, (col >> 10 & 31) * (k >> 10 & 31) / 31);
+    }
+    spawn(FXK_LEAF, FXI(x) + rf(300, 3800), FXI(y) - 200, FXI(z) + rf(300, 3800), 14000, 3 + rr(2), col)->vy = -rf(2900, 4700);
+    n_leaves++;
 }
 
 static void ambient_at(const World *w, int32_t x, int32_t y, int32_t z, int e)
@@ -326,6 +370,12 @@ static void ambient_at(const World *w, int32_t x, int32_t y, int32_t z, int e)
         p->vx = rf(-900, 900); p->vy = rf(-600, 900); p->vz = rf(-900, 900);
         break;
     }
+    case FXE_LEAVES:                                 /* 2.0 */
+        if (lvl_now != FX_DSI && !rr(60)) leaf(w, x, y, z, world_get(w, x, y, z));
+        break;
+    case FXE_BUSH:                                   /* 2.0: where they live: more of them, close by */
+        if (flies_on && n_flies < many(FLIES_MOST * 2, lvl_now)) firefly(w, bx + rf(-6000, 10000), by + rf(1500, 8000), bz + rf(-6000, 10000));
+        break;
     case FXE_SPAWNER:                                /* a spawner's cage smokes and flickers */
         smoke(bx + rf(400, 3700), by + rf(400, 3700), bz + rf(400, 3700), 0);
         flame(bx + rf(600, 3500), by + rf(600, 3500), bz + rf(600, 3500));
@@ -393,6 +443,11 @@ void fx_tick(const World *w, const Sim *s, int level)
     }
     /* Beta's way: blocks picked at random around the eye now and then show they are lit. The DSi looks nearer, less */
     if (!emit_ok) emit_init();
+    if (level != FX_DSI) {                           /* 2.0 */
+        flies_on = sky_dark(s->time) >= 6 && !s->raining;
+        for (n_flies = n_leaves = i = 0; i < cap; i++) if (pool[i].life) { n_flies += pool[i].kind == FXK_FIREFLY; n_leaves += pool[i].kind == FXK_LEAF; }
+        if (!(ticks & 3)) flies_tick(w, px, py, pz, level);
+    } else flies_on = 0;
     n = level == FX_DSI ? 64 : level == FX_FEWER ? 200 : 600;
     r = level == FX_DSI ? 8 : 16;
     sh = level == FX_DSI ? 4 : 5;
@@ -439,6 +494,15 @@ void fx_move(const World *w, int ms)
         case FXK_BLAST:                              /* thrown out fast, stopping soon, then rising */
             p->vx -= (p->vx * k250) >> 16; p->vz -= (p->vz * k250) >> 16; p->vy -= ((p->vy - 1000) * k250) >> 16;
             break;
+        case FXK_FIREFLY: {                          /* wandering slowly, each its own way */
+            uint32_t a = p->age + (uint32_t)i * 7919u;
+            p->vx = fx_sin((uint16_t)(a * 13)) * 2 / 5; p->vz = fx_cos((uint16_t)(a * 11)) * 2 / 5; p->vy = fx_sin((uint16_t)(a * 23)) / 4;
+            break;
+        }
+        case FXK_LEAF:                               /* swaying down; vy 0: it lies on the ground */
+            p->vx = p->vy ? fx_sin((uint16_t)(p->age * 30 + i * 9973)) * 2 / 3 + 500 : 0;
+            p->vz = p->vy ? fx_cos((uint16_t)(p->age * 25 + i * 6131)) / 2 : 0;
+            break;
         default:                                     /* flames and dust: slow */
             break;
         }
@@ -455,6 +519,15 @@ void fx_move(const World *w, int ms)
             if (p->kind == FXK_DROP && p->vy < 0 && BLOCKS[world_get(w, fx_floor(nx), fx_floor(ny), fx_floor(nz))].liquid) {
                 p->life = 0;
                 continue;
+            }
+        }
+        if (p->kind == FXK_FIREFLY && world_get(w, fx_floor(nx), fx_floor(ny), fx_floor(nz)) != B_AIR) continue;   /* it turns back */
+        if (p->kind == FXK_LEAF && p->vy) {
+            if (solid_at(w, nx, p->y, nz)) { nx = p->x; nz = p->z; }
+            if (solid_at(w, nx, ny, nz) || BLOCKS[world_get(w, fx_floor(nx), fx_floor(ny), fx_floor(nz))].liquid) {   /* down: it lies a moment, and fades */
+                ny = FXI(fx_floor(ny) + 1) + (solid_at(w, nx, ny, nz) ? 90 : -400);
+                p->vy = 0;
+                if (p->life > p->age + 2400) p->life = (uint16_t)(p->age + 2400);
             }
         }
         p->x = nx; p->y = ny; p->z = nz;
@@ -488,8 +561,19 @@ int fx_particle_quads(const Scene *s, int most, FxQuad out[])
         else if (p->kind == FXK_FLAME) h -= h * p->age / p->life / 2;   /* flames shrink */
         /* 32-bit products (d within 48 blocks, h under a block, the axes at most 1): the DSi's Thumb code has no 64-bit multiply */
         if (((d[0] >> 4) * F[0] + (d[1] >> 4) * F[1] + (d[2] >> 4) * F[2]) >> 8 < -h) continue;   /* behind the eye */
+        a = 31;
+        if (p->kind == FXK_FIREFLY) {                /* 2.0: it lights up and goes dark, about every two seconds */
+            a = fx_sin((uint16_t)((p->age + (uint32_t)k * 4177u) * 33)) * 40 / 4096;
+            if (a < 2) continue;
+            if (a > 31) a = 31;
+        }
         o = &out[n++];
         rx = (R[0] * h) >> 12; rz = (R[2] * h) >> 12;
+        if (p->kind == FXK_LEAF && p->vy) {          /* 2.0: turning over as it falls */
+            int turn = fx_cos((uint16_t)(p->age * 45 + k * 9973));
+            turn = 1000 + (turn < 0 ? -turn : turn) * 3 / 4;
+            rx = (rx * turn) >> 12; rz = (rz * turn) >> 12;
+        }
         ux = (U[0] * h) >> 12; uy = (U[1] * h) >> 12; uz = (U[2] * h) >> 12;
         for (c = 0; c < 4; c++) {
             gx = (c == 1 || c == 2) ? 1 : -1;
@@ -499,13 +583,12 @@ int fx_particle_quads(const Scene *s, int most, FxQuad out[])
             o->q[c][2] = d[2] + gx * rz + gy * uz;
         }
         o->col = p->col;
-        a = 31;
         if (p->kind == FXK_SMOKE) a = 22 * (p->life - p->age) / p->life;
         else if (p->kind == FXK_BLAST) a = 28 * (p->life - p->age) / p->life;
         else if (p->kind == FXK_DROP) a = 24;
-        else if (p->age * 4 > p->life * 3) a = 31 * (p->life - p->age) * 4 / p->life;   /* the rest fade at the end */
+        else if (p->kind != FXK_FIREFLY && p->age * 4 > p->life * 3) a = 31 * (p->life - p->age) * 4 / p->life;   /* the rest fade at the end */
         o->alpha = (uint8_t)(a < 1 ? 1 : a);
-        if (p->kind == FXK_FLAME || p->kind == FXK_DUST || p->kind == FXK_SPARK)
+        if (p->kind == FXK_FLAME || p->kind == FXK_DUST || p->kind == FXK_SPARK || p->kind == FXK_FIREFLY)
             o->light = 15;                           /* flames, redstone and lava sparks glow */
         else {
             int l = world_light(s->w, fx_floor(p->x), fx_floor(p->y), fx_floor(p->z));
