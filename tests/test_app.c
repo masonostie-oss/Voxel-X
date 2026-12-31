@@ -3268,13 +3268,13 @@ static void test_island199_app(const Platform *p)
     tap(150, 33);                                    /* Create tutorial map */
     load_world();
     CHECK(s->limited == EDGE_KIND_ISLAND);
-    CHECK(fx_floor(s->pl.x) == 8 && fx_floor(s->pl.y) == 80 && fx_floor(s->pl.z) == 4);
+    CHECK(fx_floor(s->pl.x) == 8 && fx_floor(s->pl.y) == 80 && fx_floor(s->pl.z) == 6);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_SIGN && sign_numbered(&s->ent[i]) >= 0) {
         n++;
         for (k = 0; k < SIGN_LINES; k++) CHECK(sign_line(&s->ent[i], k, line) <= SIGN_COLS && !strchr(line, '{'));
         if (sign_numbered(&s->ent[i]) == 0) { sign_line(&s->ent[i], 0, line); CHECK(!strcmp(line, is_ds ? "D-pad: walk" : "WASD: walk")); sign_line(&s->ent[i], 3, line); CHECK(!strcmp(line, "Then go outside")); }
     }
-    CHECK(n == 19);
+    CHECK(n == 18);
     all = app_stats(1); walked = all->gen[SG_WALK];
     { Input in; memset(&in, 0, sizeof(in)); in.held = K_UP; for (i = 0; i < 60; i++) frame(&in); }
     CHECK(app_stats(1)->gen[SG_WALK] == walked && app_stats(0)->gen[SG_WALK] > 0);   /* its steps are not in every world's */
