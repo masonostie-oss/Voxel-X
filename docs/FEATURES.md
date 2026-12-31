@@ -3,6 +3,10 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); known problems are in the [project guide](Voxel-X_Project_Guide.md), and the plan is in the [change log](../CHANGELOG.md).
 
+## 2.0, being finished
+- **Held things** (app/held.c): `HOLDS` has a row for each kind (pick, shovel, saw, sword, bow, rod, shears, upright, thing, block): the grip on its picture, its turn, and its place in your view and on your arm. `held_shape(item, place)` gives the faces for your view, your body, the ground and a drawn bow, kept until the item changes; both platforms only draw them. The PC makes pictures solid. `body_rod_tip` is where the fishing line starts. A tool's picture has its handle at the lower left and its working side at the lower right, a bow its wood there: test_app checks it in every look.
+- **Chests** (`SHAPE_CHEST`, core/mesh.c): 14 sixteenths each way, not opaque. `chest_box` is the one box for bumping, standing, aiming, outline and cracks, and reaches the cell's edge toward the other half (`chest_pair`). Mesh quads with a chest's picture and `QUAD_FINE` go through `chest_corners`, not `quad_corners`; the upper bits of `face` say which half and part. A chest's picture shows dots 1 to 14 (sides 2 down), and dots 5 to 11 must be plain: they run on where two halves meet. The latch is five faces on the PC, one on the DSi. REPLAY_VERSION 31.
+
 ## Voxel X 1.9.8, the rebuild: numbers for the whole
 - **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick F024DA1B, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
 - **DSi:** the program is 3,273 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.

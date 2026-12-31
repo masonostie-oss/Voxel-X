@@ -139,9 +139,9 @@ void body_rod_tip(const Scene *s, fx32 tip[3])
     int k, out = s->body.on;
     if (out) body_held(s, &b); else h = held_shape(s->held, HELD_EYE);
     if (!h->flat) { tip[0] = 1200; tip[1] = -900; tip[2] = -2900; return; }
-    for (k = 0; k < 3; k++) {                         /* dot 13.5, 1.5 of its picture, from the lower left corner */
+    for (k = 0; k < 3; k++) {                         /* dot 12.5, 3 of its picture, from the lower left corner */
         const HeldQuad *q = &h->q[0];
-        tip[k] = q->q[0][k] + (q->q[1][k] - q->q[0][k]) * 27 / 32 + (q->q[3][k] - q->q[0][k]) * 29 / 32;
+        tip[k] = q->q[0][k] + (q->q[1][k] - q->q[0][k]) * 25 / 32 + (q->q[3][k] - q->q[0][k]) * 26 / 32;
     }
     if (!out) {                                       /* as the renderers turn the hand */
         turned(&tip[0], &tip[1], s->pose.turn[2]);

@@ -4,6 +4,16 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 2.0, being finished
+**What you hold**
+- **Tools and weapons face the right way:** a pickaxe's point, a shovel's and a sword's tip and a saw's teeth lead, and your hand closes on the handle, in your own view and on you seen from outside, on both machines.
+- **The bow** stands up with its wood ahead and its string toward you, at rest and drawn. The fishing line leaves from the rod's tip.
+- **Everything has its own shape:** torches, flowers, ladders, levers, doors and signs look like themselves in your hand and on the ground, not like small blocks, and food, buckets and maps are whole in view.
+
+**Chests**
+- **A little smaller than a block,** with thin edges, iron corners and a latch that stands out, in all three looks. You see what is behind one, light goes round it, and you can walk up to its side and stand on its lid.
+- **A large chest is one long chest,** with one latch and one lid.
+
 ### 1.9.8, the rebuild (2026-12-30)
 New tools, armor, ores, land, creatures and places, and a second look at everything you see, hold and hit.
 - **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from earlier versions don't play in 1.9.8.
