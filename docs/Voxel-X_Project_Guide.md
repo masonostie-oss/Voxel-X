@@ -2,12 +2,12 @@
 
 This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renamed Voxel-X for 0.3; on screen it is "Voxel X". The history sections (5, 6) keep the old names where they describe that time.
 
-Started 2026-12-15 for Mason (Ostie Works), status brought up to 1.9 on 2026-12-31. This is the hand-off document: what the project is, what exists, what has been proven and what is unfinished. Sections 1 to 3 and 7 are kept current, and section 4 marks its older parts. Sections 5, 6, 8, 9 and 12 are the record of how it got here, kept as they were written. What comes next is in [`CHANGELOG.md`](../CHANGELOG.md).
+Started 2026-12-15 for Mason (Ostie Works), status brought up to 1.9.7 on 2026-12-31. This is the hand-off document: what the project is, what exists, what has been proven and what is unfinished. Sections 1 to 3 and 7 are kept current, and section 4 marks its older parts. Sections 5, 6, 8, 9 and 12 are the record of how it got here, kept as they were written. What comes next is in [`CHANGELOG.md`](../CHANGELOG.md).
 
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, nine big releases, 2.0 to 10.0, each built through point versions (1.1 to 1.9, then 2.0), up to Minecraft Java 26.4 (see the plan doc).
-- **Current version**: 1.9 (speed) is on main (merged 2026-12-30). The last public release is v1.0 (2026-12-24); the next one is 2.0. Two-player co-op comes in 5.0.
+- **Current version**: 1.9.7 (texture packs) is on main (merged 2026-12-30). The last public release is v1.0 (2026-12-24); the next one is 2.0. Two-player co-op comes in 5.0.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and all 44 lands work and are tested on a PC, and GitHub builds and tests every push. Mason has played each version on his DSi and PC along the way (he said so on 2026-12-23); the play tests are his. What was never measured is listed in section 7 under "Not measured on hardware".
 
@@ -91,6 +91,7 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.8.1 (fix) | Leaf litter and wildflowers no longer make their block look see-through | On main |
 | 1.8.5 | What 1.8 left out: the Vampire's glowing eyes, a bed in igloos | On main |
 | 1.9 | Speed: ready-made draw lists on the DSi, new land made in small steps, a spread-out autosave, one DSi profile at 24 blocks, Frame pace, Far pictures, Most frames and Small plants settings, no limit on chests and the rest, the speed test in Settings; DATA_VERSION 22. On a DSi at 24 blocks: walking 41 frames a second, running 50, flying 33 to 36 | On main (1d7dcda) |
+| 1.9.7 | Texture packs: the Voxel X, Classic and Retro looks, your own packs from a folder or a .zip, a starter pack, Save for DSi | On main (ff7a3a4) |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
