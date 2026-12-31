@@ -324,6 +324,27 @@ static void ambient_at(const World *w, int32_t x, int32_t y, int32_t z, int e)
     }
 }
 
+void fx_crumbs(const World *w, const Sim *s, item_t it, int level)
+{
+    static uint16_t px[256];
+    const Player *pl = &s->pl;
+    uint16_t up = (uint16_t)pl->pitch;
+    fx32 cp = fx_cos(up), x = pl->x + fx_mul(fx_mul(fx_sin(pl->yaw), cp), 1800), y = pl->y + EYE_H + fx_mul(fx_sin(up), 1800) - 700,
+         z = pl->z + fx_mul(fx_mul(fx_cos(pl->yaw), cp), 1800);
+    int k, i;
+    (void)w;
+    set_level(level);
+    if (level == FX_OFF || it < I_STICK || it >= I_END) return;
+    pack_icon(it, px);
+    for (k = many(9, level); k > 0; k--) {
+        uint16_t c = COL(20, 14, 8);
+        Part *p;
+        for (i = 0; i < 8; i++) { uint16_t t = px[(4 + rr(8)) * 16 + 4 + rr(8)]; if (t & 0x8000) { c = t; break; } }
+        p = spawn(FXK_BIT, x + rf(-500, 500), y + rf(-300, 300), z + rf(-500, 500), 350 + rr(300), 1 + rr(2), c);
+        p->vx = rf(-1500, 1500); p->vz = rf(-1500, 1500); p->vy = rf(500, 3500);
+    }
+}
+
 void fx_tick(const World *w, const Sim *s, int level)
 {
     const Player *pl = &s->pl;

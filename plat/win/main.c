@@ -10,6 +10,7 @@
 #include "../../app/app.h"
 #include "../../app/font.h"
 #include "../../app/pano.h"
+#include "../../app/move.h"
 #include "../../app/pack.h"
 #include "../../app/audio.h"
 #include <mmsystem.h>
@@ -488,6 +489,7 @@ static void box16(const MobBox *b, float r, float g, float bl, float light)
     }
 }
 
+#include "skin_gl.h"                                /* 1.9.8: painted creatures */
 static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
 {
     static const MobBox STICK = { -1, -1, -5, 1, 1, 5, 18, 13, 7, 0 };
@@ -508,6 +510,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
         glTranslatef(m->b.x / 4096.0f - ex, m->b.y / 4096.0f - ey, m->b.z / 4096.0f - ez);
         glRotatef(m->b.yaw * 360.0f / 65536.0f, 0, 1, 0);
         if (scale > 1) glScalef((float)scale, (float)scale, (float)scale);   /* big slimes */
+        if (skin_draw(m, sc->poses ? &sc->poses[i] : NULL, light)) { glPopMatrix(); continue; }   /* 1.9.8 */
         glBegin(GL_QUADS);
         for (j = 0; j < n; j++) {
             float r = bx[j].r / 31.0f, g = bx[j].g / 31.0f, b = bx[j].b / 31.0f;
@@ -792,6 +795,8 @@ static void draw_signs(const Scene *sc, float ex, float ey, float ez)
     glColor3f(1, 1, 1);
 }
 
+#include "move_gl.h"                    /* 1.9.8 */
+
 /* 0.7.3: the player's own hand at the bottom right, holding a block as a small cube, an item as its picture, or bare.
  * It swings forward when the player hits or places. Drawn last, over everything, so a wall never cuts into it */
 static void draw_hand(const Scene *sc)
@@ -813,7 +818,8 @@ static void draw_hand(const Scene *sc)
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
     glLoadIdentity();
-    glTranslatef(0.56f - 0.25f * s1, -0.52f + 0.12f * s2, -0.72f - 0.2f * s1);
+    glTranslatef(0.56f - 0.25f * s1 + sc->hand[0] / 4096.0f, -0.52f + 0.12f * s2 + sc->hand[1] / 4096.0f,
+                 -0.72f - 0.2f * s1 + sc->hand[2] / 4096.0f);   /* 1.9.8: hand */
     glRotatef(-40.0f * s1, 1, 0, 0);
     if (t >= 0) {                                        /* a block */
         glEnable(GL_TEXTURE_2D);
@@ -856,7 +862,7 @@ static void draw_hand(const Scene *sc)
                 stub_of = sc->held;
                 stub_rev = pack_rev();
             }
-        } else glBindTexture(GL_TEXTURE_2D, icon_tex[sc->held - I_STICK]);
+        } else glBindTexture(GL_TEXTURE_2D, sc->pull ? bow_tex(sc->pull) : icon_tex[sc->held - I_STICK]);   /* 1.9.8: pull */
         glRotatef(-20.0f, 0, 1, 0);
         glColor3f(b, b, b);
         glBegin(GL_QUADS);
@@ -1071,7 +1077,9 @@ static void draw_world(const Scene *sc, int *quads)
         cache_ok[id] = 1;
         if (fresh) { visible[n++] = id; *quads += s->quads; }
     }
+    flow_show(sc);                                      /* 1.9.8 */
     for (pass = 0; pass < 2; pass++) {
+        if (pass) draw_moving(sc);                      /* 1.9.8: doors and lids, before the water */
         if (pass) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE); }
         for (i = 0; i < n; i++) {
             Column *c = &w->cols[ID_COL(visible[i])];

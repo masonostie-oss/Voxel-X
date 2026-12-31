@@ -431,6 +431,8 @@ static inline int quad_cover(const Quad *q) { return (q->face & 7) == 2 && IS_CO
 #define QUAD_LEAN  16
 #define QUAD_LEAN_SHIFT 5
 #define QUAD_LEAN_Q 2
+/* 1.9.8: a door's side, its picture turned left to right, so the handle is always at the edge away from the hinge */
+#define QUAD_MIRROR 128
 #define QUAD_FACE(q) ((q)->face & 7)
 #define QUADS_PER_CHUNK 32
 typedef struct MeshChunk {
@@ -495,6 +497,7 @@ typedef struct { int32_t x, z; int16_t y; uint8_t level; } LightNode;   /* 1.2.2
 #endif
 typedef struct { LightNode n[LIGHT_Q]; uint32_t head, tail; } LightQueue;
 
+#define MESH_OUT 12                   /* 1.9.8 */
 typedef struct Save Save;
 typedef struct LightJob LightJob;     /* 0.9.4: a new column's light, worked out in steps (light.c) */
 typedef struct World {
@@ -542,6 +545,9 @@ typedef struct World {
     int8_t   deep_sy;
     int32_t  deep_cx, deep_cz;
     Park     park;                    /* 1.8.1: creatures waiting far away, and the columns whose herd came */
+    /* 1.9.8: blocks the mesh leaves out while they are drawn moving (app/move.c); the world itself never changes for them */
+    struct { int32_t x, y, z; } out[MESH_OUT];
+    int      out_n;
 } World;
 
 size_t world_mem_size(int radius, int chunks);
@@ -571,6 +577,15 @@ bid_t   world_get(const World *w, int32_t x, int32_t y, int32_t z);
 uint8_t world_light(const World *w, int32_t x, int32_t y, int32_t z); /* sky<<4 | block */
 int     world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id);
 int     world_mesh_step(World *w, int max_sections); /* returns sections still dirty */
+int     world_leave_out(World *w, int32_t x, int32_t y, int32_t z, int on);   /* 1.9.8: the mesh skips this block (on 1), or no
+                                       * longer does; meshes are made again by the caller's own change, world_remesh or mesh_put_back.
+                                       * 0: no room for one more */
+void    world_remesh(World *w, int32_t x, int32_t y, int32_t z);   /* 1.9.8: the sections this block shows in are out of date */
+int     world_mesh_clean(const World *w, int32_t x, int32_t y, int32_t z);   /* 1.9.8: its section's mesh is up to date */
+int     mesh_put_back(World *w, int32_t x, int32_t y, int32_t z);   /* 1.9.8: a left-out block's own faces added to its section's
+                                       * mesh, without making the mesh again. 0: that mesh is out of date anyway, or not loaded */
+int     door_mirrored(bid_t id);      /* 1.9.8: this state of a door is drawn with QUAD_MIRROR */
+uint8_t mesh_light(const World *w, uint8_t l);   /* 1.9.8: a light as the mesh keeps it (fewer levels on small screens) */
 int     world_mesh_near(World *w, int max_sections); /* 0.7.5: only the 3 x 3 columns around the centre */
 /* 0.7.5: which sections the eye can see into, walking out from its own section through open blocks
  * (cave culling). Render-only: the game itself never reads it. */
@@ -1186,6 +1201,7 @@ void     sim_init(Sim *s, int creative);
 int      sim_ready(const World *w, const Sim *s);
 /* returns SIM_EV_* bits; SIM_EV_STALL (nothing changed) if the terrain is not there yet */
 uint32_t sim_step(World *w, Sim *s, const SimIn *in);
+int      mob_after_player(const Sim *s, const Mob *m);   /* 1.9.8: it goes for the player when near enough; for drawing */
 uint32_t sim_digest(const Sim *s);    /* hash + player + inventory + health, time and block entities */
 uint32_t sim_selftest(World *w);      /* scripted run, same number on every platform */
 uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optionally recorded to a file */

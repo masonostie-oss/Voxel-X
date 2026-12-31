@@ -4,6 +4,15 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.8, things that move (built on its own branch, not on main yet)
+- **Water, lava, fire and portals move:** water runs, lava folds slowly, flames grow and sink, and a portal winds. Each step is made by the game from the block's own picture.
+- **Doors, trapdoors and gates swing** in a fifth of a second. You can walk through at once. One turned back halfway swings back from where it is.
+- **A chest's lid opens** before its screen does and comes down after, both halves of a large chest together. With a solid block on top it opens as before.
+- **The bow** has its string: slack after a shot, then drawn back in three steps as the next arrow gets ready.
+- **Your hand and the camera,** only with View bobbing on (Settings, Video): what you hold dips when you change it, food goes up to your mouth with crumbs, and landing dips the view a little, more from higher.
+- **Creatures move:** heads turn to look at you, animals now and then and monsters all the time they're after you. Monsters' arms hang by their sides until they come for you, go up when they're about to hit and come down with the blow. Tails sway, a tamed wolf's wags, ears flick, and a falling hen flaps. (On a second branch, joined with the painted creatures.)
+- **Fixed:** half the ways a door could stand had its handle at the hinge.
+- Only the pictures change: the game plays the same, so replays and worlds do too. On the DSi six doors or lids move at once at most, those within 20 blocks; more just change. The DSi program is 22 KB bigger.
 ### 1.9.7, texture packs (ready, waiting for a yes to join the game)
 - **A Texture packs page** in Settings, Graphics, on the PC and the DSi: pick how the whole game looks. It changes at once, in a world too, and the land behind the menus changes with it. The game remembers your pick.
 - **Three looks of its own:** Voxel X (the usual one), Classic (every picture as it was up to 1.9, kept for good) and Retro (8 x 8, drawn from scratch for every block and item in 36 colours, with a shape of its own for every ore).

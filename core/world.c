@@ -120,6 +120,7 @@ void world_reset(World *w, uint64_t seed, Save *save)
     w->lost_quads = w->lost_light = 0;
     w->damaged = w->newer = 0;
     w->part_on = 0; w->gs_on = 0;
+    w->out_n = 0;                                      /* 1.9.8 */
     w->pool_short = 0;
     w->deep_on = 0;
     w->eye_on = 0;                                     /* 1.6.5: set again by whoever plays it */
@@ -667,6 +668,33 @@ int world_set(World *w, int32_t x, int32_t y, int32_t z, bid_t id)
     dirty_around(w, c, x, y, z);
     if (!light_unchanged(w, c, x, y, z, id)) light_block_changed(w, x, y, z);
     return 1;
+}
+
+/* 1.9.8: things drawn moving */
+int world_leave_out(World *w, int32_t x, int32_t y, int32_t z, int on)
+{
+    int i;
+    for (i = 0; i < w->out_n; i++) if (w->out[i].x == x && w->out[i].y == y && w->out[i].z == z) {
+        if (!on) w->out[i] = w->out[--w->out_n];
+        return 1;
+    }
+    if (!on) return 1;
+    if (w->out_n >= MESH_OUT) return 0;
+    w->out[i].x = x; w->out[i].y = y; w->out[i].z = z;
+    w->out_n++;
+    return 1;
+}
+
+void world_remesh(World *w, int32_t x, int32_t y, int32_t z)
+{
+    Column *c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+    if (c && y >= W_Y0(w) && y < W_Y1(w)) dirty_around(w, c, x, y, z);
+}
+
+int world_mesh_clean(const World *w, int32_t x, int32_t y, int32_t z)
+{
+    const Column *c = world_column(w, floor_shift(x, 4), floor_shift(z, 4));
+    return c && y >= W_Y0(w) && y < W_Y1(w) && !c->sec[y >> 4]->dirty;
 }
 
 /* a column can be meshed once all four neighbours exist */

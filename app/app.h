@@ -105,10 +105,13 @@ typedef struct {
     int nether;                       /* 0.7: the eye is in the Nether: red haze, no sky */
     const Drop *drops;                /* DROP_MAX items on the ground; count 0 = empty */
     const Mob *mobs;                  /* MOB_MAX creatures; health 0 = empty (0.6) */
+    const struct MobPose *poses;      /* 1.9.8: and how each holds itself (core/skin.h); NULL: as they're made */
     const Arrow *arrows;              /* ARROW_MAX arrows in flight; age 0 = empty */
     const Fall *falls;                /* FALL_MAX falling sand and gravel; id 0 = empty (0.6.1) */
     item_t held;                      /* 0.7.3: what the hand holds, 0 = the bare hand */
     int held_worn;                    /* 1.6.5: and it is worn out: the hand holds its stub */
+    int pull;                         /* 1.9.8: a held bow: 1 its string slack, 2..4 drawn (bow_pixels); 0 anything else */
+    fx32 hand[3];                     /* 1.9.8: the hand moved from its place: right, up, back, in 1/4096 blocks */
     int swing;                        /* 0.7.3: how far through a swing the hand is, 0..4095; 0 = at rest */
     int fov;                          /* 0.7.4: field of view top to bottom, in degrees (the DSi keeps 70; 0.7.5: 20 zoomed) */
     int bright;                       /* 0.7.4: brightness, 0 moody, 1 normal, 2 bright */
@@ -307,6 +310,7 @@ void fx_reset(void);                      /* a world opened: no particles left f
 void fx_aim(const World *w, int32_t x, int32_t y, int32_t z);   /* the block the eye looks at (its bits when it breaks) */
 void fx_tick(const World *w, const Sim *s, int level);   /* after a Sim tick: its sound events and what moves */
 void fx_sound(const World *w, const SoundEv *e, int n, fx32 ex, fx32 ey, fx32 ez, int level);   /* the events alone */
+void fx_crumbs(const World *w, const Sim *s, item_t it, int level);   /* 1.9.8: bits of what is being eaten, by the mouth */
 void fx_move(const World *w, int ms);    /* each frame: the particles fly, fall and fade */
 int  fx_count(void);                      /* particles alive */
 int  fx_particle_quads(const Scene *s, int most, FxQuad out[]);
