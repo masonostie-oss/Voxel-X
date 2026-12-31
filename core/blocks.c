@@ -637,6 +637,7 @@ const Shape SHAPES[SHAPE_COUNT] = {
     { 2, { { 0, 1, 2, 1, 4, 4 }, { 3, 1, 2, 4, 4, 4 } } },
     { 2, { { 2, 1, 0, 4, 4, 1 }, { 2, 1, 3, 4, 4, 4 } } },
     { 2, { { 0, 1, 0, 2, 4, 1 }, { 0, 1, 3, 2, 4, 4 } } },
+    { 1, { { 0, 0, 0, 4, 4, 4 } } },   /* a chest: about this; chest_box has it to the sixteenth */
 };
 
 static const char *const FACING[4] = { "south", "north", "east", "west" };
@@ -1413,6 +1414,8 @@ void registry_init(void)
     if (STATE_COUNT != B_COUNT) return;
     BLOCKS[B_FURNACE].tex[4] = T_FURNACE_FRONT;
     BLOCKS[B_CHEST].tex[4] = T_CHEST_FRONT;
+    BLOCKS[B_CHEST].shape = BLOCKS[B_LOCKED_CHEST].shape = SHAPE_CHEST;   /* 2.0: smaller than its cell, so what is behind it shows and light passes */
+    BLOCKS[B_CHEST].opaque = BLOCKS[B_LOCKED_CHEST].opaque = 0;
     for (i = 0; i < sizeof(X) / sizeof(X[0]); i++) {
         BlockInfo *b = &BLOCKS[STATE_COUNT++];
         *b = BLOCKS[X[i].base];

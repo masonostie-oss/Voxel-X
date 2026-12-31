@@ -95,6 +95,91 @@ VX_HOT void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2])
     }
 }
 
+void box_face(int f, const int lo[3], const int hi[3], int mirror, int pos[4][3], uint8_t uv[4][2])
+{
+    const uint8_t *a = AXES[f];
+    int i;
+    for (i = 0; i < 4; i++) {
+        int k = FLIP[f] ? (4 - i) & 3 : i, u = (k == 1 || k == 2) ? hi[a[1]] : lo[a[1]], v = k >= 2 ? hi[a[2]] : lo[a[2]];
+        pos[i][a[0]] = f & 1 ? lo[a[0]] : hi[a[0]];
+        pos[i][a[1]] = u;
+        pos[i][a[2]] = v;
+        uv[i][0] = (uint8_t)(mirror && f != 2 && f != 3 ? 16 - u : u);
+        uv[i][1] = (uint8_t)(f == 2 || f == 3 ? v : 16 - v);
+    }
+}
+
+/* ---------------------------------------------------------------- 2.0: chests
+ * A chest's picture has its edges at dots 1 and 14 and plain boards between. The half of a large chest is a dot longer
+ * than a whole one, so its long faces are drawn in two: from its end to the middle as they are, and from there to its
+ * other half with the plain boards (dots CHEST_RUN on), so no edge shows where the halves meet */
+#define CHEST_RUN 5
+static const uint8_t CHEST_TO[5] = { 6, 1, 0, 5, 4 };   /* CHEST_PAIR_*: the face toward the other half */
+void chest_box(int join, uint8_t b[6])
+{
+    b[0] = b[2] = 1; b[1] = 0; b[3] = b[5] = 15; b[4] = 14;
+    if (join == CHEST_PAIR_WEST) b[0] = 0;
+    else if (join == CHEST_PAIR_EAST) b[3] = 16;
+    else if (join == CHEST_PAIR_NORTH) b[2] = 0;
+    else if (join == CHEST_PAIR_SOUTH) b[5] = 16;
+}
+
+int chest_part(int f, const int lo[3], const int hi[3], int join, int part, int pos[4][3], uint8_t uv[4][2])
+{
+    int a = join <= CHEST_PAIR_EAST ? 0 : 2, l[3], h[3], cut, plain, i;
+    if (f == CHEST_TO[join] || (part && (!join || AXES[f][0] == a))) return 0;
+    for (i = 0; i < 3; i++) { l[i] = lo[i]; h[i] = hi[i]; }
+    if (!join || AXES[f][0] == a) { box_face(f, l, h, 0, pos, uv); return 1; }
+    if (join == CHEST_PAIR_EAST || join == CHEST_PAIR_SOUTH) { cut = 9; plain = part; }
+    else { cut = 7; plain = !part; }
+    if (part) { if (l[a] < cut) l[a] = cut; }
+    else if (h[a] > cut) h[a] = cut;
+    if (l[a] >= h[a]) return 0;
+    box_face(f, l, h, 0, pos, uv);
+    if (plain) for (i = 0; i < 4; i++) {
+        uint8_t *u = &uv[i][(f == 2 || f == 3) && a == 2];
+        *u = (uint8_t)(*u + CHEST_RUN - (part ? cut : 0));
+    }
+    return 1;
+}
+
+int chest_latch(int f, int front, int join, int pos[4][3], uint8_t uv[4][2])
+{
+    int a = front < 2 ? 2 : 0, d = 2 - a, l[3], h[3], i, to = CHEST_TO[join];
+    if (join && (to < 2 ? 0 : 2) == d) { if (to == front) return 0; join = 0; to = 6; }   /* a half that looks at the other, or away from it */
+    if (f == (front ^ 1) || f == to) return 0;
+    l[1] = CHEST_LID - 2; h[1] = CHEST_LID + 2;
+    l[d] = front & 1 ? 0 : 15; h[d] = l[d] + 1;
+    l[a] = !join ? 6 : to & 1 ? 0 : 14; h[a] = !join ? 10 : l[a] + 2;
+    box_face(f, l, h, 0, pos, uv);
+    for (i = 0; i < 4; i++) {                         /* its picture is the middle of the chest's front */
+        int along = pos[i][a] + (!join ? 0 : to & 1 ? 8 : -8), deep = pos[i][d] - l[d];
+        uv[i][0] = (uint8_t)(f >> 1 == a >> 1 ? 6 + deep : along);
+        uv[i][1] = (uint8_t)(f == 2 || f == 3 ? 4 + deep : 16 - pos[i][1]);
+    }
+    return 1;
+}
+
+static const uint8_t CHEST_FRONTS[4] = { 0, 1, 4, 5 };
+/* a chest quad's upper four bits: on a body face 0, or 1 + (join - 1) * 2 + part; on the latch its front and which half */
+void chest_corners(const Quad *q, uint16_t pos[4][3], uint8_t uv[4][2])
+{
+    int f = QUAD_FACE(q), n = q->face >> 4, p[4][3], i, k, c[3];
+    c[0] = q->x; c[1] = q->y; c[2] = q->z;
+    if (!(f & 1)) c[f >> 1] -= 4;                     /* back from the far side's plane to the cell's corner */
+    if (QUAD_TEX(q) == T_CHEST_FRONT) {
+        static const uint8_t J[2][3] = { { CHEST_PAIR_NONE, CHEST_PAIR_SOUTH, CHEST_PAIR_NORTH }, { CHEST_PAIR_NONE, CHEST_PAIR_EAST, CHEST_PAIR_WEST } };
+        chest_latch(f, CHEST_FRONTS[n & 3], J[(n & 3) >> 1][n >> 2], p, uv);
+    } else {
+        uint8_t b[6];
+        int join = n ? (n + 1) >> 1 : 0, lo[3], hi[3];
+        chest_box(join, b);
+        for (i = 0; i < 3; i++) { lo[i] = b[i]; hi[i] = b[3 + i]; }
+        chest_part(f, lo, hi, join, n ? (n - 1) & 1 : 0, p, uv);
+    }
+    for (i = 0; i < 4; i++) for (k = 0; k < 3; k++) pos[i][k] = (uint16_t)(c[k] * 4 + p[i][k]);
+}
+
 /* fewer light levels merge into bigger quads (lean mesh, for the DS) */
 /* a mesh key: a face is here, it is the top of thin snow, its light, its texture */
 #define KEY_ON   0x80000u
@@ -186,6 +271,39 @@ static uint32_t mesh_serial;            /* never repeats, even across worlds (1.
 uint8_t mesh_light(const World *w, uint8_t l) { return w->lean_mesh ? (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15)) : l; }
 static uint8_t cell_light(const World *w, uint8_t l) { return mesh_light(w, l); }   /* 1.7.7: a plant cell's light as the mesh keeps it */
 
+/* 2.0: a chest's faces, and its latch's. All but the bottom are inside its cell, so they always show */
+static void chest_quads(World *w, SecSlot *s, const bid_t *blk, int p, int x, int y, int z, uint8_t l)
+{
+    static const int16_t BESIDE[4] = { -1, 1, -18, 18 };   /* CHEST_PAIR_WEST and on */
+    const BlockInfo *bi = &BLOCKS[blk[p]];
+    int f, k, join = 0, front = 4, i, along, pos[4][3];
+    uint8_t uv[4][2], b[6];
+    int lo[3], hi[3];
+    Quad q;
+    if (state_base(blk[p]) == B_CHEST) for (k = 0; k < 4 && !join; k++) if (state_base(blk[p + BESIDE[k]]) == B_CHEST) join = 1 + k;
+    for (f = 0; f < 6; f++) if (bi->tex[f] == T_CHEST_FRONT) front = f;
+    along = !join || (CHEST_TO[join] < 2) == (front < 2) ? 0 : CHEST_TO[join] & 1 ? 2 : 1;   /* the latch: whole, or half toward the high or the low side */
+    chest_box(join, b);
+    for (i = 0; i < 3; i++) { lo[i] = b[i]; hi[i] = b[3 + i]; }
+    q.light = l;
+    for (f = 0; f < 6; f++) {
+        q.x = (uint8_t)(x * 4 + (f == 0 ? 4 : 0)); q.y = (uint8_t)(y * 4 + (f == 2 ? 4 : 0)); q.z = (uint8_t)(z * 4 + (f == 4 ? 4 : 0));
+        if (f != 3 || !BLOCKS[blk[p - 324]].opaque) for (k = 0; k < 2; k++) {
+            if (!chest_part(f, lo, hi, join, k, pos, uv)) continue;
+            q.w = q.h = 4;
+            q.face = (uint8_t)(f | QUAD_FINE | (join ? 1 + (join - 1) * 2 + k : 0) << 4);
+            quad_tex_set(&q, f == 2 || f == 3 ? T_CHEST_TOP : T_CHEST_SIDE);
+            emit(w, s, q);
+        }
+        if ((f == front || !w->lean_mesh) && chest_latch(f, front, join, pos, uv)) {   /* small screens: its face only */
+            q.w = q.h = 4;
+            q.face = (uint8_t)(f | QUAD_FINE | ((front < 2 ? front : front - 2) | along << 2) << 4);
+            quad_tex_set(&q, T_CHEST_FRONT);
+            emit(w, s, q);
+        }
+    }
+}
+
 static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *lit, const uint32_t shp[18][18])
 {
     static const int STRIDE[3] = { 1, 18 * 18, 18 };
@@ -208,6 +326,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
         l = lit[p];
         if (bi->emit) l |= GLOW_LV(bi->emit);
         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
+        if (bi->shape == SHAPE_CHEST) { chest_quads(w, s, blk, p, x, y, z, l); continue; }   /* 2.0 */
         cell[0] = x; cell[1] = y; cell[2] = z;
         run = 1;
         if (blk[p] == B_BAMBOO) {                       /* 1.7.7: a bamboo stem as one tall face a side, not one a block */

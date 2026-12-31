@@ -115,6 +115,7 @@ typedef struct {
     int16_t pitch;
     int has_target;
     int32_t tx, ty, tz;
+    uint8_t tbox[6];                      /* 2.0: the part of its cell to outline, in sixteenths (a chest is smaller) */
     int underground;                  /* eye sees no sky */
     int in_water;                     /* the eye is in a liquid: 1 water, 2 lava */
     int dark;                         /* 0 day .. 11 night: how far sky light is dimmed; -5 in the Nether, a floor of dim light */
@@ -178,7 +179,7 @@ int  app_icons(const AppIcon **list, const uint16_t (**under)[256]);   /* how ma
  * lit fully, +z 26 32nds, +x 20 32nds, with tex top, +x and +z), ICON_DOOR (tex top half, tex2 bottom half, in x 4..12 of
  * 16), ICON_SIGN, or 0 (a flat picture) */
 enum { ICON_FLAT, ICON_BOXES, ICON_DOOR, ICON_SIGN };
-typedef struct { int kind, n, tex_top, tex_x, tex_z, tex2; const uint8_t (*box)[6]; } IconGeom;
+typedef struct { int kind, n, tex_top, tex_x, tex_z, tex2, unit; const uint8_t (*box)[6]; } IconGeom;   /* unit: 4, or 16 for boxes in sixteenths (a chest) */
 int  app_icon_geom(int b, IconGeom *g);
 /* 1.2: the DSi's still scene behind the menus (plat/ds/title_pic.h, made by tools/title_pic.c): one 256-colour
  * picture in two parts, the top screen's 256 x 256 and the bottom one's 256 x 128 with rows two pixels tall */

@@ -75,7 +75,6 @@ void flow_pixels(int kind, int step, const uint16_t still[256], uint16_t out[256
 #define LID_UP     240
 #define LID_DOWN   200
 #define LID_TURN   13600                  /* a lid opens this far, 65536 a turn (75 degrees) */
-#define LID_Y      10                     /* its lower edge, in 1/16 blocks: where the picture's line is */
 enum { MV_NONE, MV_DOOR, MV_TRAP, MV_GATE, MV_LID };
 enum { MV_WAIT, MV_GO, MV_STAY };         /* its section's mesh still shows it; moving; a lid that stays up */
 typedef struct {
@@ -213,22 +212,6 @@ int move_lid_opening(void)
     return 0;
 }
 
-/* one face f of a box (1/16 blocks), its corners and texels as the mesh makes them (core/mesh.c, quad_corners) */
-void move_box_face(int f, const int lo[3], const int hi[3], int mirror, int pos[4][3], uint8_t uv[4][2])
-{
-    static const uint8_t AXES[6][3] = { {0,2,1}, {0,2,1}, {1,0,2}, {1,0,2}, {2,0,1}, {2,0,1} }, FLIP[6] = { 1, 0, 1, 0, 0, 1 };
-    const uint8_t *a = AXES[f];
-    int i;
-    for (i = 0; i < 4; i++) {
-        int k = FLIP[f] ? (4 - i) & 3 : i, u = (k == 1 || k == 2) ? hi[a[1]] : lo[a[1]], v = k >= 2 ? hi[a[2]] : lo[a[2]];
-        pos[i][a[0]] = f & 1 ? lo[a[0]] : hi[a[0]];
-        pos[i][a[1]] = u;
-        pos[i][a[2]] = v;
-        uv[i][0] = (uint8_t)(mirror && f != 2 && f != 3 ? 16 - u : u);
-        uv[i][1] = (uint8_t)(f == 2 || f == 3 ? v : 16 - v);
-    }
-}
-
 typedef struct {                          /* where a box is drawn: turned about a line along axis (0 x, 1 y, 2 z) */
     fx32 org[3];                          /* its block's corner from the eye */
     int axis; fx32 at[2];                 /* the line's place on the next two axes, 1/4096 blocks */
@@ -236,13 +219,14 @@ typedef struct {                          /* where a box is drawn: turned about 
 } Turn;
 typedef struct { MoveQuad *q; int n, most; } Out;
 
-static void put_face(Out *o, const Turn *t, int f, const int lo[3], const int hi[3], int mirror, int tex, uint8_t light, int dim)
+/* a face whose corners (1/16 blocks) and dots are known */
+static void put_quad(Out *o, const Turn *t, int f, int pos[4][3], uint8_t uv[4][2], int tex, uint8_t light, int dim)
 {
-    int pos[4][3], i, k;
+    int i, k;
     MoveQuad *m;
     if (o->n >= o->most) return;
     m = &o->q[o->n++];
-    move_box_face(f, lo, hi, mirror, pos, m->uv);
+    memcpy(m->uv, uv, sizeof(m->uv));
     for (i = 0; i < 4; i++) {
         fx32 p[3];
         for (k = 0; k < 3; k++) p[k] = pos[i][k] * 256;
@@ -255,6 +239,14 @@ static void put_face(Out *o, const Turn *t, int f, const int lo[3], const int hi
         for (k = 0; k < 3; k++) m->q[i][k] = t->org[k] + p[k];
     }
     m->tex = (uint16_t)tex; m->light = light; m->face = (uint8_t)f; m->dim = (uint8_t)dim;
+}
+
+static void put_face(Out *o, const Turn *t, int f, const int lo[3], const int hi[3], int mirror, int tex, uint8_t light, int dim)
+{
+    int pos[4][3];
+    uint8_t uv[4][2];
+    box_face(f, lo, hi, mirror, pos, uv);
+    put_quad(o, t, f, pos, uv, tex, light, dim);
 }
 
 static void turn_set(Turn *t, int angle) { t->sn = fx_sin((uint16_t)angle); t->cs = fx_cos((uint16_t)angle); if (!(angle & 65535)) t->sn = 0, t->cs = FX_ONE; }
@@ -321,44 +313,61 @@ static void put_swing(Out *o, Turn *t, const World *w, const Mover *m)
     }
 }
 
+/* 2.0: a face of a box of a chest, in the parts a large one has (core/mesh.c) */
+static void put_part(Out *o, const Turn *t, int f, const int lo[3], const int hi[3], int join, int tex, uint8_t light, int dim)
+{
+    int pos[4][3], k;
+    uint8_t uv[4][2];
+    for (k = 0; k < 2; k++) if (chest_part(f, lo, hi, join, k, pos, uv)) put_quad(o, t, f, pos, uv, tex, light, dim);
+}
+
 static void put_chest(Out *o, Turn *t, const World *w, const Mover *m)
 {
-    static const int8_t SIDE[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
-    static const uint8_t IN[4][7] = { { 0, 0, 2, 1, 1, LID_Y, 15 }, { 1, 15, 2, 1, 16, LID_Y, 15 },     /* the walls inside: */
-                                      { 4, 1, 2, 0, 15, LID_Y, 1 }, { 5, 1, 2, 15, 15, LID_Y, 16 } };   /* face, box */
-    static const uint8_t RIM[4][6] = { { 0, 0, 0, 1, LID_Y, 16 }, { 15, 0, 0, 16, LID_Y, 16 }, { 1, 0, 0, 15, LID_Y, 1 }, { 1, 0, 15, 15, LID_Y, 16 } };
     const BlockInfo *bi = &BLOCKS[m->id[0]];
-    uint8_t up = mesh_light(w, world_light(w, m->x, m->y + 1, m->z)), l[6];
-    int lo[3] = { 0, 0, 0 }, hi[3] = { 16, LID_Y, 16 }, front = 4, f, k, j, hid[6];
-    for (f = 0; f < 6; f++) {
-        int32_t x = m->x + SIDE[f][0], y = m->y + SIDE[f][1], z = m->z + SIDE[f][2];
-        hid[f] = BLOCKS[world_get(w, x, y, z)].opaque;
-        l[f] = hid[f] ? up : mesh_light(w, world_light(w, x, y, z));
-        if (bi->tex[f] == T_CHEST_FRONT) front = f;
-    }
+    uint8_t l = mesh_light(w, world_light(w, m->x, m->y, m->z)), up = mesh_light(w, world_light(w, m->x, m->y + 1, m->z)), b[6], uv[4][2];
+    int lo[3], hi[3], in[6], lo2[3], hi2[3], pos[4][3], front = 4, f, k, side, join = chest_pair(w, m->x, m->y, m->z);
+    if (BLOCKS[m->id[0]].emit) l = up = (uint8_t)(l | BLOCKS[m->id[0]].emit);
+    chest_box(join, b);
+    for (k = 0; k < 3; k++) { lo[k] = b[k]; hi[k] = b[3 + k]; }
+    for (k = 0; k < 6; k++) in[k] = b[k] == 0 || b[k] == 16 ? b[k] : k < 3 ? b[k] + 1 : b[k] - 1;   /* inside its walls, a dot thick; open to its other half */
+    in[1] = 2;
+    hi[1] = CHEST_LID;
+    for (f = 0; f < 6; f++) if (bi->tex[f] == T_CHEST_FRONT) front = f;
     t->sn = 0; t->cs = FX_ONE;
-    for (f = 0; f < 6; f++) if (f != 2 && !hid[f]) put_face(o, t, f, lo, hi, 0, bi->tex[f], l[f], 16);
-    for (k = 0; k < 4; k++) {
-        for (j = 0; j < 3; j++) { lo[j] = RIM[k][j]; hi[j] = RIM[k][3 + j]; }
-        put_face(o, t, 2, lo, hi, 0, bi->tex[2], up, 16);
-        for (j = 0; j < 3; j++) { lo[j] = IN[k][1 + j]; hi[j] = IN[k][4 + j]; }
-        put_face(o, t, IN[k][0], lo, hi, 0, bi->tex[2], up, 9);
+    for (f = 0; f < 6; f++) if (f != 2 && (f != 3 || !BLOCKS[world_get(w, m->x, m->y - 1, m->z)].opaque))
+        put_part(o, t, f, lo, hi, join, f == 3 ? T_CHEST_TOP : T_CHEST_SIDE, l, 16);
+    for (side = 0; side < 6; side++) {                              /* each wall: its rim, and its inside */
+        int a = side >> 1;
+        if (a == 1) continue;
+        for (k = 0; k < 3; k++) { lo2[k] = lo[k]; hi2[k] = hi[k]; }
+        if (a == 2) { lo2[0] = in[0]; hi2[0] = in[3]; }             /* the other two walls have the corners */
+        if (side & 1) hi2[a] = in[a]; else lo2[a] = in[3 + a];
+        if (lo2[a] >= hi2[a]) continue;                              /* no wall between the two halves */
+        put_part(o, t, 2, lo2, hi2, join, T_CHEST_TOP, l, 16);
+        lo2[1] = in[1];
+        if (a == 0) { lo2[2] = in[2]; hi2[2] = in[5]; }
+        if (join && a == (join <= CHEST_PAIR_EAST ? 0 : 2)) put_face(o, t, side ^ 1, lo2, hi2, 0, T_CHEST_TOP, l, 9);   /* the far end looks at the other half */
+        else put_part(o, t, side ^ 1, lo2, hi2, join, T_CHEST_TOP, l, 9);
     }
-    lo[0] = lo[2] = 1; hi[0] = hi[2] = 15; lo[1] = 0; hi[1] = 2;
-    put_face(o, t, 2, lo, hi, 0, bi->tex[2], up, 6);                 /* the bottom, in the dark */
+    for (k = 0; k < 3; k++) { lo2[k] = in[k]; hi2[k] = in[3 + k]; }
+    lo2[1] = 0; hi2[1] = 2;
+    put_part(o, t, 2, lo2, hi2, join, T_CHEST_TOP, l, 6);            /* the bottom, in the dark */
     /* the lid, turned about its back lower edge: axis (z, x) for a front along x, (x: y, z) for one along z */
-    lo[0] = lo[2] = 0; hi[0] = hi[2] = 16; lo[1] = LID_Y; hi[1] = 16;
+    lo[1] = CHEST_LID; hi[1] = b[4];
     {
-        int back = front == 0 || front == 4 ? 0 : 16, a = mv_at(m) * LID_TURN / 4096;
+        int back = front == 0 || front == 4 ? lo[front >> 1] : hi[front >> 1], a = mv_at(m) * LID_TURN / 4096;
         if (front < 2) {                                             /* about z: the next two axes are x, y */
-            t->axis = 2; t->at[0] = back * 256; t->at[1] = LID_Y * 256;
+            t->axis = 2; t->at[0] = back * 256; t->at[1] = CHEST_LID * 256;
             turn_set(t, front == 0 ? a : -a);
         } else {                                                     /* about x: y, z */
-            t->axis = 0; t->at[0] = LID_Y * 256; t->at[1] = back * 256;
+            t->axis = 0; t->at[0] = CHEST_LID * 256; t->at[1] = back * 256;
             turn_set(t, front == 4 ? -a : a);
         }
     }
-    for (f = 0; f < 6; f++) put_face(o, t, f, lo, hi, 0, bi->tex[f], l[f == 3 ? 2 : f], f == 3 ? 10 : 16);
+    for (f = 0; f < 6; f++) {
+        put_part(o, t, f, lo, hi, join, f == 2 || f == 3 ? T_CHEST_TOP : T_CHEST_SIDE, f == 2 ? up : l, f == 3 ? 10 : 16);
+        if ((f == front || !w->lean_mesh) && chest_latch(f, front, join, pos, uv)) put_quad(o, t, f, pos, uv, T_CHEST_FRONT, l, 16);
+    }
 }
 
 int move_quads(const Scene *s, const Frustum *view, int most, MoveQuad out[])

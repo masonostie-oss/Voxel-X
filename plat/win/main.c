@@ -349,6 +349,12 @@ static void compile(const World *w, const Column *col, int sy, const SecSlot *s,
             SmoothCorner sm[4];
             float lift;
             glColor3f(l, l, l);
+            if (IS_CHEST_TEX(t) && (q->face & QUAD_FINE)) {   /* 2.0: a chest, to the sixteenth */
+                uint16_t at[4][3];
+                chest_corners(q, at, uv);
+                for (k = 0; k < 4; k++) { glTexCoord2f(uv[k][0] / 16.0f, uv[k][1] / 16.0f); glVertex3f(at[k][0] / 16.0f, at[k][1] / 16.0f, at[k][2] / 16.0f); }
+                continue;
+            }
             quad_corners(q, pos, uv);
             lift = quad_cover(q) ? 1.0f / 64 : 0.0f;       /* 1.9: leaf litter and wildflowers just over the ground */
             tinted = tint_corners(col, t, pos, tc);         /* 0.9.6: grass and leaves take their biome's colour */
@@ -1142,15 +1148,15 @@ static void draw_world(const Scene *sc, int *quads)
     glDisable(GL_FOG);
 
     if (sc->has_target) {
-        float a = -0.003f, b = 1.003f;
+        float at[2][3];
         static const int edge[12][2] = { {0,1},{1,3},{3,2},{2,0},{4,5},{5,7},{7,6},{6,4},{0,4},{1,5},{2,6},{3,7} };
+        for (i = 0; i < 3; i++) { at[0][i] = sc->tbox[i] / 16.0f - 0.003f; at[1][i] = sc->tbox[3 + i] / 16.0f + 0.003f; }
         glColor3f(0.05f, 0.05f, 0.05f);
         glLineWidth(2.0f);
         glBegin(GL_LINES);
         for (i = 0; i < 24; i++) {
             int v = edge[i / 2][i % 2];
-            glVertex3f(sc->tx - ex + ((v & 1) ? b : a), sc->ty - ey + ((v & 2) ? b : a),
-                       sc->tz - ez + ((v & 4) ? b : a));
+            glVertex3f(sc->tx - ex + at[v & 1][0], sc->ty - ey + at[v >> 1 & 1][1], sc->tz - ez + at[v >> 2][2]);
         }
         glEnd();
     }
@@ -1332,7 +1338,7 @@ static void draw_sharp_icons(void)
         }
         for (b = 0; b < g.n; b++) {
             const uint8_t *bx = g.box[b];
-            float x0 = bx[0] / 4.0f, y0 = bx[1] / 4.0f, z0 = bx[2] / 4.0f, x1 = bx[3] / 4.0f, y1 = bx[4] / 4.0f, z1 = bx[5] / 4.0f;
+            float m = 1.0f / g.unit, x0 = bx[0] * m, y0 = bx[1] * m, z0 = bx[2] * m, x1 = bx[3] * m, y1 = bx[4] * m, z1 = bx[5] * m;
             glBindTexture(GL_TEXTURE_2D, tex[g.tex_top]);   /* the top, lit fully */
             sharp_colour(g.tex_top, 1.0f, dim);
             glBegin(GL_QUADS);

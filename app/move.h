@@ -34,7 +34,6 @@ void move_sounds(World *w, const Sim *s); /* after a tick: what its sounds say h
 void move_frame(World *w, const Sim *s, int ms);   /* each frame, before the meshes are made */
 int  move_lid_opening(void);              /* a chest's lid is on its way up: its screen waits */
 int  move_count(void);                    /* for the tests: how many move now */
-void move_box_face(int f, const int lo[3], const int hi[3], int mirror, int pos[4][3], uint8_t uv[4][2]);   /* one face of a box in 1/16 blocks */
 int  move_quads(const Scene *s, const Frustum *view, int most, MoveQuad out[]);   /* view may be NULL */
 
 /* ---- the hand: the bow's string, food to the mouth, changing what it holds, and the dip on landing */

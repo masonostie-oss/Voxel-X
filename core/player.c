@@ -20,11 +20,11 @@ static const Shape FENCE_BOX = { 1, { { 0, 0, 0, 4, 6, 4 }, { 0, 0, 0, 0, 0, 0 }
  * direction. While loose is set, the boxes that hold the body at lx, ly, lz are let through; every other one still stops it */
 static int loose, may_loose;   /* may_loose: a walking body (not a boat, a cart or a falling block) is being moved */
 static fx32 lx, ly, lz;
-static int in_box(int32_t i, int32_t j, int32_t k, const uint8_t *q, fx32 x, fx32 y, fx32 z)
+static int in_box(int32_t i, int32_t j, int32_t k, const uint8_t *q, int unit, fx32 x, fx32 y, fx32 z)   /* unit: q's in 1/4096 blocks */
 {
-    return x - box_hw < FXI(i) + q[3] * 1024 && x + box_hw > FXI(i) + q[0] * 1024 &&
-           y < FXI(j) + q[4] * 1024 && y + box_h > FXI(j) + q[1] * 1024 &&
-           z - box_hw < FXI(k) + q[5] * 1024 && z + box_hw > FXI(k) + q[2] * 1024;
+    return x - box_hw < FXI(i) + q[3] * unit && x + box_hw > FXI(i) + q[0] * unit &&
+           y < FXI(j) + q[4] * unit && y + box_h > FXI(j) + q[1] * unit &&
+           z - box_hw < FXI(k) + q[5] * unit && z + box_hw > FXI(k) + q[2] * unit;
 }
 
 static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
@@ -46,12 +46,12 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
         }
         uint8_t corner[3][6];
         const uint8_t (*bx)[6];
-        int nb;
+        int nb, unit = 1024;
         if (b->shape == SHAPE_FENCE || b->shape == SHAPE_WALL || b->shape == SHAPE_GATE_X || b->shape == SHAPE_GATE_Z)
             sh = &FENCE_BOX;                          /* 1.4: walls and shut gates stand as tall as fences */
         else if (j < y0) continue;                    /* the cell below counts only for a fence's top half */
         else if (!b->shape || b->shape == SHAPE_BARS) {           /* 1.4: bars stop you along their whole cell */
-            if (loose && in_box(i, j, k, WHOLE, lx, ly, lz)) continue;
+            if (loose && in_box(i, j, k, WHOLE, 1024, lx, ly, lz)) continue;
             return 1;
         }
         else sh = &SHAPES[b->shape];                  /* slabs, stairs, doors: only their boxes */
@@ -60,9 +60,11 @@ static int box_hits(const World *w, fx32 x, fx32 y, fx32 z)
             bid_t s4[4];
             s4[0] = world_get(w, i + 1, j, k); s4[1] = world_get(w, i - 1, j, k); s4[2] = world_get(w, i, j, k + 1); s4[3] = world_get(w, i, j, k - 1);
             nb = stairs_boxes(id, s4, corner); bx = corner;
+        } else if (b->shape == SHAPE_CHEST) {         /* 2.0: to the sixteenth, up to its other half */
+            chest_box(chest_pair(w, i, j, k), corner[0]); bx = corner; unit = 256;
         }
         for (n = 0; n < nb; n++)
-            if (in_box(i, j, k, bx[n], x, y, z) && !(loose && in_box(i, j, k, bx[n], lx, ly, lz))) return 1;
+            if (in_box(i, j, k, bx[n], unit, x, y, z) && !(loose && in_box(i, j, k, bx[n], unit, lx, ly, lz))) return 1;
     }
     return 0;
 }
@@ -327,7 +329,7 @@ static int move_body(World *w, Player *p, const TickInput *in, fx32 speed)
 
 /* the box of a shaped block that holds a point (fx, relative to the block's corner), or NULL */
 static uint8_t aim_st[3][6];                         /* 1.4.1: the stairs the ray is in, as their neighbours turn them */
-static int aim_n;
+static int aim_n, aim_unit = 1024;                    /* 2.0: a chest's box is in sixteenths (256) */
 static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
 {
     static const uint8_t PLANT_BOX[6] = { 1, 0, 1, 3, 3, 3 };   /* plants are flat planes; aim at their middle */
@@ -335,10 +337,11 @@ static const uint8_t *in_shape(const BlockInfo *b, fx32 x, fx32 y, fx32 z)
     int n;
     static const uint8_t WALL_TORCH[4][6] = { { 1, 0, 0, 3, 4, 3 }, { 1, 0, 1, 3, 4, 4 }, { 0, 0, 1, 3, 4, 3 }, { 1, 0, 1, 4, 4, 3 } };   /* 1.2: as it leans */
     static const uint8_t FLAT_BOX[6] = { 0, 0, 0, 4, 1, 4 };   /* 0.8.1: wire lies flat; aim at it as a thin plate */
-    if (stairs_shaped(b->shape) && aim_n) {
+    if ((stairs_shaped(b->shape) || b->shape == SHAPE_CHEST) && aim_n) {
+        const int u = aim_unit;
         for (n = 0; n < aim_n; n++) {
             const uint8_t *q = aim_st[n];
-            if (x >= q[0] * 1024 && x < q[3] * 1024 && y >= q[1] * 1024 && y < q[4] * 1024 && z >= q[2] * 1024 && z < q[5] * 1024)
+            if (x >= q[0] * u && x < q[3] * u && y >= q[1] * u && y < q[4] * u && z >= q[2] * u && z < q[5] * u)
                 return q;
         }
         return NULL;
@@ -417,11 +420,11 @@ static RayHit ray(const World *w, const Player *p, int liquids)
             /* reached the box from inside its own block: "placed against" is the face it came through */
             ox = ex + dx * (i - 1) / 64 - FXI(bx); oy = ey + dy * (i - 1) / 64 - FXI(by); oz = ez + dz * (i - 1) / 64 - FXI(bz);
             lx = bx; ly = by; lz = bz;
-            if (oy >= q[4] * 1024) ly++;
-            else if (oy < q[1] * 1024) ly--;
-            else if (ox >= q[3] * 1024) lx++;
-            else if (ox < q[0] * 1024) lx--;
-            else if (oz >= q[5] * 1024) lz++;
+            if (oy >= q[4] * aim_unit) ly++;
+            else if (oy < q[1] * aim_unit) ly--;
+            else if (ox >= q[3] * aim_unit) lx++;
+            else if (ox < q[0] * aim_unit) lx--;
+            else if (oz >= q[5] * aim_unit) lz++;
             else lz--;
         } else {
             lx = cx; ly = cy; lz = cz;
@@ -463,7 +466,8 @@ static RayHit ray(const World *w, const Player *p, int liquids)
             cx = bx; cy = by; cz = bz;
             id = world_get(w, bx, by, bz);
             b = BLOCKS[id].shape && !BLOCKS[id].liquid ? &BLOCKS[id] : NULL;
-            aim_n = 0;
+            aim_n = 0; aim_unit = 1024;
+            if (b && b->shape == SHAPE_CHEST) { chest_box(chest_pair(w, bx, by, bz), aim_st[0]); aim_n = 1; aim_unit = 256; }
             if (b && stairs_shaped(b->shape)) {
                 bid_t s4[4];
                 s4[0] = world_get(w, bx + 1, by, bz); s4[1] = world_get(w, bx - 1, by, bz);

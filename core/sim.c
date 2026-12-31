@@ -308,15 +308,17 @@ static int pick_up(Sim *s, const Slot *k)
 static int pick_up_item(Sim *s, item_t it) { return slots_add(s->inv.s, INV_N, it, 1) != 0; }
 
 static int in_area(const Sim *s, int32_t x, int32_t z, int margin);
-static fx32 block_top(bid_t id)                       /* height of the top of a solid block, 0..1 */
+int block_top16(bid_t id)
 {
     const BlockInfo *b = &BLOCKS[id];
     int i, top = 0;
     if (!b->solid) return 0;
-    if (!b->shape) return FX_ONE;
+    if (!b->shape) return 16;
+    if (b->shape == SHAPE_CHEST) return 14;
     for (i = 0; i < SHAPES[b->shape].n; i++) if (SHAPES[b->shape].box[i][4] > top) top = SHAPES[b->shape].box[i][4];
-    return top * 1024;
+    return top * 4;
 }
+static fx32 block_top(bid_t id) { return block_top16(id) * 256; }   /* height of the top of a solid block, 0..1 */
 
 /* 1.9.8: an item in a whole block with another right above it climbed up through solid ground, a block a tick, until it lay
  * on a roof. It now comes out at the side nearest to it that is open; with none open it climbs as before */

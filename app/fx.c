@@ -527,10 +527,8 @@ static fx32 ground_under(const World *w, fx32 x, fx32 y, fx32 z)
         else if (!b->solid) continue;
         else if (b->shape == SHAPE_CUBE) top = FXI(by - k + 1);
         else {
-            const Shape *sh = &SHAPES[b->shape];
-            int j, hi = 0;
-            for (j = 0; j < sh->n; j++) if (sh->box[j][4] > hi) hi = sh->box[j][4];
-            top = FXI(by - k) + (sh->n ? hi * 1024 : FX_ONE);
+            int hi = block_top16(id);
+            top = FXI(by - k) + (hi ? hi * 256 : FX_ONE);
         }
         if (top > y + 256) continue;                 /* its feet are inside it, so look below */
         return top;
@@ -601,11 +599,12 @@ int fx_shadow_quads(const Scene *s, int most, FxShadow out[])
 int crack_quads(const Scene *s, fx32 q[3][4][3], uint8_t uv[3][4][2])
 {
     const BlockInfo *b;
-    int lo[3] = { 0, 0, 0 }, hi[3] = { 4, 4, 4 }, n = 0, a, k;   /* quarter blocks */
+    int lo[3] = { 0, 0, 0 }, hi[3] = { 4, 4, 4 }, n = 0, a, k;   /* quarter blocks, then sixteenths */
     fx32 o[3], e[3];
     if (!s->crack || !s->w) return 0;
     b = &BLOCKS[world_get(s->w, s->crack_x, s->crack_y, s->crack_z)];
-    if (b->shape != SHAPE_CUBE && SHAPES[b->shape].n && b->shape != SHAPE_CROSS) {   /* the boxes' bounds */
+    if (b->shape == SHAPE_CHEST) ;                   /* 2.0: below */
+    else if (b->shape != SHAPE_CUBE && SHAPES[b->shape].n && b->shape != SHAPE_CROSS) {   /* the boxes' bounds */
         const Shape *sh = &SHAPES[b->shape];
         int j;
         for (k = 0; k < 3; k++) { lo[k] = 4; hi[k] = 0; }
@@ -620,26 +619,32 @@ int crack_quads(const Scene *s, fx32 q[3][4][3], uint8_t uv[3][4][2])
         if (d == 0 || d == 2) hi[d ? 0 : 2] = 1;
         else lo[d == 1 ? 2 : 0] = 3;
     }
+    for (k = 0; k < 3; k++) { lo[k] *= 4; hi[k] *= 4; }
+    if (b->shape == SHAPE_CHEST) {
+        uint8_t box[6];
+        chest_box(chest_pair(s->w, s->crack_x, s->crack_y, s->crack_z), box);
+        for (k = 0; k < 3; k++) { lo[k] = box[k]; hi[k] = box[3 + k]; }
+    }
     o[0] = FXI(s->crack_x) - s->ex; o[1] = FXI(s->crack_y) - s->ey; o[2] = FXI(s->crack_z) - s->ez;
     for (k = 0; k < 3; k++) e[k] = -o[k];            /* the eye from the block's corner */
     for (a = 0; a < 3; a++) {
         int side, u, v, c;
         fx32 at;
-        if (e[a] < lo[a] * 1024) side = 0;           /* the eye is below that face: it faces the eye */
-        else if (e[a] > hi[a] * 1024) side = 1;
+        if (e[a] < lo[a] * 256) side = 0;           /* the eye is below that face: it faces the eye */
+        else if (e[a] > hi[a] * 256) side = 1;
         else continue;
-        at = (side ? hi[a] * 1024 + 24 : lo[a] * 1024 - 24);
+        at = (side ? hi[a] * 256 + 24 : lo[a] * 256 - 24);
         if (a == 0 || a == 2) { u = a == 0 ? 2 : 0; v = 1; }   /* sides: across, and up */
         else { u = 0; v = 2; }
         for (c = 0; c < 4; c++) {
             int cu = (c == 1 || c == 2), cv = c >= 2;
             fx32 p[3];
             p[a] = at;
-            p[u] = (cu ? hi[u] : lo[u]) * 1024 + (cu ? 24 : -24);
-            p[v] = (cv ? hi[v] : lo[v]) * 1024 + (cv ? 24 : -24);
+            p[u] = (cu ? hi[u] : lo[u]) * 256 + (cu ? 24 : -24);
+            p[v] = (cv ? hi[v] : lo[v]) * 256 + (cv ? 24 : -24);
             for (k = 0; k < 3; k++) q[n][c][k] = o[k] + p[k];
-            uv[n][c][0] = (uint8_t)((cu ? hi[u] : lo[u]) * 4);
-            uv[n][c][1] = (uint8_t)(16 - (cv ? hi[v] : lo[v]) * 4);   /* texel rows run down */
+            uv[n][c][0] = (uint8_t)(cu ? hi[u] : lo[u]);
+            uv[n][c][1] = (uint8_t)(16 - (cv ? hi[v] : lo[v]));   /* texel rows run down */
         }
         n++;
     }

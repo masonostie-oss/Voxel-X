@@ -493,6 +493,15 @@ VX_HOT static void draw_pass(int pass, int *budget)
                 uvs = fa ? 5 : 6;                       /* 8 texels a block, not 16 */
             }
         }
+        if (IS_CHEST_TEX(last) && (q->face & QUAD_FINE)) {   /* 2.0: a chest, to the sixteenth */
+            uint16_t cp[4][3];
+            chest_corners(q, cp, uv);
+            glBegin(GL_QUADS);
+            GFX_COLOR = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
+            for (k = 0; k < 4; k++) { glTexCoord2t16(uv[k][0] << (uvs - 2), uv[k][1] << (uvs - 2)); glVertex3v16(cp[k][0] << 6, cp[k][1] << 6, cp[k][2] << 6); }
+            --*budget;
+            continue;
+        }
         quad_corners(q, pos, uv);
         lift = quad_cover(q) ? COVER_LIFT : 0;          /* 1.9: leaf litter and wildflowers just over the ground */
         glBegin(GL_QUADS);
@@ -537,8 +546,9 @@ static void strip(int axis, int at, int u0, int u1, int v0, int v1)
  * block is outlined with solid strips along each edge. */
 static void draw_outline(const Scene *sc)
 {
-    const int lo = -4, hi = BLOCK_V16 + 4, t = 24;
-    int axis, side;
+    const int t = 24;
+    int axis, side, lo[3], hi[3];
+    for (axis = 0; axis < 3; axis++) { lo[axis] = sc->tbox[axis] * (BLOCK_V16 / 16) - 4; hi[axis] = sc->tbox[3 + axis] * (BLOCK_V16 / 16) + 4; }
 
     glBindTexture(GL_TEXTURE_2D, 0);
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(3));
@@ -549,11 +559,11 @@ static void draw_outline(const Scene *sc)
     glBegin(GL_QUADS);
     GFX_COLOR = RGB15(1, 1, 1);
     for (axis = 0; axis < 3; axis++) for (side = 0; side < 2; side++) {
-        int at = side ? hi : lo;
-        strip(axis, at, lo, hi, lo, lo + t);
-        strip(axis, at, lo, hi, hi - t, hi);
-        strip(axis, at, lo, lo + t, lo + t, hi - t);
-        strip(axis, at, hi - t, hi, lo + t, hi - t);
+        int at = side ? hi[axis] : lo[axis], u = (axis + 1) % 3, v = (axis + 2) % 3;
+        strip(axis, at, lo[u], hi[u], lo[v], lo[v] + t);
+        strip(axis, at, lo[u], hi[u], hi[v] - t, hi[v]);
+        strip(axis, at, lo[u], lo[u] + t, lo[v] + t, hi[v] - t);
+        strip(axis, at, hi[u] - t, hi[u], lo[v] + t, hi[v] - t);
     }
     glPopMatrix(1);
 }
@@ -1199,6 +1209,13 @@ static int dl_build(DlEntry *e, const Visible *v, int far, int plants)
                 uint16_t col;
                 int i2;
                 if (QUAD_TEX(q) != t || q->light == 0) continue;
+                if (IS_CHEST_TEX(t) && (q->face & QUAD_FINE)) {   /* 2.0 */
+                    uint16_t cp[4][3];
+                    chest_corners(q, cp, uv);
+                    dl_cmd(FIFO_COLOR, 1, shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)], 0);
+                    for (i2 = 0; i2 < 4; i2++) dl_vertex(uv[i2][0] << (uvs - 2), uv[i2][1] << (uvs - 2), cp[i2][0] << 6, cp[i2][1] << 6, cp[i2][2] << 6);
+                    continue;
+                }
                 quad_corners(q, pos, uv);
                 col = shade[QUAD_FACE(q)][QUAD_LIGHT(q->light, sky_dim)];
                 if (tk && ((q->face & QUAD_FINE) ? QUAD_W(q) > 4 || QUAD_H(q) > 4 : QUAD_W(q) > 1 || QUAD_H(q) > 1)) {

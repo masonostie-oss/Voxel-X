@@ -1245,12 +1245,22 @@ void tex_generate(int t, uint16_t out[256])
             break;
         case T_CHEST_FRONT:
         case T_CHEST_SIDE:
-        case T_CHEST_TOP:
-            if (x == 0 || y == 0 || x == 15 || y == 15) c = (x == 15 || y == 15) ? rgb(60, 38, 18) : rgb(98, 66, 34);
-            else if (t != T_CHEST_TOP && (y == 5 || y == 6)) c = y == 5 ? rgb(66, 44, 22) : rgb(108, 74, 38);   /* the lid's edge */
-            else if (t == T_CHEST_FRONT && x >= 6 && x <= 9 && y >= 4 && y <= 8)   /* the latch */
-                c = (x == 6 || y == 4) ? rgb(230, 230, 236) : (x == 9 || y == 8) ? rgb(110, 110, 116) : rgb(184, 184, 190);
-            else c = tone(164, 112, 56, ((int)(th(t, x / 3, y) % 5) - 2) * 3 + ((y == 1 || x == 1) ? 6 : 0));
+        case T_CHEST_TOP: {
+            /* 2.0: only dots 1 to 14 across and 2 down show on a chest (core/mesh.c, chest_part), and dots 5 to 11 also
+             * run on where the two halves of a large one meet, so they are plain boards. Thin edges, iron at the corners */
+            int top = t == T_CHEST_TOP, iron = (x == 2 || x == 3 || x == 12 || x == 13) && (!top || y == 2 || y == 3 || y == 12 || y == 13);
+            int seam = top ? y == 5 || y == 10 : y == 10;      /* between two boards */
+            if (t == T_CHEST_FRONT && x >= 6 && x <= 9 && y >= 4 && y <= 7)   /* the latch, a keyhole in it */
+                c = y >= 5 && y <= 6 && x >= 7 && x <= 8 ? rgb(60, 52, 48) : (x == 6 || y == 4) ? rgb(236, 228, 200) : (x == 9 || y == 7) ? rgb(140, 116, 72) : rgb(204, 176, 112);
+            else if (x <= 1 || x >= 14 || (top && (y <= 1 || y >= 14))) c = tone(112, 72, 36, ((int)(th(t, x, y) % 5) - 2) * 3);
+            else if (!top && y == 5) c = rgb(64, 40, 22);      /* the shadow under the lid */
+            else if (!top && y >= 15) c = rgb(92, 58, 30);
+            else if (iron) c = (y % 4 == 3) && (x == 3 || x == 12) ? rgb(214, 218, 224) : (x == 2 || x == 12) ? rgb(150, 154, 162) : rgb(112, 116, 124);
+            else if (!top && y <= 2) c = tone(192, 134, 74, ((int)(th(t, x / 3, y) % 5) - 2) * 3);   /* the lid's upper edge catches the light */
+            else if (!top && y == 6) c = tone(184, 126, 68, ((int)(th(t, x / 3, y) % 5) - 2) * 2);
+            else if (seam) c = tone(130, 82, 42, ((int)(th(t, x / 2, y) % 5) - 2) * 3);
+            else c = tone(168, 112, 58, ((int)(th(t, x / 4, y) % 5) - 2) * 3);
+        }
             break;
         case T_DOOR_LOW: case T_DOOR_TOP:                                 /* 0.9.6: the oak door no longer wears the sponge's texture */
         case T_BIRCH_DOOR_LOW: case T_BIRCH_DOOR_TOP: case T_SPRUCE_DOOR_LOW: case T_SPRUCE_DOOR_TOP:

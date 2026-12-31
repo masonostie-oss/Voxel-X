@@ -279,7 +279,7 @@ int app_icon_geom(int b, IconGeom *g)
     int shape = bi->shape;
     memset(g, 0, sizeof(*g));
     if (b <= B_AIR || b >= B_COUNT || b == B_REPEATER || bi->liquid) return ICON_FLAT;
-    g->tex_top = bi->tex[2]; g->tex_x = bi->tex[0]; g->tex_z = bi->tex[4];
+    g->tex_top = bi->tex[2]; g->tex_x = bi->tex[0]; g->tex_z = bi->tex[4]; g->unit = 4;
     if (IS_DOOR(b)) {                              /* a door: its lower and upper halves, one above the other */
         int s;
         g->tex_top = bi->tex[4]; g->tex2 = bi->tex[4];
@@ -292,6 +292,11 @@ int app_icon_geom(int b, IconGeom *g)
     if (IS_BUTTON(b)) {                            /* a small button, not its whole texture */
         static const uint8_t SMALL[1][6] = { { 1, 1, 1, 3, 2, 3 } };
         g->n = 1; g->box = SMALL;
+        return g->kind = ICON_BOXES;
+    }
+    if (shape == SHAPE_CHEST) {                    /* 2.0: smaller than a block, its latch in the picture */
+        static const uint8_t CHEST[1][6] = { { 1, 0, 1, 15, 14, 15 } };
+        g->n = 1; g->box = CHEST; g->unit = 16;
         return g->kind = ICON_BOXES;
     }
     if (shape == SHAPE_FENCE) {                    /* 0.8: a post with its rails running left and right */
@@ -368,7 +373,7 @@ static void build_block_icon(int b)
             const uint8_t *bx = boxes[k];
             int tmin = -(1 << 30), tmax = 1 << 30, f = 0, ax;
             for (ax = 0; ax < 3; ax++) {
-                int lo = bx[ax] * 256 - p0[ax], hi = bx[ax + 3] * 256 - p0[ax];
+                int lo = bx[ax] * (1024 / g.unit) - p0[ax], hi = bx[ax + 3] * (1024 / g.unit) - p0[ax];
                 if (lo > tmin) tmin = lo;
                 if (hi < tmax) { tmax = hi; f = ax; }
             }
@@ -384,6 +389,10 @@ static void build_block_icon(int b)
             u = u * 16 / 1024; v = v * 16 / 1024;
             u = u < 0 ? 0 : u > 15 ? 15 : u;
             v = v < 0 ? 0 : v > 15 ? 15 : v;
+            if (bi->shape == SHAPE_CHEST) {              /* 2.0: its corner irons are only specks this small: plain boards */
+                if (u == 2 || u == 3) u = 4; else if (u == 12 || u == 13) u = 11;
+                if (best_f == 1) { if (v == 2 || v == 3) v = 4; else if (v == 12 || v == 13) v = 11; }
+            }
             p = tex_px[t][v * 16 + u];
             if (p & 0x8000) out[sy * 16 + sx] = shade_px(p, best_f == 1 ? 32 : best_f == 2 ? 26 : 20);
         }
@@ -5915,6 +5924,8 @@ void app_scene(Scene *s)
         RayHit r = player_raycast(&A.w, &A.sim.pl);
         s->has_target = r.hit;
         s->tx = r.x; s->ty = r.y; s->tz = r.z;
+        memset(s->tbox, 0, 3); memset(s->tbox + 3, 16, 3);
+        if (r.hit && BLOCKS[world_get(&A.w, r.x, r.y, r.z)].shape == SHAPE_CHEST) chest_box(chest_pair(&A.w, r.x, r.y, r.z), s->tbox);
         if (r.hit) fx_aim(&A.w, r.x, r.y, r.z);         /* 0.9.6: its bits, if it breaks */
     }
     s->fx = fx_level();                                 /* 0.9.6: the dug block's crack, and the particles */

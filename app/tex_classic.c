@@ -1275,12 +1275,13 @@ void classic_tex(int t, uint16_t out[256])
             break;
         case T_CHEST_FRONT:
         case T_CHEST_SIDE:
-        case T_CHEST_TOP:
-            if (x == 0 || y == 0 || x == 15 || y == 15) c = (x == 15 || y == 15) ? rgb(60, 38, 18) : rgb(98, 66, 34);
-            else if (t != T_CHEST_TOP && (y == 5 || y == 6)) c = y == 5 ? rgb(66, 44, 22) : rgb(108, 74, 38);   /* the lid's edge */
-            else if (t == T_CHEST_FRONT && x >= 6 && x <= 9 && y >= 4 && y <= 8)   /* the latch */
-                c = (x == 6 || y == 4) ? rgb(230, 230, 236) : (x == 9 || y == 8) ? rgb(110, 110, 116) : rgb(184, 184, 190);
-            else c = tone(164, 112, 56, ((int)(th(t, x / 3, y) % 5) - 2) * 3 + ((y == 1 || x == 1) ? 6 : 0));
+        case T_CHEST_TOP:                                       /* 2.0: only dots 1 to 14 show on a chest; its edges are a dot thin */
+            if (t == T_CHEST_FRONT && x >= 6 && x <= 9 && y >= 4 && y <= 7)   /* the latch */
+                c = (x == 6 || y == 4) ? rgb(230, 230, 236) : (x == 9 || y == 7) ? rgb(110, 110, 116) : rgb(184, 184, 190);
+            else if (x >= 14 || y >= (t == T_CHEST_TOP ? 14 : 15)) c = rgb(84, 54, 26);
+            else if (x <= 1 || y <= (t == T_CHEST_TOP ? 1 : 2)) c = rgb(118, 80, 40);
+            else if (t != T_CHEST_TOP && (y == 5 || y == 6)) c = y == 5 ? rgb(66, 44, 22) : rgb(188, 134, 72);   /* the lid's edge */
+            else c = tone(164, 112, 56, ((int)(th(t, x / 3, y) % 5) - 2) * 3);
             break;
         case T_DOOR_LOW: case T_DOOR_TOP:                                 /* 0.9.6: the oak door no longer wears the sponge's texture */
         case T_BIRCH_DOOR_LOW: case T_BIRCH_DOOR_TOP: case T_SPRUCE_DOOR_LOW: case T_SPRUCE_DOOR_TOP:

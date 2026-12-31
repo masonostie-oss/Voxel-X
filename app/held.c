@@ -114,7 +114,7 @@ static void box(Held *h, const uint8_t b[6], const uint16_t tex[6], int grow, co
     for (i = 0; i < 3; i++) { lo[i] = b[i]; hi[i] = b[3 + i]; }
     for (f = 0; f < 6 && h->n < HELD_QUADS; f++) {
         HeldQuad *q = &h->q[h->n++];
-        move_box_face(f, lo, hi, 0, pos, q->uv);
+        box_face(f, lo, hi, 0, pos, q->uv);
         q->tex = (int16_t)tex[f]; q->face = (uint8_t)f;
         for (i = 0; i < 4; i++) {
             q->q[i][0] = pos[i][0]; q->q[i][1] = pos[i][1]; q->q[i][2] = pos[i][2];
@@ -157,8 +157,17 @@ static void block(item_t it, Held *h)
         else if (g.kind != ICON_BOXES) box(h, WHOLE, tex, 1, ZERO);
         else for (i = 0; i < g.n; i++) {
             uint8_t b[6];
-            for (k = 0; k < 6; k++) b[k] = (uint8_t)(g.box[i][k] * 4);
+            for (k = 0; k < 6; k++) b[k] = (uint8_t)(g.box[i][k] * 16 / g.unit);
+            if (bi->shape == SHAPE_CHEST) tex[4] = T_CHEST_SIDE;
             box(h, b, tex, 1, ZERO);
+        }
+        if (bi->shape == SHAPE_CHEST) for (i = 0; i < 6; i++) {   /* its latch stands out */
+            int pos[4][3], v;
+            HeldQuad *q = &h->q[h->n];
+            if (!chest_latch(i, 4, 0, pos, q->uv)) continue;
+            q->tex = T_CHEST_FRONT; q->face = (uint8_t)i;
+            for (v = 0; v < 4; v++) for (k = 0; k < 3; k++) q->q[v][k] = pos[v][k];
+            h->n++;
         }
     }
 }

@@ -334,6 +334,7 @@ enum { SHAPE_CUBE, SHAPE_SLAB_LOW, SHAPE_SLAB_HIGH, SHAPE_STAIRS_N, SHAPE_STAIRS
        SHAPE_BARS,                                                  /* two crossed planes; the mesh draws a half toward each joined side */
        SHAPE_GATE_X, SHAPE_GATE_Z,                                  /* a shut fence gate across x (facing north or south) or across z */
        SHAPE_GATE_OPEN_N, SHAPE_GATE_OPEN_S, SHAPE_GATE_OPEN_E, SHAPE_GATE_OPEN_W,   /* open, its two halves swung that way */
+       SHAPE_CHEST,                                                 /* 2.0: a chest, a sixteenth in from its cell's sides and two from its top (chest_box) */
        SHAPE_COUNT };
 typedef struct { uint8_t n; uint8_t box[2][6]; } Shape;      /* box: x0 y0 z0 x1 y1 z1 */
 extern const Shape SHAPES[SHAPE_COUNT];
@@ -733,6 +734,19 @@ int  column_reach(const Column *c, int sy, int cell);   /* 0.8.2: the same, reme
 void mesh_free(World *w, SecSlot *s);
 /* expands a quad into 4 corners and texture coords, both in quarter blocks (section-local) */
 void quad_corners(const Quad *q, uint8_t pos[4][3], uint8_t uv[4][2]);
+/* one face f of a box (sixteenths), its corners and dots of the picture as quad_corners has them */
+void box_face(int f, const int lo[3], const int hi[3], int mirror, int pos[4][3], uint8_t uv[4][2]);
+/* 2.0: chests. A chest is CHEST_LID high to its lid's lower edge and 14 in all, in sixteenths; beside its other half
+ * (join, CHEST_PAIR_*) it reaches the cell's edge, so the two are one long chest. Its mesh quads are whole-cell fine
+ * quads with a chest's picture, their exact place in the upper bits of face: IS_CHEST_TEX quads go through
+ * chest_corners, not quad_corners */
+#define CHEST_LID 10
+#define IS_CHEST_TEX(t) ((unsigned)(t) - T_CHEST_FRONT < 3u)
+void chest_box(int join, uint8_t b[6]);
+int  chest_part(int f, const int lo[3], const int hi[3], int join, int part, int pos[4][3], uint8_t uv[4][2]);   /* part 0 or 1 of face f of
+                                           * a box of a chest (it, its lid, its rim); 0: there is no such part */
+int  chest_latch(int f, int front, int join, int pos[4][3], uint8_t uv[4][2]);   /* face f of the latch (half of one on each half); 0: none */
+void chest_corners(const Quad *q, uint16_t pos[4][3], uint8_t uv[4][2]);         /* sixteenths from the section's corner, and dots */
 /* 0.9.7: smooth lighting (World.smooth). Each corner of a whole block's face takes the light of the open cells
  * around it in front of the face, and a soft shadow (ao 0..3) from the solid ones: l holds the light (sky << 4 |
  * block) of n open cells. Corners in quad_corners' order. 0: draw the quad flat (a shape, a liquid, a lamp) */
@@ -935,6 +949,7 @@ int  sign_char(const BlockEnt *e, int i);         /* 0.8: a sign's letter at i (
  * north is the top. Where the other half of the chest at x, y, z is (0 none: also not a chest) */
 enum { CHEST_PAIR_NONE, CHEST_PAIR_WEST, CHEST_PAIR_EAST, CHEST_PAIR_NORTH, CHEST_PAIR_SOUTH };
 int  chest_pair(const World *w, int32_t x, int32_t y, int32_t z);
+int  block_top16(bid_t id);          /* 2.0: how high a solid block's top is, in sixteenths (16 a whole block, 0 not solid) */
 int  sign_line(const BlockEnt *e, int line, char out[SIGN_COLS + 1]);   /* one line's text (out may be NULL); returns its length */
 /* a sign block's facing (0 south, 1 north, 2 east, 3 west: the way its front looks), -1 if id is not a sign;
  * *wall (may be NULL) says whether it hangs on a wall or stands on a post */
