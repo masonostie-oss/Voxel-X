@@ -13,6 +13,8 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **One DSi profile.** The DSi keeps 24 blocks. Its Graphics page has Frame pace (Free or Steady), Far pictures (Sharp or Calm), clouds and particles. The PC gains Most frames (60, 120, 144 or Free) and Small plants (Far or Near).
 - **No limit on chests, furnaces, signs and paintings:** the ones far away wait with the world.
 - **A speed test in Settings** plays a set route by itself, walking, running, flying and flying over hills it finds, then writes its results to voxel-x/speedtest.txt, with the time the game waited for land.
+- **Saving when memory is short:** the DSi gives back its draw lists and tries again, and if it still can't, it says so ("SAVE FAILED: out of memory, try again") and keeps you in the world.
+- **Picture memory past the first 128 KB** now draws on the DSi; before, any picture placed there showed as nothing.
 - The land of every terrain comes out exactly as before, and worlds from 1.8 open as they were.
 
 ### 1.8.5, what 1.8 left out (2026-12-26)
