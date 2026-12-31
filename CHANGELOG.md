@@ -4,7 +4,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### 1.9.7, texture packs (ready, waiting for a yes to join the game)
+### 1.9.7, texture packs (2026-12-30)
 - **A Texture packs page** in Settings, Graphics, on the PC and the DSi: pick how the whole game looks. It changes at once, in a world too, and the land behind the menus changes with it. The game remembers your pick.
 - **Three looks of its own:** Voxel X (the usual one), Classic (every picture as it was up to 1.9, kept for good) and Retro (8 x 8, drawn from scratch for every block and item in 36 colours, with a shape of its own for every ore).
 - **Your own packs:** a folder or a .zip in `packs`, beside your worlds, or dropped on the window. Pictures can be 8, 16, 32, 64 or 128 dots across, each its own size, and a pack may hold just the few you changed: the rest stay the game's.
@@ -334,7 +334,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change. The full list, with a tick for what's done, is the To add tab of the Voxel X plan doc.
 
 ### On the way to 2.0
-- **1.9.7, texture packs:** a page to pick or import a look, with Classic and Retro built in.
 - **1.9.8, the rebuild,** in seven builds:
   - painted creature skins;
   - things that move: water, lava, fire, portals, chest lids, doors and bows;
