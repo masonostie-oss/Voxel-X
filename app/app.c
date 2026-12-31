@@ -509,7 +509,7 @@ static void pano_drop(void);
 static void set_state(int s)
 {
     A.state = s;
-    A.focus = 0;
+    A.focus = s == ST_PAUSE;                            /* 1.9.8: a pause starts on Resume, the second button */
     A.prev_nbtn = 0;
     A.released = 0;
 }
@@ -2513,13 +2513,15 @@ static void uses_text(char *buf, size_t n)
     else if (t && t->uses) snprintf(buf, n, "Uses left: %d/%d", t->uses - k->used, t->uses);
 }
 
-/* 1.3: the DSi's shorter line beside the small map, "left: 120/250" (it cut "Uses left" one letter too far in) */
+/* 1.3: the DSi's shorter line beside the small map, "Uses: 120/250" or "Worn out" (1.9.8: it said "left: 120/250") */
 int app_uses_line(char *buf, size_t n)
 {
-    const char *at;
-    uses_text(buf, n);
-    if (!buf[0] || !(at = strstr(buf, "left"))) return 0;
-    memmove(buf, at, strlen(at) + 1);
+    const Slot *k = &A.sim.inv.s[A.sim.inv.sel];
+    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    buf[0] = 0;
+    if (!t || !t->uses) return 0;
+    if (k->used >= t->uses) snprintf(buf, n, "Worn out");
+    else snprintf(buf, n, "Uses: %d/%d", t->uses - k->used, t->uses);
     return 1;
 }
 
@@ -2917,7 +2919,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         else if (A.map != 2) draw_map(top, mx, my, mw, mw, 1);
         if (!A.sim.creative) draw_wear(top, (A.map != 2 ? mx : top->w - 4) - 86, my);
         uses_text(buf, sizeof(buf));
-        if (buf[0]) centred(top, A.sim.creative ? HOT_Y - 9 : HOT_Y - 29, buf, COL(26, 30, 26), 1);   /* 0.7.6: above the hearts */
+        if (buf[0]) centred(top, A.sim.creative ? HOT_Y - 12 : HOT_Y - 29, buf, COL(26, 30, 26), 1);   /* 0.7.6: above the hearts */
     }
 
     if (A.sim.frost) draw_frost(top, A.sim.frost);      /* 1.7.6 */
@@ -2944,7 +2946,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.readonly && (A.dirty & 1)) text(top, 3, A.p.is_ds ? 180 : 14, "READ-ONLY: changes are not saved", COL(31, 12, 8), 1);
     if (A.toast_ms > 0) {
         A.toast_ms -= ms;
-        toast_draw(top, A.p.is_ds ? 168 : A.sim.creative ? 152 : HOT_Y - 42);
+        toast_draw(top, A.p.is_ds ? 168 : A.sim.creative ? HOT_Y - 25 : HOT_Y - 42);
     }
     if (!A.p.is_ds) bars_step(ms);
     if ((A.dirty & 1) && !A.asleep) draw_status(top);
@@ -4171,7 +4173,7 @@ static void settings_screen(Canvas *bot, int back)
         row++;
         if (k == S_PARITY || k == S_RECORD || k == S_SPEEDTEST) {   /* a line on what it does */
             label_at(bot, ox + SET_PX + 4, SET_ROW_Y(row) + 4,
-                 k == S_PARITY ? "Runs the PC and DSi match check" : k == S_SPEEDTEST ? "Plays by itself, about 3 minutes"
+                 k == S_PARITY ? "Runs the PC and DSi match check" : k == S_SPEEDTEST ? "Plays itself, about 3 minutes"
                  : "Keeps replay.orp in this world",
                  COL(22, 22, 23));
             row++;                                      /* 0.9.6: the next row goes below it (Particles) */
@@ -4477,7 +4479,7 @@ static void stats_screen(Canvas *bot, int back)
         text(bot, x0 + 208, 37, "Broke", GREY, 1);
     }
     for (i = 0; i < STAT_ROWS; i++) {
-        int k = A.stat_page * STAT_ROWS + i, y = 49 + i * 12;
+        int k = A.stat_page * STAT_ROWS + i, y = (A.stat_tab == STAB_ITEMS ? 48 : 42) + i * 12;
         if (k >= n) break;
         name[0] = 0; val[0][0] = val[1][0] = val[2][0] = 0;
         stat_row(st, A.stat_tab, k, name, val);
@@ -4807,11 +4809,11 @@ static void new_world_begin(void)
 /* ---- title */
 static int title_screen(Canvas *top, Canvas *bot)
 {
-    int y = A.p.is_ds ? 38 : 54, ds = A.p.is_ds, x, w, on, hit;
+    int ds = A.p.is_ds, y = ds ? 38 : 54, bh = ds ? 26 : 24, step = bh + 4, x, w, on, hit;
     (void)top;
-    if (button(bot, BX, y, BW, 26, "Play")) { open_worlds(); return 1; }
-    if (button(bot, BX, y + 30, BW, 26, "Settings")) { A.settings_back = ST_TITLE; set_state(ST_SETTINGS); return 1; }
-    if (button(bot, BX, y + 60, BW, ds ? 26 : 22, "Check replay")) {
+    if (button(bot, BX, y, BW, bh, "Play")) { open_worlds(); return 1; }
+    if (button(bot, BX, y + step, BW, bh, "Settings")) { A.settings_back = ST_TITLE; set_state(ST_SETTINGS); return 1; }
+    if (button(bot, BX, y + 2 * step, BW, bh, "Check replay")) {
         char full[SAVE_PATH_MAX];
         int j, k = 0;
         saves_dir(full, sizeof(full));
@@ -4826,7 +4828,7 @@ static int title_screen(Canvas *top, Canvas *bot)
         set_state(ST_REPLAYS);
         return 1;
     }
-    if (!ds && button(bot, BX, y + 86, BW, 22, "Quit")) return 0;
+    if (!ds && button(bot, BX, y + 3 * step, BW, bh, "Quit")) return 0;
     /* the profile: your face and username, bottom left */
     w = 26 + text_w(user_name(), 1) + 6; x = 4;
     hit = hit_area(x, 166, w, 22, &on);
@@ -5119,7 +5121,7 @@ static void rules_screen(Canvas *bot, int back)
         { RULE_GRIEF, 1, "Zombies break doors" }, { RULE_HUNGER, 1, "Hunger" }, { RULE_FIRE, 0, "Fire spreads" },
         { RULE_WEATHER, 0, "Weather" } };
     const char *diff[4];
-    int w = page_w(bot), x = (bot->w - w) / 2, r = x + w - 3, cx = x + w - 104, y = 22, h = 16, i, v, play = A.rules_back == ST_PAUSE;
+    int w = page_w(bot), x = (bot->w - w) / 2, r = x + w - 3, cx = x + w - 104, y = 22, h = A.p.is_ds ? 16 : 14, i, v, play = A.rules_back == ST_PAUSE;   /* h: 1.9.8: the PC's eight rows end over Back */
     uint8_t *rules = play ? A.sim.rules : A.new_rules;
     for (i = 0; i < 4; i++) diff[i] = difficulty_name(i);
     label(bot, 6, "World settings", COL(31, 31, 31));
@@ -5646,12 +5648,12 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         snprintf(buf, sizeof(buf), "Paused in the %s - saved", realm_name(realm_of(fx_floor(A.sim.pl.x))));   /* 1.9.8 */
         label(bot, 14, buf, COL(31, 31, 31));
         if (button(bot, BX, 30, BW, 24, "World settings")) { A.rules_back = ST_PAUSE; set_state(ST_RULES); }   /* 1.8.3: the difficulty is there now */
-        if (button(bot, BX, 62, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);
-        else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
-        else if (button(bot, BX, 118, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
-        else if (button(bot, BX, 146, BW, 24, "Save and Quit")) leave_game();
-        else if (button(bot, BX, 172, BW / 2 + 8, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
-        else if (button(bot, BX + BW / 2 + 12, 172, BW / 2 - 12, 18, "Statistics")) { A.stat_page = 0; set_state(ST_STATS); }   /* 0.9.7 */
+        if (button(bot, BX, 58, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);
+        else if (button(bot, BX, 86, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
+        else if (button(bot, BX, 114, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
+        else if (button(bot, BX, 142, BW, 24, "Save and Quit")) leave_game();
+        else if (button(bot, BX, 170, BW / 2, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
+        else if (button(bot, BX + BW / 2 + 4, 170, BW / 2 - 4, 18, "Statistics")) { A.stat_page = 0; set_state(ST_STATS); }   /* 0.9.7 */
         break;
 
     case ST_ACH: {                                     /* 0.9.3: Beta's 16, two columns: earned bright, open grey, locked dark */

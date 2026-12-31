@@ -479,7 +479,7 @@ static void test_menus12(const Platform *p)
         Slot keep = sm->inv.s[sm->inv.sel];
         char line[64];
         sm->inv.s[sm->inv.sel].item = I_DIAMOND_PICK; sm->inv.s[sm->inv.sel].count = 1; sm->inv.s[sm->inv.sel].used = 0;
-        CHECK(app_uses_line(line, sizeof(line)) && !strcmp(line, "left: 1561/1561"));
+        CHECK(app_uses_line(line, sizeof(line)) && !strcmp(line, "Uses: 1561/1561"));
         sm->inv.s[sm->inv.sel].item = B_DIRT;
         CHECK(!app_uses_line(line, sizeof(line)));
         sm->inv.s[sm->inv.sel] = keep;
@@ -936,7 +936,8 @@ static void test_moving198(void)
             int moved = 0;
             flow_pixels(k, st, still, px);
             for (i = 0; i < 256; i++) moved += px[i] != last[i];
-            CHECK(moved > 20);
+            CHECK(moved > (k == FLOW_WATER || k == FLOW_LAVA ? 8 : 20));   /* still ones: a little at a time */
+            if (k == FLOW_WATER) CHECK(moved < 80);      /* a lake sways: it never slides */
             memcpy(last, px, sizeof(px));
             bytes += 512;
         }

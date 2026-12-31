@@ -445,7 +445,8 @@ VX_HOT static void sort_quads(int n, int dark, int most)
                 if (hi > b1) hi = b1;
             for (j = lo; j < hi; j++) {
                 const Quad *q = &c->q[j - b0];
-                p = QUAD_TEX(q) == T_WATER ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
+                p = q->tex;                              /* the low byte of its picture is enough to rule nearly every quad out */
+                p = (p == (T_WATER & 255) || p == (T_WATER_FLOW & 255)) && IS_WATER_TEX(QUAD_TEX(q)) ? PASS_WATER : q->light == 0 ? PASS_DARK : PASS_LIT;
 #ifdef DRAW_LISTS
                 if (p == PASS_LIT && vis_listed[i]) continue;   /* 1.9 test build */
 #endif
@@ -1213,7 +1214,7 @@ static int dl_build(DlEntry *e, const Visible *v, int far, int plants)
         for (j = lo; j < hi; j++) {
             const Quad *q = &c->q[j - b0];
             t = QUAD_TEX(q);
-            if (t >= T_COUNT || t == T_WATER || q->light == 0) continue;
+            if (t >= T_COUNT || IS_WATER_TEX(t) || q->light == 0) continue;
             if (IS_NEAR_PLANT_TEX(t) && (IS_SMALL_PLANT_TEX(t) ? !plants : v->dist > PLANT_DIST)) continue;
             if (!cnt[g][t]++) nsub++;
         }
