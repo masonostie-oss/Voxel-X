@@ -1,11 +1,11 @@
 # What is in each version
 
 The full feature notes for every Voxel X version, newest version first.
-The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
+The short overview and how to run the game are in the [README](../README.md); known problems are in the [project guide](Voxel-X_Project_Guide.md), and the plan is in the [change log](../CHANGELOG.md).
 
 ## Voxel X 1.9.8, the rebuild: numbers for the whole
 - **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick F024DA1B, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
-- **DSi:** the program is 3,274 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
+- **DSi:** the program is 3,273 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
 - **Packs:** the 25 names that went with the old tools, armor and gunpowder are in `gone_name` (app/pack_file.c). They're passed over in a pack, never used again for something else.
 
 ## Voxel X 1.9.8, the last pieces
@@ -108,6 +108,22 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **The page** (app/pack_page.h, part of app.c): `ST_PACKS`, one pack looked into a frame, `pack_wear` puts one on or leaves the old. settings.txt has `pack=classic`, `retro` or `file:<name>`; none for the usual look. Left out of the plan: a pack's own title.png (the menus' scene is drawn from the pack, so none is needed).
 - **For the DSi** (app/pack_vxp.c): `packs/<name>.vxp`, 181 KB: every picture in 16 colours, at most 384 shared palettes, found by a hash of its name, then the menus' scene (app/still_pic.c, which tools/title_pic.c uses too), all under one CRC-32. Read 256 bytes at a time: one long read came back wrong from an emulated card.
 - **On the DSi** (plat/ds/main.c): `pictures_setup` fills all of texture memory, after `app_init` and again when `pack_rev()` has moved (`glResetTextures` first, so it never breaks up). `pal_join` (app/pack.c) shares palettes, since bank F holds 512: 184 for the main set, 20 for Retro, 384 at most for a saved pack; a picture over 16 colours stays 16-bit. test_pack counts palettes and bytes for every look (91 KB at most of what banks A and D hold). `still_look` puts up the menus' scene: a saved pack's own, for Retro plat/ds/files/retro.vxs, else title_pic.h (`make title-pic` makes both). retro.vxs is not in the program but a file inside the .nds, which `still_retro` opens by the name the launcher gives (`argv[0]`) when Retro is picked, 0.14 s in the emulator; with no name, no file or a damaged one the usual scene stays and Retro works as ever. Behind a menu in a world, `app_scene` has the picture drawn once more. Program: 3,065 of 3,584 KB, 105 more than 1.9 (Classic 55, Retro 32). The draw lists are dropped before new pictures or a saved pack are loaded, and made again after. Checked with every picture in bank D too. No cost while playing: the same number of textures, fewer palettes.
+
+## Voxel X 1.9, speed
+- **DATA_VERSION 22, REPLAY_VERSION 26.** The land of every terrain comes out as before, and the self-check and sim digest didn't move.
+- **Draw lists** (plat/ds/main.c `dl_build`, `dl_draw`): each section's lit faces are kept as packed hardware commands, one list for each picture and face direction, and sent in one go. A section is drawn from lists only if all of its lists fit the frame's budget; otherwise face by face. Pictures are bound between lists, so the lists hold none. `make -f Makefile.ds NO_LISTS=1` builds without them.
+- **Loops in fast memory** (`VX_HOT`): face corners, the view tests, sorting and drawing faces, and the light's spreading run from the DSi's ITCM as ARM code, 14 KB of 32. Whole-block faces find their corners by a table (`quad_corners`), and a section wholly inside the view skips the test for each face.
+- **New land a step at a time** (`gen_section_step`): the column's plan, the land, ores and caves, carving and the rest, spread over frames, with the same blocks as in one go. `ds_load` (app/app.c) loads a part at a time by the DSi's own clock, and `app_idle` uses the wait for the screen too. Flying fast, the window of land sits a column ahead.
+- **Sections of one kind** (`sec_one`): open sky and deep stone are kept as that one kind with no array, and a new column's light leaves out its deep stone (`lj_vpage`). `solid_through` passes over sections inside solid rock when faces are made.
+- **Cave culling keeps its answer** (`World.cull_keep`, `world_topo`) until the eye's section, a column or a section's openings change.
+- **Autosave** waits for a second of standing still, 3 minutes at most, and writes the world, its maps and the statistics in frames of their own. Pause, leaving and closing the lid still save all at once.
+- **Short of memory** (`save_low_memory`): the DSi gives back its draw lists and tries the save once more. If that fails it says so and keeps you in the world.
+- **Any number of chests, furnaces, signs and paintings:** past 192 blocks from the player one waits in the world's own list, saved with the commit, and comes back within 176. A furnace that comes back gets each tick it was away. The 1,024 in the Sim (`ENT_MAX`) are the near ones.
+- **Small plants** (`plant_keep`) thin out from where the fog starts to the edge, picked by where each stands.
+- **Picture memory:** bank D sits at texture slot 3, where libnds expects it; at slot 1 every picture placed there drew as nothing. `make test`'s slot-guard looks for it.
+- **The speed test** (Settings, Speed test; `bench_land_route`) plays a world of its own by the game's ticks: walk, run, fly over new land and back, then over hills it finds. Results, with the time held for land, go to speedtest.txt.
+- **On Mason's DSi** at 24 blocks, 1.8's way against 1.9's in the same test: walking 20 to 41 frames a second, running 26 to 50, flying 25 to 33 or 36.
+- **Checks:** test_steps19, test_corners19, test_ents19, test_speedtest19. tools/convtrial opened and saved worlds from 1.0 to 1.8, block for block the same.
 
 ## Voxel X 1.8, night life
 - **1.8.5 sweep:** `MobBox.pad` 3 = a detail that glows (`BG` in core/mob.c), drawn at full light on both screens and, on the DSi, past the 8-block detail range; the Vampire's eyes use it. `igloo_carve` puts a bed (foot x+1, head x+2, facing east) in every igloo; test_night184 checks it.

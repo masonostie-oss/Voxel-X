@@ -4,7 +4,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### 1.9.8, the rebuild (ready, waiting for a yes to join the game)
+### 1.9.8, the rebuild (2026-12-30)
 New tools, armor, ores, land, creatures and places, and a second look at everything you see, hold and hit.
 - **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from earlier versions don't play in 1.9.8.
 
@@ -453,6 +453,12 @@ Everything below is planned and can change. The full list, with a tick for what'
 - **2.0:** the release, with all of that in it.
 
 Worlds made before 1.9.8 aren't converted. They stay where they are, untouched, and the list of worlds says they come from an older version. Worlds made in 2.0 or later open in every version after it.
+
+### The PC upgrade, after 2.0
+One engine for both machines, with a list of limits for each, so the PC is no longer held to what a DSi can do. The DSi plays as it does now. The steps get their own version numbers when each one starts.
+- **Right after 2.0:** the limits for each machine, then a bigger living world on the PC: 144 by 144 blocks alive around you, and about 100 creatures.
+- **After Copper Wire:** new drawing on the PC, looking the same at first, with sharp menus and today's drawing kept as Basic for old PCs. Voxel X moves onto Studio X's shared menus, sound, settings and saves with it. Then sun shadows, warm light, and water that moves and reflects the sky, each with its own switch, and a view of up to 512 blocks. These come before 3.0, because its seas need the new water.
+- **Any time after those:** far land, simple mountains on the horizon.
 
 ### The big releases
 - **2.1, Copper Wire:** it takes the place of Spark, on one line, with covers in 16 colours.
