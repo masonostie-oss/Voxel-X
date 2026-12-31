@@ -197,10 +197,17 @@ int skin_set(int k) { return SKINS[k].set; }
 
 /* its colours, RGB555 (red lowest); entry 0 is the gap. kind: a monster's kind (MONSTER_KIND), a wolf's coat or the jungle's
  * spider, in the same shifts of colour as mob.c's boxes have */
+static const int8_t K[4][3] = { { 0, 0, 0 }, { 6, 3, -4 }, { 4, 6, 8 }, { -6, -4, -3 } };
+static const uint8_t COAT[5][3] = { { 25, 25, 25 }, { 31, 30, 24 }, { 8, 8, 9 }, { 18, 12, 7 }, { 26, 21, 13 } };
+int skin_tint(int k, int kind, int add[3], int mul[3])
+{
+    int c, set = SKINS[k].set;
+    if (set == SKIN_SPIDER || set >= SKIN_YOU) return 0;
+    for (c = 0; c < 3; c++) { add[c] = set == SKIN_WOLF ? 0 : K[kind & 3][c]; mul[c] = set == SKIN_WOLF ? COAT[kind % 5][c] : 25; }
+    return 1;
+}
 void skin_colours(int k, int kind, uint16_t pal[16])
 {
-    static const int8_t K[4][3] = { { 0, 0, 0 }, { 6, 3, -4 }, { 4, 6, 8 }, { -6, -4, -3 } };
-    static const uint8_t COAT[5][3] = { { 25, 25, 25 }, { 31, 30, 24 }, { 8, 8, 9 }, { 18, 12, 7 }, { 26, 21, 13 } };
     int i, c, set = SKINS[k].set;
     for (i = 0; i < 16; i++) {
         pal[i] = 0;

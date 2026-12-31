@@ -1,7 +1,7 @@
 /* 1.9.8: a painted creature on the DSi (core/skin.c). Included by main.c. SPDX-License-Identifier: MIT */
 #include "../../core/skin.h"
 
-static int skin_id[SKIN_N];             /* the pictures, 1 KB each at 16 colours; 0: no room, draw the boxes */
+static int skin_id[SKIN_N][SKIN_KINDS]; /* the pictures, 1 KB each at 16 colours, one for all kinds unless a pack paints them; 0: no room, draw the boxes */
 static int skin_pal[SKIN_N][SKIN_KINDS];         /* who holds the colours of each kind of it: palettes take 32 bytes each */
 static int flash_pal[3];                /* and of the two flashes, shared by every skin */
 
@@ -18,31 +18,46 @@ static int skin_keep(const uint16_t *pal)
     return 0;
 }
 
+/* a creature's picture, with whose colours; 0: no room */
+static int skin_send(const uint8_t *px, int pal)
+{
+    static uint8_t nib[SKIN_W * SKIN_H / 2] __attribute__((aligned(4)));
+    int id = 0, i;
+    for (i = 0; i < SKIN_W * SKIN_H; i += 2) nib[i / 2] = (uint8_t)(px[i] | px[i + 1] << 4);
+    DC_FlushRange(nib, sizeof(nib));
+    if (!glGenTextures(1, &id)) return 0;
+    glBindTexture(GL_TEXTURE_2D, id);
+    if (glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16, TEXTURE_SIZE_64, TEXTURE_SIZE_32, 0, TEXGEN_TEXCOORD | GL_TEXTURE_COLOR0_TRANSPARENT, nib)
+        && glAssignColorTable(GL_TEXTURE_2D, pal)) return id;
+    glDeleteTextures(1, &id);
+    return 0;
+}
+static int pack_painted(int skin, int kind) { static uint8_t px[SKIN_W * SKIN_H]; uint16_t pal[16]; return pack_look() == LOOK_SAVED && vxp_coat(NULL, coat_of(skin, kind), px, pal); }
+
 static void skin_make_ready(int k);
 static void skin_setup(void)            /* at the end of gfx_setup: what doesn't fit is drawn as boxes, as before */
 {
-    static uint8_t px[SKIN_W * SKIN_H], nib[SKIN_W * SKIN_H / 2] __attribute__((aligned(4)));
+    static uint8_t px[SKIN_W * SKIN_H];
     uint16_t pal[16];
     int k, i;
     memset(skin_id, 0, sizeof(skin_id)); memset(skin_pal, 0, sizeof(skin_pal));   /* 1.9.7: another look loads all pictures anew */
     vramSetBankG(VRAM_G_TEX_PALETTE_SLOT1);         /* 16 KB more for palettes: bank F has under 1 KB left */
     for (i = 1; i < 3; i++) { skin_flash(i, pal); flash_pal[i] = skin_keep(pal); }
     for (k = 0; k < SKIN_N; k++) {
-        skin_pixels(k, px);
-        for (i = 0; i < SKIN_W * SKIN_H; i += 2) nib[i / 2] = (uint8_t)(px[i] | px[i + 1] << 4);
-        DC_FlushRange(nib, sizeof(nib));
-        if (!glGenTextures(1, &skin_id[k])) { skin_id[k] = 0; return; }
-        glBindTexture(GL_TEXTURE_2D, skin_id[k]);
+        int all = 0, one = 0;
         for (i = 0; i < skin_kinds(k); i++) {
-            if (skin_set(k) != k) { skin_pal[k][i] = skin_pal[skin_set(k)][i]; continue; }
-            skin_colours(k, i, pal);
-            skin_pal[k][i] = skin_keep(pal);
+            int own = pack_look() == LOOK_SAVED && vxp_coat(NULL, coat_of(k, i), px, pal);   /* 1.9.8: painted by the pack */
+            if (!own) skin_colours(k, i, pal);
+            skin_pal[k][i] = !own && skin_set(k) != k && !pack_painted(skin_set(k), i) ? skin_pal[skin_set(k)][i] : skin_keep(pal);
+            if (!skin_pal[k][i]) continue;
+            if (own) skin_id[k][i] = skin_send(px, skin_pal[k][i]);
+            else {
+                if (!all) { skin_pixels(k, px); all = skin_send(px, skin_pal[k][i]); }
+                skin_id[k][i] = all;
+            }
+            one |= skin_id[k][i];
         }
-        glBindTexture(GL_TEXTURE_2D, skin_id[k]);
-        if (!skin_pal[k][0] || !glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16, TEXTURE_SIZE_64, TEXTURE_SIZE_32, 0,
-                                              TEXGEN_TEXCOORD | GL_TEXTURE_COLOR0_TRANSPARENT, nib)
-            || !glAssignColorTable(GL_TEXTURE_2D, skin_pal[k][0])) { glDeleteTextures(1, &skin_id[k]); skin_id[k] = 0; }
-        if (skin_id[k]) skin_make_ready(k);
+        if (one) skin_make_ready(k);
     }
 }
 
@@ -127,9 +142,9 @@ static int skin_show(const SkinLook *l, const MobPose *pose, int light, int deta
 {
     int16_t t[SKIN_PARTS][3];
     int i, g, sent = 0, pal, turned = 0, k;               /* turned: a bit for each joint that is */
-    if (!skin_id[l->skin]) return 0;
+    if (!skin_id[l->skin][l->kind]) return 0;
     glPolyFmt(POLY_ALPHA(31) | POLY_CULL_BACK | POLY_ID(5) | POLY_FOG);
-    glBindTexture(GL_TEXTURE_2D, skin_id[l->skin]);
+    glBindTexture(GL_TEXTURE_2D, skin_id[l->skin][l->kind]);
     pal = l->flash ? flash_pal[l->flash] : skin_pal[l->skin][l->kind];
     if (pal) glAssignColorTable(GL_TEXTURE_2D, pal);
     for (g = 0; pose && g < l->joints; g++)

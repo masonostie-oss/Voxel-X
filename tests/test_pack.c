@@ -134,7 +134,7 @@ static void test_refused(void)
     refused("build/t_pack/a", "stone.png is 256 by 256, the most is 128 by 128");
     store("build/t_pack/a/blocks/stone.png", "GIF89a, really", 14);
     refused("build/t_pack/a", "stone.png isn't a PNG picture");
-    refused("build/t_pack/empty", "There are no pictures in it (blocks, items, sky)");
+    refused("build/t_pack/empty", "There are no pictures in it (blocks, items, sky, creatures)");
     store("build/t_pack/odd/blocks/stoen.png", "x", 1);
     refused("build/t_pack/odd", "No picture's name in it is one the game knows (stoen.png)");
     refused("build/t_pack/none.zip", "It can't be read, or it's larger than 64 MB");
@@ -301,7 +301,12 @@ static void test_starter(int look, const char *name)
         if (memcmp(a, b, sizeof(a))) { if (!bad++) printf("  %s differs\n", nm(i)); }
     }
     CHECK(!bad, "a starter pack looks exactly like the look it was made from, turned and joined pictures too");
-    CHECK(p->n == PIC_COUNT - left && !p->odd, "every other picture is in it");
+    for (i = 0; i < COATS; i++) {                        /* 1.9.8 */
+        static uint16_t c[SKIN_W * SKIN_H], d[SKIN_W * SKIN_H];
+        look_coat(look, NULL, i, c);
+        CHECK(look_coat(LOOK_PACK, p, i, d) == 1 && !memcmp(c, d, sizeof(c)), "and so do its creatures");
+    }
+    CHECK(p->n == PIC_COUNT - left + COATS && !p->odd, "every other picture is in it");
     printf("  starter pack from %s: %d pictures, %d made from others\n", name, p->n, left);
     pack_free(p);
 }
@@ -368,7 +373,7 @@ static void test_vxp(void)
     }
     {   /* damage: one byte changed, or the end missing */
         FILE *f = fopen(F, "rb");
-        static uint8_t d[400000];
+        static uint8_t d[500000];
         size_t n = fread(d, 1, sizeof(d), f);
         uint32_t r = 7;
         int caught = 0;
@@ -466,6 +471,84 @@ static void test_gone(void)
     free(d);
 }
 
+/* 1.9.8: creatures in a pack: every colouring has its file, a pack may paint just one, its other colours follow, other sizes are
+ * read, wrong ones refused, and all of it comes through to the DSi's file */
+static void test_coats(void)
+{
+    static uint32_t px[128 * 64], full[COAT_BIG * COAT_BIG / 2];
+    static uint16_t a[SKIN_W * SKIN_H], b[SKIN_W * SKIN_H];
+    static const char *const F = "build/t_pack/coats.vxp";
+    char err[PACK_ERR], n1[48];
+    uint8_t *f;
+    size_t n;
+    int i, k, all = 0, cow = coat_find("creatures/cow"), zom = coat_find("creatures/zombie"), desert = coat_find("creatures/zombie_desert"), bad = 0;
+    Pack *p;
+    Vxp *v;
+    for (k = 0; k < SKIN_N; k++) for (i = 0; i < skin_kinds(k); i++) {
+        if (i == 3 && (k == SKIN_ZOMBIE || k == SKIN_SKELETON)) continue;   /* only a Vampire is ever an Elder */
+        CHECK(coat_of(k, i) >= 0, "every kind of every painted creature has a picture in a pack");
+        all++;
+    }
+    for (i = 0; i < COATS; i++) CHECK(coat_find(coat_name(i, n1)) == i, "found by its name");
+    CHECK(all == COATS && coat_find("creatures/cat") < 0 && coat_find("cow") < 0, "and there are no others");
+    CHECK(!run("rm -rf build/t_pack/zoo && mkdir -p build/t_pack/zoo/creatures"), "test folder");
+    for (i = 0; i < 128 * 64; i++) px[i] = i / 128 < 32 ? 0xFF000000u | (uint32_t)(i % 128) | 0x4000u : 0xFF80A0C0u;
+    f = png_write_wide(px, 128, 64, &n);
+    store("build/t_pack/zoo/creatures/zombie.png", f, n);
+    p = pack_open("build/t_pack/zoo", err);
+    CHECK(p && p->n == 1, "a pack with just a zombie works");
+    if (!p) { printf("  %s\n", err); return; }
+    CHECK(look_coat(LOOK_PACK, p, zom, a) == 1 && a[40 * SKIN_W / 2 - 1] & 0x8000 && a[SKIN_W * SKIN_H - 1] == (0x8000 | 16 << 10 | 20 << 5 | 24), "twice as fine, shrunk");
+    CHECK(look_coat(LOOK_PACK, p, desert, b) == 1 && b[SKIN_W * SKIN_H - 1] == (0x8000 | 12 << 10 | 23 << 5 | 30), "the desert's one takes its colours from it");
+    CHECK(pack_coat_full(p, zom, full) == 128 && full[128 * 64 - 1] == 0xFF80A0C0u && pack_coat_full(p, desert, full) == 128 && full[128 * 64 - 1] == 0xFF60B8F0u
+          && !pack_coat_full(p, cow, full) && !pack_coat_full(NULL, zom, full), "the PC has it at its own size");
+    CHECK(!look_coat(LOOK_PACK, p, cow, a) && !look_coat(LOOK_MAIN, NULL, cow, b) && !memcmp(a, b, sizeof(a)), "a creature it lacks is the game's");
+    CHECK(vxp_save(F, "Zoo", "", LOOK_PACK, p, err), err);
+    v = vxp_open(F, err);
+    CHECK(v, err);
+    if (v) {
+        long off = 0;
+        pack_use_saved(v);
+        CHECK(!pack_coat(SKIN_COW, 0, b) && !memcmp(a, b, sizeof(a)), "saved: only what the pack paints");
+        CHECK(pack_coat(SKIN_ZOMBIE, 2, b) == 1, "and what follows from it");
+        for (i = 0; i < 3; i++) {
+            look_coat(LOOK_PACK, p, zom + i, a); CHECK(pack_coat(SKIN_ZOMBIE, i, b) == 1, "each kind");
+            for (k = 0; k < SKIN_W * SKIN_H; k++) { int e = (a[k] & 31) - (b[k] & 31); bad += (a[k] ^ b[k]) >> 15; off += e * e; }
+        }
+        CHECK(!bad && off < SKIN_W * SKIN_H * 3 * 2, "its dots close to the pack's");
+        pack_use_saved(NULL);
+        vxp_free(v);
+    }
+    pack_free(p);
+    f[19] = 64; f[23] = 64; patch_crc(f); store("build/t_pack/zoo/creatures/zombie.png", f, n);
+    refused("build/t_pack/zoo", "zombie.png is 64 by 64, use 64 by 32, 128 by 64 or 256 by 128");
+    free(f);
+    {   /* all of them, as the starter pack has them: nothing lost on the way to the DSi, and what it takes there */
+        FILE *s;
+        long size;
+        p = pack_open("build/t_pack/Voxel X", err);
+        CHECK(p && vxp_save(F, "All", "", LOOK_PACK, p, err), err);
+        v = vxp_open(F, err);
+        CHECK(v && v->coat[cow] < 0 && v->coat[COATS - 1] < 0, "creatures left as the game's take no room");
+        vxp_free(v);
+        for (i = 0; p && i < COATS; i++) for (k = 0; k < SKIN_W * SKIN_H; k++) p->coat[i].px[k] ^= 0x080808u;   /* every colour a step off */
+        CHECK(p && vxp_save(F, "All", "", LOOK_PACK, p, err), err);
+        v = vxp_open(F, err);
+        CHECK(v, err);
+        for (i = 0; v && i < COATS; i++) {
+            uint8_t c[SKIN_W * SKIN_H];
+            uint16_t pal[16];
+            look_coat(LOOK_PACK, p, i, a);
+            CHECK(vxp_coat(v, i, c, pal), "each creature is in the file");
+            for (k = 0; k < SKIN_W * SKIN_H; k++) if (a[k] != (c[k] ? 0x8000 | pal[c[k]] : 0)) { bad++; break; }
+        }
+        CHECK(!bad, "every creature comes through exactly");
+        vxp_free(v); pack_free(p);
+        s = fopen(F, "rb"); CHECK(s, "the file"); fseek(s, 0, SEEK_END); size = ftell(s); fclose(s);
+        printf("  creatures: %d pictures; saved for the DSi with all of them: %ld KB, %d KB of its picture memory\n", COATS, size / 1024, COATS);
+    }
+}
+
 int main(void)
 {
     registry_init();
@@ -481,6 +564,7 @@ int main(void)
     test_starter(LOOK_CLASSIC, "Classic");
     test_starter(LOOK_RETRO, "Retro");
     test_vxp();
+    test_coats();
     test_dsi_room();
     test_same_sim();
     if (failed) return 1;
