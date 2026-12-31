@@ -18,7 +18,7 @@ static void flow_show(const Scene *sc)
             still[k] = (uint8_t *)malloc((size_t)(n * n * 4));
             if (!still[k]) continue;
             memcpy(still[k], px, (size_t)(n * n * 4));
-            if (FLOWS[k].tex == T_WATER) for (i = 0; i < n * n; i++) if (still[k][i * 4 + 3]) still[k][i * 4 + 3] = 170;
+            if (IS_WATER_TEX(FLOWS[k].tex)) for (i = 0; i < n * n; i++) if (still[k][i * 4 + 3]) still[k][i * 4 + 3] = 170;
         }
         made = 1; rev = pics_rev;
     }

@@ -3,7 +3,8 @@
 #include <string.h>
 
 /* ---------------------------------------------------------------- moving pictures */
-const Flow FLOWS[FLOW_KINDS] = { { T_WATER, 16, 110 }, { T_LAVA, 16, 330 }, { T_FIRE, 8, 90 }, { T_PORTAL, 8, 130 }, { T_FURNACE_LIT, 8, 120 } };
+const Flow FLOWS[FLOW_KINDS] = { { T_WATER, 32, 180 }, { T_LAVA, 32, 240 }, { T_FIRE, 8, 90 }, { T_PORTAL, 16, 130 }, { T_FURNACE_LIT, 8, 120 },
+                               { T_WATER_FLOW, 16, 110 }, { T_LAVA_FLOW, 16, 330 } };
 
 int flow_step(int kind, uint32_t ms) { return (int)(ms / (uint32_t)FLOWS[kind].ms % (uint32_t)FLOWS[kind].steps); }
 
@@ -13,17 +14,25 @@ int flow_from(int kind, int step, int n, int x, int y)
     int u = (2 * x + 1) * 2048 / n, v = (2 * y + 1) * 2048 / n, t = step * (65536 / FLOWS[kind].steps), du = 0, dv = 0, sx, sy;
 #define WAVE(a) fx_sin((uint16_t)(a))
     switch (kind) {
-    case FLOW_WATER:                      /* waves that run along, swaying: down a waterfall's side, across a lake */
+    case FLOW_WATER:                      /* a lake at rest: each row leans a dot or so one way and back, in its own time */
+        du = WAVE(v * 16 + t) * 280 / 4096;
+        dv = WAVE(u * 16 + t) * 150 / 4096;
+        break;
+    case FLOW_LAVA:                       /* the same, thicker */
+        du = WAVE(v * 16 + t) * 260 / 4096;
+        dv = WAVE(u * 16 + t) * 260 / 4096;
+        break;
+    case FLOW_WATER_RUN:                  /* waves that run along, swaying: down a waterfall's side */
         du = WAVE(v * 16 + t) * 340 / 4096;
         dv = WAVE(u * 16 + t) * 200 / 4096 - step * 256;
         break;
-    case FLOW_LAVA:                       /* slow, heavy folds */
+    case FLOW_LAVA_RUN:                   /* slow, heavy folds */
         du = WAVE(v * 16 + t) * 420 / 4096 + WAVE(v * 32 - t) * 130 / 4096;
         dv = WAVE(u * 16 - t) * 300 / 4096 - step * 256;
         break;
     case FLOW_PORTAL:                     /* rising, and winding about itself */
         du = WAVE(v * 16 + t) * 560 / 4096;
-        dv = WAVE(u * 32 + t) * 240 / 4096 + step * 512;
+        dv = WAVE(u * 32 + t) * 240 / 4096 + step * 256;
         break;
     case FLOW_FURNACE: {                  /* the fire licks about inside the mouth, the rest of the front stays put */
         enum { L = 4 * 256, R = 12 * 256 - 1, T = 8 * 256, B = 14 * 256 - 1 };

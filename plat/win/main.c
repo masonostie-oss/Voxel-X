@@ -164,15 +164,15 @@ static void pictures_setup(void)
         size_t len = (size_t)(n * n * 4);
         int solid = 1;
         tex_sharp(t < T_COUNT ? tex[t] : t < PIC_SUN ? icon_tex[t - PIC_ITEM] : t < PIC_CRACK ? sky_tex[t - PIC_SUN] : crack_gl[t - PIC_CRACK]);
-        if (t == T_WATER || t >= PIC_SUN) {              /* water lets the ground through; the sun and moon fill their square; */
+        if (IS_WATER_TEX(t) || t >= PIC_SUN) {              /* water lets the ground through; the sun and moon fill their square; */
             memcpy(own, px, len);                        /* cracks are dark lines a little see-through, lighter chips more so */
             for (i = 0; i < n * n; i++) {
                 uint8_t *a = &own[i * 4 + 3];
-                *a = t == T_WATER ? (*a ? 170 : 0) : t < PIC_CRACK ? 255 : !*a ? 0 : own[i * 4] < 82 ? 170 : 110;
+                *a = IS_WATER_TEX(t) ? (*a ? 170 : 0) : t < PIC_CRACK ? 255 : !*a ? 0 : own[i * 4] < 82 ? 170 : 110;
             }
             px = own;
         }
-        if (t < T_COUNT && t != T_WATER) {             /* 1.3.2: a solid texture gets its smaller copies, for far away */
+        if (t < T_COUNT && !IS_WATER_TEX(t)) {             /* 1.3.2: a solid texture gets its smaller copies, for far away */
             const uint8_t *src = px;
             int s = n, lv, j, c;
             for (i = 0; i < n * n; i++) solid &= px[i * 4 + 3] == 255;
@@ -310,7 +310,7 @@ static float corner_lum(const SmoothCorner *k, int dark, int flat)
  * only near) */
 static int list_has(int t, int water)
 {
-    return t == T_WATER ? water == 1 : IS_SMALL_PLANT_TEX(t) ? water == 2 : water == 0;
+    return IS_WATER_TEX(t) ? water == 1 : IS_SMALL_PLANT_TEX(t) ? water == 2 : water == 0;
 }
 static void compile(const World *w, const Column *col, int sy, const SecSlot *s, GLuint list, int water, int dark)
 {

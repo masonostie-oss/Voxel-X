@@ -936,7 +936,8 @@ static void test_moving198(void)
             int moved = 0;
             flow_pixels(k, st, still, px);
             for (i = 0; i < 256; i++) moved += px[i] != last[i];
-            CHECK(moved > 20);
+            CHECK(moved > (k == FLOW_WATER || k == FLOW_LAVA ? 8 : 20));   /* still ones: a little at a time */
+            if (k == FLOW_WATER) CHECK(moved < 80);      /* a lake sways: it never slides */
             memcpy(last, px, sizeof(px));
             bytes += 512;
         }

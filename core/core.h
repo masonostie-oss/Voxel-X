@@ -200,8 +200,10 @@ enum {
     T_CAMPFIRE_TOP, T_CAMPFIRE_OUT_TOP, T_CAMPFIRE_SIDE,   /* 1.8.2 */
     T_GRAVE, T_GRAVE_TOP,                              /* 1.8.4 */
     T_RUBY_ORE, T_TUNGSTEN_ORE,                        /* 1.9.8 */
+    T_WATER_FLOW, T_LAVA_FLOW,                         /* 1.9.8: the same pictures, on water and lava that run: they move otherwise */
     T_COUNT
 };
+#define IS_WATER_TEX(t) ((t) == T_WATER || (t) == T_WATER_FLOW)
 /* A block STATE is a block plus its properties (for example a log lying along x).
  * Every state has a 16-bit id used in memory; files store names, never ids.
  * Ids below B_COUNT are the default state of each block, and never change. */

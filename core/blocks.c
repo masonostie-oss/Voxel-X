@@ -840,7 +840,7 @@ int liquid_state(int liquid, int level)
 static void world_states(void)
 {
     static char lv[9][12];
-    int l, k;
+    int l, k, i;
     BlockInfo *b = add_state(B_GRASS, "snowy=true");
     b->tex[0] = b->tex[1] = b->tex[4] = b->tex[5] = T_GRASS_SNOW;
     b->tex[2] = T_SNOW;
@@ -854,6 +854,7 @@ static void world_states(void)
         b->shape = l == 8 ? SHAPE_CUBE : l <= 2 ? SHAPE_FLUID_3 : l <= 5 ? SHAPE_FLUID_2 : SHAPE_FLUID_1;
         b->solid = 0;
         if (b->shape) b->opaque = 0;       /* thin lava lets you see what is behind it */
+        for (i = 0; i < 6; i++) b->tex[i] = k == LIQ_WATER ? T_WATER_FLOW : T_LAVA_FLOW;   /* 1.9.8: it runs; a lake only sways */
         LIQUID[k][l] = (bid_t)(b - BLOCKS);
     }
 }

@@ -4,7 +4,7 @@ The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
 ## Voxel X 1.9.8, the rebuild: numbers for the whole
-- **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick 066BADDF, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
+- **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick F024DA1B, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
 - **DSi:** the program is 3,274 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
 - **Packs:** the 25 names that went with the old tools, armor and gunpowder are in `gone_name` (app/pack_file.c). They're passed over in a pack, never used again for something else.
 

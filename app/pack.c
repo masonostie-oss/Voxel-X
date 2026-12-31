@@ -153,6 +153,7 @@ static const char *const TEX_FILE[T_COUNT] = {
     [T_CAMPFIRE_TOP] = "campfire_top_lit", [T_CAMPFIRE_OUT_TOP] = "campfire_top_out",
     [T_CAMPFIRE_SIDE] = "campfire_side", [T_GRAVE] = "grave_side", [T_GRAVE_TOP] = "grave_top",
     [T_RUBY_ORE] = "ruby_ore", [T_TUNGSTEN_ORE] = "tungsten_ore",   /* 1.9.8 */
+    [T_WATER_FLOW] = "water_flow", [T_LAVA_FLOW] = "lava_flow",
 };
 static const char *const ITEM_FILE[I_END - I_STICK] = {
     [I_STICK - I_STICK] = "stick", [I_COAL - I_STICK] = "coal", [I_CHARCOAL - I_STICK] = "charcoal",
@@ -243,11 +244,12 @@ int pic_find(const char *name)
 }
 
 /* ---------------------------------------------------------------- pictures made from others */
-enum { MK_NONE, MK_TURN, MK_LEFT, MK_RIGHT, MK_WIRE };   /* MK_TURN + how: 1 half round, 2 east, 3 west */
+enum { MK_NONE, MK_TURN, MK_LEFT, MK_RIGHT, MK_WIRE };   /* MK_TURN + how: 0 as it is, 1 half round, 2 east, 3 west */
 static int made_from(int pic, int *src, int *how)
 {
     static const uint8_t UP[3] = { T_TORCH, T_RTORCH_ON, T_RTORCH_OFF };
     *how = 0;
+    if (pic == T_WATER_FLOW || pic == T_LAVA_FLOW) { *src = pic == T_WATER_FLOW ? T_WATER : T_LAVA; return MK_TURN; }   /* 1.9.8 */
     if (pic >= T_BED_TOP && pic < T_BED_TOP + 8) { *src = pic < T_BED_TOP + 4 ? T_BED_FOOT : T_BED_HEAD; *how = (pic - T_BED_TOP) & 3; return MK_TURN; }
     if (pic >= T_REPEATER && pic < T_REPEATER + 8 && ((pic - T_REPEATER) & 3)) {
         *how = (pic - T_REPEATER) & 3; *src = pic - *how;

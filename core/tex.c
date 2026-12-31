@@ -1010,6 +1010,8 @@ static void clay_rgb(int t, uint8_t k[3]);
 void tex_generate(int t, uint16_t out[256])
 {
     int x, y;
+    if (t == T_WATER_FLOW) t = T_WATER;
+    if (t == T_LAVA_FLOW) t = T_LAVA;
     if (art_block(t, out)) return;
     if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE
         || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE || (t >= T_SHALE_ORE && t < T_SHALE_ORE + 9)
