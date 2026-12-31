@@ -26,6 +26,10 @@ The short overview and how to run the game are in the [README](../README.md); kn
 - **Grass on steps:** one check in core/mesh.c (`World.grass_steps`). On terrain 12 it makes 0.09% more faces (68 in 74,197, six places, as the DSi builds them).
 - **Checks:** test_core (`test_you198`, `test_grass198`), test_app (`view_198`) and test_pack (`test_pairs`: no two solid blocks of the main look closer than 0.9 steps of 31, and at most 79 pairs closer than 2).
 
+![Animals with their painted skins](img/animals.png)
+
+![A Skeleton, a Zombie and a Vampire at dusk](img/monsters.png)
+
 ## Voxel X 1.9.8, things that move
 - **Moving pictures** (app/move.c `FLOWS`, `flow_from`): a step is the still picture with its texels in other places, so any picture moves at any size and its palette stays. Still water sways in place, 32 steps of 180 ms, and still lava 32 of 240; they never slide. Running ones (`level` 1 to 8) wear pictures of their own, `T_WATER_FLOW` and `T_LAVA_FLOW`, made from the still ones unless a pack has `water_flow` or `lava_flow`: 16 steps of 110 ms and 16 of 330. Fire 8 of 90, portal 16 of 130. DSi (plat/ds/move_ds.h): steps made at the start, 25 KB; one is copied over the texture (128 bytes, fire and portals 512) in lines 192 to 208 of the blank, else next frame. PC (plat/win/move_gl.h): uploaded with its smaller copies. The 8 x 8 far pictures (Calm) stay still.
 - **Movers:** `move_sounds` starts one from `SND_DOOR` and `SND_CHEST`; `World.out` keeps the block out of the mesh (`take_out`), `move_quads` draws the new state's boxes turned back about the corner it shares with the old one, and `mesh_put_back` adds its faces at the end without making the mesh again. A door still costs the one mesh its change always did; a chest opening costs one more. The Sim never waits; the chest's screen does, 400 ms at most.
@@ -47,6 +51,10 @@ The short overview and how to run the game are in the [README](../README.md); kn
 - **Igloos:** `Igloo.state` 0, 1 worn, 2 snowed in; terrain 12 tries 1 column in 12.
 - **Cost, counted on a PC with DSi-sized caches:** 70 columns in a row take 288.2M instructions (288.5M before) and 0.47M missed instruction reads (0.45M). By a place the DSi draws up to 95 faces more, 1,009 of 1,386 at most; inside a dungeon 338 at most. **Checks:** test_places198.
 
+![A flooded dungeon](img/dungeon.png)
+
+![A hut on stilts](img/hut.png)
+
 ## Voxel X 1.9.8, tools, armor and ores
 - **Items** (core/items.c): `TIER_WOOD` to `TIER_DIAMOND`; each material's pickaxe, `*_SAW`, shovel and sword in that order (`tools` rows), speeds 2, 4, 6, 7, 9 and uses 59, 160, 250, 2000, 1561. Armor ids run leather, wood, copper, iron, tungsten, diamond, four pieces each, then `I_GOLD_CROWN`; `ItemInfo.speed` of armor is its material, and `sim_armor_piece` gives a fifth of `ARMOR_NUMBERS` for each step. Leather has no uses, so it never wears.
 - **Mining order:** `BLOCKS[].tier` in core/blocks.c. Every shale block and ore needs copper or better.
@@ -55,6 +63,10 @@ The short overview and how to run the game are in the [README](../README.md); kn
 - **Copper's green:** `copper_stage` (0 to 3), `armor_rgb`, `item_armor_icon`; slots, the bar and the player's figure use them.
 - **TNT** has no item, recipe or drop any more. Its block and blast code stay for what bursts in the Molten Realm and for the tests.
 - 1,559 block kinds used. **Checks:** test_gear198.
+
+![Tungsten armor](img/armor.png)
+
+![Every tool and armor recipe](img/tools.png)
 
 ## Voxel X 1.9.8, bars, beds and the night
 - **Scale:** `HEALTH_MAX` and `FOOD_MAX` 100 (were 20): every hit, health, food and armor number is five times what it was, in core/numbers.h. Healing gives a point every `HEAL_EVERY` 16 ticks for `HEAL_TIRED` 60; starving takes `STARVE_HURT` 5 every `STARVE_EVERY` 80. `rules_fall` works in fixed point. `armor_cut` works in 125ths (100 points = 80 %).
@@ -79,6 +91,8 @@ The short overview and how to run the game are in the [README](../README.md); kn
 - All terrains: a column works out only the heights that can hold land or air, and whole stone runs are filled at once. The land is the same.
 - **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands low, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides.
 
+![A mountain range](img/mountains.png)
+
 ## Voxel X 1.9.8, room for more kinds
 - **`STATE_MAX` 4096** (was 2048; 1,557 used). About 64 bytes a state on the DSi, used or not: 40 in `BLOCKS`, the rest in 19 small tables. No file holds a state's number, so raising it again is that one line. A state's number is 16 bits everywhere (sections, meshes, saves' palettes).
 - **Names:** the 128 KB table of written-out names is gone. `state_name` puts a name together when asked; `state_from_name` and `state_with` look in `name_head`/`name_next` (10 KB, filled at the end of `registry_init`) instead of comparing against every state.
@@ -98,6 +112,8 @@ The short overview and how to run the game are in the [README](../README.md); kn
 - **Sounds:** `SND_FIREBALL` arg 0 let go, 1 the wail, 2 going out. The Ghost, Raider and their hurts are made afresh in app/sound.c.
 - **Items:** `I_ECTOPLASM`, at the end of the list.
 - **Checks:** test_own198.
+
+![A Ghost in the Ashlands](img/ashlands.png)
 
 ## Voxel X 1.9.7, texture packs
 - **One place for pictures** (app/pack.h, app/pack.c): `pack_tex`, `pack_icon`, `pack_stub`, `pack_pixels` (16 x 16 RGB555) and, on the PC, `pack_full` (its own size, RGBA). Everything drawn asks these, not `tex_generate` or `item_icon`; `pack_rev()` goes up with each change and the menus' pictures (`pictures_load`), the bits' colours (fx.c) and the PC's textures (`pictures_setup`) load again. core/ never sees a pack; test_pack runs the simulation check with every look.
@@ -335,8 +351,6 @@ The first point version on the way to 2.0 (see the plan for the road to 10.0).
 - **On the DSi** the small extras (eyes, ears, spots) are drawn only within 8 blocks and while the frame has polygons to spare; the bodies and legs are always drawn.
 - `make modelsheet` draws every creature model on one picture (`build/models.ppm`) so changes to them can be looked at without starting the game.
   The save format, the simulation digest and the self-check hash are unchanged.
-
-![The animals](img/animals.png)
 
 ## New terrain and a loading map (0.9.5)
 - **New worlds get terrain 6:** continents and oceans, coasts and beaches, flat plains and rugged hills, mountain peaks up to about y 122 with cliffs and small overhangs, and rivers that run to the sea. Worlds made before 0.9.5 keep their own terrain, so nothing in them changes.

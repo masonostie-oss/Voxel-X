@@ -9,11 +9,24 @@ Version 1.9.8 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was call
 ![platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Nintendo%20DSi-lightgrey)
 
 <p align="center">
-  <img src="docs/img/title.png" width="32%" alt="Voxel X title screen">
-  <img src="docs/img/gameplay.png" width="32%" alt="Playing in a grassland with the map in the corner, hearts and food, and the hotbar">
-  <img src="docs/img/inventory.png" width="32%" alt="The inventory and recipe screen">
+  <img src="docs/img/title.png" width="49%" alt="The title screen over a river valley at sunrise">
+  <img src="docs/img/gameplay.png" width="49%" alt="Playing in a meadow under snowy mountains, with a ruined tower, sheep and cows, the map, bars for health and food, and the hotbar">
+  <img src="docs/img/mountains.png" width="32%" alt="A snowy mountain range behind a slope of spruce trees">
+  <img src="docs/img/dungeon.png" width="32%" alt="A mossy stone dungeon with a flooded floor, a chest and a Zombie">
+  <img src="docs/img/inventory.png" width="32%" alt="The bag, with tungsten armor worn and quick recipes below">
+  <img src="docs/img/animals.png" width="32%" alt="A cow, a sheep, a pig, a chicken and a wolf in tall grass">
+  <img src="docs/img/monsters.png" width="32%" alt="A Skeleton, a Zombie and a Vampire at dusk">
+  <img src="docs/img/ashlands.png" width="32%" alt="A hooded Ghost over a lake of lava in the Ashlands">
 </p>
-<p align="center"><sub>The Windows build running under Wine with software rendering (so the frame rate is not what a real PC gives). Every texture and sound is made in code.</sub></p>
+<p align="center"><sub>The Windows version of 1.9.8.</sub></p>
+
+<p align="center">
+  <img src="docs/img/dsi-gameplay.png" width="24%" alt="The DSi version: the same meadow on the top screen, the map, buttons and hotbar on the touch screen">
+  <img src="docs/img/dsi-dungeon.png" width="24%" alt="The DSi version in the same flooded dungeon">
+  <img src="docs/img/dsi-ash.png" width="24%" alt="The DSi version in the Ashlands">
+  <img src="docs/img/dsi-inventory.png" width="24%" alt="The DSi version's bag on the top screen and its recipes on the touch screen">
+</p>
+<p align="center"><sub>The Nintendo DSi version of 1.9.8, both screens, in the same worlds.<br>These pictures are drawn on a PC: the first set by the Windows version's own drawing code, the second by a stand-in DSi in <a href="https://github.com/masonostie-oss/Studio-X">Studio X</a>. Every texture and sound is made in code.</sub></p>
 
 <!-- PASTE-IN: a photo or short clip of it running on a real DSi, and your YouTube video link. -->
 
@@ -37,7 +50,16 @@ What changed in each version, and what is planned: [`CHANGELOG.md`](CHANGELOG.md
 
 ## Status
 
-Voxel X 1.9.8 is the latest version, after 1.0, the first release, 1.1 (fixes), 1.2 (our own names), 1.2.1, 1.2.2, 1.2.3 (Limited or Unlimited worlds), 1.2.4 (a quicker DSi), 1.2.5 (new item screens), 1.3 (new stones and ores), 1.3.1 (faster new land, walking legs), 1.3.2 (a sharper PC), 1.4 (building shapes), 1.4.1 (the gaps and extras), 1.5 (new woods), 1.5.1 (the wood picker), 1.6 (deep ground) and 1.6.5 (deep ground made as you come near): new worlds are tall, from -96 to 287, and now have 44 lands, each with its own ground, plants, trees, creatures and sound (1.7, every land), 1.7.7 tidies what 1.7 left out, and 1.8 (night life) brings animals that wait for you, crops that grow while you're away, campfires, quick sleep, the Vampire, World settings, graves and igloos. 1.8.1 and 1.8.5 fix and finish 1.8, and 1.9 (speed) makes the DSi about twice as quick on foot and lifts the limit on chests, furnaces, signs and paintings. 1.9.7 adds texture packs, and 1.9.8 is the rebuild: new tools, armor, bars, land, places and art, painted creatures, and water, doors and chests that move. It is Beta 1.7.3-style survival, on Windows and on the Nintendo DSi, with every Beta 1.7.3 block, item, creature and system in, and the extras listed in [`docs/FEATURES.md`](docs/FEATURES.md). The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
+Voxel X 1.9.8 is the latest version. Every Beta 1.7.3 block, item, creature and system is in, and much that Beta never had.
+The big steps since 1.0:
+
+- **1.2 to 1.5:** our own names, a sharper PC, new item screens, new stones, ores, woods and building shapes.
+- **1.6 and 1.7:** tall worlds with deep ground, and many more lands, each with its own plants, creatures and sound.
+- **1.8, night life:** campfires, quick sleep, the Vampire, graves, World settings, and crops that grow while you're away.
+- **1.9, speed:** about twice as quick on foot on the DSi. 1.9.7 adds texture packs.
+- **1.9.8, the rebuild:** new tools, armor, bars, land, places and art, painted creatures, and water, doors and chests that move.
+
+The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
 
 Next is 1.9.9 (the tutorial), then 2.0; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
 
