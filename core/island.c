@@ -5,6 +5,7 @@
 #include "sim_int.h"
 #include "island_data.h"
 #include <string.h>
+#include <stdlib.h>
 
 #define ISLE_OFF 48                   /* the script's X and Z less this are the world's */
 #define ISLE_SEA 75
@@ -13,12 +14,12 @@
 int gen_island(uint64_t seed) { return seed == ISLAND_SEED; }
 
 /* the column of 16 x 16 last unpacked, as numbers into the palette: its sections are asked for one after the other */
-static uint8_t isle_col[COL_CELLS];
+static uint8_t *isle_col;            /* 12 KB, from malloc the first time a tutorial map is open: other worlds never pay for it */
 static int isle_at = -1;
 static bid_t isle_pal[ISLE_PAL_N];
 static int isle_ready;
 
-static void isle_open(int k)
+static int isle_open(int k)
 {
     const uint8_t *p = ISLE_DATA + ISLE_AT[k], *e = ISLE_DATA + ISLE_AT[k + 1];
     uint32_t n = 0;
@@ -27,7 +28,8 @@ static void isle_open(int k)
         for (i = 0; i < ISLE_PAL_N; i++) { int id = state_from_name(ISLE_PAL[i]); isle_pal[i] = (bid_t)(id < 0 ? B_STONE : id); }
         isle_ready = 1;
     }
-    if (isle_at == k) return;
+    if (isle_at == k) return 1;
+    if (!isle_col && !(isle_col = (uint8_t *)malloc(COL_CELLS))) return 0;
     while (p < e && n < COL_CELLS) {
         int c = *p++, len, back;
         if (c < 128) { for (c++; c-- && n < COL_CELLS; ) isle_col[n++] = *p++; continue; }
@@ -37,6 +39,7 @@ static void isle_open(int k)
         for (; len-- && n < COL_CELLS; n++) isle_col[n] = isle_col[n - (uint32_t)back];
     }
     isle_at = k;
+    return 1;
 }
 
 /* for the tests */
@@ -46,7 +49,7 @@ int gen_island_section(int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS])
 {
     int32_t kx = cx + ISLE_OFF / 16, kz = cz + ISLE_OFF / 16;
     int in = kx >= 0 && kx < 7 && kz >= 0 && kz < 7, x, y, z, oy = sy * SEC_N;
-    if (in && oy + 15 >= ISLE_Y0 && oy < ISLE_Y0 + ISLE_YN) isle_open(kz * 7 + kx);
+    if (in && oy + 15 >= ISLE_Y0 && oy < ISLE_Y0 + ISLE_YN) in = isle_open(kz * 7 + kx);
     for (y = 0; y < SEC_N; y++) {
         int wy = oy + y, ly = wy - ISLE_Y0;
         bid_t b = (bid_t)(wy == TALL_MIN_Y ? B_BEDROCK : wy < ISLE_Y0 ? B_STONE : wy <= 62 ? B_SAND : wy <= ISLE_SEA ? B_WATER : B_AIR);
