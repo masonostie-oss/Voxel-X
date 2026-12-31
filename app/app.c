@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "font.h"
 #include "pano.h"
+#include "pack.h"
 #include "../core/prof.h"
 #include <time.h>
 #include <stdio.h>
@@ -20,7 +21,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.9"
+#define VERSION "1.9.7"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -30,9 +31,11 @@ enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_PROFILE, ST_TYPE,
        ST_UNLIMIT,
        ST_RULES,
-       ST_SPEEDTEST };                                 /* 1.9: the speed test's results */                                     /* 1.2.3: make a Limited world Unlimited */                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
+       ST_SPEEDTEST,
+       ST_PACKS };                                       /* 1.9.7: texture packs */                                 /* 1.9: the speed test's results */                                     /* 1.2.3: make a Limited world Unlimited */                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
 
 #define MAX_ENTRIES 96
+#define PACK_FILE_MOST 96               /* 1.9.7: a pack's file name, at most */
 #define FOCUS_MAX 160                   /* 0.9.2: focusable areas a screen keeps for the d-pad */
 #define SLOT_RECS 96                    /* 0.9.2: inventory slots a screen keeps for drags */
 typedef struct { char name[64]; uint8_t is_world, creative; char title[24]; uint32_t played; } Entry;   /* 0.9: title, the name in world.meta */
@@ -140,6 +143,7 @@ static struct {
     int steady;                         /* 1.9.3: Frame pace (setting, DSi): 0 Free, 1 Steady */
     int most_fps;                       /* 1.9.4: Most frames (setting, PC): 60, 120, 144 or Free */
     int calm;                           /* 1.9.5: Far pictures (setting, DSi): 0 Sharp, 1 Calm */
+    char pack_file[PACK_FILE_MOST];     /* 1.9.7: the texture pack in use, its file or folder in packs/; "" for the game's own looks */
     int old_way;                        /* 1.9: the speed test's second run: the DSi as 1.8 did it, to compare */
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
@@ -438,10 +442,11 @@ static void item_icon_at(Canvas *c, int x, int y, item_t it, int dim)
 static void slot_icon_at(Canvas *c, int x, int y, const Slot *k)
 {
     static item_t last;
+    static uint32_t rev;
     static uint16_t px[256];
     int i, j;
     if (!SLOT_WORN(k)) { item_icon_at(c, x, y, k->item, 0); return; }
-    if (k->item != last) { item_stub_icon(k->item, px); last = k->item; }
+    if (k->item != last || rev != pack_rev()) { pack_stub(k->item, px); last = k->item; rev = pack_rev(); }
     for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
         uint16_t p = px[j * 16 + i];
         if ((p & 0x8000) && x + i >= 0 && y + j >= 0 && x + i < c->w && y + j < c->h) c->px[(y + j) * c->w + x + i] = p;
@@ -955,9 +960,35 @@ const char *app_key_name(int k)
 }
 
 #define DS_VIEW_CHOICE 0     /* 1.9: the DSi draws 24 blocks only (32 and Auto stay in the code, off the screen) */
-static void load_settings(void)
+/* 1.9.7: every picture the menus draw from, in the look in use: at the start, and again when it changes */
+static void map_init(void);
+static void pictures_load(void)
 {
-    char path[SAVE_PATH_MAX], line[64];
+    int i;
+    for (i = 0; i < T_COUNT; i++) {
+        pack_tex(i, tex_px[i]);
+        if (tex_tinted(i)) {                            /* 0.9.6: grass and oak leaves are drawn pale for the biome tint; */
+            const uint8_t *k = TEX_TINT_PLAINS[tex_tinted(i)];   /* menus and the map show them in a plains green */
+            tex_tint(tex_px[i], k[0], k[1], k[2]);
+        }
+    }
+    for (i = I_STICK; i < I_END; i++) pack_icon((item_t)i, item_px[i - I_STICK]);
+    memset(blk_kind, 0, sizeof(blk_kind));
+    map_init();
+}
+
+const uint16_t *app_picture(int pic)
+{
+    if (!tex_px || pic < 0 || pic >= PIC_SUN) return NULL;
+    if (pic >= PIC_ITEM) return item_px[pic - PIC_ITEM];
+    return tex_tinted(pic) ? NULL : tex_px[pic];        /* the menus' grass and leaves are green already */
+}
+
+/* gives the look to start with (LOOK_*; for LOOK_PACK its file is in A.pack_file) */
+static int load_settings(void)
+{
+    char path[SAVE_PATH_MAX], line[PACK_FILE_MOST + 16];
+    int look = LOOK_MAIN;
     FILE *f;
     A.look = 3; A.invert = 0; A.show_fps = 1; A.view = 6; A.ds_view = DS_VIEW_CHOICE ? 32 : 24;   /* 1.9: 24 */
     A.fov = 70; A.bright = 1; A.hand = 1; A.vsync = 1; A.fullscreen = 0; A.map = 0;
@@ -980,9 +1011,19 @@ static void load_settings(void)
     app_keys_default();
     settings_path(path, sizeof(path));
     f = fopen(path, "r");
-    if (!f) return;
+    if (!f) return look;
     while (fgets(line, sizeof(line), f)) {
         int v;
+        if (!strncmp(line, "pack=", 5)) {               /* 1.9.7 */
+            line[strcspn(line, "\r\n")] = 0;
+            if (!strcmp(line + 5, "classic")) look = LOOK_CLASSIC;
+            else if (!strcmp(line + 5, "retro")) look = LOOK_RETRO;
+            else if (!strncmp(line + 5, "file:", 5) && line[10] && line[10] != '.' && !strpbrk(line + 10, "/\\:")) {
+                look = A.p.is_ds ? LOOK_SAVED : LOOK_PACK;
+                snprintf(A.pack_file, sizeof(A.pack_file), "%.95s", line + 10);
+            }
+            continue;
+        }
         if (sscanf(line, "look=%d", &v) == 1 && v >= 1 && v <= 5) A.look = v;
         if (sscanf(line, "invert=%d", &v) == 1) A.invert = !!v;
         if (sscanf(line, "fps=%d", &v) == 1) A.show_fps = !!v;
@@ -1053,6 +1094,7 @@ static void load_settings(void)
         }
         if (clash) app_keys_default();
     }
+    return look;
 }
 
 static void store_settings(void)
@@ -1083,6 +1125,8 @@ static void store_settings(void)
         for (a = 0; a < KA_COUNT; a++) fprintf(f, "key_%s=%d\n", KA_FILE[a], A.keys[a]);
     }
     fprintf(f, "movingmenu=%d\n", A.moving);          /* 1.2 */
+    if (pack_look() >= LOOK_PACK) fprintf(f, "pack=file:%s\n", A.pack_file);   /* 1.9.7 */
+    else if (pack_look()) fprintf(f, "pack=%s\n", pack_look() == LOOK_RETRO ? "retro" : "classic");
     if (A.user[0]) fprintf(f, "username=%s\n", A.user);   /* 1.2 */
     fclose(f);
 }
@@ -3891,6 +3935,8 @@ static void pad_panel(Canvas *c, int ox, int row)
     for (i = 0; i < 8; i++) text(c, x, y + 14 + i * 11, LINES[i], COL(24, 24, 26), 1);
 }
 
+static void packs_open(void);                          /* 1.9.7: pack_page.h */
+static const char *pack_label(void);
 static void settings_screen(Canvas *bot, int back)
 {
     char buf[64];
@@ -3959,6 +4005,14 @@ static void settings_screen(Canvas *bot, int back)
                  COL(22, 22, 23));
             row++;                                      /* 0.9.6: the next row goes below it (Particles) */
         }
+    }
+    if (A.set_tab == CAT_GRAPHICS && A.p.packs) {      /* 1.9.7: the look, on a page of its own */
+        int y = SET_ROW_Y(row), bw = 104;
+        snprintf(buf, sizeof(buf), "%.14s >", pack_label());
+        fill(bot, ox + SET_PX, y, SET_PW, SET_ROW_H, COL(4, 4, 5));
+        text(bot, ox + SET_PX + 3, y + 4, "Texture pack", COL(30, 30, 30), 1);
+        if (button(bot, ox + SET_PX + SET_PW - 2 - bw, y + 1, bw, 16, buf)) { packs_open(); return; }
+        row++;
     }
     if (A.set_tab == CAT_KEYS && !A.p.is_ds) keys_panel(bot, ox, row);   /* 0.9; 0.9.4: its own tab */
     if (A.set_tab == CAT_PAD) pad_panel(bot, ox, row);    /* 0.9.2 */
@@ -4361,7 +4415,12 @@ const char *app_username(void) { return A.user[0] ? A.user : "Player"; }
 /* the scene behind a PC menu: the place turning by, or, in a world, the world as it stood */
 static int pano_app_scene(Scene *s)
 {
-    if (A.p.is_ds) { s->hold = A.playing && A.state != ST_LOADING; return 1; }
+    if (A.p.is_ds) {
+        static uint32_t rev;                            /* 1.9.7: another look: the world behind the menu is drawn once more in it */
+        s->hold = A.playing && A.state != ST_LOADING;
+        if (rev != pack_rev()) { rev = pack_rev(); if (s->hold) { s->hold = 0; return 0; } }
+        return 1;
+    }
     if (A.playing || !menu_scene()) return !A.playing || A.state == ST_LOADING;
     pano_scene(s, (uint16_t)(PANO_STILL_YAW + (uint32_t)((uint64_t)(A.pano_ms % PANO_TURN) * 65536u / PANO_TURN)));
     s->draw3d = 1;
@@ -4831,6 +4890,8 @@ static void worlds_screen(Canvas *bot, int back)
         if (button(bot, x + w - 34, 166, 34, 22, ">") && A.page + 1 < pages) A.page++;
     }
 }
+
+#include "pack_page.h"
 
 /* ---- one world: its facts on the left, what to do with it on the right */
 static void world_screen(Canvas *bot, int back)
@@ -5359,6 +5420,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         settings_screen(bot, back);
         break;
 
+    case ST_PACKS: packs_screen(bot, back); break;      /* 1.9.7 */
+
     case ST_WORLD: world_screen(bot, back); break;
 
     case ST_DELETE: delete_screen(bot, back); break;
@@ -5442,7 +5505,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 /* ---------------------------------------------------------------- entry points */
 void app_init(const Platform *p)
 {
-    int i;
+    int look;
     char root[SAVE_PATH_MAX];
     memset(&A, 0, sizeof(A));
     A.p = *p;
@@ -5453,14 +5516,6 @@ void app_init(const Platform *p)
         item_px = all + T_COUNT;
         blk_px = all + T_COUNT + (I_END - I_STICK);
     }
-    for (i = 0; i < T_COUNT; i++) tex_generate(i, tex_px[i]);
-    for (i = 0; i < T_COUNT; i++)                       /* 0.9.6: grass and oak leaves are drawn pale for the biome tint; */
-        if (tex_tinted(i)) {                            /* menus and the map show them in a plains green */
-            const uint8_t *k = TEX_TINT_PLAINS[tex_tinted(i)];
-            tex_tint(tex_px[i], k[0], k[1], k[2]);
-        }
-    for (i = I_STICK; i < I_END; i++) item_icon((item_t)i, item_px[i - I_STICK]);
-    map_init();
     MKDIR(A.p.data_dir);
     saves_dir(root, sizeof(root));
     MKDIR(root);
@@ -5469,7 +5524,7 @@ void app_init(const Platform *p)
         path_join(pic, sizeof(pic), A.p.data_dir, "title.pic");
         remove(pic);
     }
-    load_settings();
+    look = load_settings();
     {                                                   /* 0.9.7: every world's statistics */
         char sp[SAVE_PATH_MAX];
         stats_paths(NULL, sp, sizeof(sp));
@@ -5479,6 +5534,7 @@ void app_init(const Platform *p)
     if (A.p.set_vsync) A.p.set_vsync(A.vsync);
     if (A.p.set_fullscreen && A.fullscreen) A.p.set_fullscreen(1);
     set_state(ST_TITLE);
+    packs_start(A.p.packs ? look : LOOK_MAIN);          /* 1.9.7 */
 }
 
 /* 0.9.1: what the music and the rain do this frame: the title's song out of a world; in one, its songs (night ones at
@@ -5606,7 +5662,8 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.rumble_ms > 0) A.rumble_ms -= ms;
     if (A.state != ST_GAME) A.rumble_ms = 0;
 
-    if (in->dropped && !A.playing) import_world(in->dropped);
+    if (in->dropped && A.p.packs && (A.state == ST_PACKS || !A.playing) && is_zip(in->dropped)) pack_dropped(in->dropped);   /* 1.9.7 */
+    else if (in->dropped && !A.playing) import_world(in->dropped);
 
     A.dirty = 3;
     if (A.state != ST_GAME || !A.p.is_ds) {

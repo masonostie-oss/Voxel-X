@@ -14,6 +14,7 @@
 #include "../../app/app.h"
 #include "../../app/audio.h"
 #include "../../app/pano.h"
+#include "../../app/pack.h"
 #include "../../core/prof.h"
 #include "title_pic.h"
 
@@ -101,20 +102,39 @@ static int tex_upload(int ss, int st, int param, const uint16_t *px)
     return glColorTableEXT(GL_TEXTURE_2D, 0, 16, 0, 0, pal);
 }
 
+/* 1.9.7: a 16 x 16 picture in a palette it shares with others (pack.h, pal_join; -1: in full colour). own[pal] is the
+ * texture that first brought the palette, 0 until one has */
+static int tex_shared(int id, int param, const uint16_t *px, const PackPal *pal, int in, int *own)
+{
+    static uint8_t nib[128];
+    const PackPal *p;
+    int i;
+    if (in < 0) return tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, param, px);
+    p = &pal[in];
+    memset(nib, 0, sizeof(nib));
+    for (i = 0; i < 256; i++) {
+        int c = 0;
+        if (px[i] & 0x8000) for (c = p->clear; c < 15 && p->c[c] != (px[i] & 0x7FFF); c++) { }
+        nib[i / 2] |= (uint8_t)(c << (i % 2 * 4));
+    }
+    DC_FlushRange(nib, sizeof(nib));
+    tex_bytes4 += sizeof(nib);
+    if (!glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16, TEXTURE_SIZE_16, TEXTURE_SIZE_16, 0,
+                      param | (p->clear ? GL_TEXTURE_COLOR0_TRANSPARENT : 0), nib)) return 0;
+    if (own[in]) return !!glAssignColorTable(GL_TEXTURE_2D, own[in]);
+    own[in] = id;
+    return glColorTableEXT(GL_TEXTURE_2D, 0, 16, 0, 0, p->c);
+}
+
 /* 1.9.5: a solid 16 x 16 picture at 8 x 8, each texel the average of four, for far land (Far pictures Calm: far land
- * flickers less). A 16-colour picture keeps its 16 colours (each texel the nearest) and shares its palette, so this
+ * flickers less). A 16-colour picture keeps to its palette's colours (each texel the nearest) and shares it, so this
  * takes 32 bytes of picture memory and no palette room; a fuller one takes 128. 0: none (not solid, or no room) */
-static int tex_far(const uint16_t *px, int near)
+static int tex_far(const uint16_t *px, const PackPal *p, int near)
 {
     static uint16_t q[64];
     static uint8_t nib[32];
-    uint16_t pal[16];
-    int i, k, np = 0, x, y;
+    int i, k, x, y;
     for (i = 0; i < 256; i++) if (!(px[i] & 0x8000)) return 0;
-    for (i = 0; i < 256 && np <= 16; i++) {         /* the palette tex_upload made, in its order */
-        for (k = 0; k < np && pal[k] != (px[i] & 0x7FFF); k++) { }
-        if (k == np) { if (np == 16) { np = 17; break; } pal[np++] = (uint16_t)(px[i] & 0x7FFF); }
-    }
     for (y = 0; y < 8; y++) for (x = 0; x < 8; x++) {
         int c[3] = { 0, 0, 0 }, dy, dx, ch;
         for (dy = 0; dy < 2; dy++) for (dx = 0; dx < 2; dx++) {
@@ -123,17 +143,17 @@ static int tex_far(const uint16_t *px, int near)
         }
         q[y * 8 + x] = (uint16_t)(0x8000 | ((c[0] + 2) / 4) | ((c[1] + 2) / 4) << 5 | ((c[2] + 2) / 4) << 10);
     }
-    if (np > 16) {
+    if (!p) {
         DC_FlushRange(q, sizeof(q));
         return glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TEXTURE_SIZE_8, TEXTURE_SIZE_8, 0,
                             TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, q);
     }
     memset(nib, 0, sizeof(nib));
     for (i = 0; i < 64; i++) {
-        int best = 0, bd = 1 << 30;
-        for (k = 0; k < np; k++) {
+        int best = p->clear, bd = 1 << 30;
+        for (k = p->clear; k < p->n; k++) {
             int d = 0, ch;
-            for (ch = 0; ch < 3; ch++) { int e = ((q[i] >> (ch * 5)) & 31) - ((pal[k] >> (ch * 5)) & 31); d += e * e; }
+            for (ch = 0; ch < 3; ch++) { int e = ((q[i] >> (ch * 5)) & 31) - ((p->c[k] >> (ch * 5)) & 31); d += e * e; }
             if (d < bd) { bd = d; best = k; }
         }
         nib[i / 2] |= (uint8_t)(best << (i % 2 * 4));
@@ -144,35 +164,52 @@ static int tex_far(const uint16_t *px, int near)
     return !!glAssignColorTable(GL_TEXTURE_2D, near);
 }
 
-static void gfx_setup(void)
+static int stub_id[I_END - I_STICK];    /* 1.6.5: a worn-out tool's stub, made the first time it's held */
+#ifdef DRAW_LISTS
+void dl_drop_all(void);
+#endif
+
+/* 1.9.7: every picture, in the look in use: once the game has read its settings, and again when another texture pack is
+ * picked. All of picture memory is filled afresh, so it never breaks up into small gaps. Palettes first, for all the
+ * pictures; then the pictures, which take what the menus already hold where they can */
+#define PALS_MOST 448                   /* of the 512 there's room for: the rest is the letters', the paintings' and the stubs' */
+static uint32_t pics_rev;
+static const uint16_t *pic_px(int pic)
 {
     static uint16_t px[256];
-    int t, l, ok = 1;                              /* 0.9.6: every texture made, or a clear message */
-
-    make_shade(1);
-    for (l = 0; l < 32; l++) for (t = 0; t < 32; t++) lv_mul[l][t] = (uint8_t)((t * l * 33 + 512) >> 10);   /* 0.9.6 */
-    glInit();
-    glEnable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
-    glClearPolyID(63);
-    glClearDepth(GL_MAX_DEPTH);
-    glViewport(0, 0, 255, 191);
-    vramSetBankA(VRAM_A_TEXTURE);
-    vramSetBankD(VRAM_D_TEXTURE);              /* 1.9: slot 3, its own: libnds places a picture by its bank's address, so at slot 1 every picture in D drew as nothing */
-    vramSetBankF(VRAM_F_TEX_PALETTE);          /* 1.3: the 16-colour textures' palettes (32 bytes each, 16 KB) */    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
+    const uint16_t *p = app_picture(pic);
+    if (p) return p;
+    pack_pixels(pic, px);
+    return px;
+}
+static void pictures_setup(void)
+{
+    const int WRAP = TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T;
+    PackPal *pal;
+    int *in, *own;
+    int t, ok = 1, pals = 0;            /* 0.9.6: every texture made, or a clear message */
+#ifdef DRAW_LISTS
+    dl_drop_all();                      /* made again: a far picture may be there in one look only. First, as they hold most of the memory */
+#endif
+    pal = (PackPal *)calloc(PALS_MOST, sizeof(*pal));
+    in = (int *)malloc(PIC_COUNT * sizeof(*in));
+    own = (int *)calloc(PALS_MOST, sizeof(*own));
+    if (!pal || !in || !own) ow_nds_fatal("Voxel X", "Not enough memory.");
+    pics_rev = pack_rev();
+    glResetTextures();
+    tex_bytes16 = tex_bytes4 = 0;
+    memset(stub_id, 0, sizeof(stub_id));
+    for (t = 0; t < PIC_COUNT; t++) in[t] = pal_join(pal, &pals, PALS_MOST, pic_px(t), 256);
     ok &= !!glGenTextures(T_COUNT, tex_id);
-    for (t = 0; t < T_COUNT; t++) {
-        tex_generate(t, px);
-        DC_FlushRange(px, sizeof(px));
-        glBindTexture(GL_TEXTURE_2D, tex_id[t]);
-        ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T, px);
-    }
     ok &= !!glGenTextures(I_END - I_STICK, icon_id);           /* icons for plain items lying on the ground */
-    for (t = 0; t < I_END - I_STICK; t++) {
-        item_icon((item_t)(I_STICK + t), px);
-        DC_FlushRange(px, sizeof(px));
-        glBindTexture(GL_TEXTURE_2D, icon_id[t]);
-        ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px);
+    ok &= !!glGenTextures(CRACK_STAGES, crack_id);             /* 0.9.6: the digging cracks, one-bit see-through like the block textures */
+    ok &= !!glGenTextures(2, sky_id);                          /* 0.9.6: the sun and moon */
+    for (t = 0; ok && t < PIC_COUNT; t++) {
+        const uint16_t *px = pic_px(t);
+        int id = t < T_COUNT ? tex_id[t] : t < PIC_SUN ? icon_id[t - PIC_ITEM] : t < PIC_CRACK ? sky_id[t - PIC_SUN] : crack_id[t - PIC_CRACK];
+        DC_FlushRange(px, 512);
+        glBindTexture(GL_TEXTURE_2D, id);
+        ok &= !!tex_shared(id, t < T_COUNT ? WRAP : TEXGEN_TEXCOORD, px, pal, in[t], own);
     }
     {   /* 0.8.3: the 6x10 font for writing on signs: 16 KB more in banks A and D, which had about 104 KB free */
         static uint16_t fpx[SIGN_FONT_W * SIGN_FONT_H];
@@ -182,26 +219,13 @@ static void gfx_setup(void)
         glBindTexture(GL_TEXTURE_2D, font_id);
         ok &= !!tex_upload(TEXTURE_SIZE_128, TEXTURE_SIZE_64, TEXGEN_TEXCOORD, fpx);
     }
-    {   /* 0.9.6: the digging cracks and the round shadow, one-bit see-through like the block textures */
+    {   /* 0.9.6: the round shadow */
+        static uint16_t px[256];
         static uint8_t al[256];
-        ok &= !!glGenTextures(CRACK_STAGES, crack_id);
-        for (t = 0; t < CRACK_STAGES; t++) {
-            crack_tex(t, px);
-            DC_FlushRange(px, sizeof(px));
-            glBindTexture(GL_TEXTURE_2D, crack_id[t]);
-            ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px);
-        }
         shadow_tex(px, al);
         DC_FlushRange(px, sizeof(px));
         ok &= !!glGenTextures(1, &shadow_id);
         glBindTexture(GL_TEXTURE_2D, shadow_id);
-        ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px);
-    }
-    ok &= !!glGenTextures(2, sky_id);                          /* 0.9.6: the sun and moon, 1 KB more */
-    for (t = 0; t < 2; t++) {
-        sky_texture(t, px);
-        DC_FlushRange(px, sizeof(px));
-        glBindTexture(GL_TEXTURE_2D, sky_id[t]);
         ok &= !!tex_upload(TEXTURE_SIZE_16, TEXTURE_SIZE_16, TEXGEN_TEXCOORD, px);
     }
     {   /* 0.9.7: the paintings, half size (8 texels a block, 32 x 32 at most: a 4 x 3 picture leaves 8 rows empty).
@@ -221,11 +245,28 @@ static void gfx_setup(void)
     if (!ok) ow_nds_fatal("Voxel X", "Not enough texture memory.");
     if (glGenTextures(T_COUNT, far_id))             /* 1.9.5: last, so they never take room the rest need */
         for (t = 0; t < T_COUNT; t++) {
-            tex_generate(t, px);
             glBindTexture(GL_TEXTURE_2D, far_id[t]);
-            if (!tex_far(px, tex_id[t])) far_id[t] = 0;
+            if (!tex_far(pic_px(t), in[t] < 0 ? NULL : &pal[in[t]], tex_id[t])) far_id[t] = 0;
         }
     else memset(far_id, 0, sizeof(far_id));
+    free(pal); free(in); free(own);
+}
+
+static void gfx_setup(void)
+{
+    int t, l;
+
+    make_shade(1);
+    for (l = 0; l < 32; l++) for (t = 0; t < 32; t++) lv_mul[l][t] = (uint8_t)((t * l * 33 + 512) >> 10);   /* 0.9.6 */
+    glInit();
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glClearPolyID(63);
+    glClearDepth(GL_MAX_DEPTH);
+    glViewport(0, 0, 255, 191);
+    vramSetBankA(VRAM_A_TEXTURE);
+    vramSetBankD(VRAM_D_TEXTURE);              /* 1.9: slot 3, its own: libnds places a picture by its bank's address, so at slot 1 every picture in D drew as nothing */
+    vramSetBankF(VRAM_F_TEX_PALETTE);          /* 1.3: the 16-colour textures' palettes (32 bytes each, 16 KB) */    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
 }
 
 #define MAX_R 3                         /* largest radius the DS front end supports */
@@ -864,11 +905,10 @@ static void draw_hand(const Scene *sc, int *budget)
         *budget -= 6;
     } else if (sc->held >= I_STICK && sc->held < I_END) {
         int S = K / 4;
-        static int stub_id[I_END - I_STICK];           /* 1.6.5: a worn-out tool's stub, made the first time it's held */
         if (sc->held_worn && !stub_id[sc->held - I_STICK]) {
             static uint16_t px[256];
             int id = 0;
-            item_stub_icon(sc->held, px);
+            pack_stub(sc->held, px);
             DC_FlushRange(px, sizeof(px));
             if (glGenTextures(1, &id)) {
                 glBindTexture(GL_TEXTURE_2D, id);
@@ -1356,10 +1396,58 @@ static void still_move(const StillView *v)
     REG_BG3X_SUB = v->x; REG_BG3Y_SUB = v->bot_y;
 }
 
+/* the scene's dots and its 256 colours (two bytes each, lowest first) into both screens' picture memory */
+static void still_copy(const uint8_t *pic, const uint8_t *pal)
+{
+    int i;
+    DC_FlushRange(pic, STILL_W * (STILL_TOP + STILL_BOT));
+    dmaCopyHalfWords(3, pic, bgGetGfxPtr(bg_still), STILL_W * STILL_TOP);
+    dmaCopyHalfWords(3, pic + STILL_W * STILL_TOP, bgGetGfxPtr(bg_still_sub), STILL_W * STILL_BOT);
+    BG_PALETTE[0] = BG_PALETTE_SUB[0] = MENU_SLATE & 0x7FFF;
+    for (i = 1; i < 256; i++) {
+        uint16_t c = (uint16_t)(pal[i * 2] | pal[i * 2 + 1] << 8);
+        BG_PALETTE[i] = still_tone(c, STILL_LIT_TOP);
+        BG_PALETTE_SUB[i] = still_tone(c, STILL_LIT_BOT);
+    }
+}
+
+/* 1.9.7: Retro's scene isn't in the program (96 KB) but a file inside the .nds, read here when Retro is picked. rom is the
+ * .nds itself, as the launcher names it. The header at 0x48 says where the list of files is; its first entry is where the
+ * one file starts and ends (tools/title_pic.c makes it). 0: no name, not there, or damaged, and the usual scene stays */
+#define VXS_BYTES (8 + 512 + STILL_W * (STILL_TOP + STILL_BOT))
+static const char *rom;
+static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static int still_retro(void)
+{
+    FILE *f = rom ? fopen(rom, "rb") : NULL;
+    uint8_t h[8], *d = NULL;
+    int n = 0, k = 1, ok = 0;
+    if (!f) return 0;
+    if (fseek(f, 0x48, SEEK_SET) || fread(h, 1, 4, f) != 4) goto end;
+    if (fseek(f, (long)le32(h), SEEK_SET) || fread(h, 1, 8, f) != 8) goto end;
+    if (le32(h + 4) - le32(h) != VXS_BYTES || fseek(f, (long)le32(h), SEEK_SET)) goto end;
+    if (!(d = (uint8_t *)malloc(VXS_BYTES))) goto end;
+    for (; n < VXS_BYTES && k > 0; n += k) k = (int)fread(d + n, 1, VXS_BYTES - n < 256 ? (size_t)(VXS_BYTES - n) : 256, f);   /* small pieces: pack_vxp.c says why */
+    ok = n == VXS_BYTES && !memcmp(d, "VXS1", 4) && ow_crc32(0, d + 8, VXS_BYTES - 8) == le32(d + 4);
+    if (ok) still_copy(d + 520, d + 8);
+end:
+    free(d);
+    fclose(f);
+    return ok;
+}
+
+/* 1.9.7: the scene in the look in use: a saved pack brings its own */
+static void still_look(void)
+{
+    const uint8_t *pal, *pic = app_look_still(&pal);
+    if (!pic && pack_look() == LOOK_RETRO && still_retro()) return;
+    if (!pic) { pic = (const uint8_t *)TITLE_PIC; pal = (const uint8_t *)TITLE_PAL; }
+    still_copy(pic, pal);
+}
+
 static void still_setup(void)
 {
     StillView v;
-    int i;
     vramSetBankE(VRAM_E_MAIN_BG);
     bg_still = bgInit(3, BgType_Bmp8, BgSize_B8_256x256, 0, 0);
     bg_still_sub = bgInitSub(3, BgType_Bmp8, BgSize_B8_256x256, 6, 0);
@@ -1367,14 +1455,7 @@ static void still_setup(void)
     bgSetPriority(bg_still, 2);
     bgSetPriority(bg_still_sub, 2);
     videoBgDisable(0);                              /* the 3D layer lies over it, and has nothing to show yet */
-    DC_FlushRange(TITLE_PIC, sizeof(TITLE_PIC));
-    dmaCopyHalfWords(3, TITLE_PIC, bgGetGfxPtr(bg_still), STILL_W * STILL_TOP);
-    dmaCopyHalfWords(3, TITLE_PIC + STILL_W * STILL_TOP / 4, bgGetGfxPtr(bg_still_sub), STILL_W * STILL_BOT);
-    BG_PALETTE[0] = BG_PALETTE_SUB[0] = MENU_SLATE & 0x7FFF;
-    for (i = 1; i < 256; i++) {
-        BG_PALETTE[i] = still_tone(TITLE_PAL[i], STILL_LIT_TOP);
-        BG_PALETTE_SUB[i] = still_tone(TITLE_PAL[i], STILL_LIT_BOT);
-    }
+    still_copy((const uint8_t *)TITLE_PIC, (const uint8_t *)TITLE_PAL);
     still_view(0, &v);
     still_move(&v);
 }
@@ -1488,7 +1569,7 @@ int main(int argc, char **argv)
     uint32_t room_from = 0;                         /* 1.9.3: Frame pace Steady: since when every frame had room to spare */
     int pace = 2, late = 0;                         /* the screen refreshes a frame: 2 (30 a second) or 3 (20) */
     char root[8];
-    (void)argc; (void)argv;
+    if (argc > 0 && argv && argv[0] && argv[0][0]) rom = argv[0];
 
     ow_nds_boot();
     if (!ow_nds_storage(root, sizeof(root))) fatal("Could not open the SD card.");
@@ -1511,6 +1592,7 @@ int main(int argc, char **argv)
     p.chunks = chunks;
     p.entropy = ow_nds_entropy;
     p.usec = ds_usec;
+    p.packs = 1;                                    /* 1.9.7 */
 #ifdef DRAW_LISTS
     save_low_memory = dl_drop_all;              /* 1.9: a save short of memory takes the lists' back; they are made again */
 #endif
@@ -1534,6 +1616,8 @@ int main(int argc, char **argv)
     gfx_setup();
     snd_start();                                    /* 0.9.1: before app_init, which sets the volumes from settings */
     app_init(&p);
+    pictures_setup();                               /* 1.9.7: after the settings, which name the look */
+    still_look();
     view_auto_init(&view_auto);
 
     uint32_t carry_us = 0, carry0;
@@ -1549,6 +1633,12 @@ int main(int argc, char **argv)
         {                                               /* 1.9: the speed test times the parts of a frame */
             uint32_t f0 = ds_usec();
             app_frame(&in, ms, &top, &bot);
+            if (pics_rev != pack_rev()) {               /* 1.9.7: another look was picked. The 3D picture on the screen is made of
+                                                         * the old one, so it's hidden; app_scene has a new one drawn, in a menu too */
+                videoBgDisable(0);
+                pictures_setup();
+                still_look();
+            }
             PROF(P_SCENE, app_scene(&sc));
             if (sc.draw3d) PROF(P_DRAW, quads = draw_world(&sc));
             prof_us[P_SCREENS] += carry_us;             /* 1.9: the last frame's screen copies and sound, after its wait */

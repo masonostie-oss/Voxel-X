@@ -4,6 +4,15 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.7, texture packs (ready, waiting for a yes to join the game)
+- **A Texture packs page** in Settings, Graphics, on the PC and the DSi: pick how the whole game looks. It changes at once, in a world too, and the land behind the menus changes with it. The game remembers your pick.
+- **Three looks of its own:** Voxel X (the usual one), Classic (every picture as it was up to 1.9, kept for good) and Retro (8 x 8, drawn from scratch for every block and item in 36 colours, with a shape of its own for every ore).
+- **Your own packs:** a folder or a .zip in `packs`, beside your worlds, or dropped on the window. Pictures can be 8, 16, 32, 64 or 128 dots across, each its own size, and a pack may hold just the few you changed: the rest stay the game's.
+- **Starter pack** writes every picture of the look you have on into a new folder, with a note on how to draw over them. Reload shows what you've drawn.
+- **Save for DSi** makes one small file of a pack for the DSi, with the menus' picture drawn in that look too. Copy it to `voxel-x/packs` on its SD card, and it's in the DSi's list. Changing looks takes the DSi a second or two.
+- A pack that is damaged says which picture and why, and the pictures you had stay. If a pack has gone when the game starts, it says so and shows its usual look.
+- Blocks you can't see through stay that way in every pack, so no pack helps you find ores. Packs change only what's drawn: worlds, saves and replays are the same with any of them.
+
 ### 1.9, speed (2026-12-30)
 - **Smoother on the DSi.** On Mason's DSi at 24 blocks, walking went from 20 to 41 frames a second, running from 26 to 50 and flying from 25 to 33 or 36, against 1.8's way in the same speed test.
 - **Ready-made draw lists** send each section's faces to the DSi's 3D hardware in one go. A section whose lists don't fit is drawn face by face as before.
