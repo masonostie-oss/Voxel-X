@@ -4,7 +4,7 @@
 #define NEWS_LINES 4
 typedef struct { const char *pic, *title, *line[NEWS_LINES]; } NewsPage;   /* {cam} and the like as in hints_page.h */
 static const NewsPage NEWS[] = {
-    { "campfire", "Voxel X 2.0", { "Everything made since 1.0 is in here.", "Worlds from 2.0 on open in every", "later version. Worlds from before", "1.9.8 stay in your list, untouched." } },
+    { "campfire", "Voxel X 2.0", { "Everything made since 1.0 is in here.", "Worlds from before 1.9.8 don't open", "in it. They stay in your list, safe.", "New ones open in every later version." } },
     { "grass_block", "New land", { "Mountain ranges, frozen seas and", "18 big lands, from -96 to 303.", "Look for cabins, towers and wells,", "and six kinds of dungeon." } },
     { "tungsten_pickaxe", "Tools and armor", { "Wood, copper, iron, tungsten, diamond.", "A saw brings down a whole tree.", "The shovel tills the ground too.", "Worn-out tools can be repaired." } },
     { "bread", "Bars to 100", { "Health, food, armor and air each", "go from 0 to 100.", "Hold a food to see what it fills.", "Better armor stops more of a hit." } },
