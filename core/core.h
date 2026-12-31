@@ -210,7 +210,9 @@ typedef uint16_t bid_t;
 /* 1.6.3: a shale ore's stone ore, and the other way round (0 when there is none) */
 bid_t ore_of_shale(bid_t id);
 bid_t shale_of_ore(bid_t id);
-#define STATE_MAX 2048   /* 0.9: was 512; rails, fire and the 0.9 blocks need more states. 1.4.1: was 1024 (1.4.1 used 1,021) */
+/* 1.9.8: was 2048 (1,557 used). Nothing saves these numbers (files keep names), so this is only memory, about 64 bytes a
+ * state on the DSi, used or not: raise it when it fills up. Any number up to 65,535 will do */
+#define STATE_MAX 4096
 typedef struct {
     const char *name;     /* display name */
     const char *id_name;  /* stable name stored in files, e.g. "oak_log" */
@@ -414,11 +416,19 @@ int    sec_pool_used(const struct World *w);   /* in half pages */
 #endif
 typedef struct { uint8_t step, lamps; } GenStep;   /* 1.9: see gen_section_step */
 typedef struct { uint8_t x, y, z, w, h, face, tex, light; } Quad;
-/* 1.3.1: a texture number has 9 bits. tex holds the low 8 and h's top bit the 9th (h is at most 64): read them with
- * QUAD_TEX and QUAD_H, never q->tex or q->h alone, and set both with quad_tex_set once h is in place */
+/* 1.3.1: a texture number has 9 bits, 1.9.8: 10. tex holds the low 8, h's top bit the 9th and w's the 10th (w and h are
+ * at most 64): read them with QUAD_TEX, QUAD_W and QUAD_H, never q->tex, q->w or q->h alone, and set them with
+ * quad_tex_set once w and h are in place. x, y and z have a free top bit each, for an 11th; quads are never saved */
+#define TEX_MAX     1024
+#define QUAD_W(q)   ((q)->w & 127)
 #define QUAD_H(q)   ((q)->h & 127)
-#define QUAD_TEX(q) ((int)(q)->tex | ((q)->h & 128) << 1)
-static inline void quad_tex_set(Quad *q, int t) { q->tex = (uint8_t)t; q->h = (uint8_t)((q->h & 127) | (t >> 8 & 1) << 7); }
+#define QUAD_TEX(q) ((int)(q)->tex | ((q)->h & 128) << 1 | ((q)->w & 128) << 2)
+static inline void quad_tex_set(Quad *q, int t)
+{
+    q->tex = (uint8_t)t;
+    q->h = (uint8_t)((q->h & 127) | (t >> 8 & 1) << 7);
+    q->w = (uint8_t)((q->w & 127) | (t >> 9 & 1) << 7);
+}
 /* 1.9: leaf litter and wildflowers lie on the ground with the ground showing between them: the ground's top is drawn
  * under them, and the platforms lift their top a hair (cover_lift) so the two never fight. Wire and rails cover their
  * whole block, so the top under them is left out as before */
@@ -783,11 +793,12 @@ RayHit player_raycast_liquid(const World *w, const Player *p);   /* also stops a
 int  player_overlaps_block(const Player *p, int32_t x, int32_t y, int32_t z);
 
 /* ---- items (core/items.c) ----
- * Item ids below B_COUNT are the item form of that block; plain items start at 512 (1.4: was 256, so more blocks fit).
+ * Item ids below B_COUNT are the item form of that block; plain items start at 1024 (1.4: 512, before that 256), so up
+ * to 1,024 blocks fit (383 now). It can move again: only replays hold the numbers, and they check I_END.
  * Ids live only in memory: files store item names, like blocks. */
 typedef uint16_t item_t;
 enum {
-    I_STICK = 512, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_APPLE,
+    I_STICK = 1024, I_COAL, I_CHARCOAL, I_IRON_INGOT, I_APPLE,
     I_WOOD_PICK, I_WOOD_SAW, I_WOOD_SHOVEL, I_WOOD_SWORD,
     I_COPPER_PICK, I_COPPER_SAW, I_COPPER_SHOVEL, I_COPPER_SWORD,
     I_IRON_PICK, I_IRON_SAW, I_IRON_SHOVEL, I_IRON_SWORD,
@@ -1406,8 +1417,12 @@ enum { SG_TICKS, SG_WALK, SG_SWIM, SG_DIVE, SG_FALL, SG_CLIMB, SG_FLY, SG_CART, 
        SG_OPENED, SG_CREATED,          /* worlds opened (Beta's saves loaded) and worlds made: counted by the app */
        SG_MINED, SG_CRAFTED,           /* everything mined and crafted, for the general page */
        SG_N };
-#define STAT_BLOCKS 256                /* block ids are below 256, plain items from 256 */
-#define STAT_ITEMS  512
+/* 1.9.8: every block and item, in one row without the gap between them (it was 256 blocks and 512 ids, so blocks past
+ * 256 and, since 1.4, every plain item went uncounted), and by name in the file, so new blocks and items can't mix them up */
+#define STAT_BLOCKS B_COUNT
+#define STAT_ITEMS  (B_COUNT + I_END - I_STICK)
+#define STAT_SLOT(it)   ((int)(it) < (int)B_COUNT ? (int)(it) : (int)(it) >= I_STICK && (int)(it) < I_END ? (int)(it) - I_STICK + (int)B_COUNT : 0)   /* an item's place in crafted, used and broken */
+#define STAT_ITEM(slot) ((slot) < B_COUNT ? (item_t)(slot) : (item_t)((slot) - B_COUNT + I_STICK))                       /* and back */
 #define STAT_MOBS   32
 typedef struct {
     uint32_t gen[SG_N];

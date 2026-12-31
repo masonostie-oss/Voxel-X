@@ -128,7 +128,7 @@ static void test_mesh(World *a)
         MeshChunk *m;
         long area = 0, naive = 0;
         int k, f, i;
-        for (m = s->mesh; m; m = m->next) for (i = 0; i < m->n; i++) area += m->q[i].w * m->q[i].h;
+        for (m = s->mesh; m; m = m->next) for (i = 0; i < m->n; i++) area += QUAD_W(&m->q[i]) * QUAD_H(&m->q[i]);
         for (k = 0; k < SEC_CELLS; k++) {
             static const int d[6][3] = { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1} };
             int x = k & 15, z = (k >> 4) & 15, y = sy * 16 + (k >> 8);
@@ -9442,13 +9442,15 @@ static void test_speed131(void)
     Quad q;
     const MobBox *a, *b;
     int sc, n0, n1, k, moved = 0, same = 1, t;
-    for (t = 0; t < 512; t += 37) {                     /* a texture of 9 bits keeps all of them beside any h */
+    for (t = 0; t < TEX_MAX; t += 7) {                  /* any texture beside any w and h (1.9.8: 10 bits) */
         memset(&q, 0, sizeof(q));
-        q.h = (uint8_t)(t % 65);
+        q.h = (uint8_t)(t % 65); q.w = (uint8_t)(64 - t % 65);
         quad_tex_set(&q, t);
-        same &= QUAD_TEX(&q) == t && QUAD_H(&q) == t % 65;
+        same &= QUAD_TEX(&q) == t && QUAD_H(&q) == t % 65 && QUAD_W(&q) == 64 - t % 65;
+        quad_tex_set(&q, 3);                            /* and back to a low one */
+        same &= QUAD_TEX(&q) == 3 && QUAD_H(&q) == t % 65 && QUAD_W(&q) == 64 - t % 65;
     }
-    CHECK(same, "a quad keeps a 9-bit texture and its height side by side");
+    CHECK(same, "a quad keeps a 10-bit texture, its width and its height side by side");
     CHECK(!BLOCKS[B_BIRCH_PLANKS].shape && !BLOCKS[B_IRON_BLOCK].shape && !BLOCKS[B_ORANGE_WOOL].shape && !BLOCKS[B_TNT].shape
           && BLOCKS[B_PISTON].shape == SHAPE_BLOCK, "the older whole cubes are plain cubes (pistons keep their shape)");
     memset(&m, 0, sizeof(m));
@@ -9995,6 +9997,107 @@ static void test_gear198(void)
     for (k = 1, n = 0; k < B_COUNT; k++) n += BLOCKS[k].id_name != NULL;
     printf("  1.9.8 gear: %d items, %d block kinds, %d of %d states\n", I_END - I_STICK, n, STATE_COUNT, STATE_MAX);
     free(w);
+
+/* 1.9.8: room for more kinds: states found by name and by their properties, the numbers left, every item in a save at
+ * once, and statistics for every block and item, kept by name */
+static void test_room198(void)
+{
+    static Stats a, b;
+    static Sim s, t;
+    static Save sv;
+    WorldMeta m;
+    World *w = new_world(2, 6000);
+    int i, bad = 0, n = 0, k = 0;
+    FILE *f;
+    registry_init();
+    for (i = 0; i < STATE_COUNT; i++)
+        if (BLOCKS[i].props) bad += state_with((bid_t)state_base((bid_t)i), BLOCKS[i].props) != i;
+    CHECK(!bad, "each state is found from its block and its properties");
+    CHECK(state_with(B_LOG, "axis=q") == B_LOG && state_with(B_STONE, "axis=x") == B_STONE, "properties a block hasn't give the block");
+    CHECK(state_from_name("oak_log") == -1 && state_from_name("oak_log[axis=x") == -1 && state_from_name("oak_log[]") == -1
+          && state_from_name("") == -1 && state_from_name("[") == -1 && state_from_name("stone[axis=x]") == -1
+          && state_from_name("oak_logs[axis=x]") == -1 && state_from_name("air") == B_AIR && state_from_name("stone") == B_STONE,
+          "only whole names are known");
+    {   /* the highest pictures there can be, on merged ground, thin snow, stairs and grass: the same faces, corners and view
+         * tests as with the usual ones, and only the picture's number differs */
+        static const bid_t B[4] = { B_STONE, B_SNOW_LAYER, B_COBBLE_STAIRS, B_TALL_GRASS };
+        static Quad was[4096], now[4096];
+        BlockInfo keep[4];
+        int nq[2] = { 0, 0 }, pass, wrong = 0, high = 0, x, z, f2;
+        World *v = new_world(2, 6000);
+        Frustum fr;
+        for (i = 0; i < 4; i++) keep[i] = BLOCKS[B[i]];
+        for (pass = 0; pass < 2; pass++) {
+            const MeshChunk *c;
+            Column *col;
+            if (pass) for (i = 0; i < 4; i++) for (f2 = 0; f2 < 6; f2++) BLOCKS[B[i]].tex[f2] = (uint16_t)(TEX_MAX - 1 - i);
+            world_reset(v, 5, NULL);
+            fill(v);
+            for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+                world_set(v, x, 112, z, B_STONE);
+                world_set(v, x, 113, z, x < 8 ? B_SNOW_LAYER : x < 10 ? B_COBBLE_STAIRS : x < 12 ? B_TALL_GRASS : B_AIR);
+            }
+            col = world_column(v, 0, 0);
+            mesh_section(v, col, 7);
+            for (c = col->sec[7]->mesh; c; c = c->next) for (i = 0; i < c->n && nq[pass] < 4096; i++) (pass ? now : was)[nq[pass]++] = c->q[i];
+        }
+        view_set(&fr, 3000, -2000, 4096, 3072);
+        for (i = 0; i < nq[0]; i++) {
+            uint8_t p0[4][3], p1[4][3], u0[4][2], u1[4][2];
+            const Quad *a0 = &was[i], *a1 = &now[i];
+            quad_corners(a0, p0, u0); quad_corners(a1, p1, u1);
+            wrong += memcmp(p0, p1, sizeof(p0)) || memcmp(u0, u1, sizeof(u0)) || a0->light != a1->light || a0->face != a1->face
+                  || quad_within(a0, FXI(-9), FXI(-3), FXI(5), 12) != quad_within(a1, FXI(-9), FXI(-3), FXI(5), 12)
+                  || quad_in_view(&fr, a0, FXI(-9), FXI(-3), FXI(5)) != quad_in_view(&fr, a1, FXI(-9), FXI(-3), FXI(5));
+            high += QUAD_TEX(a1) >= TEX_MAX - 4;
+        }
+        for (i = 0; i < 4; i++) BLOCKS[B[i]] = keep[i];
+        printf("  room: %d faces with pictures up to %d\n", high, TEX_MAX - 1);
+        CHECK(nq[0] == nq[1] && nq[0] > 40 && high == nq[1] && !wrong, "pictures up to the last number are meshed and drawn as the low ones are");
+        free(v);
+    }
+    CHECK(STATE_MAX - STATE_COUNT >= 256 && I_STICK - B_COUNT >= 64, "room left for kinds (raise STATE_MAX, or I_STICK, in core.h)");
+    CHECK(TEX_MAX - T_COUNT >= 64, "room left for pictures (an 11th bit fits in x, y or z of a Quad)");
+    printf("  room: %d states of %d, %d blocks of %d, %d pictures of %d, %d kinds of item\n", STATE_COUNT, STATE_MAX, B_COUNT,
+           I_STICK, T_COUNT, TEX_MAX, STAT_ITEMS - 1);
+
+    /* every item there is, in chests, saved and opened again */
+    CHECK(system("rm -rf build/t_room198") == 0, "clear");
+    mkdir("build/t_room198", 0777);
+    memset(&m, 0, sizeof(m)); m.seed = 5; strcpy(m.name, "Room");
+    CHECK(save_create(&sv, "build/t_room198", &m), "a world for the items");
+    world_reset(w, 5, &sv);
+    fill(w);
+    sim_init(&s, 0);
+    for (i = 1; i < STAT_ITEMS; i++) {
+        BlockEnt *e = &s.ent[k];
+        if (!n) { memset(e, 0, sizeof(*e)); e->kind = ENT_CHEST; e->x = k & 7; e->y = 100; e->z = k >> 3; }
+        e->s[n].item = STAT_ITEM(i); e->s[n].count = 1;
+        if (++n == CHEST_N) { n = 0; k++; }
+    }
+    CHECK(save_checkpoint(&sv, w, &s) && save_open(&sv, "build/t_room198"), "saved and opened");
+    t = sv.sim;
+    for (i = 0, bad = 0; i <= k; i++) for (n = 0; n < CHEST_N; n++) {
+        item_t was = s.ent[i].s[n].item, now = t.ent[i].s[n].item;
+        bad += was != now && strcmp(item_id_name(was), item_id_name(now));   /* the crop comes back as the item wheat */
+    }
+    CHECK(!bad, "every kind of item at once comes back from a save");
+
+    /* statistics: every slot there and back, in a file that names things */
+    for (i = 1, bad = 0; i < STAT_ITEMS; i++) bad += STAT_SLOT(STAT_ITEM(i)) != i;
+    CHECK(!bad && !STAT_SLOT(I_END) && !STAT_SLOT(I_STICK - 1), "statistics have a place for each item");
+    memset(&a, 0, sizeof(a));
+    for (i = 1; i < STAT_BLOCKS; i++) a.mined[i] = (uint32_t)i;
+    for (i = 1; i < STAT_ITEMS; i++) if (item_from_name(item_id_name(STAT_ITEM(i))) == STAT_ITEM(i)) a.crafted[i] = a.used[i] = a.broken[i] = (uint32_t)i * 3;
+    a.kills[MOB_PIG] = 4;
+    CHECK(stats_save(&a, "build/t_room198/s.txt") && stats_load(&b, "build/t_room198/s.txt"), "statistics written and read");
+    CHECK(!memcmp(a.mined, b.mined, sizeof(a.mined)) && !memcmp(a.crafted, b.crafted, sizeof(a.crafted)) && !memcmp(a.used, b.used, sizeof(a.used))
+          && !memcmp(a.broken, b.broken, sizeof(a.broken)) && b.kills[MOB_PIG] == 4, "every block and item keeps its count");
+    f = fopen("build/t_room198/old.txt", "w");
+    CHECK(f != NULL, "an older file");
+    if (f) { fputs("voxel-x stats 1\nmined.1=7\nmined.99999=1\ncrafted.5=2\nmined.no_such=3\nused.no_such=3\n", f); fclose(f); }
+    CHECK(stats_load(&b, "build/t_room198/old.txt") && b.mined[B_STONE] == 7 && b.crafted[B_PLANKS] == 2 && !b.mined[0] && !b.used[0],
+          "an older file's block numbers still count; unknown names are skipped");
 }
 
 int main(void)
@@ -10083,6 +10186,7 @@ int main(void)
     test_bars198();
     test_gear198();
     test_numbers();
+    test_room198();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

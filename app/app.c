@@ -4376,10 +4376,10 @@ static int stat_row(const Stats *st, int tab, int k, char *name, char val[3][20]
         }
         return n;
     }
-    for (i = 1; i < I_END && i < STAT_ITEMS; i++) {         /* items: made, used, broken */
+    for (i = 1; i < STAT_ITEMS; i++) {                      /* items: made, used, broken */
         if (!st->crafted[i] && !st->used[i] && !st->broken[i]) continue;
         if (n++ != k) continue;
-        snprintf(name, 24, "%.17s", item_name((item_t)i));
+        snprintf(name, 24, "%.17s", item_name(STAT_ITEM(i)));
         snprintf(val[0], 20, "%lu", (unsigned long)st->crafted[i]);
         snprintf(val[1], 20, "%lu", (unsigned long)st->used[i]);
         snprintf(val[2], 20, "%lu", (unsigned long)st->broken[i]);

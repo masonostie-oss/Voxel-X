@@ -756,7 +756,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0x4BB011F0u);   /* 1.9.8: was D4177FCF, health and damage count to 100 and new ores moved state ids. 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x691A7E23u);   /* 1.9.8: was D4177FCF, plain items start at 1024, health and damage count to 100 and new ores moved state ids. 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -2335,7 +2335,7 @@ static void test_looks097(const Platform *p)
     world_set(w, bx, by + 1, bz, B_STONE);
     looks_quads(w, 1, 0, ex, ey, ez, &near0, &lost0);
     fq = looks_quad_at(w, bx - 1, by, bz, 2);        /* the floor beside the block: its own quad, two corners shaded */
-    CHECK(fq && fq->w == 1 && fq->h == 1 && quad_smooth(w, world_column(w, bx >> 4, bz >> 4), by >> 4, fq, cn));
+    CHECK(fq && QUAD_W(fq) == 1 && QUAD_H(fq) == 1 && quad_smooth(w, world_column(w, bx >> 4, bz >> 4), by >> 4, fq, cn));
     for (k = 0, n = 0; k < 4; k++) {
         uint8_t pos[4][3], uv[4][2];
         quad_corners(fq, pos, uv);
@@ -2346,7 +2346,7 @@ static void test_looks097(const Platform *p)
     CHECK(n == 2);
     for (i = 0, n = 0; i < 4; i++) {
         const Quad *cq = looks_quad_at(w, bx - 3 + (i & 1) * 6, by, bz - 3 + (i >> 1) * 6, 2);
-        n += cq && cq->w == 1 && cq->h == 1;
+        n += cq && QUAD_W(cq) == 1 && QUAD_H(cq) == 1;
     }
     CHECK(n == 0);                                   /* the floor's far corners are even: merged into bigger quads */
     world_set(w, bx, by + 1, bz, B_AIR);
