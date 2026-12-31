@@ -59,9 +59,8 @@ int  pic_from(int pic);
 typedef struct { uint16_t c[16]; uint32_t has; uint8_t n, clear; } PackPal;   /* clear: colour 0 is see-through */
 int  pal_join(PackPal *pal, int *pals, int most, const uint16_t *px, int len);
 
-/* tex_classic.c: 1.9's pictures; T_ and I_ numbers from CLASSIC_T and CLASSIC_I on came later */
-#define CLASSIC_T 390
-#define CLASSIC_I (I_STICK + 140)
+/* tex_classic.c: 1.9's pictures. classic_has: whether 1.9 had it (1.9.8 put new items between the old ones) */
+int  classic_has(int pic);
 void classic_tex(int t, uint16_t out[256]);
 void classic_icon(item_t it, uint16_t out[256]);
 void classic_stub(item_t it, uint16_t out[256]);

@@ -67,9 +67,7 @@ static const char ORE[9][72] = {
 };
 /* things to pick up */
 static const char PICK[]    = "..CCBB.. .C...cB. ....c.cB ...c...B ..c....B .c.....A c....... b.......";
-static const char AXE[]     = "..CBB... .CBBBBc. .CBBBc.. .CBBc... ...cA... ..c..... .c...... c.......";
 static const char SHOVEL[]  = ".....CC. ....CBBB ....BBBA ...cBBA. ...c.... ..c..... .c...... c.......";
-static const char HOE[]     = ".CCCBB.. .BA..c.. ....c... ...c.... ..c..... .c...... c....... b.......";
 static const char SWORD[]   = "......CC .....CBC ....CBA. b..CBA.. .bCBA... ..bA.... .c.b.... c.......";
 static const char HELMET[]  = "........ .CCCCCB. CCBBBBBA CBBBBBBA CBA..CBA CB....BA ........ ........";
 static const char CHEST[]   = "CB....CB CCB..CBB CBBBBBBA ABBBBBAA .CBBBBA. .CBBBBA. .CBBBBA. .BAAAAA.";
@@ -343,17 +341,13 @@ static const Art ART[] = {
     { T_WHEAT + 7, "", ".k...k.. .d.k.d.k .kld.kld .dck.dck .k.d.k.d .d.k.d.k .d.d.d.d .c.d.c.d" },
     { T_FIRE, "", "...g.... .g.gg..g .ggjg.gg ggjjgggj gjkjjgjj gjkkjjkj jkllkkkj jllllllj" },
     /* items: tools */
-#define TOOLS(w, r) { PIC_ITEM + I_##w##_PICK - I_STICK, r, PICK }, { PIC_ITEM + I_##w##_AXE - I_STICK, r, AXE }, { PIC_ITEM + I_##w##_SHOVEL - I_STICK, r, SHOVEL }, \
-        { PIC_ITEM + I_##w##_HOE - I_STICK, r, HOE }, { PIC_ITEM + I_##w##_SWORD - I_STICK, r, SWORD }
-    TOOLS(WOOD, "bcd"), TOOLS(STONE, "123"), TOOLS(IRON, "345"), TOOLS(GOLD, "jkl"), TOOLS(DIAMOND, "tuv"),
+#define TOOLS(w, r) { PIC_ITEM + I_##w##_PICK - I_STICK, r, PICK }, { PIC_ITEM + I_##w##_SHOVEL - I_STICK, r, SHOVEL }, \
+        { PIC_ITEM + I_##w##_SWORD - I_STICK, r, SWORD }
+    TOOLS(WOOD, "bcd"), TOOLS(COPPER, "aij"), TOOLS(IRON, "345"), TOOLS(TUNGSTEN, "923"), TOOLS(DIAMOND, "tuv"),   /* 1.9.8: copper and tungsten: recolours for now */
 #define ARMOUR(w, r) { PIC_ITEM + I_##w##_HELMET - I_STICK, r, HELMET }, { PIC_ITEM + I_##w##_CHEST - I_STICK, r, CHEST }, \
         { PIC_ITEM + I_##w##_LEGS - I_STICK, r, LEGS }, { PIC_ITEM + I_##w##_BOOTS - I_STICK, r, BOOTS }
-    ARMOUR(LEATHER, "bcd"), ARMOUR(IRON, "345"), ARMOUR(GOLD, "jkl"), ARMOUR(DIAMOND, "tuv"),
+    ARMOUR(LEATHER, "bcd"), ARMOUR(WOOD, "7cd"), ARMOUR(COPPER, "aij"), ARMOUR(IRON, "345"), ARMOUR(TUNGSTEN, "923"), ARMOUR(DIAMOND, "tuv"),
 #define ITEM(i) PIC_ITEM + I_##i - I_STICK
-    { ITEM(CHAIN_HELMET), "", "........ .323231. 32323231 23232321 321..231 23....31 ........ ........" },
-    { ITEM(CHAIN_CHEST), "", "32....31 233..321 32323231 .232321. .323231. .232321. .323231. .111111." },
-    { ITEM(CHAIN_LEGS), "", ".323231. .232321. .323231. .23..21. .32..31. .23..21. .32..31. .11..11." },
-    { ITEM(CHAIN_BOOTS), "", "........ ........ .32.31.. .23.21.. .32.31.. 323.321. 2321231. 111.111." },
     { ITEM(FISHING_ROD), "", "......d4 .....d.4 ....d..4 ...d...4 ..c....4 .c....24 b.....2. a......." },
     { ITEM(FLINT_STEEL), "", ".444.... 4...3... 4....... 3...22.. .33.212. ...2122. ...2221. ....11.." },
     { ITEM(SHEARS), "", "5.....5. .5...54. .45.54.. ..454... ..g4g... .g...g.. g.g.g.g. .g...g.." },
@@ -366,15 +360,15 @@ static const Art ART[] = {
     { ITEM(SADDLE), "", "........ .cccccc. cbbbbbbb ccbbbbcb .ab..ab. .ab..ab. .44..44. ........" },
     /* what comes out of the ground */
     { ITEM(COAL), "012", LUMP }, { ITEM(CHARCOAL), "0ab", LUMP }, { ITEM(RAW_IRON), "ide", LUMP }, { ITEM(RAW_GOLD), "jkl", LUMP },
-    { ITEM(RAW_COPPER), "tij", LUMP }, { ITEM(NITRE), "345", LUMP },
+    { ITEM(RAW_COPPER), "tij", LUMP }, { ITEM(NITRE), "345", LUMP }, { ITEM(RAW_TUNGSTEN), "923", LUMP },
     { ITEM(FLINT), "", "........ ....21.. ...2211. ..22110. ..21110. .221100. .21100.. ..000..." },
     { ITEM(IRON_INGOT), "3455", INGOT }, { ITEM(GOLD_INGOT), "jkl5", INGOT }, { ITEM(COPPER_INGOT), "ijde", INGOT }, { ITEM(BRICK), "fghh", INGOT },
-    { ITEM(DIAMOND), "tuv5", GEM },
+    { ITEM(DIAMOND), "tuv5", GEM }, { ITEM(RUBY), "fgz5", GEM }, { ITEM(TUNGSTEN_INGOT), "9234", INGOT },
     { ITEM(EMERALD), "", "...pp... ..p5po.. ..ppoo.. ..pooo.. ..pooo.. ..oonn.. ...nn... ........" },
     { ITEM(AMETHYST_SHARD), "", "......z. .....zy. ....zyx. ...5yx.. ..zyx... .zyx.... .yx..... ........" },
     { ITEM(LAPIS), "", "........ ..ss.... .srrr... srkrrr.. srrrrrq. .rrrkqq. ..rqqq.. ........" },
     { ITEM(GOLD_NUGGET), "", "........ ........ ...lk... ..lkkk.. ..kkkj.. ...jj... ........ ........" },
-    { ITEM(REDSTONE), "fgh", POWDER }, { ITEM(GLOWSTONE_DUST), "ckl", POWDER }, { ITEM(GUNPOWDER), "012", POWDER }, { ITEM(SUGAR), "455", POWDER },
+    { ITEM(REDSTONE), "fgh", POWDER }, { ITEM(GLOWSTONE_DUST), "ckl", POWDER }, { ITEM(SUGAR), "455", POWDER },
     { ITEM(BONE_MEAL), "", "........ ........ ........ ...5.... ..5e5... .55e5e.. 5e55555e .deeede." },
     { ITEM(CLAY_BALL), "", "........ ..444... .444443. .444433. .444333. ..3333.. ........ ........" },
     { ITEM(SNOWBALL), "", "........ ..555... .55555v. .5555vv. .555vvs. ..vvss.. ........ ........" },

@@ -1150,7 +1150,7 @@ static int pose_angle(int a, int b) { int d = (int16_t)(a - b); return d < 0 ? -
 
 static void test_creatures198(void)
 {
-    static const uint8_t HEADED[] = { MOB_COW, MOB_PIG, MOB_SHEEP, MOB_CHICKEN, MOB_STAG, MOB_WOLF, MOB_ZOMBIE, MOB_SKELETON, MOB_PIGMAN, MOB_VAMPIRE, MOB_FROST };
+    static const uint8_t HEADED[] = { MOB_COW, MOB_PIG, MOB_SHEEP, MOB_CHICKEN, MOB_STAG, MOB_WOLF, MOB_ZOMBIE, MOB_SKELETON, MOB_PIGMAN, MOB_GHAST, MOB_VAMPIRE, MOB_FROST };
     static Sim s, was;
     static World w;
     const MobPose *p = pose_all();
@@ -1219,8 +1219,8 @@ static void test_creatures198(void)
     pose_run(&w, &s, 2);
     CHECK(!p[3].yaw && !p[3].pitch && !p[3].tail);
     /* arms: hanging, level when it's after you, up to strike, down with the blow */
-    for (k = 0; k < 4; k++) {
-        static const uint8_t ARMED[4] = { MOB_ZOMBIE, MOB_SKELETON, MOB_PIGMAN, MOB_VAMPIRE };
+    for (k = 0; k < 3; k++) {
+        static const uint8_t ARMED[3] = { MOB_ZOMBIE, MOB_SKELETON, MOB_VAMPIRE };
         memset(m, 0, sizeof(*m)); pose_reset();
         m->kind = ARMED[k]; m->health = 10; m->b.on_ground = 1; m->b.x = FXI(8); m->b.y = FXI(100); m->b.z = FXI(18); m->b.yaw = 32768;
         s.creative = 1;
@@ -1228,7 +1228,7 @@ static void test_creatures198(void)
         CHECK(p[3].arm[0] < -11000 && p[3].arm[0] == p[3].arm[1]);
         s.creative = 0;
         pose_run(&w, &s, 30);
-        CHECK(m->kind == MOB_PIGMAN ? p[3].arm[0] < -11000 : p[3].arm[0] == 0);
+        CHECK(p[3].arm[0] == 0);
         m->flags |= MF_ANGRY;
         pose_run(&w, &s, 30);
         CHECK(p[3].arm[0] == 0);
@@ -1241,6 +1241,22 @@ static void test_creatures198(void)
         pose_run(&w, &s, 8);
         CHECK(p[3].arm[0] < 700 && p[3].arm[0] > -700);
     }
+    /* the Raider's arm: as painted at rest, angry and raised; down with the blow, and lower still off balance; the Ghost's sleeves drift */
+    memset(m, 0, sizeof(*m)); pose_reset();
+    m->kind = MOB_PIGMAN; m->health = 100; m->b.on_ground = 1; m->b.x = FXI(8); m->b.y = FXI(100); m->b.z = FXI(10); m->b.yaw = 32768;
+    s.creative = 0;
+    pose_run(&w, &s, 30); CHECK(p[3].arm[0] == 0 && p[3].arm[1] == 0);
+    m->flags |= MF_ANGRY; m->fuse = 5;
+    pose_run(&w, &s, 30); CHECK(p[3].arm[1] == 0);
+    m->fuse = 0; m->cool = 20;
+    pose_run(&w, &s, 3); CHECK(p[3].arm[1] < -3000);
+    pose_run(&w, &s, 20); CHECK(p[3].arm[1] == 0);
+    m->fuse = RAIDER_MISS + 10;
+    pose_run(&w, &s, 20); CHECK(p[3].arm[1] < -9000);
+    memset(m, 0, sizeof(*m)); pose_reset();
+    m->kind = MOB_GHAST; m->health = 50; m->b.x = FXI(8); m->b.y = FXI(100); m->b.z = FXI(14);
+    for (i = n = 0; i < 200; i++) { pose_run(&w, &s, 1); CHECK(p[3].arm[0] < 1700 && p[3].arm[0] > -1700); n |= p[3].arm[0] > 900 ? 1 : p[3].arm[0] < -900 ? 2 : 0; }
+    CHECK(n == 3);
     /* tails, ears and wings, all within their limits; on the DSi only up close */
     {
         static const uint8_t K[6] = { MOB_WOLF, MOB_COW, MOB_STAG, MOB_PIG, MOB_SHEEP, MOB_CHICKEN };

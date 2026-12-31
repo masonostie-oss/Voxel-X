@@ -307,7 +307,7 @@ int still_make(const uint16_t tex[][256], uint8_t *pic, uint16_t pal[256])
         w->one_go = 1;                                  /* 1.9's steps keep a section half made between frames: not here, where the game's own World may be in one */
         world_reset(w, PANO_SEED, NULL);
         w->gen = PANO_GEN;
-        if (PANO_GEN >= GEN_TALL) world_set_height(w, TALL_Y0, TALL_HEIGHT);   /* 1.6.4 */
+        if (PANO_GEN >= GEN_TALL) world_set_height(w, TALL_Y0, HEIGHT_OF(PANO_GEN));   /* 1.6.4 */
         world_set_center(w, (PANO_X >> 4) + (fx_sin(PANO_STILL_YAW) > 0 ? RADIUS : -RADIUS),
                          (PANO_Z >> 4) + (fx_cos(PANO_STILL_YAW) > 0 ? RADIUS : -RADIUS));
         while (world_stream_units(w, 100000)) ;

@@ -152,25 +152,19 @@ static const char *const TEX_FILE[T_COUNT] = {
     [T_BERRY_BUSH + 3] = "sweet_berry_bush_4", [T_BAMBOO] = "bamboo", [T_POWDER_SNOW] = "powder_snow",
     [T_CAMPFIRE_TOP] = "campfire_top_lit", [T_CAMPFIRE_OUT_TOP] = "campfire_top_out",
     [T_CAMPFIRE_SIDE] = "campfire_side", [T_GRAVE] = "grave_side", [T_GRAVE_TOP] = "grave_top",
+    [T_RUBY_ORE] = "ruby_ore", [T_TUNGSTEN_ORE] = "tungsten_ore",   /* 1.9.8 */
 };
 static const char *const ITEM_FILE[I_END - I_STICK] = {
     [I_STICK - I_STICK] = "stick", [I_COAL - I_STICK] = "coal", [I_CHARCOAL - I_STICK] = "charcoal",
     [I_IRON_INGOT - I_STICK] = "iron_ingot", [I_APPLE - I_STICK] = "apple",
-    [I_WOOD_PICK - I_STICK] = "wooden_pickaxe", [I_WOOD_AXE - I_STICK] = "wooden_axe",
-    [I_WOOD_SHOVEL - I_STICK] = "wooden_shovel", [I_WOOD_SWORD - I_STICK] = "wooden_sword",
-    [I_STONE_PICK - I_STICK] = "stone_pickaxe", [I_STONE_AXE - I_STICK] = "stone_axe",
-    [I_STONE_SHOVEL - I_STICK] = "stone_shovel", [I_STONE_SWORD - I_STICK] = "stone_sword",
-    [I_IRON_PICK - I_STICK] = "iron_pickaxe", [I_IRON_AXE - I_STICK] = "iron_axe",
-    [I_IRON_SHOVEL - I_STICK] = "iron_shovel", [I_IRON_SWORD - I_STICK] = "iron_sword",
+    [I_WOOD_PICK - I_STICK] = "wooden_pickaxe", [I_WOOD_SHOVEL - I_STICK] = "wooden_shovel", [I_WOOD_SWORD - I_STICK] = "wooden_sword",
+    [I_IRON_PICK - I_STICK] = "iron_pickaxe", [I_IRON_SHOVEL - I_STICK] = "iron_shovel", [I_IRON_SWORD - I_STICK] = "iron_sword",
     [I_GOLD_INGOT - I_STICK] = "gold_ingot", [I_DIAMOND - I_STICK] = "diamond", [I_BUCKET - I_STICK] = "bucket",
     [I_WATER_BUCKET - I_STICK] = "water_bucket", [I_LAVA_BUCKET - I_STICK] = "lava_bucket",
-    [I_GOLD_PICK - I_STICK] = "golden_pickaxe", [I_GOLD_AXE - I_STICK] = "golden_axe",
-    [I_GOLD_SHOVEL - I_STICK] = "golden_shovel", [I_GOLD_SWORD - I_STICK] = "golden_sword",
-    [I_DIAMOND_PICK - I_STICK] = "diamond_pickaxe", [I_DIAMOND_AXE - I_STICK] = "diamond_axe",
-    [I_DIAMOND_SHOVEL - I_STICK] = "diamond_shovel", [I_DIAMOND_SWORD - I_STICK] = "diamond_sword",
+    [I_DIAMOND_PICK - I_STICK] = "diamond_pickaxe", [I_DIAMOND_SHOVEL - I_STICK] = "diamond_shovel", [I_DIAMOND_SWORD - I_STICK] = "diamond_sword",
     [I_PORKCHOP - I_STICK] = "raw_porkchop", [I_COOKED_PORKCHOP - I_STICK] = "cooked_porkchop",
     [I_LEATHER - I_STICK] = "leather", [I_FEATHER - I_STICK] = "feather", [I_STRING - I_STICK] = "string",
-    [I_BONE - I_STICK] = "bone", [I_ARROW - I_STICK] = "arrow", [I_GUNPOWDER - I_STICK] = "gunpowder",
+    [I_BONE - I_STICK] = "bone", [I_ARROW - I_STICK] = "arrow",
     [I_BOW - I_STICK] = "bow", [I_FLINT - I_STICK] = "flint", [I_SHEARS - I_STICK] = "shears",
     [I_EGG - I_STICK] = "egg", [I_MILK_BUCKET - I_STICK] = "milk_bucket", [I_SADDLE - I_STICK] = "saddle",
     [I_SLIMEBALL - I_STICK] = "slimeball", [I_INK_SAC - I_STICK] = "ink_sac", [I_REDSTONE - I_STICK] = "spark_dust",
@@ -180,16 +174,11 @@ static const char *const ITEM_FILE[I_END - I_STICK] = {
     [I_BRICK - I_STICK] = "brick", [I_LAPIS - I_STICK] = "lapis_lazuli", [I_SNOWBALL - I_STICK] = "snowball",
     [I_LEATHER_HELMET - I_STICK] = "leather_cap", [I_LEATHER_CHEST - I_STICK] = "leather_tunic",
     [I_LEATHER_LEGS - I_STICK] = "leather_pants", [I_LEATHER_BOOTS - I_STICK] = "leather_boots",
-    [I_CHAIN_HELMET - I_STICK] = "chain_helmet", [I_CHAIN_CHEST - I_STICK] = "chain_chestplate",
-    [I_CHAIN_LEGS - I_STICK] = "chain_leggings", [I_CHAIN_BOOTS - I_STICK] = "chain_boots",
     [I_IRON_HELMET - I_STICK] = "iron_helmet", [I_IRON_CHEST - I_STICK] = "iron_chestplate",
     [I_IRON_LEGS - I_STICK] = "iron_leggings", [I_IRON_BOOTS - I_STICK] = "iron_boots",
-    [I_GOLD_HELMET - I_STICK] = "golden_helmet", [I_GOLD_CHEST - I_STICK] = "golden_chestplate",
-    [I_GOLD_LEGS - I_STICK] = "golden_leggings", [I_GOLD_BOOTS - I_STICK] = "golden_boots",
     [I_DIAMOND_HELMET - I_STICK] = "diamond_helmet", [I_DIAMOND_CHEST - I_STICK] = "diamond_chestplate",
     [I_DIAMOND_LEGS - I_STICK] = "diamond_leggings", [I_DIAMOND_BOOTS - I_STICK] = "diamond_boots",
-    [I_WOOD_HOE - I_STICK] = "wooden_hoe", [I_STONE_HOE - I_STICK] = "stone_hoe", [I_IRON_HOE - I_STICK] = "iron_hoe",
-    [I_GOLD_HOE - I_STICK] = "golden_hoe", [I_DIAMOND_HOE - I_STICK] = "diamond_hoe", [I_SEEDS - I_STICK] = "seeds",
+    [I_SEEDS - I_STICK] = "seeds",
     [I_WHEAT - I_STICK] = "wheat", [I_BREAD - I_STICK] = "bread", [I_BOOK - I_STICK] = "book",
     [I_FISHING_ROD - I_STICK] = "fishing_rod", [I_RAW_FISH - I_STICK] = "raw_fish",
     [I_COOKED_FISH - I_STICK] = "cooked_fish", [I_GOLDEN_APPLE - I_STICK] = "golden_apple",
@@ -216,6 +205,19 @@ static const char *const ITEM_FILE[I_END - I_STICK] = {
     [I_VENISON - I_STICK] = "raw_venison", [I_COOKED_VENISON - I_STICK] = "cooked_venison",
     [I_POWDER_SNOW_BUCKET - I_STICK] = "powder_snow_bucket", [I_FANG - I_STICK] = "fang",
     [I_GOLD_NUGGET - I_STICK] = "gold_nugget", [I_SPOILED_MEAT - I_STICK] = "spoiled_meat",
+    /* 1.9.8 */
+    [I_COPPER_PICK - I_STICK] = "copper_pickaxe", [I_COPPER_SHOVEL - I_STICK] = "copper_shovel", [I_COPPER_SWORD - I_STICK] = "copper_sword",
+    [I_TUNGSTEN_PICK - I_STICK] = "tungsten_pickaxe", [I_TUNGSTEN_SHOVEL - I_STICK] = "tungsten_shovel", [I_TUNGSTEN_SWORD - I_STICK] = "tungsten_sword",
+    [I_WOOD_SAW - I_STICK] = "wooden_saw", [I_COPPER_SAW - I_STICK] = "copper_saw", [I_IRON_SAW - I_STICK] = "iron_saw",
+    [I_TUNGSTEN_SAW - I_STICK] = "tungsten_saw", [I_DIAMOND_SAW - I_STICK] = "diamond_saw",
+    [I_WOOD_HELMET - I_STICK] = "wooden_helmet", [I_WOOD_CHEST - I_STICK] = "wooden_chestplate",
+    [I_WOOD_LEGS - I_STICK] = "wooden_leggings", [I_WOOD_BOOTS - I_STICK] = "wooden_boots",
+    [I_COPPER_HELMET - I_STICK] = "copper_helmet", [I_COPPER_CHEST - I_STICK] = "copper_chestplate",
+    [I_COPPER_LEGS - I_STICK] = "copper_leggings", [I_COPPER_BOOTS - I_STICK] = "copper_boots",
+    [I_TUNGSTEN_HELMET - I_STICK] = "tungsten_helmet", [I_TUNGSTEN_CHEST - I_STICK] = "tungsten_chestplate",
+    [I_TUNGSTEN_LEGS - I_STICK] = "tungsten_leggings", [I_TUNGSTEN_BOOTS - I_STICK] = "tungsten_boots",
+    [I_GOLD_CROWN - I_STICK] = "gold_crown", [I_FLARE - I_STICK] = "signal_flare", [I_RUBY - I_STICK] = "ruby",
+    [I_RAW_TUNGSTEN - I_STICK] = "raw_tungsten", [I_TUNGSTEN_INGOT - I_STICK] = "tungsten_ingot", [I_ECTOPLASM - I_STICK] = "ectoplasm",
 };
 
 const char *pic_name(int pic, char buf[48])
@@ -313,8 +315,9 @@ static int own16(int look, const Pack *p, int pic, uint16_t out[256])
 {
     switch (look) {
     case LOOK_CLASSIC:
-        if (pic < PIC_ITEM) { if (pic >= CLASSIC_T) return 0; classic_tex(pic, out); }
-        else if (pic < PIC_SUN) { if (I_STICK + pic - PIC_ITEM >= CLASSIC_I) return 0; classic_icon((item_t)(I_STICK + pic - PIC_ITEM), out); }
+        if (!classic_has(pic)) return 0;
+        if (pic < PIC_ITEM) classic_tex(pic, out);
+        else if (pic < PIC_SUN) classic_icon((item_t)(I_STICK + pic - PIC_ITEM), out);
         else if (pic < PIC_CRACK) classic_sky(pic - PIC_SUN, out);
         else classic_crack(pic - PIC_CRACK, out);
         return 1;
@@ -385,9 +388,9 @@ void pack_stub(item_t it, uint16_t out[256])
 {
     const ItemInfo *t = item_info(it);
     int pic = PIC_ITEM + it - I_STICK, i, n = 0, head;
-    if (cur == LOOK_CLASSIC && it < CLASSIC_I) { classic_stub(it, out); return; }
+    if (cur == LOOK_CLASSIC && it >= I_STICK && it < I_END && classic_has(pic)) { classic_stub(it, out); return; }
     if (cur == LOOK_MAIN || !t || it < I_STICK || it >= I_END || !own16(cur, cur_pack, pic, out)) { item_stub_icon(it, out); return; }
-    head = t->tool == TOOL_PICK || t->tool == TOOL_AXE || t->tool == TOOL_SHOVEL || t->tool == TOOL_SWORD || t->tool == TOOL_HOE;
+    head = t->tool == TOOL_PICK || t->tool == TOOL_SAW || t->tool == TOOL_SHOVEL || t->tool == TOOL_SWORD;
     for (i = 0; i < 256; i++) {
         int x = i & 15, y = i >> 4, u = x / 2 * 2 - y / 2 * 2;   /* cut in steps of two dots, so an 8 x 8 picture keeps its size of dot */
         if (!(out[i] & 0x8000)) continue;
