@@ -49,6 +49,7 @@ typedef struct {
     const char *dropped;              /* folder dragged onto the window (PC) */
     int key;                          /* 0.9 (PC): a key or mouse button that went down this frame, as a key code, else 0 */
     Pad pad;                          /* 0.9.2: the first connected controller, if any */
+    int away;                         /* 2.0 (PC): the window is in the background: 1 behind another, 2 minimised */
 } Input;
 
 /* 0.9 (PC): rebindable keys. Key codes are Windows virtual-key numbers (1 left mouse, 2 right mouse, 'A'..'Z',
@@ -157,7 +158,7 @@ typedef struct {
     int mipmaps;                      /* 1.3.2 (PC): smooth far textures */
     int plant_reach;                  /* 1.9.2: small plants are drawn this many blocks out; 0 all of them (PC, Far) */
     int steady;                       /* 1.9.3 (DSi): Frame pace Steady: an even 30 or 20 frames a second */
-    int frame_ms;                     /* 1.9.4 (PC): Most frames: a frame takes at least this long (16, 8, 7 or 1) */
+    int frame_ms;                     /* 1.9.4 (PC): Most frames: a frame takes at least this long (16, 8, 7 or 1; 2.0: 66 or 200 in the background) */
     int calm;                         /* 1.9.5 (DSi): Far pictures Calm: half-size block pictures past 9 blocks */
 } Scene;
 

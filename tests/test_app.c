@@ -572,7 +572,7 @@ static void test_menus12(const Platform *p)
         load_world();
         CHECK(app_sim()->rules[RULE_MONSTERS] == 0 && app_sim()->rules[RULE_HUNGER] == 1);
         press(K_PAUSE);
-        tap(128, 42);                                /* World settings */
+        tap(128, 98);                                /* World settings */
         frame(NULL);
         tap(230, 51);                                /* Monsters: On */
         frame(NULL); frame(NULL);
@@ -3382,6 +3382,182 @@ static void test_bars198_app(const Platform *p)
     printf("bars and the night ok\n");
 }
 
+/* ---- 2.0: the small fixes on the screen: Resume first, what a food fills, the death screen, the background, fireflies and leaves */
+static int differ(const uint16_t *a, const uint16_t *b, int x0, int y0, int x1, int y1)
+{
+    int x, y, n = 0;
+    for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) n += a[y * 256 + x] != b[y * 256 + x];
+    return n;
+}
+static void die20(Sim *s)                             /* and the screen that follows, its buttons ready */
+{
+    int i;
+    s->health = 0;
+    for (i = 0; i < 12 && app_wants_mouse(); i++) frame(NULL);
+    CHECK(!app_wants_mouse());
+}
+static void test_small20_app(const Platform *p)
+{
+    static uint16_t was[256 * 192];
+    static FxQuad fq[FX_PART_PC];
+    Input in;
+    Sim *s;
+    World *w;
+    char line[64];
+    int i, k, n, m, land;
+    int32_t gx, gy, gz;
+    fx32 dx, dy, dz;
+    app_init(p);
+    frame(NULL);
+    new_world(0);
+    memset(&in, 0, sizeof(in));
+    in.away = 2; frame(&in);                         /* behind other windows it still loads at full speed */
+    CHECK(sc.frame_ms < 40);
+    load_world();
+    s = app_sim();
+
+    /* Resume is the first button, and the one in focus */
+    press(K_PAUSE);
+    CHECK(!app_wants_mouse() && app_focus() <= 0);
+    dump("build/t_app/pause20.raw", is_ds ? bot_px : top_px);
+    tap(128, 42);
+    CHECK(app_wants_mouse());
+
+    /* the window in the background: 15 frames a second, 5 minimised (the PC reads it) */
+    memset(&in, 0, sizeof(in));
+    frame(NULL); k = sc.frame_ms;
+    in.away = 1; frame(&in); CHECK(sc.frame_ms == 66);
+    in.away = 2; frame(&in); CHECK(sc.frame_ms == 200);
+    frame(NULL); CHECK(sc.frame_ms == k && k < 40);
+
+    /* a food in the hand says what it fills, and the bar shows it; never past full, nor in creative */
+    memset(&s->inv, 0, sizeof(s->inv));
+    s->food = 40; s->tired = 0;
+    for (i = 0; i < 80; i++) frame(NULL);
+    memcpy(was, top_px, sizeof(was));
+    CHECK(!is_ds || !app_uses_line(line, sizeof(line)));
+    s->inv.s[0].item = I_BREAD; s->inv.s[0].count = 3; s->inv.sel = 0;
+    memset(&in, 0, sizeof(in)); in.slot = 1; frame(&in);
+    for (i = 0; i < 80; i++) { s->food = 40; frame(NULL); }
+    n = is_ds ? differ(was, top_px, 160, 9, 256, 21) : differ(was, top_px, 120, 158, 220, 170);
+    dump("build/t_app/food20.raw", top_px);
+    if (is_ds) {
+        CHECK(app_uses_line(line, sizeof(line)) && !strncmp(line, "Food: +", 7) && atoi(line + 7) == item_info(I_BREAD)->food);
+        dump("build/t_app/food20_bot.raw", bot_px);
+    }
+    printf("  food preview: %d pixels of the bar change, bread fills %d\n", n, item_info(I_BREAD)->food);
+    CHECK(n > 20);
+    s->food = 95;
+    frame(NULL); frame(NULL);
+    if (is_ds) CHECK(app_uses_line(line, sizeof(line)) && atoi(line + 7) == item_info(I_BREAD)->food);   /* the line keeps the food's own number */
+    press(K_CRAFT);
+    for (i = 0; i < 4; i++) frame(NULL);
+    dump("build/t_app/bag20.raw", is_ds ? bot_px : top_px);
+    press(K_CRAFT);
+    if (!app_wants_mouse()) tap(246, 8);
+    CHECK(app_wants_mouse());
+
+    /* dying: the place you fell, what got you, the grave; buttons that wait, then Respawn at home */
+    s->food = 100;
+    s->spawn_x = fx_floor(s->pl.x); s->spawn_z = fx_floor(s->pl.z);
+    s->inv.s[0].item = B_COBBLE; s->inv.s[0].count = 9;
+    s->pl.x += FXI(20); s->pl.y = FXI(gen_surface(sc.w->seed, sc.w->gen, fx_floor(s->pl.x), fx_floor(s->pl.z)) + 1); s->fall_top = s->pl.y;
+    for (i = 0; i < 80; i++) { s->health = 100; s->fall_top = s->pl.y; frame(NULL); }
+    dx = s->pl.x; dy = s->pl.y; dz = s->pl.z;
+    die20(s);
+    CHECK(s->has_grave && s->health == 100);         /* the game has gone on: you are home already, the screen waits */
+    gx = s->grave_x; gy = s->grave_y; gz = s->grave_z;
+    CHECK(is_ds || (sc.ex - dx < FXI(1) && dx - sc.ex < FXI(1) && sc.ez - dz < FXI(1) && dz - sc.ez < FXI(1) && sc.ey <= dy + EYE_H));   /* the DSi's top screen holds its last picture */
+    tap(128, is_ds ? 108 : 124);                     /* too soon: a press meant for the fight does nothing */
+    CHECK(!app_wants_mouse());
+    press(K_PAUSE);
+    CHECK(!app_wants_mouse());
+    for (i = 0; i < 60; i++) frame(NULL);
+    dump("build/t_app/dead20.raw", is_ds ? bot_px : top_px);
+    if (is_ds) dump("build/t_app/dead20_top.raw", top_px);
+    else {
+        CHECK(sc.veil >= 100 && sc.ey < dy + EYE_H - 2000 && !sc.show_hand);
+    }
+    k = (int)s->ticks;
+    for (i = 0; i < 20; i++) frame(NULL);
+    CHECK((int)s->ticks == k);                       /* nothing moves behind it */
+    tap(128, is_ds ? 108 : 124);                     /* Respawn */
+    CHECK(app_wants_mouse());
+    for (i = land = 0; i < 400; i++) { frame(NULL); land += s->pl.on_ground; }
+    CHECK(land > 100 && s->health > 60 && s->pl.x - dx < -FXI(8) && !s->inv.s[0].count);
+    w = sc.w;
+    if (world_column(w, gx >> 4, gz >> 4)) CHECK(world_get(w, gx, gy, gz) == B_GRAVE);
+
+    /* with nothing carried there is no grave; Save and Quit from the screen, and the world opens at home */
+    memset(&s->inv, 0, sizeof(s->inv)); memset(s->armor, 0, sizeof(s->armor));
+    s->has_grave = 0;
+    die20(s);
+    CHECK(!s->has_grave);
+    for (i = 0; i < 60; i++) frame(NULL);
+    dump("build/t_app/dead20_bare.raw", is_ds ? bot_px : top_px);
+    tap(128, is_ds ? 140 : 156);                     /* Save and Quit */
+    for (i = 0; i < 3; i++) frame(NULL);
+    CHECK(!app_wants_mouse());
+    tap_play();
+    tap_world(0);
+    load_world();
+    s = app_sim(); w = sc.w;
+    CHECK(s->health > 60);
+
+    /* fireflies over grass at night, leaves coming down in woods: on the PC, and never with Particles off or on the DSi */
+    {
+        static Sim t;
+        int32_t x, y, z;
+        int32_t px = fx_floor(s->pl.x), py = fx_floor(s->pl.y), pz = fx_floor(s->pl.z);
+        uint64_t seed0;
+        int lvl, got[3][4];                           /* [none, Fewer, All or the DSi's][night, day, wet night, leaves] */
+        t = *s;
+        memset(t.mob, 0, sizeof(t.mob)); memset(t.arrow, 0, sizeof(t.arrow)); memset(t.fall, 0, sizeof(t.fall)); t.snd_n = 0;
+        for (z = -16; z <= 16; z++) for (x = -16; x <= 16; x++) {
+            if (!world_column(w, (px + x) >> 4, (pz + z) >> 4)) continue;
+            for (y = -3; y < 24; y++) world_set(w, px + x, py + y, pz + z, y < 0 ? B_GRASS : B_AIR);
+        }
+        for (i = 0; i < 60; i++) frame(NULL);
+        for (seed0 = w->seed, w->seed = 1; ; w->seed++) {   /* a land with fireflies all round, whatever world this is */
+            for (z = -16, n = 0; z <= 16; z += 8) for (x = -16; x <= 16; x += 8) {
+                const Land *l = land_of(gen_biome_at(w->seed, w->gen, px + x, pz + z));
+                n += (l->flags & LF_GRASSY) && !(l->flags & (LF_SNOWY | LF_DRY));
+            }
+            if (n == 25) break;
+        }
+        for (lvl = 0; lvl < 3; lvl++) for (k = 0; k < 4; k++) {
+            int level = lvl == 0 ? FX_OFF : is_ds ? FX_DSI : lvl == 1 ? FX_FEWER : FX_ALL, glow = 0;
+            fx_reset();
+            t.raining = k == 2; t.time = k == 1 || k == 3 ? 5000 : DAY_TICKS / 2 + 5000;
+            if (k == 3) for (z = -10; z <= 10; z++) for (x = -10; x <= 10; x++) if (world_column(w, (px + x) >> 4, (pz + z) >> 4)) world_set(w, px + x, py + 7, pz + z, B_BIRCH_LEAVES);
+            for (i = 0; i < 400; i++) { fx_tick(w, &t, level); fx_move(w, 50); }
+            got[lvl][k] = fx_count();
+            sc.fx = level; sc.ex = t.pl.x; sc.ey = t.pl.y + EYE_H; sc.ez = t.pl.z;
+            for (n = m = 0; n < 65536; n += 4096) {
+                int q;
+                sc.yaw = (uint16_t)n; sc.pitch = 0;
+                m = fx_particle_quads(&sc, FX_PART_PC, fq);
+                for (q = 0; q < m; q++) glow += fq[q].light == 15;
+            }
+            if (k == 0 && !is_ds && lvl == 2) CHECK(glow > 0);
+            for (i = 0; k == 3 && i < 400; i++) fx_move(w, 50);   /* and every leaf has gone from the ground in the end */
+            if (k == 3) CHECK(fx_count() == 0);
+            if (k == 3) for (z = -10; z <= 10; z++) for (x = -10; x <= 10; x++) if (world_column(w, (px + x) >> 4, (pz + z) >> 4)) world_set(w, px + x, py + 7, pz + z, B_AIR);
+        }
+        printf("  fireflies %d at night (Fewer %d), %d by day, %d in rain; leaves falling %d (Fewer %d)\n", got[2][0], got[1][0], got[2][1], got[2][2], got[2][3], got[1][3]);
+        for (k = 0; k < 4; k++) CHECK(!got[0][k]);
+        CHECK(!got[2][1] && !got[2][2]);
+        if (is_ds) CHECK(!got[2][0] && !got[2][3]);
+        else CHECK(got[2][0] >= 5 && got[2][0] <= 30 && got[1][0] < got[2][0] && got[2][3] >= 8 && got[2][3] <= 40 && got[1][3] < got[2][3]);
+        fx_reset();
+        w->seed = seed0;
+    }
+    frame(NULL);
+    press(K_PAUSE);
+    tap(128, 158);                                   /* Save and Quit */
+    printf("2.0 small fixes ok\n");
+}
+
 int main(int argc, char **argv)
 {
     Platform p;
@@ -3817,7 +3993,7 @@ int main(int argc, char **argv)
     tab(3);                                          /* World */
     tap_row(0);                                      /* Record replay */
     settings_back();
-    tap(128, 74);                                    /* Resume */
+    tap(128, 42);                                    /* Resume */
     CHECK(app_wants_mouse());
     memset(&in, 0, sizeof(in));
     in.held = K_UP;
@@ -3850,6 +4026,7 @@ int main(int argc, char **argv)
     test_stores097(&p);                              /* 0.9.7 */
     test_menus12(&p);                                /* 1.2, the new menus */
     test_bars198_app(&p);                            /* 1.9.8 */
+    test_small20_app(&p);                            /* 2.0 */
     if (is_ds) test_speedtest19(&p);                 /* 1.9 */
     if (!is_ds) test_sharp132();                     /* 1.3.2 */
     if (!is_ds) CHECK(setting("clouds") == 2);     /* 0.9.6: 3D clouds by default on the PC */
