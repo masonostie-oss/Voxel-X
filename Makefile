@@ -8,7 +8,7 @@ WINCC  ?= x86_64-w64-mingw32-gcc
 
 all: test windows
 
-test: build/test_ow build/test_core build/test_app build/test_pack build/title_pic float-guard numbers-live
+test: build/test_ow build/test_core build/test_app build/test_pack build/title_pic float-guard slot-guard numbers-live
 	./build/test_ow
 	./build/test_core
 	./build/test_app
@@ -43,6 +43,10 @@ build/test_ow: $(OW) $(OWH) ow-core/tests/test_ow.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(OW) ow-core/tests/test_ow.c -o $@
 
+# 1.9: libnds places a picture by its bank's own address, so a texture bank must sit at its own slot (A 0, B 1, C 2, D 3)
+slot-guard:
+	@! grep -nE 'VRAM_A_TEXTURE_SLOT[123]|VRAM_B_TEXTURE_SLOT[023]|VRAM_C_TEXTURE_SLOT[013]|VRAM_D_TEXTURE_SLOT[012]' plat/ds/*.c plat/ds/*.h || (echo "a texture bank at another bank's slot draws as nothing" && false)
+
 # the simulation must never use floating point
 float-guard:
 	@! grep -nwE 'float|double' core/*.c core/*.h ow-core/*.c ow-core/*.h || (echo "float in core/ or ow-core/" && false)
@@ -73,4 +77,4 @@ modelsheet: tools/modelsheet.c $(CORE) core/core.h core/numbers.h core/sim_int.h
 clean:
 	rm -rf build
 
-.PHONY: all test windows float-guard numbers-live sounds modelsheet clean
+.PHONY: all test windows float-guard slot-guard numbers-live sounds modelsheet clean
