@@ -36,6 +36,7 @@ New tools, armor, ores, land, creatures and places, and a second look at everyth
 - **No more sudden peaks out at sea.** Far islands stay within 20 blocks of the sea, low and round, and in cold seas they're bare rock and snow.
 - **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 117 blocks.
 - **Coasts** have bays, points, small islands and sea cliffs, and rivers run in wider valleys.
+- **Sea arches:** where a cliff drops into the sea, now and then (about one in 460 chunks) a rib of its rock reaches out to a pillar standing in the water. You can walk over it or take a boat under.
 - **Slopes show what they're made of:** stone where it's steep, gravel and coarse dirt where it's less so, and clay or sandstone cliffs in hot dry lands. Badlands and deserts carry on up the mountains.
 - **Uneven slopes:** gentle hills and river banks no longer rise in long even stairs.
 - **18 big lands** on land, each within 3,000 blocks of the start in 20 test worlds: Plains, Meadow, Shrubland, Forest, Dark Forest, Seasonal Forest (with autumn leaves), Jungle, Savanna, Desert, Badlands, Swamp, Taiga, Snowy Taiga and Tundra, Glacier and Ice Spikes, Highland Crags, Mountain Peaks, coasts and Mushroom Islands. The lands from 1.7 grow on as patches inside them. Oceans come in 3.0 and cave lands in 10.0.
@@ -88,6 +89,7 @@ New tools, armor, ores, land, creatures and places, and a second look at everyth
 - **Each tool swings its own way:** the pickaxe chops down, the shovel scoops, the saw pulls across and the sword sweeps. A hit pushes your hand back a little, and a block your tool can't mine answers with a dull clink.
 - **See yourself:** V on the PC (Settings, Keys, Camera) or a tap on your face on the DSi's lower screen puts the camera behind you, then before you, then back. You can play that way too. You walk, look about, swing, draw your bow and sit in carts, and every piece of armor shows, each set in its own way. The camera stops at walls. The figure in the item screens is the same you.
 - **Grass carries on down a step:** the side of a grass block with grass one lower before it is green all over (Settings, World, Grass on steps).
+- **Texture packs can paint the creatures too:** every animal and monster, you, and the armor on you, 45 pictures in a pack's creatures folder. "Make a pack to start from" writes them all, and a pack saved for the DSi takes them along.
 
 **Known faults of block games**
 Minecraft's change logs and best-known bugs, checked one by one against Voxel X. Most were already fine here; these were not:
@@ -110,6 +112,7 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **Worlds are saved by name, not number,** so more room never changes how a world opens, now or later.
 - **Statistics count everything again:** since 1.4, plain items (tools, food and the rest) and the blocks that came after it went uncounted. Counts are kept by name from now on.
 - **Fixed in the test builds:** together-1 to 4 and the first tutorial build stopped at the start once a block had been mined, because the statistics were read before the game had set up its blocks. The file was fine, and so were the worlds.
+- **A power cut can't take your settings.** The achievements, your name, the volumes and the keys used to be wiped if the power went while they were being saved. Now the old file stays until the new one is whole on the card. Statistics are saved with the same care, a damaged world name file is read from its spare, and an imported world is only listed once all of it is there.
 - **Packs from 1.9.7** still work. Pictures in them for things that are gone now, like the golden pickaxe, are passed over without a word.
 
 ### 1.9.7, texture packs (2026-12-30)

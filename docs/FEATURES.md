@@ -7,7 +7,12 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick 066BADDF, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
 - **DSi:** the program is 3,249 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
 - **Packs:** the 25 names that went with the old tools, armor and gunpowder are in `gone_name` (app/pack_file.c). They're passed over in a pack, never used again for something else.
-- **Left out of the plan:** sea arches, and creature skins in texture packs (they are drawn from core/skin.c whatever the pack).
+
+## Voxel X 1.9.8, the last pieces
+- **Creatures in packs** (app/pack_skin.c): 45 painted skins by name in a pack's `creatures/` folder (`creatures/cow`, `zombie_desert`, `wolf_sitting_black`, `player`, `armor_iron`), 64 x 32, or 2 or 4 times that on the PC. `pack_coat` gives a skin in the look worn; one the pack doesn't have is the game's own. "Make a pack to start from" writes them all. A pack saved for the DSi carries the ones it changes after its scene (`VXP2`; one that changes none is still `VXP1`, and an older game passes over a `VXP2`). Retro and Classic keep the game's skins.
+- **Sea arches** (`PK_ARCH`, `arch`, `arch_cell` in core/place.c): where a cliff 6 or more over the sea drops into it, a rib of the cliff's own rock runs out to a pillar on the sea's floor. `ARCH_TRIES` 512 of 1,024 such places; about one chunk in 460. It only fills air and water, and a boat passes under. Making land takes as long as before.
+- **Files that a power cut can't take:** `text_begin`, `text_done` and `text_open` (core/save.c) keep settings.txt and stats.txt. The new file is written beside the old one as `.tmp`, flushed to the card, and then takes its place; its last line is `end=1`. The reader takes the file, unless only the `.tmp` is whole. `world.tmp` is read when world.meta is damaged too, not only when it's gone, and an imported world gets its world.meta last, so a copy cut short isn't listed. Region files, level.oww and maps had their own checksums and spares already. A replay or a speed test being written when the power goes is lost, and nothing else.
+- **Checks:** test_coats (test_pack), the arches in test_places198, `test_cut198` in test_core and test_app: a second process saves and is stopped at every byte of the file.
 
 ## Voxel X 1.9.8, the art
 
@@ -69,7 +74,7 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **Create screen:** `OLD_LANDS` 0 in app/app.c hides Beta and Classic; 1 brings them back.
 - **Fixed for every terrain:** `open_mask` could reuse the cave mask a vein still held (`open_last`), about 1 section in 144,000; `section_grows` read palette entries past `pal_n`.
 - All terrains: a column works out only the heights that can hold land or air, and whole stone runs are filled at once. The land is the same.
-- **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands low, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides. Not built: arches.
+- **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands low, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides.
 
 ## Voxel X 1.9.8, room for more kinds
 - **`STATE_MAX` 4096** (was 2048; 1,557 used). About 64 bytes a state on the DSi, used or not: 40 in `BLOCKS`, the rest in 19 small tables. No file holds a state's number, so raising it again is that one line. A state's number is 16 bits everywhere (sections, meshes, saves' palettes).
