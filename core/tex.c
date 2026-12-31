@@ -1992,6 +1992,11 @@ void item_icon(item_t it, uint16_t out[256])
             if (x >= 6 + (14 - y) / 5 && x <= 9 + (14 - y) / 5 - (y < 6 ? 1 : 0) && y >= 2 && y <= 14 && !(y < 4 && x > 7 + (14 - y) / 5))
                 c = y > 11 ? px(200, 186, 160) : x == 6 + (14 - y) / 5 ? px(210, 210, 204) : px(244, 242, 234);
             break;
+        case I_ECTOPLASM: {                               /* 1.9.8: a cold blue drop that holds together, lit from inside */
+            int d = (x - 8) * (x - 8) + (y - 10) * (y - 10), tip = y >= 2 && y < 7 && x >= 8 - (y - 1) / 2 && x <= 7 + (y - 1) / 2;
+            if (d < 23 || tip) c = d >= 17 && !tip ? px(36, 104, 122) : x < 7 && y > 7 && y < 11 ? px(226, 255, 250) : d < 7 ? px(140, 240, 232) : px(78, 184, 190);
+            break;
+        }
         case I_GOLD_NUGGET:                               /* 1.8.3: a small rough lump of gold */
             if ((x - 8) * (x - 8) + (y - 9) * (y - 9) * 2 < 14 + (int)(h16(x, y) % 6))
                 c = (x + y) % 5 == 0 ? px(255, 246, 160) : y > 9 ? px(200, 150, 30) : px(240, 200, 60);

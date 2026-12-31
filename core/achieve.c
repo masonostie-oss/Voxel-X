@@ -1,26 +1,26 @@
 /* 0.9.3: Beta 1.7.3's 16 achievements. The game only reports each as it happens (Sim.ach, this tick's, never saved,
  * packed or hashed, so a run goes the same with or without them); the app keeps the earned ones for every world, as
- * Beta does, and one is earned only after the one before it in Beta's tree. The names are Beta's; the lines are ours.
+ * Beta does, and one is earned only after the one before it in Beta's tree. 1.9.8: the names are ours too (they were Beta's).
  * SPDX-License-Identifier: MIT */
 #include "sim_int.h"
 
 static const struct { const char *name, *text; int8_t parent; } ACH[ACH_COUNT] = {
-    { "Taking Inventory",   "Open your inventory",                     -1 },
-    { "Getting Wood",       "Punch a tree until a log falls out",      ACH_INVENTORY },
-    { "Benchmarking",       "Make a crafting table from planks",       ACH_WOOD },
-    { "Time to Mine!",      "Make a pickaxe from planks and sticks",   ACH_TABLE },
-    { "Hot Topic",          "Build a furnace from cobblestone",        ACH_PICKAXE },
-    { "Acquire Hardware",   "Smelt iron ore into an ingot",            ACH_FURNACE },
-    { "Time to Farm!",      "Till some ground with a shovel",           ACH_TABLE },
-    { "Bake Bread",         "Make bread from wheat",                   ACH_HOE },
-    { "The Lie",            "Make a cake",                             ACH_HOE },
-    { "Getting an Upgrade", "Make a copper pickaxe",                  ACH_PICKAXE },
-    { "Delicious Fish",     "Catch a fish and cook it",                ACH_FURNACE },
-    { "On A Rail",          "Ride a minecart 1 km from where you got in", ACH_IRON },
-    { "Time to Strike!",    "Make a sword from planks and sticks",     ACH_TABLE },
-    { "Monster Hunter",     "Defeat a monster",                        ACH_SWORD },
-    { "Cow Tipper",         "Pick up some leather",                    ACH_MONSTER },
-    { "When Pigs Fly",      "Ride a pig off a drop of over 5 blocks",  ACH_COW },
+    { "Pockets Full",       "Open your inventory",                     -1 },
+    { "First Log",          "Punch a tree until a log falls out",      ACH_INVENTORY },
+    { "A Place to Work",    "Make a crafting table from planks",       ACH_WOOD },
+    { "Down We Go",         "Make a pickaxe from planks and sticks",   ACH_TABLE },
+    { "Warm Hands",         "Build a furnace from cobblestone",        ACH_PICKAXE },
+    { "Made of Metal",      "Smelt iron ore into an ingot",            ACH_FURNACE },
+    { "Good Soil",          "Till some ground with a shovel",          ACH_TABLE },
+    { "Fresh Loaf",         "Make bread from wheat",                   ACH_HOE },
+    { "Save Me a Slice",    "Make a cake",                             ACH_HOE },
+    { "Sharper Edge",       "Make a copper pickaxe",                   ACH_PICKAXE },
+    { "Catch of the Day",   "Catch a fish and cook it",                ACH_FURNACE },
+    { "The Long Line",      "Ride a minecart 1 km from where you got in", ACH_IRON },
+    { "Ready for Night",    "Make a sword from planks and sticks",     ACH_TABLE },
+    { "Still Standing",     "Defeat a monster",                        ACH_SWORD },
+    { "Good Leather",       "Pick up some leather",                    ACH_MONSTER },
+    { "Flying Bacon",       "Ride a pig off a drop of over 5 blocks",  ACH_COW },
 };
 
 const char *ach_name(int a)  { return a >= 0 && a < ACH_COUNT ? ACH[a].name : "?"; }

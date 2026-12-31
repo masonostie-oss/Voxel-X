@@ -116,7 +116,7 @@ uint32_t mob_explode(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int cause,
 uint32_t weather_tick(World *w, Sim *s);               /* the spells, snow, lightning: SIM_EV_HURT if a strike hurt the player */
 void     weather_clear(const World *w, Sim *s);        /* a night's sleep ends rain and thunder */
 /* core/mob.c */
-uint32_t mob_lightning(Sim *s, fx32 x, fx32 y, fx32 z);   /* 0.9: a strike at (x, y, z) hurts what is near; charges creepers, pigs become pigmen */
+uint32_t mob_lightning(Sim *s, fx32 x, fx32 y, fx32 z);   /* 0.9: a strike at (x, y, z) hurts and burns what is near */
 /* core/music.c (0.9): note blocks, jukeboxes, dispensers */
 int      music_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t *ev);   /* the use button on one: 1 if it was one */
 void     music_play(World *w, Sim *s, int32_t x, int32_t y, int32_t z);              /* a note block plays (hit or powered) */

@@ -9,14 +9,14 @@ int sim_difficulty(const Sim *s) { return s->difficulty < DIFF_COUNT ? s->diffic
 void sim_set_difficulty(Sim *s, int d) { s->difficulty = (uint8_t)(d >= 0 && d < DIFF_COUNT ? d : DIFF_NORMAL); }
 const char *difficulty_name(int d) { return d >= 0 && d < DIFF_COUNT ? DIFF_NAME[d] : DIFF_NAME[DIFF_NORMAL]; }
 
-/* as in Beta, Peaceful takes away the monsters (zombie pigmen and slimes too), never wolves */
+/* as in Beta, Peaceful takes away the monsters (Raiders and slimes too), never wolves */
 int rules_monster(int kind)
 {
-    return kind == MOB_ZOMBIE || kind == MOB_SKELETON || kind == MOB_CREEPER || kind == MOB_VAMPIRE || kind == MOB_SPIDER
+    return kind == MOB_ZOMBIE || kind == MOB_SKELETON || kind == MOB_VAMPIRE || kind == MOB_SPIDER
         || kind == MOB_SLIME || kind == MOB_GHAST || kind == MOB_PIGMAN;
 }
 
-/* Beta scales a monster's hit (its arrow and a creeper's blast too) by the difficulty: none on Peaceful, half and 5
+/* Beta scales a monster's hit (its arrow and soul flame too) by the difficulty: none on Peaceful, half and 5
  * on Easy (never more than the hit), as it is on Normal, half again on Hard. Wolves, falls, fire and the rest stay
  * as they are */
 int rules_damage(const Sim *s, int dmg, int cause)
@@ -64,8 +64,8 @@ int rules_fall(fx32 d)
 
 /* ---- creatures: falls and drowning ----
  * After a creature's move (y0: its height before). A head under water uses up its breath (15 seconds, as the
- * player's), then hurts DROWN_HURT a second; squid, ghasts and vehicles never drown. falls: it takes Beta's fall damage,
- * FALL_HURT for each block past 3 (not chickens, which flap, nor slimes, ghasts or squid, as in Beta). Only
+ * player's), then hurts DROWN_HURT a second; squid, Ghosts and vehicles never drown. falls: it takes Beta's fall damage,
+ * FALL_HURT for each block past 3 (not chickens, which flap, nor slimes, Ghosts or squid, as in Beta). Only
  * creatures in the 3 x 3 columns tick, so far ones cost nothing */
 void rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls)
 {

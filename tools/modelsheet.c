@@ -97,8 +97,8 @@ int main(int argc, char **argv)
         { MOB_SHEEP, 0, 0, "sheep" }, { MOB_SHEEP, 0, MF_SHEARED, "shorn sheep" },
         { MOB_CHICKEN, 0, 0, "chicken" }, { MOB_WOLF, 0, 0, "wolf" }, { MOB_WOLF, 0, MF_TAMED, "tame wolf" },
         { MOB_WOLF, 0, MF_SIT | MF_TAMED, "sitting wolf" }, { MOB_SQUID, 0, 0, "squid" },
-        { MOB_ZOMBIE, 0, 0, "zombie" }, { MOB_SKELETON, 0, 0, "skeleton" }, { MOB_CREEPER, 0, 0, "creeper" },
-        { MOB_SPIDER, 0, 0, "spider" }, { MOB_PIGMAN, 0, 0, "pigman" } };
+        { MOB_ZOMBIE, 0, 0, "zombie" }, { MOB_SKELETON, 0, 0, "skeleton" }, { MOB_GHAST, 0, 0, "ghost" },
+        { MOB_SPIDER, 0, 0, "spider" }, { MOB_PIGMAN, 0, 0, "raider" } };
     float yaw = (argc > 1 ? (float)atof(argv[1]) : 35.0f) * 3.14159265f / 180.0f;
     int i, x, y, boxes = 0;
     FILE *f;

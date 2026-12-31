@@ -664,7 +664,7 @@ uint32_t gen_hash(uint64_t seed, int32_t x, int32_t y, int32_t z, uint32_t salt)
 /* version 4 (0.6): at most one dungeon per column, a room with a spawner and up to two chests */
 enum { MOB_PIG, MOB_COW, MOB_SHEEP, MOB_CHICKEN, MOB_ZOMBIE, MOB_SKELETON, MOB_CREEPER, MOB_SPIDER,
        MOB_SQUID, MOB_WOLF, MOB_SLIME,                /* 0.6.1: squid, wolves, slimes */
-       MOB_GHAST, MOB_PIGMAN,                         /* 0.7: the Nether's creatures */
+       MOB_GHAST, MOB_PIGMAN,                         /* 0.7: the Ashlands' creatures; 1.9.8: the Ghost and the Revenant Raider (saved by number, so the old names stay in the code) */
        MOB_BOAT, MOB_MINECART,                        /* 0.9: vehicles, kept with the creatures; they never spawn */
        MOB_STAG,                                      /* 1.7.6: the Mossback Stag of the mushroom islands */
        MOB_VAMPIRE,                                   /* 1.8.3: in place of the Creeper, which no longer comes */
@@ -830,6 +830,7 @@ enum {
     I_VENISON, I_COOKED_VENISON, I_POWDER_SNOW_BUCKET,                  /* 1.7.6 */
     I_FANG, I_GOLD_NUGGET, I_SPOILED_MEAT,                              /* 1.8.3: the Vampire's, and a zombie's */
     I_RUBY, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT,                           /* 1.9.8 */
+    I_ECTOPLASM,                                                        /* 1.9.8: a Ghost's, for potions in 6.0 */
     I_END
 };
 enum { TOOL_NONE, TOOL_PICK, TOOL_SAW, TOOL_SHOVEL, TOOL_SWORD, TOOL_BOW, TOOL_SHEARS, TOOL_ARMOR };   /* 0.7.1: armor (tier = its slot, speed = its material: 0 leather, 1 wood .. 5 diamond) */
@@ -1030,11 +1031,17 @@ typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2
 #define ARROW_MAX 16
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };   /* 16 and 32: mob.c's own */
 #define MS_PENNED 0x80                 /* 1.5: in size (a slime's alone), an animal in a pen: kept when you go far */
-enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4, MX_STRIPED = 8 };   /* 1.7.6: a jungle spider */
+enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4 /* unused since 1.8.3; Studio-X names it */, MX_STRIPED = 8 };   /* 1.7.6: a jungle spider */
 /* 1.8.3: a zombie's, skeleton's or Vampire's kind, in extra bits 4..5: dusty in deserts, pale in snow, and the Elder Vampire */
 enum { MK_PLAIN, MK_DESERT, MK_SNOW, MK_ELDER };
 #define MONSTER_KIND(m) (((m)->extra >> 4) & 3)
-#define WOLF_COAT(m) (((m)->extra >> 4) & 7)   /* 1.7.6: 0 grey, 1 pale, 2 black, 3 brown, 4 sandy (new lands only) */   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour; 0.9: a creeper struck by lightning */
+#define WOLF_COAT(m) (((m)->extra >> 4) & 7)   /* 1.7.6: 0 grey, 1 pale, 2 black, 3 brown, 4 sandy (new lands only) */   /* Mob.extra: a saddled pig; wx, wz hold a way round something. 0.8: bits 4..7 a sheep's wool colour */
+/* 1.9.8: what a Ghost and a Raider are about to do, for the drawing too: a Ghost wailing up a flame; a Raider with its arm up,
+ * and one off balance after a miss (fuse over RAIDER_MISS) */
+#define GHOST_WAILS(m)  ((m)->timer != 0)
+#define RAIDER_MISS     100
+#define RAIDER_LIFTS(m) ((m)->fuse && (m)->fuse <= RAIDER_MISS)
+#define RAIDER_OPEN(m)  ((m)->fuse > RAIDER_MISS)
 /* 0.9: a minecart's kind sits in bits 4..5 of extra. A powered cart keeps its fuel (ticks) in timer and the way it pushes in
  * wx, wz; a storage cart keeps the id of its slots' record (an ENT_CART block entity) in wx */
 enum { CART_PLAIN, CART_STORAGE, CART_POWERED };
@@ -1043,15 +1050,15 @@ typedef struct {
     Player   b;                       /* position, speed and facing */
     uint8_t  kind, health;            /* MOB_*; health 0 = a free entry */
     uint8_t  hurt, flags;             /* hurt: ticks it cannot be hurt again (and shows red); MF_* */
-    uint8_t  fuse, cool;              /* creeper fuse; ticks until it can attack again */
+    uint8_t  fuse, cool;              /* fuse: a squid's, bat's or Ghost's way up or down, a Raider's blow; cool: ticks until it can attack again */
     uint16_t age, wait;               /* wait: ticks left of what it is doing now */
     uint8_t  size, extra;             /* 0.6.1: a slime's size (1, 2 or 4); MX_* */
     uint8_t  ride, foe;               /* the creature it sits on, and a tame wolf's target: index + 1, 0 = none */
-    uint16_t timer;                   /* a chicken's next egg */
+    uint16_t timer;                   /* a chicken's next egg, a Ghost's wail, how long a Raider stays angry */
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
 typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
-enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER, ARROW_FLARE };   /* 0.7: a ghast's fireball; 0.7.1 snowballs; 0.7.2 a fireball the player hit back; 0.8 a fishing bobber */
+enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER, ARROW_FLARE };   /* 0.7: a Ghost's soul flame; 0.7.1 snowballs; 0.7.2 a flame the player hit back; 0.8 a fishing bobber */
 /* 0.8: a fishing bobber is an Arrow too. pad says where it is: BOB_FLYING, BOB_GROUND (lying where it landed) or
  * BOB_WATER (bobbing on water). There it no longer moves, so vx counts the ticks until a fish bites and vz the ticks
  * left of the bite, when a reel-in catches it (the bobber dips while vz > 0) */
@@ -1094,7 +1101,7 @@ enum { SND_NONE, SND_STEP, SND_DIG, SND_BREAK, SND_PLACE, SND_HURT,
        SND_MOB_IDLE, SND_MOB_HURT, SND_MOB_DEATH,
        SND_EXPLODE, SND_FUSE, SND_FIRE, SND_LAVA, SND_FIZZ, SND_SPLASH, SND_SWIM, SND_WATER, SND_THUNDER,
        SND_DOOR, SND_CHEST, SND_CLICK, SND_PLATE, SND_PISTON, SND_BOW, SND_ARROW_HIT, SND_EAT, SND_POP,
-       SND_TOOL_BREAK, SND_PORTAL, SND_PORTAL_GO, SND_MINECART, SND_BOAT, SND_DISPENSE, SND_FLINT, SND_FIREBALL,
+       SND_TOOL_BREAK, SND_PORTAL, SND_PORTAL_GO, SND_MINECART, SND_BOAT, SND_DISPENSE, SND_FLINT, SND_FIREBALL /* a soul flame: 0 let go, 1 the wail before, 2 it goes out */,
        SND_NOTE, SND_DISC, SND_COUNT };
 enum { MAT_STONE, MAT_WOOD, MAT_GRAVEL, MAT_GRASS, MAT_SAND, MAT_GLASS, MAT_CLOTH, MAT_SNOW, MAT_METAL, MAT_COUNT };
 #define SND_MAX 32

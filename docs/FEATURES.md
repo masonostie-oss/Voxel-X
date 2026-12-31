@@ -3,6 +3,13 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.9.8, creatures and names of our own (branch own-creatures-1.9.8)
+- **Ghost** (`MOB_GHAST` in the code, saved by number; `ghost_haunts` in core/mob.c): `Mob.timer` counts the wail down (`GHOST_WAIL` 20 ticks), then an `ARROW_FIREBALL` leaves at `FLAME_SPEED` if it can still see you. `mob_damage` clears the wail. `FLAME_HURT` 4 half hearts on touch, `flame_out` in place of a blast. It stops at `GHOST_NEAR` 6 blocks and hovers up to a block over your feet, inside a sword's reach once you walk up. A flame sent back still does 20.
+- **Revenant Raider** (`MOB_PIGMAN`; `raider_fights`, `raider_minds`): `Mob.fuse` counts `RAIDER_SWING` 10 ticks with the arm up, then hits if you're near, or sets `RAIDER_MISS + RAIDER_DAZED` (30 ticks, damage times 2). `Mob.timer` is how long it stays angry (`RAIDER_FORGET` 300), set again twice a second while it sees you. `RAIDER_CALL` 12.
+- **Looks** (core/skin_art.h `GHOST_`, `RAIDER_`): parts marked `ON_CALM`, `ON_ROUSED`, `ON_ACT` change its pose. Ghost 34 faces (40 wailing), Raider 40 (the painted ones before: 21 and 37). The two pictures take the same space as those they replace.
+- **Sounds:** `SND_FIREBALL` arg 0 let go, 1 the wail, 2 going out. The Ghost, Raider and their hurts are made afresh in app/sound.c.
+- **Items:** `I_ECTOPLASM`, at the end of the list. **REPLAY_VERSION 29** (27 and 28 belong to the bars and the gear). DATA_VERSION is left at 22: when this is merged after the gear, give it one above the gear's.
+- **Checks:** test_own198.
 ## Voxel X 1.9.8, room for more kinds (branch room-1.9.8)
 - **`STATE_MAX` 4096** (was 2048; 1,557 used). About 64 bytes a state on the DSi, used or not: 40 in `BLOCKS`, the rest in 19 small tables. No file holds a state's number, so raising it again is that one line. A state's number is 16 bits everywhere (sections, meshes, saves' palettes).
 - **Names:** the 128 KB table of written-out names is gone. `state_name` puts a name together when asked; `state_from_name` and `state_with` look in `name_head`/`name_next` (10 KB, filled at the end of `registry_init`) instead of comparing against every state.
@@ -295,7 +302,7 @@ The first point version on the way to 2.0 (see the plan for the road to 10.0).
 
 ## Finishing everything before 1.0 (0.9.3)
 - **Beta's last pieces:** the locked chest (it glows and vanishes, as Beta's April joke did), suffocation when your head is inside a solid block, a sword digs anything a bit faster, shears keep tall grass, ferns and dead bushes, a powered repeater glows, and a redstone torch flipped 8 times quickly burns out for a while.
-- **Achievements:** Beta's 16, from Taking Inventory to On A Rail, each after the one before it. Pause > Achievements shows them; a toast shows each new one. They aren't earned in creative.
+- **Achievements:** 16, as in Beta (1.9.8: under our own names), each after the one before it. Pause > Achievements shows them; a toast shows each new one. They aren't earned in creative.
 - **Fire and TNT:** water and lava put fire out (so does pouring a bucket on it), rain puts out a fire when it falls beside it, lit TNT gives a little hop, and blasts throw creatures, carts, boats, sand and other lit TNT away.
 - **Storms:** monsters can come out in a daytime thunderstorm, as in Beta.
 - **Small fixes:** getting off a pig, boat or cart under a low roof no longer puts you inside a block; trees near the edge of the loaded ground wait to grow; boats and carts no longer take the creatures' places (8 vehicles of their own); the storage cart's screen is called "Minecart with Chest".
