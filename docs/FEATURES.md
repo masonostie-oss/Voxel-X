@@ -1,11 +1,11 @@
 # What is in each version
 
 The full feature notes for every Voxel X version, newest version first.
-The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
+The short overview and how to run the game are in the [README](../README.md); known problems are in the [project guide](Voxel-X_Project_Guide.md), and the plan is in the [change log](../CHANGELOG.md).
 
 ## Voxel X 1.9.8, the rebuild: numbers for the whole
 - **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick F024DA1B, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
-- **DSi:** the program is 3,274 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
+- **DSi:** the program is 3,273 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
 - **Packs:** the 25 names that went with the old tools, armor and gunpowder are in `gone_name` (app/pack_file.c). They're passed over in a pack, never used again for something else.
 
 ## Voxel X 1.9.8, the last pieces
@@ -25,6 +25,10 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **You:** core/body_art.h is your skin and one picture for all armor, whose colours have marks that only some sets show (grain, stitches, a gem, seams). `skin_you` leaves out what armor hides: 35 faces bare, 59 in full armor, one more for a tool in the hand. app/body.c holds your pose and the camera, which steps out up to 4 blocks and stops where a box of 0.4 blocks no longer fits. You always aim from your own eyes.
 - **Grass on steps:** one check in core/mesh.c (`World.grass_steps`). On terrain 12 it makes 0.09% more faces (68 in 74,197, six places, as the DSi builds them).
 - **Checks:** test_core (`test_you198`, `test_grass198`), test_app (`view_198`) and test_pack (`test_pairs`: no two solid blocks of the main look closer than 0.9 steps of 31, and at most 79 pairs closer than 2).
+
+![Animals with their painted skins](img/animals.png)
+
+![A Skeleton, a Zombie and a Vampire at dusk](img/monsters.png)
 
 ## Voxel X 1.9.8, things that move
 - **Moving pictures** (app/move.c `FLOWS`, `flow_from`): a step is the still picture with its texels in other places, so any picture moves at any size and its palette stays. Still water sways in place, 32 steps of 180 ms, and still lava 32 of 240; they never slide. Running ones (`level` 1 to 8) wear pictures of their own, `T_WATER_FLOW` and `T_LAVA_FLOW`, made from the still ones unless a pack has `water_flow` or `lava_flow`: 16 steps of 110 ms and 16 of 330. Fire 8 of 90, portal 16 of 130. DSi (plat/ds/move_ds.h): steps made at the start, 25 KB; one is copied over the texture (128 bytes, fire and portals 512) in lines 192 to 208 of the blank, else next frame. PC (plat/win/move_gl.h): uploaded with its smaller copies. The 8 x 8 far pictures (Calm) stay still.
@@ -47,6 +51,10 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **Igloos:** `Igloo.state` 0, 1 worn, 2 snowed in; terrain 12 tries 1 column in 12.
 - **Cost, counted on a PC with DSi-sized caches:** 70 columns in a row take 288.2M instructions (288.5M before) and 0.47M missed instruction reads (0.45M). By a place the DSi draws up to 95 faces more, 1,009 of 1,386 at most; inside a dungeon 338 at most. **Checks:** test_places198.
 
+![A flooded dungeon](img/dungeon.png)
+
+![A hut on stilts](img/hut.png)
+
 ## Voxel X 1.9.8, tools, armor and ores
 - **Items** (core/items.c): `TIER_WOOD` to `TIER_DIAMOND`; each material's pickaxe, `*_SAW`, shovel and sword in that order (`tools` rows), speeds 2, 4, 6, 7, 9 and uses 59, 160, 250, 2000, 1561. Armor ids run leather, wood, copper, iron, tungsten, diamond, four pieces each, then `I_GOLD_CROWN`; `ItemInfo.speed` of armor is its material, and `sim_armor_piece` gives a fifth of `ARMOR_NUMBERS` for each step. Leather has no uses, so it never wears.
 - **Mining order:** `BLOCKS[].tier` in core/blocks.c. Every shale block and ore needs copper or better.
@@ -55,6 +63,10 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **Copper's green:** `copper_stage` (0 to 3), `armor_rgb`, `item_armor_icon`; slots, the bar and the player's figure use them.
 - **TNT** has no item, recipe or drop any more. Its block and blast code stay for what bursts in the Molten Realm and for the tests.
 - 1,559 block kinds used. **Checks:** test_gear198.
+
+![Tungsten armor](img/armor.png)
+
+![Every tool and armor recipe](img/tools.png)
 
 ## Voxel X 1.9.8, bars, beds and the night
 - **Scale:** `HEALTH_MAX` and `FOOD_MAX` 100 (were 20): every hit, health, food and armor number is five times what it was, in core/numbers.h. Healing gives a point every `HEAL_EVERY` 16 ticks for `HEAL_TIRED` 60; starving takes `STARVE_HURT` 5 every `STARVE_EVERY` 80. `rules_fall` works in fixed point. `armor_cut` works in 125ths (100 points = 80 %).
@@ -79,6 +91,8 @@ The short overview and how to run the game are in the [README](../README.md); th
 - All terrains: a column works out only the heights that can hold land or air, and whole stone runs are filled at once. The land is the same.
 - **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands low, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides.
 
+![A mountain range](img/mountains.png)
+
 ## Voxel X 1.9.8, room for more kinds
 - **`STATE_MAX` 4096** (was 2048; 1,557 used). About 64 bytes a state on the DSi, used or not: 40 in `BLOCKS`, the rest in 19 small tables. No file holds a state's number, so raising it again is that one line. A state's number is 16 bits everywhere (sections, meshes, saves' palettes).
 - **Names:** the 128 KB table of written-out names is gone. `state_name` puts a name together when asked; `state_from_name` and `state_with` look in `name_head`/`name_next` (10 KB, filled at the end of `registry_init`) instead of comparing against every state.
@@ -99,6 +113,8 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **Items:** `I_ECTOPLASM`, at the end of the list.
 - **Checks:** test_own198.
 
+![A Ghost in the Ashlands](img/ashlands.png)
+
 ## Voxel X 1.9.7, texture packs
 - **One place for pictures** (app/pack.h, app/pack.c): `pack_tex`, `pack_icon`, `pack_stub`, `pack_pixels` (16 x 16 RGB555) and, on the PC, `pack_full` (its own size, RGBA). Everything drawn asks these, not `tex_generate` or `item_icon`; `pack_rev()` goes up with each change and the menus' pictures (`pictures_load`), the bits' colours (fx.c) and the PC's textures (`pictures_setup`) load again. core/ never sees a pack; test_pack runs the simulation check with every look.
 - **Names are for good:** `pic_name` gives each picture its file name (`blocks/stone`, `items/iron_pickaxe`, `sky/sun`), 542 now, by the names on the screen. Test_pack pins their checksum for 1.9.7's; a new block or item needs a line in `TEX_FILE` or `ITEM_FILE`, and the test says which is missing. 50 pictures (`pic_from`: beds from each side, wall torches, turned repeaters, joined Spark wire) are made from another unless the pack has them.
@@ -108,6 +124,22 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **The page** (app/pack_page.h, part of app.c): `ST_PACKS`, one pack looked into a frame, `pack_wear` puts one on or leaves the old. settings.txt has `pack=classic`, `retro` or `file:<name>`; none for the usual look. Left out of the plan: a pack's own title.png (the menus' scene is drawn from the pack, so none is needed).
 - **For the DSi** (app/pack_vxp.c): `packs/<name>.vxp`, 181 KB: every picture in 16 colours, at most 384 shared palettes, found by a hash of its name, then the menus' scene (app/still_pic.c, which tools/title_pic.c uses too), all under one CRC-32. Read 256 bytes at a time: one long read came back wrong from an emulated card.
 - **On the DSi** (plat/ds/main.c): `pictures_setup` fills all of texture memory, after `app_init` and again when `pack_rev()` has moved (`glResetTextures` first, so it never breaks up). `pal_join` (app/pack.c) shares palettes, since bank F holds 512: 184 for the main set, 20 for Retro, 384 at most for a saved pack; a picture over 16 colours stays 16-bit. test_pack counts palettes and bytes for every look (91 KB at most of what banks A and D hold). `still_look` puts up the menus' scene: a saved pack's own, for Retro plat/ds/files/retro.vxs, else title_pic.h (`make title-pic` makes both). retro.vxs is not in the program but a file inside the .nds, which `still_retro` opens by the name the launcher gives (`argv[0]`) when Retro is picked, 0.14 s in the emulator; with no name, no file or a damaged one the usual scene stays and Retro works as ever. Behind a menu in a world, `app_scene` has the picture drawn once more. Program: 3,065 of 3,584 KB, 105 more than 1.9 (Classic 55, Retro 32). The draw lists are dropped before new pictures or a saved pack are loaded, and made again after. Checked with every picture in bank D too. No cost while playing: the same number of textures, fewer palettes.
+
+## Voxel X 1.9, speed
+- **DATA_VERSION 22, REPLAY_VERSION 26.** The land of every terrain comes out as before, and the self-check and sim digest didn't move.
+- **Draw lists** (plat/ds/main.c `dl_build`, `dl_draw`): each section's lit faces are kept as packed hardware commands, one list for each picture and face direction, and sent in one go. A section is drawn from lists only if all of its lists fit the frame's budget; otherwise face by face. Pictures are bound between lists, so the lists hold none. `make -f Makefile.ds NO_LISTS=1` builds without them.
+- **Loops in fast memory** (`VX_HOT`): face corners, the view tests, sorting and drawing faces, and the light's spreading run from the DSi's ITCM as ARM code, 14 KB of 32. Whole-block faces find their corners by a table (`quad_corners`), and a section wholly inside the view skips the test for each face.
+- **New land a step at a time** (`gen_section_step`): the column's plan, the land, ores and caves, carving and the rest, spread over frames, with the same blocks as in one go. `ds_load` (app/app.c) loads a part at a time by the DSi's own clock, and `app_idle` uses the wait for the screen too. Flying fast, the window of land sits a column ahead.
+- **Sections of one kind** (`sec_one`): open sky and deep stone are kept as that one kind with no array, and a new column's light leaves out its deep stone (`lj_vpage`). `solid_through` passes over sections inside solid rock when faces are made.
+- **Cave culling keeps its answer** (`World.cull_keep`, `world_topo`) until the eye's section, a column or a section's openings change.
+- **Autosave** waits for a second of standing still, 3 minutes at most, and writes the world, its maps and the statistics in frames of their own. Pause, leaving and closing the lid still save all at once.
+- **Short of memory** (`save_low_memory`): the DSi gives back its draw lists and tries the save once more. If that fails it says so and keeps you in the world.
+- **Any number of chests, furnaces, signs and paintings:** past 192 blocks from the player one waits in the world's own list, saved with the commit, and comes back within 176. A furnace that comes back gets each tick it was away. The 1,024 in the Sim (`ENT_MAX`) are the near ones.
+- **Small plants** (`plant_keep`) thin out from where the fog starts to the edge, picked by where each stands.
+- **Picture memory:** bank D sits at texture slot 3, where libnds expects it; at slot 1 every picture placed there drew as nothing. `make test`'s slot-guard looks for it.
+- **The speed test** (Settings, Speed test; `bench_land_route`) plays a world of its own by the game's ticks: walk, run, fly over new land and back, then over hills it finds. Results, with the time held for land, go to speedtest.txt.
+- **On Mason's DSi** at 24 blocks, 1.8's way against 1.9's in the same test: walking 20 to 41 frames a second, running 26 to 50, flying 25 to 33 or 36.
+- **Checks:** test_steps19, test_corners19, test_ents19, test_speedtest19. tools/convtrial opened and saved worlds from 1.0 to 1.8, block for block the same.
 
 ## Voxel X 1.8, night life
 - **1.8.5 sweep:** `MobBox.pad` 3 = a detail that glows (`BG` in core/mob.c), drawn at full light on both screens and, on the DSi, past the 8-block detail range; the Vampire's eyes use it. `igloo_carve` puts a bed (foot x+1, head x+2, facing east) in every igloo; test_night184 checks it.
@@ -319,8 +351,6 @@ The first point version on the way to 2.0 (see the plan for the road to 10.0).
 - **On the DSi** the small extras (eyes, ears, spots) are drawn only within 8 blocks and while the frame has polygons to spare; the bodies and legs are always drawn.
 - `make modelsheet` draws every creature model on one picture (`build/models.ppm`) so changes to them can be looked at without starting the game.
   The save format, the simulation digest and the self-check hash are unchanged.
-
-![The animals](img/animals.png)
 
 ## New terrain and a loading map (0.9.5)
 - **New worlds get terrain 6:** continents and oceans, coasts and beaches, flat plains and rugged hills, mountain peaks up to about y 122 with cliffs and small overhangs, and rivers that run to the sea. Worlds made before 0.9.5 keep their own terrain, so nothing in them changes.
