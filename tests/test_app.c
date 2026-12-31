@@ -3437,8 +3437,10 @@ static void test_island199_app(const Platform *p)
     dump(is_ds ? "build/t_app/tut_light_ds.raw" : "build/t_app/tut_light_pc.raw", is_ds ? bot_px : top_px);
     /* the button by your name: the map is saved, and the screen for a new world comes */
     s->pl.x = FXI(57 - 48) + 2048; s->pl.y = FXI(81); s->pl.z = FXI(40 - 48) + 2048; s->pl.yaw = 32768; s->pl.pitch = -4500; s->fall_top = s->pl.y;
-    for (i = 0; i < 60; i++) frame(NULL);
-    CHECK(s->limited == EDGE_KIND_ISLAND && s->ticks > 60);
+    for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_CART && s->ent[i].x == -1) { s->ent[i].burn = 0x7FF; s->ent[i].burn_max |= 0x25; }   /* as if all of it was done, and three secrets */
+    for (i = 0; i < 160; i++) frame(NULL);
+    CHECK(s->limited == EDGE_KIND_ISLAND && s->ticks > 60 && sim_island_done(s) == 0xFFF);
+    CHECK(strstr(BLOCKS[world_get(sc.w, 57 - 48, 81, 43 - 48)].props, "open=true") != NULL);
     CHECK(!system("sleep 2"));                       /* the list has the last played on top, by the second */
     press(K_PLACE);
     for (i = 0; i < 60; i++) frame(NULL);
@@ -3450,7 +3452,8 @@ static void test_island199_app(const Platform *p)
     tap_play();
     tap_world(0);
     load_world();
-    CHECK(s->limited == EDGE_KIND_ISLAND && sim_island_done(s) == 1);
+    CHECK(s->limited == EDGE_KIND_ISLAND && sim_island_done(s) == 0xFFF && sim_island_found(s) == 0x25);
+    CHECK(strstr(BLOCKS[world_get(sc.w, 57 - 48, 81, 43 - 48)].props, "open=true") != NULL);
     for (i = 0; i < 100; i++) frame(NULL);
     CHECK(app_wants_mouse());
     /* a second one, from inside the first: asked once, saved, and named 2 */
