@@ -785,7 +785,7 @@ static Play play_of(int id, int arg)
     case SND_BOW:    p.f = arg ? FX_WHOOSH : FX_BOW; p.vol = arg ? 110 : 170; p.lo = arg ? 120 : 90; p.hi = arg ? 140 : 110; break;
     case SND_ARROW_HIT: p.f = FX_ARROW_HIT; p.vol = arg ? 80 : 150; p.lo = arg ? 140 : 90; p.hi = arg ? 160 : 110; break;
     case SND_EAT:    p.f = FX_EAT; p.vol = 150; p.lo = 85; p.hi = 115; break;
-    case SND_POP:    p.f = FX_POP; p.vol = 100; p.lo = 85; p.hi = 135; break;
+    case SND_POP:    p.f = FX_POP; p.vol = arg ? 230 : 100; p.lo = arg ? 48 : 85; p.hi = arg ? 56 : 135; break;   /* 1: a cocoa pod (2.0), deep and hollow */
     case SND_TOOL_BREAK: p.f = FX_TOOL_BREAK; p.vol = 200; p.lo = 90; p.hi = 105; break;
     case SND_PORTAL: p.f = FX_PORTAL; p.vol = arg ? 150 : 80; p.lo = arg ? 70 : 85; p.hi = arg ? 75 : 115; break;
     case SND_PORTAL_GO: p.f = FX_PORTAL_GO; p.vol = 190; break;

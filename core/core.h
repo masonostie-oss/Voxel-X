@@ -1249,8 +1249,9 @@ void     weather_set(const World *w, Sim *s, int rain, int thunder);   /* tests:
 int      note_pitch(Sim *s, int32_t x, int32_t y, int32_t z);    /* 0.9: a note block's pitch 0..24 (0 if never tuned) */
 int      music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, char *out, int n);   /* 0.9: a line about the note
                                                                * block or jukebox at x,y,z; 0 if it is neither */
+int      graves_known(const World *w, const Sim *s, int32_t at[][3], int most);   /* 2.0: every grave in this realm, x y z, the newest first */
 int      sim_compass(const Sim *s, int32_t *x, int32_t *z);   /* 1.8.4: where a compass points: your bed or campfire, else the start;
-                                                               * in the Ashlands the nearest portal you know. 0: nowhere (it spins) */
+                                                               * in the Molten Realm the portal you came through (2.0), else the nearest you know. 0: nowhere (it spins) */
 int      sim_armor_piece(const Sim *s, int i);   /* 1.9.8: one worn piece's part of that */
 int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..100 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */

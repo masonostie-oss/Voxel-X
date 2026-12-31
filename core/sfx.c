@@ -25,6 +25,7 @@ void sim_sound_block(Sim *s, int id, bid_t b, int32_t x, int32_t y, int32_t z)
     int m = sound_material(b), w = WOOD_OF(state_base(b));
     /* 1.5 sweep: a wood other than oak rides in the high bits, so each wood knocks at its own pitch (oak's stays MAT_WOOD) */
     if (m == MAT_WOOD && w > WOOD_OAK && w < WOOD_N) m |= w << 4;
+    if (id == SND_BREAK && state_base(b) == B_COCOA) sim_sound(s, SND_POP, x, y, z, 1);   /* 2.0: a pod comes off with a pop */
     sim_sound(s, id, x, y, z, m);
 }
 
@@ -46,7 +47,7 @@ int sound_material(bid_t id)
     if (b == B_DIRT || b == B_GRAVEL || b == B_CLAY || b == B_FARMLAND || b == B_PODZOL || b == B_COARSE_DIRT
         || b == B_ROOTED_DIRT || b == B_DIRT_PATH || b == B_MYCELIUM) return MAT_GRAVEL;   /* 1.4 */
     if (b == B_GRASS || IS_LEAVES(b) || (BLOCKS[id].flags & BF_PLANT) || b == B_TNT || b == B_SPONGE || b == B_WHEAT
-        || b == B_SUGAR_CANE || b == B_FERN || b == B_VINE || b == B_LILY_PAD) return MAT_GRASS;   /* 1.5: vines and lily pads rustle */
+        || b == B_SUGAR_CANE || b == B_FERN || b == B_VINE || b == B_LILY_PAD || b == B_COCOA) return MAT_GRASS;   /* 1.5: vines and lily pads rustle */
     if (b == B_IRON_BLOCK || b == B_GOLD_BLOCK || b == B_DIAMOND_BLOCK || b == B_IRON_DOOR || b == B_SPAWNER
         || IS_RAIL(b) || b == B_COPPER_BLOCK || b == B_EMERALD_BLOCK || b == B_IRON_BARS) return MAT_METAL;   /* 1.3, 1.4 */
     if (BLOCKS[id].tool == TOOL_SAW || b == B_TORCH || b == B_LADDER || b == B_PUMPKIN || b == B_JACK_O_LANTERN)

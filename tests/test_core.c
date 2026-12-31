@@ -10874,6 +10874,292 @@ static void test_cut198(void)
     printf("1.9.8: statistics cut short at each of %d bytes, and world.meta: %d lost\n", len, bad);
 }
 
+/* ---- 2.0: small fixes: every grave on the map, the compass to the portal you came through, a cornered spider, a cocoa pod */
+static void test_small20(void)
+{
+    static Sim s;
+    World *w = new_world(2, 6000);
+    SimIn in;
+    int32_t at[8][3], tx, tz;
+    int i, k, n, ok, hp, bites, low, hiss, pops;
+    fx32 far = 0;
+    world_reset(w, 4242, NULL);
+    fill(w);
+
+    known_floor(w, &s, &in);
+    CHECK(graves_known(w, &s, at, 8) == 0, "2.0: no graves yet");
+    for (i = 0, ok = 1; i < 3; i++) {
+        memset(&s.inv, 0, sizeof(s.inv));
+        s.inv.s[0].item = B_COBBLE; s.inv.s[0].count = (uint8_t)(i + 1);
+        s.pl.x = FXI(2 + i * 5) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048; s.fall_top = s.pl.y;
+        known_step(w, &s, &in, 2);
+        ok &= grave_make(w, &s);
+    }
+    n = graves_known(w, &s, at, 8);
+    CHECK(ok && n == 3 && at[0][0] == s.grave_x && at[0][1] == s.grave_y && at[0][2] == s.grave_z, "2.0: all three graves known, the newest first");
+    for (i = 0; i < 3; i++) for (k = 0; k < i; k++) ok &= at[i][0] != at[k][0] || at[i][2] != at[k][2];
+    CHECK(ok, "2.0: each grave once");
+    CHECK(graves_known(w, &s, at, 2) == 2, "2.0: no more than asked for");
+    s.pl.x = FXI(500) + 2048;                          /* far off: they are put away with their land (ents_tick) */
+    world_set_center(w, 500 >> 4, 0); fill(w);
+    s.creative = 1; known_step(w, &s, &in, 40); s.creative = 0;
+    for (i = 0, k = 0; i < ENT_MAX; i++) k += s.ent[i].kind == ENT_GRAVE;
+    CHECK(!k && graves_known(w, &s, at, 8) == 3, "2.0: and known when they are far away");
+    s.pl.x = FXI(NETHER_X0 + 100);
+    CHECK(graves_known(w, &s, at, 8) == 0, "2.0: but not in the other realm");
+
+    /* the compass: the near portal is not the one you came by */
+    s.port_links = 2; memset(s.port_link, 0, sizeof(s.port_link));
+    s.port_link[0][0] = 5; s.port_link[0][1] = 80; s.port_link[0][2] = 9; s.port_link[0][3] = NETHER_X0 + 900; s.port_link[0][5] = 33;
+    s.port_link[1][0] = 70; s.port_link[1][1] = 80; s.port_link[1][3] = NETHER_X0 + 120; s.port_link[1][5] = 7;
+    s.port_from[0] = 5; s.port_from[1] = 80; s.port_from[2] = 9;
+    ok = sim_compass(&s, &tx, &tz) && tx == NETHER_X0 + 900 && tz == 33;
+    s.port_from[2] = 10;
+    ok = ok && sim_compass(&s, &tx, &tz) && tx == NETHER_X0 + 120 && tz == 7;
+    CHECK(ok, "2.0: in the Molten Realm the compass points to the portal you came through, else the nearest");
+
+    /* a spider in the open runs from you and never bites; in a closed corner it warns, nips once, and lets you be */
+    world_set_center(w, 0, 0); fill(w);
+    for (n = 0; n < 2; n++) {
+        known_floor(w, &s, &in);
+        s.rules[RULE_MONSTERS] = 0; s.time = DAY_TICKS / 2 + 1000;
+        s.pl.z = FXI(n ? 11 : 9) - (n ? 400 : 0);
+        if (n) for (k = 101; k < 104; k++) for (i = 0; i < 15; i++) if (k == 103 || i % 3 != 1 || i < 3) world_set(w, 7 + i % 3, k, 8 + i / 3, B_STONE);   /* a dead end, one wide, with a lid */
+        fill(w);
+        put_mob(&s, 0, MOB_SPIDER, 80, FXI(8) + 2048, FXI(101), n ? FXI(9) + 2048 : FXI(8));
+        for (i = 0, hp = s.health, bites = low = hiss = 0; i < 300; i++) {
+            fx32 d;
+            sim_step(w, &s, &in);
+            for (k = 0; k < s.snd_n; k++) hiss += !bites && s.snd[k].id == SND_MOB_IDLE && s.snd[k].arg == MOB_SPIDER;
+            if (s.health < hp) { bites++; low = hp - s.health; }
+            hp = s.health;
+            d = s.mob[0].b.z - s.pl.z; if (d < 0) d = -d;
+            if (d > far) far = d;
+        }
+        if (!n) CHECK(!bites && far > FXI(2), "2.0: with room, a spider keeps away and never bites");
+        else {
+            printf("  2.0: a cornered spider: %d bite of %d, %d hiss before it\n", bites, low, hiss);
+            CHECK(bites == 1 && low == SPIDER_NIP && hiss >= 1 && !(s.mob[0].flags & MF_ANGRY), "2.0: cornered, it hisses, nips once, lightly, and stays calm");
+        }
+    }
+    s.health = SPIDER_NIP; s.mob[0].timer = 0; s.food = 50;
+    known_step(w, &s, &in, 0);
+    for (i = 0; i < 60; i++) sim_step(w, &s, &in);
+    CHECK(s.health >= SPIDER_NIP, "2.0: its nip never kills");
+
+    /* cocoa: a pop, and the leafy rustle under it */
+    known_floor(w, &s, &in);
+    s.snd_n = 0;
+    sim_sound_block(&s, SND_BREAK, B_COCOA, 8, 101, 9);
+    for (i = pops = 0; i < s.snd_n; i++) pops += s.snd[i].id == SND_POP && s.snd[i].arg == 1;
+    CHECK(pops == 1 && s.snd_n == 2, "2.0: a cocoa pod pops");
+    s.snd_n = 0;
+    sim_sound_block(&s, SND_BREAK, B_LEAVES, 8, 101, 9);
+    CHECK(s.snd_n == 1, "2.0: leaves don't");
+    free(w);
+}
+
+/* ---- 2.0: from the first tree to a diamond pickaxe in a new world of terrain 12, by the game's own rules: every block is dug
+ * by holding the button with what is in hand, every drop picked up, every recipe made at the table, every ingot smelted in the
+ * furnace. Only the walking and tunnelling between are skipped: the player is set down in a small pocket beside each block */
+typedef struct { World *w; Sim s; SimIn in; Save sv; int32_t cx, cy, cz; int digs; uint32_t ticks; } Run20;
+static Run20 R20;
+static void run_step(int n) { while (n-- > 0) { memset(R20.s.mob, 0, sizeof(R20.s.mob)); sim_step(R20.w, &R20.s, &R20.in); R20.ticks++; } }
+static int have20(item_t it) { return inv_count(&R20.s.inv, it); }
+static void goto20(int32_t x, int32_t y, int32_t z)
+{
+    world_set_center(R20.w, floor_shift(x, 4), floor_shift(z, 4));
+    world_set_eye(R20.w, y);
+    fill(R20.w);
+    R20.s.pl.x = FXI(x) + 2048; R20.s.pl.y = FXI(y); R20.s.pl.z = FXI(z) + 2048;
+    R20.s.pl.vx = R20.s.pl.vy = R20.s.pl.vz = 0; R20.s.fall_top = R20.s.pl.y;
+}
+static int slot20(item_t it) { int i; for (i = 0; i < INV_N; i++) if (R20.s.inv.s[i].count && R20.s.inv.s[i].item == it) return i; return -1; }
+static void move20(int a, int b) { R20.in.op = OP_MOVE; R20.in.a = (uint8_t)a; R20.in.b = (uint8_t)b; run_step(1); R20.in.op = 0; }
+static int hold20(item_t it)                           /* into the hand: the hotbar slot it lies in, else the first */
+{
+    int k = it ? slot20(it) : -1;
+    if (!it) { for (k = 0; k < HOTBAR_N && R20.s.inv.s[k].count; k++) { } if (k == HOTBAR_N) return 0; }
+    if (k < 0) return 0;
+    if (k >= HOTBAR_N) { move20(k, 0); k = 0; }
+    R20.in.sel = (uint8_t)k;
+    run_step(1);
+    return R20.s.inv.sel == k && (it ? R20.s.inv.s[k].item == it : !R20.s.inv.s[k].count);
+}
+static int dig20(int32_t x, int32_t y, int32_t z)      /* 1 dug, 0 not a place to stand */
+{
+    static const int8_t DX[4] = { 1, -1, 0, 0 }, DZ[4] = { 0, 0, 1, -1 };
+    World *w = R20.w;
+    int d, k, j, wet;
+    goto20(x, y + 1, z);
+    for (d = 0; d < 4; d++) {
+        int32_t px = x + DX[d], pz = z + DZ[d];
+        for (k = wet = 0; k < 2; k++) for (j = 0; j < 4; j++) wet |= BLOCKS[world_get(w, px + DX[j], y + k, pz + DZ[j])].liquid;
+        wet |= BLOCKS[world_get(w, px, y, pz)].liquid | BLOCKS[world_get(w, px, y + 1, pz)].liquid | BLOCKS[world_get(w, px, y + 2, pz)].liquid | BLOCKS[world_get(w, px, y - 1, pz)].liquid;
+        if (wet) continue;
+        world_set(w, px, y, pz, B_AIR); world_set(w, px, y + 1, pz, B_AIR);
+        if (!BLOCKS[world_get(w, px, y - 1, pz)].solid) world_set(w, px, y - 1, pz, B_DIRT);
+        if (!BLOCKS[world_get(w, x, y - 1, z)].solid) world_set(w, x, y - 1, z, B_DIRT);   /* so what falls out stays in reach */
+        goto20(px, y, pz);
+        run_step(2);
+        for (k = 0; k < 4 && world_get(w, x, y, z) != B_AIR; k++) if (!dig_out(w, &R20.s, &R20.in, x, y, z) && !k && !aim_at(w, &R20.s, &R20.in, x, y, z)) break;
+        if (world_get(w, x, y, z) != B_AIR) continue;
+        R20.digs++;
+        R20.in.yaw = (uint16_t)(DX[d] == 1 ? 49152 : DX[d] == -1 ? 16384 : DZ[d] == 1 ? 32768 : 0); R20.in.pitch = 0;
+        run_step(12); R20.in.fwd = 1; run_step(12); R20.in.fwd = 0; run_step(6);   /* a step forward picks it up */
+        return 1;
+    }
+    return 0;
+}
+static int wants20(bid_t b, item_t it, int tier)       /* a block that gives this item to that tier of pickaxe */
+{
+    if (b >= B_COUNT) return 0;
+    if (it == B_LOG) return b == B_LOG;                /* an oak */
+    return BLOCKS[b].drop == it && BLOCKS[b].tool == TOOL_PICK && BLOCKS[b].tier <= tier;
+}
+static int gather20(uint64_t seed, item_t it, int tier, int need)   /* the nearest land first, ring by ring */
+{
+    static bid_t o[SEC_CELLS];
+    int r, cx, cz, sy, k, got = have20(it) + need, tries = 0;
+    for (r = 0; r < 40; r++) for (cz = -r; cz <= r; cz++) for (cx = -r; cx <= r; cx++) {
+        if ((cz != -r && cz != r) && (cx != -r && cx != r)) continue;
+        for (sy = 14; sy >= -6; sy--) {
+            int32_t X = floor_shift(R20.cx, 4) + cx, Z = floor_shift(R20.cz, 4) + cz;
+            gen_section(seed, 12, X, sy, Z, o);
+            for (k = 0; k < SEC_CELLS; k++) {
+                int x, y, z;
+                if (!wants20(o[k], it, tier)) continue;
+                for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+                    if (!wants20(o[CIDX(x, y, z)], it, tier)) continue;
+                    if (++tries > 60) return 0;
+                    goto20(X * 16 + x, sy * 16 + y + 1, Z * 16 + z);
+                    if (!wants20(world_get(R20.w, X * 16 + x, sy * 16 + y, Z * 16 + z), it, tier)) continue;   /* a cave or a place took it */
+                    dig20(X * 16 + x, sy * 16 + y, Z * 16 + z);
+                    if (have20(it) >= got) return 1;
+                }
+                break;
+            }
+        }
+    }
+    return 0;
+}
+static int home20(void) { goto20(R20.cx, R20.cy, R20.cz); run_step(2); return 1; }
+static int make20(item_t it, int times)                /* at the table, two blocks south of the camp's middle */
+{
+    int k = have20(it), r = recipe_of(it);
+    home20();
+    if (r < 0 || !aim_at(R20.w, &R20.s, &R20.in, R20.cx, R20.cy, R20.cz + 2) || !(click(R20.w, &R20.s, &R20.in) & SIM_EV_OPEN_TABLE)) return 0;
+    while (times-- > 0) { R20.in.craft = (uint16_t)(r + 1); run_step(1); R20.in.craft = 0; run_step(1); }
+    move20(0, 0); R20.in.op = OP_CLOSE; run_step(1); R20.in.op = 0; run_step(1);
+    return have20(it) > k;
+}
+static int smelt20(item_t raw, item_t out, int n)      /* in the furnace, two blocks north */
+{
+    int k, i, was = have20(out);
+    home20();
+    if (!aim_at(R20.w, &R20.s, &R20.in, R20.cx, R20.cy, R20.cz - 2) || !(click(R20.w, &R20.s, &R20.in) & SIM_EV_OPEN_FURNACE)) return 0;
+    k = slot20(raw); if (k < 0) return 0;
+    move20(k, SLOT_C + FURN_IN);
+    k = slot20(I_COAL); if (k < 0) return 0;
+    move20(k, SLOT_C + FURN_FUEL);
+    run_step(n * 210);
+    for (i = 0; i < INV_N && R20.s.inv.s[i].count; i++) { }
+    move20(SLOT_C + FURN_OUT, i);
+    for (i = 0; i < INV_N && R20.s.inv.s[i].count; i++) { }
+    move20(SLOT_C + FURN_FUEL, i);
+    R20.in.op = OP_CLOSE; run_step(1); R20.in.op = 0; run_step(1);
+    return have20(out) == was + n;
+}
+static int refused20(uint64_t seed, item_t it, item_t tool)   /* the same ore with the pickaxe before: it breaks, and gives nothing */
+{
+    int was = have20(it), digs = R20.digs;
+    static bid_t o[SEC_CELLS];
+    int r, cx, cz, sy, x, y, z;
+    if (!hold20(tool)) return 0;
+    for (r = 0; r < 12; r++) for (cz = -r; cz <= r; cz++) for (cx = -r; cx <= r; cx++) for (sy = 14; sy >= -6; sy--) {
+        int32_t X = floor_shift(R20.cx, 4) + cx, Z = floor_shift(R20.cz, 4) + cz;
+        if ((cz != -r && cz != r) && (cx != -r && cx != r)) continue;
+        gen_section(seed, 12, X, sy, Z, o);
+        for (y = 0; y < 16; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) {
+            if (!wants20(o[CIDX(x, y, z)], it, 9)) continue;
+            goto20(X * 16 + x, sy * 16 + y + 1, Z * 16 + z);
+            if (!wants20(world_get(R20.w, X * 16 + x, sy * 16 + y, Z * 16 + z), it, 9)) continue;
+            if (dig20(X * 16 + x, sy * 16 + y, Z * 16 + z)) return R20.digs == digs + 1 && have20(it) == was && count_item(&R20.s, it) == was;
+        }
+    }
+    return 0;
+}
+static void test_tree_to_diamond20(void)
+{
+    static const struct { item_t raw, bar, tool, before; } STEP[4] = {
+        { I_RAW_COPPER, I_COPPER_INGOT, I_COPPER_PICK, 0 }, { I_RAW_IRON, I_IRON_INGOT, I_IRON_PICK, I_WOOD_PICK },
+        { I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT, I_TUNGSTEN_PICK, I_COPPER_PICK }, { I_DIAMOND, 0, I_DIAMOND_PICK, I_IRON_PICK } };
+    const uint64_t seed = 1000;
+    const char *dir = "build/t_run20";
+    WorldMeta m;
+    item_t pick = I_WOOD_PICK;
+    int x, y, z, k, ok, r;
+    memset(&R20, 0, sizeof(R20)); memset(&m, 0, sizeof(m));
+    R20.w = new_world(2, 6000);
+    m.seed = seed; m.gen_version = 12; strcpy(m.name, "Tree to diamond");
+    mkdir(dir, 0777);
+    CHECK(!system("rm -f build/t_run20/*") && save_create(&R20.sv, dir, &m), "2.0: a new world");
+    world_reset(R20.w, seed, &R20.sv);
+    R20.w->gen = 12;
+    world_set_height(R20.w, TALL_Y0, HEIGHT_OF(12));
+    sim_init(&R20.s, 0);
+    R20.s.time = 1000;
+    for (k = 0; k < INV_N; k++) CHECK(!R20.s.inv.s[k].count, "2.0: with empty pockets");
+
+    /* the first tree, by hand; planks, sticks and a table by hand */
+    ok = gather20(seed, B_LOG, 0, 7);
+    CHECK(ok, "2.0: seven logs from the nearest trees, by hand");
+    if (!ok) return;
+    r = recipe_of(B_PLANKS);
+    for (k = 0; k < 7; k++) { R20.in.craft = (uint16_t)(r + 1); run_step(1); R20.in.craft = 0; run_step(1); }
+    CHECK(have20(B_PLANKS) == 28 && !have20(B_LOG), "2.0: 28 planks");
+    R20.in.craft = (uint16_t)(recipe_of(I_WOOD_PICK) + 1); run_step(1); R20.in.craft = 0;
+    CHECK(!have20(I_WOOD_PICK), "2.0: no pickaxe without a table");
+    for (k = 0; k < 3; k++) { R20.in.craft = (uint16_t)(recipe_of(I_STICK) + 1); run_step(1); R20.in.craft = 0; run_step(1); }
+    R20.in.craft = (uint16_t)(recipe_of(B_TABLE) + 1); run_step(1); R20.in.craft = 0; run_step(1);
+    CHECK(have20(I_STICK) == 12 && have20(B_TABLE) == 1, "2.0: twelve sticks and a crafting table");
+    /* the camp: a level spot by the tree */
+    R20.cx = fx_floor(R20.s.pl.x); R20.cz = fx_floor(R20.s.pl.z); R20.cy = gen_surface(seed, 12, R20.cx, R20.cz) + 1;
+    goto20(R20.cx, R20.cy, R20.cz);
+    for (z = -3; z <= 3; z++) for (x = -3; x <= 3; x++) for (y = -1; y < 5; y++) world_set(R20.w, R20.cx + x, R20.cy + y, R20.cz + z, y < 0 ? B_GRASS : B_AIR);
+    home20();
+    ok = hold20(B_TABLE) && aim_at(R20.w, &R20.s, &R20.in, R20.cx, R20.cy - 1, R20.cz + 2);
+    click(R20.w, &R20.s, &R20.in);
+    CHECK(ok && world_get(R20.w, R20.cx, R20.cy, R20.cz + 2) == B_TABLE, "2.0: the table put down");
+    CHECK(make20(I_WOOD_PICK, 1), "2.0: a wooden pickaxe at the table");
+
+    CHECK(hold20(I_WOOD_PICK) && gather20(seed, B_COBBLE, 1, 12), "2.0: cobble with it");
+    CHECK(hold20(I_WOOD_PICK) && gather20(seed, I_COAL, 1, 5), "2.0: coal with it");
+    CHECK(make20(B_FURNACE, 1), "2.0: a furnace");
+    home20();
+    ok = hold20(B_FURNACE) && aim_at(R20.w, &R20.s, &R20.in, R20.cx, R20.cy - 1, R20.cz - 2);
+    click(R20.w, &R20.s, &R20.in);
+    CHECK(ok && state_base(world_get(R20.w, R20.cx, R20.cy, R20.cz - 2)) == B_FURNACE, "2.0: put down too");
+
+    for (k = 0; k < 4; k++) {
+        char what[96];
+        snprintf(what, sizeof(what), "2.0: %s is too hard for a %s", item_info(STEP[k].raw)->name, STEP[k].before ? item_info(STEP[k].before)->name : "");
+        if (STEP[k].before) CHECK(refused20(seed, STEP[k].raw, STEP[k].before), what);
+        snprintf(what, sizeof(what), "2.0: three %s with the %s", item_info(STEP[k].raw)->name, item_info(pick)->name);
+        CHECK(hold20(pick) && gather20(seed, STEP[k].raw, item_info(pick)->tier, 3), what);
+        snprintf(what, sizeof(what), "2.0: three %s smelted", STEP[k].bar ? item_info(STEP[k].bar)->name : "");
+        if (STEP[k].bar) { CHECK(have20(STEP[k].raw) >= 3 && smelt20(STEP[k].raw, STEP[k].bar, 3), what); }
+        snprintf(what, sizeof(what), "2.0: the %s", item_info(STEP[k].tool)->name);
+        CHECK(make20(STEP[k].tool, 1), what);
+        if (!have20(STEP[k].tool)) break;
+        pick = STEP[k].tool;
+    }
+    CHECK(have20(I_DIAMOND_PICK) == 1, "2.0: from the first tree to a diamond pickaxe");
+    CHECK(R20.s.health > 0 && !R20.s.has_grave, "2.0: and alive");
+    printf("  2.0: tree to diamond: %d blocks dug, %u ticks, home at %d %d %d\n", R20.digs, (unsigned)R20.ticks, (int)R20.cx, (int)R20.cy, (int)R20.cz);
+    free(R20.w);
+}
+
 int main(void)
 {
     World *a, *b;
@@ -10968,6 +11254,8 @@ int main(void)
     test_bars198();
     test_gear198();
     test_known198();
+    test_small20();
+    test_tree_to_diamond20();
     test_numbers();
     test_room198();
     h1 = core_check(a);
