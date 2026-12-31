@@ -30,7 +30,7 @@ void tint_column(const World *w, Column *c)
      * which the column's own terrain uses next */
     if (w->gen >= 6) g6_gen = w->gen;                 /* 1.6.3: terrain 9's land differs */
     for (j = 0; j < 5; j++) for (i = 0; i < 5; i++) {
-        int b = w->gen >= 6 ? g6_grid_biome(w->seed, c->cx * 4 + i * 2 - 2, c->cz * 4 + j * 2 - 2)
+        int b = gen_island(w->seed) ? BIOME_PLAINS : w->gen >= 6 ? g6_grid_biome(w->seed, c->cx * 4 + i * 2 - 2, c->cz * 4 + j * 2 - 2)
                             : gen_biome_at(w->seed, w->gen, c->cx * 16 + i * 8 - 8, c->cz * 16 + j * 8 - 8);
         bio[j][i] = (uint8_t)(b >= 0 && b < LAND_ALL ? b : BIOME_PLAINS);
     }

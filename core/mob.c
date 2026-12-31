@@ -1318,6 +1318,7 @@ static void herds_tick(World *w, Sim *s)
 {
     int32_t i, j;
     fx32 fx = fx_sin(s->pl.yaw), fz = fx_cos(s->pl.yaw);
+    if (gen_island(w->seed)) return;                    /* 1.9.9: the tutorial map has its own */
     for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
         int32_t cx = s->area_cx + i, cz = s->area_cz + j, x, z, y, k;
         int64_t dx, dz, d2;
@@ -1992,16 +1993,16 @@ static void spawners_tick(World *w, Sim *s)
     for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
         Dungeon d;
         fx32 sx, sy, sz;
-        int n, near = 0, tries;
+        int n, near = 0, tries, isle = gen_island(w->seed), most = isle ? 1 : 6;   /* 1.9.9: one at a time in the tutorial */
         if (!gen_dungeon(w->seed, w->gen, pcx + i, pcz + j, &d) || !sim_in_area3(s, d.x, d.y, d.z, 6)) continue;
         if (world_get(w, d.x, d.y, d.z) != B_SPAWNER) continue;
         sx = FXI(d.x) + 2048; sy = FXI(d.y); sz = FXI(d.z) + 2048;
         if (len3(s->pl.x - sx, s->pl.y - sy, s->pl.z - sz) > FXI(16)) continue;
         for (n = 0; n < MOB_MAX; n++) {
             const Mob *m = &s->mob[n];
-            if (m->health && m->kind == d.kind && len3(m->b.x - sx, m->b.y - sy, m->b.z - sz) < FXI(9)) near++;
+            if (m->health && m->kind == d.kind && (isle || len3(m->b.x - sx, m->b.y - sy, m->b.z - sz) < FXI(9))) near++;
         }
-        for (tries = 0, n = 0; tries < 6 && n < 2 && near + n < 6; tries++) {
+        for (tries = 0, n = 0; tries < 6 && n < 2 && near + n < most; tries++) {
             int32_t x = d.x - 3 + (int32_t)(sim_rand(s) % 7), z = d.z - 3 + (int32_t)(sim_rand(s) % 7), y = d.y - 1 + (int32_t)(sim_rand(s) % 3);
             Mob *m;
             if (!free_cell(w, x, y, z) || !dark_spot(w, s, x, y, z)) continue;   /* 0.8.3: as in Beta, a torch by it stops it */
@@ -2015,7 +2016,7 @@ uint32_t mobs_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
     int i, n[3];
-    int peaceful = sim_difficulty(s) == DIFF_PEACEFUL;
+    int peaceful = sim_difficulty(s) == DIFF_PEACEFUL, isle = gen_island(w->seed);   /* 1.9.9: there, only what was put there and the cage's zombie */
     for (i = 0; i < MOB_MAX; i++) {
         if (!s->mob[i].health) continue;
         if (peaceful && rules_monster(s->mob[i].kind)) { mob_free(s, &s->mob[i]); continue; }   /* 0.9.7: Peaceful takes them away */
@@ -2030,10 +2031,10 @@ uint32_t mobs_tick(World *w, Sim *s)
             int64_t dx = fx_floor(m->b.x) - fx_floor(s->pl.x), dz = fx_floor(m->b.z) - fx_floor(s->pl.z);
             near += m->health && !IS_VEHICLE(m->kind) && group_of(m->kind) == GROUP_ANIMAL && dx * dx + dz * dz <= 48 * 48;
         }
-        if (n[GROUP_ANIMAL] < ANIMALS_MAX && near < 4 && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL);   /* 1.8.1: by day, few about */
-        if (n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful && s->rules[RULE_MONSTERS]) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
+        if (!isle && n[GROUP_ANIMAL] < ANIMALS_MAX && near < 4 && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL);   /* 1.8.1: by day, few about */
+        if (!isle && n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful && s->rules[RULE_MONSTERS]) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
         if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER);
-        bats_try(w, s);                                 /* 1.8.4 */
+        if (!isle) bats_try(w, s);                                 /* 1.8.4 */
     }
     if (s->rules[RULE_MONSTERS]) spawners_tick(w, s);   /* 1.8.3: World settings: no monsters at all */
     park_tick(w, s);                                    /* 1.8.1 */

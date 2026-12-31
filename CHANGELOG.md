@@ -4,6 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.9, the tutorial, first walk (built on its own branch, not on main yet)
+- **A Tutorial tab, last in Settings:** ten topics of short pages with the buttons you use right now, whether keys, a controller or the DSi's.
+- **Create tutorial map:** makes a small island with the Ostie Works building on it, as often as you like, each a world of its own in your list. From inside a world it asks once and saves that one first.
+- **The island:** a wood, a cliff with ores and a cave, a meadow and a field, a shed with a wall missing, an old cellar, a cart down to the dock and a boat. Signs say what to do at each place.
+- **Nights are calm there:** one zombie comes out of the old cellar and no other monsters. Achievements and all-world statistics don't count on the island.
+- **Still to come:** signs that change when you've done what they say, the list with ticks, the big doors that open at the end, and the button there that makes your own world. For now the doors stand open.
+
 ### 1.9.8, the art (built on its own branch, not on main yet)
 - **Tools, armor and ores of their own:** all 20 tools, all six sets of armor and the crown, every ore, ruby, tungsten and the signal flare are drawn by hand now, in the main look, Retro and Classic. Copper armor is seen going green in three steps.
 - **Weak old blocks drawn again:** furnace fronts, pistons, log ends, snow, cold campfires, dark wools, terracotta, and cracked and mossy bricks.
