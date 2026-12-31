@@ -183,7 +183,7 @@ for z in range(CZ-10,CZ+11):
             q=('red_wool' if z<CZ else 'green_wool') if x<CX else ('blue_wool' if z<CZ else 'purple_wool')
             if 1.5<r<=3.2: put(x,F-1,z,q if x!=CX and z!=CZ else 'polished_deepslate')
             elif r<=1.5: put(x,F-1,z,'polished_deepslate')
-            elif r<=4.5: put(x,F-1,z,'tinted_glass'); put(x,F-2,z,'coal_block')   # the ring that lights when every secret is found
+            elif r<=4.5: put(x,F-1,z,'tinted_glass'); put(x,F-2,z,'coal_block')   # the ring: its glass turns to lamps when every secret is found (core/island.c)
 for zc in(47,57):                                      # passages open into the hall and into their rooms
     for y in range(F+1,F+4):
         for z in(zc-1,zc,zc+1):
@@ -209,7 +209,7 @@ for x in range(54,59):
     put(x,F+5,CZ+9,TR)
     for y in range(F+6,F+9): put(x,y,CZ+9,'glass'); put(x,y,CZ-9,'glass')
 for x in(54,55,57,58):
-    for y,hf in((F+1,'lower'),(F+2,'upper')): put(x,y,CZ-9,'iron_door[facing=north,half=%s,open=true,powered=false]'%hf)
+    for y,hf in((F+1,'lower'),(F+2,'upper')): put(x,y,CZ-9,'iron_door[facing=north,half=%s,open=false,powered=false]'%hf)   # shut until every stop is done (core/island.c)
 put(56,F+1,CZ-9,TR); put(56,F+2,CZ-9,TR)
 for x in range(54,59):
     for y in(F+3,F+4): put(x,y,CZ-9,'glass')
@@ -405,8 +405,12 @@ BUOYS=[]
 for x,z in((109,50),(105,37),(98,24),(87,11),(74,7),(62,15)):
     for yy in range(int(H[z,x])+1,77): put(x,yy,z,'spruce_log[axis=y]')
     put(x,77,z,LT); BUOYS.append((x,z))
-# the stone outside the big doors: your name, and the button that makes your own world
-sign(56,F+2,CZ-10,'north','END'); BUTTON=(56,F+1,CZ-10)   # the button and its sign come with the list of stops
+# the stone on the terrace, seen as the big doors open: your name, and the button that makes your own world
+for x in(55,56,57):
+    for y in(F+1,F+2): put(x,y,37,TR if x==56 else W)
+    put(x,F+3,37,LT if x==56 else 'polished_diorite_slab[type=bottom]')
+sign(55,F+2,38,'south','END'); sign(57,F+2,38,'south','ENDB'); BUTTON=(57,F+1,38); put(*BUTTON,'stone_button[facing=south,powered=false]')
+sign(56,F+2,CZ-10,'north','DOOR'); sign(56,F+2,CZ-8,'south','DOORIN'); put(53,77,27,'sign[rotation=8]'); signs.append((53,77,27,8,'S11d'))   # for whoever comes by boat
 sign(70,F+2,46,'south','LOGIC') if get(70,F+2,45)=='glass' and False else None
 # ------------------------------------------------------------ the cliff's cave
 def carve(x,y,z,r,ry=None):
@@ -608,7 +612,7 @@ sign(56,F,56,'north','S1')                              # on the step you jump: 
 sign(67,F+2,46,'south','LOGIC'); sign(62,78,22,'west','HARBOR'); post(30,37,0,'S5')
 CART=[(x,z) for x in range(107,111) for z in range(66,76) if H[z,x]==71][0]; secrets.append(('C',CART[0],CART[1],72,'The sunken cart')); mobs.append(('storage',CART[0],CART[1]))
 chest(53,F+1,59,'north','Hall')
-STOPS=[(1,56,58,F+1,'The hall'),(2,25,70,79,'The wood'),(3,38,63,F+1,'Bench'),(4,31,39,F,'The cliff'),(5,28,28,81,'The cave'),(6,38,39,F+1,'Forge'),(7,42,38,F+1,'Forge'),(8,78,85,79,'The meadow'),(9,59,87,79,'The shed'),(10,64,97,78,'The night'),(11,74,62,F+1,'Mobility')]
+STOPS=[(1,56,58,F+1,'The hall'),(2,25,70,79,'The wood'),(3,38,63,F+1,'Bench'),(4,31,39,F,'The cliff'),(5,28,28,81,'The cave'),(6,38,39,F+1,'Forge'),(7,42,38,F+1,'Forge'),(8,78,85,79,'The meadow'),(9,59,87,79,'The shed'),(10,58,92,79,'The night'),(11,74,62,F+1,'Mobility')]
 if __name__=='__main__':
     print('kinds',len(PAL),'samples',SAMPLES,'spots',EXN*2,'trees',ntree,'rail end',RAILEND,'land',int((H>=76).sum()),'of',N*N,'water pond ok',H[90,43])
     print('heights',H.min(),H.max(),'chests',[(c[4]) for c in chests],'ents signs',len(signs))

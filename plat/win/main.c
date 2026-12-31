@@ -998,7 +998,7 @@ static void draw_particles(const Scene *sc)
 {
     static FxQuad q[FX_PART_PC];
     int n, i, k, pass;
-    if (sc->fx == FX_OFF || !(n = fx_particle_quads(sc, FX_PART_PC, q))) return;
+    if (!(n = fx_particle_quads(sc, FX_PART_PC, q))) return;
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
     glDisable(GL_ALPHA_TEST);

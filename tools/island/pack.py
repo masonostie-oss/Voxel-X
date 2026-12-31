@@ -66,6 +66,10 @@ with open(os.path.join(ROOT, 'core', 'island_data.h'), 'w') as f:
     f.write('static const uint8_t ISLE_CHEST[][4] = { ' + ', '.join('{ %d,%d,%d, %d }' % c for c in chests) + ' };\n')
     f.write('static const uint8_t ISLE_FURNACE[][4] = { ' + ', '.join('{ %d,%d,%d, 0 }' % c for c in I.furnaces) + ' };\n')
     f.write('static const uint8_t ISLE_MOB[][4] = { ' + ', '.join('{ %s, %d,%d,%d }' % m for m in mobs) + ' };\n')
+    f.write('enum { ' + ', '.join('ISLE_SAY_%s = %d' % (k.upper(), NUM[k]) for k, _, _ in W.OTHER) + ' };\n')
+    f.write('/* where each stop is, for the list\'s light; the last is the big doors */\n')
+    f.write('static const uint8_t ISLE_STOP[%d][3] = { ' % (len(I.STOPS) + 1) + ', '.join('{ %d,%d,%d }' % (x, y, z) for _, x, z, y, _ in I.STOPS) + ', { %d,%d,%d } };\n' % (I.CX, I.F + 1, I.CZ - 9))
+    f.write('#define ISLE_BUTTON_X %d\n#define ISLE_BUTTON_Y %d\n#define ISLE_BUTTON_Z %d\n' % I.BUTTON)
     f.write('#define ISLE_CAGE_X %d\n#define ISLE_CAGE_Y %d\n#define ISLE_CAGE_Z %d\n' % I.CELL)
     f.write('#define ISLE_START_X %d\n#define ISLE_START_Y %d\n#define ISLE_START_Z %d\n' % (I.CX, I.F, I.CZ + 2))
 

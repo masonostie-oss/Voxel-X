@@ -88,6 +88,7 @@ void     ride_forget(Sim *s, const Mob *m);            /* a storage cart's slots
 int      ride_cart_near(const Sim *s, int32_t id);     /* the storage cart whose slots are open is still in reach */
 fx32     ride_seat(const Mob *m);                      /* how high the rider sits above its feet */
 void     sim_island_mob(Sim *s, int kind, int32_t x, int32_t y, int32_t z, int store);   /* core/ride.c (1.9.9) */
+void     sim_island_tick(World *w, Sim *s, uint32_t ev);   /* core/island.c (1.9.9) */
 Mob     *mob_add(Sim *s, int kind, int32_t x, int32_t y, int32_t z);   /* core/mob.c: a new creature or vehicle, NULL if full */
 Mob     *mob_aimed(World *w, Sim *s);                  /* core/mob.c: the creature or vehicle the player looks at */
 void     mob_remove(Sim *s, Mob *m);                   /* core/mob.c: gone, and nothing points at it */

@@ -1248,6 +1248,11 @@ typedef struct {
     uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
 void    sim_island_start(Sim *s);            /* 1.9.9: a new tutorial map: where you stand, its signs, chests and creatures */
+#define ISLE_STOPS 11                       /* its stops, and what is kept of them: a bit for each one done, and each secret found */
+uint32_t sim_island_done(const Sim *s);
+uint32_t sim_island_found(const Sim *s);
+void    sim_island_stop(int i, int32_t *x, int32_t *y, int32_t *z);   /* where it is; ISLE_STOPS: the big doors */
+int     sim_island_button(const World *w);  /* the button by your name is pressed */
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
 /* 0.9.7: difficulty, as in Beta: Peaceful (no monsters, slow healing, no hunger), Easy (monsters hit softer, starving
  * stops at 5 hearts), Normal (as before 0.9.7), Hard (monsters hit harder, starving can kill). core/rules.c */

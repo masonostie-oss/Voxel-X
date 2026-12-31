@@ -1,7 +1,7 @@
 /* Made by tools/island/pack.py: change tools/island/words.py, not this. SPDX-License-Identifier: MIT */
 typedef struct { const char *title, *pic, *line[3]; } HintPage;
 #define HINT_TOPICS 10
-#define HINT_SAY_N 47
+#define HINT_SAY_N 54
 static const char *const HINT_SHORT[HINT_TOPICS] = { "Buttons", "First day", "Crafting", "Tools", "Farming", "Mining", "Nights", "If you die", "Health", "Travel" };
 static const char *const HINT_NAME[HINT_TOPICS] = { "Buttons", "Your first day", "Crafting", "Tools and repair", "Food and farming", "Mining", "Nights and beds", "If you die", "Health and armor", "Getting around" };
 static const char *const HINT_ICON[HINT_TOPICS] = { "oak_sign", "wooden_pickaxe", "crafting_table", "copper_saw", "wheat", "iron_ore", "bed", "grave", "apple", "boat" };
@@ -101,4 +101,11 @@ static const char *const HINT_SAY[HINT_SAY_N] = {
     "HARBOR|Ships|Opens in 3.0",
     "{name}|The rest is|yours to build.",
     "Create your|own world",
+    "Opens when your|list is done.|Way round: >",
+    "Welcome back|{name}",
+    "This stone is|waiting for|your name.",
+    "That's done.|What's left is|on your list.",
+    "All done! The|big doors in|the hall are|open.",
+    "The big doors|open when your|list is done.",
+    "Go on out.|Look for your|name.",
     "Dear plumber,|it was the cat.|Sorry." };

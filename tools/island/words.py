@@ -44,6 +44,13 @@ OTHER=[
 ('HARBOR','The Harbor\'s glass',"HARBOR|Ships|Opens in 3.0"),
 ('END','Outside the big doors',"{name}|The rest is|yours to build."),
 ('ENDB','Beside the button',"Create your|own world"),
+('DOOR','Outside the big doors, while they are shut',"Opens when your|list is done.|Way round: >"),
+('DOORB','The same once they are open',"Welcome back|{name}"),
+('ENDW','The stone, until every stop is done',"This stone is|waiting for|your name."),
+('DONE','A stop that is done, and so is the next',"That's done.|What's left is|on your list."),
+('OPEN','The same when all are done',"All done! The|big doors in|the hall are|open."),
+('DOORIN','Inside the big doors, while they are shut',"The big doors|open when your|list is done."),
+('DOORINB','The same once they are open',"Go on out.|Look for your|name."),
 ('NOTE','The note in the pipes',"Dear plumber,|it was the cat.|Sorry."),
 ]
 PAGES=[

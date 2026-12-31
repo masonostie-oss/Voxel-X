@@ -1396,7 +1396,7 @@ static int draw_world(const Scene *sc)
     if (sc->rain || sc->bolt) draw_weather(sc, &budget);   /* 0.9 */
     draw_pass(PASS_WATER, &budget);
     draw_shadows(sc, &budget);                  /* 0.9.6: after the water, so they never take its quads */
-    if (sc->fx != FX_OFF) draw_particles(sc, &budget);
+    draw_particles(sc, &budget);
     if (sc->show_hand) draw_hand(sc, &budget);         /* 0.7.3; 0.7.4 can turn it off */
     draw_sky(sc, &k, &budget);                  /* 0.9.6: last, from what is left */
     return MAX_SUBMIT - budget;

@@ -4,7 +4,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### 1.9.9, the tutorial, first walk (built on its own branch, not on main yet)
+### 1.9.9, the tutorial
 - **A Tutorial tab, last in Settings:** ten topics of short pages with the buttons you use right now, whether keys, a controller or the DSi's.
 - **Create tutorial map:** makes a small island with the Ostie Works building on it, as often as you like, each a world of its own in your list. From inside a world it asks once and saves that one first.
 - **The island:** a wood, a cliff with ores and a cave, a meadow and a field, a shed with a wall missing, an old cellar, a cart down to the dock and a boat. Signs say what to do at each place.
@@ -12,7 +12,11 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Cleaned up after its first walk:** signs stand where you're already looking, paths are level with steps, a line of color in the floor leads to each wing, stone walls hold the banks by the cove, and lamps in the water lead the boat round. The Forge's furnaces hold what you put in them.
 - **Three things more to find:** a sign by the front door that teaches zoom, stones to jump across the pond to a chest with a spyglass, and a trail up the cliff to a lookout, with something to read from there.
 - **Signs far off on the DSi** can be read while you zoom in: their writing shows from 24 blocks then, not 10.
-- **Still to come:** signs that change when you've done what they say, the list with ticks, the big doors that open at the end, and the button there that makes your own world. For now the doors stand open.
+- **Signs that change:** do what a sign says and it tells you where to go next. Stuck at one place for two minutes, it takes turns with a second hint.
+- **Things to do,** in the pause menu where other worlds have Achievements: eleven things with a tick for each one done, in any order you like. Pick one and a soft light stands where it is, with a yellow cross on the map.
+- **The big doors** in the hall open when all eleven are done. Behind them are the sea, a stone with your name, and a button that saves the island and takes you to making your own world.
+- **Six secrets,** and no sign counts them. Something in the hall lights up when you've found them all.
+- What you've done is saved with that world, so you can stop halfway. On the island nothing wakes you when you sleep outside.
 
 ### 1.9.8, the rebuild (ready, waiting for a yes to join the game)
 New tools, armor, ores, land, creatures and places, and a second look at everything you see, hold and hit.

@@ -1556,7 +1556,7 @@ static void test_controls092(const Platform *p)
         int32_t X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z), a, b, c;
         for (c = -4; c <= 4; c++) for (a = -4; a <= 4; a++) for (b = -1; b <= 3; b++) world_set(w, X + a, Y + b, Z + c, b < 0 ? B_DIRT : B_AIR);
     }
-    s->pl.pitch = -8000;                             /* look at the ground ahead */
+    s->pl.pitch = -4500;                             /* look at the ground ahead */
     pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(sc.has_target);
     pad_frame(0, 0, 0, 0, 0, 0, 255);               /* RT: a hit, and the hand swings */
@@ -3410,11 +3410,49 @@ static void test_island199_app(const Platform *p)
         for (k = 0; k < SIGN_LINES; k++) CHECK(sign_line(&s->ent[i], k, line) <= SIGN_COLS && !strchr(line, '{'));
         if (sign_numbered(&s->ent[i]) == 0) { sign_line(&s->ent[i], 0, line); CHECK(!strcmp(line, is_ds ? "D-pad: walk" : "WASD: walk")); sign_line(&s->ent[i], 3, line); CHECK(!strcmp(line, "Then go outside")); }
     }
-    CHECK(n == 21);
+    CHECK(n == 25);
     all = app_stats(1); walked = all->gen[SG_WALK];
     { Input in; memset(&in, 0, sizeof(in)); in.held = K_UP; for (i = 0; i < 60; i++) frame(&in); }
     CHECK(app_stats(1)->gen[SG_WALK] == walked && app_stats(0)->gen[SG_WALK] > 0);   /* its steps are not in every world's */
     dump(is_ds ? "build/t_app/tut_hall_ds.raw" : "build/t_app/tut_hall_pc.raw", top_px);
+    /* its list, in Achievements' place: one stop is done (out of the door), and a pick puts a light there */
+    s->pl.x = FXI(56 - 48) + 2048; s->pl.y = FXI(81); s->pl.z = FXI(61 - 48) + 2048; s->fall_top = s->pl.y;
+    for (i = 0; i < 40; i++) frame(NULL);
+    CHECK(sim_island_done(s) == 1);
+    dump(is_ds ? "build/t_app/tut_done_ds.raw" : "build/t_app/tut_done_pc.raw", top_px);
+    press(K_PAUSE);
+    dump(is_ds ? "build/t_app/tut_pause_ds.raw" : "build/t_app/tut_pause_pc.raw", is_ds ? bot_px : top_px);
+    tap(80, 179);
+    frame(NULL);
+    dump(is_ds ? "build/t_app/tut_list_ds.raw" : "build/t_app/tut_list_pc.raw", is_ds ? bot_px : top_px);
+    tap(180, 91);                                    /* Sleep till dawn */
+    {
+        FxQuad q[8];
+        Scene sc;
+        for (i = 0; i < 4; i++) frame(NULL);
+        app_scene(&sc);
+        CHECK(sc.draw3d && fx_particle_quads(&sc, 8, q) >= 4 && q[0].light == 15 && q[0].alpha > q[3].alpha);
+        for (k = 0; k < 4; k++) for (n = 0; n < 4; n++) for (i = 0; i < 3; i++) CHECK(q[k].q[n][i] < FXI(32) && q[k].q[n][i] > -FXI(32));
+    }
+    dump(is_ds ? "build/t_app/tut_light_ds.raw" : "build/t_app/tut_light_pc.raw", is_ds ? bot_px : top_px);
+    /* the button by your name: the map is saved, and the screen for a new world comes */
+    s->pl.x = FXI(57 - 48) + 2048; s->pl.y = FXI(81); s->pl.z = FXI(40 - 48) + 2048; s->pl.yaw = 32768; s->pl.pitch = -4500; s->fall_top = s->pl.y;
+    for (i = 0; i < 60; i++) frame(NULL);
+    CHECK(s->limited == EDGE_KIND_ISLAND && s->ticks > 60);
+    CHECK(!system("sleep 2"));                       /* the list has the last played on top, by the second */
+    press(K_PLACE);
+    for (i = 0; i < 60; i++) frame(NULL);
+    dump(is_ds ? "build/t_app/tut_own_ds.raw" : "build/t_app/tut_own_pc.raw", is_ds ? bot_px : top_px);
+    CHECK(!app_wants_mouse());
+    /* opened again: what was done still is, and the button doesn't go off by itself */
+    tap(36, 177);                                    /* Back */
+    for (i = 0; i < 3; i++) press(K_BACK);
+    tap_play();
+    tap_world(0);
+    load_world();
+    CHECK(s->limited == EDGE_KIND_ISLAND && sim_island_done(s) == 1);
+    for (i = 0; i < 100; i++) frame(NULL);
+    CHECK(app_wants_mouse());
     /* a second one, from inside the first: asked once, saved, and named 2 */
     press(K_PAUSE);
     tap(128, 130);

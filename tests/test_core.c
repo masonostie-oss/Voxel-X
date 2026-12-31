@@ -10795,6 +10795,149 @@ static int isle_walk(World *w, Sim *s, const uint8_t (*to)[3], int n)       /* w
     }
     return 1;
 }
+static int isle_sign_at(Sim *s, int x, int y, int z) { return sign_numbered(sim_ent(s, x - 48, y, z - 48)); }
+static void isle_ticks(World *w, Sim *s, int n) { SimIn in; memset(&in, 0, sizeof(in)); in.yaw = s->pl.yaw; in.pitch = s->pl.pitch; while (n--) sim_step(w, s, &in); }
+static void isle_give(Sim *s, int at, item_t it, int n) { s->inv.s[at].item = it; s->inv.s[at].count = (uint8_t)n; s->inv.s[at].used = 0; }
+/* put a block of slot `at` against the face of a block you look at; 1 if it is at x, y, z then */
+static int isle_place(World *w, Sim *s, int at, int x, int y, int z)
+{
+    SimIn in;
+    int yaw, pitch;
+    memset(&in, 0, sizeof(in));
+    for (pitch = -14000; pitch <= 14000; pitch += 400) for (yaw = 0; yaw < 65536; yaw += 512) {
+        RayHit r;
+        s->pl.yaw = (uint16_t)yaw; s->pl.pitch = (int16_t)pitch;
+        r = player_raycast(w, &s->pl);
+        if (!r.hit || r.px != x - 48 || r.py != y || r.pz != z - 48) continue;
+        in.yaw = s->pl.yaw; in.pitch = s->pl.pitch; in.sel = (uint8_t)at; in.press = in.held = SIM_PLACE;
+        sim_step(w, s, &in);
+        in.press = in.held = 0; sim_step(w, s, &in);
+        return world_get(w, x - 48, y, z - 48) != B_AIR;
+    }
+    return 0;
+}
+/* do stop k, starting anywhere, the way a player's own acts would: 1 if its tick came */
+static int isle_do(World *w, Sim *s, int k)
+{
+    SimIn in;
+    int i, x, y;
+    memset(&in, 0, sizeof(in));
+    switch (k) {
+    case 0: isle_at(w, s, 56, 81, 58); isle_ticks(w, s, 5); isle_at(w, s, 56, 81, 60); isle_ticks(w, s, 12); break;
+    case 1: isle_at(w, s, 25, 79, 70); isle_give(s, 0, B_LOG, 2); sim_drop_item(s, s->pl.x, s->pl.y, s->pl.z, B_LOG, 1); isle_ticks(w, s, 60); break;
+    case 2: isle_at(w, s, 45, 81, 64); isle_give(s, 1, B_PLANKS, 3); isle_give(s, 2, I_STICK, 2);
+        s->open = OPEN_TABLE; s->open_x = 44 - 48; s->open_y = 81; s->open_z = 64 - 48;
+        in.craft = (uint16_t)(recipe_of(I_WOOD_PICK) + 1);
+        sim_step(w, s, &in); s->open = 0; isle_ticks(w, s, 11); break;
+    case 3: isle_give(s, 3, I_COAL, 1); isle_give(s, 4, I_RAW_COPPER, 5); isle_ticks(w, s, 11); break;
+    case 4: isle_at(w, s, 28, 80, 28); isle_give(s, 5, B_TORCH, 2);
+        for (x = 24; x < 33 && !(sim_island_done(s) >> 4 & 1); x++) for (y = 79; y < 83; y++) if (isle_place(w, s, 5, x, y, 28)) break;
+        break;
+    case 5: { BlockEnt *e = sim_ent(s, 36 - 48, 81, 36 - 48);
+        isle_at(w, s, 36, 81, 38); isle_ticks(w, s, 3);
+        if (!e || !isle_aim(w, s, 36 - 48, 81, 36 - 48)) return 0;
+        in.yaw = s->pl.yaw; in.pitch = s->pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, s, &in);
+        if (s->open != OPEN_FURNACE) return 0;
+        e->s[FURN_IN].item = I_RAW_COPPER; e->s[FURN_IN].count = 1; e->s[FURN_FUEL].item = I_COAL; e->s[FURN_FUEL].count = 1;
+        in.press = in.held = 0; for (i = 0; i < 260; i++) sim_step(w, s, &in);
+        in.op = OP_MOVE; in.a = SLOT_C + FURN_OUT; in.b = 20; sim_step(w, s, &in); s->open = 0;
+        break; }
+    case 6: isle_give(s, 6, I_COPPER_SAW, 1); isle_ticks(w, s, 11); break;
+    case 7: isle_give(s, 7, I_WHEAT, 3); s->open = OPEN_TABLE; s->open_x = 61 - 48; s->open_y = 79; s->open_z = 92 - 48; isle_at(w, s, 60, 79, 91);
+        in.craft = (uint16_t)(recipe_of(I_BREAD) + 1);
+        sim_step(w, s, &in); s->open = 0; memset(&in, 0, sizeof(in));
+        for (i = 0; i < INV_N && s->inv.s[i].item != I_BREAD; i++) { }
+        if (i == INV_N) return 0;
+        memset(&s->inv.s[i], 0, sizeof(Slot)); isle_give(s, 7, I_BREAD, 1);
+        s->food = 20; in.sel = 7; in.press = in.held = SIM_PLACE; in.pitch = 15000; isle_at(w, s, 80, 79, 85); s->open = 0; sim_step(w, s, &in); break;
+    case 8: isle_at(w, s, 59, 79, 91); isle_give(s, 8, B_PLANKS, 40); isle_ticks(w, s, 3);
+        for (y = 79; y < 81; y++) for (x = 57; x <= 61; x++) if (x != 59) CHECK(isle_place(w, s, 8, x, y, 89), "the shed's wall goes in");
+        CHECK(!(sim_island_done(s) >> 8 & 1), "not a room yet");
+        isle_give(s, 8, B_DOOR, 1); CHECK(isle_place(w, s, 8, 59, 79, 89), "and its door"); break;
+    case 9: isle_at(w, s, 59, 79, 92); isle_ticks(w, s, 3); s->time = 13500; if (!isle_aim(w, s, 58 - 48, 79, 93 - 48)) return 0;
+        for (i = 0; i < 2; i++) { in.yaw = s->pl.yaw; in.pitch = s->pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, s, &in); in.press = in.held = 0; sim_step(w, s, &in); }
+        for (i = 0; i < 200; i++) sim_step(w, s, &in);
+        break;
+    case 10: for (i = 0; i < MOB_MAX && !(s->mob[i].health && s->mob[i].kind == MOB_BOAT); i++) { }
+        if (i == MOB_MAX) return 0;
+        isle_at(w, s, 56, 75, 20); s->mob[i].b.x = s->pl.x; s->mob[i].b.y = s->pl.y; s->mob[i].b.z = s->pl.z; s->riding = (uint8_t)(i + 1);
+        isle_ticks(w, s, 12); s->riding = 0; isle_at(w, s, 56, 77, 26); isle_ticks(w, s, 20); break;
+    }
+    return (int)(sim_island_done(s) >> k & 1);
+}
+static void isle_new(World *w, Sim *s)
+{
+    world_reset(w, ISLAND_SEED, NULL); w->gen = GEN_VERSION;
+    sim_init(s, 0); s->limited = EDGE_KIND_ISLAND; sim_island_start(s);
+    isle_at(w, s, 56, 80, 54); s->pl.y = FXI(80);
+}
+/* the stops: each can be done first; all of them in any order; the signs, the big doors and the ring answer */
+static void test_isle_stops199(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    static const uint8_t SECRET[5][3] = { { 42, 85, 50 }, { 63, 81, 51 }, { 59, 77, 85 }, { 43, 79, 89 }, { 37, 89, 36 } };
+    World *w = new_world(3, 24000);
+    int i, k, n;
+    uint32_t bits;
+    isle_new(w, &s);
+    isle_ticks(w, &s, 60);
+    CHECK(!sim_island_done(&s) && !sim_island_found(&s), "nothing is done at the start");
+    CHECK(isle_sign_at(&s, 55, 82, 38) == 48 && isle_sign_at(&s, 56, 82, 42) == 46 && isle_sign_at(&s, 56, 80, 56) == 0, "the stone waits, the doors are shut, the first sign says what to do");
+    for (k = 0; k < ISLE_STOPS; k++) {
+        isle_new(w, &s);
+        n = isle_do(w, &s, k);
+        bits = sim_island_done(&s);
+        if (!n) printf("  stop %d: %x\n", k + 1, bits);
+        CHECK(n, "any stop can be done first");
+        for (i = 0; i < ISLE_STOPS; i++) if (i != k && i != 0 && (bits >> i & 1)) { printf("  stop %d also ticked %d\n", k + 1, i + 1); CHECK(0, "and ticks no other"); }
+    }
+    /* stuck two minutes in the hall: the second hint, in turn with the first; another stop's sign keeps its own */
+    isle_new(w, &s);
+    for (i = n = k = 0; i < 2900; i++) { isle_ticks(w, &s, 1); if (i < 2300) k |= isle_sign_at(&s, 56, 80, 56); else n |= 1 << isle_sign_at(&s, 56, 80, 56); }
+    CHECK(!k && n == 3 && isle_sign_at(&s, 28, 80, 72) == 3, "stuck for two minutes, the sign says more");
+    /* backwards, saved and opened half way: the signs follow, the doors open at the last and only then */
+    isle_new(w, &s);
+    for (k = ISLE_STOPS - 1; k >= 0; k--) {
+        n = isle_do(w, &s, k);
+        if (!n) printf("  backwards, stop %d: say %d time %d sleeping %d at %d %d %d bed %d riding %d health %d\n", k + 1, s.say, (int)s.time, s.sleeping, (int)fx_floor(s.pl.x) + 48, (int)fx_floor(s.pl.y), (int)fx_floor(s.pl.z) + 48, s.has_bed, s.riding, s.health);
+        CHECK(n, "in any order");
+        if (k == 5) { sim_pack(&s, buf); memset(&t, 0, sizeof(t)); sim_unpack(&t, buf); CHECK(sim_island_done(&t) == sim_island_done(&s) && sim_digest(&t) == sim_digest(&s), "a replay's start keeps them"); }
+        isle_at(w, &s, 56, 81, 45); isle_ticks(w, &s, 30);
+        CHECK(!strstr(BLOCKS[world_get(w, 55 - 48, 81, 43 - 48)].props, "open=true") == ((sim_island_done(&s) & 0x7FF) != 0x7FF), "the big doors wait for the last one");
+    }
+    for (i = 54; i <= 58; i++) for (k = 81; k <= 82; k++) if (i != 56) CHECK(strstr(BLOCKS[world_get(w, i - 48, k, 43 - 48)].props, "open=true") != NULL, "all four, both halves");
+    CHECK(isle_sign_at(&s, 55, 82, 38) == 44 && isle_sign_at(&s, 56, 82, 42) == 47 && isle_sign_at(&s, 28, 80, 72) == 50, "your name on the stone, and every sign knows");
+    isle_ticks(w, &s, 200);
+    CHECK(strstr(BLOCKS[world_get(w, 57 - 48, 81, 43 - 48)].props, "open=true") != NULL, "and they stay open");
+    /* the button by your name */
+    isle_at(w, &s, 57, 81, 40); isle_ticks(w, &s, 3);
+    CHECK(!sim_island_button(w) && isle_aim(w, &s, 57 - 48, 81, 38 - 48), "the button can be reached");
+    { SimIn in; memset(&in, 0, sizeof(in)); in.yaw = s.pl.yaw; in.pitch = s.pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, &s, &in); CHECK(sim_island_button(w), "and pressed"); }
+    /* the secrets: opened, or broken; then the ring lights while you stand by */
+    { BlockEnt *c = sim_ent(&s, 1, CART_ENT_Y, CART_ENT_Z); CHECK(c && c->kind == ENT_CART && c->s[14].item == I_DIAMOND, "the sunken cart's chest"); }
+    { int32_t id = 0; for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_MINECART && s.mob[i].wx == 1) { id = 1; isle_at(w, &s, fx_floor(s.mob[i].b.x) + 48, fx_floor(s.mob[i].b.y), fx_floor(s.mob[i].b.z) + 48); }
+      CHECK(id, "the sunken cart is there"); }
+    for (i = 0; i < 11; i++) { s.open = OPEN_CHEST; s.open_x = 1; s.open_y = CART_ENT_Y; s.open_z = CART_ENT_Z; isle_ticks(w, &s, 1); }
+    s.open = 0;
+    for (i = 0; i < 5; i++) {
+        isle_at(w, &s, SECRET[i][0], SECRET[i][1] + (i == 4), SECRET[i][2]); s.pl.flying = 1;
+        if (i == 1) sim_set_block(w, &s, SECRET[i][0] - 48, SECRET[i][1], SECRET[i][2] - 48, B_AIR);
+        else if (i < 4) { s.open = OPEN_CHEST; s.open_x = SECRET[i][0] - 48; s.open_y = SECRET[i][1]; s.open_z = SECRET[i][2] - 48; }
+        k = (int)sim_island_found(&s);
+        for (n = 0; n < 11; n++) { SimIn in; memset(&in, 0, sizeof(in)); if (i < 4 && i != 1) s.open = OPEN_CHEST; sim_step(w, &s, &in); }
+        s.open = 0; s.pl.flying = 0;
+        if ((int)sim_island_found(&s) == k) { printf("  secret %d: %x\n", i, k); CHECK(0, "each secret counts when it is found"); }
+    }
+    CHECK(sim_island_found(&s) == 0x3F, "all six");
+    CHECK(world_get(w, 56 - 48, 79, 48 - 48) == state_from_name("tinted_glass"), "the ring is dark");
+    isle_at(w, &s, 56, 80, 52); isle_ticks(w, &s, 200);
+    for (i = n = k = 0; i < 81; i++) { int dx = i % 9 - 4, dz = i / 9 - 4, r = dx * dx + dz * dz; if (r > 10 && r <= 20) { n++; k += world_get(w, 56 + dx - 48, 79, 52 + dz - 48) == B_LAMP; } }
+    printf("  %d of %d lamps in the ring\n", k, n);
+    CHECK(n > 20 && k == n, "all of it lights");
+    free(w);
+    printf("1.9.9 the island's stops ok\n");
+}
 static void test_island199(void)
 {
     static Sim s, t;
@@ -10830,7 +10973,7 @@ static void test_island199(void)
         if (e->kind == ENT_FURNACE) { furnaces++; CHECK(state_base(b) == B_FURNACE, "every furnace's slots belong to a furnace"); }
         if (e->kind == ENT_CHEST) { chests++; CHECK(state_base(b) == B_CHEST, "every chest's things lie in a chest"); }
     }
-    CHECK(signs == 21 && chests == 9 && furnaces == 3, "21 signs, 9 chests and 3 furnaces");
+    CHECK(signs == 25 && chests == 9 && furnaces == 3, "25 signs, 9 chests and 3 furnaces");
     for (i = 0; i < ENT_MAX && s.ent[i].kind != ENT_SIGN; i++) { }
     k = sign_numbered(&s.ent[i]);
     CHECK(sign_line(&s.ent[i], 0, line) == 3 && line[0] == '#', "with no app a sign shows its number");
@@ -11164,6 +11307,7 @@ int main(void)
     test_numbers();
     test_room198();
     test_island199();
+    test_isle_stops199();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");

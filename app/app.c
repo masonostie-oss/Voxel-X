@@ -1541,6 +1541,10 @@ static void start_game(void)
     set_state(ST_LOADING);
 }
 
+static void isle_reset(void);
+static void isle_after(void);                           /* 1.9.9: hints_page.h */
+static int isle_leave(void);
+static void new_world_begin(void);
 static void finish_loading(void)
 {
     int32_t x = fx_floor(A.sim.pl.x), z = fx_floor(A.sim.pl.z);
@@ -1564,6 +1568,7 @@ static void finish_loading(void)
         A.sim.spawn_x = x; A.sim.spawn_y = y + 1; A.sim.spawn_z = z;
         checkpoint();
     }
+    isle_reset();                                       /* 1.9.9 */
     A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
     A.tick_acc = 0;
     A.rain_lvl = A.sim.raining && !IN_NETHER(x) ? 100 : 0;   /* 0.9: a world saved in the rain opens in it */
@@ -1862,6 +1867,7 @@ static int step_sim(const SimIn *in)
         A.bed_wait = A.sim.has_bed;
     }
     for (i = 0; i < A.sim.ach_n; i++) earn(A.sim.ach[i]);   /* 0.9.3: last, so its toast shows */
+    if (A.sim.limited == EDGE_KIND_ISLAND) isle_after();   /* 1.9.9 */
     return 1;
 }
 
@@ -2321,8 +2327,10 @@ static void map_cross(Canvas *c, int x0, int y0, int nw, int nh, int scale, int3
     fill(c, px, py - 2, 1, 5, col); fill(c, px - 2, py - 1, 5, 1, col);
 }
 
+static int isle_at_beam(int32_t *x, int32_t *z);
 static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
 {
+    int32_t gx, gz;
     int32_t bx = fx_floor(A.sim.pl.x), bz = fx_floor(A.sim.pl.z);
     int nw = w / scale, nh = h / scale, i, j, t;
     int direct = x0 >= 0 && y0 >= 0 && x0 + nw * scale <= c->w && y0 + nh * scale <= c->h && !IN_NETHER(bx);
@@ -2369,6 +2377,7 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
     if (A.sim.has_grave) map_cross(c, x0, y0, nw, nh, scale, A.sim.grave_x - (bx - nw / 2), A.sim.grave_z - (bz - nh / 2), COL(24, 24, 26));   /* 1.8.4 */
     for (i = 0; i < ARROW_MAX; i++) if (A.sim.arrow[i].age && A.sim.arrow[i].from == ARROW_FLARE)   /* 1.9.8: a burning flare, in red */
         map_cross(c, x0, y0, nw, nh, scale, fx_floor(A.sim.arrow[i].x) - (bx - nw / 2), fx_floor(A.sim.arrow[i].z) - (bz - nh / 2), COL(31, 8, 5));
+    if (isle_at_beam(&gx, &gz)) map_cross(c, x0, y0, nw, nh, scale, gx - (bx - nw / 2), gz - (bz - nh / 2), COL(31, 28, 8));   /* 1.9.9: the stop picked on the tutorial's list */
     {   /* you: a white dot with a line the way you face */
         int cx = x0 + (nw / 2) * scale + scale / 2, cy = y0 + (nh / 2) * scale + scale / 2;
         fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
@@ -2961,6 +2970,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (A.sim.open == OPEN_CHEST && !open_menu && !(in->pressed & K_CRAFT) && move_lid_opening() && (A.lid_ms += ms) < 400)
         return;                                         /* 1.9.8: the lid goes up first */
     A.lid_ms = 0;
+    if (isle_leave()) return;                           /* 1.9.9 */
     if (A.sim.open == OPEN_SIGN) { open_craft = 0; open_menu = 0; set_state(ST_SIGN); return; }   /* 0.8: a sign to write on */
     if (open_menu) { checkpoint(); set_state(ST_PAUSE); }
     else if (open_craft) {
@@ -5652,12 +5662,13 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
         else if (button(bot, BX, 86, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
         else if (button(bot, BX, 114, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
         else if (button(bot, BX, 142, BW, 24, "Save and Quit")) leave_game();
-        else if (button(bot, BX, 170, BW / 2, 18, "Achievements")) set_state(ST_ACH);   /* 0.9.3 */
+        else if (button(bot, BX, 170, BW / 2, 18, gen_island(A.w.seed) ? "Things to do" : "Achievements")) set_state(ST_ACH);   /* 0.9.3; 1.9.9: the tutorial's list */
         else if (button(bot, BX + BW / 2 + 4, 170, BW / 2 - 4, 18, "Statistics")) { A.stat_page = 0; set_state(ST_STATS); }   /* 0.9.7 */
         break;
 
     case ST_ACH: {                                     /* 0.9.3: Beta's 16, two columns: earned bright, open grey, locked dark */
         int n = 0, cw = (bot->w - 8) / 2;
+        if (gen_island(A.w.seed)) { isle_list(bot, back); break; }   /* 1.9.9 */
         for (i = 0; i < ACH_COUNT; i++) n += (int)(A.ach >> i & 1);
         snprintf(buf, sizeof(buf), "Achievements %d / %d", n, ACH_COUNT);
         label(bot, 6, buf, COL(31, 31, 31));

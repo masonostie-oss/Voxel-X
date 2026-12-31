@@ -201,7 +201,7 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (!sim_bed_time(s)                               /* 0.9: or a thunderstorm */
         || (!inside && mob_monster_near(s, FXI(fx) + 2048, FXI(y), FXI(fz) + 2048, 8))) return SIM_EV_NO_SLEEP;
     s->sleeping = 1;
-    s->ambush = !inside && !IN_NETHER(x) && rules_sleep_ambush(s) && sim_rand(s) % 10 == 0;
+    s->ambush = !inside && !IN_NETHER(x) && s->limited != EDGE_KIND_ISLAND && rules_sleep_ambush(s) && sim_rand(s) % 10 == 0;
     s->sleep_from = s->time;                            /* 1.9.8 */
     s->say = inside ? SAY_SLEEP_SAFE : SAY_SLEEP_RISK;
     s->pl.x = FXI(fx) + 2048; s->pl.z = FXI(fz) + 2048; s->pl.y = FXI(y) + 2048 + 1024;   /* lying on the bed */

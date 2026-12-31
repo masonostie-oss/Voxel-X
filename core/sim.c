@@ -2131,6 +2131,8 @@ static void do_op(World *w, Sim *s, const SimIn *in)
     if (!a || !b || a == b || !a->count) return;
     if (s->open == OPEN_FURNACE && in->b == SLOT_C + FURN_OUT) return;   /* the output only empties */
     if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && b->count && b->item != a->item) return;   /* 0.8.2: nor swaps something in */
+    if (s->limited == EDGE_KIND_ISLAND && s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_COPPER_INGOT || (item_info(a->item) && item_info(a->item)->food)))
+        sim_achieve(s, a->item == I_COPPER_INGOT ? ACH_IRON : ACH_FISH);   /* 1.9.9: the tutorial's stops take any metal, any meal */
     if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_IRON_INGOT || a->item == I_COOKED_FISH))
         sim_achieve(s, a->item == I_IRON_INGOT ? ACH_IRON : ACH_FISH);   /* 0.9.3: taken out of the furnace, as in Beta */
     t = item_info(a->item);
@@ -3002,6 +3004,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     }
 
     ev |= sleep_tick(w, s, health0);                    /* 1.8.2 */
+    if (s->limited == EDGE_KIND_ISLAND) sim_island_tick(w, s, ev);   /* 1.9.9 */
     if (s->soft_hit) s->soft_hit--;
     s->ticks++;
     s->time++;
