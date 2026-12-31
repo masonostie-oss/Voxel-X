@@ -190,10 +190,10 @@ static void near_pal(const Few *pal, int pals, int i, int *who, int32_t *loss)
     }
 }
 
-int vxp_save(const char *path, const char *name, const char *by, int look, const Pack *p, char err[PACK_ERR])
+/* own, pal: PIC_COUNT of each; tex: the block pictures for the scene */
+static int save_with(Few *own, Few *pal, uint16_t (*tex)[256], const char *path, const char *name, const char *by, int look, const Pack *p, char err[PACK_ERR])
 {
-    static Few own[PIC_COUNT], pal[PIC_COUNT];
-    static uint16_t tex[T_COUNT][256], still_pal[256];
+    static uint16_t still_pal[256];
     static int16_t in[PIC_COUNT];                        /* each picture's palette */
     static int by_i[PIC_COUNT];
     static int32_t loss[PIC_COUNT];
@@ -271,5 +271,17 @@ int vxp_save(const char *path, const char *name, const char *by, int look, const
     if (!ok) { remove(tmp); return 0; }
     err[0] = 0;
     return 1;
+}
+
+int vxp_save(const char *path, const char *name, const char *by, int look, const Pack *p, char err[PACK_ERR])
+{
+    Few *own = (Few *)calloc(PIC_COUNT * 2, sizeof(*own));      /* from malloc: 340 KB that only this needs */
+    uint16_t (*tex)[256] = (uint16_t (*)[256])calloc(T_COUNT, sizeof(*tex));
+    int ok = 0;
+    snprintf(err, PACK_ERR, "There isn't enough memory");
+    if (own && tex) ok = save_with(own, own + PIC_COUNT, tex, path, name, by, look, p, err);
+    free(own);
+    free(tex);
+    return ok;
 }
 #endif
