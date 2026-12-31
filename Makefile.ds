@@ -33,8 +33,8 @@ build/ds$(TEST)/%.o: %.c $(wildcard core/*.h) $(wildcard ow-core/*.h) ow-core/pl
 build/ds$(TEST)/Voxel-X.elf: $(OBJ)
 	$(CC) $(OBJ) $(LDFLAGS) -o $@
 
-build/Voxel-X$(TEST).nds: build/ds$(TEST)/Voxel-X.elf plat/ds/icon.bmp
-	$(NDSTOOL) -c $@ -7 $(ARM7ELF) -9 $< -b plat/ds/icon.bmp "Voxel X$(TEST);v$(VERSION);Ostie Works"
+build/Voxel-X$(TEST).nds: build/ds$(TEST)/Voxel-X.elf plat/ds/icon.bmp plat/ds/files/retro.vxs
+	$(NDSTOOL) -c $@ -7 $(ARM7ELF) -9 $< -d plat/ds/files -b plat/ds/icon.bmp "Voxel X$(TEST);v$(VERSION);Ostie Works"
 
 clean:
 	rm -rf build/ds* build/Voxel-X*.nds

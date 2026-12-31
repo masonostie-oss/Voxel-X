@@ -63,6 +63,10 @@ Next are 1.9.7 (texture packs), 1.9.8 (new tools, bars, land and art) and 1.9.9 
   stylus drag looks around, tap the hotbar to choose a slot, the Items button opens your inventory,
   the Zoom button zooms in until you tap it again, and a tap on the map makes it bigger or hides it.
 
+- **Texture packs** (Settings, Graphics): Voxel X, Classic and Retro are in the game. Your own go in `packs`, next to `saves`: a
+  folder or a .zip each, or drop the .zip on the window. Starter pack makes one to draw over; Save for DSi makes the DSi's
+  copy, which goes in `voxel-x/packs` on its SD card.
+
 ## World folders
 Each world is a folder holding:
 - `world.meta`: name, seed, mode, and which versions can read it;
