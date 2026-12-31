@@ -2,14 +2,14 @@
 
 This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renamed Voxel-X for 0.3; on screen it is "Voxel X". The history sections (5, 6) keep the old names where they describe that time.
 
-Started 2026-12-15 for Mason (Ostie Works), updated for 0.8.3 on 2026-12-17. This is the hand-off document: what the project is, what exists, what has been proven, what is unfinished, and what to do next.
+Started 2026-12-15 for Mason (Ostie Works), status brought up to 1.9 on 2026-12-31. This is the hand-off document: what the project is, what exists, what has been proven and what is unfinished. Sections 1 to 3 and 7 are kept current, and section 4 marks its older parts. Sections 5, 6, 8, 9 and 12 are the record of how it got here, kept as they were written. What comes next is in [`CHANGELOG.md`](../CHANGELOG.md).
 
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, nine big releases, 2.0 to 10.0, each built through point versions (1.1 to 1.9, then 2.0), up to Minecraft Java 26.4 (see the plan doc).
-- **Current version**: 1.0, the first release, is on main (merged 2026-12-23) and on GitHub as release v1.0. 1.1 (fixes) is on main (merged 2026-12-24). Two-player co-op comes in 5.0.
+- **Current version**: 1.9 (speed) is on main (merged 2026-12-30). The last public release is v1.0 (2026-12-24); the next one is 2.0. Two-player co-op comes in 5.0.
 
-> Honest summary: the engine core, both front ends, menus, saving, survival and the 0.5 world all work and are tested on a PC, and GitHub builds and tests every push. Mason has played each version on his DSi and PC along the way (he said so on 2026-12-23); the play tests are his. What was never measured is listed in section 7 under "Not measured on hardware".
+> Honest summary: the engine core, both front ends, menus, saving, survival and all 44 lands work and are tested on a PC, and GitHub builds and tests every push. Mason has played each version on his DSi and PC along the way (he said so on 2026-12-23); the play tests are his. What was never measured is listed in section 7 under "Not measured on hardware".
 
 ---
 
@@ -29,7 +29,7 @@ Voxel-X/
   plat/ds/                   DSi front end (libnds) + icon
   tests/                     test_core.c, test_app.c
   tools/                     gen_tables.py, gen_icon.py, sync-ow-core.sh
-  docs/                      this guide, the original engine blueprint
+  docs/                      this guide, FEATURES.md (notes for each version), PROPOSED.md, the original engine blueprint
 ```
 
 `main` is always green: it builds with no warnings and every test passes. Work happens on a branch and is merged when Mason says so.
@@ -82,12 +82,15 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 | 1.4 | Building shapes: 98 blocks (20 stairs, 21 slabs, 15 walls, stone bricks, sandstones, red sand and sandstone, terracotta in 16 colours, podzol, coarse and rooted dirt, dirt path, stripped logs, iron bars, birch and spruce fences, 3 fence gates), upside-down stairs, axe strips and shovel makes paths; plain items from 512; DSi paintings before creatures | On main |
 | 1.4.1 | Gaps and extras: smooth stone from a furnace, gates on power, cracked shale, amethyst buds, glass panes, stairs that turn corners (worked out from neighbours, not stored), the tuff set, the stonecutter (recipes with table 2); recipes past 255 craftable (SimIn.craft 16 bits); STATE_MAX 2048 | On main (72a64aa) |
 | 1.5 | New woods: one wood table for six woods, bark, trapdoors and signs for all, terrain 8 trees (giant jungle, acacia, dark oak), vines, lily pads, cocoa, boats and chest boats, whole trees fall, pen guard, monster models, dungeon chest saplings, DSi trunk trim; REPLAY_VERSION 21 | On main (91802ac) |
-| 1.5.1 | What 1.5 left out: the wood picker in Craft, a knock per wood; swamp vines moved to 1.6 | On branch sweep-1.5 |
+| 1.5.1 | What 1.5 left out: the wood picker in Craft, a knock per wood; swamp vines moved to 1.6 | On main (3dbdce1) |
 | 1.6 | Deep ground: packed sections (1.6.1), tall new worlds -96 to 287 (1.6.2), terrain 9 with level plains, peaks to 240, shale and its ores, an ore table by depth, great caverns that never leak, fossils, big geodes and swamp vines (1.6.3), worn-out tools kept and repaired at the table, cave sounds, clouds at 192, the menu scene on new land (1.6.4); REPLAY_VERSION 22 | On main (8608767) |
 | 1.6.5 | What 1.6 left out: deep land made as you come near (a quarter less loading on new land, the same game either way), items and monsters kept in deep caves, monsters in caves under 2, the worn tool in the hand, fog in deep caves on PC; REPLAY_VERSION 23 | On main (ddcf7d8) |
 | 1.7 | Every land: terrain 10 with 44 lands (1.7.1, 1.7.2), their ground, spires, badlands gold and packed ice (1.7.3), 11 flowers, 6 two-block plants, spring plants, sweet berries and bamboo (1.7.4), giant spruces, fallen trees, ice spikes and boulders (1.7.5), powder snow, the Mossback Stag, wolf coats, swamp slimes, striped spiders, animals by land and the sound of each land (1.7.6); every land's DSi view fits; REPLAY_VERSION 24 | On main (ddcf7d8) |
-| 1.7.7 | What 1.7 left out: a bamboo stem drawn as one face a side, the Create map's colours for the new lands, the DSi check on all 44 lands | On branch sweep-1.7 |
-| 1.8 | Night life: animals that wait far away and herds (1.8.1), time that catches up, campfires, beds and a 5-second sleep (1.8.2), the Vampire, desert and snow monsters, closed rooms, World settings (1.8.3), graves, the compass, bats, the Frost Construct, igloos in terrain 11 (1.8.4) | On branch night-1.8 (holds 1.7.7) |
+| 1.7.7 | What 1.7 left out: a bamboo stem drawn as one face a side, the Create map's colours for the new lands, the DSi check on all 44 lands | On main |
+| 1.8 | Night life: animals that wait far away and herds (1.8.1), time that catches up, campfires, beds and a 5-second sleep (1.8.2), the Vampire, desert and snow monsters, closed rooms, World settings (1.8.3), graves, the compass, bats, the Frost Construct, igloos in terrain 11 (1.8.4) | On main |
+| 1.8.1 (fix) | Leaf litter and wildflowers no longer make their block look see-through | On main |
+| 1.8.5 | What 1.8 left out: the Vampire's glowing eyes, a bed in igloos | On main |
+| 1.9 | Speed: ready-made draw lists on the DSi, new land made in small steps, a spread-out autosave, one DSi profile at 24 blocks, Frame pace, Far pictures, Most frames and Small plants settings, no limit on chests and the rest, the speed test in Settings; DATA_VERSION 22. On a DSi at 24 blocks: walking 41 frames a second, running 50, flying 33 to 36 | On main (1d7dcda) |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---
@@ -100,12 +103,12 @@ make test
 ```
 Builds and runs the ow-core tests, `test_core` and `test_app` (app in PC layout and in DS two-screen layout). The lines to look for:
 ```
-power cuts: 467 kept the old state, 1 the new
-sim digest: BC917A5F
+power cuts: 382 kept the old state, 1 the new
+sim digest: D4177FCF
 gen 2 hash: FECF138B  (...)
 gen 3: birch 116, spruce 516, cane 252, clay 2100, pumpkin 21, lapis 2776, redstone 3709, mushrooms 1075
-DSi view, busiest spot: biomes 1355 (0.5 terrain 1352), classic 771; at 24 blocks view, biomes 667
-creatures 0.6: 513 dungeon rooms in 64x64 columns, night 0 animals 8 monsters, pig gave 1 porkchop
+DSi view, busiest spot: biomes 1320 (0.5 terrain 1320), classic 771; at 24 blocks view, biomes 647
+creatures 0.6: 513 dungeon rooms in 64x64 columns, night 0 animals 9 monsters, pig gave 0 porkchop
 self-check hash: 9D79E90B
 all core tests passed
 ALL APP TESTS PASSED (pc)
@@ -141,16 +144,17 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 **Shared code, thin platforms.** `core/` (engine) and `app/` (UI/game loop, draws into RGB555 canvases) are identical on both targets. `plat/win` and `plat/ds` only provide input, a clock, file locations and the 3D draw call.
 
 **World layout.**
-- Sections are 16x16x16 blocks. A column is 8 sections (height 0..127, sea level 63).
+- Sections are 16x16x16 blocks. A column is 24 sections in worlds made since 1.6 (height -96 to 287) and 8 in older ones (0 to 127). Sea level is 63.
+- A section's blocks are kept packed: one value, 4 bits, 8 bits or 16 bits a block (`core/section.c`, 1.6.1).
 - Whole columns are loaded around the player in a square window; the column slots are a ring buffer (toroidal), so moving does not shuffle memory.
 - All world memory is one block sized by `world_mem_size(radius, chunks)`, allocated once. No allocation during play.
-- Terrain generation is *order-independent* (`GEN_VERSION 1`): the same seed gives the same blocks whatever order columns load. It is "Beta-like" (own integer noise), **not** identical to real Beta 1.7.3 seeds, by decision.
+- Terrain generation is *order-independent* (`GEN_VERSION` 11 since 1.8.4; each world keeps the version it was made with): the same seed gives the same blocks whatever order columns load. It is "Beta-like" (own integer noise), **not** identical to real Beta 1.7.3 seeds, by decision.
 
 **Meshing.** Greedy meshing into 8-byte quads `{x,y,z,w,h,face,tex,light}` kept in a pool of fixed-size chunks. Light is flood-filled (sky + block light, BFS) and updated incrementally on edits.
 
-**Blocks (M4.1).** Block ids are `bid_t` = 16 bits. `BLOCKS[]` is a registry with display name, modern-style id name (`"oak_log"`, `"grass_block"`), properties (`axis=x`), per-face textures, solid/opaque/emission, and the dropped block. Ids below `B_COUNT` are the default state of each block and never change. Variant states (currently `oak_log[axis=x]` and `[axis=z]`) are appended at startup. `state_name()` and `state_from_name()` convert between ids and stable names, which is what the new save format uses instead of raw ids.
+**Blocks (M4.1).** Block ids are `bid_t` = 16 bits. `BLOCKS[]` is a registry with display name, modern-style id name (`"oak_log"`, `"grass_block"`), properties (`axis=x`), per-face textures, solid/opaque/emission, and the dropped block. Ids below `B_COUNT` are the default state of each block and never change. Variant states (such as `oak_log[axis=x]`) are appended at startup. `state_name()` and `state_from_name()` convert between ids and stable names, which is what the new save format uses instead of raw ids.
 
-**Simulation step (M4.2).** `core/sim.c`. One tick = 50 ms (20 per second). `sim_step(world, sim, &SimIn)` is the **only** code that changes game state. `SimIn` is 12 bytes: move axes, jump/sneak, buttons held, buttons pressed since last tick, hotbar slot, craft request, yaw, pitch. Because everything a tick needs is in `SimIn`:
+**Simulation step (M4.2).** `core/sim.c`. One tick = 50 ms (20 per second). `sim_step(world, sim, &SimIn)` is the **only** code that changes game state. `SimIn` is 16 bytes in a replay: move axes, jump/sneak, buttons held, buttons pressed since last tick, hotbar slot, craft request, yaw, pitch. Because everything a tick needs is in `SimIn`:
 - a recording of the `SimIn` stream plus the start state reproduces a game exactly, on any platform and any view radius (tested at radius 1, 2 and 4);
 - if the terrain around the player is not loaded yet, the tick does nothing and reports a stall, so streaming speed can never change the outcome.
 `core/replay.c` writes and reads `.orp` replay files (start state, 64-tick blocks, trailer with tick count, final digest and CRC). A cut-off recording still replays up to its last full block.
@@ -159,11 +163,11 @@ Controls are in `README.md`. Short version: PC is WASD + mouse; DS is D-pad, A j
 - Windows: OpenGL 1.1 fixed pipeline from the quad pool.
 - DS: the hardware holds 6,144 vertices a frame, about 1,536 squares (its 2,048 polygon count does not bind first), one 16x16 texture per tex id, so greedy-merged quads rely on whole-texture repeat. View distance and mob count are limited by this, not by RAM.
 
-**Saving (v1, what ships).** `world.meta` (48 bytes, "OVW1") plus one append-only `save.oww` log of CRC-protected records (SECTION, PLAYER, COMMIT, RLE one byte per cell). Everything after the last COMMIT is ignored, so a power cut loses at most the checkpoint being written. Compaction goes through `save.tmp`/`save.bak`. Newer-build worlds open read-only; damaged sections are reported (toast) instead of silently regenerated.
+**Saving (v1, history; section 6 has v2, which ships since 0.3).** `world.meta` (48 bytes, "OVW1") plus one append-only `save.oww` log of CRC-protected records (SECTION, PLAYER, COMMIT, RLE one byte per cell). Everything after the last COMMIT is ignored, so a power cut loses at most the checkpoint being written. Compaction goes through `save.tmp`/`save.bak`. Newer-build worlds open read-only; damaged sections are reported (toast) instead of silently regenerated.
 
 **Determinism checks.**
 - `core_check()`: 600 scripted ticks with digging/building, hashed. PC gives **9D79E90B** (0.7.3: Beta-style walking changed it; it was F6CF6C72 from M4.1 through 0.7.2, matched by the DS emulator). The new value is not yet checked on DSi.
-- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **85BD1238** at every view radius (1.1; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
+- `sim_selftest()`: 800 scripted ticks through `sim_step`. PC gives **D4177FCF** at every view radius (1.8 and 1.9; the number changes whenever the scripted run or the block list changes). Mason reported the 0.3 parity check passing on his hardware.
 - Settings > Parity check (from the title screen) shows both.
 
 ---
@@ -211,11 +215,13 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 - Damaged region: if a record is cut short, sections in that region that are missing report as **damaged** (toast) rather than silently regenerating.
 
 ### 6.3 State of the code
+*(The draft as it was before 0.3. It is finished, compiled and tested since.)*
 - `wip/save-v2/save.c.wip` is the complete new `core/save.c` (about 810 lines). `wip/save-v2/core.h.wip` is the matching `core/core.h` (identical to the green one plus the v2 declarations for `Save`, `Region`, etc.).
 - **It has never been compiled or run.** Expect typos and logic bugs. Treat it as a careful draft.
 - The `Save` struct grows to roughly 350 KB (4 cached regions at about 84 KB each, plus the level table). Fine on PC and DSi; tight on original-DS mode.
 
 ### 6.4 Exactly what remains for M4.3
+*(All done in 0.3.)*
 1. Copy the two `.wip` files over `core/save.c` and `core/core.h`; compile with `-Wall -Wextra -Wconversion`; fix.
 2. **Rewrite `test_save` in `tests/test_core.c`.** The current test pokes at v1 internals (`s.e[]`, `s.n`, `s.end`, `save.oww` byte offsets). New tests needed:
    - round trip incl. player/inventory; variant states survive (`oak_log[axis=x]`);
@@ -236,7 +242,7 @@ v1 has a hard cap of 4,096 saved sections (a long game hits it, and the error me
 ### 6.5 Known limits of the v2 design (accepted for now)
 - Opening a region scans its whole file once (a short hitch when crossing into a new region on a slow SD card). Fix later by writing an index record at compaction.
 - Up to 4 regions cached, so the loaded view must stay within 32 columns (view radius up to 15). The current maximum is 11.
-- At most 1,024 regions per world and 1,024 "unknown" records per region. Hitting the second makes the world read-only for the session rather than risk data loss.
+- At most 1,024 "unknown" records per region (the limit of 1,024 regions went away in 1.2.3). Hitting it makes the world read-only for the session rather than risk data loss.
 - Section lookup opens the region file each time (same as v1). A cached file handle would speed up world load on the DSi.
 
 ---
@@ -277,7 +283,7 @@ the instructions of the functions Voxel X defines, over the run's 3,793 frames. 
 Mason plays every version on a DSi and a PC. These specific checks were never measured or reported:
 - Real SD-card power-cut durability, and the DSi power button or lid closing mid-save.
 - Both check numbers (Settings > Parity check) taken on a DSi since 0.3.
-- DSi frame times and column load times.
+- Column load times on a DSi. (Frame times are measured now: Settings > Speed test, since 1.9.)
 - A 10-minute replay run (gate G5). Since 0.7.5 it can be checked on the machine itself: record in a fresh world, then Title > Check replay.
 
 ---
@@ -639,6 +645,8 @@ Taller worlds, modern blocks and mechanics. The v2 format already stores names a
 
 ## 9. Needs fleshing out (feature gap vs Beta 1.7.3)
 
+> History: this was the gap at 0.9.4. Everything here was closed by 1.0.
+
 The Beta 1.7.3 list below is from memory and **must be checked against a reference at each milestone**.
 
 **Exists in 0.7.1:** biomes, caves, ores (coal, iron, gold, diamond, lapis, redstone), oak, birch and spruce trees, plants, sugar cane, pumpkins, mushrooms, clay, thin snow, ice; pigs, cows, sheep, chickens, squid, wolves (taming), zombies, skeletons, creepers, spiders (bee sized and calm until hit since 0.7.3), slimes, path finding, shears, eggs, milk, saddles and riding, fighting, bow and arrows, dungeons with spawners and loot; flowing water and lava (toward drops), falling sand and gravel, buckets; 36-slot inventory, tools by tier with wear and mining speed, drops, crafting table recipes, furnace and smelting, chests; health, fall damage, drowning, lava and cactus damage, hunger and regen; day/night; slabs, stairs, doors; items on the ground; torches, redstone wiring, levers, buttons, plates, repeaters, pistons; portals and the Nether, ghasts and zombie pigmen; saplings and tree growth, leaf decay, iron door, stone and sandstone slabs, jack o'lanterns, ore blocks, paper, sugar, mushroom stew, bricks from clay, snowballs, armor; creative mode; autosave; New World / My Worlds / Import Save / Settings.
@@ -662,7 +670,7 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 | Names | Game: Voxel X (repo Voxel-X), was OstieCraft up to 0.2. Shared engine: ow-core. |
 | Target | 1.0 = Beta 1.7.3 features and behaviour on PC and DSi; DSi only, not the original DS |
 | New terrain | Added as a new generator version; old versions stay unchanged and selectable |
-| DSi view | In-game setting: 32 blocks (default) or 24, drawn round with fog (0.7.6) |
+| DSi view | 24 blocks, drawn round with fog, the same on every DSi (1.9; it was a setting of 32 or 24 from 0.7.6) |
 | Settings | One shared list: the PC gets the full set, the DSi a trimmed set, later ports a sensible subset (Mason, 0.7.4) |
 | Work flow | Each version on a branch, merged when Mason says; long play tests are his to do or skip |
 | Seed/terrain | "Beta-like, not identical": own integer generator; seeds do not match real Beta |
@@ -677,11 +685,13 @@ The Beta 1.7.3 list below is from memory and **must be checked against a referen
 
 - The DSi's limit of about 1,536 squares a frame (6,144 vertices) caps view distance and how many mobs can be seen. **Mechanics parity with Beta is realistic; draw-distance and visual parity are not.**
 - "Best of modern Java and Bedrock" is a long road; each step is gated by tests so the project does not rot.
-- The code is developed and tested in a sandbox, and Mason plays each version on a real DSi and PC. Performance numbers measured only in the sandbox (about 30 fps) are **estimates**.
+- The code is developed and tested in a sandbox, and Mason plays each version on a real DSi and PC. Performance numbers measured only in the sandbox are **estimates**; the speed test in Settings gives the real ones.
 
 ---
 
 ## 12. Suggested order for the next session
+
+> History: this was the order after 0.9.1. What comes next is in [`CHANGELOG.md`](../CHANGELOG.md) (Planned).
 
 1. 0.9.1 is on main (merged 2026-12-17). Mason's road to 1.0: 0.9.2 controller and touch polish, 0.9.3 every leftover from 0.1 to 0.9 (missing features, blocks, bugs), 0.9.4 a DSi speed pass, then a whole-project review that decides between a 0.9.5 and the 1.0 release. The Beta design calls in the 0.8.3 and 0.9 sections are his to decide. Listen with `make sounds`, and check 0.9 and 0.9.1 in melonDS or on a DSi.
 2. Then sweep 0.3 to 0.9.1 for anything open, and ask Mason before 1.0.
