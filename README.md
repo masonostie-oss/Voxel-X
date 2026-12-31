@@ -1,24 +1,26 @@
 # Voxel X
 
 **A block-building game that runs the same world on a Windows PC and a Nintendo DSi.**
-Version 1.9.8 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
+Version 2.0 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
 
 [![build](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml/badge.svg)](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml)
-![version](https://img.shields.io/badge/version-1.9.8-green)
+![version](https://img.shields.io/badge/version-2.0-green)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Nintendo%20DSi-lightgrey)
 
 <p align="center">
   <img src="docs/img/title.png" width="49%" alt="The title screen over a river valley at sunrise">
-  <img src="docs/img/gameplay.png" width="49%" alt="Playing in a meadow under snowy mountains, with a ruined tower, sheep and cows, the map, bars for health and food, and the hotbar">
+  <img src="docs/img/gameplay.png" width="49%" alt="Playing in a meadow under snowy mountains, with a ruined tower, sheep and cows, a tungsten sword in hand, the map, bars for health and food, and the hotbar">
   <img src="docs/img/mountains.png" width="32%" alt="A snowy mountain range behind a slope of spruce trees">
   <img src="docs/img/dungeon.png" width="32%" alt="A mossy stone dungeon with a flooded floor, a chest and a Zombie">
   <img src="docs/img/inventory.png" width="32%" alt="The bag, with tungsten armor worn and quick recipes below">
   <img src="docs/img/animals.png" width="32%" alt="A cow, a sheep, a pig, a chicken and a wolf in tall grass">
   <img src="docs/img/monsters.png" width="32%" alt="A Skeleton, a Zombie and a Vampire at dusk">
   <img src="docs/img/ashlands.png" width="32%" alt="A hooded Ghost over a lake of lava in the Ashlands">
+  <img src="docs/img/chests.png" width="32%" alt="A chest, a large chest and a furnace in the grass">
+  <img src="docs/img/lands.png" width="66%" alt="Twelve of the lands: meadow, jungle, savanna, desert, badlands, swamp, dark forest, autumn forest, ice spikes, highland crags, snowy taiga and a mushroom island">
 </p>
-<p align="center"><sub>The Windows version of 1.9.8.</sub></p>
+<p align="center"><sub>The Windows version of 2.0.</sub></p>
 
 <p align="center">
   <img src="docs/img/dsi-gameplay.png" width="24%" alt="The DSi version: the same meadow on the top screen, the map, buttons and hotbar on the touch screen">
@@ -26,7 +28,7 @@ Version 1.9.8 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was call
   <img src="docs/img/dsi-ash.png" width="24%" alt="The DSi version in the Ashlands">
   <img src="docs/img/dsi-inventory.png" width="24%" alt="The DSi version's bag on the top screen and its recipes on the touch screen">
 </p>
-<p align="center"><sub>The Nintendo DSi version of 1.9.8, both screens, in the same worlds.<br>These pictures are drawn on a PC: the first set by the Windows version's own drawing code, the second by a stand-in DSi in <a href="https://github.com/masonostie-oss/Studio-X">Studio X</a>. Every texture and sound is made in code.</sub></p>
+<p align="center"><sub>The Nintendo DSi version of 2.0, both screens, in the same worlds.<br>These pictures are drawn on a PC: the first set by the Windows version's own drawing code, the second by a stand-in DSi in <a href="https://github.com/masonostie-oss/Studio-X">Studio X</a>. Every texture and sound is made in code.</sub></p>
 
 <!-- PASTE-IN: a photo or short clip of it running on a real DSi, and your YouTube video link. -->
 
@@ -50,7 +52,7 @@ What changed in each version, and what is planned: [`CHANGELOG.md`](CHANGELOG.md
 
 ## Status
 
-Voxel X 1.9.8 is the latest version. Every Beta 1.7.3 block, item, creature and system is in, and much that Beta never had.
+Voxel X 2.0 is the latest version. Every Beta 1.7.3 block, item, creature and system is in, and much that Beta never had.
 The big steps since 1.0:
 
 - **1.2 to 1.5:** our own names, a sharper PC, new item screens, new stones, ores, woods and building shapes.
@@ -59,10 +61,11 @@ The big steps since 1.0:
 - **1.9, speed:** about twice as quick on foot on the DSi. 1.9.7 adds texture packs.
 - **1.9.8, the rebuild:** new tools, armor, bars, land, places and art, painted creatures, and water, doors and chests that move.
 - **1.9.9, the tutorial:** hints in Settings, and a small island that teaches the basics.
+- **2.0:** tools that face the right way in your hand, new chests, a death screen, and a "What's new" page on the title screen.
 
-The Windows build compiles with no warnings and `make test` passes; each version has been played on a real DSi and PC along the way.
+The Windows build compiles with no warnings and `make test` passes; the versions up to 1.9.8 have been played on a real DSi and PC along the way.
 
-Next is 2.0; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
+Next is 2.1, Copper Wire, and a PC version that is no longer held to a DSi's limits; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
 
 ## Documentation
 
@@ -103,7 +106,7 @@ new one, never a mix.
 
 **Which worlds open:**
 - **Made in 1.9.8 or later:** they open in that version and every later one.
-- **Made before 1.9.8:** they don't open in 1.9.8, because too many of the rules changed. They stay in your list, marked as from an
+- **Made before 1.9.8:** they don't open in 1.9.8 or later, because too many of the rules changed. They stay in your list, marked as from an
   older version, and nothing in them is changed. They still open in the version you last played them in. The same goes for replays.
 - **From a newer version than yours:** they open read-only, or not at all, with a message saying a newer version is needed.
 
@@ -117,7 +120,7 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - `make -C ow-core` builds and tests ow-core on its own.
 - `make windows` needs `x86_64-w64-mingw32-gcc`.
 - `make -f Makefile.ds BLOCKSDS=/path/to/blocksds` needs BlocksDS (see the Makefile header).
-- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim 691A7E23` in 1.9.8, `D4177FCF` in 1.8 to 1.9.7, `6B2F6940` in 1.7, `48F49275` in 1.6 and 1.6.5, `55FF4030` in 1.5 and 1.5.1, `4208B6E8` in 1.4.1, `06EEEA0A` in 1.4, `722D02C0` in 1.3 to 1.3.2, `85BD1238` from 1.1 to 1.2.5; it changes whenever blocks or the scripted run change). Both must be identical on every machine; if either differs, the machines no longer agree.
+- Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim 691A7E23` since 1.9.8, `D4177FCF` in 1.8 to 1.9.7, `6B2F6940` in 1.7, `48F49275` in 1.6 and 1.6.5, `55FF4030` in 1.5 and 1.5.1, `4208B6E8` in 1.4.1, `06EEEA0A` in 1.4, `722D02C0` in 1.3 to 1.3.2, `85BD1238` from 1.1 to 1.2.5; it changes whenever blocks or the scripted run change). Both must be identical on every machine; if either differs, the machines no longer agree.
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
 ## ow-core

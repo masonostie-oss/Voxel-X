@@ -206,6 +206,7 @@ int  app_focus(void);                 /* 0.9.2: for the tests: the focused widge
 int  app_focus_slot(void);            /* 0.9.2: for the tests: the inventory slot that has focus, -1 none */
 int  app_item_listed(item_t it);      /* 1.2.5: for the tests: the item screens' list holds it */
 int  app_item_shown(void);            /* 1.2.5: for the tests: the thing whose needs the Craft tab shows, 0 none */
+int  app_news(int page, int line, char *out, size_t max);   /* 2.0: a line of What's new; 0: none, -1: its picture is no item */
 int  app_uses_line(char *buf, size_t n);          /* 1.3: the held tool's "left: 120/250" beside the DSi's small map, 0 if none */
 int  app_text_clipped(const char **last);   /* 0.9.4: for the tests: text drawn past a screen's edge so far, and the last one */
 

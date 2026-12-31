@@ -3,6 +3,10 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); known problems are in the [project guide](Voxel-X_Project_Guide.md), and the plan is in the [change log](../CHANGELOG.md).
 
+## Voxel X 2.0, what's new
+- **The page** (`ST_NEWS`, app/news_page.h, part of app.c): `NEWS` has a picture, a title and four lines of up to 38 letters for each page, with the button words of app/hints_page.h. It never tells what the tutorial island keeps for you to find. Nothing is saved, and it doesn't come up by itself.
+- **Checks:** `test_news20` in test_app: each page's picture is an item, all of it fits both screens, it goes round, and Back leads to the title.
+
 ## Voxel X 2.0, looks
 - **Held things** (app/held.c): `HOLDS` has a row for each kind (pick, shovel, saw, sword, bow, rod, shears, upright, thing, block): the grip on its picture, its turn, and its place in your view and on your arm. `held_shape(item, place)` gives the faces for your view, your body, the ground and a drawn bow, kept until the item changes; both platforms only draw them. The PC makes pictures solid. `body_rod_tip` is where the fishing line starts. A tool's picture has its handle at the lower left and its working side at the lower right, a bow its wood there: test_app checks it in every look.
 - **Chests** (`SHAPE_CHEST`, core/mesh.c): 14 sixteenths each way, not opaque. `chest_box` is the one box for bumping, standing, aiming, outline and cracks, and reaches the cell's edge toward the other half (`chest_pair`). Mesh quads with a chest's picture and `QUAD_FINE` go through `chest_corners`, not `quad_corners`; the upper bits of `face` say which half and part. A chest's picture shows dots 1 to 14 (sides 2 down), and dots 5 to 11 must be plain: they run on where two halves meet. The latch is five faces on the PC, one on the DSi. REPLAY_VERSION 32.

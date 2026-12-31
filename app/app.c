@@ -24,7 +24,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.9.9"
+#define VERSION "2.0"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -35,7 +35,7 @@ enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_UNLIMIT,
        ST_RULES,
        ST_SPEEDTEST,
-       ST_PACKS, ST_DEAD };                              /* 1.9.7: texture packs; 2.0: the death screen */                                 /* 1.9: the speed test's results */                                     /* 1.2.3: make a Limited world Unlimited */                            /* 1.2.x: your profile; the DSi's keyboard for a name or a seed */                                       /* 0.9.7: statistics */
+       ST_PACKS, ST_DEAD, ST_NEWS };                     /* 1.9.7: texture packs; 2.0: the death screen, what's new */
 
 #define MAX_ENTRIES 96
 #define PACK_FILE_MOST 96               /* 1.9.7: a pack's file name, at most */
@@ -3887,11 +3887,12 @@ int app_item_shown(void) { return A.state == ST_CRAFT ? V.shown : 0; }
 static void title_art(Canvas *top)
 {
     static const signed char ROUND[8][2] = { { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 }, { 3, 3 }, { -2, 2 }, { 2, -2 }, { -2, -2 } };
-    int y = A.p.is_ds ? 34 : 12, x = (top->w - text_w(TITLE, 3)) / 2, k, i;
+    int y = A.p.is_ds ? 34 : 8, x = (top->w - text_w(TITLE, 3)) / 2, k, i;
     for (k = 0; k < 8; k++) for (i = 0; TITLE[i]; i++)      /* 1.2: a dark edge all round, to stand out from the scene */
         glyph(top, x + i * 18 + ROUND[k][0], y + ROUND[k][1], TITLE[i], COL(2, 3, 3), 3);
     for (i = 0; TITLE[i]; i++) glyph(top, x + i * 18, y, TITLE[i], COL(20, 29, 14), 3);
     if (A.p.is_ds) label(top, y + 38, "Ostie Works  v" VERSION, COL(24, 24, 24));
+    else label(top, y + 29, "Ostie Works  v" VERSION, COL(24, 24, 24));   /* 2.0: under the name here too */
 }
 
 /* ---- 0.7.6 settings: category tabs down the left, the chosen category's settings on the right.
@@ -4198,6 +4199,7 @@ static void pad_panel(Canvas *c, int ox, int row)
 }
 
 #include "hints_page.h"
+#include "news_page.h"
 static void packs_open(void);                          /* 1.9.7: pack_page.h */
 static const char *pack_label(void);
 static void settings_screen(Canvas *bot, int back)
@@ -4940,7 +4942,8 @@ static int title_screen(Canvas *top, Canvas *bot)
         set_state(ST_PROFILE);
         return 1;
     }
-    if (!ds) label_at(bot, bot->w - 8 - text_w("Ostie Works v" VERSION, 1), 174, "Ostie Works v" VERSION, COL(24, 24, 24));
+    w = text_w("What's new", 1) + 14;
+    if (button(bot, bot->w - 4 - w, 166, w, 22, "What's new")) { news_page = 0; set_state(ST_NEWS); return 1; }
     return 1;
 }
 
@@ -5749,6 +5752,7 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
 
     case ST_NEW: new_screen(in, top, bot, back); break;
     case ST_PROFILE: profile_screen(in, top, bot); break;
+    case ST_NEWS: news_screen(top, bot, back); break;
     case ST_TYPE: type_screen(in, top, bot); break;
     case ST_WORLDS: worlds_screen(bot, back); break;
 

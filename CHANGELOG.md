@@ -4,7 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### Looks for 2.0 (2026-12-31)
+### 2.0, Tall Lands (2026-12-31)
+The first full release since 1.0, with everything from 1.1 to 1.9.9 below in it: the new land, tools and armor, bars of 100, texture packs, a faster DSi and a tutorial. New since 1.9.9:
+
+**What's new**
+- **A "What's new" page** on the title screen, at the bottom right: eight short pages on what came since 1.0. On the DSi each page's picture fills the top screen.
+- On the PC, the version now stands under the game's name, as on the DSi.
+
 **What you hold**
 - **Tools and weapons face the right way:** a pickaxe's point, a shovel's and a sword's tip and a saw's teeth lead, and your hand closes on the handle, in your own view and on you seen from outside, on both machines.
 - **The bow** stands up with its wood ahead and its string toward you, at rest and drawn. The fishing line leaves from the rod's tip.
@@ -14,7 +20,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **A little smaller than a block,** with thin edges, iron corners and a latch that stands out, in all three looks. You see what is behind one, light goes round it, and you can walk up to its side and stand on its lid.
 - **A large chest is one long chest,** with one latch and one lid.
 
-### Small fixes for 2.0 (2026-12-31)
+**Small fixes**
 - **A death screen:** what got you, where your things are ("Your things are safe in a grave, at 220, 99, 8, 20 blocks east of your bed"), and Respawn or Save and Quit. The place you fell stays in view behind it, and the buttons wait a moment, so a press meant for the fight doesn't choose for you.
 - **Resume is at the top** of the pause menu.
 - **Every grave shows on the map,** the newest brightest, not the newest alone.
@@ -486,10 +492,7 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 
 Everything below is planned and can change. The full list, with a tick for what's done, is the To add tab of the Voxel X plan doc.
 
-### On the way to 2.0
-- **2.0:** the release, with all of 1.1 to 1.9.9 in it and a last round of small fixes.
-
-Worlds made before 1.9.8 aren't converted. They stay where they are, untouched, and the list of worlds says they come from an older version. Worlds made in 2.0 or later open in every version after it.
+Worlds made in 2.0 or later will open in every version after it. Worlds from before 1.9.8 aren't converted: they stay where they are, untouched, and the list of worlds says they come from an older version.
 
 ### The PC upgrade, after 2.0
 One engine for both machines, with a list of limits for each, so the PC is no longer held to what a DSi can do. The DSi plays as it does now. The steps get their own version numbers when each one starts.

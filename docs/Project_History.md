@@ -61,6 +61,8 @@ For what each version changed, read the [change log](../CHANGELOG.md); for the i
 | 1.9 | Speed: ready-made draw lists on the DSi, new land made in small steps, a spread-out autosave, one DSi profile at 24 blocks, Frame pace, Far pictures, Most frames and Small plants settings, no limit on chests and the rest, the speed test in Settings; DATA_VERSION 22. On a DSi at 24 blocks: walking 41 frames a second, running 50, flying 33 to 36 | On main (1d7dcda) |
 | 1.9.7 | Texture packs: the Voxel X, Classic and Retro looks, your own packs from a folder or a .zip, a starter pack, Save for DSi | On main (ff7a3a4) |
 | 1.9.8 | The rebuild: five materials, bars of 100, terrain 12, small places and six dungeons, painted and moving creatures, things that move, new art, room for 4,096 kinds, faults of block games fixed; DATA_VERSION 24, REPLAY_VERSION 30 | On main (446b23b) |
+| 1.9.9 | The tutorial: a Tutorial tab in Settings and the Ostie Works island, a map of its own | On main (015e8d8) |
+| 2.0 | Tall Lands, the second public release: a death screen and other small fixes, tools that face the right way, new chests, the What's new page; REPLAY_VERSION 31 | Release |
 | Real DSi / Windows runs | Mason plays each version on his DSi and PC | Ongoing |
 
 ---

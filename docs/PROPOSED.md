@@ -32,9 +32,9 @@ Settled since, on Dec 25: the newest bed or campfire you used wins; a campfire p
 
 Settled since this list was written: 1 is built in 1.8 as suggested, and 3 is decided (Dec 30: no respawn anchor, campfires set your spawn in every realm).
 
-1. **The wake-up hit.** *(suggested)* it can never be the one that kills you. Open.
+1. **The wake-up hit.** It can never be the one that kills you. Built in 1.8.
 2. **Beds in the Ashlands and End.** Decided December 30: they don't explode anywhere; they set your spawn and let you sleep in every realm. Built in 1.9.8.
-3. **A soul campfire versus Minecraft's respawn anchor.** Open, for 4.0.
+3. **A soul campfire versus Minecraft's respawn anchor.** Decided December 30: no respawn anchor; campfires set your spawn in every realm.
 4. **A campfire that goes out.** Decided: only flowing water puts it out; rain never does. Your spawn stays until the block is broken. Built in 1.8.
 5. **Catching up overnight.** Built in 1.8: furnaces, crops and ageing catch up by the time that passed; redstone and creatures are not sped up.
 6. **Sprint feel.** Settled for now in 1.1 by a slightly higher cost, with no lockout.

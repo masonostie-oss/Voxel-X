@@ -3447,6 +3447,44 @@ static void die20(Sim *s)                             /* and the screen that fol
     for (i = 0; i < 12 && app_wants_mouse(); i++) frame(NULL);
     CHECK(!app_wants_mouse());
 }
+/* 2.0: What's new, from the title screen: every page fits, its picture is an item, it goes round, and nothing in it tells what
+ * the tutorial island keeps */
+static void test_news20(const Platform *p)
+{
+    static const char *const HUSH[] = { "secret", "door open", "big door", "ring of", "stone with", "eleven" };
+    static uint16_t was[2][256 * 192];
+    const char *cl;
+    char b[80];
+    int i, j, k, n, c0, w;
+    app_init(p);
+    for (i = 0; i < 3; i++) frame(NULL);
+    dump(is_ds ? "build/t_app/title20ds.raw" : "build/t_app/title20.raw", is_ds ? bot_px : top_px);
+    tap(226, 176);
+    c0 = app_text_clipped(&cl);
+    for (n = 0; app_news(n, 0, b, sizeof(b)); n++) {
+        for (i = 0; (k = app_news(n, i, b, sizeof(b))) != 0; i++) {
+            CHECK(k == 1 && b[0] && strlen(b) <= 38 && !strchr(b, '{') && !strchr(b, '?'));
+            for (j = 0; j < 6; j++) CHECK(!strstr(b, HUSH[j]));
+        }
+        frame(NULL);
+        if (is_ds) memcpy(was[1], top_px, sizeof(was[1]));
+        if (n == 0) memcpy(was[0], is_ds ? bot_px : top_px, sizeof(was[0]));
+        snprintf(b, sizeof(b), "build/t_app/news20%s%d.raw", is_ds ? "ds" : "", n);
+        dump(b, is_ds ? bot_px : top_px);
+        tap(230, 174);                                  /* > */
+    }
+    frame(NULL);
+    w = is_ds ? differ(was[0], bot_px, 0, 40, 256, 160) : differ(was[0], top_px, 0, 40, 256, 160);
+    CHECK(n == 8 && !w && app_text_clipped(&cl) == c0);     /* round again to the first page, and all of it on the screen */
+    press(K_BACK);
+    frame(NULL);
+    memcpy(was[0], is_ds ? bot_px : top_px, sizeof(was[0]));   /* the title again: Settings opens from it */
+    tap_settings();
+    CHECK(differ(was[0], is_ds ? bot_px : top_px, 0, 20, 60, 150));
+    settings_back();
+    printf("  what's new ok: %d pages\n", n);
+}
+
 static void test_small20_app(const Platform *p)
 {
     static uint16_t was[256 * 192];
@@ -4188,6 +4226,7 @@ int main(int argc, char **argv)
     test_menus12(&p);                                /* 1.2, the new menus */
     test_bars198_app(&p);                            /* 1.9.8 */
     test_small20_app(&p);                            /* 2.0 */
+    test_news20(&p);                                 /* 2.0 */
     test_island199_app(&p);                          /* 1.9.9 */
     if (is_ds) test_speedtest19(&p);                 /* 1.9 */
     if (!is_ds) test_sharp132();                     /* 1.3.2 */
