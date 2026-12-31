@@ -310,7 +310,7 @@ static int save_with(Few *own, Few *pal, uint16_t (*tex)[256], const char *path,
     if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) { free(d); return 0; }
     f = fopen(tmp, "wb");                                /* whole or not at all */
     ok = f && fwrite(d, 1, len, f) == len;
-    if (f && fclose(f)) ok = 0;
+    if (f && !ow_flush_close(f)) ok = 0;                 /* 1.9.8: on the card before it takes the old one's place */
     free(d);
     if (ok) { remove(path); ok = !rename(tmp, path); }
     if (!ok) { remove(tmp); return 0; }

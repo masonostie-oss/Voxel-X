@@ -797,16 +797,18 @@ static void import_world(const char *src)
     if (MKDIR(dst)) { message(ST_PLAY, "Could not create the folder", "Is the card full?", ""); return; }
     /* a world is world.meta, level.oww and one r.<x>.<z>.orr per region, plus any .tmp/.bak
      * left by an interrupted compaction (save_open settles those in the copy) */
-    d = opendir(src);
-    if (!d) ok = 0;
-    while (ok && (e = readdir(d)) != NULL) {
-        if (!save_is_world_file(e->d_name)) continue;
-        path_join(a, sizeof(a), src, e->d_name);
-        path_join(b, sizeof(b), dst, e->d_name);
-        if (copy_file(a, b) <= 0) ok = 0;
-        else copied++;
+    for (i = 0; ok && i < 2; i++) {                     /* 1.9.8: world.meta last, so a copy cut short isn't in the list as a whole world */
+        d = opendir(src);
+        if (!d) ok = 0;
+        while (ok && (e = readdir(d)) != NULL) {
+            if (!save_is_world_file(e->d_name) || (strncmp(e->d_name, "world.", 6) == 0) != (i == 1)) continue;
+            path_join(a, sizeof(a), src, e->d_name);
+            path_join(b, sizeof(b), dst, e->d_name);
+            if (copy_file(a, b) <= 0) ok = 0;
+            else copied++;
+        }
+        if (d) closedir(d);
     }
-    if (d) closedir(d);
     if (!ok || !copied) {
         remove_world_files(dst);
         message(ST_PLAY, "Copy failed.", "Is the card full?", "");
@@ -1027,7 +1029,7 @@ static int load_settings(void)
     sound_set_surroundings(A.vol_amb);                  /* 1.7.6 */
     app_keys_default();
     settings_path(path, sizeof(path));
-    f = fopen(path, "r");
+    f = text_open(path);                                /* 1.9.8: or the new one, if a save was cut short */
     if (!f) return look;
     while (fgets(line, sizeof(line), f)) {
         int v;
@@ -1120,7 +1122,7 @@ static void store_settings(void)
     char path[SAVE_PATH_MAX];
     FILE *f;
     settings_path(path, sizeof(path));
-    f = fopen(path, "w");
+    f = text_begin(path);                               /* 1.9.8: beside the old one, so a power cut leaves one of them whole */
     if (!f) return;
     if (A.p.is_fullscreen) A.fullscreen = A.p.is_fullscreen();   /* F11 changes it too */
     fprintf(f, "look=%d\ninvert=%d\nfps=%d\nview=%d\ndsview=%d\n", A.look, A.invert, A.show_fps, A.view, A.ds_view);
@@ -1147,7 +1149,7 @@ static void store_settings(void)
     if (pack_look() >= LOOK_PACK) fprintf(f, "pack=file:%s\n", A.pack_file);   /* 1.9.7 */
     else if (pack_look()) fprintf(f, "pack=%s\n", pack_look() == LOOK_RETRO ? "retro" : "classic");
     if (A.user[0]) fprintf(f, "username=%s\n", A.user);   /* 1.2 */
-    fclose(f);
+    text_done(f, path);
 }
 
 /* 0.7.4: one list of settings for every build. Each says which builds show it: the PC gets them all, the DSi a

@@ -10,6 +10,8 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <time.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 #define SUM13_PIN 0x8B2D34C2u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 #define SUM14_PIN 0x7676A43Bu          /* 1.4.1: was 0800EBEA; 11 textures added after */          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
 
@@ -8891,11 +8893,11 @@ static int places_opens(World *w, Sim *s, int32_t x, int y, int32_t z)   /* stan
 
 static void test_places198(void)
 {
-    static const char *const NAME[15] = { "cabins", "huts", "stilt huts", "cap huts", "lookouts", "towers", "wells", "dry wells", "bridges", "rowboats",
-                                          "fireplaces", "carts", "fallen logs", "rings", "cairns" };
+    static const char *const NAME[16] = { "cabins", "huts", "stilt huts", "cap huts", "lookouts", "towers", "wells", "dry wells", "bridges", "rowboats",
+                                          "fireplaces", "carts", "fallen logs", "rings", "cairns", "sea arches" };
     static bid_t a[SEC_CELLS], b[SEC_CELLS];
     static Sim s;
-    int kind[15] = { 0 }, style[DUN_STYLES] = { 0 }, cols = 0, loot = 0, quiet = 0, out = 0, owned = 0, lost = 0, empty = 0, unlike = 0, wrong = 0, state[3] = { 0 };
+    int kind[16] = { 0 }, style[DUN_STYLES] = { 0 }, cols = 0, loot = 0, quiet = 0, out = 0, owned = 0, lost = 0, empty = 0, unlike = 0, wrong = 0, state[3] = { 0 };
     int seedn, i, k, y, best[LOOT_KINDS] = { 0 }, gear = 0;
     int32_t cx, cz;
     for (seedn = 0; seedn < 2; seedn++) for (cz = -110; cz < 110; cz++) for (cx = -110; cx < 110; cx++) {
@@ -8944,19 +8946,66 @@ static void test_places198(void)
         }
     }
     printf("  1.9.8 places in %d columns:", cols);
-    for (i = 0; i < 15; i++) printf(" %d %s%s", kind[i], NAME[i], i < 14 ? "," : "\n");
+    for (i = 0; i < 16; i++) printf(" %d %s%s", kind[i], NAME[i], i < 15 ? "," : "\n");
     printf("  1.9.8: something to find in 1 column of %d, something quiet in 1 of %d; igloos %d, worn %d, snowed in %d; dungeons: %d plain, %d flooded, %d fallen in, %d libraries, %d cells, %d double\n",
            cols / (loot ? loot : 1), cols / (quiet ? quiet : 1), state[0], state[1], state[2], style[0], style[1], style[2], style[3], style[4], style[5]);
     printf("  1.9.8: %d out of their column, %d chests missing, %d nearly empty, %d wrong, %d sections unlike, %d used tools and armor in the chests\n", out, lost, empty, wrong, unlike, gear);
-    for (i = 0, k = 0; i < 15; i++) k += kind[i] > 0;
-    CHECK(k >= 14 && cols / loot >= 60 && cols / loot <= 130 && cols / quiet >= 60 && cols / quiet <= 200 && state[0] && state[1] && state[2], "1.9.8: every kind of small place, about as often as planned");
+    for (i = 0, k = 0; i < 16; i++) k += kind[i] > 0;
+    CHECK(k >= 15 && kind[15] > 40 && cols / loot >= 60 && cols / loot <= 130 && cols / quiet >= 60 && cols / quiet <= 200 && state[0] && state[1] && state[2], "1.9.8: every kind of small place, about as often as planned");
     for (i = 0, k = 0; i < DUN_STYLES; i++) k += style[i] > 20;
     CHECK(k == DUN_STYLES && !out && !lost && !empty && !wrong && !unlike, "1.9.8: six kinds of dungeon, whole in their column, chests with things in them");
     CHECK(!owned, "1.9.8: no door, bed or campfire in a place: in a cave near one, monsters would cost the DSi a long look");
 
+    {   /* sea arches: a whole rib from the cliff to a pillar that stands on the sea's floor, room for a boat under it, a way over
+         * it, and few enough faces for the DSi from the water on either side */
+        World *w = new_world(2, 4500);
+        int arches = 0, broken = 0, low = 0, floating = 0, looked = 0, most = 0, yaw;
+        ds_cull = 1;
+        for (cz = -110; cz < 110; cz++) for (cx = -110; cx < 110; cx++) {
+            Place p;
+            int mid, wet, gap, u, step = 0, last = 0, v, view;
+            if (!gen_place(1000, 12, cx, cz, &p) || p.kind != 15) continue;
+            arches++;
+            mid = p.age & 15; wet = p.chest[0]; gap = wet > 6 ? 12 - wet : 6; view = looked < 4;
+            for (u = wet; u < wet + gap + 3; u++) {
+                static bid_t col[6][SEC_CELLS];
+                int x = p.turn == 0 ? mid : p.turn == 1 ? 15 - u : p.turn == 2 ? 15 - mid : u, z = p.turn == 0 ? u : p.turn == 1 ? mid : p.turn == 2 ? 15 - u : 15 - mid, h;
+                if (u == wet) for (k = 0; k < 6; k++) gen_section(1000, 12, cx, k + 2, cz, col[k]);   /* y 32 to 127 */
+#define ARCH_AT(y) col[((y) - 32) >> 4][CIDX(x, (y) & 15, z)]
+                for (h = 110; h > 74 && (ARCH_AT(h) == B_AIR || BLOCKS[ARCH_AT(h)].flags & BF_PLANT || ARCH_AT(h) == B_SNOW_LAYER); h--) { }
+                if (h < 79) broken++;
+                if (last && (h - last > 1 || last - h > 1)) step++;
+                last = h;
+                if (u == wet + gap / 2) for (v = 76; v < 79; v++) low += ARCH_AT(v) != B_AIR;
+                if (u >= wet + gap) {
+                    int floor = gen_surface(1000, 12, cx * 16 + x, cz * 16 + z);
+                    for (v = h; v > floor && v > 34 && BLOCKS[ARCH_AT(v)].solid; v--) { }
+                    floating += v > floor && v > 34;
+                }
+            }
+            broken += step;
+            if (!view) continue;
+            looked++;
+            world_reset(w, 1000, NULL);
+            world_set_height(w, TALL_Y0, HEIGHT_OF(12));
+            w->gen = 12; w->lean_mesh = 1;
+            world_set_center(w, cx, cz);
+            world_set_eye(w, 78);
+            fill(w);
+            while (world_mesh_step(w, 64)) { }
+            for (yaw = 0; yaw < 65536; yaw += 8192) {
+                int n = ds_view_quads(w, FXI(p.x + 8) - fx_sin((uint16_t)yaw) * 14, FXI(77), FXI(p.z + 8) - fx_cos((uint16_t)yaw) * 14, (uint16_t)yaw);
+                if (n > most) most = n;
+            }
+        }
+        ds_cull = 0;
+        free(w);
+        printf("  1.9.8: %d sea arches: %d broken, %d blocks of ice in their way, %d pillars that float; %d faces at most from the water\n", arches, broken, low, floating, most);
+        CHECK(arches > 40 && !broken && low <= arches / 10 && !floating && most < 1386, "1.9.8: sea arches stand, and boats go under");
+    }
     {   /* the first of each: the chest opens, the cage works, and the DSi's view of it fits */
         World *w = new_world(2, 4500);
-        int seen[15] = { 0 }, dun[DUN_STYLES] = { 0 }, most = 0, mostd = 0, opened = 0, chests = 0, cages = 0, in_dun[DUN_STYLES] = { 0 };
+        int seen[16] = { 0 }, dun[DUN_STYLES] = { 0 }, most = 0, mostd = 0, opened = 0, chests = 0, cages = 0, in_dun[DUN_STYLES] = { 0 };
         ds_cull = 1;
         for (cz = -60; cz < 60; cz++) for (cx = -60; cx < 60; cx++) {
             Place p;
@@ -8994,7 +9043,7 @@ static void test_places198(void)
             }
         }
         for (i = 0, k = 0; i < DUN_STYLES; i++) k += dun[i];
-        for (i = 0, y = 0; i < 15; i++) y += seen[i];
+        for (i = 0, y = 0; i < 16; i++) y += seen[i];
         printf("  1.9.8: %d places and %d dungeons walked up to: %d of %d chests open, %d cages work; the DSi draws %d faces at most by a place, inside a dungeon %d (plain %d, flooded %d, fallen in %d, library %d, cell %d, double %d; room for 1386)\n",
                y, k, opened, chests, cages, most, mostd, in_dun[0], in_dun[1], in_dun[2], in_dun[3], in_dun[4], in_dun[5]);
         CHECK(y >= 13 && k == DUN_STYLES && opened == chests && cages == DUN_STYLES && most < 1386 && mostd < 1386, "1.9.8: their chests open, their cages work and the DSi can draw them");
@@ -10695,12 +10744,64 @@ static void test_first198(void)
     remove("build/first198.txt");
 }
 
+/* 1.9.8: the power goes while a small file is being saved: a second process is stopped at each byte. Statistics, and a world's meta */
+static void test_cut198(void)
+{
+    Stats a, b, r;
+    WorldMeta m, g;
+    const char *dir = "build/t_cut198";
+    int at, bad = 0, n, len = 0, killed = 0;
+    FILE *f;
+    struct rlimit none = { 0, 0 };
+    mkdir(dir, 0777);
+    memset(&a, 0, sizeof(a));
+    a.mined[B_STONE] = 157; a.gen[0] = 9; a.life = 33;
+    b = a; b.mined[B_STONE] = 158; b.life = 34;
+    CHECK(stats_save(&a, "build/t_cut198/stats.txt"), "statistics saved");
+    if ((f = fopen("build/t_cut198/stats.txt", "r")) != NULL) { fseek(f, 0, SEEK_END); len = (int)ftell(f); fclose(f); }
+    fflush(stdout);
+    for (at = 0; at <= len; at++) {
+        int st = 0;
+        pid_t pid = fork();
+        if (!pid) {
+            struct rlimit l = { (rlim_t)at, (rlim_t)at };
+            setrlimit(RLIMIT_CORE, &none); setrlimit(RLIMIT_FSIZE, &l);
+            stats_save(&b, "build/t_cut198/stats.txt");
+            _exit(0);
+        }
+        waitpid(pid, &st, 0);
+        killed += WIFSIGNALED(st) != 0;
+        if (!stats_load(&r, "build/t_cut198/stats.txt") || memcmp(&r, at < len ? &a : &b, sizeof(r))) bad++;
+    }
+    CHECK(len > 60 && !bad && killed == len, "statistics cut short anywhere are the old ones, whole");
+    rename("build/t_cut198/stats.txt", "build/t_cut198/stats.txt.tmp");
+    CHECK(stats_load(&r, "build/t_cut198/stats.txt") && !memcmp(&r, &b, sizeof(r)), "and cut between the two, the new ones");
+    memset(&m, 0, sizeof(m));
+    m.seed = 77; m.gen_version = 12; strcpy(m.name, "Cut");
+    {
+        static Save s;
+        CHECK(save_create(&s, dir, &m), "a world to cut");
+    }
+    for (n = 0; n < 3; n++) {                        /* world.meta gone, emptied or cut short, with the new one whole beside it */
+        char buf[64];
+        size_t got = 0;
+        if ((f = fopen("build/t_cut198/world.meta", "rb")) != NULL) { got = fread(buf, 1, 64, f); fclose(f); }
+        if ((f = fopen("build/t_cut198/world.tmp", "wb")) != NULL) { fwrite(buf, 1, got, f); fclose(f); }
+        remove("build/t_cut198/world.meta");
+        if (n && (f = fopen("build/t_cut198/world.meta", "wb")) != NULL) { fwrite(buf, 1, n == 1 ? 0 : 30, f); fclose(f); }
+        CHECK(got == 64 && save_read_meta(dir, &g) && g.seed == 77 && !strcmp(g.name, "Cut"), "a world's name and seed after a cut");
+        rename("build/t_cut198/world.tmp", "build/t_cut198/world.meta");
+    }
+    printf("1.9.8: statistics cut short at each of %d bytes, and world.meta: %d lost\n", len, bad);
+}
+
 int main(void)
 {
     World *a, *b;
     uint32_t h1, h2;
     mkdir("build", 0777);
     test_first198();
+    test_cut198();
     a = new_world(2, 6000); b = new_world(2, 6000);
     test_math();
     test_load_order(a, b);

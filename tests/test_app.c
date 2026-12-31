@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
@@ -1888,6 +1891,108 @@ static void load095_world(int on, int dim)
     tap(128, 158);                                   /* Save and Quit */
 }
 
+/* 1.9.8: the power goes while the settings are being saved: a second process saves them and is stopped at each byte of the file in
+ * turn. What the game reads next is always whole: the old settings, or the new ones */
+static int whole_settings(const Platform *p, int achievements)   /* what the game reads: its loadmap, or -1 if anything is lost */
+{
+    FILE *f;
+    char line[64];
+    int name = 0;
+    app_init(p);
+    f = text_open("build/t_app/settings.txt");
+    if (!f) return -1;
+    while (fgets(line, sizeof(line), f)) name |= !strcmp(line, "username=Cut short\n");
+    fclose(f);
+    if (!name) return -1;
+    frame(NULL);
+    tap_settings();
+    tab(2);
+    tap_row(1);                                      /* saved again from what the game has: nothing is lost there either */
+    name = setting("achievements") == achievements && setting("master") == 35 && setting("end") == 1 ? !setting("loadmap") : -1;
+    tap_row(1);
+    settings_back();
+    return name;
+}
+static void test_cut198(const Platform *p)
+{
+    static char was[4096], old[4096];
+    const char *path = "build/t_app/settings.txt", *tmp = "build/t_app/settings.txt.tmp";
+    int n, at, len, bad = 0, killed = 0, done = 0;
+    FILE *f = fopen(path, "r");
+    CHECK(f);
+    len = (int)fread(was, 1, sizeof(was) - 1, f);    /* put back at the end */
+    fclose(f);
+    CHECK((f = fopen(path, "a")) != NULL);
+    fputs("achievements=2d\nmaster=35\nloadmap=1\nusername=Cut short\n", f);
+    fclose(f);
+    app_init(p);
+    frame(NULL);
+    tap_settings();
+    tab(2);
+    tap_row(1); tap_row(1);                          /* now the game's own file, loadmap 1 */
+    CHECK((f = fopen(path, "r")) != NULL);
+    n = (int)fread(old, 1, sizeof(old) - 1, f);
+    fclose(f);
+    CHECK(n > 300 && setting("loadmap") == 1);
+    fflush(stdout);
+    for (at = 0; at <= n; at++) {
+        int st;
+        pid_t pid = fork();
+        CHECK(pid >= 0);
+        if (!pid) {
+            struct rlimit r = { (rlim_t)at, (rlim_t)at };
+            struct rlimit none = { 0, 0 };
+            setrlimit(RLIMIT_CORE, &none);
+            setrlimit(RLIMIT_FSIZE, &r);             /* the system stops this process at the first byte past it */
+            tap_row(1);
+            _exit(0);
+        }
+        CHECK(waitpid(pid, &st, 0) == pid);
+        killed += WIFSIGNALED(st) != 0;
+        if ((f = fopen(path, "r")) == NULL) { bad++; continue; }
+        {
+            static char now[4096];
+            int m = (int)fread(now, 1, sizeof(now) - 1, f), whole = setting("loadmap");
+            fclose(f);
+            if (whole == 0 && at == n) done = 1;     /* it got to the end: the new file */
+            else if (m != n || memcmp(now, old, (size_t)n)) bad++;
+        }
+    }
+    settings_back();
+    CHECK(!bad && killed == n && done);
+    /* what the game itself reads after a cut: early, late, and between the old file's removal and the new one's move */
+    for (at = 0; at < 5; at++) {
+        int k;
+        for (k = 0; k < 2; k++) {
+            char body[4096], *l;
+            int cut = at == 0 ? 0 : at == 1 ? 40 : at == 2 ? n - 1 : n;
+            strcpy(body, old);
+            CHECK((l = strstr(body, "loadmap=1\n")) != NULL);
+            if (k) l[8] = '0';
+            CHECK((f = fopen(k ? tmp : path, "w")) != NULL);
+            fwrite(body, 1, (size_t)(k ? cut : n), f);
+            fclose(f);
+        }
+        if (at == 4) remove(path);
+        CHECK(whole_settings(p, 2) == (at == 4 ? 0 : 1));   /* setting() reads the 2 of 2d */
+        CHECK(access(tmp, F_OK));                    /* the next save takes the leftover's place */
+    }
+    /* a file cut short by an older build beside a whole new one, and an older build's whole file beside a cut new one */
+    CHECK((f = fopen(tmp, "w")) != NULL); fputs(old, f); fclose(f);
+    CHECK((f = fopen(path, "w")) != NULL); fwrite(old, 1, 100, f); fclose(f);
+    CHECK(whole_settings(p, 2) == 1);
+    CHECK((f = fopen(path, "w")) != NULL); fwrite(old, 1, (size_t)n - 6, f); fclose(f);
+    CHECK((f = fopen(tmp, "w")) != NULL); fwrite(old, 1, 60, f); fclose(f);
+    CHECK(whole_settings(p, 2) == 1);
+    remove(tmp);
+    CHECK((f = fopen(path, "w")) != NULL);
+    fwrite(was, 1, (size_t)len, f);
+    fclose(f);
+    app_init(p);
+    frame(NULL);
+    printf("settings cut short at each of %d bytes: always whole ok\n", n);
+}
+
 static void test_load095(const Platform *p)
 {
     char lines[64][64];
@@ -3705,6 +3810,7 @@ int main(int argc, char **argv)
     test_dsi094_app();
     test_qol094_app();
     test_load095(&p);
+    test_cut198(&p);                                 /* 1.9.8 */
     test_fx096(&p);
     test_plants192(&p);
     test_packs197(&p);                               /* 1.9.7 */

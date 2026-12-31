@@ -1373,6 +1373,12 @@ int  save_read_meta(const char *dir, WorldMeta *m);   /* 1 = a world.meta this b
 int  save_create(Save *s, const char *dir, const WorldMeta *m);
 int  save_open(Save *s, const char *dir);             /* 0 = cannot open; s->too_new says if a newer build is needed */
 int  save_is_world_file(const char *name);            /* files that belong to a world folder (for copying) */
+/* 1.9.8: a small file of "key=value" lines (the settings, the statistics) that a power cut can't take: written beside the old one,
+ * path with .tmp after it, and put in its place once it is whole on the card. text_open gives the one to read: the file, unless
+ * only the new one is whole (its last line is end=1) */
+FILE *text_begin(const char *path);
+int   text_done(FILE *f, const char *path);          /* 0: it couldn't be written, and the old file is as it was */
+FILE *text_open(const char *path);
 int  save_set_name(const char *dir, const char *name);   /* 0.9: renames a world in its world.meta; 1 = done */
 int  save_set_unlimited(const char *dir);             /* 1.2.3: a Limited world becomes Unlimited; 1 = done */
 extern int save_test_region_cap;                       /* 1.2.3: tests only: 0, or the regions a save may name */
