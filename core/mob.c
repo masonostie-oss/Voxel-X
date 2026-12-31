@@ -1488,6 +1488,54 @@ static int raider_fights(World *w, Sim *s, Mob *m, uint32_t *ev)
     return 1;
 }
 
+/* 2.0: a spider nobody has hit keeps out of your way: come within 2 blocks and it scuttles off, round or up what it can
+ * climb. With nowhere left to go it turns to face you and hisses, and a second later nips once (SPIDER_NIP, never the
+ * last of your health); then it lets you be until you've been 4 blocks away for half a minute. Returns 2 it runs, 1 it's cornered, 0 neither.
+ * fuse: ticks cornered; timer: how long it still lets you be */
+#define SPIDER_HISS 20
+static int spider_way(const World *w, const Mob *m, uint16_t yaw)
+{
+    fx32 far = mob_width(m) + 1024, x = m->b.x + fx_mul(fx_sin(yaw), far), y = m->b.y + 256, z = m->b.z + fx_mul(fx_cos(yaw), far);
+    int k;
+    if (!solid_at(w, x, y, z)) {                        /* open: but not off a height, nor into water or lava */
+        for (k = 0; k <= 3; k++) {
+            if (BLOCKS[world_get(w, fx_floor(x), fx_floor(y) - k, fx_floor(z))].liquid) return 0;
+            if (k && solid_at(w, x, y - FXI(k), z)) return 1;
+        }
+        return 0;
+    }
+    for (k = 1; k <= 3; k++) {                          /* a wall it can get up and over */
+        if (solid_at(w, m->b.x, y + FXI(k), m->b.z)) return 0;
+        if (!solid_at(w, x, y + FXI(k), z)) return 1;
+    }
+    return 0;
+}
+static int spider_shies(const World *w, Sim *s, Mob *m, fx32 dx, fx32 dy, fx32 dz, uint32_t *ev)
+{
+    static const int16_t TURN[5] = { 0, 8192, -8192, 16384, -16384 };
+    fx32 hd = len3(dx, 0, dz);
+    uint16_t away;
+    int k;
+    if (m->timer) { if (hd > FXI(4)) m->timer--; return 0; }
+    if ((m->flags & MF_ANGRY) || s->creative || !s->health || hd >= FXI(2) || dy > FXI(2) || dy < -FXI(2)) { m->fuse = 0; return 0; }
+    away = yaw_toward(-dx, -dz);
+    for (k = 0; k < 5; k++) if (spider_way(w, m, (uint16_t)(away + TURN[k]))) {
+        m->b.yaw = (uint16_t)(away + TURN[k]);
+        m->fuse = 0;
+        m->flags = (uint8_t)((m->flags | MF_WALK) & ~MF_PANIC);
+        m->wait = 15;                                   /* and a little further once you're out of the way */
+        return 2;
+    }
+    m->b.yaw = yaw_toward(dx, dz);
+    if (!m->fuse++) sim_sound_at(s, SND_MOB_IDLE, m->b.x, m->b.y, m->b.z, MOB_SPIDER);
+    if (m->fuse > SPIDER_HISS) {
+        m->fuse = 0;
+        m->timer = 600;
+        if (s->health > SPIDER_NIP) *ev |= sim_hurt(s, SPIDER_NIP, HURT_MOB + MOB_SPIDER);
+    }
+    return 1;
+}
+
 static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 {
     const MobInfo *t = &MOBS[m->kind];
@@ -1495,7 +1543,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     TickInput in;
     fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed, hw = mob_width(m), h = mob_height(m);
     int32_t bx = fx_floor(m->b.x), bz = fx_floor(m->b.z);
-    int target, walk, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
+    int target, walk, shy = 0, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
     fx32 vy0, y0;
     Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
@@ -1529,6 +1577,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 
     if (m->kind == MOB_PIGMAN && (m->flags & MF_ANGRY)) raider_minds(w, s, m, dist);   /* 1.9.8 */
     target = targets_player(m) && !s->creative && s->health && dist < FXI(MOB_SIGHT);
+    if (m->kind == MOB_SPIDER) shy = spider_shies(w, s, m, dx, dy, dz, &ev);   /* 2.0 */
     if (!target && m->kind == MOB_GHAST) m->timer = 0;  /* 1.9.8: a wail, or a blow, with nobody there comes to nothing */
     if (!target && m->kind == MOB_PIGMAN) m->fuse = 0;
 
@@ -1592,7 +1641,8 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             sim_sound_at(s, SND_BOW, m->b.x, m->b.y, m->b.z, 0);   /* 0.9.1 */
         }
         m->flags |= MF_WALK;
-    } else {
+    } else if (shy) in.fwd = shy > 1;
+    else {
         if (!m->wait) {                                 /* wander: walk a while, stand a while */
             m->flags &= (uint8_t)~MF_PANIC;
             if (sim_rand(s) % 3) { m->flags |= MF_WALK; m->b.yaw = (uint16_t)sim_rand(s); m->wait = (uint16_t)(40 + sim_rand(s) % 80); }

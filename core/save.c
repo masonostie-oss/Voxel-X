@@ -57,7 +57,7 @@ int save_test_region_cap;
 
 /* 1.2.3: room in recbuf for a payload of pay bytes; 0 = out of memory */
 void (*save_low_memory)(void);          /* 1.9: set by a platform with memory it can give back (the DSi's draw lists) */
-int save_nomem;                         /* 1.9: the last save found no memory for its buffer */
+int save_nomem;                         /* 1.9: the last save found no memory for its buffer; 2.0: or the last open */
 int save_test_fail_alloc;               /* tests: the next n tries to make the buffer fail, as if memory were short */
 static int rec_room(uint32_t pay)
 {
@@ -644,7 +644,10 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
     static Sim *sim;                                    /* 1.2.4: from malloc (about 200 KB), not in the program */
     uint32_t n, o, i, items, seq;
     int32_t pitch;
-    if (len < 8 || (!sim && !(sim = (Sim *)malloc(sizeof(Sim))))) return 0;
+    if (len < 8) return 0;
+    if (!sim) sim = (Sim *)malloc(sizeof(Sim));
+    if (!sim && save_low_memory) { save_low_memory(); sim = (Sim *)malloc(sizeof(Sim)); }   /* 2.0: as rec_room */
+    if (!sim || save_test_fail_alloc > 0) { if (save_test_fail_alloc > 0) save_test_fail_alloc--; save_nomem = 1; return 0; }
     seq = ow_r32(p);
     n = ow_r32(p + 4);
     if (n > len / 12 || 8 + 12 * n + 16 + (v2 ? 30 : 3) > len || !lv_room(s, (int)n)) return 0;   /* 1.2.3: no fixed most */
@@ -944,8 +947,10 @@ int save_open(Save *s, const char *dir)
     remove(tmp);
     if (f) {
         remove(bak);
+        save_nomem = 0;
         level_scan(s, f);
         fclose(f);
+        if (save_nomem) return 0;                       /* 2.0: no memory to read it: it isn't opened as if it were new, and written over */
     }
     /* a 0.3 world: from now on it holds 0.4 commits, so older builds must refuse it */
     if (!s->readonly && (m->format < SAVE_FORMAT || m->data_version < DATA_VERSION)) {

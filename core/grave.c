@@ -1,7 +1,7 @@
 /* 1.8.4: graves and the compass. When the player dies, everything carried goes into a grave on the nearest safe
  * ground within 32 blocks (where they last stood safely when there is none: in lava, over the void, in a full room).
  * A grave can't be broken, not even by a blast; using it gives everything back, each piece to the slot it came from
- * when that slot is free, and when it is empty it goes. The newest grave shows on the map and the death screen. With
+ * when that slot is free, and when it is empty it goes. Every grave shows on the map (2.0), the newest one brightest. With
  * World settings' Keep things on death there is none. SPDX-License-Identifier: MIT */
 #include "sim_int.h"
 #include <string.h>
@@ -113,6 +113,32 @@ uint32_t grave_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     return SIM_EV_PLACED;
 }
 
+/* 2.0: every grave of the player's in the realm they are in, near or waiting far off (ents_tick), at most most of them, the
+ * newest first when it is one of them. Returns how many */
+int graves_known(const World *w, const Sim *s, int32_t at[][3], int most)
+{
+    const Park *p = &w->park;
+    int here = IN_NETHER(fx_floor(s->pl.x)), n = 0, i;
+    uint32_t k;
+    if (s->has_grave && most > 0 && IN_NETHER(s->grave_x) == here) { at[0][0] = s->grave_x; at[0][1] = s->grave_y; at[0][2] = s->grave_z; n = 1; }
+    for (k = 0; k < ENT_MAX + p->ent_n && n < most; k++) {
+        int32_t x, y, z;
+        if (k < ENT_MAX) {
+            const BlockEnt *e = &s->ent[k];
+            if (e->kind != ENT_GRAVE) continue;
+            x = e->x; y = e->y; z = e->z;
+        } else {
+            const uint8_t *r = p->ent + (size_t)(k - ENT_MAX) * PARK_ENT_BYTES;   /* as ent_park_pack writes it */
+            if (r[9] != ENT_GRAVE) continue;
+            x = (int32_t)ow_r32(r); z = (int32_t)ow_r32(r + 4); y = r[8] | (int8_t)r[16 + CHEST_N * 6] * 256;
+        }
+        if (IN_NETHER(x) != here) continue;
+        for (i = 0; i < n && !(at[i][0] == x && at[i][1] == y && at[i][2] == z); i++) { }
+        if (i == n) { at[n][0] = x; at[n][1] = y; at[n][2] = z; n++; }
+    }
+    return n;
+}
+
 /* the last safe ground the player stood on: solid, dry, not burning */
 void grave_stood(const World *w, Sim *s)
 {
@@ -121,13 +147,20 @@ void grave_stood(const World *w, Sim *s)
     if (grave_ok(w, x, y, z)) { s->stood_x = x; s->stood_y = y; s->stood_z = z; }
 }
 
-/* ---- the compass: your bed or campfire, else where the world began; in the Ashlands the nearest portal you know */
+/* ---- the compass: your bed or campfire, else where the world began. In the Molten Realm the portal you came through (2.0:
+ * port_from is the last one you went into, and its link the one you came out of), else the nearest you know */
 int sim_compass(const Sim *s, int32_t *x, int32_t *z)
 {
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z);
     if (IN_NETHER(px)) {
         int i, k, found = 0;
         int64_t best = 0;
+        for (i = 0; i < s->port_links && i < PORT_LINK_MAX; i++) {
+            const int32_t *l = s->port_link[i];
+            if (l[0] != s->port_from[0] || l[1] != s->port_from[1] || l[2] != s->port_from[2] || !IN_NETHER(l[3])) continue;
+            *x = l[3]; *z = l[5];
+            return 1;
+        }
         for (i = 0; i < s->port_links && i < PORT_LINK_MAX; i++) for (k = 0; k < 2; k++) {
             int32_t cx = s->port_link[i][k * 3], cz = s->port_link[i][k * 3 + 2];
             int64_t d = ((int64_t)cx - px) * ((int64_t)cx - px) + ((int64_t)cz - pz) * ((int64_t)cz - pz);

@@ -3,9 +3,22 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); known problems are in the [project guide](Voxel-X_Project_Guide.md), and the plan is in the [change log](../CHANGELOG.md).
 
-## 2.0, being finished
+## Voxel X 2.0, looks
 - **Held things** (app/held.c): `HOLDS` has a row for each kind (pick, shovel, saw, sword, bow, rod, shears, upright, thing, block): the grip on its picture, its turn, and its place in your view and on your arm. `held_shape(item, place)` gives the faces for your view, your body, the ground and a drawn bow, kept until the item changes; both platforms only draw them. The PC makes pictures solid. `body_rod_tip` is where the fishing line starts. A tool's picture has its handle at the lower left and its working side at the lower right, a bow its wood there: test_app checks it in every look.
-- **Chests** (`SHAPE_CHEST`, core/mesh.c): 14 sixteenths each way, not opaque. `chest_box` is the one box for bumping, standing, aiming, outline and cracks, and reaches the cell's edge toward the other half (`chest_pair`). Mesh quads with a chest's picture and `QUAD_FINE` go through `chest_corners`, not `quad_corners`; the upper bits of `face` say which half and part. A chest's picture shows dots 1 to 14 (sides 2 down), and dots 5 to 11 must be plain: they run on where two halves meet. The latch is five faces on the PC, one on the DSi. REPLAY_VERSION 31.
+- **Chests** (`SHAPE_CHEST`, core/mesh.c): 14 sixteenths each way, not opaque. `chest_box` is the one box for bumping, standing, aiming, outline and cracks, and reaches the cell's edge toward the other half (`chest_pair`). Mesh quads with a chest's picture and `QUAD_FINE` go through `chest_corners`, not `quad_corners`; the upper bits of `face` say which half and part. A chest's picture shows dots 1 to 14 (sides 2 down), and dots 5 to 11 must be plain: they run on where two halves meet. The latch is five faces on the PC, one on the DSi. REPLAY_VERSION 32.
+
+## Voxel X 2.0, small fixes
+- **REPLAY_VERSION 31** (spiders move differently). DATA_VERSION stays 24: nothing new is saved. The numbers `SPIDER_NIP` 5, `PL_FLY` 1843 (was 2048) and `PL_FLY_UP` 1290 (was 1434) are in core/numbers.h.
+- **Death screen** (`ST_DEAD`, `dead_begin`, `dead_screen` in app/app.c): the Sim still puts the player home at once, with full health; the app holds the ticks and shows the place they fell. A world saved on it opens at home. The PC's eye sinks to the ground there while the picture darkens; the DSi's top screen holds its last picture and home's land loads meanwhile. Buttons wait `DEAD_WAIT` 700 ms.
+- **Graves** (`graves_known`, core/grave.c): the newest, then those in `Sim.ent`, then those waiting in `World.park`, in the realm the player is in. The map shows up to 32.
+- **Compass** (`sim_compass`): in the Molten Realm, the link whose near end is `port_from`; both were saved already.
+- **Food preview** (`food_gain`, `food_tag`, `app_uses_line`): none in creative or with Hunger off.
+- **Spiders** (`spider_shies`, core/mob.c): `spider_way` looks five ways for open ground or a wall it can climb. Cornered for `SPIDER_HISS` 20 ticks it nips, and is calm until you have been 4 blocks away for 30 seconds.
+- **Fireflies and leaves** (app/fx.c, `FXK_FIREFLY`, `FXK_LEAF`): never on the DSi, at most 32 (64 in a swamp or by a firefly bush) and 36. They draw on fx.c's own random numbers, so the game runs the same without them.
+- **Background** (`Input.away`, `frame_least`; plat/win/main.c): a frame of 66 or 200 ms, waited out in sleeps of 33 so the sound stays fed and coming back ends it at once.
+- **Faces** (`all_cubes`, core/mesh.c): a section whose list of kinds, and its six neighbours', holds only whole opaque cubes is never copied out. In the DSi estimate (8 worlds, 24 blocks, Free) walking went from 33.8 to 34.0 frames a second and running from 38.0 to 38.8; a flight over new land waited 5 ticks for it instead of 15, and one over hills 8 instead of 28, most of that from the slower flight.
+- **Opening with no memory** (`parse_commit`, `save_open`): the draw lists are given back and it tries once more; then the world isn't opened (`save_nomem`). Seen only in an emulator with far less memory than a DSi.
+- **Checks:** `test_small20` in test_core and `test_small20_app` in test_app; `test_tree_to_diamond20` plays a new terrain 12 world from bare hands to a diamond pickaxe by the game's own rules (digging, picking up, crafting at the table, smelting); only the walking between is skipped.
 
 ## Voxel X 1.9.9, the tutorial
 

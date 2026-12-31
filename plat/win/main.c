@@ -1446,7 +1446,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     Platform p;
     char exe[256];
-    int frames = 0, fps_ms = 0, quads = 0, frame_ms;   /* 1.9.4: frame_ms: the shortest frame, from Most frames */
+    int frames = 0, fps_ms = 0, quads = 0, frame_ms, waited = 0;   /* 1.9.4: frame_ms: the shortest frame, from Most frames */
     uint8_t mouse_was[5] = { 0, 0, 0, 0, 0 };
     (void)prev; (void)cmd;
 
@@ -1494,8 +1494,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 
         if (!ow_win_pump(&win)) break;
         audio_pump();
-        ms = ow_win_elapsed(&win, frame_ms);            /* 1.9.4: Most frames (was always 8 ms) */
+        ms = ow_win_elapsed(&win, frame_ms > 33 ? 33 : frame_ms);   /* 1.9.4: Most frames (was always 8 ms) */
         if (!ms) continue;
+        waited += ms;                                   /* 2.0: a long frame in the background is waited out in short sleeps: */
+        if (waited < frame_ms && !win.focused) continue;   /* the sound stays fed, and coming back to the window ends it */
+        ms = waited; waited = 0;
 
         /* 1.3.2: the menus and HUD are drawn a whole number of screen pixels to each of theirs, so every pixel is the same
          * size (at 1200 lines: 6 to 1, and a strip of 24 lines above and below where the world still shows) */
@@ -1530,6 +1533,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         in.ptr_x = (int)((win.mouse_x - ui_x0) * scale);
         in.ptr_y = (int)((win.mouse_y - ui_y0) * scale);
         in.ptr_moved = win.mouse_moved;
+        in.away = !win.focused;                         /* 2.0 */
+#ifndef SX_PC                                       /* Studio-X's stand-in PC is never minimised */
+        if (in.away && IsIconic(win.hwnd)) in.away = 2;
+#endif
         in.dropped = win.dropped[0] ? win.dropped : NULL;
 
         ow_win_look(&win, app_wants_mouse(), &in.look_dx, &in.look_dy);
@@ -1547,6 +1554,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         app_scene(&sc);
         set_mipmaps(sc.mipmaps);                        /* 1.3.2 */
         frame_ms = sc.frame_ms > 0 ? sc.frame_ms : 8;   /* 1.9.4: from the next frame */
+        if (in.away == 2) continue;                     /* 2.0: minimised: nothing to see */
         if (sc.draw3d) { draw_world(&sc, &quads); draw_veil(sc.veil); }
         else glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         draw_overlay();

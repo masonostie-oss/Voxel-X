@@ -4,7 +4,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### 2.0, being finished
+### Looks for 2.0 (2026-12-31)
 **What you hold**
 - **Tools and weapons face the right way:** a pickaxe's point, a shovel's and a sword's tip and a saw's teeth lead, and your hand closes on the handle, in your own view and on you seen from outside, on both machines.
 - **The bow** stands up with its wood ahead and its string toward you, at rest and drawn. The fishing line leaves from the rod's tip.
@@ -13,6 +13,20 @@ Every version so far, newest first, then what is planned. Planned versions are a
 **Chests**
 - **A little smaller than a block,** with thin edges, iron corners and a latch that stands out, in all three looks. You see what is behind one, light goes round it, and you can walk up to its side and stand on its lid.
 - **A large chest is one long chest,** with one latch and one lid.
+
+### Small fixes for 2.0 (2026-12-31)
+- **A death screen:** what got you, where your things are ("Your things are safe in a grave, at 220, 99, 8, 20 blocks east of your bed"), and Respawn or Save and Quit. The place you fell stays in view behind it, and the buttons wait a moment, so a press meant for the fight doesn't choose for you.
+- **Resume is at the top** of the pause menu.
+- **Every grave shows on the map,** the newest brightest, not the newest alone.
+- **The compass in the Molten Realm** points to the portal you came through. Before, it was the nearest one you knew.
+- **What a food fills:** hold it and the hunger bar shows it in a paler colour, with the number beside it. The number is beside foods in Create and the Bag too.
+- **Spiders** nobody has hit keep out of your way. One with nowhere left to go hisses first and then nips once, for 5 of 100, never your last. Step away and it goes on its way.
+- **Cocoa** comes off with a pop.
+- **Flying is a tenth slower,** 9 blocks a second, so the land ahead has more time to be ready.
+- **Land comes a little sooner on the DSi:** solid rock closed in by more rock is passed over at once.
+- **A world short of memory stays shut.** If there's no room to read your things back, the game says so and changes nothing. Before, the world could open as if it were new and be saved that way.
+- **PC:** fireflies over the grass on dry nights, more of them in swamps and by firefly bushes, and leaves falling from oak, birch, acacia and dark oak in the colour of their land. Particles set to Fewer shows a third of them, and Off none.
+- **PC:** with the window behind another the game draws 15 frames a second, and 5 when it's minimised, so it leaves the computer alone. Worlds still load at full speed.
 
 ### 1.9.9, the tutorial (2026-12-31)
 - **A Tutorial tab, last in Settings:** ten topics of short pages with the buttons you use right now, whether keys, a controller or the DSi's.

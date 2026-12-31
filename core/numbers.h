@@ -26,8 +26,8 @@
     N(PL_SWIM_UP,         492,  100,  2000, SPEED,  "Moving", "Swimming up") \
     N(PL_CLIMB,           819,  100,  3000, SPEED,  "Moving", "Climbing a ladder")           /* 0.2 */ \
     N(PL_LADDER_SLIDE,    614,  100,  3000, SPEED,  "Moving", "Sliding down a ladder")       /* 0.15, and the most it lets a body move across */ \
-    N(PL_FLY,            2048,  400, 12000, SPEED,  "Moving", "Flying speed") \
-    N(PL_FLY_UP,         1434,  200,  8000, SPEED,  "Moving", "Flying up and down") \
+    N(PL_FLY,            1843,  400, 12000, SPEED,  "Moving", "Flying speed") \
+    N(PL_FLY_UP,         1290,  200,  8000, SPEED,  "Moving", "Flying up and down") \
     /* ---- food, health and what hurts (sim.c, rules.c) */ \
     N(HUNGER_COST,        200,   20,  2000, TIRED,  "Hunger and health", "Tiredness for a food point") \
     N(WALK_TIRED,           2,    0,    50, TIRED,  "Hunger and health", "A tick of walking")          /* a point of food in 5 s */ \
@@ -71,6 +71,7 @@
     N(RAIDER_DAZED,        30,    1,   150, TICKS,  "Fighting", "Raider: off balance after a miss")    /* hits count twice */ \
     N(RAIDER_CALL,         12,    0,    32, PLAIN,  "Fighting", "Raider: others this near join in") \
     N(RAIDER_FORGET,      300,   20,  6000, TICKS,  "Fighting", "Raider: forgets you, out of sight")   /* 15 seconds */ \
+    N(SPIDER_NIP,           5,    0,   100, HEARTS, "Fighting", "Spider: its one bite when cornered")  /* 2.0 */ \
     /* ---- creatures as a whole (mob.c). What each kind is like: MOB_NUMBERS, below */ \
     N(MOB_SIGHT,           16,    2,    40, PLAIN,  "Creatures", "Blocks away they see you") \
     N(ANIMALS_MAX,          8,    0,    24, PLAIN,  "Creatures", "Animals near you, most")             /* 24 creatures in all (CREATURE_MAX) */ \
