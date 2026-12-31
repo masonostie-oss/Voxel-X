@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "ow_win.h"
+#include "../ow_frame.h"
 #include <shellapi.h>
 #include <GL/gl.h>
 #include <direct.h>
@@ -165,11 +166,10 @@ int ow_win_pump(OwWin *w)
 int ow_win_elapsed(OwWin *w, int min_ms)
 {
     LARGE_INTEGER now;
-    int ms;
+    int ms, wait;
     QueryPerformanceCounter(&now);
-    ms = (int)((now.QuadPart - w->qpc_last) * 1000 / w->qpc_freq);
-    if (ms < min_ms) { Sleep((DWORD)(min_ms - ms)); return 0; }
-    w->qpc_last = now.QuadPart;
+    ms = ow_frame_ms(&w->qpc_last, w->qpc_freq, now.QuadPart, min_ms, &wait);
+    if (!ms) Sleep((DWORD)wait);
     return ms;
 }
 

@@ -115,6 +115,7 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **A power cut can't take your settings.** The achievements, your name, the volumes and the keys used to be wiped if the power went while they were being saved. Now the old file stays until the new one is whole on the card. Statistics are saved with the same care, a damaged world name file is read from its spare, and an imported world is only listed once all of it is there.
 - **Furnaces you find work.** One in a cabin, or an igloo since 1.8.4, flickered open and shut when you used it. It opens and keeps what you put in, like one you placed.
 - **Boats don't break when they run into things.** They stop with a soft knock and you stay in. Hit one to break it, and it drops the boat (and a chest boat its chest and what was in it).
+- **The PC game keeps real time.** Its clock dropped the leftover part of every frame's last millisecond, so days, creatures and crops ran at 96% speed on a 60 or 120 Hz screen and 86 to 95% on a 144 Hz one. Most frames at 144 now fits a 144 Hz screen too. The DSi never had this.
 - **Packs from 1.9.7** still work. Pictures in them for things that are gone now, like the golden pickaxe, are passed over without a word.
 
 ### 1.9.7, texture packs (2026-12-30)
