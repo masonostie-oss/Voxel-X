@@ -3504,6 +3504,26 @@ static void test_small20_app(const Platform *p)
     s = app_sim(); w = sc.w;
     CHECK(s->health > 60);
 
+    /* dying right where you wake: the grave is kept through Save and Quit, and you wake on top of it, not in it */
+    gx = fx_floor(s->pl.x); gy = fx_floor(s->pl.y); gz = fx_floor(s->pl.z);
+    s->spawn_x = gx; s->spawn_y = (int16_t)gy; s->spawn_z = gz;
+    s->pl.x = FXI(gx) + 2048; s->pl.z = FXI(gz) + 2048;
+    s->inv.s[0].item = B_COBBLE; s->inv.s[0].count = 9;
+    die20(s);
+    CHECK(s->has_grave);
+    gx = s->grave_x; gy = s->grave_y; gz = s->grave_z;
+    for (i = 0; i < 60; i++) frame(NULL);
+    tap(128, is_ds ? 140 : 156);                     /* Save and Quit */
+    for (i = 0; i < 3; i++) frame(NULL);
+    tap_play();
+    tap_world(0);
+    load_world();
+    s = app_sim(); w = sc.w;
+    printf("  a grave where you wake: %d %d %d, block %d; you at %d %d %d\n", (int)gx, (int)gy, (int)gz, world_get(w, gx, gy, gz) == B_GRAVE,
+           (int)fx_floor(s->pl.x), (int)fx_floor(s->pl.y), (int)fx_floor(s->pl.z));
+    CHECK(s->has_grave && world_get(w, gx, gy, gz) == B_GRAVE && sim_ent(s, gx, gy, gz) && player_box_free(w, s->pl.x, s->pl.y, s->pl.z));
+    for (i = 0; i < 3; i++) sim_ent(s, gx, gy, gz)->s[i].count = 0;
+
     /* fireflies over grass at night, leaves coming down in woods: on the PC, and never with Particles off or on the DSi */
     {
         static Sim t;

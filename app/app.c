@@ -1669,6 +1669,7 @@ static void open_world(const char *folder)
     if (!save_open(&A.save, dir)) {
         if (A.save.too_new) message(ST_PLAY, "This world needs a newer", "version of " TITLE ".", "");
         else if (A.save.too_old) message(ST_PLAY, "This world is from an older", "version, from before 1.9.8.", "It stays here, untouched.");   /* 1.9.8 */
+        else if (save_nomem) message(ST_PLAY, "Not enough memory to open", "that world just now. Nothing", "in it is changed: try again.");   /* 2.0 */
         else message(ST_PLAY, "Could not open that world.", "", "");
         return;
     }

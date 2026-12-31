@@ -14,6 +14,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Cocoa** comes off with a pop.
 - **Flying is a tenth slower,** 9 blocks a second, so the land ahead has more time to be ready.
 - **Land comes a little sooner on the DSi:** solid rock closed in by more rock is passed over at once.
+- **A world short of memory stays shut.** If there's no room to read your things back, the game says so and changes nothing. Before, the world could open as if it were new and be saved that way.
 - **PC:** fireflies over the grass on dry nights, more of them in swamps and by firefly bushes, and leaves falling from oak, birch, acacia and dark oak in the colour of their land. Particles set to Fewer shows a third of them, and Off none.
 - **PC:** with the window behind another the game draws 15 frames a second, and 5 when it's minimised, so it leaves the computer alone. Worlds still load at full speed.
 

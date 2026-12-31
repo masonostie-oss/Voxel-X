@@ -13,6 +13,7 @@ The short overview and how to run the game are in the [README](../README.md); kn
 - **Fireflies and leaves** (app/fx.c, `FXK_FIREFLY`, `FXK_LEAF`): never on the DSi, at most 32 (64 in a swamp or by a firefly bush) and 36. They draw on fx.c's own random numbers, so the game runs the same without them.
 - **Background** (`Input.away`, `frame_least`; plat/win/main.c): a frame of 66 or 200 ms, waited out in sleeps of 33 so the sound stays fed and coming back ends it at once.
 - **Faces** (`all_cubes`, core/mesh.c): a section whose list of kinds, and its six neighbours', holds only whole opaque cubes is never copied out. In the DSi estimate (8 worlds, 24 blocks, Free) walking went from 33.8 to 34.0 frames a second and running from 38.0 to 38.8; a flight over new land waited 5 ticks for it instead of 15, and one over hills 8 instead of 28, most of that from the slower flight.
+- **Opening with no memory** (`parse_commit`, `save_open`): the draw lists are given back and it tries once more; then the world isn't opened (`save_nomem`). Seen only in an emulator with far less memory than a DSi.
 - **Checks:** `test_small20` in test_core and `test_small20_app` in test_app; `test_tree_to_diamond20` plays a new terrain 12 world from bare hands to a diamond pickaxe by the game's own rules (digging, picking up, crafting at the table, smelting); only the walking between is skipped.
 
 ## Voxel X 1.9.8, the rebuild: numbers for the whole

@@ -10969,6 +10969,22 @@ static void test_small20(void)
         printf("  2.0: %d sections, %d with no face, %d faces, the same either way %d\n", secs, bare, q, h[0] == h[1]);
         CHECK(h[0] == h[1] && bare > 20 && q > 1000, "2.0: rock passed over quickly draws the same");
     }
+    /* no memory to read the player back: the world doesn't open, rather than open as if new and be written over */
+    {
+        static Save sv, sv2;
+        WorldMeta m;
+        memset(&m, 0, sizeof(m)); m.seed = 5; m.gen_version = 12; strcpy(m.name, "Short");
+        mkdir("build/t_short20", 0777);
+        CHECK(!system("rm -f build/t_short20/*") && save_create(&sv, "build/t_short20", &m), "2.0: a world");
+        known_floor(w, &s, &in);
+        s.inv.s[0].item = I_BREAD; s.inv.s[0].count = 3;
+        CHECK(save_checkpoint(&sv, NULL, &s), "2.0: saved");
+        save_test_fail_alloc = 1;
+        ok = !save_open(&sv2, "build/t_short20") && save_nomem;
+        save_test_fail_alloc = 0;
+        CHECK(ok, "2.0: short of memory it stays shut");
+        CHECK(save_open(&sv2, "build/t_short20") && sv2.has_player && sv2.sim.inv.s[0].count == 3, "2.0: and opens whole after");
+    }
     /* cocoa: a pop, and the leafy rustle under it */
     known_floor(w, &s, &in);
     s.snd_n = 0;
