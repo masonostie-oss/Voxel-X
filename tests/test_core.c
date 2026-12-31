@@ -10947,6 +10947,28 @@ static void test_small20(void)
     for (i = 0; i < 60; i++) sim_step(w, &s, &in);
     CHECK(s.health >= SPIDER_NIP, "2.0: its nip never kills");
 
+    /* rock with ores in it, closed in by more of it, is passed over: the faces and the ways through are the same as looked for */
+    {
+        uint32_t h[2] = { 0, 0 };
+        int pass, sy, q = 0, secs = 0, bare = 0, x, z;
+        const MeshChunk *m;
+        world_reset(w, 1000, NULL); w->gen = 12; world_set_height(w, TALL_Y0, HEIGHT_OF(12));
+        world_set_center(w, 40, 40); fill(w);
+        for (pass = 0; pass < 2; pass++) {
+            w->out_n = pass;                           /* one block drawn moving, far away: no short way */
+            if (pass) { w->out[0].x = 900000; w->out[0].y = 0; w->out[0].z = 0; }
+            for (z = 39; z <= 41; z++) for (x = 39; x <= 41; x++) for (sy = W_SY0(w); sy < W_SY1(w); sy++) {
+                Column *c = world_column(w, x, z);
+                mesh_section(w, c, sy);
+                h[pass] = ow_crc32(h[pass], c->sec[sy]->conn, 6);
+                for (k = 0, m = c->sec[sy]->mesh; m; m = m->next) { h[pass] = ow_crc32(h[pass], m->q, (size_t)m->n * sizeof(m->q[0])); k += m->n; }
+                if (!pass) { q += k; secs++; bare += !k; }
+            }
+        }
+        w->out_n = 0;
+        printf("  2.0: %d sections, %d with no face, %d faces, the same either way %d\n", secs, bare, q, h[0] == h[1]);
+        CHECK(h[0] == h[1] && bare > 20 && q > 1000, "2.0: rock passed over quickly draws the same");
+    }
     /* cocoa: a pop, and the leafy rustle under it */
     known_floor(w, &s, &in);
     s.snd_n = 0;

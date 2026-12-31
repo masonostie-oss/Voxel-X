@@ -570,17 +570,29 @@ int quad_smooth(const World *w, const Column *c, int sy, const Quad *q, SmoothCo
     return 1;
 }
 
-/* 1.9: the section and the six around it are each one kind of whole opaque cube: nothing inside can show */
-static int one_cube(const SecSlot *s) { return s && s->s.bpb == 0 && (BLOCK_FL[s->s.one] & BFL_CUBE); }
+/* 1.9: the section and the six around it are each nothing but whole opaque cubes: nothing inside can show. 2.0: of any kinds, not one
+ * alone: rock with ores and other stones in it, told from its list of kinds (which may still name one that has gone: then it is
+ * looked through as before). Not while a block is drawn moving (take_out) */
+static int all_cubes(const World *w, const SecSlot *s)
+{
+    const uint16_t *pal;
+    int k;
+    if (!s) return 0;
+    if (s->s.bpb == 0) return (BLOCK_FL[s->s.one] & BFL_CUBE) != 0;
+    if (s->s.bpb > 8 || w->out_n) return 0;
+    pal = s->s.bpb == 4 ? s->s.pal16 : s->s.pal;
+    for (k = 0; k < s->s.pal_n; k++) if (!(BLOCK_FL[pal[k]] & BFL_CUBE)) return 0;
+    return 1;
+}
 static int solid_through(World *w, Column *c, int sy)
 {
     static const int8_t D4[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
     int i;
-    if (!one_cube(c->sec[sy]) || sy + 1 >= W_SY1(w) || sy - 1 < W_SY0(w)) return 0;
-    if (!one_cube(c->sec[sy + 1]) || !one_cube(c->sec[sy - 1])) return 0;
+    if (!all_cubes(w, c->sec[sy]) || sy + 1 >= W_SY1(w) || sy - 1 < W_SY0(w)) return 0;
+    if (!all_cubes(w, c->sec[sy + 1]) || !all_cubes(w, c->sec[sy - 1])) return 0;
     for (i = 0; i < 4; i++) {
         Column *n = world_column(w, c->cx + D4[i][0], c->cz + D4[i][1]);
-        if (!n || !one_cube(n->sec[sy])) return 0;
+        if (!n || !all_cubes(w, n->sec[sy])) return 0;
     }
     return 1;
 }
