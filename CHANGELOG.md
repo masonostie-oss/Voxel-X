@@ -4,6 +4,19 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### Small fixes for 2.0 (2026-12-31)
+- **A death screen:** what got you, where your things are ("Your things are safe in a grave, at 220, 99, 8, 20 blocks east of your bed"), and Respawn or Save and Quit. The place you fell stays in view behind it, and the buttons wait a moment, so a press meant for the fight doesn't choose for you.
+- **Resume is at the top** of the pause menu.
+- **Every grave shows on the map,** the newest brightest, not the newest alone.
+- **The compass in the Molten Realm** points to the portal you came through. Before, it was the nearest one you knew.
+- **What a food fills:** hold it and the hunger bar shows it in a paler colour, with the number beside it. The number is beside foods in Create and the Bag too.
+- **Spiders** nobody has hit keep out of your way. One with nowhere left to go hisses first and then nips once, for 5 of 100, never your last. Step away and it goes on its way.
+- **Cocoa** comes off with a pop.
+- **Flying is a tenth slower,** 9 blocks a second, so the land ahead has more time to be ready.
+- **Land comes a little sooner on the DSi:** solid rock closed in by more rock is passed over at once.
+- **PC:** fireflies over the grass on dry nights, more of them in swamps and by firefly bushes, and leaves falling from oak, birch, acacia and dark oak in the colour of their land. Particles set to Fewer shows a third of them, and Off none.
+- **PC:** with the window behind another the game draws 15 frames a second, and 5 when it's minimised, so it leaves the computer alone. Worlds still load at full speed.
+
 ### 1.9.8, the rebuild (ready, waiting for a yes to join the game)
 New tools, armor, ores, land, creatures and places, and a second look at everything you see, hold and hit.
 - **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from earlier versions don't play in 1.9.8.

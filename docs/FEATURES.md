@@ -3,6 +3,18 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 2.0, small fixes
+- **REPLAY_VERSION 31** (spiders move differently). DATA_VERSION stays 24: nothing new is saved. The numbers `SPIDER_NIP` 5, `PL_FLY` 1843 (was 2048) and `PL_FLY_UP` 1290 (was 1434) are in core/numbers.h.
+- **Death screen** (`ST_DEAD`, `dead_begin`, `dead_screen` in app/app.c): the Sim still puts the player home at once, with full health; the app holds the ticks and shows the place they fell. A world saved on it opens at home. The PC's eye sinks to the ground there while the picture darkens; the DSi's top screen holds its last picture and home's land loads meanwhile. Buttons wait `DEAD_WAIT` 700 ms.
+- **Graves** (`graves_known`, core/grave.c): the newest, then those in `Sim.ent`, then those waiting in `World.park`, in the realm the player is in. The map shows up to 32.
+- **Compass** (`sim_compass`): in the Molten Realm, the link whose near end is `port_from`; both were saved already.
+- **Food preview** (`food_gain`, `food_tag`, `app_uses_line`): none in creative or with Hunger off.
+- **Spiders** (`spider_shies`, core/mob.c): `spider_way` looks five ways for open ground or a wall it can climb. Cornered for `SPIDER_HISS` 20 ticks it nips, and is calm until you have been 4 blocks away for 30 seconds.
+- **Fireflies and leaves** (app/fx.c, `FXK_FIREFLY`, `FXK_LEAF`): never on the DSi, at most 14 (28 in a swamp or by a firefly bush) and 36. They draw on fx.c's own random numbers, so the game runs the same without them.
+- **Background** (`Input.away`, `frame_least`; plat/win/main.c): a frame of 66 or 200 ms, waited out in sleeps of 33 so the sound stays fed and coming back ends it at once.
+- **Faces** (`all_cubes`, core/mesh.c): a section whose list of kinds, and its six neighbours', holds only whole opaque cubes is never copied out. In the DSi estimate (8 worlds, 24 blocks, Free) walking went from 33.8 to 34.0 frames a second and running from 38.0 to 38.8; a flight over new land waited 5 ticks for it instead of 15, and one over hills 8 instead of 28, most of that from the slower flight.
+- **Checks:** `test_small20` in test_core and `test_small20_app` in test_app; `test_tree_to_diamond20` plays a new terrain 12 world from bare hands to a diamond pickaxe by the game's own rules (digging, picking up, crafting at the table, smelting); only the walking between is skipped.
+
 ## Voxel X 1.9.8, the rebuild: numbers for the whole
 - **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick F024DA1B, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
 - **DSi:** the program is 3,274 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
