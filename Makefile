@@ -57,7 +57,7 @@ numbers-live:
 
 windows: build/Voxel-X.exe
 
-build/Voxel-X.exe: $(CORE) $(APP) core/core.h core/numbers.h core/sim_int.h $(OWH) app/app.h app/font.h app/audio.h app/pack.h app/pack_page.h plat/win/main.c ow-core/plat/ow_win.c ow-core/plat/ow_win.h
+build/Voxel-X.exe: $(CORE) $(APP) core/core.h core/numbers.h core/sim_int.h $(OWH) app/app.h app/font.h app/audio.h app/pack.h app/pack_page.h app/hints_page.h app/hints_data.h app/news_page.h core/island_data.h app/swing.h app/body.h core/skin.h app/move.h app/held.h plat/win/main.c plat/win/move_gl.h plat/win/skin_gl.h ow-core/plat/ow_win.c ow-core/plat/ow_win.h
 	@mkdir -p build
 	$(WINCC) $(CFLAGS) -mwindows -static -s $(CORE) $(APP) ow-core/plat/ow_win.c plat/win/main.c -o $@ \
 	    -lopengl32 -lgdi32 -luser32 -lshell32 -lwinmm -lm
