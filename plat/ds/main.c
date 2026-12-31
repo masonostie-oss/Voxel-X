@@ -1,6 +1,11 @@
 /* DS / DSi front end (BlocksDS libnds): input, the 3D top screen and two 16-bit
  * canvases. Start-up, clock, SD card and the error screen come from ow-core/plat/ow_nds.c.
  * SPDX-License-Identifier: MIT */
+/* 1.9: ready-made draw lists are the DSi's way (Mason's DSi: walking 41 fps against 27); make -f Makefile.ds NO_LISTS=1
+ * builds without them, to compare */
+#if !defined(NO_LISTS) && !defined(DRAW_LISTS)
+#define DRAW_LISTS
+#endif
 #include <nds.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -161,7 +166,7 @@ static int tex_far(const uint16_t *px, const PackPal *p, int near)
 
 static int stub_id[I_END - I_STICK];    /* 1.6.5: a worn-out tool's stub, made the first time it's held */
 #ifdef DRAW_LISTS
-static void dl_forget(void);
+void dl_drop_all(void);
 #endif
 
 /* 1.9.7: every picture, in the look in use: once the game has read its settings, and again when another texture pack is
@@ -180,17 +185,20 @@ static const uint16_t *pic_px(int pic)
 static void pictures_setup(void)
 {
     const int WRAP = TEXGEN_TEXCOORD | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T;
-    PackPal *pal = (PackPal *)calloc(PALS_MOST, sizeof(*pal));
-    int *in = (int *)malloc(PIC_COUNT * sizeof(*in)), *own = (int *)calloc(PALS_MOST, sizeof(*own));
+    PackPal *pal;
+    int *in, *own;
     int t, ok = 1, pals = 0;            /* 0.9.6: every texture made, or a clear message */
+#ifdef DRAW_LISTS
+    dl_drop_all();                      /* made again: a far picture may be there in one look only. First, as they hold most of the memory */
+#endif
+    pal = (PackPal *)calloc(PALS_MOST, sizeof(*pal));
+    in = (int *)malloc(PIC_COUNT * sizeof(*in));
+    own = (int *)calloc(PALS_MOST, sizeof(*own));
     if (!pal || !in || !own) ow_nds_fatal("Voxel X", "Not enough memory.");
     pics_rev = pack_rev();
     glResetTextures();
     tex_bytes16 = tex_bytes4 = 0;
     memset(stub_id, 0, sizeof(stub_id));
-#ifdef DRAW_LISTS
-    dl_forget();
-#endif
     for (t = 0; t < PIC_COUNT; t++) in[t] = pal_join(pal, &pals, PALS_MOST, pic_px(t), 256);
     ok &= !!glGenTextures(T_COUNT, tex_id);
     ok &= !!glGenTextures(I_END - I_STICK, icon_id);           /* icons for plain items lying on the ground */
@@ -257,7 +265,7 @@ static void gfx_setup(void)
     glClearDepth(GL_MAX_DEPTH);
     glViewport(0, 0, 255, 191);
     vramSetBankA(VRAM_A_TEXTURE);
-    vramSetBankD(VRAM_D_TEXTURE_SLOT1);
+    vramSetBankD(VRAM_D_TEXTURE);              /* 1.9: slot 3, its own: libnds places a picture by its bank's address, so at slot 1 every picture in D drew as nothing */
     vramSetBankF(VRAM_F_TEX_PALETTE);          /* 1.3: the 16-colour textures' palettes (32 bytes each, 16 KB) */    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
 }
 
@@ -1064,7 +1072,7 @@ static void draw_sky(const Scene *sc, const SkyLook *k, int *budget)
 }
 
 #ifdef DRAW_LISTS
-/* 1.9 test build (make -f Makefile.ds DRAW_LISTS=1): ready-made draw lists. Each section's lit faces are kept as packed
+/* 1.9 (the DSi's way; NO_LISTS=1 builds without): ready-made draw lists. Each section's lit faces are kept as packed
  * hardware commands, one list a picture and a face direction, which the hardware takes in by DMA (glCallList) instead of
  * every corner being sent by hand each frame. A list holds no picture: the picture is bound before it, so pictures can
  * change (texture packs) and the lists stay good. Lists are made again when the section changes, the sky's light
@@ -1094,7 +1102,7 @@ static void dl_free(DlEntry *e)
     int i;
     for (i = 0; i < e->nsub; i++) free(e->sub[i].w);
     free(e->sub);
-    dl_bytes -= e->bytes;
+    dl_bytes -= e->bytes < dl_bytes ? e->bytes : dl_bytes;   /* 1.9: never below zero, or no list is made again */
     memset(e, 0, sizeof(*e));
     e->s = DL_GONE;
 }
@@ -1163,7 +1171,7 @@ static int dl_build(DlEntry *e, const Visible *v, int far, int plants)
         int tk = tint_kind(t), uvs = far && far_id[t] ? 5 : 6;
         if (!cnt[g][t]) continue;
         dl_cap = 2 + (uint32_t)cnt[g][t] * 20;
-        if (!(dl_w = (uint32_t *)malloc(dl_cap * 4))) return 0;
+        if (!(dl_w = (uint32_t *)malloc(dl_cap * 4))) { e->bytes = 0; return 0; }
         dl_n = 1; dl_head = dl_ncmd = dl_nargs = 0;
         dl_cmd(FIFO_BEGIN, 1, GL_QUADS, 0);
         for (c = s->mesh, k = nch - 1; c; c = c->next, k--) {
@@ -1193,7 +1201,7 @@ static int dl_build(DlEntry *e, const Visible *v, int far, int plants)
             }
         }
         dl_flush();
-        if (!dl_cap) { free(dl_w); return 0; }
+        if (!dl_cap) { free(dl_w); e->bytes = 0; return 0; }   /* 1.9: dl_bytes never had this entry's bytes */
         dl_w[0] = dl_n - 1;
         sub[e->nsub].tex = (uint16_t)(far && far_id[t] ? 0x8000 | t : t);
         sub[e->nsub].g = (uint8_t)g;
@@ -1204,11 +1212,6 @@ static int dl_build(DlEntry *e, const Visible *v, int far, int plants)
     }
     dl_bytes += e->bytes;
     return 1;
-}
-static void dl_forget(void)                         /* 1.9.7: other pictures: every list again */
-{
-    int i;
-    for (i = 0; i < DL_HASH; i++) if (dl_live(&dl[i])) dl_free(&dl[i]);
 }
 /* which visible sections have their lists, making a few; drops lists of sections unseen for a while */
 static void dl_prepare(int n)
@@ -1245,14 +1248,18 @@ static void dl_draw(int n, int *budget)
         const Visible *v = &vis[i];
         const DlEntry *e;
         int away[7], g;
-        if (!vis_listed[i] || !(e = dl_slot(v->s, 0))) continue;
+        int want = 0;
+        if (!vis_listed[i]) continue;
+        if (!(e = dl_slot(v->s, 0))) { vis_listed[i] = 0; continue; }
         for (g = 0; g < 7; g++) away[g] = g < 6 && face_away(g, v);
+        for (j = 0; j < e->nsub; j++) if (!away[e->sub[j].g]) want += e->sub[j].quads / DL_SHOWN;
+        if (want > *budget) { vis_listed[i] = 0; continue; }   /* 1.9: not all of it fits: drawn the normal way, quad by
+                                                 * quad as far as the budget goes, never half from a list and nothing after */
         glPushMatrix();
         glTranslatef32(v->x / 4, v->y / 4, v->z / 4);
         for (j = 0; j < e->nsub; j++) {
             const DlSub *u = &e->sub[j];
             if (away[u->g]) continue;
-            if (u->quads / DL_SHOWN > *budget) break;
             if (u->tex != last) { last = u->tex; glBindTexture(GL_TEXTURE_2D, last & 0x8000 ? far_id[last & 0x7FFF] : tex_of(last)); }
             glCallList(u->w);
             *budget -= u->quads / DL_SHOWN;
@@ -1313,12 +1320,10 @@ static int draw_world(const Scene *sc)
     budget -= KEEP_FOR_THINGS;                  /* 0.7.6: the ground never crowds out creatures, drops and the hand */
     /* Unlit faces only matter away from open sky (caves, sealed rooms). */
 #ifdef DRAW_LISTS
-    dl_prepare(n);                              /* 1.9 test build */
+    dl_prepare(n);                              /* 1.9 */
+    dl_draw(n, &budget);                        /* first: a section its lists can't all fit goes back to the quads */
 #endif
     sort_quads(n, (world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)) >> 4) < 15, budget);   /* 1.2.4 */
-#ifdef DRAW_LISTS
-    dl_draw(n, &budget);
-#endif
     draw_pass(PASS_LIT, &budget);
     draw_pass(PASS_DARK, &budget);
     if (budget < 0) budget = 0;
@@ -1588,6 +1593,9 @@ int main(int argc, char **argv)
     p.entropy = ow_nds_entropy;
     p.usec = ds_usec;
     p.packs = 1;                                    /* 1.9.7 */
+#ifdef DRAW_LISTS
+    save_low_memory = dl_drop_all;              /* 1.9: a save short of memory takes the lists' back; they are made again */
+#endif
 
     lcdMainOnTop();
     videoSetMode(MODE_5_3D);

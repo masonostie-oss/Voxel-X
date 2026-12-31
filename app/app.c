@@ -21,7 +21,7 @@
 #endif
 
 #define TITLE "VOXEL X"
-#define VERSION "1.9"
+#define VERSION "1.9.7"
 
 enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
        ST_LOADING, ST_GAME, ST_PAUSE, ST_CRAFT, ST_REPLAYS, ST_REPLAYING, ST_SIGN,
@@ -1242,7 +1242,8 @@ static int checkpoint_by(int whole)
         if (whole) save_tail_step(1);                   /* 0.9.7: and the statistics */
         return 1;
     }
-    if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
+    if (save_nomem) toast("SAVE FAILED: out of memory, try again");   /* 1.9: not the card's fault either */
+    else if (A.save.full) toast("SAVE FAILED: world size limit");   /* 1.2.1: was blamed on the card */
     else if (A.save.unsafe) toast("SAVE FAILED: reopen this world");
     else toast("SAVE FAILED: card full or locked?");
     return 0;
@@ -2671,6 +2672,26 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 
     cx = floor_shift(fx_floor(A.sim.pl.x), 4);
     cz = floor_shift(fx_floor(A.sim.pl.z), 4);
+    {   /* 1.9: flying fast on the DSi, the land loads a column further ahead (and keeps one less behind), so a hilly
+         * stretch has twice the time to be made before the game needs it. Back to the middle a second and a half after */
+        static fx32 lx, lz;
+        static int32_t svx, svz;
+        static int ahead_ms;
+        static int8_t ax, az;
+        int32_t dx = A.sim.pl.x - lx, dz = A.sim.pl.z - lz, sp;
+        lx = A.sim.pl.x; lz = A.sim.pl.z;
+        if (dx > FXI(4) || dx < -FXI(4) || dz > FXI(4) || dz < -FXI(4) || ms <= 0) dx = dz = 0;   /* a jump to a new place */
+        else { svx = (svx * 3 + dx * 1000 / ms) / 4; svz = (svz * 3 + dz * 1000 / ms) / 4; }   /* blocks a second */
+        sp = (svx < 0 ? -svx : svx) + (svz < 0 ? -svz : svz);
+        if (A.p.is_ds && !A.old_way && A.sim.pl.flying && sp >= FXI(7)) {
+            ax = (int8_t)((svx < 0 ? -svx : svx) * 5 >= sp * 2 ? (svx > 0 ? 1 : -1) : 0);
+            az = (int8_t)((svz < 0 ? -svz : svz) * 5 >= sp * 2 ? (svz > 0 ? 1 : -1) : 0);
+            ahead_ms = 1500;
+        } else if (ahead_ms > ms) ahead_ms -= ms;
+        else { ahead_ms = 0; ax = az = 0; }
+        if (!A.p.is_ds) ax = az = 0;
+        cx += ax; cz += az;
+    }
     world_set_center(&A.w, cx, cz);
     world_set_eye(&A.w, fx_floor(A.sim.pl.y));       /* 1.6.5 */
     PROF_REST(P_KEEP, stream_and_mesh());
@@ -4983,17 +5004,19 @@ static void delete_screen(Canvas *bot, int back)
  * 15 s, run 15 s, fly 20 s over new land, then 20 s back. Then it all again the way 1.8 did it (old_way), from a new
  * world, to compare. Each frame adds into a few totals; nothing is written until the end: speedtest.txt beside
  * settings.txt, and one still results screen until a button is pressed */
-#ifdef DRAW_LISTS                                   /* 1.9: the draw lists test build keeps its own results */
-#define BENCH_FILE "speedtest-lists.txt"
-#define BENCH_BUILD ", draw lists"
+#ifdef NO_LISTS                                     /* 1.9: the build without draw lists keeps its own results */
+#define BENCH_FILE "speedtest-nolists.txt"
+#define BENCH_BUILD ", no lists"
 #else
 #define BENCH_FILE "speedtest.txt"
 #define BENCH_BUILD ""
 #endif
 #define BENCH_SEED 20261226u
-#define BENCH_PARTS 4
-static const char *const BENCH_PART[BENCH_PARTS] = { "Walk", "Run", "Fly new", "Fly back" };
-static const uint16_t BENCH_TICKS[BENCH_PARTS] = { 300, 300, 400, 400 };
+#define BENCH_PARTS 5
+static const char *const BENCH_PART[BENCH_PARTS] = { "Walk", "Run", "Fly new", "Fly back", "Fly land" };   /* 1.9: the
+                                                     * last over land and hills found by the test, as the first four are mostly sea */
+static const uint16_t BENCH_TICKS[BENCH_PARTS] = { 300, 300, 400, 400, 400 };
+#define BENCH_LAND_PART 4
 typedef struct {
     uint32_t frames, ms, worst, over33, over50;
     uint32_t part[P_N];                    /* microseconds in each part, all frames */
@@ -5013,8 +5036,35 @@ static struct {
     Stats keep_all;
     int keep_steady;                       /* the player's Frame pace: the test runs on Free, so runs compare */
     uint32_t stalls0;
+    int32_t lx, lz;                        /* 1.9: where the flight over land starts, heading east */
+    int settling;                          /* and the wait there for the land around to be made */
     char file[SAVE_PATH_MAX];
 } B;
+
+/* 1.9: a stretch of 200 blocks heading east with the least sea and the most up and down, from 25 places a few hundred
+ * blocks apart, by the ground's height alone (a column's plan each: about 2 s on the DSi, before the test begins) */
+static void bench_land_route(uint64_t seed, int gen)
+{
+#ifdef SEA_OF
+    int sea = SEA_OF(gen);
+#else
+    int sea = SEA_LEVEL;
+#endif
+    int i, j, k, best = 1 << 30;
+    B.lx = 24; B.lz = 8;
+    for (j = -2; j <= 2; j++) for (i = -2; i <= 2; i++) {
+        int32_t x0 = i * 512 + 24, z0 = j * 512 + 8;
+        int water = 0, rough = 0, last = gen_surface(seed, gen, x0, z0), score;
+        for (k = 1; k <= 13; k++) {
+            int h = gen_surface(seed, gen, x0 + k * 16, z0);
+            water += h < sea;
+            rough += h > last ? h - last : last - h;
+            last = h;
+        }
+        score = water * 1000 - (rough > 150 ? 150 : rough);   /* hills, not the steepest peaks */
+        if (score < best) { best = score; B.lx = x0; B.lz = z0; }
+    }
+}
 
 static void bench_world(void)
 {
@@ -5024,6 +5074,7 @@ static void bench_world(void)
     path_join(dir, sizeof(dir), A.p.data_dir, "speedtest");
     memset(&m, 0, sizeof(m));
     m.seed = BENCH_SEED; m.creative = 1; m.gen_version = GEN_VERSION;
+    if (B.pass == 0) bench_land_route(m.seed, m.gen_version);
     snprintf(m.name, sizeof(m.name), "Speed test");
     if (MKDIR(dir) || !save_create(&A.save, dir, &m)) {
         B.on = 0;
@@ -5075,6 +5126,13 @@ static void bench_write(void)
             fprintf(f, " %s %u.%u/%u.%u/%u.%u", PN[j], (unsigned)(r->part[j] / r->frames / 1000), (unsigned)(r->part[j] / r->frames / 100 % 10),
                     (unsigned)(r->slow_n ? r->slow[j] / r->slow_n / 1000 : 0), (unsigned)(r->slow_n ? r->slow[j] / r->slow_n / 100 % 10 : 0),
                     (unsigned)(r->worst_part[j] / 1000), (unsigned)(r->worst_part[j] / 100 % 10));
+        fprintf(f, "\n");
+    }
+    for (pass = 0; pass < 2; pass++) {                  /* 1.9: the time the game waited for the land, its own line */
+        if (!B.r[pass][0].frames) continue;
+        fprintf(f, "%s, held for land:", pass ? "as 1.8" : "now");
+        for (k = 0; k < BENCH_PARTS; k++)
+            fprintf(f, "%s %s %u.%u s", k ? "," : "", BENCH_PART[k], (unsigned)(B.r[pass][k].stalls / 20), (unsigned)(B.r[pass][k].stalls % 20 / 2));
         fprintf(f, "\n");
     }
     fprintf(f, "\n");
@@ -5161,6 +5219,13 @@ static void bench_input(Input *in, int ms)
         A.since_save = 0;
         B.stalls0 = A.stalls;
     }
+    if (B.settling) {                                    /* 1.9: like the start: nothing counted until the land is made */
+        B.settle_ms += (uint32_t)ms;
+        s->pl.flying = 1; s->pl.vy = 0;
+        B.part_tick = s->ticks; B.frames_in = 0;
+        if ((world_missing(&A.w) || B.settle_ms < 3000) && B.settle_ms < 30000) return;
+        B.settling = 0; B.stalls0 = A.stalls;
+    }
     t = s->ticks - B.part_tick;
     if (t >= BENCH_TICKS[B.part]) {
         if (++B.part == BENCH_PARTS) {                   /* this run is done */
@@ -5171,6 +5236,11 @@ static void bench_input(Input *in, int ms)
         B.part_tick = s->ticks; t = 0; B.frames_in = 0;
         B.stalls0 = A.stalls;
         if (B.part == 2) s->pl.flying = 1;
+        if (B.part == BENCH_LAND_PART) {                /* 1.9: to the land route, and the land around it made first */
+            s->pl.x = FXI(B.lx) + FX_ONE / 2; s->pl.z = FXI(B.lz) + FX_ONE / 2;
+            s->pl.y = FXI(gen_surface(A.w.seed, A.w.gen, B.lx, B.lz) + 12); s->pl.vy = 0;
+            s->pl.flying = 1; B.settling = 1; B.settle_ms = 0;
+        }
 
     }
     in->held = K_UP;
@@ -5187,7 +5257,7 @@ static void bench_input(Input *in, int ms)
         y = fx_floor(s->pl.y) + 24;                       /* 1.9: from a little above, not the sky's top (384 looks a frame) */
         if (y > W_Y1(&A.w) - 1) y = W_Y1(&A.w) - 1;
         for (; y > W_Y0(&A.w) && !BLOCKS[world_get(&A.w, x, y, z)].solid && !BLOCKS[world_get(&A.w, x, y, z)].liquid; y--) { }
-        s->pl.flying = 1; s->pl.yaw = (uint16_t)(B.part == 2 ? 16384 : 49152); s->pl.vy = 0;
+        s->pl.flying = 1; s->pl.yaw = (uint16_t)(B.part == 3 ? 49152 : 16384); s->pl.vy = 0;
         if (y > W_Y0(&A.w)) s->pl.y += (FXI(y + 12) - s->pl.y) / 8;   /* eased, so a hill lifts it over a few frames */
         s->pl.pitch = -1800;
         return;
@@ -5202,10 +5272,10 @@ static void speedtest_screen(Canvas *bot)
     label(bot, y, B.stopped ? "Speed test (stopped early)" : "Speed test results", COL(31, 31, 22)); y += 12;
     if (A.ds_view) snprintf(buf, sizeof(buf), "Voxel X %s%s, view %d, Free", VERSION, BENCH_BUILD, A.ds_view);
     else snprintf(buf, sizeof(buf), "Voxel X %s, view Auto, pace Free", VERSION);
-    label(bot, y, buf, COL(24, 24, 26)); y += 14;
-    text(bot, 4, y, "          fps time worst >36 >53 most", COL(22, 26, 30), 1); y += 10;
-    for (pass = 0; pass < 2; pass++) {
-        text(bot, 4, y, pass ? "As 1.8 did it" : "Now", COL(31, 28, 12), 1); y += 10;
+    label(bot, y, buf, COL(24, 24, 26)); y += 12;
+    for (pass = 0; pass < 2; pass++) {                   /* 1.9: each run's name on its heading line, to fit five parts */
+        text(bot, 4, y, "          fps s/of worst >36 >53 most", COL(22, 26, 30), 1);
+        text(bot, 4, y, pass ? "As 1.8" : "Now", COL(31, 28, 12), 1); y += 10;
         for (k = 0; k < BENCH_PARTS; k++) {
             static const char *const SHORT[P_N] = { "land", "light", "colour", "faces", "game", "save", "screen", "scene", "draw", "upkeep", "ticks", "rest" };
             const BenchRes *r = &B.r[pass][k];
@@ -5217,12 +5287,13 @@ static void speedtest_screen(Canvas *bot)
                           (unsigned)r->over50, SHORT[most]);
             text(bot, 4, y, buf, COL(30, 30, 30), 1); y += 10;
         }
-        snprintf(buf, sizeof(buf), "held for land, s: %u.%u %u.%u %u.%u %u.%u", (unsigned)B.r[pass][0].stalls / 20, (unsigned)B.r[pass][0].stalls % 20 / 2,
-                 (unsigned)B.r[pass][1].stalls / 20, (unsigned)B.r[pass][1].stalls % 20 / 2, (unsigned)B.r[pass][2].stalls / 20,
-                 (unsigned)B.r[pass][2].stalls % 20 / 2, (unsigned)B.r[pass][3].stalls / 20, (unsigned)B.r[pass][3].stalls % 20 / 2);
+        {
+            int n = snprintf(buf, sizeof(buf), "held for land, s:");
+            for (k = 0; k < BENCH_PARTS && n < (int)sizeof(buf) - 8; k++)
+                n += snprintf(buf + n, sizeof(buf) - (size_t)n, " %u.%u", (unsigned)B.r[pass][k].stalls / 20, (unsigned)B.r[pass][k].stalls % 20 / 2);
+        }
         text(bot, 4, y, buf, COL(20, 24, 28), 1); y += 10;
     }
-    label(bot, 168, "time: s taken/planned  most: slowest part", COL(18, 20, 22));
     label(bot, 179, "Saved: " BENCH_FILE "; press a button", COL(31, 31, 22));
 }
 

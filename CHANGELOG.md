@@ -4,7 +4,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### 1.9.7, texture packs (being built on its own branch, beside 1.9)
+### 1.9.7, texture packs (ready, waiting for a yes to join the game)
 - **A Texture packs page** in Settings, Graphics, on the PC and the DSi: pick how the whole game looks. It changes at once, in a world too, and the land behind the menus changes with it. The game remembers your pick.
 - **Three looks of its own:** Voxel X (the usual one), Classic (every picture as it was up to 1.9, kept for good) and Retro (8 x 8, drawn from scratch for every block and item in 36 colours, with a shape of its own for every ore).
 - **Your own packs:** a folder or a .zip in `packs`, beside your worlds, or dropped on the window. Pictures can be 8, 16, 32, 64 or 128 dots across, each its own size, and a pack may hold just the few you changed: the rest stay the game's.
@@ -13,10 +13,26 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - A pack that is damaged says which picture and why, and the pictures you had stay. If a pack has gone when the game starts, it says so and shows its usual look.
 - Blocks you can't see through stay that way in every pack, so no pack helps you find ores. Packs change only what's drawn: worlds, saves and replays are the same with any of them.
 
+### 1.9, speed (2026-12-30)
+- **Smoother on the DSi.** On Mason's DSi at 24 blocks, walking went from 20 to 41 frames a second, running from 26 to 50 and flying from 25 to 33 or 36, against 1.8's way in the same speed test.
+- **Ready-made draw lists** send each section's faces to the DSi's 3D hardware in one go. A section whose lists don't fit is drawn face by face as before.
+- **Fewer freezes.** New land is made in small steps in the frame's spare time, the autosave spreads its writing over several frames and waits until you stand still, and the bottom screen redraws only its map when you move.
+- **Flying keeps up with the land.** Open sky and deep stone cost almost nothing to make, the land loads a column further ahead while you fly fast, and the game waits far less for the land. Over steep hills it can still wait about 2 seconds in 20.
+- **Small plants thin out in the fog** on the DSi rather than popping in at one distance.
+- **One DSi profile.** The DSi keeps 24 blocks. Its Graphics page has Frame pace (Free or Steady), Far pictures (Sharp or Calm), clouds and particles. The PC gains Most frames (60, 120, 144 or Free) and Small plants (Far or Near).
+- **No limit on chests, furnaces, signs and paintings:** the ones far away wait with the world.
+- **A speed test in Settings** plays a set route by itself, walking, running, flying and flying over hills it finds, then writes its results to voxel-x/speedtest.txt, with the time the game waited for land.
+- **Saving when memory is short:** the DSi gives back its draw lists and tries again, and if it still can't, it says so ("SAVE FAILED: out of memory, try again") and keeps you in the world.
+- **Picture memory past the first 128 KB** now draws on the DSi; before, any picture placed there showed as nothing.
+- The land of every terrain comes out exactly as before, and worlds from 1.8 open as they were.
+
 ### 1.8.5, what 1.8 left out (2026-12-26)
 - **The Vampire's eyes glow red in the dark,** as the plan had it, so you see one coming at night. On the DSi they show from farther off than other creatures' eyes.
 - **Igloos have a bed,** beside the table and furnace, as planned. Igloos already made in your worlds stay as they are.
 - Worlds from 1.8 open as they were.
+
+### 1.8.1, a fix (2026-12-26)
+- Leaf litter and wildflowers no longer make their block look see-through: the ground shows between their leaves again, on the DSi and the PC. It came in with them in 1.7.4.
 
 ### 1.8, night life (2026-12-26)
 - **Animals wait for you:** animals, tamed ones, saddled ones, boats and carts more than about 96 blocks away are kept where you left them, saved with the world, and come back as you return, nearest first. They are never deleted. New land has its own herds of 2 to 4, in about one column in 8, and old land slowly fills again by day, out of sight and at least 24 blocks away, when fewer than 4 animals are near.
@@ -318,7 +334,6 @@ Every version so far, newest first, then what is planned. Planned versions are a
 Everything below is planned and can change. The full list, with a tick for what's done, is the To add tab of the Voxel X plan doc.
 
 ### On the way to 2.0
-- **1.9, speed:** smoother walking, running and flying on the DSi at 24 blocks, speed settings that never change the game, and no limit on the chests, furnaces, signs and paintings in a world.
 - **1.9.7, texture packs:** a page to pick or import a look, with Classic and Retro built in.
 - **1.9.8, the rebuild,** in seven builds:
   - painted creature skins;

@@ -51,7 +51,9 @@ Vxp *vxp_open(const char *path, char err[PACK_ERR])
     want = VXP_HEAD + (uint32_t)v->pals * VXP_PAL + (uint32_t)v->n * VXP_REC + VXP_STILL;
     snprintf(err, PACK_ERR, "It's damaged: save it again on the PC");
     if (len != want || !v->n || v->n > VXP_PICS || !v->pals || v->pals > VXP_PALS) goto bad;
-    if (!(v->d = (uint8_t *)malloc(len))) { snprintf(err, PACK_ERR, "There isn't enough memory"); goto bad; }
+    v->d = (uint8_t *)malloc(len);
+    if (!v->d && save_low_memory) { save_low_memory(); v->d = (uint8_t *)malloc(len); }   /* the DSi's draw lists give theirs back */
+    if (!v->d) { snprintf(err, PACK_ERR, "There isn't enough memory"); goto bad; }
     memcpy(v->d, h, VXP_HEAD);
     for (at = VXP_HEAD; at < len; at += k)          /* in small pieces: one long read came back wrong from an emulated card */
         if ((k = (int)fread(v->d + at, 1, len - at < 256 ? len - at : 256, f)) <= 0) goto bad;

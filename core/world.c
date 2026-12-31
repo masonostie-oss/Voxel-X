@@ -228,9 +228,7 @@ static void col_section(World *w, Column *c, int sy)
     if (r == SAVE_DAMAGED) w->damaged++;
     if (r == SAVE_NEWER) w->newer++;
     if (r != SAVE_OK && deep_waits(w, c, sy)) {   /* 1.6.5: far under the eye: plain stone in the dark until it's near */
-        int i;
-        for (i = 0; i < SEC_CELLS; i++) b[i] = B_STONE;
-        sec_pack(w, &s->s, b);
+        sec_one(w, &s->s, B_STONE);            /* 1.9: as one kind, never written out cell by cell */
         sec_light_fill(w, &s->s, 0);
         memset(s->conn, 0, 6);                /* closed: nothing is seen through it */
         s->dirty = 1;

@@ -148,19 +148,38 @@ static int kinds_of(const bid_t *b, uint16_t *list, int most)
     return n;
 }
 
+/* 1.9: every cell of a section's array the one block, a word (two cells) a store: the DSi's slow writes to memory made
+ * the cell-by-cell loop the dearest part of a new column's light */
+static void cells_fill(bid_t out[SEC_CELLS], bid_t id)
+{
+    uint32_t *o = (uint32_t *)(void *)out, v = (uint32_t)id | (uint32_t)id << 16;
+    int k;
+    for (k = 0; k < SEC_CELLS / 2; k += 8) { o[k] = v; o[k + 1] = v; o[k + 2] = v; o[k + 3] = v; o[k + 4] = v; o[k + 5] = v; o[k + 6] = v; o[k + 7] = v; }
+}
+
 void sec_unpack(const Section *s, bid_t out[SEC_CELLS])
 {
     int i;
     switch (s->bpb) {
-    case 0: for (i = 0; i < SEC_CELLS; i++) out[i] = s->one; break;
-    case 4:
-        for (i = 0; i < SEC_CELLS; i += 2) {
-            int v = s->bits[i >> 1];
-            out[i] = s->pal16[v & 15];
-            out[i + 1] = s->pal16[v >> 4];
+    case 0: cells_fill(out, s->one); break;
+    case 4: {                                       /* 1.9: two cells a store, from a table of every byte's pair */
+        static uint32_t pair[256];
+        uint32_t *o = (uint32_t *)(void *)out;
+        for (i = 0; i < 256; i++) pair[i] = (uint32_t)s->pal16[i & 15] | (uint32_t)s->pal16[i >> 4] << 16;
+        for (i = 0; i < SEC_CELLS / 2; i += 4) {
+            o[i] = pair[s->bits[i]]; o[i + 1] = pair[s->bits[i + 1]]; o[i + 2] = pair[s->bits[i + 2]]; o[i + 3] = pair[s->bits[i + 3]];
         }
         break;
-    case 8: for (i = 0; i < SEC_CELLS; i++) out[i] = s->pal[s->bits[i]]; break;
+    }
+    case 8: {                                       /* 1.9: two cells a store */
+        uint32_t *o = (uint32_t *)(void *)out;
+        const uint16_t *pal = s->pal;
+        for (i = 0; i < SEC_CELLS / 2; i += 2) {
+            o[i] = (uint32_t)pal[s->bits[2 * i]] | (uint32_t)pal[s->bits[2 * i + 1]] << 16;
+            o[i + 1] = (uint32_t)pal[s->bits[2 * i + 2]] | (uint32_t)pal[s->bits[2 * i + 3]] << 16;
+        }
+        break;
+    }
     default:
         memcpy(out, s->wide[0], SEC_PAGE);
         memcpy(out + 2048, s->wide[1], SEC_PAGE);
@@ -169,10 +188,27 @@ void sec_unpack(const Section *s, bid_t out[SEC_CELLS])
 
 /* if the pool can't hold the packed form, the section is left as air. The pool is sized so that this can't happen
  * (see world_mem_size); World.pool.low counts it if it ever does */
+/* 1.9: one kind of block all through (open sky, deep stone): kept as that one, with no array and nothing to read */
+void sec_one(World *w, Section *s, bid_t id)
+{
+    blocks_free(w, s);
+    s->one = id; s->pal16[0] = id;
+    s->nonair = (uint16_t)(id != B_AIR ? SEC_CELLS : 0);
+}
+
 void sec_pack(World *w, Section *s, const bid_t b[SEC_CELLS])
 {
     static uint16_t list[257];
-    int kinds = kinds_of(b, list, 256), n = 0, i;
+    int kinds, n = 0, i;
+    {                                               /* 1.9: half a new column's sections are one kind all through */
+        const uint32_t *q = (const uint32_t *)(const void *)b;
+        uint32_t v = q[0];
+        if ((v >> 16) == (v & 0xFFFF)) {
+            for (i = 1; i < SEC_CELLS / 2 && q[i] == v; i++) { }
+            if (i == SEC_CELLS / 2) { sec_one(w, s, b[0]); return; }
+        }
+    }
+    kinds = kinds_of(b, list, 256);
     blocks_free(w, s);
     if (!blocks_store(w, s, b, kinds, list)) { blocks_free(w, s); s->nonair = 0; return; }
     for (i = 0; i < SEC_CELLS; i += 4) n += (b[i] != B_AIR) + (b[i + 1] != B_AIR) + (b[i + 2] != B_AIR) + (b[i + 3] != B_AIR);
