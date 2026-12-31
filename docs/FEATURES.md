@@ -3,6 +3,17 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
+## Voxel X 1.9.8, small places and dungeons (branch places-1.9.8, on top of gear-1.9.8 and terrain-12)
+- **core/place.c** holds all of it, for terrain 12 only. `gen_place` answers what stands in a column (a `Place`, at most one, whole inside its own column, so a section asks no neighbours); most columns say no after one hash. Answers are kept for 16 columns.
+- **How often:** `PLACE_TRIES`, `WILD_TRIES` and `WATER_TRIES` in core/numbers.h, of 1,024. Uneven, wet or cave-cut ground turns a try away. Out of 96,800 columns: something to find in 1 of 79, something quiet in 1 of 115, igloos in 1 of 547, dungeons in 1 of 118.
+- **Drawings** are letters, a string a row (`CABIN`, `TOWER` and so on, with `Plan` for the size and how uneven the ground may be). `look_of` gives a land its wood, stone, worn stone, dressed stone, slab, wall and stairs. `cell` turns a letter into a block, with `age` (1 to 3) for holes, moss, cobwebs and drifts, and fills in under floors and posts. `place_put` runs last in `gen_section_step`.
+- **Trees:** `find_trees` leaves out trunks standing in a place or an igloo (`gen_place_clears`); the neighbouring columns agree, since the place never depends on trees.
+- **No doors, beds, gates, trapdoors or campfires** in a place: `home_room_owned` skips its long walk only while none is loaded.
+- **Dungeons:** `dun_build12` (gen6_under.c) picks kind, turn and depth, then keeps off lakes, great caverns and geodes and wants 3 to 28 open wall cells in the first room. `dungeon_lay` sets the cage and chests, `dungeon12_put` the blocks. `Dungeon` has `style`, `turn`, `b` (its corners) and `loot`.
+- **Chests:** `gen_loot_at` says which `LOOT_` kind the land put there, `place_loot` fills it: first one of the kind's own four things, then 3 to 5 more by weight. Dungeon tiers change at y 10 and -30; the second chest is one tier up. Terrains 4 to 11 keep `dungeon_loot`.
+- **Igloos:** `Igloo.state` 0, 1 worn, 2 snowed in; terrain 12 tries 1 column in 12.
+- **Cost, counted on a PC with DSi-sized caches:** 70 columns in a row take 288.2M instructions (288.5M before) and 0.47M missed instruction reads (0.45M). By a place the DSi draws up to 95 faces more, 1,009 of 1,386 at most; inside a dungeon 338 at most. **Checks:** test_places198.
+
 ## Voxel X 1.9.8, creatures and names of our own (branch own-creatures-1.9.8)
 - **Ghost** (`MOB_GHAST` in the code, saved by number; `ghost_haunts` in core/mob.c): `Mob.timer` counts the wail down (`GHOST_WAIL` 20 ticks), then an `ARROW_FIREBALL` leaves at `FLAME_SPEED` if it can still see you. `mob_damage` clears the wail. `FLAME_HURT` 4 half hearts on touch, `flame_out` in place of a blast. It stops at `GHOST_NEAR` 6 blocks and hovers up to a block over your feet, inside a sword's reach once you walk up. A flame sent back still does 20.
 - **Revenant Raider** (`MOB_PIGMAN`; `raider_fights`, `raider_minds`): `Mob.fuse` counts `RAIDER_SWING` 10 ticks with the arm up, then hits if you're near, or sets `RAIDER_MISS + RAIDER_DAZED` (30 ticks, damage times 2). `Mob.timer` is how long it stays angry (`RAIDER_FORGET` 300), set again twice a second while it sees you. `RAIDER_CALL` 12.

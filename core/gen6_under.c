@@ -1057,6 +1057,70 @@ int g6_springs(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
 typedef struct { uint64_t seed; int32_t cx, cz; int ok, has, g9; Dungeon d; } DunEnt;
 static DunEnt dun_cache[8];
 
+#define SALT_GEODE  0x6A97u
+/* 1.6.3: a chunk's own geode in terrain 9's ground: how many times the usual size (0: none) and its middle in the chunk */
+static int geode9_at(uint64_t seed, int32_t cx, int32_t cz, int *gx, int *gy, int *gz)
+{
+    uint32_t r = gen_hash(seed, cx, 0x0F, cz, SALT_GEODE + 9) | 1u;
+    int s;
+    if (rnd(&r, 24)) return 0;
+    s = rnd(&r, 3) ? 1 : 2 + rnd(&r, 2);
+    *gx = 4 + rnd(&r, 8); *gz = 4 + rnd(&r, 8); *gy = -70 + rnd(&r, 110);
+    return s;
+}
+
+/* 1.9.8: terrain 12's: six kinds (core/place.c draws them), each whole inside its column, so a section asks no neighbours.
+ * The same rules: a cave opens the first room's walls a little, no lake and no great cavern near */
+static int dun_build12(uint64_t seed, int32_t cx, int32_t cz, uint32_t h, Dungeon *d)
+{
+    static uint16_t m[256];
+    uint32_t h2 = gen_hash(seed, cx, 0x0D07, cz, SALT_DUN);
+    const Lake *lk[4];
+    int32_t x, y, z, x0, z0, x1, z1, box[6];
+    int i, open = 0, n, w, dd, roll = (int)((h2 >> 16) % 100u);
+    memset(d, 0, sizeof(*d));
+    d->style = roll < 25 ? DUN_ROOM : roll < 41 ? DUN_FLOODED : roll < 57 ? DUN_FALLEN : roll < 71 ? DUN_LIBRARY : roll < 85 ? DUN_CELL : DUN_DOUBLE;
+    d->turn = (int)(h2 & 3);
+    w = DUN_SIZE[d->style][d->turn & 1]; dd = DUN_SIZE[d->style][!(d->turn & 1)];
+    d->b[0] = cx * 16 + (int32_t)((h >> 4 & 0xFFu) * (uint32_t)(17 - w) >> 8);
+    d->b[2] = cz * 16 + (int32_t)((h >> 12 & 0xFFu) * (uint32_t)(17 - dd) >> 8);
+    d->y = -76 + (int32_t)((h2 >> 4) % 120u);
+    if (d->style == DUN_DOUBLE && d->y < -70) d->y += 8;
+    y = d->y;
+    dungeon_lay(d, h2);
+    d->land = g6_biome(seed, d->x, d->z);
+    if (g6_surface(seed, d->x, d->z) < d->b[4] + 6 || g6_surface(seed, d->b[0], d->b[2]) < d->b[4] + 4 || g6_surface(seed, d->b[3], d->b[5]) < d->b[4] + 4) return 0;
+    for (i = 0; i < 6; i++) box[i] = d->b[i];
+    if (cavern_meets(seed, box, 2)) return 0;
+    for (i = 0; i < 9; i++) {                           /* nor in a geode's hollow */
+        int gx, gy, gz, R = 5 * geode9_at(seed, cx + i % 3 - 1, cz + i / 3 - 1, &gx, &gy, &gz);
+        if (!R) continue;
+        gx += (int)(cx + i % 3 - 1) * 16; gz += (int)(cz + i / 3 - 1) * 16;
+        if (gx + R >= d->b[0] && gx - R <= d->b[3] && gy + R >= d->b[1] && gy - R <= d->b[4] && gz + R >= d->b[2] && gz - R <= d->b[5]) return 0;
+    }
+    n = lakes_near(seed, cx, cz, lk);
+    for (i = 0; i < n; i++)
+        if (d->b[3] >= lk[i]->x0 && d->b[0] <= lk[i]->x0 + 15 && d->b[5] >= lk[i]->z0 && d->b[2] <= lk[i]->z0 + 15
+            && d->b[4] >= lk[i]->y0 && d->b[1] <= lk[i]->y0 + 7) return 0;
+    x0 = d->b[0]; z0 = d->b[2]; x1 = d->b[3]; z1 = d->b[5];
+    n = d->style == DUN_CELL ? 5 : d->style == DUN_DOUBLE ? 7 : 0;   /* only the room you should come in by counts: its rows 0 to n */
+    if (n) switch (d->turn) {
+    case 0: z1 = z0 + n; break;
+    case 1: x0 = x1 - n; break;
+    case 2: z0 = z1 - n; break;
+    default: x1 = x0 + n; break;
+    }
+    worm_region(seed, x0, y - 1, z0, m);
+    for (; y <= d->b[1] + 20 && y < d->b[4] - (d->style == DUN_FALLEN ? 2 : 0); y++) for (z = z0; z <= z1; z++) for (x = x0; x <= x1; x++) {
+        if (x != x0 && x != x1 && z != z0 && z != z1) continue;
+        open += m[((y - (d->b[4] - (d->style == DUN_FALLEN ? 6 : 4)) + 1) << 4) | (z - z0)] >> (x - x0) & 1;
+    }
+    if (open < 3 || open > 28) return 0;
+    d->kind = (h >> 22) % 5 < 2 ? MOB_SKELETON : MOB_ZOMBIE;
+    if (d->style == DUN_FLOODED) d->kind = MOB_ZOMBIE;  /* no arrows while you swim */
+    return 1;
+}
+
 static int dun_build(uint64_t seed, int32_t cx, int32_t cz, uint32_t h, Dungeon *d)
 {
     static uint16_t m[256];
@@ -1109,7 +1173,7 @@ int g6_dungeon(uint64_t seed, int32_t cx, int32_t cz, Dungeon *d)
     e = &dun_cache[(cx & 1) | ((cz & 3) << 1)];
     if (!e->ok || e->seed != seed || e->cx != cx || e->cz != cz || e->g9 != GKEY) {
         e->ok = 0;
-        e->has = dun_build(seed, cx, cz, h, &e->d);
+        e->has = G12 ? dun_build12(seed, cx, cz, h, &e->d) : dun_build(seed, cx, cz, h, &e->d);
         e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1; e->g9 = GKEY;
     }
     if (e->has) *d = e->d;
@@ -1154,7 +1218,6 @@ void g6_nether(uint64_t seed, int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELL
  * stone only (a geode, any solid rock), so terrain 6's caves, water, ores and springs stay where they were. */
 #define SALT_G7     0x6A79u
 #define SALT_NITRE  0x6A83u
-#define SALT_GEODE  0x6A97u
 static const OreKind ORES7[7] = {
     { 10, 33, 80 }, { 10, 33, 80 }, { 10, 33, 80 }, { 4, 33, 20 },   /* granite, diorite, andesite, tuff */
     { 10, 10, 96 }, { 3, 2, 32 },                                     /* copper, emerald (high ground only) */
@@ -1199,11 +1262,9 @@ static int geodes9(uint64_t seed, int32_t cx, int oy, int32_t cz, bid_t out[SEC_
 {
     int i, j, lamps = 0;
     for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
-        uint32_t r = gen_hash(seed, cx + i, 0x0F, cz + j, SALT_GEODE + 9) | 1u;
         int s, gx, gy, gz, x, y, z, R, x0, x1, z0, z1, y0, y1;
-        if (rnd(&r, 24)) continue;
-        s = rnd(&r, 3) ? 1 : 2 + rnd(&r, 2);
-        gx = i * 16 + 4 + rnd(&r, 8); gz = j * 16 + 4 + rnd(&r, 8); gy = -70 + rnd(&r, 110);
+        if (!(s = geode9_at(seed, cx + i, cz + j, &gx, &gy, &gz))) continue;
+        gx += i * 16; gz += j * 16;
         R = 5 * s;
         if (gy + R < oy || gy - R > oy + 15 || gx + R < 0 || gx - R > 15 || gz + R < 0 || gz - R > 15) continue;
         {   /* never into a great cavern (its hollow would let the cavern's water out) */

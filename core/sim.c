@@ -1066,7 +1066,14 @@ void sim_dungeon_loot(uint64_t seed, int32_t x, int32_t y, int32_t z, Slot out[C
 /* 1.8.4: a chest the land put here, with loot nobody has taken yet: a dungeon's or an igloo cellar's */
 static int loot_chest(const World *w, int32_t x, int32_t y, int32_t z)
 {
+    if (w->gen >= 12) return gen_loot_at(w->seed, w->gen, x, y, z);   /* 1.9.8 */
     return gen_dungeon_chest(w->seed, w->gen, x, y, z) || gen_igloo_chest(w->seed, w->gen, x, y, z);
+}
+
+static void land_loot(const World *w, int32_t x, int32_t y, int32_t z, Slot out[CHEST_N])   /* 1.9.8: terrain 12's go by where they stand */
+{
+    if (w->gen >= 12) place_loot(gen_loot_at(w->seed, w->gen, x, y, z), w->seed, x, y, z, out);
+    else dungeon_loot(w->seed, x, y, z, out);
 }
 
 /* the chest entity for a dungeon chest nobody has opened yet; NULL if there is none or no room */
@@ -1079,7 +1086,7 @@ static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t 
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = ENT_CHEST;
     s->ent[i].x = x; s->ent[i].y = (int16_t)y; s->ent[i].z = z;
-    dungeon_loot(w->seed, x, y, z, s->ent[i].s);
+    land_loot(w, x, y, z, s->ent[i].s);
     return &s->ent[i];
 }
 
@@ -1244,7 +1251,7 @@ void sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     else if (state_base(id) == B_CHEST && loot_chest(w, x, y, z)) {   /* 0.8.2: never opened: its loot spills,
                                                                                             * even with every block entity in use */
         Slot loot[CHEST_N];
-        dungeon_loot(w->seed, x, y, z, loot);
+        land_loot(w, x, y, z, loot);
         spill(s, cx, cy, cz, loot, CHEST_N, 10);
     }
     /* 0.8.2: a door or a bed is two blocks but one item: only its lower half (a bed's foot) can give it. A lower
@@ -1264,7 +1271,7 @@ void sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         memset(e, 0, sizeof(*e));
     } else if (state_base(world_get(w, x, y, z)) == B_CHEST && loot_chest(w, x, y, z)) {
         Slot loot[CHEST_N];
-        dungeon_loot(w->seed, x, y, z, loot);
+        land_loot(w, x, y, z, loot);
         spill(s, cx, cy, cz, loot, CHEST_N, 10);
     }
 }
@@ -1285,7 +1292,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         return ev;
     }
     if (!e && state_base(id) == B_CHEST && loot_chest(w, x, y, z)) {   /* never opened: its loot spills */
-        dungeon_loot(w->seed, x, y, z, loot);
+        land_loot(w, x, y, z, loot);
         if (!s->creative) spill(s, cx, cy, cz, loot, CHEST_N, 10);
     }
     /* broken ice leaves water (unless there is nothing under it) */
