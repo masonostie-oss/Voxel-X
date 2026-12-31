@@ -1,6 +1,8 @@
 /* ow-core tests: run on their own, with nothing from any game. SPDX-License-Identifier: MIT */
 #include "ow.h"
+#include "ow_frame.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int fails;
@@ -152,6 +154,42 @@ static void test_replay(void)
     CHECK(!ow_rec_start(&r, RPATH, OW_FRAME_MAX + 1, hdr, 5), "frame size limit");
 }
 
+/* a game on a pretend screen for ten seconds: the milliseconds its frames get must add up to the time that passed */
+static void test_frame(void)
+{
+    static const struct { int hz, min_ms, vsync, fps; } T[] = {
+        { 60, 16, 1, 60 }, { 60, 8, 1, 60 }, { 60, 7, 1, 60 }, { 60, 1, 1, 60 },
+        { 120, 16, 1, 62 }, { 120, 8, 1, 120 }, { 120, 7, 1, 120 }, { 120, 1, 1, 120 },
+        { 144, 16, 1, 62 }, { 144, 8, 1, 125 }, { 144, 7, 1, 144 }, { 144, 1, 1, 144 },
+        { 165, 16, 1, 62 }, { 165, 8, 1, 125 }, { 165, 7, 1, 145 }, { 165, 1, 1, 165 },
+        { 0, 16, 0, 0 }, { 0, 8, 0, 0 }, { 0, 7, 0, 0 }, { 0, 1, 0, 0 },
+    };
+    static const int64_t FREQ[3] = { 10000000, 3579545, 2441406 };
+    unsigned i, f;
+    for (f = 0; f < 3; f++) for (i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
+        int64_t freq = FREQ[f], now = 1234567890123, start = now, last = now, end = now + 10 * freq, at = now, sum = 0;
+        int frames = 0;
+        while (now < end) {
+            int wait, ms = ow_frame_ms(&last, freq, now, T[i].min_ms, &wait);
+            if (!ms) { CHECK(wait >= 1 && wait <= T[i].min_ms, "waits a sensible time"); now += wait * freq / 1000 + 1; continue; }
+            CHECK(!wait, "no wait with a frame");
+            sum += ms;
+            at = now;
+            frames++;
+            now += freq * (300 + (frames * 37) % 100) / 1000000;       /* the game's own work, a little uneven */
+            if (T[i].vsync) {                                          /* then the screen's next picture */
+                int64_t n = (now - start) * T[i].hz / freq + 1;
+                now = start + (n * freq + T[i].hz - 1) / T[i].hz;
+            }
+        }
+        sum -= (at - start) * 1000 / freq;
+        CHECK(sum >= (f ? -2 : -1) && sum <= (f ? 2 : 0), "the clock keeps real time");    /* 10 MHz, as Windows counts, divides evenly */
+        if (T[i].vsync) CHECK(abs(frames - T[i].fps * 10) <= 10 + T[i].fps / 5, "frames a second on this screen");
+        if (!f) printf("frame clock: %3d Hz%s, at least %d ms: %d frames in 10 s, clock off by %d ms\n", T[i].hz,
+                       T[i].vsync ? "" : " (no vsync)", T[i].min_ms, frames, (int)sum);
+    }
+}
+
 int main(void)
 {
     printf("ow-core %s\n", OW_CORE_VERSION);
@@ -160,6 +198,7 @@ int main(void)
     test_arena();
     test_log();
     test_replay();
+    test_frame();
     remove(PATH);
     remove(RPATH);
     if (fails) { printf("%d ow-core checks failed\n", fails); return 1; }

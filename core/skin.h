@@ -35,5 +35,6 @@ int  skin_kinds(int skin);
 int  skin_set(int skin);                                             /* the skin whose colours it uses */
 int  skin_place(int skin, uint8_t at[SKIN_PARTS][6][2]);
 void skin_colours(int skin, int kind, uint16_t pal[16]);
+int  skin_tint(int skin, int kind, int add[3], int mul[3]);         /* how a kind's colours follow from kind 0's: times mul / 25, plus add; 0: they don't */
 void skin_flash(int flash, uint16_t pal[16]);                       /* 1: just hit, 2: burning */
 #endif

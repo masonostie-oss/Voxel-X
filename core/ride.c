@@ -645,8 +645,8 @@ static void cart_tick(World *w, Sim *s, Mob *m, int ridden)
     }
 }
 
-/* Beta's EntityBoat.onUpdate: water lifts it, a hard knock on a bank breaks it */
-static uint32_t boat_tick(World *w, Sim *s, Mob *m)
+/* Beta's EntityBoat.onUpdate: water lifts it. 1.9.8: running into something stops it and never breaks it (Beta: planks and sticks) */
+static void boat_tick(World *w, Sim *s, Mob *m)
 {
     Player *b = &m->b;
     int n = 0, j, hit;
@@ -664,18 +664,7 @@ static uint32_t boat_tick(World *w, Sim *s, Mob *m)
     hit = body_push(w, b, BOAT_HW, BOAT_H, b->vx, b->vy, b->vz);
     body_through_lily = 0;
     if (hit & 4) b->vy = 0;
-    if ((hit & 3) && sp > 614) {                        /* 0.15 a tick into something: it breaks up */
-        fx32 x = b->x, y = b->y + 1024, z = b->z;
-        if (!s->creative) {                              /* 1.5: planks of its wood; a chest boat keeps its chest and things */
-            BlockEnt *e = (m->extra & 8) ? cart_ent(s, m->wx) : NULL;
-            sim_drop_item(s, x, y, z, WOOD_BLOCK(m->extra & 7, WP_PLANKS), 3); sim_drop_item(s, x, y, z, I_STICK, 2);
-            if (m->extra & 8) sim_drop_item(s, x, y, z, B_CHEST, 1);
-            if (e && e->kind == ENT_CART) { sim_spill(s, x, y, z, e->s, CHEST_N); memset(e, 0, sizeof(*e)); }
-        }
-        s->hash = sim_mix(s->hash, 0xB0A70000u ^ (uint32_t)IDX(s, m));
-        mob_remove(s, m);
-        return SIM_EV_BROKE;
-    }
+    if ((hit & 3) && sp > 614) sim_sound_at(s, SND_STEP, b->x, b->y, b->z, MAT_WOOD);   /* 0.15 a tick or more: a soft knock */
     if (hit & 1) b->vx = 0;
     if (hit & 2) b->vz = 0;
     b->vx = fx_mul(b->vx, 4055); b->vy = fx_mul(b->vy, 3891); b->vz = fx_mul(b->vz, 4055);   /* 0.99, 0.95 */
@@ -685,7 +674,6 @@ static uint32_t boat_tick(World *w, Sim *s, Mob *m)
         if (d < -3641) d = -3641;
         b->yaw = (uint16_t)(b->yaw + d);
     }
-    return 0;
 }
 
 uint32_t ride_tick(World *w, Sim *s, Mob *m)
@@ -694,7 +682,7 @@ uint32_t ride_tick(World *w, Sim *s, Mob *m)
     uint32_t ev = 0;
     rails_init();
     if (m->health < MOBS_VEHICLE_HEALTH && m->age % 2 == 0) m->health++;   /* a knock wears off, as Beta's damage does */
-    if (m->kind == MOB_BOAT) { ev = boat_tick(w, s, m); if (!m->health) return ev; }
+    if (m->kind == MOB_BOAT) boat_tick(w, s, m);
     else cart_tick(w, s, m, ridden);
     {                                                   /* 0.9.1: a rolling cart rumbles, a moving boat laps the water */
         fx32 v = (m->b.vx < 0 ? -m->b.vx : m->b.vx) + (m->b.vz < 0 ? -m->b.vz : m->b.vz);

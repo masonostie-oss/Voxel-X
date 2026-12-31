@@ -1,15 +1,16 @@
 /* Made by tools/island/pack.py: change tools/island/words.py, not this. SPDX-License-Identifier: MIT */
 typedef struct { const char *title, *pic, *line[3]; } HintPage;
 #define HINT_TOPICS 10
-#define HINT_SAY_N 44
+#define HINT_SAY_N 47
 static const char *const HINT_SHORT[HINT_TOPICS] = { "Buttons", "First day", "Crafting", "Tools", "Farming", "Mining", "Nights", "If you die", "Health", "Travel" };
 static const char *const HINT_NAME[HINT_TOPICS] = { "Buttons", "Your first day", "Crafting", "Tools and repair", "Food and farming", "Mining", "Nights and beds", "If you die", "Health and armor", "Getting around" };
 static const char *const HINT_ICON[HINT_TOPICS] = { "oak_sign", "wooden_pickaxe", "crafting_table", "copper_saw", "wheat", "iron_ore", "bed", "grave", "apple", "boat" };
-static const uint8_t HINT_FROM[HINT_TOPICS + 1] = { 0, 4, 9, 13, 18, 23, 27, 32, 35, 39, 44 };
-static const HintPage HINT_PAGE[44] = {
+static const uint8_t HINT_FROM[HINT_TOPICS + 1] = { 0, 5, 10, 14, 19, 24, 28, 33, 36, 40, 45 };
+static const HintPage HINT_PAGE[45] = {
     { "Moving", "oak_sign", { "{move}: walk. {jump}: jump.", "{sprint}: run. {sneak}: sneak.", "Sneaking, you never fall off." } },
     { "Hands", "oak_sign", { "{brk}: break, dig and hit.", "{use}: place, open and eat.", "Hold {brk} until it breaks." } },
     { "Items", "oak_sign", { "{items} opens your bag.", "Look at yourself with", "{cam}." } },
+    { "Looking closer", "spyglass", { "{zoom} to see far.", "{again}", "A spyglass sees even farther." } },
     { "All of them", "oak_sign", { "(the list the Keys and Gamepad", "tabs show, or the DSi's buttons)", "" } },
     { "Wood", "oak_log", { "Hold {brk} on a trunk.", "One log makes four planks.", "Two planks make four sticks." } },
     { "A table", "crafting_table", { "Four planks make a table.", "Bigger things need one near.", "Place it, then {use} opens it." } },
@@ -88,6 +89,9 @@ static const char *const HINT_SAY[HINT_SAY_N] = {
     "{use} gets you in, and out again.",
     "Back home. What's left is on your list.",
     "Wood, cliff >|< Meadow|Shed: ahead",
+    "{zoom} to see the next sign. {again}",
+    "Somebody signed the chimney. {zoom} to read it.",
+    "Good eyes!|The cat lives|under the|stairs.",
     "One zombie. A sword, a torch or a shut door: your pick.",
     "Daylight burns it. A torch by the cage stops more.",
     "Take the boat. It goes where you look.",

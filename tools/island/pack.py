@@ -46,7 +46,7 @@ for cz in range(7):
     for cx in range(7):
         b = I.V[:, cz * 16:cz * 16 + 16, cx * 16:cx * 16 + 16].transpose(1, 2, 0).reshape(-1).astype(np.uint8).tobytes()
         data += pack(b); off.append(len(data))
-CH = ['Hall', 'Bench', 'Forge', 'Shed', 'Mobility', 'Cat', 'Painting', 'Campfire']
+CH = ['Hall', 'Bench', 'Forge', 'Shed', 'Mobility', 'Cat', 'Painting', 'Pond', 'Campfire']
 chests = [(x, y, z, CH.index(n)) for x, y, z, _, n in I.chests] + [(59, 77, 85, CH.index('Campfire'))]
 KIND = {'pig': 'MOB_PIG', 'cow': 'MOB_COW', 'sheep': 'MOB_SHEEP', 'chicken': 'MOB_CHICKEN', 'storage': 'MOB_MINECART'}
 mobs = []

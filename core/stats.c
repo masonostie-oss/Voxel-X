@@ -182,11 +182,9 @@ static void put_named(FILE *f, const char *key, item_t it, uint32_t v)
 }
 int stats_save(const Stats *st, const char *path)
 {
-    char tmp[SAVE_PATH_MAX + 8];
-    FILE *f;
-    int i, ok;
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    if (!(f = fopen(tmp, "w"))) return 0;
+    FILE *f = text_begin(path);
+    int i;
+    if (!f) return 0;
     fprintf(f, "voxel-x stats 1\n");
     for (i = 0; i < SG_N; i++) if (st->gen[i]) fprintf(f, "%s=%lu\n", KEYS[i], (unsigned long)st->gen[i]);
     for (i = 0; i < STAT_BLOCKS; i++) put_named(f, "mined", (item_t)i, st->mined[i]);
@@ -201,11 +199,7 @@ int stats_save(const Stats *st, const char *path)
             (unsigned long)st->best_day);
     fprintf(f, "life=%lu\nday=%lu\nday_mined=%lu\nday_set=%d\nnight_on=%d\nnight_ok=%d\n", (unsigned long)st->life,
             (unsigned long)st->day, (unsigned long)st->day_mined, st->day_set, st->night_on, st->night_ok);
-    ok = !ferror(f);
-    if (fclose(f)) ok = 0;
-    if (!ok) { remove(tmp); return 0; }
-    remove(path);
-    return rename(tmp, path) == 0;
+    return text_done(f, path);                          /* 1.9.8 */
 }
 
 int stats_load(Stats *st, const char *path)
@@ -213,11 +207,7 @@ int stats_load(Stats *st, const char *path)
     char line[80];
     FILE *f;
     memset(st, 0, sizeof(*st));
-    if (!(f = fopen(path, "r"))) {
-        char tmp[SAVE_PATH_MAX + 8];                    /* a save cut short between the remove and the rename */
-        snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-        if (!(f = fopen(tmp, "r"))) return 0;
-    }
+    if (!(f = text_open(path))) return 0;               /* the new one, if a save was cut short before it took the old one's place */
     while (fgets(line, sizeof(line), f)) {
         char *eq = strchr(line, '='), *dot;
         unsigned long v;

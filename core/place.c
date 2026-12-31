@@ -149,12 +149,12 @@ static const char *const FALLEN[] = {
     "........", "....u.u.", "........" };
 
 enum { PK_CABIN, PK_HUT, PK_STILT, PK_CAPHUT, PK_LOOKOUT, PK_TOWER, PK_WELL, PK_DRYWELL, PK_BRIDGE, PK_ROWBOAT,
-       PK_CAMP, PK_CART, PK_FALLEN, PK_RING, PK_CAIRN, PK_N };
+       PK_CAMP, PK_CART, PK_FALLEN, PK_RING, PK_CAIRN, PK_ARCH, PK_N };
 static const Plan PLANS[PK_N] = {
     { 7, 7, 6, 1, CABIN, 2 }, { 7, 7, 6, 1, HUT, 2 }, { 7, 7, 7, 1, STILT, 4 }, { 7, 7, 4, 0, CAPHUT, 1 },
     { 5, 5, 10, 1, LOOKOUT, 3 }, { 7, 7, 9, 1, TOWER, 3 }, { 5, 5, 10, 6, WELL, 1 }, { 5, 5, 8, 6, DRYWELL, 1 },
     { 3, 15, 3, 1, BRIDGE, 0 }, { 5, 7, 1, 0, ROWBOAT, 1 }, { 7, 7, 2, 1, CAMP, 0 }, { 5, 7, 2, 0, CART, 1 },
-    { 8, 3, 2, 0, FALLEN, 0 }, { 9, 9, 4, 1, NULL, 1 }, { 3, 3, 3, 0, NULL, 1 },
+    { 8, 3, 2, 0, FALLEN, 0 }, { 9, 9, 4, 1, NULL, 1 }, { 3, 3, 3, 0, NULL, 1 }, { 16, 16, 1, 0, NULL, 0 },
 };
 
 /* ---- turning: 0 as drawn, 1 the front looks west, 2 north, 3 east ---- */
@@ -220,6 +220,48 @@ static int ground(uint64_t seed, int32_t X, int32_t Z, int w, int d, int flat, i
     }
     if (hi > 190 || g6_open(seed, X, g6_surface(seed, X, Z), Z) || g6_open(seed, X + w - 1, g6_surface(seed, X + w - 1, Z + d - 1), Z + d - 1)) return 0;
     return hi;
+}
+
+/* a sea arch: where a cliff at least 7 over the sea falls into it inside this column. Out from the cliff's top runs a rib of its own
+ * rock, over a gap the waves have made, to a pillar in the water. u counts from the land's side of the column out to the sea; the
+ * place keeps in chest[] what the drawing needs: the first u with water, the rib's top there and at the pillar */
+static int arch(uint64_t seed, int32_t cx, int32_t cz, Place *p)
+{
+    static const int8_t EX[4] = { 8, 8, 15, 0 }, EZ[4] = { 15, 0, 8, 8 };
+    static const uint8_t T[4] = { 2, 0, 1, 3 };          /* so that a drawing's k runs from the land out to the sea */
+    int32_t ox = cx * 16, oz = cz * 16;
+    uint32_t r = gen_hash(seed, cx, 9, cz, S_PLACE2);
+    int e[4], i, best = -1, u, H[16], mid = 0, wet = 0, from = 0, gap = 0, top, X, Z;
+    for (i = 0; i < 4; i++) e[i] = g6_surface(seed, ox + EX[i], oz + EZ[i]);
+    for (i = 0; i < 4; i++) if (e[i] >= SEA6 + 6 && e[i ^ 1] < SEA6 - 1 && (best < 0 || e[i] > e[best])) best = i;
+    if (best < 0) return 0;
+    memset(p, 0, sizeof(*p));
+    p->r = r; p->turn = T[best]; p->kind = PK_ARCH;
+    for (i = 0; i < 3 && !gap; i++) {                    /* three lines out from the cliff: the first that has room */
+        mid = 5 + (pick(r, 3) + i) % 3 * 3 - 1;
+        for (u = 0; u < 16; u++) { turned(p->turn, 16, 16, mid, u, &X, &Z); H[u] = g6_surface(seed, ox + X, oz + Z); }
+        for (wet = 0; wet < 16 && H[wet] >= SEA6; wet++) { }
+        for (u = wet; u < 16 && H[u] < SEA6; u++) { }
+        for (from = wet - 1; from >= 0 && from >= wet - 4 && H[from] < SEA6 + 6; from--) { }
+        if (u == 16 && wet <= 8 && from >= 0 && from >= wet - 4) gap = wet > 6 ? 12 - wet : 6;   /* the pillar takes three or four more */
+    }
+    if (!gap) return 0;
+    top = H[from] > SEA6 + 14 ? SEA6 + 14 : H[from];
+    p->x = ox; p->z = oz; p->w = p->d = 16;
+    p->age = (uint8_t)(mid | (wet - from) << 4); p->land = (uint8_t)g6_grid_biome(seed, (ox + EX[best]) >> 2, (oz + EZ[best]) >> 2);
+    p->look = (const void *)look_of(p->land);
+    p->chest[0] = wet; p->chest[1] = top; p->chest[2] = top - 1 - pick(r >> 8, 3);
+    if (p->chest[2] < SEA6 + 6) p->chest[2] = SEA6 + 6;
+    p->y = SEA6; p->y0 = SEA6;
+    for (u = 0; u < 6; u++) {                            /* the sea's floor under the pillar's edges */
+        int floor;
+        turned(p->turn, 16, 16, mid + (int)(u % 3) * 4 - 4, wet + gap + (int)(u / 3) * 3, &X, &Z);
+        floor = g6_surface(seed, ox + X, oz + Z);
+        if (floor < p->y0) p->y0 = (int16_t)floor;
+    }
+    p->y1 = (int16_t)(top + 1);
+    if (p->y0 < SEA6 - 24) return 0;                      /* never a pillar out of the deep */
+    return 1;
 }
 
 static int build(uint64_t seed, int32_t cx, int32_t cz, int wild, Place *p)   /* wild: 0 a place, 1 a quiet thing, 2 only by the water */
@@ -318,19 +360,20 @@ chests:
 int gen_place(uint64_t seed, int gen, int32_t cx, int32_t cz, Place *p)
 {
     uint32_t h;
-    int wild;
+    int wild, sea;
     Ent *e;
     (void)pn2;                                          /* this file asks for heights, never for noise */
     if (gen < 12 || IN_NETHER(cx * 16)) return 0;
     h = gen_hash(seed, cx, 1, cz, S_PLACE);
     wild = (h & 1023) < PLACE_TRIES ? 0 : (h & 1023) < PLACE_TRIES + WILD_TRIES ? 1 : 2;
-    if ((h & 1023) >= WATER_TRIES) return 0;
+    sea = (h >> 10 & 1023) < ARCH_TRIES;
+    if ((h & 1023) >= WATER_TRIES && !sea) return 0;
     e = &cache[(cx & 3) | ((cz & 3) << 2)];
     if (!e->ok || e->seed != seed || e->cx != cx || e->cz != cz) {
         Igloo g;
         g6_gen = gen;
         e->ok = 0;
-        e->has = !gen_igloo(seed, gen, cx, cz, &g) && build(seed, cx, cz, wild, &e->p);
+        e->has = !gen_igloo(seed, gen, cx, cz, &g) && ((sea && arch(seed, cx, cz, &e->p)) || ((h & 1023) < WATER_TRIES && build(seed, cx, cz, wild, &e->p)));
         e->seed = seed; e->cx = cx; e->cz = cz; e->ok = 1;
     }
     if (e->has && p) *p = e->p;
@@ -355,6 +398,30 @@ static int soft(bid_t id) { return id == B_AIR || BLOCKS[id].liquid || (BLOCKS[i
 static bid_t rock(const Look *k, uint32_t h, int age) { return pick(h, 10) < 1 + age ? k->worn : k->stone; }
 
 #define KEEP 0xFFFF
+/* one block of a sea arch. Nothing is dug out: the rib and its pillar only fill air and water */
+static bid_t arch_cell(const Place *p, int i, int y, int k, uint32_t h, bid_t cur)
+{
+    const Look *lk = (const Look *)p->look;
+    int wet = p->chest[0], out = k - wet, mid = p->age & 15, back = p->age >> 4, gap = wet > 6 ? 12 - wet : 6, top, side, half, roof, cold = snowy(p->land);
+    bid_t stone = lk->kind != LK_DRY ? B_STONE : BASE(p->land) == BIOME_DESERT ? B_SANDSTONE : B_TERRACOTTA;
+    if (out < -back || out > gap + 3 || !soft(cur)) return KEEP;
+    top = out < 0 ? p->chest[1] : p->chest[1] - (p->chest[1] - p->chest[2]) * out / (gap + 1);
+    mid += out > 2 && (p->r >> 16 & 3) ? (p->r >> 16 & 1 ? 1 : -1) : 0;   /* it bends a little on its way */
+    side = i < mid ? mid - i : i - mid;
+    if (out < gap) {                                    /* the rib, thinnest over the middle of the gap; by the cliff it reaches down to it */
+        roof = out < 0 ? SEA6 - 2 : top - (out == 0 ? 4 : out == 1 || out == gap - 1 ? 3 : 2);
+        half = out < 1 ? 3 : 2;
+        if (y == roof && (h & 3) == 0) return KEEP;
+    } else {                                            /* the pillar, wider under the water */
+        roof = -99;
+        half = y < SEA6 ? 3 : 2;
+        if (out == gap + 3 && y > SEA6 + 1 + (int)(p->r >> 20 & 3)) return KEEP;
+    }
+    if (y > top || y < roof || side > half) return y == top + 1 && y > SEA6 && cold && side <= half && !(BLOCKS[cur].liquid) ? B_SNOW_LAYER : KEEP;
+    if (side == half && ((y == top && (h & 1)) || (h >> 4 & 7) == 0)) return KEEP;   /* worn edges */
+    if (y == top && out < 3 && stone == B_STONE && (LANDS[p->land].flags & LF_GRASSY)) return B_GRASS;
+    return lk->kind == LK_DRY || (h >> 8 & 15) ? stone : y < SEA6 + 1 ? B_MOSSY_COBBLE : B_ANDESITE;
+}
 static bid_t cell(const Place *p, int32_t x, int y, int32_t z, bid_t cur)
 {
     const Plan *q = &PLANS[p->kind];
@@ -363,6 +430,7 @@ static bid_t cell(const Place *p, int32_t x, int y, int32_t z, bid_t cur)
     uint32_t h = h3(p->r, x, y, z, S_AGE);
     char c;
     unturn(p->turn, q->w, q->d, (int)(x - p->x), (int)(z - p->z), &i, &k);
+    if (p->kind == PK_ARCH) return arch_cell(p, i, y, k, h, cur);
     if (p->kind == PK_RING) {                           /* eight standing stones; one has fallen in */
         static const int8_t AT[8][2] = { { 4, 0 }, { 7, 1 }, { 8, 4 }, { 7, 7 }, { 4, 8 }, { 1, 7 }, { 0, 4 }, { 1, 1 } };
         int down = (int)(p->r >> 9 & 7);

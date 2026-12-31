@@ -10,6 +10,13 @@ static const char *hint_button(const char *k, size_t n)
         { "sneak", "B", "B", KA_SNEAK }, { "sprint", "Up twice", "L click", KA_SPRINT }, { "brk", "R", "RT", KA_BREAK },
         { "use", "L", "LT", KA_PLACE }, { "items", "Items", "Y", KA_ITEMS }, { "cam", "Your face", NULL, KA_VIEW } };
     size_t i;
+    if (n == 5 && !strncmp(k, "again", 5)) return A.p.is_ds ? "Tap again to stop." : "";
+    if (n == 4 && !strncmp(k, "zoom", 4)) {             /* held on the PC, a button to tap on the DSi */
+        static char z[24];
+        if (A.p.is_ds) return "Tap Zoom";
+        snprintf(z, sizeof(z), "Hold %s", A.pad_on ? "R click" : app_key_name(A.keys[KA_ZOOM]));
+        return z;
+    }
     if (n == 4 && !strncmp(k, "name", 4)) return A.user[0] ? A.user : "Everything";
     for (i = 0; i < sizeof(B_) / sizeof(B_[0]); i++) {
         if (strlen(B_[i].name) != n || strncmp(k, B_[i].name, n)) continue;

@@ -1,5 +1,7 @@
 # Conversion trials (1.9)
 
+> **Record only.** Since 2026-12-30 old worlds aren't converted, so 2.0 has no conversion to practice for. The tools still work.
+
 Practice for the 2.0 conversion: a small world made by each released version from 1.0 to 1.8, then opened and saved by this one.
 
 - `maker.c` builds against any version from 1.0 on and makes a world as a player might leave it: a house with a door, a bed, chests with things in, a furnace, a sign, a painting, rails, Spark dust and a torch, a lamp, water, lava, a portal, three animals, and blocks and a chest at the very bottom.

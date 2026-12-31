@@ -1950,6 +1950,14 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         if (!in->down && (base == B_TABLE || base == B_CHEST || base == B_FURNACE)) {
             if (base == B_CHEST && !sim_ent(s, r.x, r.y, r.z) && loot_chest(w, r.x, r.y, r.z)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
+            if (base != B_TABLE && !sim_ent(s, r.x, r.y, r.z)) {   /* 1.9.8: one that came with the land (a cabin's or an igloo's */
+                int i;                                             /* furnace): it had no room to keep things, and its screen flickered */
+                for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
+                if (i == ENT_MAX) return SIM_EV_FULL;
+                memset(&s->ent[i], 0, sizeof(s->ent[i]));
+                s->ent[i].kind = base == B_CHEST ? ENT_CHEST : ENT_FURNACE;
+                s->ent[i].x = r.x; s->ent[i].y = (int16_t)r.y; s->ent[i].z = r.z;
+            }
             s->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
             s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
             chest_pair_open(w, s);                      /* 0.9.7: and its other half */

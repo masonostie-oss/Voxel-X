@@ -109,6 +109,7 @@ enum { GAME_NUMBERS(N_) };
  * the list above: a change to them is a change to the land */
 #define PLACE_TRIES 26
 #define WILD_TRIES  60
+#define ARCH_TRIES  512             /* a column where a cliff falls into the sea tries for an arch, by a throw of its own */
 #define WATER_TRIES 200              /* of the two together: up to here a column by the water still tries for a bridge or a boat */
 
 #define ELDER_HEALTH 200              /* 1.8.3: the Elder Vampire's (1.9.8: a name) */

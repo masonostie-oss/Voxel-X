@@ -434,6 +434,60 @@ def seam(cx,cy,cz,n,k,s):                               # ores that show: k ston
 seam(33,82,35,'copper_ore',7,1); seam(28,82,35,'coal_ore',6,2); seam(30,82,31,'coal_ore',6,3); seam(28,82,30,'copper_ore',6,4)
 seam(26,82,23,'iron_ore',8,5); seam(29,83,24,'iron_ore',5,6)
 
+# ------------------------------------------------------------ the trail up the cliff to the lookout: the cheapest way up, two wide
+import heapq
+TOP=(24,26,93)
+def trail(start,goal):
+    D=((1,0,'east'),(-1,0,'west'),(0,1,'south'),(0,-1,'north'))
+    q=[(0,start,-1)]; best={(start,-1):0}; prev={}
+    while q:
+        c,(x,z,h),d=heapq.heappop(q)
+        if c>best[(x,z,h),d]: continue
+        if (x,z,h)==goal: break
+        for i,(a,b,_) in enumerate(D):
+            X,Z=x+a,z+b
+            if not(8<=X<30 and 19<=Z<48) or (i^1)==d: continue
+            if X>=26 and 26<Z<40: continue                       # the cave runs under there
+            for u in(0,1):
+                if u and d!=i: continue                              # a step only straight on
+                g=int(H[Z,X]); 
+                if g<76: continue
+                k=c+1+(0.9*max(h+u-g,0)+0.5*max(g-h-u,0))*1.6+(1.5 if d not in(-1,i) else 0)
+                s=((X,Z,h+u),i)
+                if k<best.get(s,1e9): best[s]=k; prev[s]=((x,z,h),d); heapq.heappush(q,(k,(X,Z,h+u),i))
+    s=min((b for b in best if b[0]==goal),key=lambda b:best[b]); out=[]
+    while s in prev: out.append(s); s=prev[s]
+    out.append(s); return [(p,D[d] if d>=0 else D[1]) for p,d in reversed(out)]
+TRAIL=trail((28,43,int(H[43,28])),TOP)
+TREAD={}                                               # each place of the trail: its height, and which way a stair there goes up
+for k,((x,z,h),(a,b,f)) in enumerate(TRAIL):
+    nx=TRAIL[k+1] if k+1<len(TRAIL) else None
+    ff=nx[1][2] if nx and nx[0][2]>h else None
+    TREAD[x,z]=(h,ff)
+MAIN=set(TREAD)
+for (x,z,h),(a,b,f) in TRAIL:                          # and the place beside it; at a turn the higher one counts
+    if (x+b,z-a) not in MAIN: TREAD[x+b,z-a]=TREAD[x,z]
+for (x,z),(h,ff) in TREAD.items():
+    for y in range(min(int(H[z,x]),h-1),h): 
+        if get(x,y,z) in('air','grass_block','dirt','water'): put(x,y,z,'stone')
+    put(x,h,z,'cobblestone' if h01(x,z,31)<.6 else 'mossy_cobblestone')
+    for y in range(h+1,h+5): put(x,y,z,'air')
+    H[z,x]=h
+for (x,z),(h,ff) in TREAD.items():
+    if ff: put(x,h+1,z,'cobblestone_stairs[facing=%s,half=bottom]'%ff)
+box(22,26,93,93,23,27,'spruce_planks')
+for x in range(21,28):
+    for z in range(22,29):
+        for y in range(94,99): put(x,y,z,'air')
+for x in range(22,27):
+    for z in range(23,28): H[z,x]=93
+for x in range(22,27):
+    for z in range(23,28):
+        if (x in(22,26) or z in(23,27)) and not (z==27 and x in(23,24,25)): put(x,94,z,'spruce_fence')
+put(22,95,27,LT); put(22,94,27,'spruce_fence')
+sign(35,F+10,36,'west','PEEK'); put(26,94,27,'air')    # the rail is open toward the chimney
+put(26,95,25,'sign[rotation=4]'); signs.append((26,95,25,4,'LOOK'))      # on the rail, with the chimney behind it
+put(27,81,42,'spruce_fence'); put(27,82,42,LT)          # the foot of the trail
 # ------------------------------------------------------------ the wood
 def tree(x,z,kind,h):
     g=H[z,x]
@@ -478,6 +532,21 @@ for i in range(60):
 for i in range(50):
     x,z=int(10+90*h01(i,3,13)),int(20+80*h01(i,4,14)); g=H[z,x]
     if get(x,g,z)=='grass_block' and get(x,g+1,z)=='air': put(x,g+1,z,('tall_grass','fern','tall_grass','dandelion')[i%4])
+# ------------------------------------------------------------ the pond: a beach to walk out on, and stones to jump across
+for z in range(80,100):
+    for x in range(34,52):
+        if H[z,x]==74 and any(H[z+b,x+a]>=76 for a,b in((1,0),(-1,0),(0,1),(0,-1))): put(x,75,z,'sand'); H[z,x]=75
+for z in range(84,97):                                  # no wall between the beach and the shed's ground
+    if H[z,51]==76 and H[z,52]==78: put(51,77,z,'grass_block'); H[z,51]=77
+def stone(x0,x1,z0,z1,top,n='mossy_cobblestone'):
+    for x in range(x0,x1+1):
+        for z in range(z0,z1+1):
+            for y in range(int(H[z,x])+1,top): put(x,y,z,'cobblestone')
+            put(x,top,z,n)
+STONES=[(46,46,87,88,76),(46,46,91,92,76),(42,43,93,94,76),(40,40,92,93,76),(40,40,89,90,77),(42,44,88,90,78)]   # a small gap, two wider ones, then up
+for x0,x1,z0,z1,t in STONES: stone(x0,x1,z0,z1,t,'cobblestone' if t<78 else 'grass_block')
+chest(43,79,89,'west','Pond'); put(44,79,88,'spruce_fence'); put(44,80,88,LT); put(44,79,90,'poppy'); put(42,79,88,'fern')
+sec('F',43,89,79,'The chest in the pond')
 # ------------------------------------------------------------ the shed: the north wall is missing
 sx0,sx1,sz0,sz1=56,62,89,94; b=79
 box(sx0,sx1,78,78,sz0,sz1,'spruce_planks'); clear(sx0,sx1,sz0,sz1,b,b+4)
@@ -525,9 +594,11 @@ for z in(97,98):
 CELL=(71,cf+1,98)
 post(63,96,8,'C10')
 # ------------------------------------------------------------ signs outside
-post(28,72,12,'S2'); post(29,40,0,'S4'); post(56,74,8,'CROSS')
-for y in(1,2): put(56,H[75,56]+y,75,'spruce_fence')
-put(56,H[75,56]+3,75,LT)                                # the lamp you see from the front door; post(33,35,12,'S5') if False else None
+post(28,72,12,'S2'); post(29,40,0,'S4'); 
+for y in(1,2): put(56,H[75,56]+y,75,'spruce_log[axis=y]')
+sign(56,int(H[75,56])+2,74,'north','CROSS')
+put(56,H[75,56]+3,75,LT)                                # the lamp you see from the front door
+post(54,63,9,'ZOOM'); post(33,35,12,'S5') if False else None
 put(100,77,63,'air')
 sign(56,F+1,60,'south','S1') if False else None
 put(103,78,64,'sign[rotation=4]'); signs.append((103,78,64,4,'S11b'))     # on the post the cart runs up to

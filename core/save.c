@@ -222,24 +222,62 @@ static int unpack_section(const uint8_t *p, uint32_t len, bid_t out[SEC_CELLS])
     return unknown ? -1 : 1;
 }
 
+/* ---- small text files ---- */
+#define TEXT_END "end=1"
+static void text_tmp(char *o, size_t n, const char *path) { snprintf(o, n, "%s.tmp", path); }
+FILE *text_begin(const char *path)
+{
+    char tmp[SAVE_PATH_MAX + 8];
+    text_tmp(tmp, sizeof(tmp), path);
+    return fopen(tmp, "w");
+}
+int text_done(FILE *f, const char *path)
+{
+    char tmp[SAVE_PATH_MAX + 8];
+    int ok = fprintf(f, TEXT_END "\n") > 0 && !ferror(f);
+    text_tmp(tmp, sizeof(tmp), path);
+    if (!ow_flush_close(f) || !ok) { remove(tmp); return 0; }
+    if (!rename(tmp, path)) return 1;
+    remove(path);                                       /* Windows and the DSi will not rename over a file */
+    return !rename(tmp, path);
+}
+static int text_whole(FILE *f)                          /* does it have its last line? */
+{
+    char end[sizeof(TEXT_END) + 2] = { 0 };
+    if (fseek(f, -(long)(sizeof(TEXT_END) + 1), SEEK_END)) { rewind(f); return 0; }   /* room for a \r */
+    if (!fread(end, 1, sizeof(TEXT_END) + 1, f)) end[0] = 0;
+    rewind(f);
+    return strstr(end, TEXT_END "\n") || strstr(end, TEXT_END "\r");
+}
+FILE *text_open(const char *path)
+{
+    char tmp[SAVE_PATH_MAX + 8];
+    FILE *f = fopen(path, "r"), *t;
+    if (f && text_whole(f)) return f;
+    text_tmp(tmp, sizeof(tmp), path);                   /* gone, cut short, or from before 1.9.8 */
+    t = fopen(tmp, "r");
+    if (t && f && !text_whole(t)) { fclose(t); return f; }
+    if (t && f) fclose(f);
+    return t ? t : f;
+}
+
 /* ---- world.meta ----
  *  0 "OVW2" | 4 format u16 | 6 oldest reader u16 | 8 generator u16 | 10 data version u16
  * 12 seed u64 | 20 creative u8 | 21 name[23] | 44 min y i16 | 46 height u16 | 60 crc32 of 0..59 */
 static int read_meta_bytes(const char *dir, uint8_t b[META_LEN])
 {
     char path[SAVE_PATH_MAX + 32];
-    FILE *f;
-    size_t got;
-    join(path, dir, "world.meta");
-    f = fopen(path, "rb");
-    if (!f) {                                    /* cut off while world.meta was being replaced */
-        join(path, dir, "world.tmp");
-        f = fopen(path, "rb");
+    int k;
+    for (k = 0; k < 2; k++) {                    /* world.tmp: cut off while world.meta was being replaced (1.9.8: or world.meta is damaged) */
+        FILE *f;
+        size_t got;
+        join(path, dir, k ? "world.tmp" : "world.meta");
+        if (!(f = fopen(path, "rb"))) continue;
+        got = fread(b, 1, META_LEN, f);
+        fclose(f);
+        if (got == META_LEN && !memcmp(b, "OVW2", 4) && ow_r32(b + 60) == ow_crc32(0, b, 60)) return 1;
     }
-    if (!f) return 0;
-    got = fread(b, 1, META_LEN, f);
-    fclose(f);
-    return got == META_LEN && !memcmp(b, "OVW2", 4) && ow_r32(b + 60) == ow_crc32(0, b, 60);
+    return 0;
 }
 
 int save_read_meta(const char *dir, WorldMeta *m)

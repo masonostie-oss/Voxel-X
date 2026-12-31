@@ -198,7 +198,7 @@ static size_t png_pass(const Png *g, uint8_t *d, uint32_t *px, int w, int h, int
     return at;
 }
 
-uint32_t *png_read(const uint8_t *in, size_t n, int *size, char err[PACK_ERR])
+static uint32_t *read_png(const uint8_t *in, size_t n, int *size, int coat, char err[PACK_ERR])
 {
     static const uint8_t X0[7] = { 0, 4, 0, 2, 0, 1, 0 }, Y0[7] = { 0, 0, 4, 0, 2, 0, 1 }, SX[7] = { 8, 8, 4, 4, 2, 2, 1 }, SY[7] = { 8, 8, 8, 4, 4, 2, 2 };
     Png g;
@@ -225,8 +225,10 @@ uint32_t *png_read(const uint8_t *in, size_t n, int *size, char err[PACK_ERR])
             w = be32(d); h = be32(d + 4);
             g.depth = d[8]; g.kind = d[9]; lace = d[12];
             if (!w || !h || d[10] || d[11] || lace > 1) goto bad;
-            if (w != h) { snprintf(err, PACK_ERR, "is %u by %u, it has to be square", (unsigned)w, (unsigned)h); goto bad; }
-            if (w > PACK_BIG) { snprintf(err, PACK_ERR, "is %u by %u, the most is %d by %d", (unsigned)w, (unsigned)h, PACK_BIG, PACK_BIG); goto bad; }
+            if (coat && (w != h * 2 || w < SKIN_W || w > COAT_BIG || (w & (w - 1)))) {
+                snprintf(err, PACK_ERR, "is %u by %u, use 64 by 32, 128 by 64 or 256 by 128", (unsigned)w, (unsigned)h); goto bad; }
+            if (!coat && w != h) { snprintf(err, PACK_ERR, "is %u by %u, it has to be square", (unsigned)w, (unsigned)h); goto bad; }
+            if (!coat && w > PACK_BIG) { snprintf(err, PACK_ERR, "is %u by %u, the most is %d by %d", (unsigned)w, (unsigned)h, PACK_BIG, PACK_BIG); goto bad; }
             if (w < 8 || (w & (w - 1))) { snprintf(err, PACK_ERR, "is %u by %u, use 8, 16, 32, 64 or 128", (unsigned)w, (unsigned)h); goto bad; }
             g.chan = g.kind == 0 || g.kind == 3 ? 1 : g.kind == 2 ? 3 : g.kind == 4 ? 2 : g.kind == 6 ? 4 : 0;
             if (!g.chan || !(g.depth == 8 || (g.depth == 16 && g.kind != 3) || ((g.depth == 1 || g.depth == 2 || g.depth == 4) && g.chan == 1))) goto bad;
@@ -270,6 +272,8 @@ bad:
     free(z); free(raw); free(px);
     return NULL;
 }
+uint32_t *png_read(const uint8_t *in, size_t n, int *size, char err[PACK_ERR]) { return read_png(in, n, size, 0, err); }
+uint32_t *png_read_coat(const uint8_t *in, size_t n, int *size, char err[PACK_ERR]) { return read_png(in, n, size, 1, err); }
 
 /* a picture as a PNG any drawing program opens: not packed smaller, since it is a kilobyte */
 static uint8_t *chunk(uint8_t *o, const char *name, const uint8_t *d, uint32_t n)
@@ -283,9 +287,10 @@ static uint8_t *chunk(uint8_t *o, const char *name, const uint8_t *d, uint32_t n
     o[0] = (uint8_t)(c >> 24); o[1] = (uint8_t)(c >> 16); o[2] = (uint8_t)(c >> 8); o[3] = (uint8_t)c;
     return o + 4;
 }
-uint8_t *png_write(const uint32_t *px, int size, size_t *n)
+uint8_t *png_write(const uint32_t *px, int size, size_t *n) { return png_write_wide(px, size, size, n); }
+uint8_t *png_write_wide(const uint32_t *px, int size, int high, size_t *n)
 {
-    size_t row = (size_t)size * 4 + 1, raw = row * (size_t)size, zn = 2 + raw + (raw / 65535 + 1) * 5 + 4, i, at, o = 0;
+    size_t row = (size_t)size * 4 + 1, raw = row * (size_t)high, zn = 2 + raw + (raw / 65535 + 1) * 5 + 4, i, at, o = 0;
     uint8_t *f = (uint8_t *)malloc(8 + 25 + 12 + zn + 12), *z = (uint8_t *)malloc(zn), *r = (uint8_t *)malloc(raw), *e, h[13] = { 0 };
     uint32_t a;
     if (!f || !z || !r) { free(f); free(z); free(r); return NULL; }
@@ -301,7 +306,7 @@ uint8_t *png_write(const uint32_t *px, int size, size_t *n)
     a = adler(r, raw);
     z[o++] = (uint8_t)(a >> 24); z[o++] = (uint8_t)(a >> 16); z[o++] = (uint8_t)(a >> 8); z[o++] = (uint8_t)a;
     memcpy(f, PNG_SIG, 8);
-    h[2] = h[6] = (uint8_t)(size >> 8); h[3] = h[7] = (uint8_t)size; h[8] = 8; h[9] = 6;
+    h[2] = (uint8_t)(size >> 8); h[3] = (uint8_t)size; h[6] = (uint8_t)(high >> 8); h[7] = (uint8_t)high; h[8] = 8; h[9] = 6;
     e = chunk(f + 8, "IHDR", h, 13);
     e = chunk(e, "IDAT", z, (uint32_t)o);
     e = chunk(e, "IEND", NULL, 0);
@@ -316,6 +321,7 @@ void pack_free(Pack *p)
     int i;
     if (!p) return;
     for (i = 0; i < PIC_COUNT; i++) free(p->pic[i].px);
+    for (i = 0; i < COATS; i++) free(p->coat[i].px);
     free(p);
 }
 
@@ -365,6 +371,7 @@ static int skipped(Pack *p, const char *name)
     int pic, i;
     if (!peek || l < 5 || l - 4 >= sizeof(base)) return 0;
     memcpy(base, name, l - 4); base[l - 4] = 0;
+    if (coat_find(base) >= 0) { p->n++; return 1; }      /* 1.9.8 */
     if ((pic = pic_find(base)) < 0) return 0;
     for (i = 0; i < peek_n; i++) if (peek[i] == pic) return 0;
     p->n++;
@@ -389,24 +396,26 @@ static int one_file(Pack *p, const char *name, const uint8_t *d, size_t n, char 
 {
     char base[48], why[PACK_ERR];
     size_t l = strlen(name);
-    int pic, size;
+    int pic, coat, size;
     uint32_t *px;
+    PackPic *to;
     const char *f = strrchr(name, '/');
     f = f ? f + 1 : name;
     if (!strcmp(name, "pack.txt")) { read_txt(p, (const char *)d, n); return 1; }
-    if (l < 5 || strcmp(name + l - 4, ".png") || f[0] == '.' || (strncmp(name, "blocks/", 7) && strncmp(name, "items/", 6) && strncmp(name, "sky/", 4))) return 1;
-    pic = -1;
-    if (l - 4 < sizeof(base)) { memcpy(base, name, l - 4); base[l - 4] = 0; pic = pic_find(base); }
-    if (pic < 0) {
+    if (l < 5 || strcmp(name + l - 4, ".png") || f[0] == '.' || (strncmp(name, "blocks/", 7) && strncmp(name, "items/", 6) && strncmp(name, "sky/", 4) && strncmp(name, "creatures/", 10))) return 1;
+    pic = coat = -1;
+    if (l - 4 < sizeof(base)) { memcpy(base, name, l - 4); base[l - 4] = 0; pic = pic_find(base); coat = coat_find(base); }
+    if (pic < 0 && coat < 0) {
         if (l - 4 < sizeof(base) && gone_name(base)) return 1;
         if (!p->odd++) clean(p->odd_name, sizeof(p->odd_name), f, strlen(f));
         return 1;
     }
     if (n > PNG_BYTES) { snprintf(err, PACK_ERR, "%.40s is too large a file", f); return 0; }
-    if (!(px = png_read(d, n, &size, why))) { snprintf(err, PACK_ERR, "%.40s %.54s", f, why); return 0; }
-    if (p->pic[pic].px) free(p->pic[pic].px); else p->n++;
-    p->pic[pic].px = px;
-    p->pic[pic].size = size;
+    if (!(px = coat < 0 ? png_read(d, n, &size, why) : png_read_coat(d, n, &size, why))) { snprintf(err, PACK_ERR, "%.40s %.54s", f, why); return 0; }
+    to = coat < 0 ? &p->pic[pic] : &p->coat[coat];
+    if (to->px) free(to->px); else p->n++;
+    to->px = px;
+    to->size = size;
     if (size > p->size) p->size = size;
     return 1;
 }
@@ -415,11 +424,11 @@ static int is_folder(const char *path) { struct stat st; return !stat(path, &st)
 
 static int from_folder(Pack *p, const char *path, char err[PACK_ERR])
 {
-    static const char *const SUB[4] = { "", "blocks/", "items/", "sky/" };
+    static const char *const SUB[5] = { "", "blocks/", "items/", "sky/", "creatures/" };
     char full[PATH_MOST], name[PATH_MOST];
     size_t total = 0;
     int k, files = 0, fine;
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 5; k++) {
         DIR *d;
         struct dirent *e;
         snprintf(full, sizeof(full), "%s/%s", path, SUB[k]);
@@ -487,10 +496,10 @@ static int from_zip(Pack *p, const char *path, char err[PACK_ERR])
             if (name[0] == '/' || strchr(name, ':') || !strncmp(name, "../", 3) || strstr(name, "/../") || !strcmp(name, "..")
                 || (nl >= 3 && !strcmp(name + nl - 3, "/.."))) { snprintf(err, PACK_ERR, "A name in it leads out of the pack"); goto done; }
             if (!pass) {
-                static const char *const IN[4] = { "pack.txt", "blocks/", "items/", "sky/" };
+                static const char *const IN[5] = { "pack.txt", "blocks/", "items/", "sky/", "creatures/" };
                 if (size > PACK_BYTES - total) { snprintf(err, PACK_ERR, "It unpacks to more than 64 MB"); goto done; }
                 total += size;
-                for (i = 0; i < 4; i++) {                /* the shallowest place that looks like a pack */
+                for (i = 0; i < 5; i++) {                /* the shallowest place that looks like a pack */
                     const char *s = strstr(name, IN[i]);
                     if (s && (s == name || s[-1] == '/') && (!found || (size_t)(s - name) < root)) { root = (size_t)(s - name); found = 1; memcpy(in_dir, name, root); }
                 }
@@ -542,7 +551,7 @@ Pack *pack_open(const char *path, char err[PACK_ERR])
     if (!(folder ? from_folder(p, path, err) : from_zip(p, path, err))) { pack_free(p); return NULL; }
     if (!p->n) {
         if (p->odd) snprintf(err, PACK_ERR, "No picture's name in it is one the game knows (%.40s)", p->odd_name);
-        else snprintf(err, PACK_ERR, "There are no pictures in it (blocks, items, sky)");
+        else snprintf(err, PACK_ERR, "There are no pictures in it (blocks, items, sky, creatures)");
         pack_free(p);
         return NULL;
     }
@@ -567,7 +576,8 @@ static const char NOTE[] =
     "the Texture packs page (Settings, Graphics). Delete the ones you don't change: the game uses its own for those.\r\n"
     "\r\n"
     "- pack.txt: the pack's name and yours.\r\n"
-    "- Sizes: 8, 16, 32, 64 or 128 dots across, always square. Every picture can have its own size. The DSi shows 16.\r\n"
+    "- Sizes: 8, 16, 32, 64 or 128 dots across, always square (creatures: see below). Every picture\r\n"
+    "  can have its own size. The DSi shows 16.\r\n"
     "- A dot is there or it isn't. Half see-through ones count as there, and under half as not. Blocks you can't see\r\n"
     "  through in the game stay solid.\r\n"
     "- The game colours these by the land they're in, so draw them in light greys: grass_top, tall_grass, fern, oak_leaves,\r\n"
@@ -576,18 +586,22 @@ static const char NOTE[] =
     "  bed_head), repeaters facing other ways (from repeater_off_south and repeater_on_south), and joined Spark wire (from\r\n"
     "  spark_wire_off, the cross, and spark_wire_off_dot). You can still add any of them under its own name, such as\r\n"
     "  torch_wall_left.\r\n"
+    "- creatures: each picture is a creature unfolded, every side of its head, body and legs laid flat. Paint over the\r\n"
+    "  sides where they are. 64 by 32 dots, or 128 by 64, or 256 by 128; the DSi shows 64 by 32 in 15 colours. The\r\n"
+    "  sheep's wool takes a dye's colour, so leave it light. Desert, snow and elder ones and the wolves' other coats are\r\n"
+    "  coloured from the plain picture when you delete theirs. player is you, armor_ pictures are the armor on you.\r\n"
     "- To share it, zip the folder. A .zip works in the packs folder as it is.\r\n"
     "- Draw your own. Don't copy pictures from other people's packs or games.\r\n";
 
 int pack_write(const char *dir, const char *name, int look, const Pack *p, char err[PACK_ERR])
 {
-    static const char *const SUB[3] = { "blocks", "items", "sky" };
+    static const char *const SUB[4] = { "blocks", "items", "sky", "creatures" };
     char path[PATH_MOST], pn[48];
     FILE *f;
     int i, k, ok;
     snprintf(err, PACK_ERR, "The pack couldn't be written. Is the disk full?");
     if (MKDIR(dir)) return 0;
-    for (i = 0; i < 3; i++) { snprintf(path, sizeof(path), "%s/%s", dir, SUB[i]); if (MKDIR(path)) return 0; }
+    for (i = 0; i < 4; i++) { snprintf(path, sizeof(path), "%s/%s", dir, SUB[i]); if (MKDIR(path)) return 0; }
     snprintf(path, sizeof(path), "%s/pack.txt", dir);
     if (!(f = fopen(path, "wb"))) return 0;
     fprintf(f, "name=%s\r\nby=You\r\nversion=1\r\n", name);
@@ -613,6 +627,26 @@ int pack_write(const char *dir, const char *name, int look, const Pack *p, char 
                                     | (uint32_t)((s[k] & 31) * 255 / 31) : 0;
         if (!(b = png_write(from, size, &n))) return 0;
         snprintf(path, sizeof(path), "%s/%s.png", dir, pic_name(i, pn));
+        f = fopen(path, "wb");
+        ok = f && fwrite(b, 1, n, f) == n;
+        if (f && fclose(f)) ok = 0;
+        free(b);
+        if (!ok) return 0;
+    }
+    for (i = 0; i < COATS; i++) {                        /* 1.9.8: the painted creatures */
+        static uint32_t px[SKIN_W * SKIN_H];
+        static uint16_t c[SKIN_W * SKIN_H];
+        const uint32_t *from = px;
+        int w = SKIN_W;
+        uint8_t *b;
+        size_t n;
+        if (look == LOOK_PACK && p && p->coat[i].px) { from = p->coat[i].px; w = p->coat[i].size; }
+        else look_coat(look, p, i, c);
+        for (k = 0; from == px && k < SKIN_W * SKIN_H; k++)
+            px[k] = c[k] & 0x8000 ? 0xFF000000u | (uint32_t)((c[k] >> 10 & 31) * 255 / 31) << 16 | (uint32_t)((c[k] >> 5 & 31) * 255 / 31) << 8
+                                    | (uint32_t)((c[k] & 31) * 255 / 31) : 0;
+        if (!(b = png_write_wide(from, w, w / 2, &n))) return 0;
+        snprintf(path, sizeof(path), "%s/%s.png", dir, coat_name(i, pn));
         f = fopen(path, "wb");
         ok = f && fwrite(b, 1, n, f) == n;
         if (f && fclose(f)) ok = 0;

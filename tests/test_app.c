@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
@@ -1888,6 +1891,108 @@ static void load095_world(int on, int dim)
     tap(128, 158);                                   /* Save and Quit */
 }
 
+/* 1.9.8: the power goes while the settings are being saved: a second process saves them and is stopped at each byte of the file in
+ * turn. What the game reads next is always whole: the old settings, or the new ones */
+static int whole_settings(const Platform *p, int achievements)   /* what the game reads: its loadmap, or -1 if anything is lost */
+{
+    FILE *f;
+    char line[64];
+    int name = 0;
+    app_init(p);
+    f = text_open("build/t_app/settings.txt");
+    if (!f) return -1;
+    while (fgets(line, sizeof(line), f)) name |= !strcmp(line, "username=Cut short\n");
+    fclose(f);
+    if (!name) return -1;
+    frame(NULL);
+    tap_settings();
+    tab(2);
+    tap_row(1);                                      /* saved again from what the game has: nothing is lost there either */
+    name = setting("achievements") == achievements && setting("master") == 35 && setting("end") == 1 ? !setting("loadmap") : -1;
+    tap_row(1);
+    settings_back();
+    return name;
+}
+static void test_cut198(const Platform *p)
+{
+    static char was[4096], old[4096];
+    const char *path = "build/t_app/settings.txt", *tmp = "build/t_app/settings.txt.tmp";
+    int n, at, len, bad = 0, killed = 0, done = 0;
+    FILE *f = fopen(path, "r");
+    CHECK(f);
+    len = (int)fread(was, 1, sizeof(was) - 1, f);    /* put back at the end */
+    fclose(f);
+    CHECK((f = fopen(path, "a")) != NULL);
+    fputs("achievements=2d\nmaster=35\nloadmap=1\nusername=Cut short\n", f);
+    fclose(f);
+    app_init(p);
+    frame(NULL);
+    tap_settings();
+    tab(2);
+    tap_row(1); tap_row(1);                          /* now the game's own file, loadmap 1 */
+    CHECK((f = fopen(path, "r")) != NULL);
+    n = (int)fread(old, 1, sizeof(old) - 1, f);
+    fclose(f);
+    CHECK(n > 300 && setting("loadmap") == 1);
+    fflush(stdout);
+    for (at = 0; at <= n; at++) {
+        int st;
+        pid_t pid = fork();
+        CHECK(pid >= 0);
+        if (!pid) {
+            struct rlimit r = { (rlim_t)at, (rlim_t)at };
+            struct rlimit none = { 0, 0 };
+            setrlimit(RLIMIT_CORE, &none);
+            setrlimit(RLIMIT_FSIZE, &r);             /* the system stops this process at the first byte past it */
+            tap_row(1);
+            _exit(0);
+        }
+        CHECK(waitpid(pid, &st, 0) == pid);
+        killed += WIFSIGNALED(st) != 0;
+        if ((f = fopen(path, "r")) == NULL) { bad++; continue; }
+        {
+            static char now[4096];
+            int m = (int)fread(now, 1, sizeof(now) - 1, f), whole = setting("loadmap");
+            fclose(f);
+            if (whole == 0 && at == n) done = 1;     /* it got to the end: the new file */
+            else if (m != n || memcmp(now, old, (size_t)n)) bad++;
+        }
+    }
+    settings_back();
+    CHECK(!bad && killed == n && done);
+    /* what the game itself reads after a cut: early, late, and between the old file's removal and the new one's move */
+    for (at = 0; at < 5; at++) {
+        int k;
+        for (k = 0; k < 2; k++) {
+            char body[4096], *l;
+            int cut = at == 0 ? 0 : at == 1 ? 40 : at == 2 ? n - 1 : n;
+            strcpy(body, old);
+            CHECK((l = strstr(body, "loadmap=1\n")) != NULL);
+            if (k) l[8] = '0';
+            CHECK((f = fopen(k ? tmp : path, "w")) != NULL);
+            fwrite(body, 1, (size_t)(k ? cut : n), f);
+            fclose(f);
+        }
+        if (at == 4) remove(path);
+        CHECK(whole_settings(p, 2) == (at == 4 ? 0 : 1));   /* setting() reads the 2 of 2d */
+        CHECK(access(tmp, F_OK));                    /* the next save takes the leftover's place */
+    }
+    /* a file cut short by an older build beside a whole new one, and an older build's whole file beside a cut new one */
+    CHECK((f = fopen(tmp, "w")) != NULL); fputs(old, f); fclose(f);
+    CHECK((f = fopen(path, "w")) != NULL); fwrite(old, 1, 100, f); fclose(f);
+    CHECK(whole_settings(p, 2) == 1);
+    CHECK((f = fopen(path, "w")) != NULL); fwrite(old, 1, (size_t)n - 6, f); fclose(f);
+    CHECK((f = fopen(tmp, "w")) != NULL); fwrite(old, 1, 60, f); fclose(f);
+    CHECK(whole_settings(p, 2) == 1);
+    remove(tmp);
+    CHECK((f = fopen(path, "w")) != NULL);
+    fwrite(was, 1, (size_t)len, f);
+    fclose(f);
+    app_init(p);
+    frame(NULL);
+    printf("settings cut short at each of %d bytes: always whole ok\n", n);
+}
+
 static void test_load095(const Platform *p)
 {
     char lines[64][64];
@@ -2981,6 +3086,36 @@ static void item_screens(void)
     press(K_CRAFT);
     CHECK(app_wants_mouse());
     s->creative = (uint8_t)c0;
+    {   /* 1.9.8: a furnace that came with the land (a cabin's, an igloo's) has nothing kept for it yet: its screen opened and shut
+         * at every frame. It stays open, shuts once, and holds what is put in */
+        int32_t bx = fx_floor(s->pl.x), by = fx_floor(s->pl.y) - 1, bz = fx_floor(s->pl.z);
+        static const char *const HOW[3] = { "facing=south", "facing=south,lit=true", "facing=north" };
+        int16_t pitch = s->pl.pitch;
+        bid_t was = world_get(w, bx, by, bz), over = world_get(w, bx, by + 1, bz);
+        BlockEnt *e;
+        world_set(w, bx, by + 1, bz, B_AIR);               /* the fern you stand in */
+        for (i = 0; i < 4; i++) {                      /* the last a chest with nothing kept for it */
+            int shut = 0;
+            if ((e = sim_ent(s, bx, by, bz)) != NULL) memset(e, 0, sizeof(*e));
+            world_set(w, bx, by, bz, i == 3 ? (bid_t)B_CHEST : (bid_t)state_with(B_FURNACE, HOW[i]));
+            s->pl.pitch = -16000;
+            frame(NULL);
+            press(K_PLACE);
+            CHECK(s->open == (i == 3 ? OPEN_CHEST : OPEN_FURNACE));
+            for (k = 0; k < 40; k++) frame(NULL);      /* a chest's lid takes a moment */
+            for (k = 0; k < 30; k++) { frame(NULL); shut += app_wants_mouse(); }
+            CHECK(!shut && (e = sim_ent(s, bx, by, bz)) != NULL);
+            if (i == 0) dump("build/t_app/furnace198.raw", is_ds ? bot_px : top_px);
+            press(K_CRAFT);
+            CHECK(s->open == OPEN_NONE && app_wants_mouse());
+            for (k = 0; k < 40; k++) frame(NULL);
+            CHECK(app_wants_mouse());                  /* and it doesn't come back by itself */
+        }
+        if ((e = sim_ent(s, bx, by, bz)) != NULL) memset(e, 0, sizeof(*e));
+        world_set(w, bx, by, bz, was);
+        world_set(w, bx, by + 1, bz, over);
+        s->pl.pitch = pitch;
+    }
     printf("1.2.5 item screens: craft by tap, needs a table, parts, Ready, quick make, other way, creative slots\n");
 }
 
@@ -3274,7 +3409,7 @@ static void test_island199_app(const Platform *p)
         for (k = 0; k < SIGN_LINES; k++) CHECK(sign_line(&s->ent[i], k, line) <= SIGN_COLS && !strchr(line, '{'));
         if (sign_numbered(&s->ent[i]) == 0) { sign_line(&s->ent[i], 0, line); CHECK(!strcmp(line, is_ds ? "D-pad: walk" : "WASD: walk")); sign_line(&s->ent[i], 3, line); CHECK(!strcmp(line, "Then go outside")); }
     }
-    CHECK(n == 18);
+    CHECK(n == 21);
     all = app_stats(1); walked = all->gen[SG_WALK];
     { Input in; memset(&in, 0, sizeof(in)); in.held = K_UP; for (i = 0; i < 60; i++) frame(&in); }
     CHECK(app_stats(1)->gen[SG_WALK] == walked && app_stats(0)->gen[SG_WALK] > 0);   /* its steps are not in every world's */
@@ -3753,6 +3888,7 @@ int main(int argc, char **argv)
     test_dsi094_app();
     test_qol094_app();
     test_load095(&p);
+    test_cut198(&p);                                 /* 1.9.8 */
     test_fx096(&p);
     test_plants192(&p);
     test_packs197(&p);                               /* 1.9.7 */

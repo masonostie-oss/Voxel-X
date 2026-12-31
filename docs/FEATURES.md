@@ -3,21 +3,28 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); the plan and known problems are in the [project guide](Voxel-X_Project_Guide.md).
 
-## Voxel X 1.9.9, the tutorial, first walk (branch island-1.9.9, on top of release-1.9.8)
+## Voxel X 1.9.9, the tutorial, first walk (branch island-1.9.9, on top of finish-1.9.8)
 
 - **The island is a seed:** `ISLAND_SEED` (core/core.h) on the newest terrain. `gen_island` is asked wherever land, biome, tint, dungeons or loot come from the seed, so saves, copies and replays need nothing new. The seed's low byte is the island's number: a later island with new wings gets a seed of its own and old maps keep theirs.
 - **Its blocks:** tools/island/island.py lays it out, tools/island/words.py has every sign and page with their limits checked, and tools/island/pack.py turns both into core/island_data.h (21 KB: 49 columns packed one by one, blocks by name) and app/hints_data.h. core/island.c unpacks one column at a time into 12 KB, taken the first time such a map is open. The DSi program is 36 KB bigger.
-- **What a new map starts with** (`sim_island_start`): you in the hall in the early morning, 18 signs, 8 chests, 3 furnaces, 7 animals, two carts and a boat.
+- **What a new map starts with** (`sim_island_start`): you in the hall in the early morning, 21 signs, 9 chests, 3 furnaces, 7 animals, two carts and a boat.
 - **Signs** keep a number, not words (`sign_number`, marked in burn_max); `sign_words` lets app/hints_page.h fill in the buttons in use as the sign is drawn.
 - **Rules there:** `Sim.limited` is `EDGE_KIND_ISLAND` (the edge 72 from block 8), no natural animals, monsters or bats, one zombie at a time from the cage, no achievements, nothing in the all-world statistics.
-- **Checks:** test_core `test_island199` (blocks, signs, chests, loading order, the cart ride, a night, the edge, saving, and the DSi's busiest view: 1,166 of 1,386 faces from 532 places), test_app `test_island199_app` (the tab, two maps, the signs' buttons).
+- **Checks:** test_core `test_island199` (blocks, signs, chests, loading order, the cart ride, a night, the edge, saving, and the DSi's busiest view: 1,168 of 1,386 faces from 536 places, and a walk over the pond's stones and up the trail), test_app `test_island199_app` (the tab, two maps, the signs' buttons).
 - **To carry to the real branches:** core/island.c, core/island_data.h, app/hints_page.h, app/hints_data.h and tools/island stand on their own; the shared files have a few lines each, marked 1.9.9: core/core.h, sim.c, sim_int.h, gen.c, tint.c, place.c, mob.c, ride.c and app/app.c. It needs 1.9.8's rules, gear, places and blocks.
 
 ## Voxel X 1.9.8, the rebuild: numbers for the whole
 - **DATA_VERSION 24, DATA_OLDEST 24, REPLAY_VERSION 30.** Sim digest 691A7E23, TNT and busy tick 066BADDF, painted creatures 9103C3A3, Classic C3B4DEA4, picture names 956BD046.
-- **DSi:** the program is 3,249 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
+- **DSi:** the program is 3,274 KB of 3,584. Picture memory has about 110 KB free of 256 in each of the three looks.
 - **Packs:** the 25 names that went with the old tools, armor and gunpowder are in `gone_name` (app/pack_file.c). They're passed over in a pack, never used again for something else.
-- **Left out of the plan:** sea arches, and creature skins in texture packs (they are drawn from core/skin.c whatever the pack).
+
+## Voxel X 1.9.8, the last pieces
+- **Creatures in packs** (app/pack_skin.c): 45 painted skins by name in a pack's `creatures/` folder (`creatures/cow`, `zombie_desert`, `wolf_sitting_black`, `player`, `armor_iron`), 64 x 32, or 2 or 4 times that on the PC. `pack_coat` gives a skin in the look worn; one the pack doesn't have is the game's own. "Make a pack to start from" writes them all. A pack saved for the DSi carries the ones it changes after its scene (`VXP2`; one that changes none is still `VXP1`, and an older game passes over a `VXP2`). Retro and Classic keep the game's skins.
+- **Sea arches** (`PK_ARCH`, `arch`, `arch_cell` in core/place.c): where a cliff 6 or more over the sea drops into it, a rib of the cliff's own rock runs out to a pillar on the sea's floor. `ARCH_TRIES` 512 of 1,024 such places; about one chunk in 460. It only fills air and water, and a boat passes under. Making land takes as long as before.
+- **Files that a power cut can't take:** `text_begin`, `text_done` and `text_open` (core/save.c) keep settings.txt and stats.txt. The new file is written beside the old one as `.tmp`, flushed to the card, and then takes its place; its last line is `end=1`. The reader takes the file, unless only the `.tmp` is whole. `world.tmp` is read when world.meta is damaged too, not only when it's gone, and an imported world gets its world.meta last, so a copy cut short isn't listed. Region files, level.oww and maps had their own checksums and spares already. A replay or a speed test being written when the power goes is lost, and nothing else.
+- **Furnaces that came with the land:** using a furnace (or a chest) with no block entity gives it an empty one, and `SIM_EV_FULL` if all are taken. Before, `Sim.open` was set with nothing behind it: the items screen shut itself, the game saw `open` and opened it again, at every other frame. The items screen also sends `OP_CLOSE` now when what it shows is gone.
+- **Boats** (`boat_tick`): a bump of 0.15 a tick or more only plays a step on wood; before it broke the boat into 3 planks and 2 sticks. `ride_broken` is the only way one breaks.
+- **Checks:** test_coats (test_pack), the arches in test_places198, `test_cut198` in test_core and test_app: a second process saves and is stopped at every byte of the file; `test_found198` (a cabin's furnace) and the furnaces in test_app's item screens.
 
 ## Voxel X 1.9.8, the art
 
@@ -79,7 +86,7 @@ The short overview and how to run the game are in the [README](../README.md); th
 - **Create screen:** `OLD_LANDS` 0 in app/app.c hides Beta and Classic; 1 brings them back.
 - **Fixed for every terrain:** `open_mask` could reuse the cave mask a vein still held (`open_last`), about 1 section in 144,000; `section_grows` read palette entries past `pal_n`.
 - All terrains: a column works out only the heights that can hold land or air, and whole stone runs are filled at once. The land is the same.
-- **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands low, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides. Not built: arches.
+- **Checks** (`test_terrain12`, and 12 in `test_lands_dsi17` and the floating land check): every land within 5,000 blocks, islands low, sudden rises, runs of bare ice, steepness, level Plains, maps against made land, sections in any order, squid and boats in narrow cracks, faces on ice and mountainsides.
 
 ## Voxel X 1.9.8, room for more kinds
 - **`STATE_MAX` 4096** (was 2048; 1,557 used). About 64 bytes a state on the DSi, used or not: 40 in `BLOCKS`, the rest in 19 small tables. No file holds a state's number, so raising it again is that one line. A state's number is 16 bits everywhere (sections, meshes, saves' palettes).

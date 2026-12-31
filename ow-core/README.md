@@ -11,7 +11,8 @@ Pure C99, integer only, no OS or GPU headers beyond `stdio.h`, so every machine 
 | `ow_arena.h`, `ow_arena.c` | an arena that hands out pieces of one block of memory |
 | `ow_log.h`, `ow_log.c` | record logs: checked records for crash-safe saves, `ow_put` with a power-cut test hook, flush and sync |
 | `ow_replay.h`, `ow_replay.c` | replay files: a game's header, fixed-size input frames in chunks, a checked trailer |
-| `ow.h` | includes all of the above |
+| `ow_frame.h` | the frame clock: whole milliseconds for each frame that add up to the real time, and the hold on the frame rate |
+| `ow.h` | includes all of the above except `ow_frame.h` |
 | `plat/ow_win.h`, `plat/ow_win.c` | Windows layer: one Win32 window with an OpenGL 1.1 context, key and mouse state, mouse-look, F11 full screen, dropped files, frame timing |
 | `plat/ow_nds.h`, `plat/ow_nds.c` | DS / DSi layer (BlocksDS): start-up, vblank clock, SD card folder, error screen, lid |
 

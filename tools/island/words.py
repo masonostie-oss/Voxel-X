@@ -1,9 +1,9 @@
 """Every sign and page of the 1.9.9 tutorial, with their limits checked: a sign holds 4 lines of 15 letters and says at most
 12 words; a page has a title and up to 3 lines of 32. {names} become the button set now, tried here with the longest."""
-PC=dict(use='RMB',brk='LMB',jump='Space',sneak='Shift',items='E',move='WASD',look='Mouse',cam='V',sprint='Ctrl',name='Mason',lt='Left',rt='Right')
-DS=dict(use='L',brk='R',jump='A',sneak='B',items='Items',move='D-pad',look='Stylus',cam='Your face',sprint='Up twice',name='Mason')
-PAD=dict(use='LT',brk='RT',jump='A',sneak='B',items='Y',move='L stick',look='R stick',cam='V',sprint='L click',name='Mason')
-LONG=dict(use='Delete',brk='Insert',jump='LShift',sneak='RShift',items='Num +',move='Your keys',look='R stick',cam='Your face',sprint='Up twice',name='MMMMMMMMMMMMMMMM'[:15])
+PC=dict(use='RMB',brk='LMB',jump='Space',sneak='Shift',items='E',move='WASD',look='Mouse',cam='V',zoom='Hold C',again='',sprint='Ctrl',name='Mason',lt='Left',rt='Right')
+DS=dict(use='L',brk='R',jump='A',sneak='B',items='Items',move='D-pad',look='Stylus',cam='Your face',zoom='Tap Zoom',again='Tap again to stop.',sprint='Up twice',name='Mason')
+PAD=dict(use='LT',brk='RT',jump='A',sneak='B',items='Y',move='L stick',look='R stick',cam='V',zoom='Hold R click',again='',sprint='L click',name='Mason')
+LONG=dict(use='Delete',brk='Insert',jump='LShift',sneak='RShift',items='Num +',move='Your keys',look='R stick',cam='Your face',zoom='Hold Num Del',again='',sprint='Up twice',name='MMMMMMMMMMMMMMMM'[:15])
 VAL=dict(portal='4',days='100',depth_coal='88',depth_copper='48',depth_iron='0',depth_gold='-28',depth_diamond='-72',safe='3')
 # key: (what to do, if you're stuck, when it's done: where next)
 STOPS=[
@@ -32,6 +32,9 @@ STOPS=[
 ]
 OTHER=[
 ('CROSS','The crossroads',"Wood, cliff >|< Meadow|Shed: ahead"),
+('ZOOM','Just outside the front door',"{zoom} to see the next sign. {again}"),
+('LOOK','The lookout on the cliff',"Somebody signed the chimney. {zoom} to read it."),
+('PEEK','The Forge\'s chimney, read from the lookout',"Good eyes!|The cat lives|under the|stairs."),
 ('C10','The cellar steps',"One zombie. A sword, a torch or a shut door: your pick."),
 ('C10b','The cellar steps, second hint',"Daylight burns it. A torch by the cage stops more."),
 ('S11b','The dock',"Take the boat. It goes where you look."),
@@ -47,6 +50,7 @@ PAGES=[
 ('Buttons',[('Moving','','{move}: walk. {jump}: jump.','{sprint}: run. {sneak}: sneak.','Sneaking, you never fall off.'),
  ('Hands','','{brk}: break, dig and hit.','{use}: place, open and eat.','Hold {brk} until it breaks.'),
  ('Items','','{items} opens your bag.','Look at yourself with','{cam}.'),
+ ('Looking closer','spyglass','{zoom} to see far.','{again}','A spyglass sees even farther.'),
  ('All of them','','(the list the Keys and Gamepad','tabs show, or the DSi\'s buttons)','')]),
 ('Your first day',[('Wood','oak_log','Hold {brk} on a trunk.','One log makes four planks.','Two planks make four sticks.'),
  ('A table','crafting_table','Four planks make a table.','Bigger things need one near.','Place it, then {use} opens it.'),

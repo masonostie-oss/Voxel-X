@@ -86,6 +86,7 @@ static const struct { uint8_t chest, at; item_t it; uint8_t n; } ISLE_HOLDS[] = 
     { ISLE_CH_MOBILITY, 10, I_BOAT, 1 }, { ISLE_CH_MOBILITY, 12, I_MINECART, 1 }, { ISLE_CH_MOBILITY, 14, B_RAIL, 16 }, { ISLE_CH_MOBILITY, 16, I_COMPASS, 1 },
     { ISLE_CH_CAT, 12, I_COOKED_FISH, 3 }, { ISLE_CH_CAT, 14, I_STRING, 2 },
     { ISLE_CH_PAINTING, 13, I_DISC_CAT, 1 },
+    { ISLE_CH_POND, 13, I_SPYGLASS, 1 },
     { ISLE_CH_CAMPFIRE, 13, I_GOLDEN_APPLE, 1 } };
 
 static BlockEnt *isle_ent(Sim *s, int kind, const uint8_t at[4])

@@ -10,6 +10,8 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **The island:** a wood, a cliff with ores and a cave, a meadow and a field, a shed with a wall missing, an old cellar, a cart down to the dock and a boat. Signs say what to do at each place.
 - **Nights are calm there:** one zombie comes out of the old cellar and no other monsters. Achievements and all-world statistics don't count on the island.
 - **Cleaned up after its first walk:** signs stand where you're already looking, paths are level with steps, a line of color in the floor leads to each wing, stone walls hold the banks by the cove, and lamps in the water lead the boat round. The Forge's furnaces hold what you put in them.
+- **Three things more to find:** a sign by the front door that teaches zoom, stones to jump across the pond to a chest with a spyglass, and a trail up the cliff to a lookout, with something to read from there.
+- **Signs far off on the DSi** can be read while you zoom in: their writing shows from 24 blocks then, not 10.
 - **Still to come:** signs that change when you've done what they say, the list with ticks, the big doors that open at the end, and the button there that makes your own world. For now the doors stand open.
 
 ### 1.9.8, the rebuild (ready, waiting for a yes to join the game)
@@ -44,6 +46,7 @@ New tools, armor, ores, land, creatures and places, and a second look at everyth
 - **No more sudden peaks out at sea.** Far islands stay within 20 blocks of the sea, low and round, and in cold seas they're bare rock and snow.
 - **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 117 blocks.
 - **Coasts** have bays, points, small islands and sea cliffs, and rivers run in wider valleys.
+- **Sea arches:** where a cliff drops into the sea, now and then (about one in 460 chunks) a rib of its rock reaches out to a pillar standing in the water. You can walk over it or take a boat under.
 - **Slopes show what they're made of:** stone where it's steep, gravel and coarse dirt where it's less so, and clay or sandstone cliffs in hot dry lands. Badlands and deserts carry on up the mountains.
 - **Uneven slopes:** gentle hills and river banks no longer rise in long even stairs.
 - **18 big lands** on land, each within 3,000 blocks of the start in 20 test worlds: Plains, Meadow, Shrubland, Forest, Dark Forest, Seasonal Forest (with autumn leaves), Jungle, Savanna, Desert, Badlands, Swamp, Taiga, Snowy Taiga and Tundra, Glacier and Ice Spikes, Highland Crags, Mountain Peaks, coasts and Mushroom Islands. The lands from 1.7 grow on as patches inside them. Oceans come in 3.0 and cave lands in 10.0.
@@ -96,6 +99,7 @@ New tools, armor, ores, land, creatures and places, and a second look at everyth
 - **Each tool swings its own way:** the pickaxe chops down, the shovel scoops, the saw pulls across and the sword sweeps. A hit pushes your hand back a little, and a block your tool can't mine answers with a dull clink.
 - **See yourself:** V on the PC (Settings, Keys, Camera) or a tap on your face on the DSi's lower screen puts the camera behind you, then before you, then back. You can play that way too. You walk, look about, swing, draw your bow and sit in carts, and every piece of armor shows, each set in its own way. The camera stops at walls. The figure in the item screens is the same you.
 - **Grass carries on down a step:** the side of a grass block with grass one lower before it is green all over (Settings, World, Grass on steps).
+- **Texture packs can paint the creatures too:** every animal and monster, you, and the armor on you, 45 pictures in a pack's creatures folder. "Make a pack to start from" writes them all, and a pack saved for the DSi takes them along.
 
 **Known faults of block games**
 Minecraft's change logs and best-known bugs, checked one by one against Voxel X. Most were already fine here; these were not:
@@ -118,6 +122,10 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **Worlds are saved by name, not number,** so more room never changes how a world opens, now or later.
 - **Statistics count everything again:** since 1.4, plain items (tools, food and the rest) and the blocks that came after it went uncounted. Counts are kept by name from now on.
 - **Fixed in the test builds:** together-1 to 4 and the first tutorial build stopped at the start once a block had been mined, because the statistics were read before the game had set up its blocks. The file was fine, and so were the worlds.
+- **A power cut can't take your settings.** The achievements, your name, the volumes and the keys used to be wiped if the power went while they were being saved. Now the old file stays until the new one is whole on the card. Statistics are saved with the same care, a damaged world name file is read from its spare, and an imported world is only listed once all of it is there.
+- **Furnaces you find work.** One in a cabin, or an igloo since 1.8.4, flickered open and shut when you used it. It opens and keeps what you put in, like one you placed.
+- **Boats don't break when they run into things.** They stop with a soft knock and you stay in. Hit one to break it, and it drops the boat (and a chest boat its chest and what was in it).
+- **The PC game keeps real time.** Its clock dropped the leftover part of every frame's last millisecond, so days, creatures and crops ran at 96% speed on a 60 or 120 Hz screen and 86 to 95% on a 144 Hz one. Most frames at 144 now fits a 144 Hz screen too. The DSi never had this.
 - **Packs from 1.9.7** still work. Pictures in them for things that are gone now, like the golden pickaxe, are passed over without a word.
 
 ### 1.9.7, texture packs (2026-12-30)

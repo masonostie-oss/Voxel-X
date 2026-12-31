@@ -373,6 +373,19 @@ void pack_use(int look, const Pack *p)
 }
 void pack_use_saved(const Vxp *v) { saved = v; pack_use(v ? LOOK_SAVED : LOOK_MAIN, NULL); }
 int pack_look(void) { return cur; }
+const Pack *pack_worn(void) { return cur_pack; }
+int pack_coat(int skin, int kind, uint16_t out[SKIN_W * SKIN_H]) { return look_coat(cur, cur_pack, coat_of(skin, kind), out); }   /* 1.9.8 */
+int vxp_coat(const Vxp *v, int c, uint8_t px[SKIN_W * SKIN_H], uint16_t pal[16])
+{
+    const uint8_t *r;
+    int i;
+    if (!v) v = saved;
+    if (!v || c < 0 || c >= COATS || v->coat[c] < 0) return 0;
+    r = v->skin + v->coat[c] * VXP_COAT;
+    for (i = 0; i < 16; i++) pal[i] = (uint16_t)(r[4 + i * 2] | r[5 + i * 2] << 8);
+    for (i = 0; i < SKIN_W * SKIN_H; i++) px[i] = r[36 + i / 2] >> (i % 2 * 4) & 15;
+    return 1;
+}
 uint32_t pack_rev(void) { return rev; }
 void pack_pixels(int pic, uint16_t out[256]) { look_pixels(cur, cur_pack, pic, out); }
 void pack_tex(int t, uint16_t out[256]) { pack_pixels((unsigned)t < T_COUNT ? t : 0, out); }

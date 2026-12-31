@@ -10,6 +10,8 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <time.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 #define SUM13_PIN 0x8B2D34C2u          /* 1.3: the textures and icons added in 1.3 (see test_tex096) */
 #define SUM14_PIN 0x7676A43Bu          /* 1.4.1: was 0800EBEA; 11 textures added after */          /* 1.4: the textures added in 1.4: stone bricks, sandstones, terracotta, earth, bare wood, bars */
 
@@ -4277,7 +4279,7 @@ static void test_ride09(void)
         mob_remove(&s, m);
     }
 
-    /* a boat sits on water, is paddled the way the rider looks, and breaks up on a bank */
+    /* a boat sits on water, is paddled the way the rider looks, and stops at a bank */
     for (z = 14; z < 23; z++) for (x = 16; x < 23; x++) { world_set(w, x, 99, z, B_STONE); world_set(w, x, 100, z, B_WATER); }
     while (world_stream(w, 1)) { }
     s.pl.x = FXI(19) + 2048; s.pl.y = FXI(102); s.pl.z = FXI(16) + 2048;
@@ -4292,9 +4294,11 @@ static void test_ride09(void)
     in.fwd = 0;
     boat_dx = m->b.x - (FXI(19) + 2048);
     CHECK(boat_dx > 2048 && s.pl.y == m->b.y + 205, "paddling moves it the way the rider looks");
-    m->b.vx = 1500;
-    step_n(w, &s, &in, 20);
-    CHECK(!m->health && !s.riding && count_item(&s, B_PLANKS) == 3 && count_item(&s, I_STICK) == 2, "a fast knock on the bank breaks it into planks and sticks");
+    for (k = 0; k < 12; k++) { m->b.vx = k & 1 ? -3000 : 3000; m->b.vz = k & 2 ? -2000 : 1500; step_n(w, &s, &in, 20); }
+    CHECK(m->health == MOBS_VEHICLE_HEALTH && s.riding == ci + 1 && !count_item(&s, B_PLANKS) && !count_item(&s, I_STICK),
+          "1.9.8: however hard it runs into the banks it stops, whole, with you in it");
+    s.riding = 0;
+    mob_remove(&s, m);
     m = mob_add(&s, MOB_BOAT, 17, 101, 18);
     step_n(w, &s, &in, 20);
     s.pl.x = FXI(15) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(18) + 2048;
@@ -4304,6 +4308,7 @@ static void test_ride09(void)
     }
     for (k = 0; k < 30 && m->health; k++) { in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0; sim_step(w, &s, &in); }
     CHECK(found && !m->health && count_item(&s, I_BOAT) == 1, "punched, it gives the boat back");
+    CHECK(!count_item(&s, B_PLANKS) && !count_item(&s, I_STICK), "and no planks or sticks");
 
     /* a slope is drawn tilted, a block high */
     while (world_mesh_near(w, 100)) { }
@@ -8891,11 +8896,11 @@ static int places_opens(World *w, Sim *s, int32_t x, int y, int32_t z)   /* stan
 
 static void test_places198(void)
 {
-    static const char *const NAME[15] = { "cabins", "huts", "stilt huts", "cap huts", "lookouts", "towers", "wells", "dry wells", "bridges", "rowboats",
-                                          "fireplaces", "carts", "fallen logs", "rings", "cairns" };
+    static const char *const NAME[16] = { "cabins", "huts", "stilt huts", "cap huts", "lookouts", "towers", "wells", "dry wells", "bridges", "rowboats",
+                                          "fireplaces", "carts", "fallen logs", "rings", "cairns", "sea arches" };
     static bid_t a[SEC_CELLS], b[SEC_CELLS];
     static Sim s;
-    int kind[15] = { 0 }, style[DUN_STYLES] = { 0 }, cols = 0, loot = 0, quiet = 0, out = 0, owned = 0, lost = 0, empty = 0, unlike = 0, wrong = 0, state[3] = { 0 };
+    int kind[16] = { 0 }, style[DUN_STYLES] = { 0 }, cols = 0, loot = 0, quiet = 0, out = 0, owned = 0, lost = 0, empty = 0, unlike = 0, wrong = 0, state[3] = { 0 };
     int seedn, i, k, y, best[LOOT_KINDS] = { 0 }, gear = 0;
     int32_t cx, cz;
     for (seedn = 0; seedn < 2; seedn++) for (cz = -110; cz < 110; cz++) for (cx = -110; cx < 110; cx++) {
@@ -8944,19 +8949,66 @@ static void test_places198(void)
         }
     }
     printf("  1.9.8 places in %d columns:", cols);
-    for (i = 0; i < 15; i++) printf(" %d %s%s", kind[i], NAME[i], i < 14 ? "," : "\n");
+    for (i = 0; i < 16; i++) printf(" %d %s%s", kind[i], NAME[i], i < 15 ? "," : "\n");
     printf("  1.9.8: something to find in 1 column of %d, something quiet in 1 of %d; igloos %d, worn %d, snowed in %d; dungeons: %d plain, %d flooded, %d fallen in, %d libraries, %d cells, %d double\n",
            cols / (loot ? loot : 1), cols / (quiet ? quiet : 1), state[0], state[1], state[2], style[0], style[1], style[2], style[3], style[4], style[5]);
     printf("  1.9.8: %d out of their column, %d chests missing, %d nearly empty, %d wrong, %d sections unlike, %d used tools and armor in the chests\n", out, lost, empty, wrong, unlike, gear);
-    for (i = 0, k = 0; i < 15; i++) k += kind[i] > 0;
-    CHECK(k >= 14 && cols / loot >= 60 && cols / loot <= 130 && cols / quiet >= 60 && cols / quiet <= 200 && state[0] && state[1] && state[2], "1.9.8: every kind of small place, about as often as planned");
+    for (i = 0, k = 0; i < 16; i++) k += kind[i] > 0;
+    CHECK(k >= 15 && kind[15] > 40 && cols / loot >= 60 && cols / loot <= 130 && cols / quiet >= 60 && cols / quiet <= 200 && state[0] && state[1] && state[2], "1.9.8: every kind of small place, about as often as planned");
     for (i = 0, k = 0; i < DUN_STYLES; i++) k += style[i] > 20;
     CHECK(k == DUN_STYLES && !out && !lost && !empty && !wrong && !unlike, "1.9.8: six kinds of dungeon, whole in their column, chests with things in them");
     CHECK(!owned, "1.9.8: no door, bed or campfire in a place: in a cave near one, monsters would cost the DSi a long look");
 
+    {   /* sea arches: a whole rib from the cliff to a pillar that stands on the sea's floor, room for a boat under it, a way over
+         * it, and few enough faces for the DSi from the water on either side */
+        World *w = new_world(2, 4500);
+        int arches = 0, broken = 0, low = 0, floating = 0, looked = 0, most = 0, yaw;
+        ds_cull = 1;
+        for (cz = -110; cz < 110; cz++) for (cx = -110; cx < 110; cx++) {
+            Place p;
+            int mid, wet, gap, u, step = 0, last = 0, v, view;
+            if (!gen_place(1000, 12, cx, cz, &p) || p.kind != 15) continue;
+            arches++;
+            mid = p.age & 15; wet = p.chest[0]; gap = wet > 6 ? 12 - wet : 6; view = looked < 4;
+            for (u = wet; u < wet + gap + 3; u++) {
+                static bid_t col[6][SEC_CELLS];
+                int x = p.turn == 0 ? mid : p.turn == 1 ? 15 - u : p.turn == 2 ? 15 - mid : u, z = p.turn == 0 ? u : p.turn == 1 ? mid : p.turn == 2 ? 15 - u : 15 - mid, h;
+                if (u == wet) for (k = 0; k < 6; k++) gen_section(1000, 12, cx, k + 2, cz, col[k]);   /* y 32 to 127 */
+#define ARCH_AT(y) col[((y) - 32) >> 4][CIDX(x, (y) & 15, z)]
+                for (h = 110; h > 74 && (ARCH_AT(h) == B_AIR || BLOCKS[ARCH_AT(h)].flags & BF_PLANT || ARCH_AT(h) == B_SNOW_LAYER); h--) { }
+                if (h < 79) broken++;
+                if (last && (h - last > 1 || last - h > 1)) step++;
+                last = h;
+                if (u == wet + gap / 2) for (v = 76; v < 79; v++) low += ARCH_AT(v) != B_AIR;
+                if (u >= wet + gap) {
+                    int floor = gen_surface(1000, 12, cx * 16 + x, cz * 16 + z);
+                    for (v = h; v > floor && v > 34 && BLOCKS[ARCH_AT(v)].solid; v--) { }
+                    floating += v > floor && v > 34;
+                }
+            }
+            broken += step;
+            if (!view) continue;
+            looked++;
+            world_reset(w, 1000, NULL);
+            world_set_height(w, TALL_Y0, HEIGHT_OF(12));
+            w->gen = 12; w->lean_mesh = 1;
+            world_set_center(w, cx, cz);
+            world_set_eye(w, 78);
+            fill(w);
+            while (world_mesh_step(w, 64)) { }
+            for (yaw = 0; yaw < 65536; yaw += 8192) {
+                int n = ds_view_quads(w, FXI(p.x + 8) - fx_sin((uint16_t)yaw) * 14, FXI(77), FXI(p.z + 8) - fx_cos((uint16_t)yaw) * 14, (uint16_t)yaw);
+                if (n > most) most = n;
+            }
+        }
+        ds_cull = 0;
+        free(w);
+        printf("  1.9.8: %d sea arches: %d broken, %d blocks of ice in their way, %d pillars that float; %d faces at most from the water\n", arches, broken, low, floating, most);
+        CHECK(arches > 40 && !broken && low <= arches / 10 && !floating && most < 1386, "1.9.8: sea arches stand, and boats go under");
+    }
     {   /* the first of each: the chest opens, the cage works, and the DSi's view of it fits */
         World *w = new_world(2, 4500);
-        int seen[15] = { 0 }, dun[DUN_STYLES] = { 0 }, most = 0, mostd = 0, opened = 0, chests = 0, cages = 0, in_dun[DUN_STYLES] = { 0 };
+        int seen[16] = { 0 }, dun[DUN_STYLES] = { 0 }, most = 0, mostd = 0, opened = 0, chests = 0, cages = 0, in_dun[DUN_STYLES] = { 0 };
         ds_cull = 1;
         for (cz = -60; cz < 60; cz++) for (cx = -60; cx < 60; cx++) {
             Place p;
@@ -8994,7 +9046,7 @@ static void test_places198(void)
             }
         }
         for (i = 0, k = 0; i < DUN_STYLES; i++) k += dun[i];
-        for (i = 0, y = 0; i < 15; i++) y += seen[i];
+        for (i = 0, y = 0; i < 16; i++) y += seen[i];
         printf("  1.9.8: %d places and %d dungeons walked up to: %d of %d chests open, %d cages work; the DSi draws %d faces at most by a place, inside a dungeon %d (plain %d, flooded %d, fallen in %d, library %d, cell %d, double %d; room for 1386)\n",
                y, k, opened, chests, cages, most, mostd, in_dun[0], in_dun[1], in_dun[2], in_dun[3], in_dun[4], in_dun[5]);
         CHECK(y >= 13 && k == DUN_STYLES && opened == chests && cages == DUN_STYLES && most < 1386 && mostd < 1386, "1.9.8: their chests open, their cages work and the DSi can draw them");
@@ -10717,6 +10769,32 @@ static void isle_at(World *w, Sim *s, int x, int y, int z)                 /* st
     world_set_eye(w, y);
     fill(w);
 }
+static int isle_walk(World *w, Sim *s, const uint8_t (*to)[3], int n)       /* walk to each place in turn, jumping when it helps */
+{
+    SimIn in;
+    int i, t;
+    for (i = 0; i < n; i++) {
+        int32_t tx = FXI(to[i][0] - 48) + 2048, tz = FXI(to[i][1] - 48) + 2048;
+        for (t = 0; t < 400; t++) {
+            int32_t dx = tx - s->pl.x, dz = tz - s->pl.z, ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz, x, z;
+            int yaw, best = 0;
+            int64_t top = INT64_MIN;
+            if (ax < 1000 && az < 1000 && s->pl.on_ground && (to[i][2] == fx_floor(s->pl.y + 100) || to[i][2] == fx_floor(s->pl.y + 2100))) break;
+            for (yaw = 0; yaw < 65536; yaw += 1024) {   /* the way there: of 64, the one nearest to it */
+                int64_t d = (int64_t)dx * fx_sin((uint16_t)yaw) + (int64_t)dz * fx_cos((uint16_t)yaw);
+                if (d > top) { top = d; best = yaw; }
+            }
+            memset(&in, 0, sizeof(in));
+            in.yaw = (uint16_t)best; in.fwd = (ax > 600 || az > 600) ? 1 : 0;
+            x = fx_floor(s->pl.x + (int32_t)((int64_t)fx_sin((uint16_t)best) * 700 / FX_ONE)); z = fx_floor(s->pl.z + (int32_t)((int64_t)fx_cos((uint16_t)best) * 700 / FX_ONE));
+            in.jump = s->pl.in_water || (s->pl.on_ground && (BLOCKS[world_get(w, fx_floor(s->pl.x + (int32_t)((int64_t)fx_sin((uint16_t)best) * 1900 / FX_ONE)), fx_floor(s->pl.y + 100), fx_floor(s->pl.z + (int32_t)((int64_t)fx_cos((uint16_t)best) * 1900 / FX_ONE)))].solid || !BLOCKS[world_get(w, x, fx_floor(s->pl.y + 100) - 1, z)].solid));
+            world_set_center(w, floor_shift(fx_floor(s->pl.x), 4), floor_shift(fx_floor(s->pl.z), 4)); fill(w);
+            sim_step(w, s, &in);
+        }
+        if (t == 400) { printf("  stuck before %d, %d at %d.%02d, %d.%02d, %d.%02d\n", to[i][0], to[i][1], (int)fx_floor(s->pl.x) + 48, (int)(s->pl.x & 4095) * 100 / 4096, (int)fx_floor(s->pl.y), (int)(s->pl.y & 4095) * 100 / 4096, (int)fx_floor(s->pl.z) + 48, (int)(s->pl.z & 4095) * 100 / 4096); return 0; }
+    }
+    return 1;
+}
 static void test_island199(void)
 {
     static Sim s, t;
@@ -10752,7 +10830,7 @@ static void test_island199(void)
         if (e->kind == ENT_FURNACE) { furnaces++; CHECK(state_base(b) == B_FURNACE, "every furnace's slots belong to a furnace"); }
         if (e->kind == ENT_CHEST) { chests++; CHECK(state_base(b) == B_CHEST, "every chest's things lie in a chest"); }
     }
-    CHECK(signs == 18 && chests == 8 && furnaces == 3, "18 signs, 8 chests and 3 furnaces");
+    CHECK(signs == 21 && chests == 9 && furnaces == 3, "21 signs, 9 chests and 3 furnaces");
     for (i = 0; i < ENT_MAX && s.ent[i].kind != ENT_SIGN; i++) { }
     k = sign_numbered(&s.ent[i]);
     CHECK(sign_line(&s.ent[i], 0, line) == 3 && line[0] == '#', "with no app a sign shows its number");
@@ -10787,6 +10865,20 @@ static void test_island199(void)
     }
     for (i = k = 0; i < MOB_MAX; i++) k += s.mob[i].health && s.mob[i].kind == MOB_BOAT;
     CHECK(k == 1, "a boat lies at the dock");
+
+    /* across the pond on the stones, and up the cliff to the lookout, on foot the way a player would */
+    {
+        static const uint8_t HOP[][3] = { { 46, 87, 77 }, { 46, 88, 77 }, { 46, 91, 77 }, { 46, 92, 77 }, { 43, 93, 77 }, { 40, 93, 77 }, { 40, 92, 77 }, { 40, 90, 78 }, { 40, 89, 78 }, { 42, 89, 79 } };
+        static const uint8_t UP[][3] = { { 26, 43, 81 }, { 21, 43, 82 }, { 20, 43, 82 }, { 20, 38, 85 }, { 23, 38, 88 }, { 23, 35, 91 }, { 24, 26, 94 } };
+        isle_at(w, &s, 49, 77, 87);
+        for (i = 0; i < 20; i++) sim_step(w, &s, &in);
+        CHECK(isle_walk(w, &s, HOP, 10), "every stone in the pond can be jumped to");
+        isle_at(w, &s, 46, 75, 90); s.pl.y = FXI(74);
+        { static const uint8_t OUT[][3] = { { 49, 90, 76 }, { 52, 90, 79 } }; CHECK(isle_walk(w, &s, OUT, 2), "fallen in, you walk out on the beach"); }
+        isle_at(w, &s, 29, 81, 43);
+        CHECK(isle_walk(w, &s, UP, 7) && s.health == 100, "the trail goes up to the lookout");
+        memset(&in, 0, sizeof(in));
+    }
 
     /* a night by the shed: the cellar's zombie, one at a time, and nothing else */
     isle_at(w, &s, 59, 79, 91);
@@ -10848,12 +10940,141 @@ static void test_island199(void)
     printf("1.9.9 tutorial island ok\n");
 }
 
+/* 1.9.8: a furnace that came with the land keeps things like one you put down: it had nothing kept for it, so its screen flickered
+ * open and shut. A cabin's own, made by the land; a chest with nothing in it either; one you placed; and no room for one more */
+static void test_found198(void)
+{
+    const uint64_t seed = 1000;
+    const char *dir = "build/t_found198";
+    World *w = new_world(2, 6000);
+    static Sim s, back;
+    static Save sv, sv2;
+    WorldMeta m;
+    SimIn in;
+    BlockEnt *e = NULL;
+    int32_t fx = 0, fy = 0, fz = 0;
+    int cx, cz, x, y, z, n, k, made = 0, found = 0, saved = 0;
+    uint32_t ev;
+    memset(&m, 0, sizeof(m)); memset(&in, 0, sizeof(in));
+    m.seed = seed; m.gen_version = 12; strcpy(m.name, "Found");
+    mkdir(dir, 0777);
+    CHECK(!system("rm -f build/t_found198/*") && save_create(&sv, dir, &m), "a world to look in");
+    for (n = 0; n < 8000 && !found; n++) {            /* the nearest place with a furnace in it */
+        Place p;
+        cx = n % 90 - 45; cz = n / 90 - 45;
+        if (!gen_place(seed, 12, cx, cz, &p)) continue;
+        world_reset(w, seed, &sv);
+        w->gen = 12;
+        world_set_center(w, cx, cz);
+        while (world_stream(w, 8)) { }
+        for (x = cx * 16 - 16; x < cx * 16 + 32 && !found; x++) for (z = cz * 16 - 16; z < cz * 16 + 32 && !found; z++)
+            for (y = 76; y < 200; y++) if (state_base(world_get(w, x, y, z)) == B_FURNACE) { fx = x; fy = y; fz = z; found = 1; break; }
+    }
+    CHECK(found, "a cabin with a furnace");
+    if (!found) return;
+    sim_init(&s, 1);
+    for (k = 1; k < 4; k++) { world_set(w, fx, fy + k, fz, B_AIR); }
+    s.pl.x = FXI(fx) + 2048; s.pl.y = FXI(fy + 1); s.pl.z = FXI(fz) + 2048; s.pl.on_ground = 1;
+    in.pitch = -16000;
+    CHECK(!sim_ent(&s, fx, fy, fz), "the land keeps nothing for it");
+    for (n = 0; n < 3; n++) {                          /* used, used again, and with a chest in its place */
+        if (n == 2) { e = sim_ent(&s, fx, fy, fz); memset(e, 0, sizeof(*e)); world_set(w, fx, fy, fz, B_CHEST); }
+        ev = click(w, &s, &in);
+        e = sim_ent(&s, fx, fy, fz);
+        made += (ev & (n == 2 ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE)) && e && e->kind == (n == 2 ? ENT_CHEST : ENT_FURNACE) && sim_slot(&s, SLOT_C) == &e->s[0];
+        for (k = 0, x = 0; k < ENT_MAX; k++) x += s.ent[k].kind != 0;
+        made += x == 1;
+        s.open = OPEN_NONE;
+        step_n(w, &s, &in, 8);
+    }
+    CHECK(made == 6, "it opens, with one place kept for it, however often");
+    memset(e, 0, sizeof(*e));
+    world_set(w, fx, fy, fz, B_FURNACE);
+    for (k = 0; k < ENT_MAX; k++) { s.ent[k].kind = ENT_SIGN; s.ent[k].x = 100000 + k; s.ent[k].y = 1; s.ent[k].z = 100000; }
+    ev = click(w, &s, &in);
+    CHECK((ev & SIM_EV_FULL) && s.open == OPEN_NONE, "no room for one more: it says so and stays shut");
+    memset(s.ent, 0, sizeof(s.ent));
+    step_n(w, &s, &in, 8);
+    click(w, &s, &in);
+    e = sim_ent(&s, fx, fy, fz);
+    if (e) {
+        e->s[FURN_IN].item = B_COBBLE; e->s[FURN_IN].count = 3; e->s[FURN_FUEL].item = I_COAL; e->s[FURN_FUEL].count = 1;
+        s.open = OPEN_NONE;
+        step_n(w, &s, &in, 230);
+        CHECK(e->s[FURN_OUT].item == B_STONE && e->s[FURN_OUT].count == 1 && BLOCKS[world_get(w, fx, fy, fz)].emit, "it cooks, and its front is lit");
+        CHECK(save_checkpoint(&sv, w, &s), "saved");
+        if (save_open(&sv2, dir)) {
+            BlockEnt *b;
+            int id = -1;
+            back = sv2.sim;
+            b = sim_ent(&back, fx, fy, fz);
+            id = b != NULL;
+            saved = id && !memcmp(b, e, sizeof(*b));
+        }
+        CHECK(saved, "and it's there with its things when the world opens again");
+    }
+    printf("  1.9.8: a cabin's furnace at %d %d %d opens, cooks and is kept\n", (int)fx, (int)fy, (int)fz);
+}
+
+/* 1.9.8: the power goes while a small file is being saved: a second process is stopped at each byte. Statistics, and a world's meta */
+static void test_cut198(void)
+{
+    Stats a, b, r;
+    WorldMeta m, g;
+    const char *dir = "build/t_cut198";
+    int at, bad = 0, n, len = 0, killed = 0;
+    FILE *f;
+    struct rlimit none = { 0, 0 };
+    mkdir(dir, 0777);
+    memset(&a, 0, sizeof(a));
+    a.mined[B_STONE] = 157; a.gen[0] = 9; a.life = 33;
+    b = a; b.mined[B_STONE] = 158; b.life = 34;
+    CHECK(stats_save(&a, "build/t_cut198/stats.txt"), "statistics saved");
+    if ((f = fopen("build/t_cut198/stats.txt", "r")) != NULL) { fseek(f, 0, SEEK_END); len = (int)ftell(f); fclose(f); }
+    fflush(stdout);
+    for (at = 0; at <= len; at++) {
+        int st = 0;
+        pid_t pid = fork();
+        if (!pid) {
+            struct rlimit l = { (rlim_t)at, (rlim_t)at };
+            setrlimit(RLIMIT_CORE, &none); setrlimit(RLIMIT_FSIZE, &l);
+            stats_save(&b, "build/t_cut198/stats.txt");
+            _exit(0);
+        }
+        waitpid(pid, &st, 0);
+        killed += WIFSIGNALED(st) != 0;
+        if (!stats_load(&r, "build/t_cut198/stats.txt") || memcmp(&r, at < len ? &a : &b, sizeof(r))) bad++;
+    }
+    CHECK(len > 60 && !bad && killed == len, "statistics cut short anywhere are the old ones, whole");
+    rename("build/t_cut198/stats.txt", "build/t_cut198/stats.txt.tmp");
+    CHECK(stats_load(&r, "build/t_cut198/stats.txt") && !memcmp(&r, &b, sizeof(r)), "and cut between the two, the new ones");
+    memset(&m, 0, sizeof(m));
+    m.seed = 77; m.gen_version = 12; strcpy(m.name, "Cut");
+    {
+        static Save s;
+        CHECK(save_create(&s, dir, &m), "a world to cut");
+    }
+    for (n = 0; n < 3; n++) {                        /* world.meta gone, emptied or cut short, with the new one whole beside it */
+        char buf[64];
+        size_t got = 0;
+        if ((f = fopen("build/t_cut198/world.meta", "rb")) != NULL) { got = fread(buf, 1, 64, f); fclose(f); }
+        if ((f = fopen("build/t_cut198/world.tmp", "wb")) != NULL) { fwrite(buf, 1, got, f); fclose(f); }
+        remove("build/t_cut198/world.meta");
+        if (n && (f = fopen("build/t_cut198/world.meta", "wb")) != NULL) { fwrite(buf, 1, n == 1 ? 0 : 30, f); fclose(f); }
+        CHECK(got == 64 && save_read_meta(dir, &g) && g.seed == 77 && !strcmp(g.name, "Cut"), "a world's name and seed after a cut");
+        rename("build/t_cut198/world.tmp", "build/t_cut198/world.meta");
+    }
+    printf("1.9.8: statistics cut short at each of %d bytes, and world.meta: %d lost\n", len, bad);
+}
+
 int main(void)
 {
     World *a, *b;
     uint32_t h1, h2;
     mkdir("build", 0777);
     test_first198();
+    test_cut198();
+    test_found198();
     a = new_world(2, 6000); b = new_world(2, 6000);
     test_math();
     test_load_order(a, b);
