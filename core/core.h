@@ -683,6 +683,16 @@ typedef struct { int32_t x, y, z; int hx, hz; int kind; int nchest; int32_t ches
                                        * it lies, its corners (x, y, z twice; b[1] is the floor's own blocks) and its chests' LOOT_ */
 enum { DUN_ROOM, DUN_FLOODED, DUN_FALLEN, DUN_LIBRARY, DUN_CELL, DUN_DOUBLE, DUN_STYLES };
 int  gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d);   /* 0 = none in this column */
+/* 1.9.9: the tutorial island (core/island.c): a world whose seed is ISLAND_SEED is that island, on any machine */
+#define ISLAND_SEED    0x4F73746965573031ull
+#define ISLAND_MID     8              /* its middle block on x and on z */
+#define ISLAND_EDGE    72             /* how far from it you can go: 16 past the land's own square */
+#define ISLAND_MORNING 1000           /* the time a new map starts at */
+#define EDGE_KIND_ISLAND 2            /* Sim.limited there */
+int  gen_island(uint64_t seed);
+int  gen_island_section(int32_t cx, int sy, int32_t cz, bid_t out[SEC_CELLS]);
+int  gen_island_cage(int32_t cx, int32_t cz, Dungeon *d);
+int  gen_island_names(int i, const char **name);
 int  gen_dungeon_chest(uint64_t seed, int gen, int32_t x, int32_t y, int32_t z); /* a dungeon put a chest here */
 /* 1.8.4: terrain 11's igloos: in open snowy land, about one column in 24, on level ground; half have a cellar down a
  * ladder under a trapdoor, with a chest and an empty cage. x, y, z: the middle of the floor inside */
@@ -928,6 +938,11 @@ typedef struct {
     uint16_t burn, burn_max, cook;    /* furnace: fuel left, fuel at start, smelt progress */
     Slot s[CHEST_N];
 } BlockEnt;
+/* 1.9.9: the island's signs hold a number ("#07"), and what they say comes from the app, which knows the buttons in use.
+ * -1: an ordinary sign. No app: the number shows */
+int  sign_numbered(const BlockEnt *e);
+void sign_number(BlockEnt *e, int n);
+extern void (*sign_words)(int n, char out[SIGN_LINES][SIGN_COLS + 1]);
 int  sign_char(const BlockEnt *e, int i);         /* 0.8: a sign's letter at i (0..SIGN_CHARS-1), a space if none */
 /* 0.9.7: large chests. Two chests side by side are one chest of 54 slots, as in Beta 1.7.3; the half further west or
  * north is the top. Where the other half of the chest at x, y, z is (0 none: also not a chest) */
@@ -1230,6 +1245,7 @@ typedef struct {
     uint32_t  sleep_from;             /* 1.9.8: the world time the player fell asleep (packed and saved; hashed while asleep) */
     uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
+void    sim_island_start(Sim *s);            /* 1.9.9: a new tutorial map: where you stand, its signs, chests and creatures */
 int32_t sim_edge(const Sim *s, int ashlands);   /* 1.2.3: blocks from the middle to the edge, on x and on z */
 /* 0.9.7: difficulty, as in Beta: Peaceful (no monsters, slow healing, no hunger), Easy (monsters hit softer, starving
  * stops at 5 hearts), Normal (as before 0.9.7), Hard (monsters hit harder, starving can kill). core/rules.c */

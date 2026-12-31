@@ -204,6 +204,7 @@ int gen_biome(uint64_t seed, int32_t x, int32_t z)
 /* 0.9.5 */
 int gen_biome_at(uint64_t seed, int gen, int32_t x, int32_t z)
 {
+    if (gen_island(seed) && !IN_NETHER(x)) return BIOME_PLAINS;   /* 1.9.9 */
     if (gen >= 6) { g6_gen = gen; return g6_biome(seed, x, z); }   /* 1.6.3: terrain 9's land differs */
     return gen >= 2 ? gen_biome(seed, x, z) : BIOME_PLAINS;
 }
@@ -607,6 +608,7 @@ int gen_dungeon(uint64_t seed, int gen, int32_t cx, int32_t cz, Dungeon *d)
 {
     uint32_t h = hash3(seed, cx, 0x0D06, cz, 4441), h2;
     int i;
+    if (gen_island(seed)) return gen_island_cage(cx, cz, d);   /* 1.9.9 */
     if (gen >= 6) { g6_gen = gen; return g6_dungeon(seed, cx, cz, d); }   /* 0.9.5 */
     if (gen < 4 || h % 8 != 0) return 0;
     h2 = hash3(seed, cx, 0x0D07, cz, 4443);
@@ -877,6 +879,7 @@ int gen_section_step(uint64_t seed, int gen, int32_t cx, int sy, int32_t cz, bid
 {
     int lamps = st->lamps;
     if (!st->step) lamps = 0;
+    if (gen_island(seed) && !IN_NETHER(cx * 16)) { st->lamps = (uint8_t)gen_island_section(cx, sy, cz, out); return 0; }   /* 1.9.9 */
     if ((sy < 0 || sy >= WORLD_SECS_Y) && (gen < 9 || IN_NETHER(cx * 16))) { tall_section(seed, cx, sy, cz, out); st->lamps = 0; return 0; }   /* 1.6.2 */
     if (IN_NETHER(cx * 16)) {
         nether_section(seed, cx, sy, cz, out);

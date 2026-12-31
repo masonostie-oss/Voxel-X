@@ -10695,6 +10695,158 @@ static void test_first198(void)
     remove("build/first198.txt");
 }
 
+/* 1.9.9: the tutorial island: its land, signs and chests agree, it is the same whichever order it loads in, the cart runs to
+ * the dock, one zombie comes in the cellar and nothing else, you are held near it, and it saves and opens */
+static void isle_words(int n, char out[SIGN_LINES][SIGN_COLS + 1]) { snprintf(out[0], SIGN_COLS + 1, "says %d", n); }
+static int isle_aim(World *w, Sim *s, int32_t x, int32_t y, int32_t z)      /* look at a block, or at least try */
+{
+    int yaw, pitch;
+    for (pitch = -14000; pitch <= 14000; pitch += 400) for (yaw = 0; yaw < 65536; yaw += 512) {
+        RayHit r;
+        s->pl.yaw = (uint16_t)yaw; s->pl.pitch = (int16_t)pitch;
+        r = player_raycast(w, &s->pl);
+        if (r.hit && r.x == x && r.y == y && r.z == z) return 1;
+    }
+    return 0;
+}
+static void isle_at(World *w, Sim *s, int x, int y, int z)                 /* stand there: the map's own x and z */
+{
+    s->pl.x = FXI(x - 48) + 2048; s->pl.y = FXI(y); s->pl.z = FXI(z - 48) + 2048;
+    s->pl.vx = s->pl.vy = s->pl.vz = 0; s->fall_top = s->pl.y;
+    world_set_center(w, floor_shift(x - 48, 4), floor_shift(z - 48, 4));
+    world_set_eye(w, y);
+    fill(w);
+}
+static void test_island199(void)
+{
+    static Sim s, t;
+    static Save sv;
+    WorldMeta m;
+    World *w = new_world(3, 24000), *w2 = new_world(2, 12000);
+    SimIn in;
+    const char *nm;
+    char line[SIGN_COLS + 1];
+    int i, k, signs = 0, chests = 0, animals = 0, zombies = 0, other = 0, most = 0, id, cart = -1;
+    uint32_t h;
+    bid_t cage;
+    CHECK(gen_island(ISLAND_SEED) && !gen_island(ISLAND_SEED + 1) && !gen_island(0), "one seed is the island");
+    for (i = 0; gen_island_names(i, &nm); i++) if ((id = state_from_name(nm)) < 0 || (id == B_AIR && strcmp(nm, "air"))) { printf("  no block called %s\n", nm); CHECK(0, "every block of it exists"); }
+    world_reset(w, ISLAND_SEED, NULL); w->gen = GEN_VERSION;
+    world_reset(w2, ISLAND_SEED, NULL); w2->gen = GEN_VERSION;
+    fill(w);
+    world_set_center(w2, 2, -2); fill(w2); world_set_center(w2, 0, 0); fill(w2);
+    CHECK(area_hash(w, 1, 0) && area_hash(w, 1, 0) == area_hash(w2, 1, 0) && area_hash(w, 0, 1) == area_hash(w2, 0, 1), "the same whichever way it loads");
+    h = area_hash(w, 1, 0);
+    sim_init(&s, 0);
+    s.limited = EDGE_KIND_ISLAND;
+    sim_island_start(&s);
+    isle_at(w, &s, 56, 80, 52);
+    CHECK(BLOCKS[world_get(w, 8, 79, 4)].solid && !BLOCKS[world_get(w, 8, 80, 4)].solid && !BLOCKS[world_get(w, 8, 81, 4)].solid, "you start standing on the hall's floor");
+    for (i = 0; i < ENT_MAX; i++) {
+        const BlockEnt *e = &s.ent[i];
+        bid_t b;
+        if (!e->kind || e->kind == ENT_CART) continue;
+        world_set_center(w, floor_shift(e->x, 4), floor_shift(e->z, 4)); fill(w);
+        b = world_get(w, e->x, e->y, e->z);
+        if (e->kind == ENT_SIGN) { signs++; CHECK(IS_SIGN(state_base(b)) && sign_numbered(e) >= 0, "every sign's words hang on a sign"); }
+        if (e->kind == ENT_CHEST) { chests++; CHECK(state_base(b) == B_CHEST, "every chest's things lie in a chest"); }
+    }
+    CHECK(signs == 19 && chests == 8, "19 signs and 8 chests");
+    for (i = 0; i < ENT_MAX && s.ent[i].kind != ENT_SIGN; i++) { }
+    k = sign_numbered(&s.ent[i]);
+    CHECK(sign_line(&s.ent[i], 0, line) == 3 && line[0] == '#', "with no app a sign shows its number");
+    sign_words = isle_words;
+    CHECK(sign_line(&s.ent[i], 0, line) >= 6 && !strncmp(line, "says ", 5) && atoi(line + 5) == k && !sign_line(&s.ent[i], 3, line), "with one it says its words");
+    sign_words = NULL;
+    memset(&in, 0, sizeof(in));
+
+    /* a minute in the hall: the animals stay as many, nothing else comes by day */
+    isle_at(w, &s, 56, 80, 52);
+    for (i = 0; i < 1200; i++) sim_step(w, &s, &in);
+    CHECK(s.health == 100 && fx_floor(s.pl.y) == 80 && !(s.time < ISLAND_MORNING), "a quiet minute in the hall");
+
+    /* the cart: in, the lever, and it runs to the dock with you in it */
+    isle_at(w, &s, 74, 83, 63); s.pl.y = FXI(82) + 2048;
+    for (i = 0; i < 40; i++) sim_step(w, &s, &in);
+    for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_MINECART && fx_floor(s.mob[i].b.x) == 73 - 48) cart = i;
+    CHECK(cart >= 0, "a cart waits on the track");
+    if (cart >= 0) {
+        s.riding = (uint8_t)(cart + 1);
+        sim_step(w, &s, &in);
+        CHECK(isle_aim(w, &s, 73 - 48, 83, 63 - 48), "the lever can be reached from the cart");
+        in.yaw = s.pl.yaw; in.pitch = s.pl.pitch;
+        in.press = SIM_PLACE; in.held = SIM_PLACE;
+        sim_step(w, &s, &in);
+        in.press = in.held = 0;
+        CHECK(s.riding == cart + 1 && rs_on(world_get(w, 73 - 48, 83, 63 - 48)), "it pulls the lever and you stay in");
+        for (i = 0; i < 400; i++) { world_set_center(w, floor_shift(fx_floor(s.pl.x), 4), floor_shift(fx_floor(s.pl.z), 4)); fill(w); sim_step(w, &s, &in); }
+        printf("  the cart stops at %d, %d\n", (int)fx_floor(s.mob[cart].b.x) + 48, (int)fx_floor(s.mob[cart].b.z) + 48);
+        CHECK(fx_floor(s.mob[cart].b.x) + 48 >= 100 && s.health == 100 && s.riding, "to the dock, unhurt");
+        s.riding = 0;
+    }
+    for (i = k = 0; i < MOB_MAX; i++) k += s.mob[i].health && s.mob[i].kind == MOB_BOAT;
+    CHECK(k == 1, "a boat lies at the dock");
+
+    /* a night by the shed: the cellar's zombie, one at a time, and nothing else */
+    isle_at(w, &s, 59, 79, 91);
+    s.time = 14000;
+    for (i = 0; i < 6000; i++) {
+        int z = 0, a = 0, j;
+        s.health = 100;
+        sim_step(w, &s, &in);
+        for (j = 0; j < MOB_MAX; j++) if (s.mob[j].health) {
+            int kd = s.mob[j].kind;
+            if (kd == MOB_ZOMBIE) z++;
+            else if (kd <= MOB_CHICKEN) a++;
+            else if (kd != MOB_MINECART && kd != MOB_BOAT && kd != MOB_SQUID) other++;
+        }
+        if (z > most) most = z;
+        zombies += z; if (a > animals) animals = a;
+    }
+    printf("  a night by the shed: %d at most, there %d ticks of 6000, animals %d\n", most, zombies, animals);
+    CHECK(most == 1 && !other && animals <= 7, "one zombie at a time, no other monsters, no new animals");
+
+    /* the DSi's view, 24 blocks of it, from every fourth place you can stand on: room for 1,386 faces */
+    {
+        int cx, cz, x, y, z, yaw, worst = 0, n = 0;
+        ds_cull = 1; w2->lean_mesh = 1;
+        for (cz = -3; cz <= 3; cz++) for (cx = -3; cx <= 3; cx++) {
+            world_set_center(w2, cx, cz); fill(w2);
+            while (world_mesh_step(w2, 64)) { }
+            for (z = cz * 16 + 1; z < cz * 16 + 16; z += 4) for (x = cx * 16 + 1; x < cx * 16 + 16; x += 4) for (y = 74; y < 96; y++) {
+                if (!BLOCKS[world_get(w2, x, y, z)].solid || BLOCKS[world_get(w2, x, y + 1, z)].solid || BLOCKS[world_get(w2, x, y + 1, z)].liquid || BLOCKS[world_get(w2, x, y + 2, z)].solid) continue;
+                for (yaw = 0; yaw < 65536; yaw += 8192) {
+                    int q = ds_view_quads(w2, FXI(x) + 2048, FXI(y + 1) + 6554, FXI(z) + 2048, (uint16_t)yaw);
+                    if (q > worst) worst = q;
+                }
+                n++;
+            }
+        }
+        ds_cull = 0; w2->lean_mesh = 0;
+        printf("  the DSi's busiest view on the island: %d faces, of %d places\n", worst, n);
+        CHECK(n > 400 && worst <= 1200, "within its budget");
+    }
+
+    /* the edge */
+    isle_at(w, &s, 111, 90, 60); s.pl.x = FXI(ISLAND_MID + ISLAND_EDGE + 1);
+    CHECK((sim_step(w, &s, &in) & SIM_EV_EDGE) && fx_floor(s.pl.x) == ISLAND_MID + ISLAND_EDGE - 1, "the sea ends 72 from the middle");
+    isle_at(w, &s, 0, 90, 60); s.pl.x = FXI(ISLAND_MID - ISLAND_EDGE - 1);
+    CHECK((sim_step(w, &s, &in) & SIM_EV_EDGE) && fx_floor(s.pl.x) == ISLAND_MID - ISLAND_EDGE, "on both sides");
+    { static uint8_t buf[SIM_PACK_BYTES]; sim_pack(&s, buf); sim_unpack(&t, buf); CHECK(t.limited == EDGE_KIND_ISLAND && t.port_ratio == s.port_ratio, "and that is kept"); }
+
+    /* saved and opened again */
+    (void)!system("rm -rf build/t_isle"); mkdir("build/t_isle", 0777);
+    memset(&m, 0, sizeof(m)); m.seed = ISLAND_SEED; m.gen_version = GEN_VERSION; m.limited = 1; strcpy(m.name, "Ostie Works Tutorial 99");
+    CHECK(save_create(&sv, "build/t_isle", &m), "a map of its own in the list");
+    world_reset(w, sv.meta.seed, &sv);
+    fill(w);
+    CHECK(w->gen == GEN_VERSION && area_hash(w, 1, 0) == h, "an opened map is the same island");
+    isle_at(w, &s, 64, 79, 90); cage = world_get(w, 71 - 48, 74, 98 - 48);
+    CHECK(cage == B_SPAWNER, "the cage stands in the cellar");
+    free(w); free(w2);
+    printf("1.9.9 tutorial island ok\n");
+}
+
 int main(void)
 {
     World *a, *b;
@@ -10789,6 +10941,7 @@ int main(void)
     test_known198();
     test_numbers();
     test_room198();
+    test_island199();
     h1 = core_check(a);
     h2 = core_check(new_world(4, 100));
     CHECK(h1 == h2, "self-check depends on view radius");
