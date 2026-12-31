@@ -75,7 +75,7 @@ New tools, armor, ores, land, creatures and places, and a second look at everyth
 - **The 16 achievements have names of our own,** from Pockets Full to Flying Bacon. What you do for each is the same, and the ones you've earned stay earned.
 
 **Things that move**
-- **Water, lava, fire and portals move:** water runs, lava folds slowly, flames grow and sink, and a portal winds. Each step is made by the game from the block's own picture.
+- **Water, lava, fire and portals move:** a lake sways gently where it lies, waterfalls run, lava folds slowly, flames grow and sink, and a portal winds. Each step is made by the game from the block's own picture.
 - **Doors, trapdoors and gates swing** in a fifth of a second. You can walk through at once. One turned back halfway swings back from where it is.
 - **A chest's lid opens** before its screen does and comes down after, both halves of a large chest together. With a solid block on top it opens as before.
 - **The bow** has its string: slack after a shot, then drawn back in three steps as the next arrow gets ready.
@@ -115,6 +115,7 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **A power cut can't take your settings.** The achievements, your name, the volumes and the keys used to be wiped if the power went while they were being saved. Now the old file stays until the new one is whole on the card. Statistics are saved with the same care, a damaged world name file is read from its spare, and an imported world is only listed once all of it is there.
 - **Furnaces you find work.** One in a cabin, or an igloo since 1.8.4, flickered open and shut when you used it. It opens and keeps what you put in, like one you placed.
 - **Boats don't break when they run into things.** They stop with a soft knock and you stay in. Hit one to break it, and it drops the boat (and a chest boat its chest and what was in it).
+- **Tidier menus:** on the PC the Weather row in World settings was half hidden under Back. Buttons on the title and pause screens are evenly spaced, a pause starts on Resume, and in creative, messages no longer run into the hotbar.
 - **The PC game keeps real time.** Its clock dropped the leftover part of every frame's last millisecond, so days, creatures and crops ran at 96% speed on a 60 or 120 Hz screen and 86 to 95% on a 144 Hz one. Most frames at 144 now fits a 144 Hz screen too. The DSi never had this.
 - **Packs from 1.9.7** still work. Pictures in them for things that are gone now, like the golden pickaxe, are passed over without a word.
 
