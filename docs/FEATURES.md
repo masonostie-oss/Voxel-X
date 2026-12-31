@@ -7,10 +7,10 @@ The short overview and how to run the game are in the [README](../README.md); th
 
 - **The island is a seed:** `ISLAND_SEED` (core/core.h) on the newest terrain. `gen_island` is asked wherever land, biome, tint, dungeons or loot come from the seed, so saves, copies and replays need nothing new. The seed's low byte is the island's number: a later island with new wings gets a seed of its own and old maps keep theirs.
 - **Its blocks:** tools/island/island.py lays it out, tools/island/words.py has every sign and page with their limits checked, and tools/island/pack.py turns both into core/island_data.h (21 KB: 49 columns packed one by one, blocks by name) and app/hints_data.h. core/island.c unpacks one column at a time into 12 KB, taken the first time such a map is open. The DSi program is 36 KB bigger.
-- **What a new map starts with** (`sim_island_start`): you in the hall in the early morning, 19 signs, 8 chests, 7 animals, two carts and a boat.
+- **What a new map starts with** (`sim_island_start`): you in the hall in the early morning, 18 signs, 8 chests, 3 furnaces, 7 animals, two carts and a boat.
 - **Signs** keep a number, not words (`sign_number`, marked in burn_max); `sign_words` lets app/hints_page.h fill in the buttons in use as the sign is drawn.
 - **Rules there:** `Sim.limited` is `EDGE_KIND_ISLAND` (the edge 72 from block 8), no natural animals, monsters or bats, one zombie at a time from the cage, no achievements, nothing in the all-world statistics.
-- **Checks:** test_core `test_island199` (blocks, signs, chests, loading order, the cart ride, a night, the edge, saving, and the DSi's busiest view: 1,159 of 1,386 faces from 526 places), test_app `test_island199_app` (the tab, two maps, the signs' buttons).
+- **Checks:** test_core `test_island199` (blocks, signs, chests, loading order, the cart ride, a night, the edge, saving, and the DSi's busiest view: 1,166 of 1,386 faces from 532 places), test_app `test_island199_app` (the tab, two maps, the signs' buttons).
 - **To carry to the real branches:** core/island.c, core/island_data.h, app/hints_page.h, app/hints_data.h and tools/island stand on their own; the shared files have a few lines each, marked 1.9.9: core/core.h, sim.c, sim_int.h, gen.c, tint.c, place.c, mob.c, ride.c and app/app.c. It needs 1.9.8's rules, gear, places and blocks.
 
 ## Voxel X 1.9.8, the rebuild: numbers for the whole

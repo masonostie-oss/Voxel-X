@@ -64,9 +64,10 @@ with open(os.path.join(ROOT, 'core', 'island_data.h'), 'w') as f:
     f.write('static const uint8_t ISLE_SIGN[][4] = { ' + ', '.join('{ %d,%d,%d, %d }' % (x, y, z, NUM[k]) for x, y, z, _, k in I.signs) + ' };\n')
     f.write('enum { ' + ', '.join('ISLE_CH_' + c.upper() for c in CH) + ' };\n')
     f.write('static const uint8_t ISLE_CHEST[][4] = { ' + ', '.join('{ %d,%d,%d, %d }' % c for c in chests) + ' };\n')
+    f.write('static const uint8_t ISLE_FURNACE[][4] = { ' + ', '.join('{ %d,%d,%d, 0 }' % c for c in I.furnaces) + ' };\n')
     f.write('static const uint8_t ISLE_MOB[][4] = { ' + ', '.join('{ %s, %d,%d,%d }' % m for m in mobs) + ' };\n')
     f.write('#define ISLE_CAGE_X %d\n#define ISLE_CAGE_Y %d\n#define ISLE_CAGE_Z %d\n' % I.CELL)
-    f.write('#define ISLE_START_X %d\n#define ISLE_START_Y %d\n#define ISLE_START_Z %d\n' % (I.CX, I.F, I.CZ))
+    f.write('#define ISLE_START_X %d\n#define ISLE_START_Y %d\n#define ISLE_START_Z %d\n' % (I.CX, I.F, I.CZ + 2))
 
 # ---- the pages
 SHORT = ['Buttons', 'First day', 'Crafting', 'Tools', 'Farming', 'Mining', 'Nights', 'If you die', 'Health', 'Travel']

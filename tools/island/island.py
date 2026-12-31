@@ -5,7 +5,7 @@ N=112; Y0=56; YN=48                                    # y 56..103
 CX,CZ=56,52; F=80                                      # the hall's middle; the floor block's y (you stand at 81)
 V=np.zeros((YN,N,N),np.uint16)                         # [y][z][x] -> palette
 PAL=['air']; IDX={'air':0}
-signs=[]; chests=[]; mobs=[]; stops=[]; secrets=[]
+signs=[]; chests=[]; furnaces=[]; mobs=[]; stops=[]; secrets=[]
 def norm(n):
     if n[:8] not in('powered_','lever[fa','stone_bu'):
      for a in(',powered=false',',lit=false',',half=bottom'): n=n.replace(a,'')
@@ -91,12 +91,48 @@ def path(pts,w=1,n='dirt_path'):
                     X,Z=round(px)+a,round(pz)+b
                     if math.hypot(X-px,Z-pz)<=w+.25+.3*h01(X,Z,2) and 0<=X<N and 0<=Z<N and H[Z,X]>=76 and get(X,H[Z,X],Z) in('grass_block','sand'):
                         put(X,H[Z,X],Z,n if get(X,H[Z,X],Z)=='grass_block' else 'gravel')
+def column(x,z,h):                                     # set one place of grass land to a height
+    if ROCK[z,x] or H[z,x]<76: return
+    for y in range(min(h,H[z,x])-3,max(h,H[z,x])+1): put(x,y,z,'air' if y>h else 'grass_block' if y==h else 'dirt')
+    H[z,x]=h
+GRADED={}
+def regrade(pts,w=1.4):                                # the land under a path: as high on one side as on the other
+    line=[]
+    for (x0,z0),(x1,z1) in zip(pts,pts[1:]):
+        k=max(abs(x1-x0),abs(z1-z0),1)
+        line+=[(x0+(x1-x0)*i/k,z0+(z1-z0)*i/k) for i in range(k)]
+    line.append(pts[-1])
+    hs=[GRADED.get((round(x),round(z)),int(H[round(z),round(x)])) for x,z in line]
+    lv=list(hs)
+    for i in range(1,len(lv)): lv[i]=max(min(lv[i],lv[i-1]+1),lv[i-1]-1)
+    for i in range(1,len(lv)-1):
+        if lv[i-1]==lv[i+1]!=lv[i]: lv[i]=lv[i-1]
+    for x in range(int(min(p[0] for p in line))-5,int(max(p[0] for p in line))+6):
+        for z in range(int(min(p[1] for p in line))-5,int(max(p[1] for p in line))+6):
+            if not(0<=x<N and 0<=z<N) or (x,z) in GRADED: continue
+            d,i=min((math.hypot(x-a,z-b),i) for i,(a,b) in enumerate(line))
+            if d<=w+1.1: column(x,z,lv[i]); GRADED[x,z]=lv[i]
+            elif d<=w+3 and abs(H[z,x]-lv[i])>1: column(x,z,lv[i]+(1 if H[z,x]>lv[i] else -1))
+def steps(pts,w=1.4):                                  # stairs where a path goes up a block, so you walk it without a jump
+    for (x0,z0),(x1,z1) in zip(pts,pts[1:]):
+        ax=abs(x1-x0)>abs(z1-z0)
+        for x in range(min(x0,x1)-3,max(x0,x1)+4):
+            for z in range(min(z0,z1)-3,max(z0,z1)+4):
+                if not(1<=x<N-1 and 1<=z<N-1) or (x,z) not in GRADED or get(x,H[z,x]+1,z)!='air': continue
+                for a,b,f in(((1,0,'east'),(-1,0,'west')) if ax else ((0,1,'south'),(0,-1,'north'))):
+                    if H[z+b,x+a]==H[z,x]+1 and get(x+a,H[z+b,x+a],z+b)=='dirt_path': put(x,H[z,x]+1,z,'cobblestone_stairs[facing=%s,half=bottom]'%f); break
+WAYS=[([(56,60),(56,76)],1.4),([(56,75),(44,74),(29,72)],1),([(56,75),(68,77),(72,81)],1),([(56,75),(57,86)],1),([(69,77),(79,80)],1),([(71,81),(66,85),(60,86)],1),
+      ([(33,64),(27,66)],1),([(33,40),(30,40)],1),([(30,41),(29,52),(28,64),(28,71)],1),([(62,87),(65,90),(64,95)],1)]
+for p,w in WAYS: regrade(p,w)
+for x in range(52,61):                                 # the crossroads, a round place
+    for z in range(71,80):
+        if math.hypot(x-56,z-75)<=3.4: column(x,z,GRADED[56,75])
 path([(56,60),(56,76)],1.4)
-path([(56,75),(44,74),(30,72)])                        # to the wood
-path([(56,75),(68,77),(79,79)])                        # to the meadow
-path([(56,75),(57,86)])                                # to the shed
-path([(33,64),(27,66)]); path([(33,40),(30,38)])       # out of the Bench, out of the Forge
-path([(30,41),(29,52),(28,64)])                        # wood to cliff
+for p,w in WAYS[1:]: path(p,w)                          # to the wood, the field, the shed, the pen, and on from one to the next
+for x in range(52,61):
+    for z in range(71,80):
+        if math.hypot(x-56,z-75)<=2.9: put(x,H[z,x],z,'dirt_path')
+for p,w in WAYS: steps(p,w)
 
 # ------------------------------------------------------------ the building
 W='calcite'; TR='polished_diorite'; FL='smooth_stone'; RF='deepslate_tiles'; LT='lamp'
@@ -107,7 +143,7 @@ def room(x0,x1,z0,z1,col,floor):
     for y in range(F+1,F+6):
         for x in range(x0,x1+1):
             for z in range(z0,z1+1):
-                if x in(x0,x1) or z in(z0,z1): put(x,y,z,W if y!=F+4 else col)
+                if x in(x0,x1) or z in(z0,z1): put(x,y,z,'stone_bricks' if y==F+1 else W if y!=F+4 else col)
     for (x,z) in((x0,z0),(x0,z1),(x1,z0),(x1,z1)):
         for y in range(F+1,F+6): put(x,y,z,TR)
     box(x0,x1,F+6,F+6,z0,z1,RF)
@@ -124,7 +160,7 @@ for (x0,x1) in((41,49),(63,71)):                       # the four passages, whic
             for x in range(x0,x1+1):
                 for z in range(zc-2,zc+3):
                     edge=z in(zc-2,zc+2) or x==(x0 if x0==41 else x1)
-                    put(x,y,z,W if edge else 'air')
+                    put(x,y,z,('stone_bricks' if y==F+1 else W) if edge else 'air')
         box(x0,x1,F+4,F+4,zc-2,zc+2,RF)
 R2=lambda x,z:math.hypot(x-CX,z-CZ)
 for z in range(CZ-10,CZ+11):
@@ -157,6 +193,13 @@ for zc in(47,57):                                      # passages open into the 
 for (x0,z) in((42,45),(68,45),(42,59),(68,59)):
     for x in range(x0,x0+3):
         for y in range(F+1,F+4): put(x,y,z,'air')
+for zc,cw,ce,dz in((47,'red_wool','blue_wool',-1),(57,'green_wool','purple_wool',1)):
+    for x in range(43,51): put(x,F,zc,cw)
+    for x in range(62,70): put(x,F,zc,ce)
+    for z in(zc+dz,zc+2*dz): put(43,F,z,cw); put(69,F,z,ce)
+    for z in(zc-1,zc,zc+1):
+        for x,n in((47,cw),(48,cw),(49,cw),(63,ce),(64,ce),(65,ce)):
+            if get(x,F+4,z) in(W,TR): put(x,F+4,z,n)
 # front door (south): two doors with glass beside them; the big doors (north): four iron doors under tall glass
 for x in range(53,60):
     for y in range(F+1,F+5): put(x,y,CZ+9,'glass' if 54<=x<=58 else get(x,y,CZ+9))
@@ -220,21 +263,24 @@ door(WX0,40,'west'); door(WX0,64,'west')
 # ------------------------------------------------------------ the wings' rooms
 def chest(x,y,z,f,name): put(x,y,z,'chest[facing=%s]'%f); chests.append((x,y,z,f,name))
 def sign(x,y,z,f,key,wood=''): put(x,y,z,'%swall_sign[facing=%s]'%(wood,f)); signs.append((x,y,z,f,key))
-def post(x,z,rot,key): y=ground(x,z)+1; put(x,y,z,'sign[rotation=%d]'%rot); signs.append((x,y,z,rot,key))
+def post(x,z,rot,key):
+    y=int(H[z,x])+1 if get(x,H[z,x],z)!='air' and get(x,H[z,x]+1,z) in('air','tall_grass','fern') else ground(x,z)+1
+    put(x,y,z,'sign[rotation=%d]'%rot); signs.append((x,y,z,rot,key))
 # Bench
-put(36,F+1,60,'crafting_table'); put(37,F+1,60,'crafting_table'); put(35,F+1,60,'birch_planks'); put(38,F+1,60,'birch_planks')
-chest(40,F+1,60,'south','Bench'); sign(37,F+3,60,'south','S3')
+for z,n in((63,'birch_planks'),(64,'crafting_table'),(65,'crafting_table'),(66,'birch_planks')): put(44,F+1,z,n)     # straight ahead as you come in from the wood
+sign(44,F+2,64,'west','S3')
+chest(44,F+1,62,'west','Bench'); None
 for z in(66,67,68): put(35,F+1,z,'bookshelf'); put(35,F+2,z,'bookshelf') if z!=67 else None
 for x in(41,42,43): put(x,F+1,68,'grass_block'); put(x,F+2,68,('poppy','cornflower','oxeye_daisy')[x-41])
-put(44,F+1,64,'oak_log[axis=y]'); put(44,F+2,64,'oak_log[axis=y]'); put(44,F+1,65,'birch_log[axis=y]')
+put(35,F+1,60,'oak_log[axis=y]'); put(35,F+2,60,'oak_log[axis=y]'); put(36,F+1,60,'birch_log[axis=y]')
 # Forge
-for x in(36,37,38): put(x,F+1,36,'furnace[facing=south,lit=%s]'%('true' if x!=37 else 'false'))
+for x in(36,37,38): put(x,F+1,36,'furnace[facing=south,lit=false]'); furnaces.append((x,F+1,36))
 for x in(35,36,38,39):
     for y in range(F+1 if x in(35,39) else F+2,F+6): put(x,y,36,'bricks')
 for x in range(35,40):
     for y in(F+4,F+5): put(x,y,37,'bricks')
-sign(40,F+3,36,'south','S6')
-put(43,F+1,36,'crafting_table'); put(42,F+1,36,'iron_block'); chest(41,F+1,36,'south','Forge'); sign(42,F+3,36,'south','S7')
+sign(38,F+2,37,'south','S6')
+put(43,F+1,36,'crafting_table'); put(42,F+1,36,'iron_block'); chest(41,F+1,36,'south','Forge'); sign(42,F+2,36,'south','S7')
 for y in range(F+1,F+6): put(44,y,42,'lava[level=8]'); put(43,y,42,'glass'); put(44,y,41,'glass'); put(44,y,43,'glass')
 put(44,F+5,42,'lava')
 box(36,38,F+6,F+10,35,37,'bricks')
@@ -279,7 +325,7 @@ for x in range(82,103):
         for yy in range(int(H[RZ,x])+1,y-1): put(x,yy,RZ,'spruce_log[axis=y]')
     rail(x,y,s)
 RAILEND=(102,y)
-chest(69,F+1,68,'north','Mobility'); put(70,F+1,68,'crafting_table'); sign(75,F+3,60,'south','S11')
+chest(69,F+1,68,'north','Mobility'); put(70,F+1,68,'crafting_table'); sign(72,F+2,63,'north','S11')
 put(68,F+1,60,'bookshelf'); put(69,F+1,60,'bookshelf')
 # the dock
 box(98,105,76,76,61,66,'spruce_planks')
@@ -335,6 +381,11 @@ for x in range(53,60):
 for x,z in((53,24),(59,24)): 
     for yy in range(int(H[z,x])+1,76): put(x,yy,z,'spruce_log[axis=y]')
     put(x,77,z,'spruce_fence'); put(x,78,z,LT)
+for x in(53,59):
+    for z in range(24,34):
+        g=int(H[z,x])
+        if get(x,g,z) in('grass_block','dirt','stone'):
+            for yy in range(76,g+1): put(x,yy,z,'stone_bricks')
 # the harbour house, behind glass until 3.0
 box(63,71,76,76,21,28,'spruce_planks'); clear(63,71,21,28,77,81)
 for x in range(63,72):
@@ -350,8 +401,12 @@ for x,z in((63,21),(71,21),(63,28),(71,28)):
 put(66,77,27,'oak_log[axis=x]'); put(67,77,27,'oak_log[axis=x]'); put(65,77,22,'white_wool'); put(68,79,22,LT)
 box(60,62,76,76,25,26,'spruce_planks')
 
+BUOYS=[]
+for x,z in((109,50),(105,37),(98,24),(87,11),(74,7),(62,15)):
+    for yy in range(int(H[z,x])+1,77): put(x,yy,z,'spruce_log[axis=y]')
+    put(x,77,z,LT); BUOYS.append((x,z))
 # the stone outside the big doors: your name, and the button that makes your own world
-box(61,64,F+1,F+2,35,35,W); put(61,F+3,35,LT); sign(62,F+2,36,'south','END'); BUTTON=(63,F+2,36)   # the button and its sign come with the list of stops
+sign(56,F+2,CZ-10,'north','END'); BUTTON=(56,F+1,CZ-10)   # the button and its sign come with the list of stops
 sign(70,F+2,46,'south','LOGIC') if get(70,F+2,45)=='glass' and False else None
 # ------------------------------------------------------------ the cliff's cave
 def carve(x,y,z,r,ry=None):
@@ -393,9 +448,9 @@ def tree(x,z,kind,h):
                 if get(x+a,y,z+b)=='air': put(x+a,y,z+b,lf)
     for y in range(g+1,g+h+1): put(x,y,z,lg)
     put(x,g,z,'dirt'); return True
-T=[(24,66),(19,70),(26,74),(21,77),(15,66),(17,82),(26,82),(31,78),(22,88),(30,86),(12,74),(28,92),(17,60),(33,91),(35,82),(11,58),(23,95)]
+T=[(24,66),(25,71),(19,70),(26,74),(21,77),(15,66),(17,82),(26,82),(31,78),(22,88),(30,86),(12,74),(28,92),(17,60),(33,91),(35,82),(11,58),(23,95)]
 ntree=sum(tree(x,z,'birch' if i%4==3 else 'oak',5+(i*7)%3) for i,(x,z) in enumerate(T))
-for x,z,k in((70,29,'oak'),(83,30,'birch'),(88,38,'oak'),(92,46,'oak'),(88,97,'birch'),(96,82,'oak'),(76,101,'oak'),(48,100,'oak'),(42,30,'birch'),(90,54,'birch')): tree(x,z,k,5+(x%2))
+for x,z,k in((70,29,'oak'),(83,30,'birch'),(88,38,'oak'),(92,46,'oak'),(88,97,'birch'),(96,82,'oak'),(76,101,'oak'),(48,100,'oak'),(42,30,'birch'),(90,54,'birch'),(49,79,'oak'),(42,81,'birch')): tree(x,z,k,5+(x%2))
 
 # ------------------------------------------------------------ the meadow, the field and the pen
 def level(x0,x1,z0,z1,y):
@@ -414,7 +469,8 @@ for x in range(81,92):
         if x in(81,91) or z in(77,85): put(x,79,z,'fence')
 put(81,79,81,'oak_fence_gate[facing=west,open=false,powered=false]')
 mobs+= [('sheep',85,80),('sheep',88,83),('cow',84,83),('cow',88,79),('chicken',78,92),('chicken',80,90),('pig',86,82)]
-post(79,82,4,'S8')
+post(72,83,8,'S8')
+for p,w in WAYS[2:6]+WAYS[9:]: path(p,w)                 # again where the ground was made level
 for i in range(60):
     x,z=int(60+36*h01(i,1,11)),int(74+26*h01(i,2,12))
     g=H[z,x]
@@ -437,7 +493,7 @@ box(sx0,sx1,b+3,b+3,sz0,sz1,'spruce_slab[type=bottom]');
 put(59,b+1,sz1,'glass'); 
 put(57,b,93,'bed[facing=west,part=foot]'); put(57,b,93,'bed[facing=east,part=foot]'); put(58,b,93,'bed[facing=east,part=head]')
 chest(61,b,93,'west','Shed'); put(61,b,91,'torch[facing=up]'); put(61,b,92,'crafting_table')
-sign(56,b+1,88,'north','S9'); sign(60,b+1,93,'north','S10'); 
+sign(56,b+1,88,'north','S9'); sign(58,b+1,93,'north','S10'); 
 put(59,79,85,'campfire'); put(59,78,85,'dirt'); put(59,77,85,'chest[facing=north]'); put(59,78,85,'gravel')
 for x,z in((57,85),(61,85)): put(x,79,z,'oak_log[axis=z,placed=true]')
 sec('D',59,85,79,'Under the campfire')
@@ -467,17 +523,18 @@ for z in(97,98):
     for y in(cf+1,cf+2): put(67,y,z,'air')
     put(66,cf,z,'cobblestone'); 
 CELL=(71,cf+1,98)
-post(62,96,8,'C10')
+post(63,96,8,'C10')
 # ------------------------------------------------------------ signs outside
-post(28,70,12,'S2'); post(32,41,12,'S4'); post(53,73,8,'CROSS'); post(33,35,12,'S5') if False else None
+post(28,72,12,'S2'); post(29,40,0,'S4'); post(56,74,8,'CROSS')
+for y in(1,2): put(56,H[75,56]+y,75,'spruce_fence')
+put(56,H[75,56]+3,75,LT)                                # the lamp you see from the front door; post(33,35,12,'S5') if False else None
 put(100,77,63,'air')
 sign(56,F+1,60,'south','S1') if False else None
-for x,z,r,k in((100,62,4,'S11b'),(59,28,0,'S11c')):
-    put(x,77 if k=='S11b' else 77,z,'sign[rotation=%d]'%r); signs.append((x,77,z,r,k))
+put(103,78,64,'sign[rotation=4]'); signs.append((103,78,64,4,'S11b'))     # on the post the cart runs up to
 put(48,F+1,49,'air'); put(56,F+1,59,'air')
 put(60,F+1,59,W) if False else None
-put(58,F+1,57,'sign[rotation=8]'); signs.append((58,F+1,57,8,'S1'))
-sign(67,F+2,46,'south','LOGIC'); sign(62,78,22,'west','HARBOR'); S5=[(x,z) for x,z in((33,38),(32,38),(33,39),(31,38),(34,38)) if get(x,F+1,z)=='air' and get(x,F,z) not in('air','water')][0]; put(S5[0],F+1,S5[1],'sign[rotation=12]'); signs.append((S5[0],F+1,S5[1],12,'S5'))
+sign(56,F,56,'north','S1')                              # on the step you jump: read it, then do it
+sign(67,F+2,46,'south','LOGIC'); sign(62,78,22,'west','HARBOR'); post(30,37,0,'S5')
 CART=[(x,z) for x in range(107,111) for z in range(66,76) if H[z,x]==71][0]; secrets.append(('C',CART[0],CART[1],72,'The sunken cart')); mobs.append(('storage',CART[0],CART[1]))
 chest(53,F+1,59,'north','Hall')
 STOPS=[(1,56,58,F+1,'The hall'),(2,25,70,79,'The wood'),(3,38,63,F+1,'Bench'),(4,31,39,F,'The cliff'),(5,28,28,81,'The cave'),(6,38,39,F+1,'Forge'),(7,42,38,F+1,'Forge'),(8,78,85,79,'The meadow'),(9,59,87,79,'The shed'),(10,64,97,78,'The night'),(11,74,62,F+1,'Mobility')]

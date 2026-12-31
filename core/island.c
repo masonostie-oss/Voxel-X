@@ -116,6 +116,7 @@ void sim_island_start(Sim *s)
         for (k = 0; e && k < sizeof(ISLE_HOLDS) / sizeof(ISLE_HOLDS[0]); k++)
             if (ISLE_HOLDS[k].chest == ISLE_CHEST[i][3]) isle_put(e, ISLE_HOLDS[k].at, ISLE_HOLDS[k].it, ISLE_HOLDS[k].n);
     }
+    for (i = 0; i < sizeof(ISLE_FURNACE) / sizeof(ISLE_FURNACE[0]); i++) isle_ent(s, ENT_FURNACE, ISLE_FURNACE[i]);
     for (i = 0; i < sizeof(ISLE_MOB) / sizeof(ISLE_MOB[0]); i++) {
         const uint8_t *m = ISLE_MOB[i];
         sim_island_mob(s, m[0], m[1] - ISLE_OFF, m[2], m[3] - ISLE_OFF, m[0] == MOB_MINECART && i + 2 < sizeof(ISLE_MOB) / sizeof(ISLE_MOB[0]));

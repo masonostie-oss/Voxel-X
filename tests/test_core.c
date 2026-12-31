@@ -10726,7 +10726,7 @@ static void test_island199(void)
     SimIn in;
     const char *nm;
     char line[SIGN_COLS + 1];
-    int i, k, signs = 0, chests = 0, animals = 0, zombies = 0, other = 0, most = 0, id, cart = -1;
+    int i, k, signs = 0, chests = 0, furnaces = 0, animals = 0, zombies = 0, other = 0, most = 0, id, cart = -1;
     uint32_t h;
     bid_t cage;
     CHECK(gen_island(ISLAND_SEED) && !gen_island(ISLAND_SEED + 1) && !gen_island(0), "one seed is the island");
@@ -10740,8 +10740,8 @@ static void test_island199(void)
     sim_init(&s, 0);
     s.limited = EDGE_KIND_ISLAND;
     sim_island_start(&s);
-    isle_at(w, &s, 56, 80, 52);
-    CHECK(BLOCKS[world_get(w, 8, 79, 4)].solid && !BLOCKS[world_get(w, 8, 80, 4)].solid && !BLOCKS[world_get(w, 8, 81, 4)].solid, "you start standing on the hall's floor");
+    isle_at(w, &s, 56, 80, 54);
+    CHECK(s.spawn_x == 8 && s.spawn_y == 80 && s.spawn_z == 6 && BLOCKS[world_get(w, 8, 79, 6)].solid && !BLOCKS[world_get(w, 8, 80, 6)].solid && !BLOCKS[world_get(w, 8, 81, 6)].solid, "you start standing on the hall's floor");
     for (i = 0; i < ENT_MAX; i++) {
         const BlockEnt *e = &s.ent[i];
         bid_t b;
@@ -10749,9 +10749,10 @@ static void test_island199(void)
         world_set_center(w, floor_shift(e->x, 4), floor_shift(e->z, 4)); fill(w);
         b = world_get(w, e->x, e->y, e->z);
         if (e->kind == ENT_SIGN) { signs++; CHECK(IS_SIGN(state_base(b)) && sign_numbered(e) >= 0, "every sign's words hang on a sign"); }
+        if (e->kind == ENT_FURNACE) { furnaces++; CHECK(state_base(b) == B_FURNACE, "every furnace's slots belong to a furnace"); }
         if (e->kind == ENT_CHEST) { chests++; CHECK(state_base(b) == B_CHEST, "every chest's things lie in a chest"); }
     }
-    CHECK(signs == 19 && chests == 8, "19 signs and 8 chests");
+    CHECK(signs == 18 && chests == 8 && furnaces == 3, "18 signs, 8 chests and 3 furnaces");
     for (i = 0; i < ENT_MAX && s.ent[i].kind != ENT_SIGN; i++) { }
     k = sign_numbered(&s.ent[i]);
     CHECK(sign_line(&s.ent[i], 0, line) == 3 && line[0] == '#', "with no app a sign shows its number");

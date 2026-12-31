@@ -9,6 +9,7 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Create tutorial map:** makes a small island with the Ostie Works building on it, as often as you like, each a world of its own in your list. From inside a world it asks once and saves that one first.
 - **The island:** a wood, a cliff with ores and a cave, a meadow and a field, a shed with a wall missing, an old cellar, a cart down to the dock and a boat. Signs say what to do at each place.
 - **Nights are calm there:** one zombie comes out of the old cellar and no other monsters. Achievements and all-world statistics don't count on the island.
+- **Cleaned up after its first walk:** signs stand where you're already looking, paths are level with steps, a line of color in the floor leads to each wing, stone walls hold the banks by the cove, and lamps in the water lead the boat round. The Forge's furnaces hold what you put in them.
 - **Still to come:** signs that change when you've done what they say, the list with ticks, the big doors that open at the end, and the button there that makes your own world. For now the doors stand open.
 
 ### 1.9.8, the rebuild (ready, waiting for a yes to join the game)
