@@ -444,6 +444,28 @@ static void test_same_sim(void)
     printf("  same simulation with every look: %08X\n", (unsigned)first);
 }
 
+/* 1.9.8: a pack from 1.9.7 still works: pictures of things that are gone are passed over, and other odd names still told */
+static void test_gone(void)
+{
+    char err[PACK_ERR];
+    size_t n;
+    uint8_t *d;
+    Pack *p;
+    CHECK(!run("rm -rf build/t_pack/old && mkdir -p build/t_pack/old/items build/t_pack/old/blocks"), "test folder");
+    d = load("build/t_pack/Voxel X/blocks/stone.png", &n);
+    store("build/t_pack/old/blocks/stone.png", d, n);
+    store("build/t_pack/old/items/golden_pickaxe.png", d, n);
+    store("build/t_pack/old/items/gunpowder.png", d, n);
+    p = pack_open("build/t_pack/old", err);
+    CHECK(p && p->n == 1 && !p->odd, "a picture of something gone is passed over");
+    if (p) pack_free(p);
+    store("build/t_pack/old/items/golden_pickax.png", d, n);
+    p = pack_open("build/t_pack/old", err);
+    CHECK(p && p->n == 1 && p->odd == 1, "and a slip in a name is still told");
+    if (p) pack_free(p);
+    free(d);
+}
+
 int main(void)
 {
     registry_init();
@@ -455,6 +477,7 @@ int main(void)
     test_refused();
     test_damaged();
     test_starter(LOOK_MAIN, "Voxel X");
+    test_gone();
     test_starter(LOOK_CLASSIC, "Classic");
     test_starter(LOOK_RETRO, "Retro");
     test_vxp();

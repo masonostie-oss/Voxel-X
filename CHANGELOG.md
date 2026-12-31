@@ -4,25 +4,51 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
-### 1.9.8, the art (built on its own branch, not on main yet)
-- **Tools, armor and ores of their own:** all 20 tools, all six sets of armor and the crown, every ore, ruby, tungsten and the signal flare are drawn by hand now, in the main look, Retro and Classic. Copper armor is seen going green in three steps.
-- **Weak old blocks drawn again:** furnace fronts, pistons, log ends, snow, cold campfires, dark wools, terracotta, and cracked and mossy bricks.
-- **Each tool swings its own way:** the pickaxe chops down, the shovel scoops, the saw pulls across and the sword sweeps. A hit pushes your hand back a little, and a block your tool can't mine answers with a dull clink.
-- **See yourself:** V on the PC (Settings, Keys, Camera) or a tap on your face on the DSi's lower screen puts the camera behind you, then before you, then back. You can play that way too. You walk, look about, swing, draw your bow and sit in carts, and every piece of armor shows, each set in its own way. The camera stops at walls. The figure in the item screens is the same you.
-- **Grass carries on down a step:** the side of a grass block with grass one lower before it is green all over (Settings, World, Grass on steps).
-- Only pictures and sounds change: the game plays the same, so replays and worlds do too.
+### 1.9.8, the rebuild (ready, waiting for a yes to join the game)
+New tools, armor, ores, land, creatures and places, and a second look at everything you see, hold and hit.
+- **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from earlier versions don't play in 1.9.8.
 
-### 1.9.8, things that move (built on its own branch, not on main yet)
-- **Water, lava, fire and portals move:** water runs, lava folds slowly, flames grow and sink, and a portal winds. Each step is made by the game from the block's own picture.
-- **Doors, trapdoors and gates swing** in a fifth of a second. You can walk through at once. One turned back halfway swings back from where it is.
-- **A chest's lid opens** before its screen does and comes down after, both halves of a large chest together. With a solid block on top it opens as before.
-- **The bow** has its string: slack after a shot, then drawn back in three steps as the next arrow gets ready.
-- **Your hand and the camera,** only with View bobbing on (Settings, Video): what you hold dips when you change it, food goes up to your mouth with crumbs, and landing dips the view a little, more from higher.
-- **Creatures move:** heads turn to look at you, animals now and then and monsters all the time they're after you. Monsters' arms hang by their sides until they come for you, go up when they're about to hit and come down with the blow. Tails sway, a tamed wolf's wags, ears flick, and a falling hen flaps. (On a second branch, joined with the painted creatures.)
-- **Fixed:** half the ways a door could stand had its handle at the hinge.
-- Only the pictures change: the game plays the same, so replays and worlds do too. On the DSi six doors or lids move at once at most, those within 20 blocks; more just change. The DSi program is 22 KB bigger.
+**Tools, armor and clothes**
+- **Five materials:** wood, copper, iron, tungsten and diamond, for tools and armor alike. Stone and gold tools are gone. Wood mines stone, coal and copper; copper mines iron, lapis, amethyst and shale; iron mines gold, emerald, ruby and tungsten; tungsten mines diamond and obsidian. Diamond digs fastest, and tungsten lasts longest.
+- **Swords** hit for 20, 25, 30, 35 and 40 of 100.
+- **The saw** takes the axe's place: it brings down a whole wild tree, or one log while you sneak, and strips bark.
+- **The shovel** does the hoe's work: a click tills, and loosens rough dirt first. Sneak and click for a path. It puts out campfires too. Hoes are gone.
+- **Shears** cut ripe wheat and cocoa and leave them planted again.
+- **Armor** guards 20 of 100 for each step: a full set of wood 20, copper 40, iron 60, tungsten 80 and diamond 100. Copper turns green as it wears. Chain and gold armor are gone.
+- **Clothes:** the leather hat, coat, pants and boots guard against the cold and powder snow, not against hits, and never wear out.
+- **The gold crown** guards as little as a wooden helmet. From 4.0, the raiders of the Molten Realm leave you be while you wear it.
+- **Signal flares** (a nitre, a coal or charcoal and a stick make 2): one goes up, hangs and burns red for half a minute, and the map shows it. TNT and gunpowder are gone.
+- Small copper veins near the surface of new land get you started.
 
-### 1.9.8, small places and dungeons (built, not on main yet)
+**Bars, beds and the night**
+- **Everything counts to 100.** Health, food, armor and air are smooth bars with a mark at every ten and a small picture each, in place of rows of hearts. On the PC a hit leaves a pale trail that shrinks away. The armor bar takes the colour of what you wear, piece by piece.
+- **Finer hits:** a zombie or skeleton has 100 health and hits for 15, a Vampire hits for 20. A fall hurts 5 for each block past 3, half blocks counted. Full armor still takes four fifths off a hit.
+- **Healing** comes a point at a time, as fast in all as before.
+- **Beds work in every realm.** They set your spawn and let you sleep in the Molten Realm too; they no longer blow up.
+- **The night races past:** when you sleep, your eyes close and you watch the moon, the stars and the clouds rush over the land for about 5 seconds until the sun comes up. Woken early, you wake at the hour the night had reached.
+- **The realms have names** on the screen: the Surface Realm and the Molten Realm (the Ashlands are its land). The Outer Realm comes in 4.0.
+- **Fixed:** an Elder Vampire no longer vanishes when the world is saved. A compass on the surface no longer points at a bed in the Molten Realm.
+
+**New land,** for new worlds
+- **Taller worlds:** from y -96 to 303, with the sea at 75, deeper oceans and clouds at 225. Peaks stop under 240, so there's always sky to build in.
+- **More hills and valleys:** about 30% of the land is level, down from 56%. Plains stay the flattest.
+- **Mountain ranges** with foothills, valleys and passes, where mountains stood alone before. There's more high land, and less than half as much of it is too steep to walk up.
+- **No more sudden peaks out at sea.** Far islands stay within 20 blocks of the sea, low and round, and in cold seas they're bare rock and snow.
+- **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 117 blocks.
+- **Coasts** have bays, points, small islands and sea cliffs, and rivers run in wider valleys.
+- **Slopes show what they're made of:** stone where it's steep, gravel and coarse dirt where it's less so, and clay or sandstone cliffs in hot dry lands. Badlands and deserts carry on up the mountains.
+- **Uneven slopes:** gentle hills and river banks no longer rise in long even stairs.
+- **18 big lands** on land, each within 3,000 blocks of the start in 20 test worlds: Plains, Meadow, Shrubland, Forest, Dark Forest, Seasonal Forest (with autumn leaves), Jungle, Savanna, Desert, Badlands, Swamp, Taiga, Snowy Taiga and Tundra, Glacier and Ice Spikes, Highland Crags, Mountain Peaks, coasts and Mushroom Islands. The lands from 1.7 grow on as patches inside them. Oceans come in 3.0 and cave lands in 10.0.
+- **Swamps are wet:** about a quarter of a swamp is shallow pools with lily pads and reeds, and low ground between them.
+- **Thinner forests:** about a fifth fewer trees where they were thickest. The Dark Forest is still the thickest. Green forest is the common one, and gold autumn woods are a find.
+- **New ores:** Ruby, deep down and glowing dimly in the dark, and Tungsten, in the deep shale. Both need an iron pickaxe, and raw tungsten smelts into ingots. Tungsten makes tools and armor; Ruby has no use until 6.0.
+- **New ore depths:** every ore is now most common at one depth and rarer away from it. Copper starts just under the grass, iron is at sea depth and in high peaks, and emeralds are only under Mountain Peaks.
+- **Beta and Classic lands are off the Create screen** for now. They come back after 2.0.
+- Two old faults fixed: a cave could be missing a few blocks under a gravel vein, and plants could grow differently when a run was played back.
+- New worlds start on fairly level ground, and the Create screen's map shows ice and snow on the sea.
+- Making new land takes no longer than before, in old worlds too.
+
+**Small places and dungeons**
 - **Small places to find,** about one in every 80 chunks: log cabins, lookouts, stone towers, wells, broken bridges and beached rowboats. Each is built from the wood and stone of its own land: birch and andesite in the birch woods, acacia and granite on the savanna, snow-covered spruce in the taiga.
 - **Some lands have their own:** flat-roofed sandstone houses with a ladder to the roof in the desert and the badlands, huts on stilts in swamps and jungles, and a house under a giant mushroom cap on the mushroom islands.
 - **No two alike:** each is weathered, worn or falling down. Towers have lost a side, roofs have holes, snow drifts against the walls. A third of the wells are dry, with a ladder to the bottom and something left there.
@@ -33,7 +59,37 @@ Every version so far, newest first, then what is planned. Planned versions are a
 - **Igloos** come twice as often in open snow, and half of them are worn or snowed in.
 - These come only in land that hasn't been made yet. Making land takes the DSi no more work than before (counted, not yet timed on a DSi).
 
-### 1.9.8, known faults of block games (built, not on main yet)
+**Creatures**
+- **Painted creatures:** every animal and monster has a picture of its own painted on, eyes, spots, noses and all, in place of small plain boxes. They keep their blocky shapes, and need fewer faces on the DSi.
+- **Ghosts** take the Ghast's place in the Ashlands. A Ghost is about your size, 1 x 2 blocks, and floats just over the ground. It wails for a second while a blue soul flame grows in its hands, then lets it go, slowly. The flame takes 20 of your 100 health, sets nothing alight and breaks no blocks.
+  - Ways to beat one: hit the flame to send it back, hit the Ghost while it wails and no flame comes, shoot it, walk up with a sword, or step behind a wall.
+  - It drops ectoplasm (new), which will brew a healing potion in 6.0.
+- **Revenant Raiders** take the Zombie Pigman's place: dead soldiers in half helms, with a cleaver. They leave you alone until you hit one, then those within 12 blocks join in (it was 16).
+  - A Raider lifts its arm for half a second before each blow. Step back and it misses, and for a second and a half every hit on it counts twice. Its blow costs 20 of your 100 health.
+  - Out of its sight for 15 seconds, it forgets you.
+  - They drop spoiled meat and gold nuggets in place of cooked porkchops.
+- **Both have their own painted looks and sounds.**
+- **Lightning only burns a pig now.** It no longer turns into a monster.
+- **The last of the Creeper is gone:** its shape, its sound and its numbers.
+- **The 16 achievements have names of our own,** from Pockets Full to Flying Bacon. What you do for each is the same, and the ones you've earned stay earned.
+
+**Things that move**
+- **Water, lava, fire and portals move:** water runs, lava folds slowly, flames grow and sink, and a portal winds. Each step is made by the game from the block's own picture.
+- **Doors, trapdoors and gates swing** in a fifth of a second. You can walk through at once. One turned back halfway swings back from where it is.
+- **A chest's lid opens** before its screen does and comes down after, both halves of a large chest together. With a solid block on top it opens as before.
+- **The bow** has its string: slack after a shot, then drawn back in three steps as the next arrow gets ready.
+- **Your hand and the camera,** only with View bobbing on (Settings, Video): what you hold dips when you change it, food goes up to your mouth with crumbs, and landing dips the view a little, more from higher.
+- **Creatures move:** heads turn to look at you, animals now and then and monsters all the time they're after you. Monsters' arms hang by their sides until they come for you, go up when they're about to hit and come down with the blow. Tails sway, a tamed wolf's wags, ears flick, and a falling hen flaps.
+- **Fixed:** half the ways a door could stand had its handle at the hinge.
+
+**How it looks**
+- **Tools, armor and ores of their own:** all 20 tools, all six sets of armor and the crown, every ore, ruby, tungsten and the signal flare are drawn by hand now, in the main look, Retro and Classic. Copper armor is seen going green in three steps.
+- **Weak old blocks drawn again:** furnace fronts, pistons, log ends, snow, cold campfires, dark wools, terracotta, and cracked and mossy bricks.
+- **Each tool swings its own way:** the pickaxe chops down, the shovel scoops, the saw pulls across and the sword sweeps. A hit pushes your hand back a little, and a block your tool can't mine answers with a dull clink.
+- **See yourself:** V on the PC (Settings, Keys, Camera) or a tap on your face on the DSi's lower screen puts the camera behind you, then before you, then back. You can play that way too. You walk, look about, swing, draw your bow and sit in carts, and every piece of armor shows, each set in its own way. The camera stops at walls. The figure in the item screens is the same you.
+- **Grass carries on down a step:** the side of a grass block with grass one lower before it is green all over (Settings, World, Grass on steps).
+
+**Known faults of block games**
 Minecraft's change logs and best-known bugs, checked one by one against Voxel X. Most were already fine here; these were not:
 - **Water breaks a fall** however fast you come down and however shallow it is. So does powder snow, and creatures are spared too.
 - **A door, a tree or sand that lands on you** no longer holds you fast: you can walk out.
@@ -48,32 +104,14 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - **A portal that opens on a grave** spills everything in it; armor and the last pockets used to be lost.
 - **Chests are full the moment you arrive** through a portal or wake at a far bed; they could look empty for half a second.
 - **A button** never springs back early, and **a boat** never goes into a wall.
-- Replays from earlier builds of 1.9.8 don't play in this one.
 
-### 1.9.8, tools, armor and ores (built, not on main yet)
-- **Five materials:** wood, copper, iron, tungsten and diamond, for tools and armor alike. Stone and gold tools are gone. Wood mines stone, coal and copper; copper mines iron, lapis, amethyst and shale; iron mines gold, emerald, ruby and tungsten; tungsten mines diamond and obsidian. Diamond digs fastest, and tungsten lasts longest.
-- **Swords** hit for 20, 25, 30, 35 and 40 of 100.
-- **The saw** takes the axe's place: it brings down a whole wild tree, or one log while you sneak, and strips bark.
-- **The shovel** does the hoe's work: a click tills, and loosens rough dirt first. Sneak and click for a path. It puts out campfires too. Hoes are gone.
-- **Shears** cut ripe wheat and cocoa and leave them planted again.
-- **Armor** guards 20 of 100 for each step: a full set of wood 20, copper 40, iron 60, tungsten 80 and diamond 100. Copper turns green as it wears. Chain and gold armor are gone.
-- **Clothes:** the leather hat, coat, pants and boots guard against the cold and powder snow, not against hits, and never wear out.
-- **The gold crown** guards as little as a wooden helmet. From 4.0, Raiders leave you be while you wear it.
-- **Signal flares** (a nitre, a coal or charcoal and a stick make 2): one goes up, hangs and burns red for half a minute, and the map shows it. TNT and gunpowder are gone.
-- **Ruby and tungsten** lie deep in the new land's shale, and small copper veins near the surface get you started. Ruby has no use until 6.0.
-- Their own drawings came with 1.9.8's art.
+**Room for more**
+- **Twice the room:** the game can hold 4,096 kinds (a block counts once for each way it can stand), up from 2,048, and 1,024 blocks, up from 512. There is room for 1,024 block pictures too, up from 512. Colored wire and the later versions need both. On the DSi it costs 12 KB, because the game no longer keeps every name written out.
+- **Worlds are saved by name, not number,** so more room never changes how a world opens, now or later.
+- **Statistics count everything again:** since 1.4, plain items (tools, food and the rest) and the blocks that came after it went uncounted. Counts are kept by name from now on.
+- **Fixed in the test builds:** together-1 to 4 and the first tutorial build stopped at the start once a block had been mined, because the statistics were read before the game had set up its blocks. The file was fine, and so were the worlds.
+- **Packs from 1.9.7** still work. Pictures in them for things that are gone now, like the golden pickaxe, are passed over without a word.
 
-### 1.9.8, bars, beds and the night (built, not on main yet)
-- **Everything counts to 100.** Health, food, armor and air are smooth bars with a mark at every ten and a small picture each, in place of rows of hearts. On the PC a hit leaves a pale trail that shrinks away. The armor bar takes the colour of what you wear, piece by piece.
-- **Finer hits:** a zombie or skeleton has 100 health and hits for 15, a Vampire hits for 20, a wooden sword hits for 20, a stone one for 25 and an iron one for 30. A fall hurts 5 for each block past 3, half blocks counted. Full armor still takes four fifths off a hit.
-- **Healing** comes a point at a time, as fast in all as before.
-- **Beds work in every realm.** They set your spawn and let you sleep in the Molten Realm too; they no longer blow up.
-- **The night races past:** when you sleep, your eyes close and you watch the moon, the stars and the clouds rush over the land for about 5 seconds until the sun comes up. Woken early, you wake at the hour the night had reached.
-- **The realms have names** on the screen: the Surface Realm and the Molten Realm (the Ashlands are its land). The Outer Realm comes in 4.0.
-- **Fixed:** an Elder Vampire no longer vanishes when the world is saved. A compass on the surface no longer points at a bed in the Molten Realm.
-- **Worlds from before 1.9.8 don't open in it.** They stay in the list, marked as from an older version, and nothing in them is changed. Replays from 1.9 don't play in 1.9.8. Damage in the statistics is counted anew, in points of 100.
-
-### 1.9.7, texture packs (being built on its own branch, beside 1.9)
 ### 1.9.7, texture packs (ready, waiting for a yes to join the game)
 - **A Texture packs page** in Settings, Graphics, on the PC and the DSi: pick how the whole game looks. It changes at once, in a world too, and the land behind the menus changes with it. The game remembers your pick.
 - **Three looks of its own:** Voxel X (the usual one), Classic (every picture as it was up to 1.9, kept for good) and Retro (8 x 8, drawn from scratch for every block and item in 36 colours, with a shape of its own for every ore).
@@ -83,25 +121,6 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 - A pack that is damaged says which picture and why, and the pictures you had stay. If a pack has gone when the game starts, it says so and shows its usual look.
 - Blocks you can't see through stay that way in every pack, so no pack helps you find ores. Packs change only what's drawn: worlds, saves and replays are the same with any of them.
 
-### 1.9.8, room for more blocks (built on its own branch, not on main yet)
-- **Twice the room:** the game can hold 4,096 kinds (a block counts once for each way it can stand), up from 2,048, and 1,024 blocks, up from 512. There is room for 1,024 block pictures too, up from 512. Colored wire and the later versions need both. On the DSi it costs 12 KB, because the game no longer keeps every name written out.
-- **Worlds are saved by name, not number,** so more room never changes how a world opens, now or later.
-- **Statistics count everything again:** since 1.4, plain items (tools, food and the rest) and the blocks that came after it went uncounted. Counts are kept by name from now on.
-- Replays from before don't play.
-
-### 1.9.8, creatures and names of our own (built on its own branch, not on main yet)
-- **Ghosts** take the Ghast's place in the Ashlands. A Ghost is about your size, 1 x 2 blocks, and floats just over the ground. It wails for a second while a blue soul flame grows in its hands, then lets it go, slowly. The flame takes 2 hearts, sets nothing alight and breaks no blocks.
-  - Ways to beat one: hit the flame to send it back, hit the Ghost while it wails and no flame comes, shoot it, walk up with a sword, or step behind a wall.
-  - It drops ectoplasm (new), which will brew a healing potion in 6.0, in place of gunpowder. Gunpowder still comes from nitre and charcoal, and from dungeon chests.
-- **Revenant Raiders** take the Zombie Pigman's place: dead soldiers in half helms, with a cleaver. They leave you alone until you hit one, then those within 12 blocks join in (it was 16).
-  - A Raider lifts its arm for half a second before each blow. Step back and it misses, and for a second and a half every hit on it counts twice. Its blow costs 2 hearts (it was 2 and a half).
-  - Out of its sight for 15 seconds, it forgets you.
-  - They drop spoiled meat and gold nuggets in place of cooked porkchops.
-- **Both have their own painted looks and sounds.**
-- **Lightning only burns a pig now.** It no longer turns into a monster.
-- **The last of the Creeper is gone:** its shape, its sound and its numbers.
-- **The 16 achievements have names of our own,** from Pockets Full to Flying Bacon. What you do for each is the same, and the ones you've earned stay earned.
-- Creatures keep their saved numbers. Replays from earlier builds don't play in this one.
 ### 1.9, speed (2026-12-30)
 - **Smoother on the DSi.** On Mason's DSi at 24 blocks, walking went from 20 to 41 frames a second, running from 26 to 50 and flying from 25 to 33 or 36, against 1.8's way in the same speed test.
 - **Ready-made draw lists** send each section's faces to the DSi's 3D hardware in one go. A section whose lists don't fit is drawn face by face as before.
@@ -423,32 +442,6 @@ Minecraft's change logs and best-known bugs, checked one by one against Voxel X.
 Everything below is planned and can change. The full list, with a tick for what's done, is the To add tab of the Voxel X plan doc.
 
 ### On the way to 2.0
-- **1.9.7, texture packs:** a page to pick or import a look, with Classic and Retro built in.
-- **1.9.8, the rebuild,** in seven builds:
-  - painted creature skins;
-  - things that move: water, lava, fire, portals, chest lids, doors and bows;
-  - health, hunger, armour and air from 0 to 100, beds that don't explode, and a night that races past while you sleep;
-  - copper and tungsten gear in place of stone and gold, a saw in place of the axe, a shovel that tills, new armour, a gold crown, Ruby and Tungsten ore, and Signal Flares in place of TNT;
-  - new land (terrain 12), built on its own branch and not in the game yet, for new worlds only:
-    - **Taller worlds:** from y -96 to 303, with the sea at 75, deeper oceans and clouds at 225. Peaks stop under 240, so there's always sky to build in.
-    - **More hills and valleys:** about 30% of the land is level, down from 56%. Plains stay the flattest.
-    - **Mountain ranges** with foothills, valleys and passes, where mountains stood alone before. There's more high land, and less than half as much of it is too steep to walk up.
-    - **No more sudden peaks out at sea.** Far islands stay within 20 blocks of the sea, low and round, and in cold seas they're bare rock and snow.
-    - **Frozen seas** have cracks of open water, snow fields, low ridges where two sheets met, and icebergs. Near warmer water the ice breaks up into floes. In a test over 20 worlds the longest straight stretch of bare ice was 117 blocks.
-    - **Coasts** have bays, points, small islands and sea cliffs, and rivers run in wider valleys.
-    - **Slopes show what they're made of:** stone where it's steep, gravel and coarse dirt where it's less so, and clay or sandstone cliffs in hot dry lands. Badlands and deserts carry on up the mountains.
-    - **Uneven slopes:** gentle hills and river banks no longer rise in long even stairs.
-    - **18 big lands** on land, each within 3,000 blocks of the start in 20 test worlds: Plains, Meadow, Shrubland, Forest, Dark Forest, Seasonal Forest (with autumn leaves), Jungle, Savanna, Desert, Badlands, Swamp, Taiga, Snowy Taiga and Tundra, Glacier and Ice Spikes, Highland Crags, Mountain Peaks, coasts and Mushroom Islands. The lands from 1.7 grow on as patches inside them. Oceans come in 3.0 and cave lands in 10.0.
-    - **Swamps are wet:** about a quarter of a swamp is shallow pools with lily pads and reeds, and low ground between them.
-    - **Thinner forests:** about a fifth fewer trees where they were thickest. The Dark Forest is still the thickest. Green forest is the common one, and gold autumn woods are a find.
-    - **New ores:** Ruby, deep down and glowing dimly in the dark, and Tungsten, in the deep shale. Both need an iron pickaxe, and Tungsten smelts into ingots. Their tools and gear come later.
-    - **New ore depths:** every ore is now most common at one depth and rarer away from it. Copper starts just under the grass, iron is at sea depth and in high peaks, and emeralds are only under Mountain Peaks.
-    - **Beta and Classic lands are off the Create screen** for now. They come back after 2.0.
-    - Two old faults fixed: a cave could be missing a few blocks under a gravel vein, and plants could grow differently when a run was played back.
-    - New worlds start on fairly level ground, and the Create screen's map shows ice and snow on the sea.
-    - Making new land takes no longer than before, in old worlds too.
-  - small places to find, and six kinds of dungeon;
-  - new art in every pack, a swing for each tool, and a camera that turns to show you.
 - **1.9.9, the tutorial:** hints in Settings, and a small Ostie Works island that teaches the basics.
 - **2.0:** the release, with all of that in it.
 

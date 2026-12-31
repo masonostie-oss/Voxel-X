@@ -371,6 +371,19 @@ static int skipped(Pack *p, const char *name)
     return 1;
 }
 
+/* 1.9.8: pictures 1.9.7 had whose things are gone from the game. A pack may still hold them: they are passed over, and
+ * not told as names the game doesn't know */
+static int gone_name(const char *base)
+{
+    static const char *const GONE[] = { "wooden_axe", "stone_axe", "iron_axe", "golden_axe", "diamond_axe", "wooden_hoe", "stone_hoe", "iron_hoe", "golden_hoe",
+        "diamond_hoe", "stone_pickaxe", "stone_shovel", "stone_sword", "golden_pickaxe", "golden_shovel", "golden_sword", "golden_helmet", "golden_chestplate",
+        "golden_leggings", "golden_boots", "chain_helmet", "chain_chestplate", "chain_leggings", "chain_boots", "gunpowder" };
+    size_t i;
+    if (strncmp(base, "items/", 6)) return 0;
+    for (i = 0; i < sizeof(GONE) / sizeof(GONE[0]); i++) if (!strcmp(base + 6, GONE[i])) return 1;
+    return 0;
+}
+
 /* one file of a pack by its name inside it. 0: it's broken, and why is in err */
 static int one_file(Pack *p, const char *name, const uint8_t *d, size_t n, char err[PACK_ERR])
 {
@@ -385,6 +398,7 @@ static int one_file(Pack *p, const char *name, const uint8_t *d, size_t n, char 
     pic = -1;
     if (l - 4 < sizeof(base)) { memcpy(base, name, l - 4); base[l - 4] = 0; pic = pic_find(base); }
     if (pic < 0) {
+        if (l - 4 < sizeof(base) && gone_name(base)) return 1;
         if (!p->odd++) clean(p->odd_name, sizeof(p->odd_name), f, strlen(f));
         return 1;
     }
