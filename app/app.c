@@ -39,7 +39,7 @@ enum { ST_TITLE, ST_PLAY, ST_NEW, ST_WORLDS, ST_IMPORT, ST_SETTINGS, ST_MESSAGE,
 #define PACK_FILE_MOST 96               /* 1.9.7: a pack's file name, at most */
 #define FOCUS_MAX 160                   /* 0.9.2: focusable areas a screen keeps for the d-pad */
 #define SLOT_RECS 96                    /* 0.9.2: inventory slots a screen keeps for drags */
-typedef struct { char name[64]; uint8_t is_world, creative; char title[24]; uint32_t played; } Entry;   /* 0.9: title, the name in world.meta */
+typedef struct { char name[64]; uint8_t is_world, creative, old; char title[24]; uint32_t played; } Entry;   /* 0.9: title, the name in world.meta */
 
 static struct {
     Platform p;
@@ -150,6 +150,9 @@ static struct {
     int sneak_on;                       /* 0.9.4: sneaking, with toggle sneak on */
     int sprint_latch, up_ms;            /* 0.9.4: sprinting asked for (kept while going forward); ms since forward was last pressed */
     int sel_was, sel_combo;             /* 0.9.4 (DSi): SELECT is held; it was used with the d-pad's up to sprint, so no fly */
+    int bar[4], bar_trail, bars_on;     /* 1.9.8 (PC): the bars as shown, 256ths of a point, easing to what they are; the hit's pale trail */
+    int asleep, wake_ms;                /* 1.9.8: the night passing: this frame shows it; and the eyes opening after it */
+    int32_t sky_y;                      /* 1.9.8: how high the sleeper's view of the sky is taken from */
     int fov_kick;                       /* 0.9.4 (PC): 0..100, the field of view widening while sprinting */
     item_t pick_item;                   /* 0.9.4 (creative): put this in the hotbar on the next tick */
     fx32 bob_walk, bob_was;             /* 0.9.4: distance walked on the ground for view bobbing, now and a tick ago */
@@ -447,8 +450,14 @@ static void slot_icon_at(Canvas *c, int x, int y, const Slot *k)
     static uint32_t rev;
     static uint16_t px[256];
     int i, j;
-    if (!SLOT_WORN(k)) { item_icon_at(c, x, y, k->item, 0); return; }
-    if (k->item != last || rev != pack_rev()) { pack_stub(k->item, px); last = k->item; rev = pack_rev(); }
+    int st = copper_stage(k);                           /* 1.9.8: copper armor part way green */
+    static int last_st;
+    if (!SLOT_WORN(k) && !st) { item_icon_at(c, x, y, k->item, 0); return; }
+    if (SLOT_WORN(k)) st = -1;
+    if (k->item != last || st != last_st || rev != pack_rev()) {
+        if (st < 0) pack_stub(k->item, px); else item_armor_icon(k->item, st, px);   /* the greens are the main look's own for now */
+        last = k->item; last_st = st; rev = pack_rev();
+    }
     for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) {
         uint16_t p = px[j * 16 + i];
         if ((p & 0x8000) && x + i >= 0 && y + j >= 0 && x + i < c->w && y + j < c->h) c->px[(y + j) * c->w + x + i] = p;
@@ -489,6 +498,8 @@ static void label_at(Canvas *c, int x, int y, const char *t, uint16_t col)
 }
 static void label(Canvas *c, int y, const char *t, uint16_t col) { label_at(c, (c->w - text_w(t, 1)) / 2, y, t, col); }
 static void pano_drop(void);
+#define NO_TOP (-32768)                     /* 1.6.2: no block in the column (heights below 0 are real now) */
+#define WAKE_MS 500                         /* 1.9.8: the eyes open on the morning */
 #define MENU_VEIL 88                    /* how dark the scene behind a PC menu is, of 256 */
 
 /* ---------------------------------------------------------------- widgets */
@@ -708,7 +719,7 @@ static void list_dir(const char *dir, int worlds_only)
         memset(t, 0, sizeof(*t));
         memcpy(t->name, e->d_name, strlen(e->d_name));   /* length checked above */
         if (save_read_meta(full, &m)) {
-            t->is_world = 1; t->creative = m.creative;
+            t->is_world = 1; t->creative = m.creative; t->old = m.data_version < DATA_OLDEST;
             {
                 char lv[SAVE_PATH_MAX];
                 struct stat st;
@@ -1436,11 +1447,30 @@ static void smooth_apply(void)
         for (sy = W_SY0(&A.w); sy < W_SY1(&A.w); sy++) A.w.cols[i].sec[sy]->dirty = 1;
 }
 
+/* where a new world begins: the first dry land east of the middle. 1.9.8: in terrain 12 it is fairly level and not up
+ * a mountain, so nobody starts out on a cliff */
+static int32_t start_x(uint64_t seed, int gen)
+{
+    int32_t x = 8, dry = -1;
+    int i, k;
+    for (i = 0; i < 200; i++, x += 16) {
+        int h = gen_surface(seed, gen, x, 8), lo = h, hi = h;
+        if (h <= SEA_OF(gen)) continue;
+        if (gen < 12) return x;
+        if (dry < 0) dry = x;
+        for (k = 0; k < 4; k++) {
+            int q = gen_surface(seed, gen, x + (k == 0) * 6 - (k == 1) * 6, 8 + (k == 2) * 6 - (k == 3) * 6);
+            if (q < lo) lo = q;
+            if (q > hi) hi = q;
+        }
+        if (h < SEA_OF(gen) + 37 && hi - lo <= 4 && lo >= SEA_OF(gen)) return x;
+    }
+    return dry >= 0 ? dry : x;
+}
+
 static void spawn(uint64_t seed, int gen, Player *p)
 {
-    int32_t x = 8, z = 8;
-    int i;
-    for (i = 0; i < 200 && gen_surface(seed, gen, x, z) <= SEA_LEVEL; i++) x += 16;
+    int32_t x = start_x(seed, gen), z = 8;
     memset(p, 0, sizeof(*p));
     p->x = FXI(x) + 2048;
     p->z = FXI(z) + 2048;
@@ -1460,6 +1490,7 @@ static void start_game(void)
     A.w.checkpoint = checkpoint_cb;
     stop_recording();
     A.zoom_on = 0;
+    A.bars_on = A.asleep = A.wake_ms = 0; A.sky_y = NO_TOP;   /* 1.9.8 */
     A.sneak_on = A.sprint_on = A.sprint_latch = A.sel_was = A.sel_combo = A.fov_kick = A.bob_amp = A.sneak_now = 0;   /* 0.9.4 */
     A.up_ms = 10000; A.pick_item = 0;
     sim_init(&A.sim, A.save.meta.creative);
@@ -1551,7 +1582,11 @@ static int free_folder(char *dir, size_t n, const char *root)
 
 /* the terrains a new world can have. Default is always the newest and changes with updates; Classic is 1.0's (6), held
  * as it was, and only shows once there is a newer one to tell it from; Beta is the first (1). Names on screen only: a
- * world keeps the number it was made with. */
+ * world keeps the number it was made with. 1.9.8: both are off the list for now, as neither has copper: they come back
+ * with flat and other world types once the new land and its structures are finished (set OLD_LANDS to 1). */
+#ifndef OLD_LANDS
+#define OLD_LANDS 0
+#endif
 #define TERRAIN_BETA    1
 #define TERRAIN_CLASSIC 6
 static int terrain_list(const char **name, int *gen)
@@ -1559,6 +1594,7 @@ static int terrain_list(const char **name, int *gen)
     int n = 0;
     if (gen) gen[n] = GEN_VERSION;
     name[n++] = "Default";
+    if (!OLD_LANDS) return n;
     if (GEN_VERSION > TERRAIN_CLASSIC) { if (gen) gen[n] = TERRAIN_CLASSIC; name[n++] = "Classic"; }
     if (gen) gen[n] = TERRAIN_BETA;
     name[n++] = "Beta";
@@ -1610,6 +1646,7 @@ static void open_world(const char *folder)
     path_join(dir, sizeof(dir), root, folder);
     if (!save_open(&A.save, dir)) {
         if (A.save.too_new) message(ST_PLAY, "This world needs a newer", "version of " TITLE ".", "");
+        else if (A.save.too_old) message(ST_PLAY, "This world is from an older", "version, from before 1.9.8.", "It stays here, untouched.");   /* 1.9.8 */
         else message(ST_PLAY, "Could not open that world.", "", "");
         return;
     }
@@ -1726,7 +1763,7 @@ static int step_sim(const SimIn *in)
     PROF(P_SIM, ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, &A.stats_all));   /* 0.9.7: counts, changes nothing */
     if (ev & (SIM_EV_BROKE | SIM_EV_PLACED | SIM_EV_BOOM)) { decor_age = DECOR_EVERY; near_two = 2; }   /* 1.9: signs and paintings looked for again */
     if (ev & SIM_EV_STALL) { A.stalls++; A.stalled = 1; return 0; }
-    if (A.sim.health < hp) rumble(50 + (hp - A.sim.health) * 5, 200);   /* 0.9.2: a short shake when hurt */
+    if (A.sim.health < hp) rumble(50 + hp - A.sim.health, 200);   /* 0.9.2: a short shake when hurt */
     for (i = 0; i < A.sim.snd_n; i++) if (A.sim.snd[i].id == SND_EXPLODE) {   /* and a harder one for a blast nearby */
         int32_t dx = A.sim.snd[i].x - fx_floor(A.sim.pl.x), dy = A.sim.snd[i].y - fx_floor(A.sim.pl.y);
         int32_t dz = A.sim.snd[i].z - fx_floor(A.sim.pl.z), d;
@@ -1765,7 +1802,11 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
     if ((ev & SIM_EV_RIDE) && A.sim.riding) toast("Riding - sneak to get off");   /* 0.9.1: not on getting out */
     if (ev & SIM_EV_LIT) toast("The portal is lit");
-    if (ev & SIM_EV_PORTAL) toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "The Ashlands" : "Back home");
+    if (ev & SIM_EV_PORTAL) {   /* 1.9.8: the realm by its name */
+        char rn[32];
+        snprintf(rn, sizeof(rn), "The %s", realm_name(realm_of(fx_floor(A.sim.pl.x))));
+        toast(rn);
+    }
     if ((ev & SIM_EV_EDGE) && !A.at_edge) toast(A.sim.limited ? "The edge of this Limited world" : "The edge of the world");   /* 1.2.3 */
     A.at_edge = (ev & SIM_EV_EDGE) != 0;
     if (ev & SIM_EV_SLEPT) toast("Good morning!");   /* 0.8; 1.8.2: the bed was home already */
@@ -1781,8 +1822,7 @@ static int step_sim(const SimIn *in)
     default: break;
     }
     if (ev & SIM_EV_NO_SLEEP)
-        toast(IN_NETHER(fx_floor(A.sim.pl.x)) ? "You can't sleep here"
-              : sim_bed_time(&A.sim) ? "You may not rest now, there are monsters nearby" : "You can only sleep at night");
+        toast(sim_bed_time(&A.sim) ? "You may not rest now, there are monsters nearby" : "You can only sleep at night");
     if (A.bed_wait && !(ev & SIM_EV_DIED)) {       /* 0.8.3: the first tick back, the bed was looked for */
         if (!A.sim.has_bed) toast("Your home bed was missing or blocked");
         A.bed_wait = 0;
@@ -2027,37 +2067,105 @@ static void draw_hotbar(Canvas *c)
         draw_slot(c, x0 + i * 20, HOT_Y, 20, &A.sim.inv.s[i], i == A.sim.inv.sel, !A.sim.creative);
 }
 
-/* health, air under water and digging progress on the 3D screen. The DSi keeps them at the top right;
- * 0.7.6: the PC has them just above the hotbar, hearts and armor on the left, food and air on the right */
+static uint16_t tone(uint16_t c, int d)             /* lighter (d > 0) or darker, per channel */
+{
+    int r = (c & 31) + d, g = ((c >> 5) & 31) + d, b = ((c >> 10) & 31) + d;
+    r = r < 0 ? 0 : r > 31 ? 31 : r; g = g < 0 ? 0 : g > 31 ? 31 : g; b = b < 0 ? 0 : b > 31 ? 31 : b;
+    return COL(r, g, b);
+}
+
+/* 1.9.8: health, food, armor and air as bars of 100 points with a mark at every ten, each with its own picture, so
+ * nobody has to tell them by colour alone. Our own drawings, 7 x 7, a bit a pixel */
+enum { BAR_HEALTH, BAR_FOOD, BAR_ARMOR, BAR_AIR, BAR_N };
+#define BAR_LEN 80                                      /* pixels for the 100 points: a mark every 8 */
+#define BAR_W (BAR_LEN + 8)                             /* with the picture */
+static const uint8_t BAR_ICON[BAR_N][7] = {
+    { 0x36, 0x7F, 0x7F, 0x3E, 0x1C, 0x08, 0x00 },       /* a heart */
+    { 0x0C, 0x10, 0x36, 0x7F, 0x7F, 0x3E, 0x14 },       /* an apple */
+    { 0x63, 0x7F, 0x7F, 0x3E, 0x3E, 0x3E, 0x1C },       /* a chestplate */
+    { 0x1C, 0x22, 0x51, 0x41, 0x41, 0x22, 0x1C },       /* a bubble */
+};
+static const uint16_t BAR_COL[BAR_N] = { COL(29, 5, 5), COL(28, 15, 4), COL(24, 24, 26), COL(13, 22, 31) };
+
+/* the colour of a worn piece of armor (1.9.8: copper goes green as it wears) */
+static uint16_t armor_col(const Slot *k)
+{
+    uint8_t c[3];
+    armor_rgb(k->item, copper_stage(k), c);
+    return COL(c[0] >> 3, c[1] >> 3, c[2] >> 3);
+}
+
+/* v and trail in 256ths of a point; right: the picture at the right end and the bar filling from there (the PC's food) */
+static void bar_draw(Canvas *c, int x, int y, int kind, int v, int trail, int right)
+{
+    int bx = right ? x : x + 8, ix = right ? x + BAR_LEN + 1 : x, n, m, i, j;
+    uint16_t back = COL(3, 3, 4), lit = BAR_COL[kind];
+    n = (v * BAR_LEN + 25599) / 25600; m = (trail * BAR_LEN + 25599) / 25600;   /* a last point always shows */
+    n = n < 0 ? 0 : n > BAR_LEN ? BAR_LEN : n;
+    m = m < n ? n : m > BAR_LEN ? BAR_LEN : m;
+    fill(c, x, y, BAR_W, 7, back);
+    for (j = 0; j < 7; j++) for (i = 0; i < 7; i++)
+        if (BAR_ICON[kind][j] & (0x40 >> i)) fill(c, ix + i, y + j, 1, 1, lit);
+    if (kind == BAR_ARMOR) {                            /* each piece worn, as long as what it guards, helmet first */
+        int k, at = 0, sum = 0, all = sim_armor(&A.sim);
+        for (k = 0; k < ARMOR_N && all; k++) {
+            int to;
+            sum += sim_armor_piece(&A.sim, k);
+            to = sum * n / all;
+            if (to > n) to = n;
+            if (to > at) fill(c, bx + at, y + 1, to - at, 5, armor_col(&A.sim.armor[k]));
+            at = to > at ? to : at;
+        }
+    } else fill(c, right ? bx + BAR_LEN - n : bx, y + 1, n, 5, lit);
+    if (m > n) fill(c, right ? bx + BAR_LEN - m : bx + n, y + 1, m - n, 5, COL(31, 25, 22));
+    for (i = 0; i < BAR_LEN; i++) {                     /* lighter along the top, darker below; and the marks */
+        uint16_t *px;
+        if (bx + i < 0 || bx + i >= c->w || y < 0 || y + 6 >= c->h) continue;
+        px = c->px + (y + 1) * c->w + bx + i;
+        if ((right ? BAR_LEN - 1 - i : i) < m) { px[0] = tone(px[0], 4); px[4 * c->w] = tone(px[4 * c->w], -5); }
+        if (i && i % 8 == 0) for (j = 0; j < 5; j++) px[j * c->w] = tone(px[j * c->w], px[j * c->w] == back ? 5 : -7);
+    }
+}
+
+/* the DSi draws a bar in steps of two pixels, so a slow change redraws its top screen no more often than it shows */
+#define DS_BAR(v) (((v) * (BAR_LEN / 2) + 99) / 100)
+static int air_pct(void) { return (A.sim.air * 100 + AIR_MAX - 1) / AIR_MAX; }
+
+/* 1.9.8: the PC's bars glide to where they should be, and a hit leaves a pale trail for a moment */
+static void bars_step(int ms)
+{
+    int want[BAR_N], i;
+    want[BAR_HEALTH] = A.sim.health * 256; want[BAR_FOOD] = A.sim.food * 256;
+    want[BAR_ARMOR] = sim_armor(&A.sim) * 256; want[BAR_AIR] = air_pct() * 256;
+    for (i = 0; i < BAR_N; i++) {
+        int d = want[i] - A.bar[i], go = d * (ms > 120 ? 120 : ms) / 120;
+        if (!A.bars_on || (d > -64 && d < 64)) A.bar[i] = want[i];
+        else A.bar[i] += go ? go : d > 0 ? 1 : -1;
+    }
+    if (!A.bars_on || A.bar_trail < A.bar[BAR_HEALTH]) A.bar_trail = A.bar[BAR_HEALTH];
+    else A.bar_trail -= 256 * 45 * (ms > 100 ? 100 : ms) / 1000;   /* 45 points a second */
+    A.bars_on = 1;
+}
+
+/* the bars and digging progress on the 3D screen. The DSi keeps them at the top right;
+ * 0.7.6: the PC has them just above the hotbar, health and armor on the left, food and air on the right */
 static void draw_status(Canvas *top)
 {
-    int i;
     if (!A.sim.creative) {
-        int ds = A.p.is_ds, lx = ds ? top->w - 10 * 8 - 3 : hot_x(top);
+        int ds = A.p.is_ds, lx = ds ? top->w - BAR_W - 3 : hot_x(top), rx = ds ? lx : hot_x(top) + HOTBAR_N * 20 - BAR_W, i;
         int ar = sim_armor(&A.sim), hy = ds ? 3 : HOT_Y - 9, fy = ds ? 12 : HOT_Y - 9;
-        int ay = ds ? 21 : HOT_Y - 18, by = ds ? (ar ? 30 : 21) : HOT_Y - 18;
-#define FOOD_X(i) (ds ? lx + (i) * 8 : hot_x(top) + HOTBAR_N * 20 - 7 - (i) * 8)   /* the PC fills from the right */
-        for (i = 0; i < HEALTH_MAX / 2; i++) {
-            int hp = A.sim.health - i * 2;               /* 2 full, 1 half, else empty */
-            fill(top, lx + i * 8, hy, 7, 7, COL(3, 1, 1));
-            if (hp >= 1) fill(top, lx + i * 8 + 1, hy + 1, hp >= 2 ? 5 : 2, 5, COL(29, 4, 4));
+        int ay = ds ? 21 : HOT_Y - 18, by = ds ? (ar ? 30 : 21) : HOT_Y - 18, v[BAR_N], trail = 0;
+        if (ds) {
+            v[BAR_HEALTH] = A.sim.health; v[BAR_FOOD] = A.sim.food; v[BAR_ARMOR] = ar; v[BAR_AIR] = air_pct();
+            for (i = 0; i < BAR_N; i++) v[i] = DS_BAR(v[i]) * 25600 / (BAR_LEN / 2);
+        } else {
+            for (i = 0; i < BAR_N; i++) v[i] = A.bar[i];
+            trail = A.bar_trail;
         }
-        for (i = 0; i < FOOD_MAX / 2; i++) {
-            int f = A.sim.food - i * 2;                  /* same 2 / 1 / 0 steps as hearts */
-            fill(top, FOOD_X(i), fy, 7, 7, COL(5, 3, 1));
-            if (f >= 1) fill(top, FOOD_X(i) + 1 + (!ds && f < 2 ? 3 : 0), fy + 1, f >= 2 ? 5 : 2, 5, COL(28, 17, 5));
-        }
-        if (ar)                                          /* 0.7.1: armor points, 2 to a box */
-            for (i = 0; i < 10; i++) {
-                int a = ar - i * 2;
-                fill(top, lx + i * 8, ay, 7, 7, COL(4, 4, 5));
-                if (a >= 1) fill(top, lx + i * 8 + 1, ay + 1, a >= 2 ? 5 : 2, 5, COL(24, 24, 26));
-            }
-        if (A.sim.air < AIR_MAX) {
-            int n = (A.sim.air + 29) / 30;
-            for (i = 0; i < n; i++) fill(top, FOOD_X(i) + 1, by, 5, 5, COL(12, 20, 31));
-        }
-#undef FOOD_X
+        bar_draw(top, lx, hy, BAR_HEALTH, v[BAR_HEALTH], trail, 0);
+        bar_draw(top, rx, fy, BAR_FOOD, v[BAR_FOOD], 0, !ds);
+        if (ar) bar_draw(top, lx, ay, BAR_ARMOR, v[BAR_ARMOR], 0, 0);
+        if (A.sim.air < AIR_MAX) bar_draw(top, rx, by, BAR_AIR, v[BAR_AIR], 0, !ds);
     }
     if (A.sim.dig && A.sim.dig_need && A.p.is_ds) {     /* 0.9.6: the block shows its cracks now; the DSi's small screen keeps the bar too */
         int w = 24 * A.sim.dig / A.sim.dig_need;
@@ -2072,7 +2180,6 @@ static void draw_status(Canvas *top)
 #define MAP_C 9                             /* columns kept each way: covers the largest map */
 typedef struct { int32_t cx, cz; uint32_t serial, sum; uint8_t ok; int16_t h[256]; uint16_t c[256];
                  uint8_t px_ok; uint32_t px_key; uint16_t px[256]; } MapCol;   /* 1.6.2: h 16-bit; 1.9: px, shaded */
-#define NO_TOP (-32768)                     /* 1.6.2: no block in the column (heights below 0 are real now) */
 static MapCol map_cols[MAP_C * MAP_C];
 static uint16_t tex_avg[T_COUNT];           /* each texture's average colour, from its opaque pixels */
 static uint32_t map_gen;                    /* goes up whenever a column's colours are redone */
@@ -2148,13 +2255,6 @@ static void map_update(int r, int max)
             }
 }
 
-static uint16_t shade(uint16_t c, int d)            /* lighter (d > 0) or darker, per channel */
-{
-    int r = (c & 31) + d, g = ((c >> 5) & 31) + d, b = ((c >> 10) & 31) + d;
-    r = r < 0 ? 0 : r > 31 ? 31 : r; g = g < 0 ? 0 : g > 31 ? 31 : g; b = b < 0 ? 0 : b > 31 ? 31 : b;
-    return COL(r, g, b);
-}
-
 /* 0.8.2: the kept column for cx, cz, or NULL when it is not loaded yet */
 static const MapCol *map_col_at(int32_t cx, int32_t cz)
 {
@@ -2177,11 +2277,22 @@ static const uint16_t *map_px(MapCol *m, const MapCol *mn)
     for (i = 0; i < 256; i++) {
         uint16_t col = m->c[i];
         int hn = i >= 16 ? m->h[i - 16] : mn ? mn->h[240 + i] : m->h[i];
-        if (m->h[i] != hn) col = shade(col, m->h[i] > hn ? 3 : -3);
+        if (m->h[i] != hn) col = tone(col, m->h[i] > hn ? 3 : -3);
         m->px[i] = col;
     }
     m->px_ok = 1; m->px_key = key;
     return m->px;
+}
+
+/* a cross on the map, held at the edge when its place is off it: your grave (1.8.4), a flare (1.9.8) */
+static void map_cross(Canvas *c, int x0, int y0, int nw, int nh, int scale, int32_t gx, int32_t gz, uint16_t col)
+{
+    int px, py;
+    gx = gx < 1 ? 1 : gx > nw - 2 ? nw - 2 : gx;
+    gz = gz < 1 ? 1 : gz > nh - 2 ? nh - 2 : gz;
+    px = x0 + (int)gx * scale + scale / 2; py = y0 + (int)gz * scale + scale / 2;
+    fill(c, px - 1, py - 3, 3, 7, COL(0, 0, 0)); fill(c, px - 3, py - 2, 7, 3, COL(0, 0, 0));
+    fill(c, px, py - 2, 1, 5, col); fill(c, px - 2, py - 1, 5, 1, col);
 }
 
 static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
@@ -2229,16 +2340,9 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
             }
         }
     }
-    if (A.sim.has_grave) {                          /* 1.8.4: your grave: a grey cross, at the edge when it is off the map */
-        int gx = (int)(A.sim.grave_x - (bx - nw / 2)), gz = (int)(A.sim.grave_z - (bz - nh / 2)), px, py;
-        if (gx < 1) gx = 1;
-        if (gx > nw - 2) gx = nw - 2;
-        if (gz < 1) gz = 1;
-        if (gz > nh - 2) gz = nh - 2;
-        px = x0 + gx * scale + scale / 2; py = y0 + gz * scale + scale / 2;
-        fill(c, px - 1, py - 3, 3, 7, COL(0, 0, 0)); fill(c, px - 3, py - 2, 7, 3, COL(0, 0, 0));
-        fill(c, px, py - 2, 1, 5, COL(24, 24, 26)); fill(c, px - 2, py - 1, 5, 1, COL(24, 24, 26));
-    }
+    if (A.sim.has_grave) map_cross(c, x0, y0, nw, nh, scale, A.sim.grave_x - (bx - nw / 2), A.sim.grave_z - (bz - nh / 2), COL(24, 24, 26));   /* 1.8.4 */
+    for (i = 0; i < ARROW_MAX; i++) if (A.sim.arrow[i].age && A.sim.arrow[i].from == ARROW_FLARE)   /* 1.9.8: a burning flare, in red */
+        map_cross(c, x0, y0, nw, nh, scale, fx_floor(A.sim.arrow[i].x) - (bx - nw / 2), fx_floor(A.sim.arrow[i].z) - (bz - nh / 2), COL(31, 8, 5));
     {   /* you: a white dot with a line the way you face */
         int cx = x0 + (nw / 2) * scale + scale / 2, cy = y0 + (nh / 2) * scale + scale / 2;
         fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
@@ -2310,7 +2414,7 @@ static void lmap_update(int missing)
                     y = col_top(c, lx, lz, &id);
                     yn = col_top(c, lx, lz - 1, &idn);
                     col = y == NO_TOP ? COL(1, 1, 2) : tex_avg[BLOCKS[id].tex[2]];
-                    if (y != yn) col = shade(col, y > yn ? 3 : -3);   /* sunlit from the north, like the minimap */
+                    if (y != yn) col = tone(col, y > yn ? 3 : -3);   /* sunlit from the north, like the minimap */
                     lmap.c[n][b * LMAP_N + a] = col;
                 }
             lmap.done[n] = 1;
@@ -2564,7 +2668,8 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     if (A.show_fps) t = mix(mix(mix(mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads), A.w.lost_light), A.w.lost_quads), (uint32_t)A.worst);
     t = mix(t, (uint32_t)A.readonly);
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
-    t = mix(mix(mix(mix(t, A.sim.health), A.sim.food), A.sim.air / 30), A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0);
+    t = mix(mix(mix(t, DS_BAR(A.sim.health)), DS_BAR(A.sim.food)), A.sim.air < AIR_MAX ? 1u + DS_BAR(air_pct()) : 0);   /* 1.9.8: in the steps they are drawn in */
+    t = mix(mix(t, A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0), (uint32_t)A.asleep);
     t = mix(t, (uint32_t)sim_armor(&A.sim));
     b = mix(mix(b, A.sim.inv.sel), A.save.meta.creative);
     for (i = 0; i < HOTBAR_N; i++)
@@ -2729,6 +2834,9 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         int saved; PROF(P_SAVE, saved = checkpoint_by(!A.p.is_ds || A.old_way)); if (saved) toast("Saved");
     }
 
+    A.asleep = A.sim.sleeping != 0;                     /* 1.9.8 */
+    if (A.asleep) A.wake_ms = WAKE_MS;
+    else { A.sky_y = NO_TOP; if (A.wake_ms > 0) A.wake_ms -= ms; }
     prof_screens0 = prof_clock ? prof_clock() : 0;
     game_redraw(top, bot, fresh);
     if (A.p.is_ds) {
@@ -2782,24 +2890,24 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     }
 
     if (A.sim.frost) draw_frost(top, A.sim.frost);      /* 1.7.6 */
-    if (A.sim.sleeping) {                               /* 1.8.2: the eyes close, and open on the morning */
-        int k, n = top->w * top->h, f = A.sim.sleeping * 2 > SLEEP_TICKS ? 31 : A.sim.sleeping * 62 / SLEEP_TICKS;
-        for (k = 0; k < n; k++) {
-            uint16_t c = top->px[k];
-            int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
-            top->px[k] = (uint16_t)((r * (31 - f) / 31) | (g * (31 - f) / 31) << 5 | (b * (31 - f) / 31) << 10 | (c & 0x8000));
-        }
-    }
+    if (A.asleep && !A.p.is_ds) memset(top->px, 0, (size_t)top->w * top->h * 2);   /* 1.9.8: only the sky (app_scene) */
     /* crosshair and status */
-    fill(top, top->w / 2 - 4, top->h / 2, 9, 1, COL(31, 31, 31));
-    fill(top, top->w / 2, top->h / 2 - 4, 1, 9, COL(31, 31, 31));
+    if (!A.asleep) {
+        fill(top, top->w / 2 - 4, top->h / 2, 9, 1, COL(31, 31, 31));
+        fill(top, top->w / 2, top->h / 2 - 4, 1, 9, COL(31, 31, 31));
+    }
     if (A.show_fps) {
         /* 0.7.4: frame time too: the average, and the slowest frame (a hitch shows there, not in the average) */
-        snprintf(buf, sizeof(buf), "%d fps  %d ms (worst %d)  %d quads", A.fps, A.fps ? 1000 / A.fps : 0, A.worst, A.quads);
+        int n = snprintf(buf, sizeof(buf), "%d fps  %d ms (worst %d)", A.fps, A.fps ? 1000 / A.fps : 0, A.worst);
+        if (!A.p.is_ds) snprintf(buf + n, sizeof(buf) - (size_t)n, "  %d quads", A.quads);
         text(top, 3, 3, buf, COL(31, 31, 31), 1);
+        if (A.p.is_ds) {                                /* 1.9.8: on two lines, clear of the bars at the right */
+            snprintf(buf, sizeof(buf), "%d quads", A.quads);
+            text(top, 3, 12, buf, COL(31, 31, 31), 1);
+        }
         if (A.w.lost_light || A.w.lost_quads) {      /* overflows: lighting or the quad pool ran out of room */
             snprintf(buf, sizeof(buf), "lost: %u light, %u quads", (unsigned)A.w.lost_light, (unsigned)A.w.lost_quads);
-            text(top, 3, A.p.is_ds ? 12 : 25, buf, COL(31, 20, 8), 1);
+            text(top, 3, A.p.is_ds ? 21 : 25, buf, COL(31, 20, 8), 1);
         }
     }
     if (A.readonly && (A.dirty & 1)) text(top, 3, A.p.is_ds ? 180 : 14, "READ-ONLY: changes are not saved", COL(31, 12, 8), 1);
@@ -2807,9 +2915,10 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         A.toast_ms -= ms;
         toast_draw(top, A.p.is_ds ? 168 : A.sim.creative ? 152 : HOT_Y - 42);
     }
-    if (A.dirty & 1) draw_status(top);
-    if ((A.dirty & 2) && !(A.dirty & 8)) draw_hotbar(bot);
-    if ((A.dirty & 2) && !(A.dirty & 8) && (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK))   /* 0.8: its dial, beside the hotbar */
+    if (!A.p.is_ds) bars_step(ms);
+    if ((A.dirty & 1) && !A.asleep) draw_status(top);
+    if ((A.dirty & 2) && !(A.dirty & 8) && (!A.asleep || A.p.is_ds)) draw_hotbar(bot);
+    if ((A.dirty & 2) && !(A.dirty & 8) && (!A.asleep || A.p.is_ds) && (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK))   /* 0.8: its dial, beside the hotbar */
         draw_dial(bot, hot_x(bot) + HOTBAR_N * 20 + 4, HOT_Y + 1, sim_held(&A.sim));
     if (prof_clock) prof_us[P_SCREENS] += prof_clock() - prof_screens0;
 
@@ -2898,14 +3007,6 @@ static int para(Canvas *c, int x, int y, int w, const char *t, uint16_t col)
     return y;
 }
 
-/* the colour of a piece of armor: armor ids run leather, chain, iron, gold, diamond, four pieces each */
-static uint16_t armor_col(item_t it)
-{
-    static const uint16_t M[5] = { COL(17, 9, 4), COL(17, 17, 18), COL(26, 26, 27), COL(30, 24, 5), COL(9, 27, 26) };
-    int m = ((int)it - I_LEATHER_HELMET) / 4;
-    return M[m < 0 ? 0 : m > 4 ? 4 : m];
-}
-
 /* the player, seen from the front: 16 x 32 units of s pixels. Worn armor colours its part. */
 static void draw_player(Canvas *c, int x, int y, int s)
 {
@@ -2917,15 +3018,15 @@ static void draw_player(Canvas *c, int x, int y, int s)
     PX(4, 0, 8, 2, hair); PX(4, 2, 1, 2, hair); PX(11, 2, 1, 2, hair);
     PX(5, 4, 1, 1, white); PX(6, 4, 1, 1, eye); PX(9, 4, 1, 1, eye); PX(10, 4, 1, 1, white);
     PX(7, 6, 2, 1, COL(20, 12, 10));
-    PX(4, 8, 8, 12, shirt); PX(4, 19, 8, 1, shade(shirt, -6));   /* body, with a belt line */
+    PX(4, 8, 8, 12, shirt); PX(4, 19, 8, 1, tone(shirt, -6));   /* body, with a belt line */
     PX(0, 8, 4, 12, skin); PX(12, 8, 4, 12, skin);          /* arms: short sleeves, then hands */
     PX(0, 8, 4, 4, shirt); PX(12, 8, 4, 4, shirt);
-    PX(4, 20, 4, 12, pants); PX(8, 20, 4, 12, shade(pants, -2));
-    PX(4, 30, 4, 2, shoe); PX(8, 30, 4, 2, shade(shoe, -1));
-    if (ar[0].count) { uint16_t k = armor_col(ar[0].item); PX(4, 0, 8, 2, k); PX(4, 2, 1, 3, k); PX(11, 2, 1, 3, k); }
-    if (ar[1].count) { uint16_t k = armor_col(ar[1].item); PX(4, 8, 8, 12, k); PX(0, 8, 4, 4, k); PX(12, 8, 4, 4, k); }
-    if (ar[2].count) { uint16_t k = armor_col(ar[2].item); PX(4, 20, 4, 9, k); PX(8, 20, 4, 9, shade(k, -2)); }
-    if (ar[3].count) { uint16_t k = armor_col(ar[3].item); PX(4, 29, 4, 3, k); PX(8, 29, 4, 3, shade(k, -2)); }
+    PX(4, 20, 4, 12, pants); PX(8, 20, 4, 12, tone(pants, -2));
+    PX(4, 30, 4, 2, shoe); PX(8, 30, 4, 2, tone(shoe, -1));
+    if (ar[0].count) { uint16_t k = armor_col(&ar[0]); PX(4, 0, 8, 2, k); PX(4, 2, 1, 3, k); PX(11, 2, 1, 3, k); }
+    if (ar[1].count) { uint16_t k = armor_col(&ar[1]); PX(4, 8, 8, 12, k); PX(0, 8, 4, 4, k); PX(12, 8, 4, 4, k); }
+    if (ar[2].count) { uint16_t k = armor_col(&ar[2]); PX(4, 20, 4, 9, k); PX(8, 20, 4, 9, tone(k, -2)); }
+    if (ar[3].count) { uint16_t k = armor_col(&ar[3]); PX(4, 29, 4, 3, k); PX(8, 29, 4, 3, tone(k, -2)); }
 #undef PX
 }
 
@@ -3052,34 +3153,35 @@ static const item_t ITEM_ROWS[] = {
     B_LEAF_LITTER, B_WILDFLOWERS, B_BUSH, B_FIREFLY_BUSH, B_CACTUS_FLOWER, B_SHORT_DRY_GRASS, B_TALL_DRY_GRASS, B_BAMBOO, ROW,
     B_COAL_ORE, B_IRON_ORE, B_GOLD_ORE, B_DIAMOND_ORE, B_LAPIS_ORE, B_REDSTONE_ORE, B_COPPER_ORE, B_EMERALD_ORE, B_NITRE_ORE, ROW,
     B_SHALE_COAL_ORE, B_SHALE_IRON_ORE, B_SHALE_GOLD_ORE, B_SHALE_DIAMOND_ORE, B_SHALE_LAPIS_ORE, B_SHALE_SPARK_ORE,   /* 1.6.3 */
-    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_BONE_BLOCK, ROW,
+    B_SHALE_COPPER_ORE, B_SHALE_EMERALD_ORE, B_SHALE_NITRE_ORE, B_RUBY_ORE, B_TUNGSTEN_ORE, B_BONE_BLOCK, ROW,   /* 1.9.8: ruby and tungsten */
     B_GRANITE, B_DIORITE, B_ANDESITE, B_TUFF, B_CALCITE, B_DEEPSLATE, B_BUDDING_AMETHYST, B_SMALL_AMETHYST_BUD, B_MEDIUM_AMETHYST_BUD,
     B_LARGE_AMETHYST_BUD, B_AMETHYST_CLUSTER, ROW,   /* 1.3; 1.4.1: the buds */
     B_NETHERRACK, B_SOUL_SAND, B_GLOWSTONE, B_BROWN_CAP, B_RED_CAP, B_MUSHROOM_STEM, ROW,
     B_WATER, I_WATER_BUCKET, I_LAVA_BUCKET, I_POWDER_SNOW_BUCKET, B_SPONGE, B_COBWEB, B_SPAWNER, B_LOCKED_CHEST,
     GROUP(G_SPARK),
     I_REDSTONE, B_REDSTONE_TORCH, B_REPEATER, B_LEVER, B_BUTTON, B_STONE_PLATE, B_WOOD_PLATE, ROW,
-    B_PISTON, B_STICKY_PISTON, B_DISPENSER, B_NOTE_BLOCK, B_TNT, ROW,
+    B_PISTON, B_STICKY_PISTON, B_DISPENSER, B_NOTE_BLOCK, ROW,
     B_RAIL, B_POWERED_RAIL, B_DETECTOR_RAIL, ROW,
     I_MINECART, I_STORAGE_MINECART, I_POWERED_MINECART, I_BOAT, I_SADDLE, ROW,
     I_BIRCH_BOAT, I_SPRUCE_BOAT, I_JUNGLE_BOAT, I_ACACIA_BOAT, I_DARK_OAK_BOAT, ROW,   /* 1.5 */
     I_OAK_CHEST_BOAT, I_BIRCH_CHEST_BOAT, I_SPRUCE_CHEST_BOAT, I_JUNGLE_CHEST_BOAT, I_ACACIA_CHEST_BOAT, I_DARK_OAK_CHEST_BOAT,
     GROUP(G_TOOLS),
-    I_WOOD_PICK, I_WOOD_AXE, I_WOOD_SHOVEL, I_WOOD_HOE, I_WOOD_SWORD, I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, ROW,
-    I_STONE_PICK, I_STONE_AXE, I_STONE_SHOVEL, I_STONE_HOE, I_STONE_SWORD, I_CHAIN_HELMET, I_CHAIN_CHEST, I_CHAIN_LEGS, I_CHAIN_BOOTS, ROW,
-    I_IRON_PICK, I_IRON_AXE, I_IRON_SHOVEL, I_IRON_HOE, I_IRON_SWORD, I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, ROW,
-    I_GOLD_PICK, I_GOLD_AXE, I_GOLD_SHOVEL, I_GOLD_HOE, I_GOLD_SWORD, I_GOLD_HELMET, I_GOLD_CHEST, I_GOLD_LEGS, I_GOLD_BOOTS, ROW,
-    I_DIAMOND_PICK, I_DIAMOND_AXE, I_DIAMOND_SHOVEL, I_DIAMOND_HOE, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
-    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP, I_SPYGLASS,
+    I_WOOD_PICK, I_WOOD_SAW, I_WOOD_SHOVEL, I_WOOD_SWORD, I_WOOD_HELMET, I_WOOD_CHEST, I_WOOD_LEGS, I_WOOD_BOOTS, ROW,
+    I_COPPER_PICK, I_COPPER_SAW, I_COPPER_SHOVEL, I_COPPER_SWORD, I_COPPER_HELMET, I_COPPER_CHEST, I_COPPER_LEGS, I_COPPER_BOOTS, ROW,
+    I_IRON_PICK, I_IRON_SAW, I_IRON_SHOVEL, I_IRON_SWORD, I_IRON_HELMET, I_IRON_CHEST, I_IRON_LEGS, I_IRON_BOOTS, ROW,
+    I_TUNGSTEN_PICK, I_TUNGSTEN_SAW, I_TUNGSTEN_SHOVEL, I_TUNGSTEN_SWORD, I_TUNGSTEN_HELMET, I_TUNGSTEN_CHEST, I_TUNGSTEN_LEGS, I_TUNGSTEN_BOOTS, ROW,
+    I_DIAMOND_PICK, I_DIAMOND_SAW, I_DIAMOND_SHOVEL, I_DIAMOND_SWORD, I_DIAMOND_HELMET, I_DIAMOND_CHEST, I_DIAMOND_LEGS, I_DIAMOND_BOOTS, ROW,
+    I_LEATHER_HELMET, I_LEATHER_CHEST, I_LEATHER_LEGS, I_LEATHER_BOOTS, I_GOLD_CROWN, ROW,
+    I_BOW, I_ARROW, I_FISHING_ROD, I_SHEARS, I_FLINT_STEEL, I_BUCKET, I_COMPASS, I_CLOCK, I_MAP, I_SPYGLASS, I_FLARE,
     GROUP(G_FOOD),
     I_APPLE, I_GOLDEN_APPLE, I_BREAD, I_COOKIE, B_CAKE, I_MUSHROOM_STEW, I_SWEET_BERRIES, I_VENISON, I_COOKED_VENISON, I_SPOILED_MEAT, ROW,
     I_PORKCHOP, I_COOKED_PORKCHOP, I_RAW_FISH, I_COOKED_FISH, ROW,
     I_SEEDS, I_WHEAT, I_SUGAR, I_EGG, I_MILK_BUCKET, I_BOWL,
     GROUP(G_ITEMS),
     I_STICK, I_COAL, I_CHARCOAL, I_FLINT, I_BRICK, I_CLAY_BALL, I_SNOWBALL, ROW,
-    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, I_COPPER_INGOT, I_EMERALD, ROW,
-    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_NITRE, I_AMETHYST_SHARD, I_GOLD_NUGGET, ROW,                               /* 1.3; 1.8.3 the nugget */
-    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_GUNPOWDER, I_FANG, ROW,
+    I_IRON_INGOT, I_GOLD_INGOT, I_DIAMOND, I_LAPIS, I_REDSTONE, I_GLOWSTONE_DUST, I_COPPER_INGOT, I_EMERALD, I_RUBY, ROW,
+    I_RAW_IRON, I_RAW_GOLD, I_RAW_COPPER, I_RAW_TUNGSTEN, I_TUNGSTEN_INGOT, I_NITRE, I_AMETHYST_SHARD, I_GOLD_NUGGET, ROW,                               /* 1.3; 1.8.3 the nugget */
+    I_LEATHER, I_FEATHER, I_STRING, I_BONE, I_BONE_MEAL, I_INK_SAC, I_SLIMEBALL, I_FANG, ROW,
     I_PAPER, I_BOOK,
     ROWS_END
 };
@@ -3597,7 +3699,7 @@ static void draw_sheet(Canvas *top)
         text(top, tx, ty, buf, COL(31, 16, 14), 1);
         snprintf(buf, sizeof(buf), "Food %d/%d", A.sim.food, FOOD_MAX);
         text(top, tx, ty + 12, buf, COL(30, 22, 10), 1);
-        snprintf(buf, sizeof(buf), "Armor %d/20", sim_armor(&A.sim));
+        snprintf(buf, sizeof(buf), "Armor %d/100", sim_armor(&A.sim));
         text(top, tx, ty + 24, buf, COL(24, 24, 26), 1);
     }
     if (bag) {
@@ -3619,7 +3721,7 @@ static void draw_sheet(Canvas *top)
         if (!A.sim.creative) {
             snprintf(buf, sizeof(buf), "Health %d/%d", A.sim.health, HEALTH_MAX); text(top, 144, 139, buf, COL(31, 16, 14), 1);
             snprintf(buf, sizeof(buf), "Food %d/%d", A.sim.food, FOOD_MAX); text(top, 144, 151, buf, COL(30, 22, 10), 1);
-            snprintf(buf, sizeof(buf), "Armor %d/20", sim_armor(&A.sim)); text(top, 144, 163, buf, COL(24, 24, 26), 1);
+            snprintf(buf, sizeof(buf), "Armor %d/100", sim_armor(&A.sim)); text(top, 144, 163, buf, COL(24, 24, 26), 1);
         } else text(top, 144, 139, "Creative", SOFT, 1);
     }
     if (A.toast_ms > 0) {
@@ -4240,8 +4342,6 @@ static int stat_row(const Stats *st, int tab, int k, char *name, char val[3][20]
         snprintf(name, 24, "%s", stats_name(g));
         if (g == SG_TICKS) stat_time(val[0], 20, st->gen[g]);
         else if (stats_is_dist(g)) stat_dist(val[0], 20, st->gen[g]);
-        else if (g == SG_DEALT || g == SG_TAKEN)            /* half hearts, shown as hearts */
-            snprintf(val[0], 20, "%lu%s", (unsigned long)(st->gen[g] / 2), st->gen[g] & 1 ? ".5" : "");
         else snprintf(val[0], 20, "%lu", (unsigned long)st->gen[g]);
         return n;
     }
@@ -4391,7 +4491,7 @@ static void pano_frame(int ms)
         init_world_mem();
         world_reset(&A.w, PANO_SEED, NULL);
         A.w.gen = PANO_GEN;
-        if (PANO_GEN >= GEN_TALL) world_set_height(&A.w, TALL_Y0, TALL_HEIGHT);   /* 1.6.4 */
+        if (PANO_GEN >= GEN_TALL) world_set_height(&A.w, TALL_Y0, HEIGHT_OF(PANO_GEN));   /* 1.6.4 */
         world_set_center(&A.w, floor_shift(PANO_X, 4), floor_shift(PANO_Z, 4));
         A.pano = PANO_LOAD;
     }
@@ -4540,6 +4640,8 @@ static uint16_t biome_col(int b)
     case BIOME_SNOWY: case BIOME_TUNDRA: case BIOME_ICE_DESERT: return COL(28, 29, 30);
     case BIOME_TAIGA: return COL(14, 20, 16);
     case BIOME_FOREST: case BIOME_SEASONAL_FOREST: return COL(7, 15, 5);
+    case LAND_GREEN_TAIGA: return COL(8, 15, 9);        /* 1.9.8: terrain 12's own */
+    case LAND_SEASONAL: return COL(18, 15, 5);
     case BIOME_RAINFOREST: return COL(5, 17, 4);
     case BIOME_SWAMP: return COL(10, 13, 7);
     case BIOME_SAVANNA: return COL(20, 20, 9);
@@ -4559,8 +4661,8 @@ static uint16_t biome_col(int b)
     case LAND_BADLANDS: case LAND_ERODED_BADLANDS: return COL(24, 13, 6);
     case LAND_WOODED_BADLANDS: return COL(20, 14, 7);
     case LAND_SNOWY_TAIGA: return COL(20, 24, 23);
-    case LAND_OLD_PINE: case LAND_OLD_SPRUCE: return COL(11, 15, 9);
-    case LAND_ICE_SPIKES: return COL(22, 27, 30);
+    case LAND_OLD_PINE: case LAND_OLD_SPRUCE: case LAND_GIANT_TAIGA: return COL(11, 15, 9);
+    case LAND_ICE_SPIKES: case LAND_GLACIER: return COL(22, 27, 30);
     case LAND_GROVE: return COL(24, 27, 26);
     case LAND_SNOWY_SLOPES: case LAND_JAGGED_PEAKS: return COL(29, 30, 31);
     case LAND_FROZEN_PEAKS: return COL(23, 26, 30);
@@ -4581,19 +4683,23 @@ static void smap_step(int rows)
         smap->gen = -1;
     }
     if (smap->gen != gen || smap->seed != A.new_seed) {
-        smap->gen = gen; smap->seed = A.new_seed; smap->row = 0; smap->sx = 8;
-        for (i = 0; i < 200 && gen_surface(A.new_seed, gen, smap->sx, 8) <= SEA_LEVEL; i++) smap->sx += 16;
+        smap->gen = gen; smap->seed = A.new_seed; smap->row = 0; smap->sx = start_x(A.new_seed, gen);
     }
     for (k = 0; k < rows && smap->row < SMAP_N; k++, smap->row++)
         for (i = 0; i < SMAP_N; i++) {
             int32_t x = smap->sx + (i - SMAP_N / 2) * SMAP_STEP, z = 8 + (smap->row - SMAP_N / 2) * SMAP_STEP;
             int h = gen_surface(A.new_seed, gen, x, z), up = smap->row ? smap->h[i] : h;
             uint16_t c;
-            if (h <= SEA_LEVEL) c = shade(COL(6, 11, 25), h < SEA_LEVEL - 8 ? -3 : h < SEA_LEVEL - 3 ? 0 : 3);
+            if (h <= SEA_OF(gen)) {
+                int ice = 0;
+                if (gen >= 12) gen_top(A.new_seed, gen, x, z, &ice);   /* 1.9.8: frozen seas, and what lies on them */
+                c = ice ? ice > 1 ? COL(29, 30, 31) : COL(18, 23, 30)
+                    : tone(COL(6, 11, 25), h < SEA_OF(gen) - 8 ? -3 : h < SEA_OF(gen) - 3 ? 0 : 3);
+            }
             else {
                 c = biome_col(gen_biome_at(A.new_seed, gen, x, z));
-                if (h > 96) c = shade(c, 3);
-                c = shade(c, h > up + 1 ? 2 : h < up - 1 ? -3 : 0);     /* lit from the north, as the map is */
+                if (h > SEA_OF(gen) + 33) c = tone(c, 3);
+                c = tone(c, h > up + 1 ? 2 : h < up - 1 ? -3 : 0);     /* lit from the north, as the map is */
             }
             smap->h[i] = (uint8_t)h;
             smap->c[smap->row * SMAP_N + i] = c;
@@ -4825,11 +4931,13 @@ static void new_screen(const Input *in, Canvas *top, Canvas *bot, int back)
     text(bot, x + 5, y + (h - 10) / 2, "Difficulty", COL(30, 30, 30), 1);
     A.new_diff = choose(bot, cx, full, y + 1, h - 2, diff, 4, A.new_diff);
     y += p;
-    row_bg(bot, x, y, ds ? w : side - x + 2, h);
-    text(bot, x + 5, y + (h - 10) / 2, "Terrain", COL(30, 30, 30), 1);
     v = terrain_list(terr, NULL);                       /* three names need the room beside the map in the narrow window */
-    A.new_terrain = choose(bot, v > 2 && side - cx < 130 ? x + 50 : cx, side, y + 1, h - 2, terr, v, A.new_terrain);
-    y += p;
+    if (v > 1) {                                        /* 1.9.8: no row while there is nothing to choose */
+        row_bg(bot, x, y, ds ? w : side - x + 2, h);
+        text(bot, x + 5, y + (h - 10) / 2, "Terrain", COL(30, 30, 30), 1);
+        A.new_terrain = choose(bot, v > 2 && side - cx < 130 ? x + 50 : cx, side, y + 1, h - 2, terr, v, A.new_terrain);
+        y += p;
+    }
     row_bg(bot, x, y, ds ? w : side - x + 2, h);
     text(bot, x + 5, y + (h - 10) / 2, "Seed", COL(30, 30, 30), 1);
     if (field(bot, cx, y + 1, side - cx - 30, h - 2, A.new_seed_txt, A.new_field == 2)) { if (ds) { type_open(TYPE_SEED, A.new_seed_txt); return; } A.new_field = 2; }
@@ -4889,7 +4997,7 @@ static void worlds_screen(Canvas *bot, int back)
         item_icon_at(bot, x + 5, y + 4, e->creative ? B_BRICK : I_IRON_PICK, 0);
         text(bot, x + 27, y + 2, e->title, on ? COL(31, 31, 22) : COL(31, 31, 31), 1);
         played_text(d, sizeof(d), e->played);
-        snprintf(b, sizeof(b), "%s%s%s", e->creative ? "Creative" : "Survival", d[0] ? ", " : "", d);
+        snprintf(b, sizeof(b), "%s%s%s", e->old ? "Older version" : e->creative ? "Creative" : "Survival", d[0] ? ", " : "", d);   /* 1.9.8 */
         text(bot, x + 27, y + 13, b, on ? COL(28, 28, 28) : COL(24, 25, 26), 1);
         if (hit) { sound_click(); open_world(e->name); return; }
         if (button(bot, x + w - 34, y, 34, 27, "...")) { pick_world(e->name); return; }
@@ -4914,7 +5022,8 @@ static void world_screen(Canvas *bot, int back)
     char seed[24], row[7][2][40];
     uint32_t b = A.winfo.bytes;
     const char *note = m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION ? "Made by a newer version: can't open"
-        : m->format > SAVE_FORMAT || m->data_version > DATA_VERSION ? "Saved by a newer version: read-only" : NULL;
+        : m->format > SAVE_FORMAT || m->data_version > DATA_VERSION ? "Saved by a newer version: read-only"
+        : m->data_version < DATA_OLDEST ? "From an older version: can't open" : NULL;   /* 1.9.8: kept as it is, not converted */
     label(bot, 7, m->name[0] ? m->name : A.wfolder, COL(31, 31, 31));
     u64_text(seed, m->seed);
     snprintf(row[0][0], 40, "Mode"); snprintf(row[0][1], 40, "%s", m->creative ? "Creative" : "Survival");
@@ -4932,7 +5041,7 @@ static void world_screen(Canvas *bot, int back)
         text(bot, x + lw - 5 - text_w(row[i][1], 1), 27 + i * 19, row[i][1], COL(30, 30, 30), 1);
     }
     if (note) label(bot, 156, note, COL(31, 28, 12));
-    if (button_lit(bot, bx, 24, 88, 40, "Play", 1)) { open_world(A.wfolder); return; }
+    if (m->data_version >= DATA_OLDEST && button_lit(bot, bx, 24, 88, 40, "Play", 1)) { open_world(A.wfolder); return; }
     if (button(bot, bx, 68, 88, 28, "Rename")) { type_open(TYPE_RENAME, m->name); return; }
     if (button(bot, bx, 100, 88, 28, "Delete")) { set_state(ST_DELETE); return; }
     if (m->limited && !note && button(bot, bx, 132, 88, 22, "Unlimited")) { set_state(ST_UNLIMIT); return; }   /* 1.2.3 */
@@ -5474,7 +5583,8 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     }
 
     case ST_PAUSE:
-        label(bot, 14, "Paused - world saved", COL(31, 31, 31));
+        snprintf(buf, sizeof(buf), "Paused in the %s - saved", realm_name(realm_of(fx_floor(A.sim.pl.x))));   /* 1.9.8 */
+        label(bot, 14, buf, COL(31, 31, 31));
         if (button(bot, BX, 30, BW, 24, "World settings")) { A.rules_back = ST_PAUSE; set_state(ST_RULES); }   /* 1.8.3: the difficulty is there now */
         if (button(bot, BX, 62, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);
         else if (button(bot, BX, 90, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
@@ -5590,10 +5700,10 @@ static void surroundings_frame(int32_t x, int32_t y, int32_t z, int sky, int net
     static int tick;
     static uint8_t lvl[6];
     static const int8_t DX[5] = { 0, 12, -12, 0, 0 }, DZ[5] = { 0, 0, 0, 12, -12 };
-    int k, add[6] = { 0 }, night = sky_dark(A.sim.time) >= 6, wet = 100 - A.rain_lvl;
+    int k, add[6] = { 0 }, night = sky_dark(A.sim.time) >= 6, wet = 100 - A.rain_lvl, sea = SEA_OF(A.w.gen);
     if (tick++ % 10) { sound_surroundings(lvl); return; }
     if (nether) { memset(lvl, 0, sizeof(lvl)); sound_surroundings(lvl); return; }
-    if (sky <= 3 && y < SEA_LEVEL + 8) {                /* under the ground */
+    if (sky <= 3 && y < sea + 8) {                /* under the ground */
         memset(lvl, 0, sizeof(lvl));
         lvl[5] = (uint8_t)(35 + sky * 18);
         sound_surroundings(lvl);
@@ -5610,9 +5720,9 @@ static void surroundings_frame(int32_t x, int32_t y, int32_t z, int sky, int net
         }
         if (base == BIOME_SWAMP) add[3] += night ? 70 : 30;
         else if (base == BIOME_RIVER) add[3] += night ? 20 : 0;
-        if ((base == BIOME_OCEAN || base == BIOME_BEACH) && y < SEA_LEVEL + 20) add[4] += 70;
+        if ((base == BIOME_OCEAN || base == BIOME_BEACH) && y < sea + 20) add[4] += 70;
     }
-    add[0] += y > 90 ? (y - 90) * 2 * 5 : 0;
+    add[0] += y > sea + 27 ? (y - sea - 27) * 2 * 5 : 0;
     for (k = 0; k < 6; k++) {
         int v = add[k] / 5;
         if (k == 1 || k == 2 || k == 3) v = v * wet / 100;   /* rain hushes the creatures */
@@ -5700,9 +5810,37 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     return alive;
 }
 
+/* 1.9.8: asleep. The eyes close on the room, open on the sky from above the land, where the moon, the stars and the
+ * clouds race past until the sun comes up, close again and open on the morning. In the Molten Realm there is no sky:
+ * they stay shut. The view is up and to the east, where the sun rises */
+#define EYES_MS 600
+static int sleep_scene(Scene *s, fx32 t)
+{
+    int at = A.sim.sleeping * 50 + (int)(t * 50 / FX_ONE), end = SLEEP_TICKS * 50, d;
+    if (at < EYES_MS || IN_NETHER(fx_floor(A.sim.pl.x))) { s->veil = at >= EYES_MS ? 256 : at * 256 / EYES_MS; return 0; }
+    if (A.sky_y == NO_TOP) {                            /* once a night: over the highest land there is around */
+        int sy;
+        int32_t top = fx_floor(A.sim.pl.y), px = floor_shift(fx_floor(A.sim.pl.x), 4), pz = floor_shift(fx_floor(A.sim.pl.z), 4), dx, dz;
+        for (dz = -A.w.radius; dz <= A.w.radius; dz++) for (dx = -A.w.radius; dx <= A.w.radius; dx++) {
+            const Column *c = world_column(&A.w, px + dx, pz + dz);
+            for (sy = c ? W_SY1(&A.w) - 1 : -1; c && sy >= W_SY0(&A.w) && sy * 16 + 16 > top; sy--)
+                if (c->sec[sy]->s.nonair) { top = sy * 16 + 16; break; }
+        }
+        A.sky_y = top + 4 < CLOUD_Y_OF(&A.w) - 34 ? CLOUD_Y_OF(&A.w) - 34 : top + 4;
+    }
+    s->ey = FXI(A.sky_y);
+    s->yaw = 0x4000; s->pitch = 4600;                   /* east, some 25 degrees up */
+    d = at - EYES_MS < end - at ? at - EYES_MS : end - at;
+    s->veil = d >= EYES_MS / 2 ? 0 : 256 - d * 256 / (EYES_MS / 2);
+    if (s->veil < 0) s->veil = 0;
+    return 1;
+}
+
 void app_scene(Scene *s)
 {
     fx32 t;
+    int sky = 0;
+    uint32_t now = A.sim.time;
     memset(s, 0, sizeof(*s));
     if (A.state != ST_GAME && pano_app_scene(s)) return;
     t = A.tick_acc * FX_ONE / 50;
@@ -5714,6 +5852,12 @@ void app_scene(Scene *s)
     s->ez = A.pz + fx_mul(A.sim.pl.z - A.pz, t);
     s->yaw = A.sim.pl.yaw;
     s->pitch = A.sim.pl.pitch;
+    if (A.asleep) {                                     /* 1.9.8: the hours glide by between the ticks too */
+        uint32_t to = sim_sleep_end(&A.sim);
+        int left = SLEEP_TICKS + 1 - A.sim.sleeping;
+        sky = sleep_scene(s, t);
+        if (to > now && left > 0) now += (uint32_t)((uint64_t)((to - now) / (uint32_t)left) * (uint32_t)t / FX_ONE);
+    } else if (A.wake_ms > 0) s->veil = A.wake_ms * 256 / WAKE_MS;
     {
         RayHit r = player_raycast(&A.w, &A.sim.pl);
         s->has_target = r.hit;
@@ -5728,8 +5872,9 @@ void app_scene(Scene *s)
     }
     s->underground = !(world_light(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez)) >> 4);
     s->in_water = BLOCKS[world_get(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez))].liquid;   /* 1 water, 2 lava */
+    if (sky) s->underground = s->in_water = 0;
     s->nether = IN_NETHER(fx_floor(A.sim.pl.x));
-    s->dark = s->nether ? -5 : sky_dark(A.sim.time);    /* 0.7: no sky there, but never pitch black */
+    s->dark = s->nether ? -5 : sky_dark(now);    /* 0.7: no sky there, but never pitch black */
     s->rain = s->nether ? 0 : A.rain_lvl;             /* 0.9: the weather, faded */
     s->thunder = s->nether ? 0 : (A.thunder_lvl < s->rain ? A.thunder_lvl : s->rain);
     if (s->rain) {                                      /* as sim_sky_dark, part way while it fades */
@@ -5743,7 +5888,7 @@ void app_scene(Scene *s)
     s->bolt = s->nether ? 0 : A.sim.bolt;
     s->bolt_x = A.sim.bolt_x; s->bolt_y = A.sim.bolt_y; s->bolt_z = A.sim.bolt_z;
     s->ms = (uint32_t)A.ms_total;
-    s->time = A.sim.time;                               /* 0.9.6: the sky */
+    s->time = now;                                      /* 0.9.6: the sky */
     s->tick_part = t > FX_ONE - 1 ? FX_ONE - 1 : t < 0 ? 0 : t;
     s->clouds = A.p.is_ds ? A.clouds != 0 : A.clouds;   /* 1.8: the DSi's can be off */
     s->mipmaps = !A.p.is_ds && A.mipmaps;               /* 1.3.2 */
@@ -5769,7 +5914,7 @@ void app_scene(Scene *s)
     if (A.spy && !A.p.is_ds) s->fov = 10;              /* 1.3: a spyglass (the Zoom key gives a quarter of the view) */
     if (!A.p.is_ds && !A.zoomed) s->fov += s->fov * A.fov_kick / 1000;   /* 0.9.4: up to a tenth wider while sprinting */
     if (A.sneak_now) s->ey -= 328;   /* 0.9.4: the eye dips 0.08 while sneaking, as in Beta */
-    if (A.bobbing && A.bob_amp) {                       /* 0.9.4: view bobbing, Beta's: a step's dip and a sway side to side */
+    if (A.bobbing && A.bob_amp && !A.asleep) {                       /* 0.9.4: view bobbing, Beta's: a step's dip and a sway side to side */
         fx32 walk = A.bob_was + fx_mul(A.bob_walk - A.bob_was, t), amp = A.bob_amp;
         uint16_t ph = (uint16_t)(fx_mul(walk, 2458) * 8);   /* 0.6 of the way walked; half a turn a block */
         fx32 sw = fx_mul(fx_mul(fx_sin(ph), 205), amp), dip = fx_mul(fx_mul(fx_cos(ph), 410), amp);
@@ -5779,7 +5924,8 @@ void app_scene(Scene *s)
     }
     hand_scene(s);                                      /* 1.9.8: what it holds, and where it is */
     s->bright = A.bright;
-    s->show_hand = A.hand;
+    s->show_hand = A.hand && !A.asleep;
+    if (A.asleep) { s->has_target = 0; s->crack = 0; }
     if (A.state != ST_GAME) { s->show_hand = s->has_target = 0; s->veil = MENU_VEIL; }   /* 1.2: a menu lies over the world */
     world_cull(&A.w, fx_floor(s->ex), fx_floor(s->ey), fx_floor(s->ez));   /* 0.7.5: skip what solid ground hides */
 }

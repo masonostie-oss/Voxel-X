@@ -49,7 +49,7 @@ int sound_material(bid_t id)
         || b == B_SUGAR_CANE || b == B_FERN || b == B_VINE || b == B_LILY_PAD) return MAT_GRASS;   /* 1.5: vines and lily pads rustle */
     if (b == B_IRON_BLOCK || b == B_GOLD_BLOCK || b == B_DIAMOND_BLOCK || b == B_IRON_DOOR || b == B_SPAWNER
         || IS_RAIL(b) || b == B_COPPER_BLOCK || b == B_EMERALD_BLOCK || b == B_IRON_BARS) return MAT_METAL;   /* 1.3, 1.4 */
-    if (BLOCKS[id].tool == TOOL_AXE || b == B_TORCH || b == B_LADDER || b == B_PUMPKIN || b == B_JACK_O_LANTERN)
+    if (BLOCKS[id].tool == TOOL_SAW || b == B_TORCH || b == B_LADDER || b == B_PUMPKIN || b == B_JACK_O_LANTERN)
         return MAT_WOOD;
     return MAT_STONE;
 }

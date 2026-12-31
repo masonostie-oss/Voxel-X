@@ -6,9 +6,9 @@
  *
  * N(name, value, lowest, highest, unit, group, what it is). The units:
  *   SPEED   4096ths of a block a tick (20 ticks a second)     SHARE   4096ths, 4096 = all of it
- *   TICKS   20ths of a second                                 HEARTS  half hearts
+ *   TICKS   20ths of a second                                 HEARTS  points of health, 100 in all (before 1.9.8: half hearts)
  *   PLAIN   a plain number                                    ONE_IN  1 chance in this many
- *   TIRED   tiredness: HUNGER_COST of it is a point of food (half a drumstick)
+ *   TIRED   tiredness: HUNGER_COST of it is a point of food, of 100
  * A name stays the same for good: saved lists of changes go by it. SPDX-License-Identifier: MIT */
 #ifndef OV_NUMBERS_H
 #define OV_NUMBERS_H
@@ -29,25 +29,37 @@
     N(PL_FLY,            2048,  400, 12000, SPEED,  "Moving", "Flying speed") \
     N(PL_FLY_UP,         1434,  200,  8000, SPEED,  "Moving", "Flying up and down") \
     /* ---- food, health and what hurts (sim.c, rules.c) */ \
-    N(HUNGER_COST,       1000,  100, 10000, TIRED,  "Hunger and health", "Tiredness for a food point") \
-    N(WALK_TIRED,           2,    0,    50, TIRED,  "Hunger and health", "A tick of walking")          /* a point of food in 25 s */ \
-    N(SPRINT_TIRED,         8,    0,   100, TIRED,  "Hunger and health", "A tick of sprinting")        /* 1.1: was 7 in 0.9.4: a point in about 6 s */ \
+    N(HUNGER_COST,        200,   20,  2000, TIRED,  "Hunger and health", "Tiredness for a food point") \
+    N(WALK_TIRED,           2,    0,    50, TIRED,  "Hunger and health", "A tick of walking")          /* a point of food in 5 s */ \
+    N(SPRINT_TIRED,         8,    0,   100, TIRED,  "Hunger and health", "A tick of sprinting")        /* 1.1: was 7 in 0.9.4: a point in about 1.2 s */ \
     N(JUMP_TIRED,          50,    0,  1000, TIRED,  "Hunger and health", "A jump") \
     N(SPRINT_JUMP_TIRED,  200,    0,  1000, TIRED,  "Hunger and health", "A sprinting jump") \
     N(ATTACK_TIRED,        30,    0,  1000, TIRED,  "Hunger and health", "A hit on a creature") \
-    N(HEAL_TIRED,         300,    0,  5000, TIRED,  "Hunger and health", "Healing half a heart") \
-    N(HEAL_FOOD,           18,    1,    20, PLAIN,  "Hunger and health", "Food needed to heal") \
-    N(HEAL_EVERY,          80,    5,  1200, TICKS,  "Hunger and health", "Time to heal half a heart")  /* and to lose one, starving */ \
+    N(HEAL_TIRED,          60,    0,  1000, TIRED,  "Hunger and health", "Healing a point") \
+    N(HEAL_FOOD,           90,    1,   100, PLAIN,  "Hunger and health", "Food needed to heal") \
+    N(HEAL_EVERY,          16,    1,   240, TICKS,  "Hunger and health", "Time to heal a point") \
+    N(STARVE_EVERY,        80,    5,  1200, TICKS,  "Hunger and health", "Starving hurts every") \
+    N(STARVE_HURT,          5,    0,   100, HEARTS, "Hunger and health", "Starving, each time") \
+    N(SPRINT_FOOD,         30,    0,   100, PLAIN,  "Hunger and health", "More food than this to sprint") \
+    N(CAKE_FOOD,           15,    0,   100, PLAIN,  "Hunger and health", "A slice of cake") \
     N(FALL_SAFE,            3,    0,    60, PLAIN,  "Hunger and health", "Blocks you can fall unhurt") /* creatures too */ \
+    N(FALL_HURT,            5,    0,   100, HEARTS, "Hunger and health", "A fall, each block past that") \
     N(AIR_MAX,            300,   20,  1200, TICKS,  "Hunger and health", "Breath under water")         /* creatures too */ \
-    N(DROWN_HURT,           2,    0,    20, HEARTS, "Hunger and health", "Drowning, each second") \
-    N(LAVA_HURT,            4,    0,    20, HEARTS, "Hunger and health", "Lava, twice a second") \
+    N(DROWN_HURT,          10,    0,   100, HEARTS, "Hunger and health", "Drowning, each second") \
+    N(LAVA_HURT,           20,    0,   100, HEARTS, "Hunger and health", "Lava, twice a second") \
+    N(BURN_HURT,            5,    0,   100, HEARTS, "Hunger and health", "Burning, each second")             /* and standing in fire, twice */ \
+    N(PRICK_HURT,           5,    0,   100, HEARTS, "Hunger and health", "Cactus and thorns") \
+    N(CHOKE_HURT,           5,    0,   100, HEARTS, "Hunger and health", "Stuck in a block, twice a second") \
+    N(COLD_HURT,            5,    0,   100, HEARTS, "Hunger and health", "Freezing, every 2 seconds") \
+    N(BOLT_HURT,           25,    0,   200, HEARTS, "Hunger and health", "Struck by lightning") \
     /* ---- fighting (mob.c, fire.c) */ \
-    N(HAND_HURT,            1,    0,    40, HEARTS, "Fighting", "A bare hand") \
-    N(TOOL_HURT,            2,    0,    40, HEARTS, "Fighting", "A pickaxe, axe or shovel") \
-    N(SWORD_HURT,           3,    0,    40, HEARTS, "Fighting", "A sword, and 1 a level")              /* wood and gold 4, stone 5, iron 6, diamond 7 */ \
-    N(BOW_HURT,             6,    0,    60, HEARTS, "Fighting", "Your arrow") \
-    N(SKELETON_HURT,        3,    0,    40, HEARTS, "Fighting", "A skeleton's arrow") \
+    N(HAND_HURT,            5,    0,   200, HEARTS, "Fighting", "A bare hand") \
+    N(TOOL_HURT,           10,    0,   200, HEARTS, "Fighting", "A pickaxe, saw or shovel") \
+    N(SWORD_HURT,          15,    0,   200, HEARTS, "Fighting", "A sword, and more a level:") \
+    N(SWORD_STEP,           5,    0,    50, HEARTS, "Fighting", "A sword, each level")                 /* wood 20, copper 25, iron 30, tungsten 35, diamond 40 */ \
+    N(BOW_HURT,            30,    0,   200, HEARTS, "Fighting", "Your arrow") \
+    N(SKELETON_HURT,       15,    0,   100, HEARTS, "Fighting", "A skeleton's arrow") \
+    N(BLAST_HURT,          15,    0,   100, HEARTS, "Fighting", "A blast, each block nearer than its edge") \
     N(CREEPER_FUSE,        30,    1,   250, TICKS,  "Fighting", "Creeper: hiss to bang") \
     N(CREEPER_POWER,        3,    1,     8, PLAIN,  "Fighting", "Creeper: size of the blast")          /* a charged one: twice that */ \
     N(TNT_FUSE,            80,    1,   250, TICKS,  "Fighting", "TNT: lit to bang")                    /* 4 seconds, as in Beta */ \
@@ -59,8 +71,8 @@
     N(MONSTERS_MAX,         8,    0,    24, PLAIN,  "Creatures", "Monsters near you, most") \
     N(SQUID_MAX,            4,    0,    24, PLAIN,  "Creatures", "Squid near you, most") \
     N(GHASTS_MAX,           2,    0,     8, PLAIN,  "Creatures", "Ghasts near you, most") \
-    N(WOLF_HEALTH,         20,    1,   200, HEARTS, "Creatures", "A tame wolf's health") \
-    N(WOLF_HURT,            4,    0,    40, HEARTS, "Creatures", "A tame wolf's bite") \
+    N(WOLF_HEALTH,        100,    1,   250, HEARTS, "Creatures", "A tame wolf's health") \
+    N(WOLF_HURT,           20,    0,   200, HEARTS, "Creatures", "A tame wolf's bite") \
     /* ---- the world's own time (sim.c, fire.c, weather.c, redstone.c, portal.c, ride.c) */ \
     N(COOK_TICKS,         200,   10,  2400, TICKS,  "World", "A furnace cooks one thing") \
     N(DROP_AGE,          6000,  100, 60000, TICKS,  "World", "Dropped items vanish after")             /* 5 minutes */ \
@@ -86,30 +98,35 @@ enum { GAME_NUMBERS(N_) };
 #endif
 #undef N_
 
-/* M(name, health in half hearts, half its width, its height, walking speed (all three in 4096ths), attacks on sight, half
- * hearts a hit of its own costs, what it drops, at most how many), in the order of the MOB_ numbers in core.h */
+#define ELDER_HEALTH 200              /* 1.8.3: the Elder Vampire's (1.9.8: a name) */
+#define MOBS_VEHICLE_HEALTH 25        /* a boat's and a cart's, as in the table: five knocks with a bare hand */
+#define AMBUSH_HURT 5                 /* 1.8.2: the first hit of what wakes you outside, which never kills */
+
+/* M(name, health in points (1.9.8: the player has 100; a byte, so 255 at most), half its width, its height, walking speed (all three in 4096ths), attacks on sight, points
+ * a hit of its own costs, what it drops, at most how many), in the order of the MOB_ numbers in core.h */
 #define FROST_FULL 140                /* 1.7.6: ticks of cold before powder snow hurts (7 seconds) */
 #define MOB_NUMBERS(M) \
-    M("Pig",      10, 1843, 3686, 410, 0, 0, I_PORKCHOP,  2) \
-    M("Cow",      10, 1843, 5325, 410, 0, 0, I_LEATHER,   2) \
-    M("Sheep",     8, 1843, 5325, 410, 0, 0, B_WOOL,      1) \
-    M("Chicken",   4,  819, 2867, 380, 0, 0, I_FEATHER,   2) \
-    M("Zombie",   20, 1229, 7373, 470, 1, 3, I_SPOILED_MEAT, 2)   /* 1.8.3: our own spoiled meat, not feathers */ \
-    M("Skeleton", 20, 1229, 7373, 470, 1, 0, I_ARROW,     2) \
-    M("Creeper",  20, 1229, 6963, 450, 1, 0, I_GUNPOWDER, 2) \
-    M("Spider",   16, 1434, 2048, 650, 1, 2, I_STRING,    2)   /* 0.7.3: about a bee's size (Beta's was 1.4 wide, 0.9 tall) */ \
-    M("Squid",    10, 1638, 3891, 330, 0, 0, I_INK_SAC,   3)   /* 0.6.1 */ \
-    M("Wolf",      8, 1229, 3482, 520, 0, 2, 0,           0) \
-    M("Slime",    16, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2)   /* box and health for size 1; see mob_width */ \
-    M("Ghast",    10, 8192,16384, 260, 1, 0, I_GUNPOWDER, 2)   /* 0.7: the Nether */ \
-    M("Zombie Pigman", 20, 1229, 7373, 470, 0, 5, I_COOKED_PORKCHOP, 1)   /* leaves you be until one is hit */ \
-    M("Boat",      5, 3072, 2458,   0, 0, 0, I_BOAT,      1)   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */ \
-    M("Minecart",  5, 2007, 2867,   0, 0, 0, I_MINECART,  1)   /* 0.98 x 0.7 */ \
-    M("Mossback Stag", 10, 1843, 5734, 420, 0, 0, I_LEATHER, 2)   /* 1.7.6: a calm deer of the mushroom islands */ \
-    M("Vampire",  20, 1229, 7578, 540, 1, 4, I_FANG,      2)   /* 1.8.3: silent, quicker than a zombie, held back by light */ \
-    M("Bat",       6,  717, 1843, 500, 0, 0, 0,           0)   /* 1.8.4: out of the caves at dusk */ \
-    M("Frost Construct", 8, 1434, 7782, 410, 0, 0, I_SNOWBALL, 15)   /* 1.8.4: two snow blocks and a pumpkin; throws snowballs at monsters */
+    M("Pig",      50, 1843, 3686, 410, 0, 0, I_PORKCHOP,  2) \
+    M("Cow",      50, 1843, 5325, 410, 0, 0, I_LEATHER,   2) \
+    M("Sheep",     40, 1843, 5325, 410, 0, 0, B_WOOL,      1) \
+    M("Chicken",   20,  819, 2867, 380, 0, 0, I_FEATHER,   2) \
+    M("Zombie",   100, 1229, 7373, 470, 1, 15, I_SPOILED_MEAT, 2)   /* 1.8.3: our own spoiled meat, not feathers */ \
+    M("Skeleton", 100, 1229, 7373, 470, 1, 0, I_ARROW,     2) \
+    M("Creeper",  100, 1229, 6963, 450, 1, 0, I_NITRE, 2) \
+    M("Spider",   80, 1434, 2048, 650, 1, 10, I_STRING,    2)   /* 0.7.3: about a bee's size (Beta's was 1.4 wide, 0.9 tall) */ \
+    M("Squid",    50, 1638, 3891, 330, 0, 0, I_INK_SAC,   3)   /* 0.6.1 */ \
+    M("Wolf",      40, 1229, 3482, 520, 0, 10, 0,           0) \
+    M("Slime",    80, 1229, 2458, 480, 1, 0, I_SLIMEBALL, 2)   /* box and health for size 1; see mob_width */ \
+    M("Ghast",    50, 8192,16384, 260, 1, 0, I_NITRE, 2)   /* 0.7: the Nether */ \
+    M("Zombie Pigman", 100, 1229, 7373, 470, 0, 25, I_COOKED_PORKCHOP, 1)   /* leaves you be until one is hit */ \
+    M("Boat",      25, 3072, 2458,   0, 0, 0, I_BOAT,      1)   /* 0.9: Beta's 1.5 x 0.6; health counts hits (ride.c drops) */ \
+    M("Minecart",  25, 2007, 2867,   0, 0, 0, I_MINECART,  1)   /* 0.98 x 0.7 */ \
+    M("Mossback Stag", 50, 1843, 5734, 420, 0, 0, I_LEATHER, 2)   /* 1.7.6: a calm deer of the mushroom islands */ \
+    M("Vampire",  100, 1229, 7578, 540, 1, 20, I_FANG,      2)   /* 1.8.3: silent, quicker than a zombie, held back by light */ \
+    M("Bat",       30,  717, 1843, 500, 0, 0, 0,           0)   /* 1.8.4: out of the caves at dusk */ \
+    M("Frost Construct", 40, 1434, 7782, 410, 0, 0, I_SNOWBALL, 15)   /* 1.8.4: two snow blocks and a pumpkin; throws snowballs at monsters */
 
-/* armor points of a whole helmet, chestplate, leggings and boots: each takes a 25th off a hit */
-#define ARMOR_NUMBERS { 3, 8, 6, 3 }
+/* armor points of a whole helmet, chestplate, leggings and boots, 100 in all: each takes a 125th off a hit, so 100 takes
+ * off 80 % (1.9.8: were 20 points of a 25th) */
+#define ARMOR_NUMBERS { 15, 40, 30, 15 }
 #endif

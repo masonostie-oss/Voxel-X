@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT */
 #include "core.h"
 #include <string.h>
+#define GLOW_LV(e) ((e) == 3 ? 6 : 15)   /* 1.9.8: how bright a glowing block itself is drawn: ruby ore (3) only dimly */
 
 void mesh_free(World *w, SecSlot *s)
 {
@@ -201,7 +202,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
         bi = &BLOCKS[blk[p]];
         sh = &SHAPES[bi->shape];
         l = lit[p];
-        if (bi->emit) l |= 15;
+        if (bi->emit) l |= GLOW_LV(bi->emit);
         if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
         cell[0] = x; cell[1] = y; cell[2] = z;
         run = 1;
@@ -285,7 +286,7 @@ static void shaped_pass(World *w, SecSlot *s, const bid_t *blk, const uint8_t *l
                     /* 0.8.1: a whole cube drawn as a shape (spruce planks, ore blocks) holds no light of its own;
                      * each face takes the light of the cell it faces, as plain cubes do, or it draws black */
                     uint8_t fl = lit[p + STRIDE[a[0]] * SIGN[f]];
-                    if (bi->emit) fl |= 15;
+                    if (bi->emit) fl |= GLOW_LV(bi->emit);
                     if (w->lean_mesh) fl = (uint8_t)(lean_level(fl >> 4) << 4 | lean_level(fl & 15));
                     q.light = fl;
                 }
@@ -816,7 +817,7 @@ void mesh_section(World *w, Column *c, int sy)
                     if (bi->liquid == LIQ_WATER && f != 2 && BLOCKS[n].solid) continue;   /* water sides only show against open space */
                     tex = bi->tex[f];
                     l = lit[p + sn];              /* sky << 4 | block: the renderer dims the sky part at night */
-                    if (bi->emit) l |= 15;
+                    if (bi->emit) l |= GLOW_LV(bi->emit);
                     if (w->lean_mesh) l = (uint8_t)(lean_level(l >> 4) << 4 | lean_level(l & 15));
                     mask[v][u] = 0x40000u | (uint32_t)l << 9 | tex;
                     rows[v] |= (uint16_t)(1u << u);

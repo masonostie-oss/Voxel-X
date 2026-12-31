@@ -16,7 +16,7 @@ int rules_monster(int kind)
         || kind == MOB_SLIME || kind == MOB_GHAST || kind == MOB_PIGMAN;
 }
 
-/* Beta scales a monster's hit (its arrow and a creeper's blast too) by the difficulty: none on Peaceful, half and one
+/* Beta scales a monster's hit (its arrow and a creeper's blast too) by the difficulty: none on Peaceful, half and 5
  * on Easy (never more than the hit), as it is on Normal, half again on Hard. Wolves, falls, fire and the rest stay
  * as they are */
 int rules_damage(const Sim *s, int dmg, int cause)
@@ -25,7 +25,7 @@ int rules_damage(const Sim *s, int dmg, int cause)
         || (cause >= HURT_MOB && cause < HURT_MOB + MOB_KINDS && rules_monster(cause - HURT_MOB));
     if (!monster || d == DIFF_NORMAL) return dmg;
     if (d == DIFF_PEACEFUL) return 0;
-    if (d == DIFF_EASY) return dmg / 2 + 1 < dmg ? dmg / 2 + 1 : dmg;
+    if (d == DIFF_EASY) return dmg / 2 + 5 < dmg ? dmg / 2 + 5 : dmg;
     return dmg * 3 / 2;
 }
 
@@ -35,28 +35,37 @@ int rules_armor_guards(int cause) { return cause != HURT_STARVE; }
 int rules_sleep_ambush(const Sim *s) { return s->rules[RULE_AMBUSH] != 0; }   /* 1.8.3: a World setting */
 const uint8_t RULE_START[RULE_N] = { 1, 0, 1, 1, 1, 1, 1 };
 
-/* starving stops at 5 hearts on Easy and half a heart on Normal (as before 0.9.7), and can kill on Hard */
+/* starving stops at half your health on Easy and 5 of 100 on Normal (as before 0.9.7), and can kill on Hard */
 int rules_starve_floor(const Sim *s)
 {
     int d = sim_difficulty(s);
-    return d == DIFF_HARD ? 0 : d == DIFF_NORMAL ? 1 : HEALTH_MAX / 2;
+    return d == DIFF_HARD ? 0 : d == DIFF_NORMAL ? STARVE_HURT : HEALTH_MAX / 2;
 }
 
-/* Peaceful: half a heart back every second, as in Beta, and the food bar never runs down (it fills back up, a point
- * a second, so a starving player who turns on Peaceful is fed) */
+/* Peaceful: 5 health back every second, as in Beta (1.9.8: a point at a time), and the food bar never runs down (it
+ * fills back up as fast, so a starving player who turns on Peaceful is fed) */
 void rules_player_tick(Sim *s)
 {
     if (sim_difficulty(s) != DIFF_PEACEFUL) return;
     s->tired = 0;
-    if (s->ticks % 20) return;
+    if (s->ticks % 4) return;
     if (s->health && s->health < HEALTH_MAX) s->health++;
     if (s->food < FOOD_MAX) s->food++;
 }
 
+/* 1.9.8: what a fall of d hurts, the player and creatures alike: smooth, so a slab's height counts for half a block */
+int rules_fall(fx32 d)
+{
+    fx32 past = d - FXI(FALL_SAFE);
+    if (past <= 0) return 0;
+    if (past > FXI(400)) past = FXI(400);
+    return (int)(((int64_t)past * FALL_HURT + FX_ONE / 2) >> 12);
+}
+
 /* ---- creatures: falls and drowning ----
  * After a creature's move (y0: its height before). A head under water uses up its breath (15 seconds, as the
- * player's), then hurts 1 heart a second; squid, ghasts and vehicles never drown. falls: it takes Beta's fall damage,
- * a half heart for each block past 3 (not chickens, which flap, nor slimes, ghasts or squid, as in Beta). Only
+ * player's), then hurts DROWN_HURT a second; squid, ghasts and vehicles never drown. falls: it takes Beta's fall damage,
+ * FALL_HURT for each block past 3 (not chickens, which flap, nor slimes, ghasts or squid, as in Beta). Only
  * creatures in the 3 x 3 columns tick, so far ones cost nothing */
 void rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls)
 {
@@ -73,7 +82,7 @@ void rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls)
     if (m->b.on_ground) {
         fx32 d = s->mob_fall[i];
         s->mob_fall[i] = 0;
-        if (d > FXI(FALL_SAFE)) mob_hurt_env(s, m, fx_floor(d - FXI(FALL_SAFE) + FX_ONE - 1));
+        if (d > FXI(FALL_SAFE)) mob_hurt_env(s, m, rules_fall(d));
     }
 }
 

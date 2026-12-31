@@ -344,7 +344,7 @@ int save_create(Save *s, const char *dir, const WorldMeta *m)
     join(path, dir, "level.oww");
     remove(path);
     /* 1.6.2: a new world on the newest terrain is tall, y -96 to 287; older terrains keep 0 to 127 */
-    if (!t.height && t.gen_version >= GEN_TALL) { t.min_y = TALL_Y0; t.height = TALL_HEIGHT; }
+    if (!t.height && t.gen_version >= GEN_TALL) { t.min_y = Y0_OF(t.gen_version); t.height = HEIGHT_OF(t.gen_version); }   /* 1.9.8: by its terrain */
     if (!write_meta(dir, &t)) return 0;
     save_clear(s);
     snprintf(s->dir, sizeof(s->dir), "%s", dir);
@@ -535,7 +535,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += park_write(pk, o + n);                     /* 1.8.1: the creatures waiting far away */
         int nk = 0;
         for (i = 0; i < MOB_MAX; i++) nk += sim->mob[i].health != 0;
-        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = (uint8_t)(45 + nk);   /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings;
+        o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = (uint8_t)(49 + nk);   /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings;
                                                         * 1.8.4: the grave, then each kept creature's own slot */
         o[n + 3] = sim->sleeping; o[n + 4] = sim->spawn_fire; o[n + 5] = sim->ambush;
         ow_w16(o + n + 6, sim->soft_hit);
@@ -547,6 +547,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         o[n + 47] = (uint8_t)nk;
         for (i = 0, nk = 0; i < MOB_MAX; i++) if (sim->mob[i].health) o[n + 48 + nk++] = (uint8_t)i;
         n += 48 + nk;
+        ow_w32(o + n, sim->sleep_from);                 /* 1.9.8 */
+        n += 4;
     }
     return n;
 }
@@ -733,7 +735,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                             o += 3;
                             if (o + 1 <= len) {         /* 0.7.1: armor */
                                 if (!parse_slots(p, len, &o, sim->armor, ARMOR_N, names, (int)nn) || o + 1 > len) return 0;
-                                sim->armor_carry = (uint8_t)(p[o++] % 25);
+                                sim->armor_carry = (uint8_t)(p[o++] % 125);
                                 if (o + 13 <= len) {    /* 0.8: the bed */
                                     sim->has_bed = p[o] ? 1 : 0;
                                     sim->bed_x = (int32_t)ow_r32(p + o + 1); sim->bed_y = (int32_t)ow_r32(p + o + 5);
@@ -803,7 +805,8 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                                 sim->grave_x = (int32_t)ow_r32(q3 + 20); sim->grave_y = (int32_t)ow_r32(q3 + 24); sim->grave_z = (int32_t)ow_r32(q3 + 28);
                                                                                 sim->stood_x = (int32_t)ow_r32(q3 + 32); sim->stood_y = (int32_t)ow_r32(q3 + 36); sim->stood_z = (int32_t)ow_r32(q3 + 40);
                                                                             }
-                                                                            if (p[pq + pn + 2] >= 45 && p[pq + pn + 2] == 45 + q3[44]) mob_slots(sim, q3 + 45, q3[44]);   /* 1.8.4 */
+                                                                            if (p[pq + pn + 2] >= 45 && p[pq + pn + 2] >= 45 + q3[44]) mob_slots(sim, q3 + 45, q3[44]);   /* 1.8.4 */
+                                                                            if (p[pq + pn + 2] >= 49 && p[pq + pn + 2] == 49 + q3[44]) sim->sleep_from = ow_r32(q3 + 45 + q3[44]);   /* 1.9.8 */
                                                                         }
                                                                     }
                                                                 }
@@ -882,9 +885,10 @@ int save_open(Save *s, const char *dir)
     if (!save_read_meta(dir, &s->meta) || !secs_setup(s)) return 0;
     m = &s->meta;
     if (m->min_reader > SAVE_FORMAT || m->gen_version > GEN_VERSION) { s->too_new = 1; return 0; }
+    if (m->data_version < DATA_OLDEST) { s->too_old = 1; return 0; }   /* 1.9.8: nothing of it is changed */
     if (m->gen_version < 1) return 0;
     if (m->format > SAVE_FORMAT || m->data_version > DATA_VERSION
-        || !((m->height == WORLD_H && m->min_y == 0) || (m->height == TALL_HEIGHT && m->min_y == TALL_Y0)))   /* 1.6.2: tall worlds */
+        || !((m->height == WORLD_H && m->min_y == 0) || ((m->height == TALL_HEIGHT || m->height == HEIGHT_OF(12)) && m->min_y == TALL_Y0)))   /* 1.6.2: tall worlds */
         s->readonly = 1;                                /* readable, but never overwrite what we do not fully understand */
 
     join(level, dir, "level.oww");

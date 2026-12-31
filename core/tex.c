@@ -105,7 +105,7 @@ static uint16_t cobble_px(int t, int x, int y, const uint8_t *k, int moss)
 }
 
 /* ---- ores: stone with lumps of the ore, each lit at its top left and shadowed at its lower right ---- */
-static const int8_t ORE_AT[9][6][3] = {                                 /* x, y and shape of each lump */
+static const int8_t ORE_AT[11][6][3] = {                                 /* x, y and shape of each lump */
     { { 1, 1, 0 }, { 9, 0, 1 }, { 5, 6, 2 }, { 12, 7, 0 }, { 0, 11, 1 }, { 8, 12, 2 } },   /* coal */
     { { 2, 1, 1 }, { 10, 3, 3 }, { 6, 7, 2 }, { 0, 9, 3 }, { 11, 11, 1 }, { 0, 0, 9 } },   /* iron */
     { { 1, 2, 3 }, { 9, 1, 1 }, { 5, 8, 3 }, { 12, 8, 2 }, { 1, 12, 1 }, { 0, 0, 9 } },   /* gold */
@@ -114,8 +114,10 @@ static const int8_t ORE_AT[9][6][3] = {                                 /* x, y 
     { { 2, 1, 4 }, { 9, 2, 1 }, { 13, 8, 4 }, { 5, 7, 2 }, { 0, 12, 3 }, { 8, 12, 4 } },   /* redstone */
     { { 1, 0, 2 }, { 9, 1, 0 }, { 4, 6, 1 }, { 12, 7, 3 }, { 1, 11, 0 }, { 8, 12, 2 } },  /* 1.3: copper */
     { { 3, 1, 4 }, { 11, 3, 3 }, { 6, 9, 4 }, { 0, 0, 9 }, { 0, 0, 9 }, { 0, 0, 9 } },    /* emerald: three small crystals */
-    { { 0, 1, 1 }, { 7, 0, 0 }, { 12, 4, 2 }, { 3, 6, 0 }, { 9, 9, 1 }, { 2, 12, 2 } } }; /* nitre: a pale crust */
-static const uint8_t ORE_COL[9][3][3] = {                              /* light, body, dark */
+    { { 0, 1, 1 }, { 7, 0, 0 }, { 12, 4, 2 }, { 3, 6, 0 }, { 9, 9, 1 }, { 2, 12, 2 } }, /* nitre: a pale crust */
+    { { 2, 2, 4 }, { 11, 1, 4 }, { 7, 6, 3 }, { 1, 10, 4 }, { 12, 11, 4 }, { 0, 0, 9 } },   /* 1.9.8: ruby: small cut stones */
+    { { 0, 1, 2 }, { 8, 1, 1 }, { 11, 6, 0 }, { 3, 7, 1 }, { 9, 12, 2 }, { 0, 12, 3 } } };  /* tungsten: heavy crooked lumps */
+static const uint8_t ORE_COL[11][3][3] = {                              /* light, body, dark */
     { { 100, 100, 108 }, { 46, 46, 50 }, { 18, 18, 20 } },
     { { 242, 216, 192 }, { 214, 172, 140 }, { 150, 104, 80 } },
     { { 255, 250, 170 }, { 248, 210, 52 }, { 184, 130, 14 } },
@@ -124,7 +126,9 @@ static const uint8_t ORE_COL[9][3][3] = {                              /* light,
     { { 255, 124, 112 }, { 216, 24, 20 }, { 126, 8, 8 } },
     { { 240, 160, 110 }, { 196, 104, 66 }, { 82, 150, 120 } },           /* 1.3: copper, its dark edge gone green */
     { { 170, 255, 190 }, { 40, 200, 90 }, { 10, 110, 50 } },
-    { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } } };
+    { { 252, 250, 238 }, { 226, 220, 200 }, { 168, 160, 140 } },
+    { { 255, 130, 150 }, { 224, 26, 66 }, { 130, 4, 34 } },              /* 1.9.8: ruby, pinker than Spark's red; tungsten, a cold blue steel */
+    { { 214, 226, 240 }, { 140, 156, 180 }, { 44, 52, 74 } } };
 /* lump shapes, as bits of a 4x3 box (bit = row * 4 + col): a round lump, two crooked ones, a small one, a cross */
 static const uint16_t LUMP[5] = { 0x6F6, 0x673, 0xE72, 0x073, 0x272 };
 static uint16_t new_stone_px(int t, int x, int y);
@@ -136,7 +140,8 @@ static void ore_tex(int t, uint16_t out[256])
                                   T_COPPER_ORE, T_EMERALD_ORE, T_NITRE_ORE };
     uint8_t m[256];
     int o = 0, i, x, y, sh9 = t >= T_SHALE_ORE && t < T_SHALE_ORE + 9;
-    if (sh9) o = t - T_SHALE_ORE;                       /* 1.6.3: the same dots over shale */
+    if (t >= T_RUBY_ORE) { o = 9 + t - T_RUBY_ORE; sh9 = 1; }   /* 1.9.8 */
+    else if (sh9) o = t - T_SHALE_ORE;                       /* 1.6.3: the same dots over shale */
     else while (OF[o] != t) o++;
     memset(m, 0, sizeof(m));
     for (i = 0; i < 6; i++) {
@@ -155,7 +160,7 @@ static void ore_tex(int t, uint16_t out[256])
         else if (!up || !lf) c = (!dn || !rt) ? tonek(k[1], 0) : speck(t, x, y, k[0][0], k[0][1], k[0][2], 4);
         else if (!dn || !rt) c = tonek(k[2], 0);
         else c = speck(t, x, y, k[1][0], k[1][1], k[1][2], 6);
-        if ((o == 3 || o == 7) && m[y * 16 + x] && up && lf && dn && rt) c = o == 3 ? rgb(250, 255, 255) : rgb(220, 255, 230);   /* a sparkle */
+        if ((o == 3 || o == 7 || o == 9) && m[y * 16 + x] && up && lf && dn && rt) c = o == 3 ? rgb(250, 255, 255) : o == 9 ? rgb(255, 214, 222) : rgb(220, 255, 230);   /* a sparkle */
         out[y * 16 + x] = c;
     }
 }
@@ -1040,7 +1045,8 @@ void tex_generate(int t, uint16_t out[256])
 {
     int x, y;
     if (t == T_COAL_ORE || t == T_IRON_ORE || t == T_GOLD_ORE || t == T_DIAMOND_ORE || t == T_LAPIS_ORE || t == T_REDSTONE_ORE
-        || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE || (t >= T_SHALE_ORE && t < T_SHALE_ORE + 9)) {
+        || t == T_COPPER_ORE || t == T_EMERALD_ORE || t == T_NITRE_ORE || (t >= T_SHALE_ORE && t < T_SHALE_ORE + 9)
+        || t == T_RUBY_ORE || t == T_TUNGSTEN_ORE) {
         ore_tex(t, out);
         return;
     }
@@ -1705,22 +1711,19 @@ static void tool_icon(int tool, const uint8_t k[3][3], uint16_t out[256])
             if (d >= 230 && d < 420 && dx > 0 && dy < 0) c = d >= 350 ? L : d < 284 ? D : M;
             if ((x == 4 && y == 1) || (x == 13 && y == 10)) c = D;       /* its points */
         } break;
-        case TOOL_AXE: {                                                  /* a broad blade on one side, a poll on the other */
-            static const char *const AXE[8] = { "................", ".......LLMMD....", ".....LLLMMMMD...", "....LLMMMMMMhH..",
-                                                "....LMMMMMDhH...", "....LMMMD.hH....", ".....LD..hH.....", "........hH......" };
-            char ch = y < 8 ? AXE[y][x] : '.';
-            if (ch == 'L') c = L; else if (ch == 'M') c = M; else if (ch == 'D') c = D;
+        case TOOL_SAW: {                                                  /* 1.9.8: a broad blade off the handle, its teeth along the lower edge */
+            static const char *const SAW[16] = {
+                "................", "............hh..", "...........hHh..", "..........hH.h..", ".........LhHhh..", "........LMMhH...",
+                ".......LMMMMD...", "......LMMMMD....", ".....LMMMMDd....", "....LMMMMD.D....", "...LMMMMDd......", "..LMMMMD.D......",
+                "..MMMMDd........", "..DMMD.D........", "...Dd...........", "................" };
+            char ch = SAW[x][y];                         /* turned so the grip is at the lower left, in the hand */
+            c = ch == 'L' ? L : ch == 'M' ? M : ch == 'D' || ch == 'd' ? D : ch == 'h' ? h : ch == 'H' ? H : 0;
         } break;
         case TOOL_SHOVEL: {                                               /* a rounded spade at the end */
             int a = 2 * w - 31, lim = 7 - (u > 10 ? 2 * (u - 10) : 0);
             if (u >= 5 && u <= 13 && (a < 0 ? -a : a) <= lim) c = w <= 13 ? L : w >= 18 ? D : M;
             if (u == 5 && c != 0 && (w < 14 || w > 17)) c = D;
         } break;
-        case TOOL_HOE:                                                    /* a flat blade across the top, its edge turned down */
-            if (y >= 2 && y <= 3 && x >= 5 && x <= 13) c = y == 2 ? L : M;
-            if (y == 4 && x >= 5 && x <= 6) c = D;
-            if (y == 3 && x == 13) c = D;
-            break;
         case TOOL_SWORD:                                                  /* a broad blade, a guard, a grip and a pommel */
             if (w >= 14 && w <= 17 && u >= -3 && u <= 11) c = w == 14 ? L : w == 17 ? D : M;
             if (u == 12 && (w == 14 || w == 16)) c = w == 14 ? L : M;
@@ -1767,17 +1770,29 @@ static const char *const LUMP16[16] = {
     ".dmmmmmmmmLmmd..", ".dmmLmmmmmmmmmd.", "..dmmmmmLmmmmd..", "..ddmmmmmmmmd...",
     "....ddmmmmdd....", "......dddd......", "................", "................" };
 
-static const uint8_t TOOL_MAT[5][3][3] = {
+static const uint8_t TOOL_MAT[5][3][3] = {               /* by TIER_* - 1. 1.9.8: plain recolours for now, their own drawings come with the art */
     { { 196, 158, 100 }, { 160, 122, 74 }, { 104, 76, 42 } },        /* wood */
-    { { 156, 156, 160 }, { 112, 112, 116 }, { 62, 62, 66 } },        /* stone */
+    { { 255, 196, 150 }, { 212, 120, 78 }, { 128, 62, 38 } },        /* copper */
     { { 248, 248, 252 }, { 208, 208, 214 }, { 128, 128, 136 } },     /* iron */
-    { { 222, 255, 252 }, { 96, 228, 220 }, { 28, 140, 142 } },       /* diamond */
-    { { 255, 248, 160 }, { 244, 206, 52 }, { 170, 126, 14 } } };     /* gold */
-#define TIERED(t) ((t)->tool == TOOL_PICK || (t)->tool == TOOL_AXE || (t)->tool == TOOL_SHOVEL || (t)->tool == TOOL_SWORD || (t)->tool == TOOL_HOE)
-static int tool_mat(item_t it, const ItemInfo *t)
+    { { 176, 192, 220 }, { 104, 120, 150 }, { 44, 52, 74 } },        /* tungsten */
+    { { 222, 255, 252 }, { 96, 228, 220 }, { 28, 140, 142 } } };     /* diamond */
+#define TIERED(t) ((t)->tool == TOOL_PICK || (t)->tool == TOOL_SAW || (t)->tool == TOOL_SHOVEL || (t)->tool == TOOL_SWORD)
+static int tool_mat(const ItemInfo *t) { return t->tier >= 1 && t->tier <= 5 ? t->tier - 1 : 0; }
+
+/* 1.9.8: a piece of armor's colour. Copper goes from bright to green as it wears (stage 0 new .. 3 nearly gone) */
+int copper_stage(const Slot *k)
 {
-    if ((it >= I_GOLD_PICK && it <= I_GOLD_SWORD) || it == I_GOLD_HOE) return 4;
-    return t->tier >= 1 && t->tier <= 4 ? t->tier - 1 : 0;
+    const ItemInfo *t = k->count ? item_info(k->item) : NULL;
+    if (!t || !t->uses || k->item < I_COPPER_HELMET || k->item > I_COPPER_BOOTS) return 0;
+    return k->used >= t->uses ? 3 : k->used * 4 / t->uses;
+}
+void armor_rgb(item_t it, int stage, uint8_t rgb[3])
+{
+    static const uint8_t C[7][3] = { { 160, 92, 50 }, { 176, 136, 82 }, { 214, 122, 80 }, { 220, 220, 226 }, { 104, 120, 150 }, { 110, 230, 226 }, { 246, 214, 60 } };
+    static const uint8_t AGED[3][3] = { { 186, 134, 96 }, { 134, 160, 122 }, { 92, 178, 148 } };
+    const uint8_t *c = C[it == I_GOLD_CROWN ? 6 : it >= I_LEATHER_HELMET && it <= I_DIAMOND_BOOTS ? (it - I_LEATHER_HELMET) / 4 : 3];
+    if (stage > 0 && it >= I_COPPER_HELMET && it <= I_COPPER_BOOTS) c = AGED[stage > 3 ? 2 : stage - 1];
+    rgb[0] = c[0]; rgb[1] = c[1]; rgb[2] = c[2];
 }
 
 /* 1.6.4: a worn-out tool: the handle and a nub of its head, in the head's colour; anything else worn out (a bow,
@@ -1788,7 +1803,7 @@ void item_stub_icon(item_t it, uint16_t out[256])
     int x, y;
     if (!t || it < I_STICK) { memset(out, 0, 256 * sizeof(uint16_t)); return; }
     if (TIERED(t)) {
-        const uint8_t (*k)[3] = TOOL_MAT[tool_mat(it, t)];
+        const uint8_t (*k)[3] = TOOL_MAT[tool_mat(t)];
         uint16_t h = px(150, 112, 66), H = px(92, 66, 34);
         memset(out, 0, 256 * sizeof(uint16_t));
         for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
@@ -1809,6 +1824,35 @@ void item_stub_icon(item_t it, uint16_t out[256])
     }
 }
 
+/* 0.7.1: a helmet, chestplate, leggings or boots, in the material's colour (1.9.8: and wear: see armor_rgb) */
+void item_armor_icon(item_t it, int stage, uint16_t out[256])
+{
+    const ItemInfo *t = item_info(it);
+    int x, y, crown = it == I_GOLD_CROWN, wood = it >= I_WOOD_HELMET && it <= I_WOOD_BOOTS;
+    uint8_t c[3];
+    memset(out, 0, 256 * sizeof(uint16_t));
+    if (!t || t->tool != TOOL_ARMOR) return;
+    armor_rgb(it, stage, c);
+    for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
+        int on = 0;
+        if (crown) {                                    /* four points on a band, a red stone in the middle */
+            on = x >= 2 && x <= 13 && y >= 4 && y <= 12 && (y >= 8 || (x - 2) % 4 == 0 || ((x - 2) % 4 == 3 && x > 2) || (y >= 6 && (x - 2) % 4 != 1 + (y & 1)));
+            if (on) out[y * 16 + x] = (y == 9 || y == 10) && (x == 7 || x == 8) ? px(214, 40, 60) : tone(c[0], c[1], c[2], 0);
+            continue;
+        }
+        switch (t->tier) {
+        case 0: on = y >= 3 && y <= 10 && x >= 3 && x <= 12 && !(y >= 7 && x >= 5 && x <= 10) && !(y == 3 && (x == 3 || x == 12)); break;
+        case 1: on = y >= 2 && y <= 13 && x >= 2 && x <= 13 && !(y <= 3 && x >= 6 && x <= 9) && !(y >= 8 && (x <= 3 || x >= 12)); break;
+        case 2: on = y >= 2 && y <= 13 && x >= 3 && x <= 12 && !(y >= 5 && x >= 7 && x <= 8); break;
+        default: on = y >= 8 && y <= 13 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13)) && !(y < 11 && (x == 2 || x == 13)); break;
+        }
+        if (!on) continue;
+        if (wood && x % 4 == 3) out[y * 16 + x] = px(104, 76, 42);   /* plates strung side by side */
+        else out[y * 16 + x] = tone(c[0], c[1], c[2], 0);
+    }
+    edge_shade(out);
+}
+
 void item_icon(item_t it, uint16_t out[256])
 {
     const ItemInfo *t = item_info(it);
@@ -1817,27 +1861,10 @@ void item_icon(item_t it, uint16_t out[256])
     if (!t || it < I_STICK) return;
     if (dye_color(it) >= 0 && it != I_INK_SAC && it != I_LAPIS) { dye_icon(it, out); return; }   /* 0.8 */
     if (TIERED(t)) {
-        tool_icon(t->tool, TOOL_MAT[tool_mat(it, t)], out);
+        tool_icon(t->tool, TOOL_MAT[tool_mat(t)], out);
         return;
     }
-    if (t->tool == TOOL_ARMOR) {                          /* 0.7.1: a helmet, chestplate, leggings or boots, in the material's colour */
-        static const uint8_t COL[5][3] = { { 160, 92, 50 }, { 150, 150, 156 }, { 220, 220, 226 }, { 246, 214, 60 }, { 110, 230, 226 } };
-        int kind = (it - I_LEATHER_HELMET) / 4;
-        for (y = 0; y < 16; y++) for (x = 0; x < 16; x++) {
-            int on = 0;
-            switch (t->tier) {
-            case 0: on = y >= 3 && y <= 10 && x >= 3 && x <= 12 && !(y >= 7 && x >= 5 && x <= 10) && !(y == 3 && (x == 3 || x == 12)); break;
-            case 1: on = y >= 2 && y <= 13 && x >= 2 && x <= 13 && !(y <= 3 && x >= 6 && x <= 9) && !(y >= 8 && (x <= 3 || x >= 12)); break;
-            case 2: on = y >= 2 && y <= 13 && x >= 3 && x <= 12 && !(y >= 5 && x >= 7 && x <= 8); break;
-            default: on = y >= 8 && y <= 13 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13)) && !(y < 11 && (x == 2 || x == 13)); break;
-            }
-            if (!on) continue;
-            if (kind == 1 && (x + y) % 2) out[y * 16 + x] = px(90, 90, 96);   /* chain links */
-            else out[y * 16 + x] = tone(COL[kind][0], COL[kind][1], COL[kind][2], 0);
-        }
-        edge_shade(out);
-        return;
-    }
+    if (t->tool == TOOL_ARMOR) { item_armor_icon(it, 0, out); return; }
     switch (it) {                                       /* 0.9.6: pictures drawn from letters */
     case I_IRON_INGOT: case I_GOLD_INGOT: case I_BRICK: {
         uint16_t P[5];
@@ -1869,12 +1896,13 @@ void item_icon(item_t it, uint16_t out[256])
         }
         return;
     }
-    case I_RAW_IRON: case I_RAW_GOLD: case I_RAW_COPPER: case I_NITRE: {   /* 1.3: rough lumps, and a crumbly white crust */
-        static const uint8_t K[4][3][3] = { { { 236, 214, 196 }, { 196, 166, 140 }, { 120, 98, 84 } },
+    case I_RAW_IRON: case I_RAW_GOLD: case I_RAW_COPPER: case I_NITRE: case I_RAW_TUNGSTEN: {   /* 1.3: rough lumps, and a crumbly white crust */
+        static const uint8_t K[5][3][3] = { { { 236, 214, 196 }, { 196, 166, 140 }, { 120, 98, 84 } },
                                             { { 255, 230, 130 }, { 226, 170, 50 }, { 150, 100, 20 } },
                                             { { 236, 150, 110 }, { 184, 98, 64 }, { 90, 120, 96 } },
-                                            { { 255, 255, 250 }, { 230, 226, 212 }, { 160, 156, 144 } } };
-        int k = it == I_NITRE ? 3 : it - I_RAW_IRON;
+                                            { { 255, 255, 250 }, { 230, 226, 212 }, { 160, 156, 144 } },
+                                            { { 206, 218, 234 }, { 128, 144, 168 }, { 52, 60, 82 } } };
+        int k = it == I_RAW_TUNGSTEN ? 4 : it == I_NITRE ? 3 : it - I_RAW_IRON;
         uint16_t P[3];
         P[0] = px(K[k][0][0], K[k][0][1], K[k][0][2]); P[1] = px(K[k][1][0], K[k][1][1], K[k][1][2]); P[2] = px(K[k][2][0], K[k][2][1], K[k][2][2]);
         art(out, LUMP16, "Lmd", P);
@@ -1885,6 +1913,16 @@ void item_icon(item_t it, uint16_t out[256])
     case I_COPPER_INGOT: {
         uint16_t P[5] = { px(255, 214, 180), px(236, 156, 112), px(204, 110, 74), px(160, 76, 50), px(104, 48, 30) };
         art(out, INGOT, "SLMDd", P);
+        return;
+    }
+    case I_TUNGSTEN_INGOT: {                            /* 1.9.8: darker and bluer than iron */
+        uint16_t P[5] = { px(224, 236, 250), px(160, 176, 202), px(112, 128, 156), px(76, 88, 114), px(40, 48, 68) };
+        art(out, INGOT, "SLMDd", P);
+        return;
+    }
+    case I_RUBY: {
+        uint16_t P[6] = { px(255, 236, 240), px(255, 150, 170), px(238, 50, 86), px(206, 20, 58), px(146, 6, 40), px(94, 2, 26) };
+        art(out, GEM, "SLMmDd", P);
         return;
     }
     case I_EMERALD: {
@@ -2000,9 +2038,9 @@ void item_icon(item_t it, uint16_t out[256])
             if (x <= 4 && y >= 11 && (x + y == 14 || x + y == 17 || x + y == 15)) c = x + y == 17 ? px(200, 200, 200) : px(244, 244, 244);   /* feathers */
             shade = 0;
             break;
-        case I_GUNPOWDER:
-            if ((x - 8) * (x - 8) + (y - 10) * (y - 10) * 2 < 36 && y >= 6) c = (h16(x, y) % 4) ? (y >= 12 ? px(48, 48, 50) : px(70, 70, 72)) : px(120, 120, 124);
-            shade = 0;
+        case I_FLARE:                                     /* 1.9.8: a red stick of nitre with a burning tip */
+            if (x >= 6 && x <= 9 && y >= 5 && y <= 14) c = x == 6 ? px(236, 92, 76) : x == 9 ? px(130, 26, 26) : y == 8 || y == 12 ? px(240, 226, 196) : px(200, 44, 40);
+            if (y <= 4 && y >= 1 && (x - 8) * (x - 8) + (y - 3) * (y - 3) * 2 < 6) c = y >= 3 ? px(255, 236, 150) : px(255, 150, 60);
             break;
         case I_BOW: {
             int r2 = (x - 2) * (x - 2) + (y - 2) * (y - 2);
