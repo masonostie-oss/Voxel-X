@@ -286,7 +286,7 @@ static void emit_init(void)
 }
 
 /* ---------------------------------------------------------------- 2.0: fireflies and falling leaves (PC) */
-#define FLIES_MOST 14                               /* alive at once with Particles on All, by grass; twice that in a swamp */
+#define FLIES_MOST 32                               /* alive at once with Particles on All, by grass; twice that in a swamp */
 #define LEAVES_MOST 36
 static int n_flies, n_leaves, flies_on;             /* alive now, and whether it is a night for them; counted each tick */
 
@@ -300,7 +300,7 @@ static void firefly(const World *w, fx32 x, fx32 y, fx32 z)
 /* one goes up here and there round the player: over grass under the open sky, on a dry night, in lands neither cold nor bare */
 static void flies_tick(const World *w, int32_t px, int32_t py, int32_t pz, int level)
 {
-    int32_t x = px + rr(33) - 16, z = pz + rr(33) - 16, y;
+    int32_t x = px + rr(29) - 14, z = pz + rr(29) - 14, y;
     const Land *l;
     int k, most = many(FLIES_MOST, level);
     if (!flies_on || n_flies >= most * 2) return;
@@ -322,7 +322,7 @@ static void leaf(const World *w, int32_t x, int32_t y, int32_t z, bid_t id)
         k = c->tint[tint_kind(t) - 1][(z & 15) * TINT_N + (x & 15)];
         col = COL((col & 31) * (k & 31) / 31, (col >> 5 & 31) * (k >> 5 & 31) / 31, (col >> 10 & 31) * (k >> 10 & 31) / 31);
     }
-    spawn(FXK_LEAF, FXI(x) + rf(300, 3800), FXI(y) - 200, FXI(z) + rf(300, 3800), 14000, 3 + rr(2), col)->vy = -rf(2900, 4700);
+    spawn(FXK_LEAF, FXI(x) + rf(300, 3800), FXI(y) - 200, FXI(z) + rf(300, 3800), 14000, 4 + rr(2), col)->vy = -rf(2900, 4700);
     n_leaves++;
 }
 
@@ -371,7 +371,7 @@ static void ambient_at(const World *w, int32_t x, int32_t y, int32_t z, int e)
         break;
     }
     case FXE_LEAVES:                                 /* 2.0 */
-        if (lvl_now != FX_DSI && !rr(60)) leaf(w, x, y, z, world_get(w, x, y, z));
+        if (lvl_now != FX_DSI && !rr(12)) leaf(w, x, y, z, world_get(w, x, y, z));
         break;
     case FXE_BUSH:                                   /* 2.0: where they live: more of them, close by */
         if (flies_on && n_flies < many(FLIES_MOST * 2, lvl_now)) firefly(w, bx + rf(-6000, 10000), by + rf(1500, 8000), bz + rf(-6000, 10000));
@@ -446,7 +446,7 @@ void fx_tick(const World *w, const Sim *s, int level)
     if (level != FX_DSI) {                           /* 2.0 */
         flies_on = sky_dark(s->time) >= 6 && !s->raining;
         for (n_flies = n_leaves = i = 0; i < cap; i++) if (pool[i].life) { n_flies += pool[i].kind == FXK_FIREFLY; n_leaves += pool[i].kind == FXK_LEAF; }
-        if (!(ticks & 3)) flies_tick(w, px, py, pz, level);
+        flies_tick(w, px, py, pz, level);
     } else flies_on = 0;
     n = level == FX_DSI ? 64 : level == FX_FEWER ? 200 : 600;
     r = level == FX_DSI ? 8 : 16;
@@ -568,6 +568,7 @@ int fx_particle_quads(const Scene *s, int most, FxQuad out[])
             if (a > 31) a = 31;
         }
         o = &out[n++];
+        o->col = p->col;
         rx = (R[0] * h) >> 12; rz = (R[2] * h) >> 12;
         if (p->kind == FXK_LEAF && p->vy) {          /* 2.0: turning over as it falls */
             int turn = fx_cos((uint16_t)(p->age * 45 + k * 9973));
@@ -582,7 +583,6 @@ int fx_particle_quads(const Scene *s, int most, FxQuad out[])
             o->q[c][1] = d[1] + gy * uy;
             o->q[c][2] = d[2] + gx * rz + gy * uz;
         }
-        o->col = p->col;
         if (p->kind == FXK_SMOKE) a = 22 * (p->life - p->age) / p->life;
         else if (p->kind == FXK_BLAST) a = 28 * (p->life - p->age) / p->life;
         else if (p->kind == FXK_DROP) a = 24;
@@ -593,6 +593,12 @@ int fx_particle_quads(const Scene *s, int most, FxQuad out[])
         else {
             int l = world_light(s->w, fx_floor(p->x), fx_floor(p->y), fx_floor(p->z));
             o->light = (uint8_t)QUAD_LIGHT(l, s->dark);
+        }
+        if (p->kind == FXK_FIREFLY && n < most) {    /* 2.0: and a soft glow round it, four times as wide */
+            FxQuad *g = &out[n++];
+            *g = *o;
+            for (c = 0; c < 4; c++) for (gx = 0; gx < 3; gx++) g->q[c][gx] = d[gx] + (o->q[c][gx] - d[gx]) * 4;
+            g->alpha = (uint8_t)(1 + a / 6);
         }
     }
     return n;

@@ -3515,7 +3515,7 @@ static void test_small20_app(const Platform *p)
         memset(t.mob, 0, sizeof(t.mob)); memset(t.arrow, 0, sizeof(t.arrow)); memset(t.fall, 0, sizeof(t.fall)); t.snd_n = 0;
         for (z = -16; z <= 16; z++) for (x = -16; x <= 16; x++) {
             if (!world_column(w, (px + x) >> 4, (pz + z) >> 4)) continue;
-            for (y = -3; y < 24; y++) world_set(w, px + x, py + y, pz + z, y < 0 ? B_GRASS : B_AIR);
+            for (y = -17; y < 24; y++) world_set(w, px + x, py + y, pz + z, y < 0 ? B_GRASS : B_AIR);
         }
         for (i = 0; i < 60; i++) frame(NULL);
         for (seed0 = w->seed, w->seed = 1; ; w->seed++) {   /* a land with fireflies all round, whatever world this is */
@@ -3548,7 +3548,7 @@ static void test_small20_app(const Platform *p)
         for (k = 0; k < 4; k++) CHECK(!got[0][k]);
         CHECK(!got[2][1] && !got[2][2]);
         if (is_ds) CHECK(!got[2][0] && !got[2][3]);
-        else CHECK(got[2][0] >= 5 && got[2][0] <= 30 && got[1][0] < got[2][0] && got[2][3] >= 8 && got[2][3] <= 40 && got[1][3] < got[2][3]);
+        else CHECK(got[2][0] >= 16 && got[2][0] <= 70 && got[1][0] < got[2][0] && got[2][3] >= 20 && got[2][3] <= 40 && got[1][3] < got[2][3]);
         fx_reset();
         w->seed = seed0;
     }
