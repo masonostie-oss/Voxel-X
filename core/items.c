@@ -225,14 +225,24 @@ const char *item_id_name(item_t it)
     return t ? t->id_name : "";
 }
 
+/* 1.9.8: a block's number by its saved name, 0 for a name no block has. The blocks of the later woods get their names in
+ * registry_init, so that comes first: asked before it (the statistics, as the game starts), their empty names were read */
+int block_from_name(const char *name)
+{
+    int i;
+    registry_init();
+    for (i = 1; i < B_COUNT; i++) if (BLOCKS[i].id_name && !strcmp(BLOCKS[i].id_name, name)) return i;
+    return 0;
+}
+
 int item_from_name(const char *name)
 {
     int i;
     /* 0.8.1: plain items first. The wheat crop block and the wheat item share the name "wheat", and only the
      * item is ever carried, so a saved stack of wheat must come back as wheat, not as the crop */
     for (i = I_STICK; i < I_END; i++) if (!strcmp(PLAIN[i - I_STICK].id_name, name)) return i;
-    for (i = 1; i < B_COUNT; i++) if (!strcmp(BLOCKS[i].id_name, name)) return i;
-    return -1;
+    i = block_from_name(name);
+    return i ? i : -1;
 }
 
 int item_icon_tex(item_t it)

@@ -230,9 +230,8 @@ int stats_load(Stats *st, const char *path)
         if ((dot = strchr(line, '.')) != NULL) {
             *dot = 0;
             if (dot[1] >= '0' && dot[1] <= '9') id = atoi(dot + 1);
-            else if (line[0] == 'm') {                   /* mined: blocks only (the crop and the item wheat share a name) */
-                for (id = B_COUNT - 1; id > 0 && strcmp(BLOCKS[id].id_name, dot + 1); id--) { }
-            } else { id = item_from_name(dot + 1); id = id > 0 ? STAT_SLOT(id) : 0; }
+            else if (line[0] == 'm') id = block_from_name(dot + 1);   /* mined: blocks only (the crop and the item wheat share a name) */
+            else { id = item_from_name(dot + 1); id = id > 0 ? STAT_SLOT(id) : 0; }
             if (id < 0 || (!id && line[0] != 'k')) continue;
             if (!strcmp(line, "mined") && id < STAT_BLOCKS) st->mined[id] = (uint32_t)v;
             else if (!strcmp(line, "crafted") && id < STAT_ITEMS) st->crafted[id] = (uint32_t)v;

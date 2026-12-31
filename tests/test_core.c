@@ -10664,11 +10664,44 @@ static void test_known198(void)
     printf("1.9.8 known faults ok\n");
 }
 
+/* 1.9.8: statistics are the first thing the game reads, before any world. Called first of all, so nothing has set up the
+ * blocks yet: together-4 stopped here on Mason's DSi, on a line its last run wrote ("mined.stone=157"). Then every number,
+ * with a name or none, and lines of every other kind */
+static void test_first198(void)
+{
+    static const char *const KEY[5] = { "mined", "crafted", "used", "broken", "kill" };
+    static Stats st, back;
+    FILE *f;
+    int i, k;
+    CHECK(!item_from_name("no_such_thing") || item_from_name("no_such_thing") == -1, "an unknown name, before anything");
+    f = fopen("build/first198.txt", "w");
+    CHECK(f != NULL, "a file");
+    if (!f) return;
+    fputs("voxel-x stats 1\nplayed=5\nmined.stone=157\nmined.dirt=9\nmined.stone_pickaxe=4\nmined.=2\nmined.no_such=3\ncrafted.oak_planks=2\ncrafted.stone_pickaxe=4\nused.torch=6\nbroken.gone_thing=1\n.=1\n=\n", f);
+    fclose(f);
+    CHECK(stats_load(&st, "build/first198.txt") && st.mined[B_STONE] == 157 && st.mined[B_DIRT] == 9 && !st.mined[0]
+          && st.crafted[B_PLANKS] == 2 && st.used[B_TORCH] == 6, "named statistics read before the blocks are set up");
+    CHECK(stats_save(&st, "build/first198.txt") && stats_load(&back, "build/first198.txt") && !memcmp(&st, &back, sizeof(st)), "and the same again");
+    f = fopen("build/first198.txt", "w");
+    if (!f) return;
+    for (k = 0; k < 5; k++) for (i = -2; i < 5000; i++) fprintf(f, "%s.%d=%d\n", KEY[k], i, i + 3);
+    fclose(f);
+    CHECK(stats_load(&st, "build/first198.txt") && st.mined[B_STONE] == 4 && stats_save(&st, "build/first198.txt") && stats_load(&back, "build/first198.txt"),
+          "every number there could be, with a name or none");
+    for (i = 1; i < B_COUNT; i++) if (st.mined[i] != back.mined[i]) break;
+    CHECK(i == B_COUNT, "and every block's count kept");
+    for (i = 1; i < B_COUNT; i++) if (!BLOCKS[i].id_name || !BLOCKS[i].name || block_from_name(BLOCKS[i].id_name) != i) { printf("  block %d\n", i); break; }
+    CHECK(i == B_COUNT, "every block has a name of its own");
+    remove("build/first198.txt");
+}
+
 int main(void)
 {
-    World *a = new_world(2, 6000), *b = new_world(2, 6000);
+    World *a, *b;
     uint32_t h1, h2;
     mkdir("build", 0777);
+    test_first198();
+    a = new_world(2, 6000); b = new_world(2, 6000);
     test_math();
     test_load_order(a, b);
     test_light(a);

@@ -865,6 +865,7 @@ typedef struct {
 } ItemInfo;
 const ItemInfo *item_info(item_t it);             /* NULL for ids that are not items */
 int  item_from_name(const char *name);            /* -1 if unknown */
+int  block_from_name(const char *name);           /* 1.9.8: 0 if no block has it. Safe before anything else is set up */
 const char *item_id_name(item_t it);
 int  dye_color(item_t it);                        /* 0.8: the wool colour (0..15) a dye gives, -1 if not a dye */
 int  item_icon_tex(item_t it);                    /* block texture for block items, else -1 */

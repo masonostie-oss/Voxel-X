@@ -5677,6 +5677,7 @@ void app_init(const Platform *p)
     char root[SAVE_PATH_MAX];
     memset(&A, 0, sizeof(A));
     A.p = *p;
+    registry_init();                                    /* 1.9.8: before anything asks for a block by its name */
     if (!tex_px) {                                      /* 1.3: made once, kept for good; the first thing the game asks for */
         uint16_t (*all)[256] = (uint16_t (*)[256])calloc((size_t)(T_COUNT + (I_END - I_STICK) + B_COUNT), sizeof(*all));
         if (!all) exit(1);                              /* no memory at all before the game has begun: nothing to show */

@@ -3265,8 +3265,15 @@ int main(int argc, char **argv)
     p.entropy = entropy;
     p.usec = fake_usec;
     p.packs = 1;                                     /* 1.9.7 */
-    CHECK(system("rm -rf build/t_app && mkdir -p build") == 0);
+    CHECK(system("rm -rf build/t_app && mkdir -p build/t_app") == 0);
+    {   /* 1.9.8: a card that has been played on: the statistics are read before any block is set up */
+        FILE *f = fopen("build/t_app/stats.txt", "w");
+        CHECK(f);
+        fputs("voxel-x stats 1\nmined.stone=157\nmined.7=3\ncrafted.oak_planks=2\nused.no_such=1\n", f);
+        fclose(f);
+    }
     app_init(&p);
+    CHECK(app_stats(1)->mined[B_STONE] == 157 && app_stats(1)->mined[7] == 3 && app_stats(1)->crafted[B_PLANKS] == 2);
     frame(NULL);
 
     new_world(1);                                   /* Create */
