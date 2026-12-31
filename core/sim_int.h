@@ -34,6 +34,7 @@ uint32_t sim_hurt(Sim *s, int dmg, int cause);       /* cause: HURT_*, for the d
 void     sim_blast_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z);   /* an explosion takes this block */
 void     sim_blast_begin(const Sim *s, int32_t cx, int32_t cy, int32_t cz, int r);   /* 0.9.4: around sim_blast_block calls */
 void     sim_blast_end(void);
+void     sim_unschedule(Sim *s, int32_t x, int32_t y, int32_t z);   /* 1.9.8 */
 void     sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z);      /* 0.9.3: its contents on the ground, its entry freed */
 void     sim_schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z);         /* 0.7: queue one cell's update */
 void     sim_spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n);   /* 0.9: stacks out onto the ground */
@@ -156,6 +157,7 @@ int      rules_fall(fx32 d);                           /* 1.9.8: what a fall of 
 int      rules_starve_floor(const Sim *s);             /* the health starving stops at (0: it can kill) */
 void     rules_player_tick(Sim *s);                    /* Peaceful: slow healing, and food that never runs down */
 void     rules_mob_tick(Sim *s, Mob *m, const World *w, fx32 y0, int falls);   /* after a creature moved: falls, drowning */
+int      rules_soft_land(const World *w, const Player *b);   /* 1.9.8: the body is in water or powder snow now: no fall hurts */
 int      rules_mushroom_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, uint32_t r);   /* 1 if it changed */
 int      rules_huge_mushroom(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* bone meal: 1 if it grew */
 void     mob_hurt_env(Sim *s, Mob *m, int dmg);         /* core/mob.c: a fall or drowning (no knock back, no anger) */

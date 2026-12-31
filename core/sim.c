@@ -276,8 +276,14 @@ static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait)
         if (d->wait < wait) d->wait = (uint8_t)wait;
     }
     if (!left.count) return;
-    if (free < 0)                                     /* all in use: the oldest goes */
-        for (free = 0, i = 1; i < DROP_MAX; i++) if (s->drop[i].age > s->drop[free].age) free = i;
+    if (free < 0) {                                   /* all in use: one left behind far away goes, else the oldest */
+        int64_t far = 0;
+        for (i = 0; i < DROP_MAX; i++) {
+            int64_t dx = fx_floor(s->drop[i].x) - fx_floor(s->pl.x), dz = fx_floor(s->drop[i].z) - fx_floor(s->pl.z), dd = dx * dx + dz * dz;
+            if (dd > far && !near_player(s, s->drop[i].x, s->drop[i].z)) { far = dd; free = i; }
+        }
+        if (free < 0) for (free = 0, i = 1; i < DROP_MAX; i++) if (s->drop[i].age > s->drop[free].age) free = i;
+    }
     d = &s->drop[free];
     memset(d, 0, sizeof(*d));
     d->x = x; d->y = y; d->z = z;
@@ -301,6 +307,7 @@ static int pick_up(Sim *s, const Slot *k)
 /* one item into the pockets; returns 1 if there was no room */
 static int pick_up_item(Sim *s, item_t it) { return slots_add(s->inv.s, INV_N, it, 1) != 0; }
 
+static int in_area(const Sim *s, int32_t x, int32_t z, int margin);
 static fx32 block_top(bid_t id)                       /* height of the top of a solid block, 0..1 */
 {
     const BlockInfo *b = &BLOCKS[id];
@@ -309,6 +316,27 @@ static fx32 block_top(bid_t id)                       /* height of the top of a 
     if (!b->shape) return FX_ONE;
     for (i = 0; i < SHAPES[b->shape].n; i++) if (SHAPES[b->shape].box[i][4] > top) top = SHAPES[b->shape].box[i][4];
     return top * 1024;
+}
+
+/* 1.9.8: an item in a whole block with another right above it climbed up through solid ground, a block a tick, until it lay
+ * on a roof. It now comes out at the side nearest to it that is open; with none open it climbs as before */
+static int drop_aside(const World *w, const Sim *s, Drop *d, int32_t cy)
+{
+    int32_t x = fx_floor(d->x), z = fx_floor(d->z);
+    fx32 best = FXI(2), bx = 0, bz = 0;
+    int k;
+    if (cy + 1 >= W_Y1(w) || block_top(world_get(w, x, cy + 1, z)) != FX_ONE) return 0;
+    for (k = 0; k < 4; k++) {
+        int32_t nx = x + (k == 0) - (k == 1), nz = z + (k == 2) - (k == 3);
+        fx32 off = k == 0 ? FXI(x + 1) - d->x : k == 1 ? d->x - FXI(x) : k == 2 ? FXI(z + 1) - d->z : d->z - FXI(z);
+        if (off >= best || !in_area(s, nx, nz, 0) || block_top(world_get(w, nx, cy, nz))) continue;
+        best = off;
+        bx = k == 0 ? FXI(x + 1) + 512 : k == 1 ? FXI(x) - 512 : d->x;
+        bz = k == 2 ? FXI(z + 1) + 512 : k == 3 ? FXI(z) - 512 : d->z;
+    }
+    if (best == FXI(2)) return 0;
+    d->x = bx; d->z = bz; d->vy = 0;
+    return 1;
 }
 
 static uint32_t drops_tick(World *w, Sim *s)
@@ -320,12 +348,13 @@ static uint32_t drops_tick(World *w, Sim *s)
         fx32 ny, top;
         int32_t cy;
         if (!d->k.count) continue;
-        if (++d->age >= DROP_AGE) { memset(d, 0, sizeof(*d)); continue; }
-        if (d->wait) d->wait--;
         if (!near_player(s, d->x, d->z) || fx_floor(d->y) < s->area_y0) continue;   /* 1.6.5: or under where the tick works */
+        if (++d->age >= DROP_AGE) { memset(d, 0, sizeof(*d)); continue; }   /* 1.9.8: only near you: what you left behind waits for you */
+        if (d->wait) d->wait--;
         cy = fx_floor(d->y);
         top = block_top(world_get(w, fx_floor(d->x), cy, fx_floor(d->z)));
-        if (top && d->y < FXI(cy) + top) {           /* inside a block (one was placed on it): pop out on top */
+        if (top == FX_ONE && drop_aside(w, s, d, cy)) { }   /* 1.9.8: buried under a ceiling: out at the side */
+        else if (top && d->y < FXI(cy) + top) {      /* inside a block (one was placed on it): pop out on top */
             d->y = FXI(cy) + top;
             d->vy = 0;
         } else {
@@ -421,10 +450,34 @@ static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
     for (i = 0; i < s->nticks; i++)
         if (s->tick[i].x == x && s->tick[i].z == z && s->tick[i].y == y) return;
-    if (s->nticks >= TICK_MAX) return;                 /* full: this one is skipped */
+    if (s->nticks >= TICK_MAX) {                       /* full: 1.9.8: near the player, the farthest waiting one gives up its
+                                                         * place. Half-done flows left behind all over a world used to fill the
+                                                         * list for good, and then no sand fell and no water ran anywhere */
+        int64_t far = 0;
+        int at = -1;
+        if (!in_area3(s, x, y, z, 0)) return;
+        for (i = 0; i < s->nticks; i++) {
+            int64_t dx = s->tick[i].x - fx_floor(s->pl.x), dz = s->tick[i].z - fx_floor(s->pl.z), dd = dx * dx + dz * dz;
+            if (dd > far && !in_area(s, s->tick[i].x, s->tick[i].z, 0)) { far = dd; at = i; }
+        }
+        if (at < 0) return;                            /* all of them near: this one is skipped */
+        memmove(&s->tick[at], &s->tick[at + 1], sizeof(s->tick[0]) * (size_t)(s->nticks - 1 - at));
+        s->nticks--;
+    }
     t = &s->tick[s->nticks++];
     t->x = x; t->z = z; t->y = (int16_t)y;
     t->wait = (uint16_t)d;                              /* 0: look at the block once it is near */
+}
+
+void sim_unschedule(Sim *s, int32_t x, int32_t y, int32_t z)   /* 1.9.8: a waiting look at this block is dropped */
+{
+    int i;
+    for (i = 0; i < s->nticks; i++)
+        if (s->tick[i].x == x && s->tick[i].z == z && s->tick[i].y == y) {
+            memmove(&s->tick[i], &s->tick[i + 1], sizeof(s->tick[0]) * (size_t)(s->nticks - 1 - i));
+            s->nticks--;
+            return;
+        }
 }
 
 static void schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
@@ -1267,8 +1320,11 @@ void sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     BlockEnt *e = sim_ent(s, x, y, z);
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (e) {
-        if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
-        memset(e, 0, sizeof(*e));
+        for (; e; e = sim_ent(s, x, y, z)) {            /* 1.9.8: all of them: a grave keeps two, and the second was lost to view */
+            if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
+            memset(e, 0, sizeof(*e));
+        }
+        if (s->has_grave && s->grave_x == x && s->grave_y == y && s->grave_z == z) s->has_grave = 0;
     } else if (state_base(world_get(w, x, y, z)) == B_CHEST && loot_chest(w, x, y, z)) {
         Slot loot[CHEST_N];
         land_loot(w, x, y, z, loot);
@@ -1555,8 +1611,10 @@ static uint32_t use_gate(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 static uint32_t place_door(World *w, Sim *s, const RayHit *r, Slot *k)
 {
     const char *f = look_dir(s);
-    bid_t lo = door_state(k->item, f, 0, 0), hi = door_state(k->item, f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz);
-    if (r->py + 1 >= W_Y1(w) || (!open_cell(up) && !BLOCKS[up].liquid)) return 0;
+    bid_t lo = door_state(k->item, f, 0, 0), hi = door_state(k->item, f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz),
+          at = world_get(w, r->px, r->py, r->pz);
+    if (at != B_AIR && !BLOCKS[at].liquid && !(BLOCKS[at].flags & BF_REPLACE)) return 0;   /* 1.9.8: past a slab, a torch or a sign: it took their place */
+    if (r->py + 1 >= W_Y1(w) || (up != B_AIR && !BLOCKS[up].liquid && !(BLOCKS[up].flags & BF_REPLACE))) return 0;
     if (!BLOCKS[world_get(w, r->px, r->py - 1, r->pz)].solid) return 0;   /* it needs a floor */
     if (player_overlaps_block(&s->pl, r->px, r->py, r->pz) || player_overlaps_block(&s->pl, r->px, r->py + 1, r->pz)) return 0;
     if (!set_block(w, s, r->px, r->py, r->pz, lo)) return 0;
@@ -2139,7 +2197,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
 {
     Player *p = &s->pl;
     if (s->creative) return;
-    if (p->flying || p->in_water || player_in_web(w, p) || player_on_ladder(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
+    if (p->flying || p->in_water || rules_soft_land(w, p) || player_in_web(w, p) || player_on_ladder(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
     else if (p->on_ground) {
         fx32 d = s->fall_top - p->y;
         if (d > FXI(FALL_SAFE)) *ev |= hurt(s, rules_fall(d), HURT_FALL);
@@ -2251,7 +2309,7 @@ static void furnace_look(World *w, const BlockEnt *e)
 static void grow_stack(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     int32_t low = y;
-    while (low > 0 && world_get(w, x, low - 1, z) == id) low--;
+    while (low > W_Y0(w) && world_get(w, x, low - 1, z) == id) low--;   /* 1.9.8: below y 0 too, or it grew without end */
     while (y + 1 < W_Y1(w) && world_get(w, x, y + 1, z) == id) y++;
     if (y - low + 1 >= 3 || y + 1 >= W_Y1(w) || world_get(w, x, y + 1, z) != B_AIR) return;
     if (!plant_ground(w, id, x, y + 1, z)) return;
@@ -2702,7 +2760,7 @@ static void catch_up_area(World *w, Sim *s)
 
 /* 1.8.2: after a sleep: the 3 x 3's plants and every furnace get the time that passed */
 static void furnace_tick(BlockEnt *e);
-static void ents_tick(World *w, Sim *s);
+static void ents_tick(World *w, Sim *s, int now);
 void sim_catch_up_sleep(World *w, Sim *s, uint32_t t)
 {
     int i, j;
@@ -2759,7 +2817,8 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
 {
     uint32_t ev = 0;
     TickInput t;
-    int pitch, i, open0, was_water, rode = s->riding, health0 = s->health;
+    int pitch, i, open0, was_water, rode = s->riding, health0 = s->health, came = s->port_build != 0;
+    const fx32 fromx = s->pl.x, fromz = s->pl.z;
     fx32 x0, z0, rbx = 0, rby = 0, rbz = 0;
     SimIn rest;
     if (s->sleeping) {                                  /* 1.8.2: asleep, the player only looks about */
@@ -2774,6 +2833,12 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
     if (s->has_bed && sim_ready(w, s) && s->pl.x == FXI(s->bed_x) + 2048 && s->pl.y == FXI(s->bed_y) + 2048
         && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
+    else if (!s->has_bed && !s->pl.flying && s->pl.x == FXI(s->spawn_x) + 2048 && s->pl.z == FXI(s->spawn_z) + 2048 && s->spawn_y
+             && s->pl.y == FXI(s->spawn_y) && sim_ready(w, s)) {   /* 1.9.8: at the world's spawn, and something was built there: up to the first room */
+        int32_t y = s->spawn_y;
+        while (y + 2 < W_Y1(w) && !player_box_free(w, s->pl.x, FXI(y), s->pl.z)) y++;
+        if (y != s->spawn_y && y + 2 < W_Y1(w)) { s->pl.y = FXI(y); s->fall_top = s->pl.y; }
+    }
     s->note_n = 0;                                      /* 0.9: only this tick's notes show */
     s->snd_n = 0;                                       /* 0.9.1: and only this tick's sounds play */
     s->ach_n = 0;                                       /* 0.9.3: and only this tick's achievements */
@@ -2784,6 +2849,8 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     if (pitch > PITCH_MAX) pitch = PITCH_MAX;
     if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
     s->pl.pitch = (int16_t)pitch;
+    if (s->digging && s->inv.sel != in->sel % HOTBAR_N) { s->digging = 0; s->dig = 0; }   /* 1.9.8: another tool starts the block over:
+                                                         * it kept the first one's speed, so a pickaxe's dig wore nothing */
     s->inv.sel = (uint8_t)(in->sel % HOTBAR_N);
     {                                                   /* 0.8.3: a blank map held in the overworld gets the next number */
         Slot *k = &s->inv.s[s->inv.sel];
@@ -2883,7 +2950,9 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     body_tick(w, s, &ev);
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
-    ents_tick(w, s);                                    /* 1.9: far ones wait, near ones come back */
+    came |= s->pl.x - fromx > FXI(16) || fromx - s->pl.x > FXI(16) || s->pl.z - fromz > FXI(16) || fromz - s->pl.z > FXI(16);
+    ents_tick(w, s, came);                              /* 1.9: far ones wait, near ones come back; 1.9.8: at once after a portal or
+                                                         * waking at a bed, or a chest there looked empty for half a second */
     ev |= falls_tick(w, s);
     rs_plates_tick(w, s);                               /* 0.7 */
     ev |= portal_tick(w, s);
@@ -3108,13 +3177,13 @@ static void furnace_away(BlockEnt *e, uint32_t t)
         } else furnace_tick(e);
     }
 }
-static void ents_tick(World *w, Sim *s)
+static void ents_tick(World *w, Sim *s, int now)
 {
     Park *p = &w->park;
     int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z);
     uint32_t k;
     int i, free_at = 0;
-    if (s->ticks % 10 != 7) return;
+    if (s->ticks % 10 != 7 && !now) return;
     for (i = 0; i < ENT_MAX; i++) {
         BlockEnt *e = &s->ent[i];
         uint8_t r[PARK_ENT_BYTES];

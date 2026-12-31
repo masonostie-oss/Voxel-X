@@ -4,6 +4,23 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 1.9.8, known faults of block games (built, not on main yet)
+Minecraft's change logs and best-known bugs, checked one by one against Voxel X. Most were already fine here; these were not:
+- **Water breaks a fall** however fast you come down and however shallow it is. So does powder snow, and creatures are spared too.
+- **A door, a tree or sand that lands on you** no longer holds you fast: you can walk out.
+- **Coming back to life** where something was built over the world's spawn puts you on top of it, not inside.
+- **Broken chests keep their things:** 128 stacks can lie on the ground, up from 64, and what you left far away waits for you and goes first if room runs out.
+- **Buried items** come out at the side, not up through the roof.
+- **A door never takes the place of** a slab, a torch or a sign it was aimed past.
+- **Long journeys no longer stop things near you:** half-done water and lava left behind could fill the list of waiting updates, and then sand, water, doors and wires stood still.
+- **Changing tools in the middle of a block** starts it over, at the new tool's speed.
+- **A piston** never pushes you into a wall.
+- **Sugar cane and cactus** deep down stop at three blocks as well.
+- **A portal that opens on a grave** spills everything in it; armor and the last pockets used to be lost.
+- **Chests are full the moment you arrive** through a portal or wake at a far bed; they could look empty for half a second.
+- **A button** never springs back early, and **a boat** never goes into a wall.
+- Replays from earlier builds of 1.9.8 don't play in this one.
+
 ### 1.9.8, small places and dungeons (built, not on main yet)
 - **Small places to find,** about one in every 80 chunks: log cabins, lookouts, stone towers, wells, broken bridges and beached rowboats. Each is built from the wood and stone of its own land: birch and andesite in the birch woods, acacia and granite on the savanna, snow-covered spruce in the taiga.
 - **Some lands have their own:** flat-roofed sandstone houses with a ladder to the roof in the desert and the badlands, huts on stilts in swamps and jungles, and a house under a giant mushroom cap on the mushroom islands.

@@ -793,6 +793,7 @@ int  player_tick(World *w, Player *p, const TickInput *in);   /* 0.9.4: 1 x, 2 z
 void body_move(World *w, Player *p, const TickInput *in, fx32 half_w, fx32 height, fx32 speed);
 int  player_box_free(const World *w, fx32 x, fx32 y, fx32 z);   /* 0.9.3: the player's box there touches no block */
 int body_push(World *w, Player *p, fx32 half_w, fx32 height, fx32 dx, fx32 dy, fx32 dz);
+void body_shove(const World *w, Player *p, fx32 half_w, fx32 height, int32_t x, int32_t y, int32_t z, int dx, int dy, int dz);   /* 1.9.8 */
 extern int body_through_lily;   /* 1.5: set while a boat moves */
 extern int player_slowed;       /* 1.8.3: set while the player moves, from Sim.fx_slow */
 extern int powder_floor;        /* 1.7.6: powder snow under this height holds the body up (leather boots); set while the player moves */   /* 0.9: a vehicle's move; 1 x 2 z 4 y stopped */
@@ -1015,7 +1016,7 @@ enum { SAY_NONE, SAY_SPAWN_SET, SAY_SPAWN_RISK, SAY_FIRE_OUT, SAY_SLEEP_SAFE, SA
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER, OPEN_STONECUTTER };   /* 1.4.1: a stonecutter's recipes */   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 100                /* 1.9.8: health, food and armor run from 0 to 100 (were 20 half hearts) */
 #define FOOD_MAX   100
-#define DROP_MAX   64
+#define DROP_MAX  128                 /* 1.9.8: was 64: three full chests broken in a row lost what was in them */
 /* an item stack lying in the world */
 typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Drop;
 /* blocks waiting to update: flowing liquids, falling sand, plants losing their ground */
