@@ -479,7 +479,7 @@ static void test_menus12(const Platform *p)
         Slot keep = sm->inv.s[sm->inv.sel];
         char line[64];
         sm->inv.s[sm->inv.sel].item = I_DIAMOND_PICK; sm->inv.s[sm->inv.sel].count = 1; sm->inv.s[sm->inv.sel].used = 0;
-        CHECK(app_uses_line(line, sizeof(line)) && !strcmp(line, "left: 1561/1561"));
+        CHECK(app_uses_line(line, sizeof(line)) && !strcmp(line, "Uses: 1561/1561"));
         sm->inv.s[sm->inv.sel].item = B_DIRT;
         CHECK(!app_uses_line(line, sizeof(line)));
         sm->inv.s[sm->inv.sel] = keep;
