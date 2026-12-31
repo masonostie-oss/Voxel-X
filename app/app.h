@@ -95,17 +95,17 @@ typedef struct {
 typedef struct { fx32 x, y, z; uint8_t r, g, b, pad; } NoteFx;
 
 /* 1.9.8: the hand's place from the eye (right, up, back; 1/4096 blocks) and its turns about those, x first (65536 a turn).
- * tool: what it holds is drawn turned over, its head to the left, and turned about its handle's end (texel 2, 14) */
-typedef struct { fx32 at[3]; int32_t turn[3]; uint8_t tool; } HandPose;
+ * what it holds, and how that sits in it: held.h */
+typedef struct { fx32 at[3]; int32_t turn[3]; } HandPose;
 /* 1.9.8: you, drawn when the camera isn't in your eyes (body.h) */
 enum { VIEW_OWN, VIEW_BEHIND, VIEW_FRONT, VIEW_N };
 typedef struct {
     uint8_t on, flash, wear[ARMOR_N];     /* flash: 1 hurt, 2 burning; wear: as skin_you's */
     fx32 x, y, z;                         /* your feet */
     uint16_t yaw;
+    int16_t wrist;                        /* 2.0: how far what you hold is laid forward about your fist, 65536 a turn */
     MobPose pose;
 } Body;
-#define HAND_TOOL 2340                    /* a tool's picture is this wide, 1/4096 blocks */
 
 typedef struct {
     int draw3d;

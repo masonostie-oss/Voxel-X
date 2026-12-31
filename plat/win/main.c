@@ -368,6 +368,50 @@ static void compile(const World *w, const Column *col, int sy, const SecSlot *s,
 }
 
 /* items on the ground: block items as small spinning cubes, other items as a spinning flat icon */
+/* 2.0: what a hand holds (app/held.h), lit b: a block's faces, or a picture made solid, a dot thick. Its sides are the
+ * picture itself, a row or a column of its dots at a time, so any picture has them */
+static void bind_held(const Scene *sc);
+static void held_draw(const Scene *sc, item_t it, const Held *h, float b)   /* sc: NULL on the ground, where a bow is never drawn nor a tool a stub */
+{
+    static const float SH[6] = { 0.65f, 0.8f, 1.0f, 0.5f, 0.75f, 0.75f };
+    int f, v, i, k, last = -2;
+    for (f = 0; f < h->n; f++) {
+        const HeldQuad *q = &h->q[f];
+        float l = h->flat ? b : b * SH[q->face];
+        if (q->tex != last) { if (q->tex < 0) { if (sc) bind_held(sc); else glBindTexture(GL_TEXTURE_2D, icon_tex[it - I_STICK]); } else glBindTexture(GL_TEXTURE_2D, tex[q->tex]); last = q->tex; }
+        if (q->tex >= 0) item_color(q->tex, l); else glColor3f(l, l, l);
+        glBegin(GL_QUADS);
+        for (v = 0; v < 4; v++) { glTexCoord2f(q->uv[v][0] / 16.0f, q->uv[v][1] / 16.0f); glVertex3f(q->q[v][0] / 4096.0f, q->q[v][1] / 4096.0f, q->q[v][2] / 4096.0f); }
+        glEnd();
+    }
+    if (!h->flat) return;
+    {
+        const HeldQuad *q = &h->q[0];                    /* corners: lower left, lower right, upper right, upper left */
+        float o[3], r[3], u[3], t[3];
+        for (k = 0; k < 3; k++) {
+            o[k] = q->q[0][k] / 4096.0f; r[k] = q->q[1][k] / 4096.0f - o[k]; u[k] = q->q[3][k] / 4096.0f - o[k]; t[k] = h->thick[k] / 4096.0f;
+        }
+        glBegin(GL_QUADS);
+        for (v = 0; v < 4; v++) {                        /* its far side */
+            glTexCoord2f(q->uv[v][0] / 16.0f, q->uv[v][1] / 16.0f);
+            glVertex3f(q->q[v][0] / 4096.0f + t[0], q->q[v][1] / 4096.0f + t[1], q->q[v][2] / 4096.0f + t[2]);
+        }
+        for (i = 0; i < 64; i++) {                       /* each column's left and right side, then each row's top and lower side */
+            int row = i >= 32, far = i & 1;
+            float n = (float)((i & 31) >> 1), at = (n + (float)far) / 16.0f, c = (n + 0.5f) / 16.0f, l = b * (row ? far ? 0.55f : 0.85f : far ? 0.6f : 0.75f);
+            const float *along = row ? r : u, *over = row ? u : r;
+            if (row) at = 1.0f - at;                     /* rows are counted from the top */
+            if (q->tex >= 0) item_color(q->tex, l); else glColor3f(l, l, l);
+            for (v = 0; v < 4; v++) {
+                float e = v == 1 || v == 2 ? 1.0f : 0.0f, d = v >= 2 ? 1.0f : 0.0f;
+                if (row) glTexCoord2f(e, c); else glTexCoord2f(c, 1.0f - e);
+                glVertex3f(o[0] + over[0] * at + along[0] * e + t[0] * d, o[1] + over[1] * at + along[1] * e + t[1] * d, o[2] + over[2] * at + along[2] * e + t[2] * d);
+            }
+        }
+        glEnd();
+    }
+}
+
 static void draw_drops(const Scene *sc, float ex, float ey, float ez)
 {
     static const signed char cube[6][4][3] = {
@@ -380,39 +424,15 @@ static void draw_drops(const Scene *sc, float ex, float ey, float ez)
     glDisable(GL_CULL_FACE);
     for (i = 0; i < DROP_MAX; i++) {
         const Drop *d = &sc->drops[i];
-        int t, l;
+        int l;
         float b;
         if (!d->k.count || !world_point_seen(sc->w, fx_floor(d->x), fx_floor(d->y), fx_floor(d->z))) continue;
         l = QUAD_LIGHT(world_light(sc->w, fx_floor(d->x), fx_floor(d->y + FX_ONE / 4), fx_floor(d->z)), sc->dark);
         b = lum(l);
-        t = item_icon_tex(d->k.item);
         glPushMatrix();
         glTranslatef(d->x / 4096.0f - ex, d->y / 4096.0f - ey + 0.13f, d->z / 4096.0f - ez);
         glRotatef((float)(d->age % 120) * 3.0f, 0, 1, 0);
-        if (t >= 0) {
-            glBindTexture(GL_TEXTURE_2D, tex[t]);
-            glScalef(0.25f, 0.25f, 0.25f);
-            glTranslatef(-0.5f, -0.5f, -0.5f);
-            glBegin(GL_QUADS);
-            for (f = 0; f < 6; f++) {
-                float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
-                item_color(t, b * sh);              /* 0.9.6 */
-                for (v = 0; v < 4; v++) {
-                    glTexCoord2f(uvs[v][0], uvs[v][1]);
-                    glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);
-                }
-            }
-            glEnd();
-        } else if (d->k.item >= I_STICK && d->k.item < I_END) {
-            glBindTexture(GL_TEXTURE_2D, icon_tex[d->k.item - I_STICK]);
-            glColor3f(b, b, b);
-            glBegin(GL_QUADS);
-            glTexCoord2f(0, 1); glVertex3f(-0.2f, -0.13f, 0);
-            glTexCoord2f(1, 1); glVertex3f(0.2f, -0.13f, 0);
-            glTexCoord2f(1, 0); glVertex3f(0.2f, 0.27f, 0);
-            glTexCoord2f(0, 0); glVertex3f(-0.2f, 0.27f, 0);
-            glEnd();
-        }
+        held_draw(NULL, d->k.item, held_shape(d->k.item, HELD_DROP), b);
         glPopMatrix();
     }
     for (i = 0; sc->falls && i < FALL_MAX; i++) {      /* 0.6.1: falling sand and gravel, full size */
@@ -532,6 +552,10 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
             float bx = a->x / 4096.0f - ex, by = a->y / 4096.0f - ey - (BOBBER_BITING(a) ? 0.12f : 0.0f), bz = a->z / 4096.0f - ez;
             float yw = sc->yaw * 6.2831853f / 65536.0f, pt = sc->pitch * 6.2831853f / 65536.0f;
             float fx = sinf(yw) * cosf(pt), fy = sinf(pt), fz = cosf(yw) * cosf(pt), rx = -cosf(yw), rz = sinf(yw);
+            float ux = -sinf(yw) * sinf(pt), uy = cosf(pt), uz = -cosf(yw) * sinf(pt), r, u, n;
+            fx32 tip[3];
+            body_rod_tip(sc, tip);
+            r = tip[0] / 4096.0f; u = tip[1] / 4096.0f; n = -tip[2] / 4096.0f;
             glPushMatrix();
             glTranslatef(bx, by, bz);
             glBegin(GL_QUADS);
@@ -542,7 +566,7 @@ static void draw_mobs(const Scene *sc, float ex, float ey, float ez)
             glColor3f(0.1f, 0.1f, 0.1f);
             glLineWidth(1.0f);
             glBegin(GL_LINES);
-            glVertex3f(fx * 0.7f + rx * 0.3f, fy * 0.7f - 0.2f, fz * 0.7f + rz * 0.3f);   /* the rod's tip, by the hand */
+            glVertex3f(fx * n + rx * r + ux * u, fy * n + uy * u, fz * n + rz * r + uz * u);   /* the rod's tip */
             glVertex3f(bx, by + 0.12f, bz);
             glEnd();
             continue;
@@ -835,16 +859,11 @@ static void bind_held(const Scene *sc)
  * It swings forward when the player hits or places. Drawn last, over everything, so a wall never cuts into it */
 static void draw_hand(const Scene *sc)
 {
-    static const signed char cube[6][4][3] = {
-        { {0,0,0},{0,1,0},{1,1,0},{1,0,0} }, { {0,0,1},{1,0,1},{1,1,1},{0,1,1} },
-        { {0,1,0},{0,1,1},{1,1,1},{1,1,0} }, { {0,0,0},{1,0,0},{1,0,1},{0,0,1} },
-        { {0,0,0},{0,0,1},{0,1,1},{0,1,0} }, { {1,0,0},{1,1,0},{1,1,1},{1,0,1} } };
-    static const float uvs[4][2] = { {0,1},{0,0},{1,0},{1,1} };
     static const MobBox ARM = { -2, -2, -12, 2, 2, 0, 27, 20, 15, 0 };   /* 4 x 4 x 12 sixteenths, skin coloured */
     const HandPose *hp = &sc->pose;                      /* 1.9.8 */
     int l = QUAD_LIGHT(world_light(sc->w, fx_floor(sc->ex), fx_floor(sc->ey), fx_floor(sc->ez)), sc->dark);
     float b = lum(l);
-    int t = sc->held ? item_icon_tex(sc->held) : -1, f, v;
+    const Held *h = held_shape(sc->held, HELD_EYE);
     glClear(GL_DEPTH_BUFFER_BIT);
     glDisable(GL_FOG);
     glDisable(GL_CULL_FACE);
@@ -855,47 +874,9 @@ static void draw_hand(const Scene *sc)
     glRotatef(hp->turn[1] * 360.0f / 65536, 0, 1, 0);
     glRotatef(hp->turn[0] * 360.0f / 65536, 1, 0, 0);
     glRotatef(hp->turn[2] * 360.0f / 65536, 0, 0, 1);
-    if (t >= 0) {                                        /* a block */
+    if (h->n) {
         glEnable(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, tex[t]);
-        glRotatef(45.0f, 0, 1, 0);
-        glScalef(0.4f, 0.4f, 0.4f);
-        glTranslatef(-0.5f, -0.5f, -0.5f);
-        glBegin(GL_QUADS);
-        for (f = 0; f < 6; f++) {
-            float sh = f == 2 ? 1.0f : f == 3 ? 0.5f : 0.75f;
-            item_color(t, b * sh);              /* 0.9.6 */
-            for (v = 0; v < 4; v++) {
-                glTexCoord2f(uvs[v][0], uvs[v][1]);
-                glVertex3f(cube[f][v][0], cube[f][v][1], cube[f][v][2]);
-            }
-        }
-        glEnd();
-    } else if (sc->held >= I_STICK && sc->held < I_END) {   /* an item: its picture, held up at a slant */
-        glEnable(GL_TEXTURE_2D);
-        bind_held(sc);
-        if (hp->tool) {                                  /* 1.9.8: turned over, about its handle's end, and as thick as a dot */
-            float S = HAND_TOOL / 4096.0f, x1 = S * 2.5f / 16, y0 = -S * 1.5f / 16;
-            glBegin(GL_QUADS);
-            for (v = 5; v >= 0; v--) {
-                float z = -v * S / 80, c = v ? b * 0.62f : b;
-                glColor3f(c, c, c);
-                glTexCoord2f(1, 1); glVertex3f(x1 - S, y0, z);
-                glTexCoord2f(0, 1); glVertex3f(x1, y0, z);
-                glTexCoord2f(0, 0); glVertex3f(x1, y0 + S, z);
-                glTexCoord2f(1, 0); glVertex3f(x1 - S, y0 + S, z);
-            }
-            glEnd();
-        } else {
-        glRotatef(-20.0f, 0, 1, 0);
-        glColor3f(b, b, b);
-        glBegin(GL_QUADS);
-        glTexCoord2f(0, 1); glVertex3f(-0.25f, -0.2f, 0);
-        glTexCoord2f(1, 1); glVertex3f(0.25f, -0.2f, 0);
-        glTexCoord2f(1, 0); glVertex3f(0.25f, 0.3f, 0);
-        glTexCoord2f(0, 0); glVertex3f(-0.25f, 0.3f, 0);
-        glEnd();
-        }
+        held_draw(sc, sc->held, h, b);
     } else {                                             /* the bare arm, reaching in from the corner */
         glDisable(GL_TEXTURE_2D);
         glTranslatef(0.1f, -0.15f, 0.45f);
@@ -915,11 +896,10 @@ static void draw_hand(const Scene *sc)
 /* 1.9.8: you, from outside: your body, the armor on it and what you hold (app/body.h) */
 static void draw_body(const Scene *sc, float ex, float ey, float ez)
 {
-    static const float SH[6] = { 0.65f, 0.8f, 1.0f, 0.5f, 0.7f, 0.7f };
     const Body *y = &sc->body;
     SkinLook l;
-    BodyHeld h;
-    int i, f, v, t = sc->held ? item_icon_tex(sc->held) : -1;
+    static Held h;
+    int i;
     float b = lum(QUAD_LIGHT(world_light(sc->w, fx_floor(y->x), fx_floor(y->y + EYE_H), fx_floor(y->z)), sc->dark));
     glPushMatrix();
     glTranslatef(y->x / 4096.0f - ex, y->y / 4096.0f - ey, y->z / 4096.0f - ez);
@@ -927,18 +907,8 @@ static void draw_body(const Scene *sc, float ex, float ey, float ez)
     for (i = 0; i <= ARMOR_N; i++) if (skin_you(y->wear, i, &l)) { l.flash = y->flash; skin_show(&l, &y->pose, b); }
     glEnable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
-    for (i = 0; i < 6; i++) {                            /* a picture is as thick as a dot; a block has its six faces at once */
-        body_held(sc, i, &h);
-        if (!h.kind || (h.kind == 2 && i)) break;
-        if (h.kind == 2) glBindTexture(GL_TEXTURE_2D, tex[t]); else if (!i) bind_held(sc);
-        glBegin(GL_QUADS);
-        for (f = 0; f < h.n; f++) {
-            float k = h.kind == 2 ? b * SH[f] : i == 0 || i == 5 ? b : b * 0.62f;
-            if (h.kind == 2) item_color(t, k); else glColor3f(k, k, k);
-            for (v = 0; v < 4; v++) { glTexCoord2f(h.uv[v][0], h.uv[v][1]); glVertex3f(h.q[f][v][0] / 4096.0f, h.q[f][v][1] / 4096.0f, h.q[f][v][2] / 4096.0f); }
-        }
-        glEnd();
-    }
+    body_held(sc, &h);
+    if (h.n) held_draw(sc, sc->held, &h, b);
     glEnable(GL_CULL_FACE);
     glDisable(GL_TEXTURE_2D);
     glColor3f(1, 1, 1);

@@ -3,6 +3,7 @@
 #ifndef OV_BODY_H
 #define OV_BODY_H
 #include "app.h"
+#include "held.h"
 
 void body_reset(void);
 void body_tick(const Sim *s, uint32_t ev);           /* after a tick: a hit shows red */
@@ -11,8 +12,8 @@ void body_frame(const Sim *s, int ms);               /* the body turns after the
  * and Scene.swing; walk, amp: the ground walked and how much you walk (4096), as for the view's bobbing */
 void body_scene(Scene *s, const Sim *sim, fx32 walk, int amp);
 
-/* what you hold, in your right hand: corners in 1/4096 of a block from your feet, before Body.yaw. The way of a hand's picture:
- * kind 0 nothing, 1 a flat picture (one quad; layer 0.. of its thickness), 2 a small block (6 faces, in the renderers' order) */
-typedef struct { int kind, n; fx32 q[6][4][3]; uint8_t uv[4][2]; } BodyHeld;    /* uv: 0 or 1 */
-void body_held(const Scene *s, int layer, BodyHeld *h);
+/* what you hold, in your right hand: corners in 1/4096 of a block from your feet, before Body.yaw. The rest as held_shape has it */
+void body_held(const Scene *s, Held *h);
+/* the held fishing rod's tip, where its line starts: right, up and back from the eye, whichever way you're seen */
+void body_rod_tip(const Scene *s, fx32 tip[3]);
 #endif

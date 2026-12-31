@@ -1,5 +1,6 @@
 /* 1.9.8: each tool swings its own way (swing.h). SPDX-License-Identifier: MIT */
 #include "swing.h"
+#include "held.h"
 #include <string.h>
 
 /* A swing is a few places the hand passes, in hundredths of a block (right, up, back) and degrees (round x: + leans the
@@ -10,7 +11,7 @@ typedef struct { int16_t at, x, y, z, rx, ry, rz; } Key;
 static const Key CHOP[]  = { { 0, 0, 0, 0, 0, 0, 0 }, { 170, 2, 10, 6, 26, 0, -4 }, { LANDS, -14, -2, -26, -64, 6, 10 }, { 500, -12, 0, -22, -50, 4, 8 }, { 1000, 0, 0, 0, 0, 0, 0 } };
 static const Key SCOOP[] = { { 0, 0, 0, 0, 0, 0, 0 }, { 150, 2, 6, 10, -14, 0, 0 }, { LANDS, -16, 0, -34, -52, 0, 6 }, { 620, -12, 14, -16, 4, 0, 26 }, { 1000, 0, 0, 0, 0, 0, 0 } };
 static const Key SAWS[]  = { { 0, -4, 12, 0, -30, 14, 30 }, { LANDS, -34, 14, -32, -40, 14, 38 }, { 600, -4, 12, 0, -30, 14, 30 }, { 850, -34, 14, -32, -40, 14, 38 }, { 1000, -8, 12, -6, -31, 14, 31 } };
-static const Key SWEEP[] = { { 0, 0, 0, 0, 0, 0, 0 }, { 140, 6, 6, 4, 10, -10, -24 }, { 400, -30, 14, -22, -34, 8, 44 }, { 650, -62, 8, -14, -30, 8, 70 }, { 1000, 0, 0, 0, 0, 0, 0 } };
+static const Key SWEEP[] = { { 0, 0, 0, 0, 0, 0, 0 }, { 140, 6, 6, 4, 10, -10, -24 }, { 400, -30, 20, -22, -34, 8, 44 }, { 650, -62, 18, -14, -30, 8, 66 }, { 1000, 0, 0, 0, 0, 0, 0 } };
 static const struct { const Key *k; int n, ms; } SWINGS[] = { { NULL, 0, 300 }, { CHOP, 5, 400 }, { SCOOP, 5, 400 }, { SAWS, 5, 400 }, { SWEEP, 5, 300 } };
 
 #define KICK_MS 100
@@ -80,16 +81,11 @@ void swing_frame(const Sim *s, int ms, int since, int digging)
 
 void swing_scene(Scene *s)
 {
-    int k = swing_kind(s->held), kick = sw.kick_ms > 0 ? sw.kick_ms * 4096 / KICK_MS : 0;
+    int j, kick = sw.kick_ms > 0 ? sw.kick_ms * 4096 / KICK_MS : 0;
     HandPose *p = &s->pose;
     s->swing = sw.ms ? sw.ms * 4096 / SWINGS[sw.kind].ms : 0;
     if (s->swing > 4095) s->swing = 4095;
-    p->tool = (uint8_t)(k != SWING_PLAIN);
-    p->at[0] = 2294 + sw.now[0]; p->at[1] = -2130 + sw.now[1]; p->at[2] = -2949 + sw.now[2];   /* (0.56, -0.52, -0.72) */
-    p->turn[0] = sw.now[3]; p->turn[1] = sw.now[4]; p->turn[2] = sw.now[5];
-    if (p->tool) {                        /* held by its handle at the lower right, its head up and ahead */
-        p->at[0] += 340; p->at[1] -= 330; p->at[2] -= 420;
-        p->turn[1] += 5100; p->turn[2] -= 3300;           /* 28 and -18 degrees */
-    }
+    held_rest(s->held, p->at, p->turn);
+    for (j = 0; j < 3; j++) { p->at[j] += sw.now[j]; p->turn[j] += sw.now[3 + j]; }
     p->at[2] += kick * 5 / 100; p->turn[0] += kick * 1100 / 4096;
 }

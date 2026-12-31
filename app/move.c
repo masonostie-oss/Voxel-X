@@ -214,7 +214,7 @@ int move_lid_opening(void)
 }
 
 /* one face f of a box (1/16 blocks), its corners and texels as the mesh makes them (core/mesh.c, quad_corners) */
-static void box_face(int f, const int lo[3], const int hi[3], int mirror, int pos[4][3], uint8_t uv[4][2])
+void move_box_face(int f, const int lo[3], const int hi[3], int mirror, int pos[4][3], uint8_t uv[4][2])
 {
     static const uint8_t AXES[6][3] = { {0,2,1}, {0,2,1}, {1,0,2}, {1,0,2}, {2,0,1}, {2,0,1} }, FLIP[6] = { 1, 0, 1, 0, 0, 1 };
     const uint8_t *a = AXES[f];
@@ -242,7 +242,7 @@ static void put_face(Out *o, const Turn *t, int f, const int lo[3], const int hi
     MoveQuad *m;
     if (o->n >= o->most) return;
     m = &o->q[o->n++];
-    box_face(f, lo, hi, mirror, pos, m->uv);
+    move_box_face(f, lo, hi, mirror, pos, m->uv);
     for (i = 0; i < 4; i++) {
         fx32 p[3];
         for (k = 0; k < 3; k++) p[k] = pos[i][k] * 256;
@@ -381,8 +381,8 @@ int move_quads(const Scene *s, const Frustum *view, int most, MoveQuad out[])
 }
 
 /* ---------------------------------------------------------------- the hand */
-/* The bow's own picture has its wood at the lower right and its string at the upper left. In the hand it's turned over, so
- * the arrow points ahead, at what you aim at. The string's texels (the pale ones on the line between the tips, not wood)
+/* The bow's own picture has its wood at the lower right and its string at the upper left; held.c turns the wood ahead, so
+ * the arrow points at what you aim at. The string's texels (the pale ones on the line between the tips, not wood)
  * are taken out, and a bent string, an arrow and its head drawn in their place */
 void bow_pixels(const uint16_t still[256], int step, uint16_t out[256])
 {
@@ -406,7 +406,7 @@ void bow_pixels(const uint16_t still[256], int step, uint16_t out[256])
         for (i = at; i <= at + 8; i++) px[i * 17] = i == at + 8 ? head : shaft;
         px[(at + 7) * 16 + at + 8] = px[(at + 8) * 16 + at + 7] = head;
     }
-    for (i = 0; i < 256; i++) out[(15 - i % 16) * 16 + 15 - i / 16] = px[i];   /* turned over the other diagonal */
+    for (i = 0; i < 256; i++) out[i] = px[i];
 }
 
 #define DOWN_MS 110                       /* what it held goes down, */
