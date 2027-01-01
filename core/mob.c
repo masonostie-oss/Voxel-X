@@ -1856,9 +1856,10 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 /* ---- spawning ---- */
 static int group_of(int kind) { return kind == MOB_SQUID || kind == MOB_BAT ? GROUP_WATER : MOBS[kind].hostile || kind == MOB_PIGMAN ? GROUP_MONSTER : GROUP_ANIMAL; }   /* 1.8.4: bats are let go as squid are */
 
-/* 2.1: in the land right round you, which is all the living land a DSi has */
+/* 2.1: close to you: the living land a DSi has, or as far on a bigger machine, so nights there are as hard up close */
 static int near_land(const Sim *s, int32_t x, int32_t z)
 {
+    if (LIM(s, land) > 1) return close_by(s, x, z, FAR_OFF);
     int32_t dx = floor_shift(x, 4) - s->area_cx, dz = floor_shift(z, 4) - s->area_cz;
     return dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1;
 }
