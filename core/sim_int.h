@@ -6,7 +6,7 @@
 /* what a kind of creature is like: MOB_NUMBERS in numbers.h, a row each */
 typedef struct {
     const char *name;
-    uint8_t health;                   /* half hearts */
+    uint8_t health;                   /* points, as the player's 100 */
     fx32 hw, h, speed;                /* box half width and height; walking speed */
     uint8_t hostile, dmg;             /* dmg: a melee hit on the player */
     item_t drop;

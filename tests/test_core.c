@@ -11612,6 +11612,19 @@ static void test_limits201(void)
     CHECK(ow_same_rules(OW_DSI, OW_PC) && ow_same_rules(OW_MIDDLE, OW_DSI), "a run comes out the same on every machine");
 }
 
+/* a signal flare saved while it burned came back as an arrow, and fell */
+static void test_flare201(void)
+{
+    static Sim s, t;
+    static uint8_t buf[SIM_PACK_BYTES];
+    sim_init(&s, 0);
+    s.who[0].inv.s[0].item = I_FLARE; s.who[0].inv.s[0].count = 2;
+    CHECK(flare_fire(&s, &s.who[0]) == SIM_EV_SHOT && s.arrow[0].from == ARROW_FLARE && s.who[0].inv.s[0].count == 1, "a flare goes up");
+    s.arrow[0].pad = 1;                                 /* hanging in the air */
+    sim_pack(&s, buf); sim_unpack(&t, buf);
+    CHECK(t.arrow[0].from == ARROW_FLARE && t.arrow[0].pad == 1 && t.arrow[0].age == s.arrow[0].age, "and is still a flare after it's saved and opened");
+}
+
 static int apart201(const Sim *s) { return (fx_floor(s->who[1].pl.x) - fx_floor(s->who[0].pl.x)); }
 static uint32_t pair201(World *w, Sim *s, const SimIn in[2], int n)   /* ticks for both; what happened to who[1] */
 {
@@ -11732,6 +11745,7 @@ int main(void)
     uint32_t h1, h2;
     mkdir("build", 0777);
     test_limits201();
+    test_flare201();
     test_two201();
     test_first198();
     test_cut198();

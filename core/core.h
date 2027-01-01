@@ -1183,8 +1183,8 @@ typedef struct {
     Slot      armor[ARMOR_N];         /* 0.7.1: helmet, chestplate, leggings, boots */
     uint8_t   armor_carry;            /* damage armor took off, in 125ths, carried to the next hit */
     /* how you are */
-    uint8_t   health;                 /* half hearts */
-    uint8_t   food;                   /* hunger bar, half drumsticks; health comes back while it is nearly full */
+    uint8_t   health;                 /* 0..HEALTH_MAX */
+    uint8_t   food;                   /* hunger bar, 0..FOOD_MAX; health comes back while it is nearly full */
     uint16_t  tired;                  /* exertion since food last went down */
     uint16_t  air;                    /* ticks of breath left under water */
     uint16_t  burn;                   /* 0.9: ticks the player stays on fire */
@@ -1500,7 +1500,7 @@ int      map_number(uint16_t used);           /* map_N's N for a stack's used va
  * world's, and the all-worlds totals) through a few hooks that only add numbers, so no rule, digest or replay changes.
  * A world keeps its own in stats.txt in its folder; the totals live in the game's data folder. Distances are in cm */
 enum { SG_TICKS, SG_WALK, SG_SWIM, SG_DIVE, SG_FALL, SG_CLIMB, SG_FLY, SG_CART, SG_BOAT, SG_PIG,
-       SG_JUMPS, SG_DROPPED, SG_DEALT, SG_TAKEN, SG_DEATHS, SG_KILLS, SG_FISH,   /* damage in half hearts */
+       SG_JUMPS, SG_DROPPED, SG_DEALT, SG_TAKEN, SG_DEATHS, SG_KILLS, SG_FISH,   /* damage in points of 100 */
        SG_OPENED, SG_CREATED,          /* worlds opened (Beta's saves loaded) and worlds made: counted by the app */
        SG_MINED, SG_CRAFTED,           /* everything mined and crafted, for the general page */
        SG_N };
