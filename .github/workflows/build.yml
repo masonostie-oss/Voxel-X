@@ -1,4 +1,5 @@
-# Checks every push: host tests (with the float guard), ow-core on its own, the Windows build and the DSi build.
+# Checks every push: host tests (with the float guard), ow-core on its own, the Windows build, the DSi build, and the heavy
+# scenes on Studio X's stand-in DSi.
 # The binaries are kept as build artifacts on the run; nothing is published.
 name: build
 on:
@@ -71,6 +72,11 @@ jobs:
             make -f Makefile.ds BLOCKSDS=$B PREFIX=$TC ARM7ELF=$A7 NO_LISTS=1   # 1.9: the test build without draw lists, to compare on a DSi
             make -f Makefile.ds BLOCKSDS=$B PREFIX=$TC ARM7ELF=$A7 TEX8=1
             ${TC}size build/ds/Voxel-X.elf | tail -n 1 | awk '"'"'{ printf "::notice title=DSi program::%d KB of 3584 (text+data+bss %d bytes)\n", $4 / 1024, $4 }'"'"'
+            end=$(${TC}nm build/ds/Voxel-X.elf | sed -n "s/ . __end__$//p")
+            bytes=$((0x$end - 0x02000000))
+            if [ $bytes -gt 3670016 ]; then
+              echo "::error title=DSi program::$bytes bytes, more than the 3670016 (3584 KB) a DSi program may take"; exit 1
+            fi
           ' 2>&1 | tee dsi.log; exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4
         if: always()
@@ -79,3 +85,26 @@ jobs:
         with: {name: voxel-x-dsi, path: build/Voxel-X.nds}
       - uses: actions/upload-artifact@v4
         with: {name: voxel-x-dsi-test-builds, path: "build/Voxel-X-*.nds"}
+
+  # Studio X plays its heavy scenes with this version and the one before (main, or on main what it was before the push), and
+  # this turns red when a scene passes a DSi limit. Counts from a stand-in DSi, not a real one's speed. By itself, so the
+  # builds don't wait for it. A Studio-X branch with this branch's name is used if there is one, else its main.
+  heavy-scenes:
+    name: heavy scenes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      BASE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before || 'main' }}
+      STUDIO: https://github.com/masonostie-oss/Studio-X
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: voxel-x}
+      - name: get Studio X
+        run: |
+          git ls-remote --exit-code --heads "$STUDIO" "refs/heads/$BRANCH" > /dev/null || BRANCH=main
+          echo "Studio X from its branch $BRANCH"
+          git clone -q --depth 1 --branch "$BRANCH" "$STUDIO" studio-x
+      - run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - name: play the heavy scenes
+        run: studio-x/studio/tools/heavy.sh voxel_x voxel-x "$BASE"

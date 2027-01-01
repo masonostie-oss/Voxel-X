@@ -5,7 +5,7 @@ This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renam
 Started 2026-12-15 for Mason (Ostie Works), brought up to 2.0.1 on 2026-12-31. This is the hand-off document: what the project is, how it is built and tested, how the code works, and what is unfinished. How it got here is in [Project_History.md](Project_History.md), and what comes next is in the planned part of the [change log](../CHANGELOG.md).
 
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
-- **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
+- **Studio X**: the engine the game is made with, and the workshop around it (repo `masonostie-oss/Studio-X`). **ow-core** is the folder name of its core (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, nine big releases, 2.0 to 10.0, each built through point versions (1.1 to 1.9, then 2.0), up to Minecraft Java 26.4 (see the plan doc).
 - **Current version**: 2.0.1. The public releases are v1.0 (2026-12-24) and v2.0. Two-player co-op comes in 5.0.
 
@@ -21,7 +21,7 @@ Voxel-X/
   LICENSE, THIRD_PARTY.md    MIT; non-affiliation note (no Mojang code/assets used)
   Makefile                   make test | make windows
   Makefile.ds                DSi build (needs BlocksDS)
-  .github/workflows/build.yml  tests, Windows and DSi builds on every push
+  .github/workflows/build.yml  tests, Windows and DSi builds, and the heavy scenes, on every push
   core/                      the game engine: pure C99, integer-only, no OS or GPU headers
   ow-core/                   pinned copy of the shared engine pieces (main copy in Studio-X)
   app/                       menus, HUD, game loop, bitmap font (shared by both platforms); pano.c is the place behind the menus
@@ -141,6 +141,15 @@ with a number for each machine. See [what is in 2.0.1](FEATURES.md).
 
 ## 6. The DSi's work a frame
 
+**On every push**, the GitHub job "heavy scenes" plays Studio X's seven heavy scenes on its stand-in DSi, turn about with the
+version on `main` (on `main` itself, the version before the push). It is red when a scene passes a DSi limit, drops shapes, stops
+or crashes, and names the limit and the scene; a yellow note means close to a limit, or clearly more than before. The table is on
+the run's page. These are counts, not a real DSi's speed: the speed test on the DSi still decides. The scenes use the land of
+terrain 6 so that every version plays on the same ground, so they don't show what heavier new land costs. If a change here needs
+one in Studio-X, give both branches the same name, and merge Studio-X first.
+
+**By hand**, for a finer count of the game's own work:
+
 Each version records it the same way, so a version that makes it worse shows: build Studio-X's test with the version
 (`make -C studio test LIBS="vx=voxel_x:/path/to/Voxel-X"`, 32-bit gcc), run its stress test under callgrind
 (`valgrind --tool=callgrind --aspace-minaddr=0x1000000 studio/build/test_studio studio/build/host - 1.2.4`), and add up
@@ -178,7 +187,7 @@ Mason plays every version on a DSi and a PC. These specific checks were never me
 
 | Decision | Choice |
 |---|---|
-| Names | Game: Voxel X (repo Voxel-X), was OstieCraft up to 0.2. Shared engine: ow-core. |
+| Names | Game: Voxel X (repo Voxel-X), was OstieCraft up to 0.2. Shared engine: Studio X, whose core is the folder ow-core (Mason, 2026-12-31). |
 | Target | 1.0 = Beta 1.7.3 features and behaviour on PC and DSi; DSi only, not the original DS |
 | New terrain | Added as a new generator version; old versions stay unchanged and selectable |
 | DSi view | 24 blocks, drawn round with fog, the same on every DSi (1.9; it was a setting of 32 or 24 from 0.7.6) |

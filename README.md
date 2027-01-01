@@ -1,7 +1,7 @@
 # Voxel X
 
 **A block-building game that runs the same world on a Windows PC and a Nintendo DSi.**
-Version 2.0.1 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
+Version 2.0.1 by [Ostie Works](https://www.youtube.com/@OstieWorks). Made with [Studio X](https://github.com/masonostie-oss/Studio-X). It was called OstieCraft up to 0.2.
 
 [![build](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml/badge.svg)](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml)
 ![version](https://img.shields.io/badge/version-2.0.1-green)
@@ -123,8 +123,11 @@ This reads this game's own worlds only, not Minecraft worlds. A world made on on
 - Settings > Parity check prints two hashes: the terrain/physics check (`9D79E90B`, new in 0.7.3 with Beta-style walking) and the new simulation check (`sim 691A7E23` since 1.9.8, `D4177FCF` in 1.8 to 1.9.7, `6B2F6940` in 1.7, `48F49275` in 1.6 and 1.6.5, `55FF4030` in 1.5 and 1.5.1, `4208B6E8` in 1.4.1, `06EEEA0A` in 1.4, `722D02C0` in 1.3 to 1.3.2, `85BD1238` from 1.1 to 1.2.5; it changes whenever blocks or the scripted run change). Both must be identical on every machine; if either differs, the machines no longer agree.
 - Pause > Settings > "Record replay" writes `replay.orp` into the world folder (valid for replay only if started on a world with no earlier edits; it warns if the world has some).
 
-## ow-core
-`ow-core/` holds the engine pieces that are not about blocks, shared with the other Ostie Works X games:
+- Every push to GitHub runs the tests and both builds, and plays the heavy scenes on Studio X's stand-in DSi. To do that here: `studio/tools/heavy.sh voxel_x /path/to/Voxel-X origin/main` in a copy of Studio-X.
+
+## The engine: Studio X
+Voxel X is made with Studio X, the Ostie Works engine and the workshop around it.
+`ow-core/` holds the engine's core, the pieces that are not about blocks, shared with the other Ostie Works X games:
 fixed-point math and the sine table, CRC-32, little-endian bytes, the memory arena, crash-safe record logs
 and replay files, plus the Windows and DS layers. It has its own tests and builds without anything from Voxel-X.
 Its main copy lives in the Studio-X repo; this folder is a pinned copy (see `ow-core/PINNED`). Don't edit it here:
