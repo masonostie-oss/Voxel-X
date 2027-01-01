@@ -4,6 +4,13 @@ Every version so far, newest first, then what is planned. Planned versions are a
 
 ## Done
 
+### 2.0.1, room to grow (2026-12-31)
+The game plays, looks and sounds as 2.0 does, and worlds from 2.0 open and carry on. What changed is underneath, so that the next versions can build on it.
+- **Limits for each machine:** how many creatures, drops and arrows there can be, how far you see and how much is drawn now stand in one short list, with a column for the DSi, one for the PC and one for machines in between. Every number is what it was in 2.0. The PC's start to grow in 2.0.2, and the DSi keeps its own.
+- **Room for two players:** everything about you (health, hunger, things, armor, bed, where you are) is one record now, and a world can hold two of them. Creatures go for the nearest player, and the night passes once everyone is in bed. Nobody can join yet: that is 5.0.
+- **A fix:** a signal flare still burning when you saved came back as an arrow and fell. It stays a flare.
+- **The DSi** uses about 7 KB less memory.
+
 ### 2.0, Tall Lands (2026-12-31)
 The first full release since 1.0, with everything from 1.1 to 1.9.9 below in it: the new land, tools and armor, bars of 100, texture packs, a faster DSi and a tutorial. New since 1.9.9:
 
@@ -494,18 +501,17 @@ Everything below is planned and can change. The full list, with a tick for what'
 
 Worlds made in 2.0 or later will open in every version after it. Worlds from before 1.9.8 aren't converted: they stay where they are, untouched, and the list of worlds says they come from an older version.
 
-### The PC upgrade, after 2.0
-One engine for both machines, with a list of limits for each, so the PC is no longer held to what a DSi can do. The DSi plays as it does now. The steps get their own version numbers when each one starts.
-- **Right after 2.0:** the limits for each machine, then a bigger living world on the PC: 144 by 144 blocks alive around you, and about 100 creatures.
-- **After Copper Wire:** new drawing on the PC, looking the same at first, with sharp menus and today's drawing kept as Basic for old PCs. Voxel X moves onto Studio X's shared menus, sound, settings and saves with it. Then sun shadows, warm light, and water that moves and reflects the sky, each with its own switch, and a view of up to 512 blocks. These come before 3.0, because its seas need the new water.
-- **Any time after those:** far land, simple mountains on the horizon.
+### The road to 5.0, in order
+Voxel X goes from 2.0 to 5.0 in one line, and Studio X, the workshop it is made in, gets a turn after 3.0 and after 4.0.
+- **2.0.2, a bigger living world:** on the PC, farms, herds and monsters stay alive 64 blocks or more around you, with room for about 100 creatures. The DSi plays as it does now.
+- **2.1, Copper Wire:** it takes the place of Spark, on one line that reaches 32 blocks, with covers in 16 colours.
+- **2.1.1, shared menus and sound:** looks and sounds the same, but runs on Studio X's shared parts.
+- **2.1.2 to 2.1.4, the PC's drawing:** new drawing that looks the same at first, with sharp menus and today's drawing kept as Basic for old PCs; then sun shadows, warm light and water that moves, each with its own switch; then a view of up to 512 blocks.
+- **3.0 Open Water,** through 2.2 to 2.9: small spirits, water inside blocks, swimming and crawling, six ocean lands in a new world that lasts through 5.0, sea animals, wrecks and monuments, the trident, the Rebreather, the Bag, the off-hand and the Slingshot, more advancements and accessibility options, and a speed pass.
+- **4.0 Far Realms,** through 3.1 to 3.8: the Molten Realm's lands, raiders and fortresses, Ashflux, which fuses two materials into one tool, strongholds, the Outer Realm and its floating islands, the Graven, the Glider, and two bosses, the Astral Colossus (or the Bone Wyrm) and the Three-Faced Lich. Far land on the PC's horizon. A try at 32 blocks on the DSi.
+- **5.0 Signal,** through 4.1 to 4.7: two-player co-op, first between two PCs and then with a DSi in a PC's world, the other machines, copper building blocks, the Carpenter Bench and more ways to play.
 
-### The big releases
-- **2.1, Copper Wire:** it takes the place of Spark, on one line, with covers in 16 colours.
-- **3.0 Open Water:** six ocean lands, swimming and crawling, water inside blocks, wrecks and monuments, the trident, the Rebreather, the Bag, the off-hand and the Slingshot, whales, sharks and other sea animals, advancements and accessibility options.
-- **After 3.0:** a locked 30 frames a second on the DSi at the full 32-block view.
-- **4.0 Far Realms:** the Molten Realm and its raiders, strongholds, the Outer Realm and its floating islands, the Graven, the Bone Wyrm, the Three-Faced Lich, the Glider, and Ashflux, which fuses two materials into one tool.
-- **5.0 Signal:** two-player co-op, the other machines, copper building blocks, the Carpenter Bench and game modes.
+### After 5.0
 - **6.0 Long Road:** experience, enchanting with four gems and no dice, fair anvils, brewing, beacons, mineshafts.
 - **7.0 Steel and Shield:** the Mace, Shield and Kunai in five materials, trial chambers, armour trims, the Quiver.
 - **8.0 Market Towns:** townsfolk with fair trades paid in gold, towns, raids, the Traveling Merchant.

@@ -1,10 +1,10 @@
 # Voxel X
 
 **A block-building game that runs the same world on a Windows PC and a Nintendo DSi.**
-Version 2.0 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
+Version 2.0.1 by [Ostie Works](https://www.youtube.com/@OstieWorks). It was called OstieCraft up to 0.2.
 
 [![build](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml/badge.svg)](https://github.com/masonostie-oss/Voxel-X/actions/workflows/build.yml)
-![version](https://img.shields.io/badge/version-2.0-green)
+![version](https://img.shields.io/badge/version-2.0.1-green)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Nintendo%20DSi-lightgrey)
 
@@ -52,7 +52,7 @@ What changed in each version, and what is planned: [`CHANGELOG.md`](CHANGELOG.md
 
 ## Status
 
-Voxel X 2.0 is the latest version. Every Beta 1.7.3 block, item, creature and system is in, and much that Beta never had.
+Voxel X 2.0.1 is the latest version. Every Beta 1.7.3 block, item, creature and system is in, and much that Beta never had.
 The big steps since 1.0:
 
 - **1.2 to 1.5:** our own names, a sharper PC, new item screens, new stones, ores, woods and building shapes.
@@ -61,11 +61,11 @@ The big steps since 1.0:
 - **1.9, speed:** about twice as quick on foot on the DSi. 1.9.7 adds texture packs.
 - **1.9.8, the rebuild:** new tools, armor, bars, land, places and art, painted creatures, and water, doors and chests that move.
 - **1.9.9, the tutorial:** hints in Settings, and a small island that teaches the basics.
-- **2.0:** tools that face the right way in your hand, new chests, a death screen, and a "What's new" page on the title screen.
+- **2.0:** tools that face the right way in your hand, new chests, a death screen, and a "What's new" page on the title screen. 2.0.1 plays the same and makes room for what comes next.
 
 The Windows build compiles with no warnings and `make test` passes; the versions up to 1.9.8 have been played on a real DSi and PC along the way.
 
-Next is 2.1, Copper Wire, and a PC version that is no longer held to a DSi's limits; the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
+Next are a bigger living world on the PC (2.0.2) and Copper Wire (2.1); the road to 10.0 is in [`CHANGELOG.md`](CHANGELOG.md). What is still open is listed under "Not in yet" below and in the [project guide](docs/Voxel-X_Project_Guide.md).
 
 ## Documentation
 

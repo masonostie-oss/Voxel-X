@@ -2,12 +2,12 @@
 
 This game was called OstieCraft (engine name Voxel PCDS) up to 0.2. It was renamed Voxel-X for 0.3; on screen it is "Voxel X".
 
-Started 2026-12-15 for Mason (Ostie Works), brought up to 2.0 on 2026-12-31. This is the hand-off document: what the project is, how it is built and tested, how the code works, and what is unfinished. How it got here is in [Project_History.md](Project_History.md), and what comes next is in the planned part of the [change log](../CHANGELOG.md).
+Started 2026-12-15 for Mason (Ostie Works), brought up to 2.0.1 on 2026-12-31. This is the hand-off document: what the project is, how it is built and tested, how the code works, and what is unfinished. How it got here is in [Project_History.md](Project_History.md), and what comes next is in the planned part of the [change log](../CHANGELOG.md).
 
 - **Voxel X**: the game. A from-scratch Minecraft-style block game, repo `masonostie-oss/Voxel-X`.
 - **ow-core**: the shared Ostie Works engine pieces (fixed-point math, CRC, arena, crash-safe logs, replay files, Windows and DS layers). Its main copy is in the Studio-X repo; `ow-core/` here is a pinned copy.
 - **Goal**: 1.0 = Java Minecraft **Beta 1.7.3** in features and behaviour on **Windows PC and Nintendo DSi**, one world file that opens on both. The **DSi is the hardware target; the original DS is not** (Mason, 2026-12-16). After 1.0, nine big releases, 2.0 to 10.0, each built through point versions (1.1 to 1.9, then 2.0), up to Minecraft Java 26.4 (see the plan doc).
-- **Current version**: 2.0. The public releases are v1.0 (2026-12-24) and v2.0. Two-player co-op comes in 5.0.
+- **Current version**: 2.0.1. The public releases are v1.0 (2026-12-24) and v2.0. Two-player co-op comes in 5.0.
 
 > Honest summary: the engine core, both front ends, menus, saving, survival and every land work and are tested on a PC, and GitHub builds and tests every push. Mason has played each version on his DSi and PC along the way (he said so on 2026-12-23); the play tests are his. What was never measured is listed in section 7 under "Not measured on hardware".
 
@@ -40,9 +40,9 @@ The plan and end goal live in the Claude Doc **"Voxel-X plan and end goal"** (ht
 
 ## 2. Status at a glance
 
-- **On main:** 2.0, with every version from 0.3 to 1.9.9 in it. Each was tested before it was merged. The last three pieces (the finished island, the small fixes and the looks) were tested on a PC and in stand-ins, and went in before Mason had played them on a DSi.
+- **On main:** 2.0.1, with every version from 0.3 to 2.0 in it. Each was tested before it was merged. The last three pieces of 2.0 (the finished island, the small fixes and the looks) were tested on a PC and in stand-ins, and went in before Mason had played them on a DSi.
 - **Next:** the plan after 2.0 is in the change log.
-- **On hardware:** Mason plays each version on a real DSi and PC. The last speed test reported from that DSi was a 1.9.8 test build, at 24 blocks with Frame pace on Free: walking 39 frames a second, running 53, flying 25 and 26, flying over hills 31. The build that was merged came later. Mason tried it, but there are no speed numbers for it, so none are claimed.
+- **On hardware:** Mason plays each version on a real DSi and PC. His 2.0, at 24 blocks with Frame pace on Free (Dec 31, 2026): walking 41 frames a second, running 54, flying 26 and 27, flying over hills 31, no waiting for land. Far pictures on Calm came out the same. Walking 39 and running 53 are the floor: a version below them gets fixed before it goes on main. 2.0.1 has no numbers from him yet.
 
 What each version brought: the [change log](../CHANGELOG.md). One line for each so far: [Project_History.md](Project_History.md), section 2.
 
@@ -135,6 +135,9 @@ room and no time. Studio-X compiles its own copy with `NUMBERS_LIVE`, where they
 themselves; `make test` checks that both ways compile and that every value is inside its range. Names never change once
 they are out, since saved lists of changes go by them. A creature with more than 20 health needs `MOB_HEALTH_TOP` in mob.c
 raised too, or the build stops: a save drops creatures above it as damaged.
+
+How much of something a machine takes on (creatures at once, how far you see, particles) goes in `core/limits.h` instead,
+with a number for each machine. See [what is in 2.0.1](FEATURES.md).
 
 ## 6. The DSi's work a frame
 

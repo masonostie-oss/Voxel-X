@@ -3,6 +3,15 @@
 The full feature notes for every Voxel X version, newest version first.
 The short overview and how to run the game are in the [README](../README.md); known problems are in the [project guide](Voxel-X_Project_Guide.md), and the plan is in the [change log](../CHANGELOG.md).
 
+## Voxel X 2.0.1, room to grow
+- **Nothing a player sees changes.** REPLAY_VERSION stays 32 and DATA_VERSION 24; the sim digest and the self-check are 2.0's. 401 replays recorded by 2.0's own core and about 750 games of random play came out the same in both, down to the saved bytes.
+- **Limits** (core/limits.h, on Studio X's ow-core/ow_limits.h): a row has a name, the DSi's number, one for machines in between, the PC's, and whether it changes how a run comes out (`OW_RULES`) or only what is shown (`OW_DRAW`). Rules read `LIM(s, name)`, arrays are sized by `OW_MOST(name)`. In the DSi build every limit is a plain constant. `Sim.machine` says which list a game goes by, and a replay keeps it (two spare bits of its header): a DSi won't play back a run made by other rules.
+- **Before 2.0.2 makes a rule differ:** saves and replay headers are sized by `OW_MOST`. They have to go by the smallest list that can hold the world, or a DSi can't open a PC's world.
+- **A player** is a `Person` (core/core.h): `Sim.who[PEOPLE_MAX]`, `Sim.people` of them. Rules that act on somebody take `Person *me`; the app and both platforms read theirs with `YOU_IN(s)`. `sim_join` adds one, and `sim_step` takes an input for each. Creatures look for the nearest (`sim_near`), land lives round each, and `sleep_tick` waits for everyone. Saves, statistics and achievements are the first player's only until 4.1.
+- **A flare** in the air is saved as one (`arrow_unpack`).
+- **Cost on the DSi:** the program and its fixed memory are 7 KB smaller, because it no longer keeps room for the PC's 400 particles. The rules do 0.6% more work, counted on a PC, standing, walking, running at night and flying.
+- **Checks:** `test_limits201`, `test_two201` and `test_flare201` in test_core; `test_limits` in ow-core's own tests.
+
 ## Voxel X 2.0, what's new
 - **The page** (`ST_NEWS`, app/news_page.h, part of app.c): `NEWS` has a picture, a title and four lines of up to 38 letters for each page, with the button words of app/hints_page.h. It never tells what the tutorial island keeps for you to find. Nothing is saved, and it doesn't come up by itself.
 - **Checks:** `test_news20` in test_app: each page's picture is an item, all of it fits both screens, it goes round, and Back leads to the title.

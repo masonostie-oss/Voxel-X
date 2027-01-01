@@ -1,6 +1,6 @@
 # Proposed updates
 
-Design changes for Voxel X after the Beta 1.7.3 target. **P1, P2, P3 and P5 are built** (P5 in 1.1, the rest in 1.8). P4 waits for 4.0 and P6 for 9.0. Co-op sleep comes with co-op, in 5.0.
+Design changes for Voxel X after the Beta 1.7.3 target. **P1, P2, P3 and P5 are built** (P5 in 1.1, the rest in 1.8). P4 waits for 3.5, on the way to 4.0, and P6 for 9.0. Co-op sleep is in the rules since 2.0.1 and is used once somebody can join, in 4.1, on the way to 5.0.
 Each item says what was agreed, where it stands, and what is still open. What is planned for every version is in the change log.
 
 Status words: **Proposed** (direction agreed, details open), **Open** (a question to settle), **Parked** (not adopted).
@@ -12,7 +12,7 @@ Mason settled these on Dec 24, 2026. P5 was built in 1.1 and P1, P2 and P3 in 1.
 - **P1 Campfire spawn.** Using a campfire shows "Spawn point set!". The spawn is each player's own, so many people can use the same campfire. Beds still set spawn too (this replaces the first idea, where beds stopped doing so). Campfires stay lit in rain; only water flowing over one puts it out. Ordinary fire keeps behaving as it does now.
 - **P2 Beds and the ambush.** The first right-click on a bed says "Spawn point set!" if it wasn't already, and if the bed is outside at night it also warns of the risk of an enemy encounter. Right-clicking again tries to sleep, with a 1 in 10 chance of an attack; the first hit that gets you out of bed does only half a heart. Sleeping needs shelter and some light; creatures being nearby outside does not stop it.
 - **P3 Nights.** Nights keep their normal length. Sleeping takes about 5 seconds in bed, then it is morning. Furnaces, crops and ageing catch up by the time that passed.
-- **Co-op sleep.** The 5 seconds start once every player is in bed.
+- **Co-op sleep.** The 5 seconds start once every player is in bed (in the rules since 2.0.1).
 - **P5 Sprint and hunger (1.1).** No new meter: sprinting costs a little more food, 8 tiredness a tick (it was 7; walking is 2), about one point of food every 6 seconds of sprinting. The number is `SPRINT_TIRED` in `core/core.h`.
 
 Settled since, on Dec 25: the newest bed or campfire you used wins; a campfire put out by water keeps your spawn until the block is broken; the wake-up hit can never kill.
@@ -24,7 +24,7 @@ Settled since, on Dec 25: the newest bed or campfire you used wins; a campfire p
 | P1 | **Spawn point** | A bed sets where you return after dying | **Built in 1.8**: campfires and beds both set spawn, and the newest one used wins | None |
 | P2 | **Beds and night risk** | A bed skips the night when no monsters are near | **Built in 1.8**: shelter and some light to sleep; outside at night, a 1 in 10 Vampire ambush, whose first hit can't kill | None (beds in the other realms: edge case 2) |
 | P3 | **Nights** | Sleeping jumps the clock to morning | **Built in 1.8**: normal-length nights, about 5 seconds of sleep, furnaces and crops catch up | None |
-| P4 | **End flyers** (Minecraft's Phantom) | None | **Decided direction**, 4.0: Drift Shades live in the Outer Realm (our name for the End), neutral, in groups of about three, and swoop only if attacked | Spawn rate; whether their membranes keep a use |
+| P4 | **End flyers** (Minecraft's Phantom) | None | **Decided direction**, 3.5, for 4.0: Drift Shades live in the Outer Realm (our name for the End), neutral, in groups of about three, and swoop only if attacked | Spawn rate; whether their membranes keep a use |
 | P5 | **Hunger and sprinting** | Sprinting costs 8 tiredness a tick (1.1) | **Built in 1.1** | A recovery icon, if wanted |
 | P6 | **Animal tiers** | Animals spawn on grass and wander; wolves can be tamed | **Planned**, 9.0: wild, penned and tamed | Pen size cap (about 256 to 400 blocks); natural pits or fences only; a grace period when a fence breaks |
 
@@ -38,7 +38,7 @@ Settled since this list was written: 1 is built in 1.8 as suggested, and 3 is de
 4. **A campfire that goes out.** Decided: only flowing water puts it out; rain never does. Your spawn stays until the block is broken. Built in 1.8.
 5. **Catching up overnight.** Built in 1.8: furnaces, crops and ageing catch up by the time that passed; redstone and creatures are not sped up.
 6. **Sprint feel.** Settled for now in 1.1 by a slightly higher cost, with no lockout.
-7. **Co-op sleep.** Decided: the night skips once every player is in bed.
+7. **Co-op sleep.** Decided: the night skips once every player is in bed. In the rules since 2.0.1.
 
 ## Engine notes (P4 and P6 are still to build; the rest is a record)
 
@@ -47,7 +47,7 @@ Settled since this list was written: 1 is built in 1.8 as suggested, and 3 is de
 - P3 needs a split between "world time" and "tick work". Furnace, crop and ageing logic should take an elapsed-ticks argument.
 - P4 and P6 need new mob kinds or mob flags (`MF_*`) and a pen-detection pass; pens should be found by flood-fill with a hard size cap, run rarely, never every tick (the DSi budget).
 - P5 is mostly HUD plus a small change to `tired` accounting. It should be the cheapest of the six.
-- Build order: P5 (1.1, built), P1, P2 and P3 (1.8, built), P4 (4.0), P6 (9.0).
+- Build order: P5 (1.1, built), P1, P2 and P3 (1.8, built), P4 (3.5, for 4.0), P6 (9.0).
 
 ## Parked
 
