@@ -32,12 +32,12 @@ void swing_reset(void) { memset(&sw, 0, sizeof(sw)); }
 void swing_press(void) { sw.ms = 1; }
 
 static int slow(int kind) { return kind == SWING_CHOP || kind == SWING_SCOOP; }
-int swing_quiet(const Sim *s) { return s->digging && s->dig % 8 == 5 && slow(swing_kind(sim_held(s))); }
+int swing_quiet(const Sim *s) { return YOU_IN(s).digging && YOU_IN(s).dig % 8 == 5 && slow(swing_kind(sim_held(&YOU_IN(s)))); }
 
 void swing_tick(const Sim *s, uint32_t ev)
 {
-    int k = swing_kind(sim_held(s));
-    if ((ev & (SIM_EV_HIT | SIM_EV_BROKE)) || (s->digging && s->dig % (slow(k) ? 8 : 4) == 1)) sw.kick_ms = KICK_MS;
+    int k = swing_kind(sim_held(&YOU_IN(s)));
+    if ((ev & (SIM_EV_HIT | SIM_EV_BROKE)) || (YOU_IN(s).digging && YOU_IN(s).dig % (slow(k) ? 8 : 4) == 1)) sw.kick_ms = KICK_MS;
 }
 
 static void aim(const Sim *s, int32_t to[6])          /* where the swing would have the hand now */
@@ -67,10 +67,10 @@ static void aim(const Sim *s, int32_t to[6])          /* where the swing would h
 void swing_frame(const Sim *s, int ms, int since, int digging)
 {
     int32_t to[6], pull = ms >= 32 ? 4096 : ms * 128;
-    int k = swing_kind(sim_held(s)), j;
+    int k = swing_kind(sim_held(&YOU_IN(s))), j;
     if (k != sw.kind) { sw.kind = k; if (sw.ms > swing_ms(k)) sw.ms = 0; }
-    if (digging && s->digging && s->dig && k != SWING_PLAIN && k != SWING_SWEEP)   /* in step with the Sim's knocks */
-        sw.ms = 1 + (LANDS * SWINGS[k].ms / 1000 + ((s->dig - 1) % 8) * 50 + (since > 49 ? 49 : since)) % SWINGS[k].ms;
+    if (digging && YOU_IN(s).digging && YOU_IN(s).dig && k != SWING_PLAIN && k != SWING_SWEEP)   /* in step with the Sim's knocks */
+        sw.ms = 1 + (LANDS * SWINGS[k].ms / 1000 + ((YOU_IN(s).dig - 1) % 8) * 50 + (since > 49 ? 49 : since)) % SWINGS[k].ms;
     else if (sw.ms) { sw.ms += ms; if (sw.ms >= SWINGS[k].ms) sw.ms = 0; }
     if (digging && !sw.ms) sw.ms = 1;
     if (sw.kick_ms > 0) sw.kick_ms -= ms;

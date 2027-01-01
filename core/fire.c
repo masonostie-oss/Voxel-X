@@ -199,19 +199,19 @@ void fire_lava_tick(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t 
 
 /* flint and steel on a block: lights a portal frame, or fire in front of the clicked face (in the clicked cell
  * when that is tall grass or the like, as placing does) */
-uint32_t fire_light(World *w, Sim *s, const RayHit *r)
+uint32_t fire_light(World *w, Sim *s, Person *me, const RayHit *r)
 {
     uint32_t ev;
     int32_t x = r->px, y = r->py, z = r->pz;
     bid_t at = world_get(w, r->x, r->y, r->z);
-    if ((ev = portal_light(w, s, r)) != 0) { sim_sound(s, SND_FLINT, r->x, r->y, r->z, 0); return ev; }   /* 0.9.1 */
+    if ((ev = portal_light(w, s, me, r)) != 0) { sim_sound(s, SND_FLINT, r->x, r->y, r->z, 0); return ev; }   /* 0.9.1 */
     if (state_base(at) == B_FIRE) return 0;
     if (BLOCKS[at].flags & BF_REPLACE) { x = r->x; y = r->y; z = r->z; }
     else if (world_get(w, x, y, z) != B_AIR) return 0;
     if (!sim_in_area(s, x, z, 1) || !fire_place(w, s, x, y, z, 0)) return 0;
     sim_sound(s, SND_FLINT, x, y, z, 0);                /* 0.9.1 */
     ev = SIM_EV_PLACED;
-    sim_wear(s, &ev);
+    sim_wear(s, me, &ev);
     return ev;
 }
 
@@ -220,8 +220,8 @@ int tnt_prime(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int fuse)
     int i;
     Fall *f;
     (void)w;
-    for (i = 0; i < FALL_MAX && s->fall[i].id; i++) { }
-    if (i == FALL_MAX) {                                /* every falling block in use: it is lost as an item instead */
+    for (i = 0; i < LIM(s, falling) && s->fall[i].id; i++) { }
+    if (i == LIM(s, falling)) {                                /* every falling block in use: it is lost as an item instead */
         sim_drop_item(s, FXI(x) + 2048, FXI(y) + 1024, FXI(z) + 2048, B_TNT, 1);
         return 0;
     }

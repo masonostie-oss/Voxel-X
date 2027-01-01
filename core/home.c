@@ -9,9 +9,9 @@
 static const int8_t DX[4] = { 0, 0, 1, -1 }, DZ[4] = { 1, -1, 0, 0 };
 static const char *const DIRN[4] = { "south", "north", "east", "west" };
 
-static int look4(const Sim *s)                        /* the way the player looks, flat */
+static int look4(const Person *me)                        /* the way the player looks, flat */
 {
-    fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+    fx32 sn = fx_sin(me->pl.yaw), cs = fx_cos(me->pl.yaw);
     fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
     return ac >= as ? (cs > 0 ? 0 : 1) : (sn > 0 ? 2 : 3);
 }
@@ -160,24 +160,24 @@ static int owners_loaded(const World *w)
 int home_room_owned(const World *w, int32_t x, int32_t y, int32_t z) { int o = 0; return owners_loaded(w) && room_fill(w, x, y, z, &o) && o; }
 
 /* 1.8.2: the spawn point is set here: a bed or a campfire, the newest one wins */
-static void set_spawn(Sim *s, int fire, int32_t x, int32_t y, int32_t z)
+static void set_spawn(Sim *s, Person *me, int fire, int32_t x, int32_t y, int32_t z)
 {
-    s->has_bed = 1; s->spawn_fire = (uint8_t)fire;
-    s->bed_x = x; s->bed_y = y; s->bed_z = z;
+    me->has_bed = 1; me->spawn_fire = (uint8_t)fire;
+    me->bed_x = x; me->bed_y = y; me->bed_z = z;
     s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xBED30000u | (uint32_t)fire), (uint32_t)x), (uint32_t)z);
 }
 
-uint32_t home_campfire(World *w, Sim *s, int32_t x, int32_t y, int32_t z, item_t held)
+uint32_t home_campfire(World *w, Sim *s, Person *me, int32_t x, int32_t y, int32_t z, item_t held)
 {
     bid_t id = world_get(w, x, y, z);
     if (id == B_CAMPFIRE_OUT) {
-        if (held != I_FLINT_STEEL) { s->say = SAY_FIRE_OUT; return 0; }   /* a cold campfire: light it first */
+        if (held != I_FLINT_STEEL) { me->say = SAY_FIRE_OUT; return 0; }   /* a cold campfire: light it first */
         sim_set_block(w, s, x, y, z, B_CAMPFIRE);
         return SIM_EV_LIT;
     }
     if (id != B_CAMPFIRE) return 0;
-    set_spawn(s, 1, x, y, z);
-    s->say = SAY_SPAWN_SET;
+    set_spawn(s, me, 1, x, y, z);
+    me->say = SAY_SPAWN_SET;
     return 0;
 }
 
@@ -185,7 +185,7 @@ uint32_t home_campfire(World *w, Sim *s, int32_t x, int32_t y, int32_t z, item_t
  * at night, is sleep: 5 seconds, then morning. Inside a closed room with some light, nothing wakes you; outside, one
  * night in ten something does, and its first hit is a scratch and can't kill. 1.9.8: a bed works in every realm: until now
  * it blew up in the Molten Realm, where nothing waits outside (Vampires live on the surface) */
-uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+uint32_t home_sleep(World *w, Sim *s, Person *me, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
     int32_t fx = x, fz = z;
@@ -193,20 +193,20 @@ uint32_t home_sleep(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (state_base(id) != B_BED) return 0;
     if (strstr(BLOCKS[id].props, "part=head") && !home_bed_other(w, id, x, y, z, &fx, &fz)) return 0;
     inside = home_room_closed(w, fx, y + 1, fz) && (world_light(w, fx, y + 1, fz) & 15) >= 1;
-    if (!s->has_bed || s->spawn_fire || s->bed_x != fx || s->bed_y != y || s->bed_z != fz) {
-        set_spawn(s, 0, fx, y, fz);
-        s->say = !inside && sim_bed_time(s) ? SAY_SPAWN_RISK : SAY_SPAWN_SET;
+    if (!me->has_bed || me->spawn_fire || me->bed_x != fx || me->bed_y != y || me->bed_z != fz) {
+        set_spawn(s, me, 0, fx, y, fz);
+        me->say = !inside && sim_bed_time(s) ? SAY_SPAWN_RISK : SAY_SPAWN_SET;
         return 0;
     }
     if (!sim_bed_time(s)                               /* 0.9: or a thunderstorm */
         || (!inside && mob_monster_near(s, FXI(fx) + 2048, FXI(y), FXI(fz) + 2048, 8))) return SIM_EV_NO_SLEEP;
-    s->sleeping = 1;
-    s->ambush = !inside && !IN_NETHER(x) && s->limited != EDGE_KIND_ISLAND && rules_sleep_ambush(s) && sim_rand(s) % 10 == 0;
-    s->sleep_from = s->time;                            /* 1.9.8 */
-    s->say = inside ? SAY_SLEEP_SAFE : SAY_SLEEP_RISK;
-    s->pl.x = FXI(fx) + 2048; s->pl.z = FXI(fz) + 2048; s->pl.y = FXI(y) + 2048 + 1024;   /* lying on the bed */
-    s->pl.vx = s->pl.vy = s->pl.vz = 0;
-    s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xBED00000u | s->ambush), (uint32_t)fx), (uint32_t)fz);
+    me->sleeping = 1;
+    me->ambush = !inside && !IN_NETHER(x) && s->limited != EDGE_KIND_ISLAND && rules_sleep_ambush(s) && sim_rand(s) % 10 == 0;
+    me->sleep_from = s->time;                            /* 1.9.8 */
+    me->say = inside ? SAY_SLEEP_SAFE : SAY_SLEEP_RISK;
+    me->pl.x = FXI(fx) + 2048; me->pl.z = FXI(fz) + 2048; me->pl.y = FXI(y) + 2048 + 1024;   /* lying on the bed */
+    me->pl.vx = me->pl.vy = me->pl.vz = 0;
+    s->hash = sim_mix(sim_mix(sim_mix(s->hash, 0xBED00000u | me->ambush), (uint32_t)fx), (uint32_t)fz);
     return 0;
 }
 
@@ -219,35 +219,35 @@ static int stand_spot(const World *w, int32_t x, int32_t y, int32_t z)
     return y >= W_Y0(w) + 1 && y + 1 < W_Y1(w) && f->solid && !f->liquid && !a->solid && !a->liquid && !b->solid && !b->liquid;
 }
 
-void home_wake(World *w, Sim *s)
+void home_wake(World *w, Sim *s, Person *me)
 {
-    bid_t id = world_get(w, s->bed_x, s->bed_y, s->bed_z);
-    int32_t hx = s->bed_x, hz = s->bed_z, x, z;
+    bid_t id = world_get(w, me->bed_x, me->bed_y, me->bed_z);
+    int32_t hx = me->bed_x, hz = me->bed_z, x, z;
     int half, i, j;
-    if (s->spawn_fire) {                                /* 1.8.2: beside the campfire, lit or out, while it stands */
+    if (me->spawn_fire) {                                /* 1.8.2: beside the campfire, lit or out, while it stands */
         if (id == B_CAMPFIRE || id == B_CAMPFIRE_OUT)
             for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) for (half = 0; half < 2; half++) {
-                x = s->bed_x + i; z = s->bed_z + j;
-                if ((!i && !j) || !stand_spot(w, x, s->bed_y + half, z)) continue;
-                s->pl.x = FXI(x) + 2048; s->pl.y = FXI(s->bed_y + half); s->pl.z = FXI(z) + 2048;
-                s->fall_top = s->pl.y;
+                x = me->bed_x + i; z = me->bed_z + j;
+                if ((!i && !j) || !stand_spot(w, x, me->bed_y + half, z)) continue;
+                me->pl.x = FXI(x) + 2048; me->pl.y = FXI(me->bed_y + half); me->pl.z = FXI(z) + 2048;
+                me->fall_top = me->pl.y;
                 s->hash = sim_mix(s->hash, 0xBED40000u ^ (uint32_t)(half * 9 + j * 3 + i + 4));
                 return;
             }
         id = B_AIR;                                     /* gone or walled in: the world's spawn */
     }
-    if (state_base(id) == B_BED && home_bed_other(w, id, s->bed_x, s->bed_y, s->bed_z, &hx, &hz))
+    if (state_base(id) == B_BED && home_bed_other(w, id, me->bed_x, me->bed_y, me->bed_z, &hx, &hz))
         for (half = 0; half < 2; half++) for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
-            x = (half ? hx : s->bed_x) + i; z = (half ? hz : s->bed_z) + j;
-            if (!stand_spot(w, x, s->bed_y, z)) continue;
-            s->pl.x = FXI(x) + 2048; s->pl.y = FXI(s->bed_y); s->pl.z = FXI(z) + 2048;
-            s->fall_top = s->pl.y;
+            x = (half ? hx : me->bed_x) + i; z = (half ? hz : me->bed_z) + j;
+            if (!stand_spot(w, x, me->bed_y, z)) continue;
+            me->pl.x = FXI(x) + 2048; me->pl.y = FXI(me->bed_y); me->pl.z = FXI(z) + 2048;
+            me->fall_top = me->pl.y;
             s->hash = sim_mix(s->hash, 0xBED10000u ^ (uint32_t)(half * 9 + j * 3 + i + 4));
             return;
         }
-    s->has_bed = 0; s->spawn_fire = 0;
-    s->pl.x = FXI(s->spawn_x) + 2048; s->pl.y = FXI(s->spawn_y ? s->spawn_y : WORLD_H); s->pl.z = FXI(s->spawn_z) + 2048;
-    s->fall_top = s->pl.y;
+    me->has_bed = 0; me->spawn_fire = 0;
+    me->pl.x = FXI(s->spawn_x) + 2048; me->pl.y = FXI(s->spawn_y ? s->spawn_y : WORLD_H); me->pl.z = FXI(s->spawn_z) + 2048;
+    me->fall_top = me->pl.y;
     s->hash = sim_mix(s->hash, 0xBED20000u);
 }
 
@@ -259,7 +259,7 @@ static int paint_busy;                                  /* a painting being chan
 static int ent_free(const Sim *s)
 {
     int i;
-    for (i = 0; i < ENT_MAX; i++) if (!s->ent[i].kind) return i;
+    for (i = 0; i < LIM(s, ents); i++) if (!s->ent[i].kind) return i;
     return -1;
 }
 
@@ -381,7 +381,7 @@ uint32_t home_painting_next(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 }
 
 /* ---- placing a bed, a ladder, a painting or a trapdoor ---- */
-int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
+int home_place(World *w, Sim *s, Person *me, item_t it, const RayHit *r, uint32_t *ev)
 {
     char props[40];
     int face = face_of(r), d = -1, k;
@@ -391,11 +391,11 @@ int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
     switch (it) {
     case B_BED: {
         int32_t hx, hz;
-        d = look4(s);
+        d = look4(me);
         hx = x + DX[d]; hz = z + DZ[d];
         if (!room(w, x, y, z) || !room(w, hx, y, hz)) return 1;
         if (!BLOCKS[world_get(w, x, y - 1, z)].solid || !BLOCKS[world_get(w, hx, y - 1, hz)].solid) return 1;   /* both on a floor */
-        if (player_overlaps_block(&s->pl, x, y, z) || player_overlaps_block(&s->pl, hx, y, hz)) return 1;
+        if (player_overlaps_block(&me->pl, x, y, z) || player_overlaps_block(&me->pl, hx, y, hz)) return 1;
         if (!sim_in_area(s, hx, hz, 0)) return 1;
         snprintf(props, sizeof(props), "facing=%s,part=foot", DIRN[d]);
         if (!sim_set_block(w, s, x, y, z, (bid_t)state_with(B_BED, props))) return 1;
@@ -410,7 +410,7 @@ int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
         if (face >= 0 && face < 4) d = face;            /* on the side that was aimed at, facing out of it */
         else if (it == B_LADDER || it == B_VINE || face < 0) {          /* aimed at a floor or a ceiling: the wall ahead, else any wall.
                                                          * 0.8.2: in place of tall grass or snow, so do paintings and trapdoors */
-            int look = look4(s);
+            int look = look4(me);
             if (wall(w, x + DX[look], y, z + DZ[look])) d = look ^ 1;
             for (k = 0; k < 4 && d < 0; k++) if (wall(w, x - DX[k], y, z - DZ[k])) d = k;
         }
@@ -419,7 +419,7 @@ int home_place(World *w, Sim *s, item_t it, const RayHit *r, uint32_t *ev)
         if (it == B_LADDER || it == B_VINE) snprintf(props, sizeof(props), "facing=%s", DIRN[d]);
         else snprintf(props, sizeof(props), "facing=%s,open=false", DIRN[d]);
         st = (bid_t)state_with((bid_t)it, props);
-        if (BLOCKS[st].solid && player_overlaps_block(&s->pl, x, y, z)) return 1;
+        if (BLOCKS[st].solid && player_overlaps_block(&me->pl, x, y, z)) return 1;
         if (sim_set_block(w, s, x, y, z, st)) *ev = SIM_EV_PLACED;
         return 1;
     }

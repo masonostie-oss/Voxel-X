@@ -89,9 +89,9 @@ static void create_island(void)
     }
     start_game();
     A.sim.port_ratio = PORT_RATIO_NEW;
-    sim_island_start(&A.sim);
-    world_set_center(&A.w, floor_shift(fx_floor(A.sim.pl.x), 4), floor_shift(fx_floor(A.sim.pl.z), 4));
-    world_set_eye(&A.w, fx_floor(A.sim.pl.y));
+    sim_island_start(&A.sim, &YOU);
+    world_set_center(&A.w, floor_shift(fx_floor(YOU.pl.x), 4), floor_shift(fx_floor(YOU.pl.z), 4));
+    world_set_eye(&A.w, fx_floor(YOU.pl.y));
 }
 
 /* ---- the island's list of stops: in the pause menu, where other worlds have Achievements. What is done is the world's
@@ -124,7 +124,7 @@ static void isle_ring(int pitch)                        /* a small bell: somethi
     SoundEv e;
     memset(&e, 0, sizeof(e));
     e.id = SND_NOTE; e.arg = pitch;
-    e.x = fx_floor(A.sim.pl.x); e.y = fx_floor(A.sim.pl.y) + 1; e.z = fx_floor(A.sim.pl.z);
+    e.x = fx_floor(YOU.pl.x); e.y = fx_floor(YOU.pl.y) + 1; e.z = fx_floor(YOU.pl.z);
     sound_events(&e, 1);
 }
 
@@ -152,7 +152,7 @@ static void isle_after(void)
     if (isle_beam >= 0) {
         int32_t x, y, z, dx, dz;
         sim_island_stop(isle_beam, &x, &y, &z);
-        dx = fx_floor(A.sim.pl.x) - x; dz = fx_floor(A.sim.pl.z) - z;
+        dx = fx_floor(YOU.pl.x) - x; dz = fx_floor(YOU.pl.z) - z;
         if (dx <= 3 && dx >= -3 && dz <= 3 && dz >= -3) isle_beam = -1;   /* there */
         else fx_beam(1, FXI(x) + 2048, FXI(y), FXI(z) + 2048);
     }

@@ -17,8 +17,8 @@ static const int8_t FX[4] = { 0, 0, 1, -1 }, FZ[4] = { 1, -1, 0, 0 };
 static BlockEnt *ent_new(Sim *s, int32_t x, int32_t y, int32_t z, int kind)
 {
     int i;
-    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-    if (i == ENT_MAX) return NULL;
+    for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+    if (i == LIM(s, ents)) return NULL;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = (uint8_t)kind;
     s->ent[i].x = x; s->ent[i].y = (int16_t)y; s->ent[i].z = z;
@@ -161,10 +161,10 @@ void music_power(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id, in
 }
 
 /* the use button on a note block, jukebox or dispenser: 1 if it was one (ev gets what happened) */
-int music_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t *ev)
+int music_use(World *w, Sim *s, Person *me, int32_t x, int32_t y, int32_t z, uint32_t *ev)
 {
     int b = state_base(world_get(w, x, y, z));
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     BlockEnt *e;
     if (b == B_NOTE_BLOCK) {                            /* one up the scale, round again after 24, and play it */
         e = ent_at(s, x, y, z, ENT_NOTE, 1);
@@ -194,8 +194,8 @@ int music_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t *ev)
     }
     if (b == B_DISPENSER) {
         if (!ent_at(s, x, y, z, ENT_DISPENSER, 1)) { *ev = SIM_EV_FULL; return 1; }
-        s->open = OPEN_DISPENSER;
-        s->open_x = x; s->open_y = y; s->open_z = z;
+        me->open = OPEN_DISPENSER;
+        me->open_x = x; me->open_y = y; me->open_z = z;
         *ev = SIM_EV_OPEN_CHEST;
         return 1;
     }

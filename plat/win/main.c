@@ -22,8 +22,8 @@
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
-#define MAX_RADIUS 11
-#define CHUNKS     60000
+#define MAX_RADIUS ow_pc_view            /* 2.0.1: both from the PC's list in core/limits.h */
+#define CHUNKS     ow_pc_mesh
 #define CANVAS_H   192
 #define CANVAS_MAX 512
 

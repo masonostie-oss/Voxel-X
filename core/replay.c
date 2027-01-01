@@ -36,7 +36,7 @@ int rec_start(Recorder *r, const char *path, uint64_t seed, uint16_t gen_version
     if (!hdr_room()) return 0;
     memset(hdr, 0, HDR_BYTES);
     memcpy(hdr, "OREP", 4);
-    ow_w16(hdr + 4, REPLAY_VERSION); hdr[6] = s->creative; hdr[7] = (uint8_t)(B_COUNT & 255);
+    ow_w16(hdr + 4, REPLAY_VERSION); hdr[6] = (uint8_t)(s->creative | s->machine << 4); hdr[7] = (uint8_t)(B_COUNT & 255);
     ow_w64(hdr + 8, seed); ow_w16(hdr + 16, gen_version); ow_w16(hdr + 18, I_END);
     sim_pack(s, hdr + HDR_FIXED);
     if (park && park_write(park, NULL) > HDR_PARK) return 0;   /* 1.8.1: too many to replay */
@@ -66,6 +66,10 @@ int replay_begin(ReplayRun *r, World *w, const char *path)
         ow_play_close(&r->pl); return 0;
     }
     sim_unpack(&r->s, hdr + HDR_FIXED);
+#ifdef OW_ONE_MACHINE
+    if (!ow_same_rules((hdr[6] >> 4) % OW_MACHINES, OW_ONE_MACHINE)) { ow_play_close(&r->pl); return 0; }   /* 2.0.1: made where more goes on at once */
+#endif
+    r->s.machine = (uint8_t)((hdr[6] >> 4) % OW_MACHINES);   /* 2.0.1: by the list it was made by; 0 in files from before: the DSi's is the one every machine had */
     r->t0 = r->s.ticks;
     world_reset(w, ow_r64(hdr + 8), NULL);
     park_read(&w->park, hdr + HDR_FIXED + SIM_PACK_BYTES, HDR_PARK);   /* 1.8.1: none in a header from tests */
@@ -85,7 +89,7 @@ int replay_step(ReplayRun *r, World *w, int max_ticks)
         }
         get_simin(r->pl.chunk + r->k * SIMIN_BYTES, &in);
         r->k++;
-        world_set_center(w, floor_shift(fx_floor(r->s.pl.x), 4), floor_shift(fx_floor(r->s.pl.z), 4));
+        world_set_center(w, floor_shift(fx_floor(r->s.who[0].pl.x), 4), floor_shift(fx_floor(r->s.who[0].pl.z), 4));
         while (world_stream(w, 1)) { }
         if (sim_step(w, &r->s, &in) & SIM_EV_STALL) { r->open = 0; ow_play_close(&r->pl); break; }
     }

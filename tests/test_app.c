@@ -425,8 +425,8 @@ static void test_sharp132(void)
     new_world(0);
     load_world();
     s = app_sim();
-    s->inv.s[0].item = B_STONE; s->inv.s[0].count = 37;
-    s->inv.s[1].item = B_COBBLE_STAIRS; s->inv.s[1].count = 1;
+    s->who[0].inv.s[0].item = B_STONE; s->who[0].inv.s[0].count = 37;
+    s->who[0].inv.s[1].item = B_COBBLE_STAIRS; s->who[0].inv.s[1].count = 1;
     frame(NULL);
     n = app_icons(&ic, &under);
     for (i = 0; i < n; i++) {
@@ -477,13 +477,13 @@ static void test_menus12(const Platform *p)
     load_world();
     {   /* 1.3: the line under the held tool on the DSi's bottom screen read "eft: 1561/1561" */
         Sim *sm = app_sim();
-        Slot keep = sm->inv.s[sm->inv.sel];
+        Slot keep = sm->who[0].inv.s[sm->who[0].inv.sel];
         char line[64];
-        sm->inv.s[sm->inv.sel].item = I_DIAMOND_PICK; sm->inv.s[sm->inv.sel].count = 1; sm->inv.s[sm->inv.sel].used = 0;
+        sm->who[0].inv.s[sm->who[0].inv.sel].item = I_DIAMOND_PICK; sm->who[0].inv.s[sm->who[0].inv.sel].count = 1; sm->who[0].inv.s[sm->who[0].inv.sel].used = 0;
         CHECK(app_uses_line(line, sizeof(line)) && !strcmp(line, "Uses: 1561/1561"));
-        sm->inv.s[sm->inv.sel].item = B_DIRT;
+        sm->who[0].inv.s[sm->who[0].inv.sel].item = B_DIRT;
         CHECK(!app_uses_line(line, sizeof(line)));
-        sm->inv.s[sm->inv.sel] = keep;
+        sm->who[0].inv.s[sm->who[0].inv.sel] = keep;
     }
     strcpy(was, app_sim()->player_list[0].name);
     CHECK(!strcmp(was, "Player"));
@@ -712,25 +712,25 @@ static void test_sound091(void)
     while (world_stream(w, 1)) { }
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     snd_run(w, &s, &in, 2, 0, NULL);
     in.fwd = 1;                                             /* footsteps on stone */
     n = snd_run(w, &s, &in, 30, SND_STEP, &arg);
     CHECK(n >= 2 && arg == MAT_STONE);
     in.fwd = 0;
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048; s.pl.vx = s.pl.vz = 0;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(2) + 2048; s.who[0].pl.vx = s.who[0].pl.vz = 0;
     snd_run(w, &s, &in, 2, 0, NULL);
-    memset(&s.inv.s[0], 0, sizeof(Slot));                   /* place planks on the floor: a wooden sound */
-    s.inv.s[0].item = B_PLANKS; s.inv.s[0].count = 4;
+    memset(&s.who[0].inv.s[0], 0, sizeof(Slot));                   /* place planks on the floor: a wooden sound */
+    s.who[0].inv.s[0].item = B_PLANKS; s.who[0].inv.s[0].count = 4;
     in.sel = 0;
-    in.pitch = (int16_t)snd_aim(w, &s.pl, 8, 100, 4);
+    in.pitch = (int16_t)snd_aim(w, &s.who[0].pl, 8, 100, 4);
     CHECK(in.pitch != 0);
     in.press = in.held = SIM_PLACE;
     n = snd_run(w, &s, &in, 1, SND_PLACE, &arg);
     in.press = in.held = 0;
     CHECK(n == 1 && arg == MAT_WOOD && state_base(world_get(w, 8, 101, 4)) == B_PLANKS);
-    in.pitch = (int16_t)snd_aim(w, &s.pl, 8, 101, 4);       /* dig it out: knocks, then the break */
+    in.pitch = (int16_t)snd_aim(w, &s.who[0].pl, 8, 101, 4);       /* dig it out: knocks, then the break */
     in.held = SIM_BREAK;
     for (i = 0, n = k = 0; i < 400 && world_get(w, 8, 101, 4) != B_AIR; i++) {
         k += snd_run(w, &s, &in, 1, SND_DIG, NULL);
@@ -738,19 +738,19 @@ static void test_sound091(void)
     }
     in.held = 0;
     CHECK(world_get(w, 8, 101, 4) == B_AIR && n == 1 && arg == MAT_WOOD && k >= 2);
-    s.pl.y = FXI(110); s.fall_top = s.pl.y;                 /* a fall that hurts */
-    CHECK(snd_run(w, &s, &in, 40, SND_HURT, NULL) >= 1 && s.health < 100);
+    s.who[0].pl.y = FXI(110); s.who[0].fall_top = s.who[0].pl.y;                 /* a fall that hurts */
+    CHECK(snd_run(w, &s, &in, 40, SND_HURT, NULL) >= 1 && s.who[0].health < 100);
     world_set(w, 20, 101, 20, B_AIR);                       /* TNT, well away: the fuse, then the blast */
     CHECK(tnt_prime(w, &s, 20, 101, 20, 10));
     CHECK(snd_seen(&s, SND_FUSE, NULL) == 1);
     CHECK(snd_run(w, &s, &in, 30, SND_EXPLODE, NULL) == 1);
     /* a note block on stone is a bass drum; on planks, a bass */
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0;
-    s.fall_top = s.pl.y; s.health = 100;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048; s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0;
+    s.who[0].fall_top = s.who[0].pl.y; s.who[0].health = 100;
     sim_set_block(w, &s, 8, 101, 6, B_NOTE_BLOCK);
-    memset(&s.inv.s[0], 0, sizeof(Slot));
+    memset(&s.who[0].inv.s[0], 0, sizeof(Slot));
     snd_run(w, &s, &in, 2, 0, NULL);
-    in.pitch = (int16_t)snd_aim(w, &s.pl, 8, 101, 6);
+    in.pitch = (int16_t)snd_aim(w, &s.who[0].pl, 8, 101, 6);
     in.press = SIM_PLACE;
     n = snd_run(w, &s, &in, 1, SND_NOTE, &arg);
     in.press = 0;
@@ -982,7 +982,7 @@ static void test_moving198(void)
     while (world_stream(w, 1)) { }
     sim_init(&s, 0);
     s.time = 6000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     move_reset(); hand_reset();
 
     /* doors, trapdoors and gates, each way round: it starts where the mesh had it, ends where the mesh will have it, and
@@ -1054,7 +1054,7 @@ static void test_moving198(void)
         for (dy = 101; dy < 110; dy++) world_set(v, dx, dy, dz, 0);
     }
     while (world_stream(v, 1)) { }
-    s.pl.x = FXI(8) + 400;                                 /* in line with the open leaf too */
+    s.who[0].pl.x = FXI(8) + 400;                                 /* in line with the open leaf too */
     memcpy(&t, &s, sizeof(t));
     memset(&in, 0, sizeof(in));
     for (h = 0; h < 2; h++) {
@@ -1067,13 +1067,13 @@ static void test_moving198(void)
     }
     for (i = 0; i < 90; i++) {
         in.press = 0;
-        if (i == 5 || i == 20 || i == 22) { in.yaw = 0; in.press = SIM_PLACE; in.pitch = (int16_t)snd_aim(w, &s.pl, 8, 101 + (i != 5), 4); if (i == 22) CHECK(move_count() == 1); }
-        for (h = 0; h < 2; h++) { Sim *g = h ? &t : &s; memset(g->mob, 0, sizeof(g->mob)); if (i == 40) g->pl.x = FXI(12) + 2048; }
-        if (i == 41) { in.pitch = (int16_t)snd_aim(w, &s.pl, 12, 101, 4); in.press = SIM_PLACE; }
+        if (i == 5 || i == 20 || i == 22) { in.yaw = 0; in.press = SIM_PLACE; in.pitch = (int16_t)snd_aim(w, &s.who[0].pl, 8, 101 + (i != 5), 4); if (i == 22) CHECK(move_count() == 1); }
+        for (h = 0; h < 2; h++) { Sim *g = h ? &t : &s; memset(g->mob, 0, sizeof(g->mob)); if (i == 40) g->who[0].pl.x = FXI(12) + 2048; }
+        if (i == 41) { in.pitch = (int16_t)snd_aim(w, &s.who[0].pl, 12, 101, 4); in.press = SIM_PLACE; }
         in.op = i == 60 ? OP_CLOSE : OP_NONE;
         sim_step(w, &s, &in);
         move_sounds(w, &s); hand_tick(w, &s, 2);
-        if (i == 41) CHECK(s.open == OPEN_CHEST && move_count() == 2 && move_lid_opening());
+        if (i == 41) CHECK(s.who[0].open == OPEN_CHEST && move_count() == 2 && move_lid_opening());
         for (j = 0; j < 3; j++) { move_frame(w, &s, 17); hand_frame(&s, 17, 1); while (world_mesh_step(w, 4)) { } }
         if (i == 50) {
             CHECK(!move_lid_opening() && move_count() == 2 && w->out_n == 2);     /* up, and it stays up */
@@ -1081,7 +1081,7 @@ static void test_moving198(void)
             if (nm > most) most = nm;
             CHECK(nm > 40 && nm <= 70);                                             /* 2.0: both halves of one long chest */
         }
-        if (i == 60) CHECK(s.open == OPEN_NONE && move_count() == 2);
+        if (i == 60) CHECK(s.who[0].open == OPEN_NONE && move_count() == 2);
         sim_step(v, &t, &in);
     }
     CHECK(move_count() == 0 && w->out_n == 0);
@@ -1119,27 +1119,27 @@ static void test_moving198(void)
         for (k = 0; k < 30; k++) move_frame(w, &s, 17);
         CHECK(move_count() == 0 && w->out_n == 0 && mv198_mesh(w, 8, 101, 8, 2, now) > 0 && mv198_mesh(w, 0, 101, 8, 2, now) > 0);
         mv198_noise(&s, SND_DOOR, 0, 8, 101, 8);                            /* too far to see: it just changes */
-        s.pl.x += FXI(60);
+        s.who[0].pl.x += FXI(60);
         move_sounds(w, &s);
         CHECK(move_count() == 0);
-        s.pl.x -= FXI(60);
+        s.who[0].pl.x -= FXI(60);
     }
 
     /* the hand: with View bobbing off it neither dips nor moves; the bow's string is drawn again after each shot */
     for (h = 0; h < 2; h++) {
         Scene c;
         int low = 0, seen = 0, dip = 0;
-        s.snd_n = 0; s.bow_wait = 0; s.riding = 0;
-        memset(s.inv.s, 0, sizeof(s.inv.s));
-        s.inv.s[0].item = B_STONE; s.inv.s[0].count = 1; s.inv.sel = 0;
-        s.inv.s[1].item = I_BOW; s.inv.s[1].count = 1; s.inv.s[2].item = I_ARROW; s.inv.s[2].count = 9;
+        s.snd_n = 0; s.who[0].bow_wait = 0; s.who[0].riding = 0;
+        memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+        s.who[0].inv.s[0].item = B_STONE; s.who[0].inv.s[0].count = 1; s.who[0].inv.sel = 0;
+        s.who[0].inv.s[1].item = I_BOW; s.who[0].inv.s[1].count = 1; s.who[0].inv.s[2].item = I_ARROW; s.who[0].inv.s[2].count = 9;
         hand_reset();
-        s.pl.on_ground = 1;
+        s.who[0].pl.on_ground = 1;
         for (i = 0; i < 120; i++) {
-            if (i == 10) s.inv.sel = 1;
-            if (i == 30) s.bow_wait = 15;
-            else if (s.bow_wait) s.bow_wait--;
-            s.pl.on_ground = i < 60 || i > 70; s.pl.vy = s.pl.on_ground ? 0 : -4000;
+            if (i == 10) s.who[0].inv.sel = 1;
+            if (i == 30) s.who[0].bow_wait = 15;
+            else if (s.who[0].bow_wait) s.who[0].bow_wait--;
+            s.who[0].pl.on_ground = i < 60 || i > 70; s.who[0].pl.vy = s.who[0].pl.on_ground ? 0 : -4000;
             hand_tick(w, &s, 0); hand_frame(&s, 50, h);
             memset(&c, 0, sizeof(c));
             hand_scene(&c);
@@ -1183,17 +1183,17 @@ static void view_198(void)
 {
     Sim *s = app_sim();
     World *w = (World *)sc.w;
-    Slot keep = s->armor[1], hand = s->inv.s[s->inv.sel];
-    uint16_t yaw = s->pl.yaw;
-    int16_t pitch = s->pl.pitch;
+    Slot keep = s->who[0].armor[1], hand = s->who[0].inv.s[s->who[0].inv.sel];
+    uint16_t yaw = s->who[0].pl.yaw;
+    int16_t pitch = s->who[0].pl.pitch;
     Held h;
     fx32 far;
-    int i, x, y, z, X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z);
+    int i, x, y, z, X = fx_floor(s->who[0].pl.x), Y = fx_floor(s->who[0].pl.y), Z = fx_floor(s->who[0].pl.z);
     bid_t was[7][3][13];
     for (x = 0; x < 7; x++) for (y = 0; y < 3; y++) for (z = 0; z < 13; z++) { was[x][y][z] = world_get(w, X + x - 3, Y + y, Z + z - 6); world_set(w, X + x - 3, Y + y, Z + z - 6, B_AIR); }
-    s->pl.yaw = 0; s->pl.pitch = 0;
-    s->armor[1].item = I_IRON_CHEST; s->armor[1].count = 1;
-    s->inv.s[s->inv.sel].item = I_IRON_PICK; s->inv.s[s->inv.sel].count = 1; s->inv.s[s->inv.sel].used = 0;
+    s->who[0].pl.yaw = 0; s->who[0].pl.pitch = 0;
+    s->who[0].armor[1].item = I_IRON_CHEST; s->who[0].armor[1].count = 1;
+    s->who[0].inv.s[s->who[0].inv.sel].item = I_IRON_PICK; s->who[0].inv.s[s->who[0].inv.sel].count = 1; s->who[0].inv.s[s->who[0].inv.sel].used = 0;
     frame(NULL);
     CHECK(!sc.view && !sc.body.on && sc.show_hand);
     if (is_ds) for (i = 0; i < 256; i++) CHECK(bot_px[(9 + i / 16) * 256 + 92 + i % 16] & 0x8000);        /* your face on its button, seen on the DSi */
@@ -1204,7 +1204,7 @@ static void view_198(void)
     CHECK(!sc.body.wear[0] && sc.body.wear[1] == skin_gear(I_IRON_CHEST, 0) + 1);
     body_held(&sc, &h);
     CHECK(h.kind == HOLD_PICK && h.flat && h.n == 1 && h.q[0].q[0][0] < 0 && h.q[0].q[0][0] > -FXI(2));   /* in the right hand */
-    s->inv.s[s->inv.sel].item = B_DIRT;
+    s->who[0].inv.s[s->who[0].inv.sel].item = B_DIRT;
     frame(NULL);
     body_held(&sc, &h);
     CHECK(h.kind == HOLD_BLOCK && h.n == 6);
@@ -1214,12 +1214,12 @@ static void view_198(void)
     view_next();
     for (i = 0; i < 80; i++) frame(NULL);
     CHECK(sc.view == VIEW_FRONT && sc.body.on && sc.yaw == 32768 && view_off(1) > FXI(3));
-    CHECK(s->pl.yaw == 0 && sc.body.pose.yaw < 2000 && sc.body.pose.yaw > -2000);                         /* you still look where you did */
+    CHECK(s->who[0].pl.yaw == 0 && sc.body.pose.yaw < 2000 && sc.body.pose.yaw > -2000);                         /* you still look where you did */
     view_next();
     frame(NULL);
     CHECK(!sc.view && !sc.body.on && sc.show_hand && sc.yaw == 0);
     for (x = 0; x < 7; x++) for (y = 0; y < 3; y++) for (z = 0; z < 13; z++) world_set(w, X + x - 3, Y + y, Z + z - 6, was[x][y][z]);
-    s->armor[1] = keep; s->inv.s[s->inv.sel] = hand; s->pl.yaw = yaw; s->pl.pitch = pitch;
+    s->who[0].armor[1] = keep; s->who[0].inv.s[s->who[0].inv.sel] = hand; s->who[0].pl.yaw = yaw; s->who[0].pl.pitch = pitch;
     frame(NULL);
     /* and each tool's own swing */
     CHECK(swing_kind(I_IRON_PICK) == SWING_CHOP && swing_kind(I_WOOD_SHOVEL) == SWING_SCOOP && swing_kind(I_COPPER_SAW) == SWING_SAW
@@ -1275,7 +1275,7 @@ static void test_creatures198(void)
     memset(&w, 0, sizeof(w));
     w.lean_mesh = (uint8_t)is_ds;
     sim_init(&s, 0);
-    s.pl.x = FXI(8); s.pl.y = FXI(100); s.pl.z = FXI(8);
+    s.who[0].pl.x = FXI(8); s.who[0].pl.y = FXI(100); s.who[0].pl.z = FXI(8);
     pose_reset();
     for (k = 0; k < MOB_KINDS; k++) {                      /* every joint: parts that are there, its point in or by one of them, a head first */
         static const MobPose none;
@@ -1304,7 +1304,7 @@ static void test_creatures198(void)
         pose_reset();
         m->kind = HEADED[k]; m->health = 10; m->b.on_ground = 1;
         m->b.x = FXI(8) + FXI(3); m->b.y = FXI(100); m->b.z = FXI(12);
-        m->b.yaw = (uint16_t)(yaw_toward(s.pl.x - m->b.x, s.pl.z - m->b.z) + turn * 6000);
+        m->b.yaw = (uint16_t)(yaw_toward(s.who[0].pl.x - m->b.x, s.who[0].pl.z - m->b.z) + turn * 6000);
         s.creative = 1;
         for (i = 0; i < 900 && !(seen && calm); i++) {
             pose_run(&w, &s, 1);
@@ -1313,7 +1313,7 @@ static void test_creatures198(void)
             b[0] = a[0]; b[1] = a[1]; b[2] = a[2] + FXI(8);
             skin_turned(&l, 1, &p[3], b);
             pt = (int16_t)yaw_toward(b[0] - a[0], b[2] - a[2]);
-            ex = s.pl.x - m->b.x; ez = s.pl.z - m->b.z; ey = s.pl.y + EYE_H - m->b.y - a[1] / 16;
+            ex = s.who[0].pl.x - m->b.x; ez = s.who[0].pl.z - m->b.z; ey = s.who[0].pl.y + EYE_H - m->b.y - a[1] / 16;
             ok = pose_angle(m->b.yaw + pt, yaw_toward(ex, ez)) < 900
                  && pose_angle((int16_t)yaw_toward(b[1] - a[1], b[2] - a[2] > b[0] - a[0] ? b[2] - a[2] : b[0] - a[0]), (int16_t)yaw_toward(ey, FXI(5))) < 2600;
             if (ok) seen = 1;
@@ -1327,9 +1327,9 @@ static void test_creatures198(void)
     m->kind = MOB_COW; m->health = 10; m->b.on_ground = 1; m->b.x = FXI(8); m->b.y = FXI(100); m->b.z = FXI(12);
     for (i = 0; i < 400; i++) { pose_run(&w, &s, 1); CHECK(p[3].yaw < 3400 && p[3].yaw > -3400 && !p[3].pitch); }
     m->b.yaw = 32768;
-    s.riding = 4;
+    s.who[0].riding = 4;
     for (i = 0; i < 400; i++) { pose_run(&w, &s, 1); CHECK(!p[3].pitch); }
-    s.riding = 0;
+    s.who[0].riding = 0;
     m->b.z = FXI(40);
     pose_run(&w, &s, 2);
     CHECK(!p[3].yaw && !p[3].pitch && !p[3].tail);
@@ -1582,32 +1582,32 @@ static void test_controls092(const Platform *p)
     new_world(0);       /* Play, New World, Create */
     load_world();
     s = app_sim();
-    x0 = s->pl.x; z0 = s->pl.z;
+    x0 = s->who[0].pl.x; z0 = s->who[0].pl.z;
     for (i = 0; i < 20; i++) pad_frame(0, 0, 8000, 0, 0, 0, 0);   /* inside the dead zone: still */
-    CHECK(s->pl.x == x0 && s->pl.z == z0);
+    CHECK(s->who[0].pl.x == x0 && s->who[0].pl.z == z0);
     for (i = 0; i < 30; i++) pad_frame(0, 0, 32767, 0, 0, 0, 0);
     pad_frame(0, 0, 0, 0, 0, 0, 0);
-    CHECK((s->pl.x - x0) * (s->pl.x - x0) / FX_ONE + (s->pl.z - z0) * (s->pl.z - z0) / FX_ONE > FX_ONE / 4);
-    yaw0 = s->pl.yaw; pitch0 = s->pl.pitch;
+    CHECK((s->who[0].pl.x - x0) * (s->who[0].pl.x - x0) / FX_ONE + (s->who[0].pl.z - z0) * (s->who[0].pl.z - z0) / FX_ONE > FX_ONE / 4);
+    yaw0 = s->who[0].pl.yaw; pitch0 = s->who[0].pl.pitch;
     for (i = 0; i < 10; i++) pad_frame(0, 0, 0, 5000, -5000, 0, 0);   /* a resting stick turns nothing */
-    CHECK(s->pl.yaw == yaw0 && s->pl.pitch == pitch0);
+    CHECK(s->who[0].pl.yaw == yaw0 && s->who[0].pl.pitch == pitch0);
     for (i = 0; i < 10; i++) pad_frame(0, 0, 0, 32767, 0, 0, 0);
-    CHECK((int16_t)(s->pl.yaw - yaw0) < -3000);        /* right turns right, as the mouse does */
-    s->pl.pitch = 0;
+    CHECK((int16_t)(s->who[0].pl.yaw - yaw0) < -3000);        /* right turns right, as the mouse does */
+    s->who[0].pl.pitch = 0;
     for (i = 0; i < 5; i++) pad_frame(0, 0, 0, 0, 32767, 0, 0);
-    CHECK(s->pl.pitch > 1000);                         /* up looks up */
-    sel = s->inv.sel;
-    pad_press(PAD_RB); CHECK(s->inv.sel == (sel + 1) % HOTBAR_N);
-    pad_press(PAD_LB); CHECK(s->inv.sel == sel);
-    pad_press(PAD_RIGHT); CHECK(s->inv.sel == (sel + 1) % HOTBAR_N);
-    pad_press(PAD_LEFT); CHECK(s->inv.sel == sel);
-    s->inv.s[sel].item = B_DIRT; s->inv.s[sel].count = 5; s->inv.s[sel].used = 0;
+    CHECK(s->who[0].pl.pitch > 1000);                         /* up looks up */
+    sel = s->who[0].inv.sel;
+    pad_press(PAD_RB); CHECK(s->who[0].inv.sel == (sel + 1) % HOTBAR_N);
+    pad_press(PAD_LB); CHECK(s->who[0].inv.sel == sel);
+    pad_press(PAD_RIGHT); CHECK(s->who[0].inv.sel == (sel + 1) % HOTBAR_N);
+    pad_press(PAD_LEFT); CHECK(s->who[0].inv.sel == sel);
+    s->who[0].inv.s[sel].item = B_DIRT; s->who[0].inv.s[sel].count = 5; s->who[0].inv.s[sel].used = 0;
     {                                                /* on open, level ground, wherever this world began */
         World *w = (World *)sc.w;
-        int32_t X = fx_floor(s->pl.x), Y = fx_floor(s->pl.y), Z = fx_floor(s->pl.z), a, b, c;
+        int32_t X = fx_floor(s->who[0].pl.x), Y = fx_floor(s->who[0].pl.y), Z = fx_floor(s->who[0].pl.z), a, b, c;
         for (c = -4; c <= 4; c++) for (a = -4; a <= 4; a++) for (b = -1; b <= 3; b++) world_set(w, X + a, Y + b, Z + c, b < 0 ? B_DIRT : B_AIR);
     }
-    s->pl.pitch = -4500;                             /* look at the ground ahead */
+    s->who[0].pl.pitch = -4500;                             /* look at the ground ahead */
     pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(sc.has_target);
     pad_frame(0, 0, 0, 0, 0, 0, 255);               /* RT: a hit, and the hand swings */
@@ -1616,15 +1616,15 @@ static void test_controls092(const Platform *p)
     pad_frame(0, 0, 0, 0, 0, 0, 0);
     pad_frame(0, 0, 0, 0, 0, 255, 0);               /* LT: place */
     for (i = 0; i < 6; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
-    CHECK(s->inv.s[sel].count == 4);
+    CHECK(s->who[0].inv.s[sel].count == 4);
     pad_press(PAD_X);                                /* X throws the held stack */
-    CHECK(s->inv.s[sel].count == 0);
+    CHECK(s->who[0].inv.s[sel].count == 0);
     printf("controller move, look, hotbar, use, attack and throw ok\n");
 
     /* Y: the items, focus on the hotbar's slot; A picks up, the d-pad moves, A puts down; B closes */
-    s->inv.sel = 0;
-    s->inv.s[0].item = B_DIRT; s->inv.s[0].count = 10;
-    memset(&s->inv.s[1], 0, sizeof(s->inv.s[1]));
+    s->who[0].inv.sel = 0;
+    s->who[0].inv.s[0].item = B_DIRT; s->who[0].inv.s[0].count = 10;
+    memset(&s->who[0].inv.s[1], 0, sizeof(s->who[0].inv.s[1]));
     pad_press(PAD_Y);
     tap(70, 12);                                     /* 1.2.5: the Bag tab, which the screen then opens on */
     frame(NULL);
@@ -1633,7 +1633,7 @@ static void test_controls092(const Platform *p)
     pad_press(PAD_RIGHT);
     CHECK(app_focus_slot() == 1);
     pad_press(PAD_A);
-    CHECK(s->inv.s[1].item == B_DIRT && s->inv.s[1].count == 10 && s->inv.s[0].count == 0);
+    CHECK(s->who[0].inv.s[1].item == B_DIRT && s->who[0].inv.s[1].count == 10 && s->who[0].inv.s[0].count == 0);
     pad_press(PAD_UP);
     CHECK(app_focus_slot() == 28);                    /* the main row above the hotbar */
     pad_press(PAD_DOWN);
@@ -1650,23 +1650,23 @@ static void test_controls092(const Platform *p)
     printf("controller items screen ok\n");
 
     /* hurt: a fall shakes the controller */
-    s->health = 100;
-    s->pl.y += FXI(12);
-    for (i = 0; i < 300 && s->health >= 100; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
-    CHECK(s->health < 100 && app_rumble() > 0);
+    s->who[0].health = 100;
+    s->who[0].pl.y += FXI(12);
+    for (i = 0; i < 300 && s->who[0].health >= 100; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
+    CHECK(s->who[0].health < 100 && app_rumble() > 0);
     for (i = 0; i < 40; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
     CHECK(app_rumble() == 0);
     printf("controller rumble ok\n");
 
     /* touch: drag a stack, split it, and a tap that slips over a slot's edge */
     press(K_CRAFT);
-    for (i = 9; i <= 12; i++) memset(&s->inv.s[i], 0, sizeof(s->inv.s[i]));
-    s->inv.s[9].item = B_DIRT; s->inv.s[9].count = 10;
+    for (i = 9; i <= 12; i++) memset(&s->who[0].inv.s[i], 0, sizeof(s->who[0].inv.s[i]));
+    s->who[0].inv.s[9].item = B_DIRT; s->who[0].inv.s[9].count = 10;
     drag(16, 37, 40, 37);                           /* slot 9 to slot 10 */
-    CHECK(s->inv.s[10].item == B_DIRT && s->inv.s[10].count == 10 && s->inv.s[9].count == 0);
+    CHECK(s->who[0].inv.s[10].item == B_DIRT && s->who[0].inv.s[10].count == 10 && s->who[0].inv.s[9].count == 0);
     tap(88, 138);                                    /* Move: half */
     drag(40, 37, 64, 37);                           /* slot 10 to 11: half each */
-    CHECK(s->inv.s[10].count == 5 && s->inv.s[11].count == 5);
+    CHECK(s->who[0].inv.s[10].count == 5 && s->who[0].inv.s[11].count == 5);
     tap(52, 138);                                    /* back to Move: all */
     memset(&in, 0, sizeof(in));
     in.ptr_down = 1; in.ptr_moved = 1; in.ptr_x = 50; in.ptr_y = 37;   /* slot 10's right edge */
@@ -1676,7 +1676,7 @@ static void test_controls092(const Platform *p)
     in.ptr_down = 0; in.ptr_moved = 0;
     frame(&in);
     tap(88, 37);                                     /* slot 12 */
-    CHECK(s->inv.s[12].count == 5 && s->inv.s[10].count == 0 && s->inv.s[11].count == 5);
+    CHECK(s->who[0].inv.s[12].count == 5 && s->who[0].inv.s[10].count == 0 && s->who[0].inv.s[11].count == 5);
     tap(246, 8);                                     /* X */
     CHECK(app_wants_mouse());
     press(K_PAUSE);
@@ -1798,88 +1798,88 @@ static void test_qol094_app(void)
     CHECK(s->creative);
     /* a stone floor where the player stands, 20 blocks each way and clear above, with a step of cobble 4 blocks
      * south, 3 deep */
-    bx = fx_floor(s->pl.x); bz = fx_floor(s->pl.z); by = fx_floor(s->pl.y);
+    bx = fx_floor(s->who[0].pl.x); bz = fx_floor(s->who[0].pl.z); by = fx_floor(s->who[0].pl.y);
     for (z = -10; z <= 10; z++) for (x = -10; x <= 10; x++) {
         world_set(w, bx + x, by - 1, bz + z, B_STONE);
         for (i = 0; i < 6; i++) world_set(w, bx + x, by + i, bz + z, B_AIR);
         if (z >= 4 && z < 7) world_set(w, bx + x, by, bz + z, B_COBBLE);
     }
-    s->pl.x = FXI(bx) + 2048; s->pl.y = FXI(by); s->pl.z = FXI(bz) + 2048;
-    s->pl.yaw = 0; s->pl.pitch = 0;                  /* facing south (+z) */
+    s->who[0].pl.x = FXI(bx) + 2048; s->who[0].pl.y = FXI(by); s->who[0].pl.z = FXI(bz) + 2048;
+    s->who[0].pl.yaw = 0; s->who[0].pl.pitch = 0;                  /* facing south (+z) */
     for (i = 0; i < 8; i++) frame(NULL);
-    CHECK(s->pl.y == FXI(by) && !s->pl.flying);
+    CHECK(s->who[0].pl.y == FXI(by) && !s->who[0].pl.flying);
 
     /* double-tap forward: sprinting, until forward is let go */
     qol_press(K_UP, 0); qol_frames(0, 2);
     qol_press(K_UP, 0); qol_frames(K_UP, 6);
-    CHECK(s->sprinting);
+    CHECK(s->who[0].sprinting);
     if (!is_ds) CHECK(sc.fov > 70 && sc.fov <= 77);
     qol_frames(0, 4);
-    CHECK(!s->sprinting);
-    s->pl.z = FXI(bz) + 2048;
+    CHECK(!s->who[0].sprinting);
+    s->who[0].pl.z = FXI(bz) + 2048;
     /* a single press only walks; Sprint held (DSi: SELECT) sprints, and on the DSi SELECT used so does not fly */
     for (i = 0; i < 20; i++) frame(NULL);
     qol_frames(K_UP, 6);
-    CHECK(!s->sprinting);
+    CHECK(!s->who[0].sprinting);
     qol_frames(K_UP | (is_ds ? K_FLY : K_SPRINT), 6);
-    CHECK(s->sprinting);
+    CHECK(s->who[0].sprinting);
     qol_frames(0, 4);
-    CHECK(!s->sprinting && !s->pl.flying);
+    CHECK(!s->who[0].sprinting && !s->who[0].pl.flying);
     if (is_ds) {                                     /* SELECT alone, let go: flying, then walking */
         qol_press(K_FLY, 0); qol_frames(0, 4);
-        CHECK(s->pl.flying);
+        CHECK(s->who[0].pl.flying);
         qol_press(K_FLY, 0); qol_frames(0, 4);
-        CHECK(!s->pl.flying);
+        CHECK(!s->who[0].pl.flying);
     }
-    s->pl.z = FXI(bz) + 2048;
+    s->who[0].pl.z = FXI(bz) + 2048;
     for (i = 0; i < 20; i++) frame(NULL);
     pad_frame(PAD_LS, 0, 30000, 0, 0, 0, 0);         /* the controller: the left stick pushed and clicked */
     for (i = 0; i < 6; i++) pad_frame(0, 0, 30000, 0, 0, 0, 0);
-    CHECK(s->sprinting);
+    CHECK(s->who[0].sprinting);
     for (i = 0; i < 4; i++) pad_frame(0, 0, 0, 0, 0, 0, 0);
-    CHECK(!s->sprinting);
+    CHECK(!s->who[0].sprinting);
     printf("sprint: double tap, key, %s, controller ok\n", is_ds ? "SELECT + up" : "Ctrl");
 
     /* auto-jump: walking south from the middle goes up the step */
-    s->pl.x = FXI(bx) + 2048; s->pl.y = FXI(by); s->pl.z = FXI(bz) + 2048; s->pl.vx = s->pl.vz = 0;
+    s->who[0].pl.x = FXI(bx) + 2048; s->who[0].pl.y = FXI(by); s->who[0].pl.z = FXI(bz) + 2048; s->who[0].pl.vx = s->who[0].pl.vz = 0;
     for (i = 0; i < 4; i++) frame(NULL);
     qol_frames(K_UP, 90);
-    CHECK(s->pl.y >= FXI(by + 1) && s->pl.z > FXI(bz + 4));
+    CHECK(s->who[0].pl.y >= FXI(by + 1) && s->who[0].pl.z > FXI(bz + 4));
     printf("auto-jump ok\n");
 
     /* view bobbing: walking on flat ground, the eye dips below standing height */
-    s->pl.x = FXI(bx) + 2048; s->pl.y = FXI(by); s->pl.z = FXI(bz - 8) + 2048; s->pl.vx = s->pl.vz = 0;
+    s->who[0].pl.x = FXI(bx) + 2048; s->who[0].pl.y = FXI(by); s->who[0].pl.z = FXI(bz - 8) + 2048; s->who[0].pl.vx = s->who[0].pl.vz = 0;
     for (i = 0; i < 12; i++) frame(NULL);
-    y0 = s->pl.y + EYE_H;
+    y0 = s->who[0].pl.y + EYE_H;
     CHECK(sc.ey == y0);
-    for (i = 0; i < 40; i++) { qol_frames(K_UP, 1); if (s->pl.y == FXI(by) && sc.ey < y0 - 64) bob = 1; }
+    for (i = 0; i < 40; i++) { qol_frames(K_UP, 1); if (s->who[0].pl.y == FXI(by) && sc.ey < y0 - 64) bob = 1; }
     CHECK(bob);
     qol_frames(0, 20);
-    CHECK(sc.ey == s->pl.y + EYE_H);
+    CHECK(sc.ey == s->who[0].pl.y + EYE_H);
     printf("view bobbing ok\n");
 
     /* toggle sneak: a press sneaks (the eye dips), another stands */
     qol_press(K_SNEAK, 0); qol_frames(0, 4);
-    CHECK(sc.ey == s->pl.y + EYE_H - 328);
+    CHECK(sc.ey == s->who[0].pl.y + EYE_H - 328);
     qol_press(K_SNEAK, 0); qol_frames(0, 4);
-    CHECK(sc.ey == s->pl.y + EYE_H);
+    CHECK(sc.ey == s->who[0].pl.y + EYE_H);
     printf("toggle sneak ok\n");
 
     /* pick block: looking down at the stone. Creative puts it in an empty hotbar slot and picks that */
-    for (i = 0; i < HOTBAR_N; i++) { s->inv.s[i].item = B_DIRT; s->inv.s[i].count = 1; }
-    s->inv.s[4].count = 0; s->inv.s[4].item = 0;
-    s->inv.sel = 1;
-    s->pl.pitch = -15000;
+    for (i = 0; i < HOTBAR_N; i++) { s->who[0].inv.s[i].item = B_DIRT; s->who[0].inv.s[i].count = 1; }
+    s->who[0].inv.s[4].count = 0; s->who[0].inv.s[4].item = 0;
+    s->who[0].inv.sel = 1;
+    s->who[0].pl.pitch = -15000;
     frame(NULL);
     qol_press(K_PICK, 0); qol_frames(0, 4);
-    CHECK(s->inv.sel == 4 && s->inv.s[4].item == B_STONE && s->inv.s[4].count == 1);
-    s->inv.sel = 0;
+    CHECK(s->who[0].inv.sel == 4 && s->who[0].inv.s[4].item == B_STONE && s->who[0].inv.s[4].count == 1);
+    s->who[0].inv.sel = 0;
     pad_press(PAD_DOWN);                              /* the controller's d-pad down: it is in the hotbar now */
-    CHECK(s->inv.sel == 4);
+    CHECK(s->who[0].inv.sel == 4);
     s->creative = 0;                                  /* survival: only picks a slot that has it */
-    s->inv.s[4].item = B_DIRT; s->inv.sel = 2;
+    s->who[0].inv.s[4].item = B_DIRT; s->who[0].inv.sel = 2;
     qol_press(K_PICK, 0); qol_frames(0, 4);
-    CHECK(s->inv.sel == 2 && s->inv.s[2].item == B_DIRT);
+    CHECK(s->who[0].inv.sel == 2 && s->who[0].inv.s[2].item == B_DIRT);
     s->creative = 1;
     printf("pick block ok\n");
 
@@ -2306,7 +2306,7 @@ static void test_fx096(const Platform *p)
     s2.mobs = mobs;
     s2.drops = NULL;
     mobs[0].kind = MOB_PIG; mobs[0].health = 50;
-    mobs[0].b.x = app_sim()->pl.x + FXI(2); mobs[0].b.y = app_sim()->pl.y; mobs[0].b.z = app_sim()->pl.z;
+    mobs[0].b.x = app_sim()->who[0].pl.x + FXI(2); mobs[0].b.y = app_sim()->who[0].pl.y; mobs[0].b.z = app_sim()->who[0].pl.z;
     while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y), fx_floor(mobs[0].b.z)) != B_AIR) mobs[0].b.y += FX_ONE;
     while (world_get(sc.w, fx_floor(mobs[0].b.x), fx_floor(mobs[0].b.y) - 1, fx_floor(mobs[0].b.z)) == B_AIR) mobs[0].b.y -= FX_ONE;
     mobs[0].b.y = FXI(fx_floor(mobs[0].b.y));
@@ -2602,12 +2602,12 @@ static void test_looks097(const Platform *p)
 
     /* a wall 6 x 6 high in the air, facing north; a Sim of the test's own stands in front */
     sim_init(&ts, 0);
-    ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by - 2); ts.pl.z = FXI(bz - 5) + 2048;
+    ts.who[0].pl.x = FXI(bx) + 2048; ts.who[0].pl.y = FXI(by - 2); ts.who[0].pl.z = FXI(bz - 5) + 2048;
     ts.area_cx = bx >> 4; ts.area_cz = bz >> 4;       /* wherever this world began */
     for (k = 0; k < 6; k++) for (i = 0; i < 6; i++) world_set(w, bx + i, by + k, bz, B_STONE);
     memset(&r, 0, sizeof(r));
     r.hit = 1; r.x = bx + 2; r.y = by + 2; r.z = bz; r.px = bx + 2; r.py = by + 2; r.pz = bz - 1;
-    CHECK(home_place(w, &ts, B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
+    CHECK(home_place(w, &ts, &ts.who[0], B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
     e = sim_ent(&ts, bx + 3, by + 1, bz - 1);         /* centred on the cell aimed at: right is -x facing north */
     CHECK(e && e->kind == ENT_PAINTING && e->burn >= 23 && e->burn < PAINT_KINDS);   /* the largest: 4 x 4 */
     for (k = 0; k < 4; k++) for (i = 0; i < 4; i++) {
@@ -2643,7 +2643,7 @@ static void test_looks097(const Platform *p)
     sim_set_block(w, &ts, bx + 1, by + 3, bz - 1, B_AIR);   /* one cell taken: the whole picture goes */
     for (k = 0, n = 0; k < 4; k++) for (i = 0; i < 4; i++) n += world_get(w, bx + 3 - i, by + 1 + k, bz - 1) != B_AIR;
     CHECK(n == 0 && !sim_ent(&ts, bx + 3, by + 1, bz - 1));
-    CHECK(home_place(w, &ts, B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
+    CHECK(home_place(w, &ts, &ts.who[0], B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
     memset(ts.drop, 0, sizeof(ts.drop));
     sim_set_block(w, &ts, bx + 2, by + 4, bz, B_AIR);   /* its wall goes under one cell: one painting drops */
     memset(&in, 0, sizeof(in));
@@ -2657,7 +2657,7 @@ static void test_looks097(const Platform *p)
         for (n = 0; n < 6; n++) for (i = 0; i < 6; i++) world_set(w, bx + i, by + n, bz, B_AIR);
         world_set(w, bx + 2, by + 2, bz, B_STONE);
         if (k) world_set(w, bx + 1, by + 2, bz, B_STONE);   /* to the right, seen from the north */
-        CHECK(home_place(w, &ts, B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
+        CHECK(home_place(w, &ts, &ts.who[0], B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED));
         {
             bid_t b = world_get(w, bx + 2, by + 2, bz - 1);
             BlockEnt *pe = sim_ent(&ts, bx + 2, by + 2, bz - 1);
@@ -2677,10 +2677,10 @@ static void test_looks097(const Platform *p)
         bid_t b;
         world_set(w, bx, by + 1, bz, B_AIR);
         memset(ts.ent, 0, sizeof(ts.ent));
-        ts.open = OPEN_NONE;
-        ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by + 1); ts.pl.z = FXI(bz) + 2048;
-        memset(&ts.inv, 0, sizeof(ts.inv));
-        ts.inv.s[0].item = B_SIGN; ts.inv.s[0].count = 1;
+        ts.who[0].open = OPEN_NONE;
+        ts.who[0].pl.x = FXI(bx) + 2048; ts.who[0].pl.y = FXI(by + 1); ts.who[0].pl.z = FXI(bz) + 2048;
+        memset(&ts.who[0].inv, 0, sizeof(ts.who[0].inv));
+        ts.who[0].inv.s[0].item = B_SIGN; ts.who[0].inv.s[0].count = 1;
         memset(&in, 0, sizeof(in));
         in.yaw = (uint16_t)(32768u - (uint32_t)k * 4096u + 900u);   /* a little off the 16 ways: still that one */
         in.pitch = -16384;                          /* straight down at the stone under the feet */
@@ -2692,7 +2692,7 @@ static void test_looks097(const Platform *p)
         CHECK(state_base(b) == B_SIGN && sign_rot16(b) == k && sign_facing(b, &wall) >= 0 && !wall);
         CHECK((BLOCKS[b].shape == SHAPE_SIGN_POST) == ((k & 3) != 0));
         e = sim_ent(&ts, bx, by + 1, bz);
-        CHECK(e && e->kind == ENT_SIGN && ts.open == OPEN_SIGN);
+        CHECK(e && e->kind == ENT_SIGN && ts.who[0].open == OPEN_SIGN);
         CHECK(sign_board_quad(w, e, q) == ((k & 3) != 0));
         if (k & 3) {                                 /* the board turns with it: its right side is cos, sin of the turn */
             fx32 rx = q[1][0] - q[0][0], rz = q[1][2] - q[0][2];
@@ -2712,18 +2712,18 @@ static void test_looks097(const Platform *p)
         CHECK(f.ux == fx_cos(6 * 4096) && f.uz == fx_sin(6 * 4096));
     }
     /* the last sign stands at rotation 15: dye it red, make it glow, write on it again */
-    ts.open = OPEN_NONE;
+    ts.who[0].open = OPEN_NONE;
     CHECK(e->cook == 0 && sign_ink(e) == 0x0422 && !sign_glows(e));   /* as the 0.8 signs */
-    memset(&ts.inv, 0, sizeof(ts.inv));
-    ts.inv.s[0].item = I_ROSE_RED; ts.inv.s[0].count = 2;
-    ts.inv.s[1].item = I_GLOWSTONE_DUST; ts.inv.s[1].count = 1;
-    ts.pl.x = FXI(bx) + 2048; ts.pl.y = FXI(by + 1); ts.pl.z = FXI(bz - 2) + 2048;
+    memset(&ts.who[0].inv, 0, sizeof(ts.who[0].inv));
+    ts.who[0].inv.s[0].item = I_ROSE_RED; ts.who[0].inv.s[0].count = 2;
+    ts.who[0].inv.s[1].item = I_GLOWSTONE_DUST; ts.who[0].inv.s[1].count = 1;
+    ts.who[0].pl.x = FXI(bx) + 2048; ts.who[0].pl.y = FXI(by + 1); ts.who[0].pl.z = FXI(bz - 2) + 2048;
     world_set(w, bx, by, bz - 2, B_STONE);
     memset(&in, 0, sizeof(in));
     in.yaw = 0; in.pitch = -3000;                   /* north is behind: look south at the sign */
     {
         RayHit hr;
-        Player pl = ts.pl;
+        Player pl = ts.who[0].pl;
         int pitch;
         for (pitch = 0; pitch > -12000; pitch -= 500) {
             pl.yaw = 0; pl.pitch = (int16_t)pitch;
@@ -2735,20 +2735,20 @@ static void test_looks097(const Platform *p)
     }
     in.held = in.press = SIM_PLACE; in.sel = 0;
     sim_step(w, &ts, &in);
-    CHECK(sign_ink(e) != 0x0422 && (e->cook & 31) == 15 && ts.inv.s[0].count == 1 && ts.open == OPEN_NONE);   /* red, one dye used */
+    CHECK(sign_ink(e) != 0x0422 && (e->cook & 31) == 15 && ts.who[0].inv.s[0].count == 1 && ts.who[0].open == OPEN_NONE);   /* red, one dye used */
     in.held = in.press = 0; sim_step(w, &ts, &in);
     in.held = in.press = SIM_PLACE;
     sim_step(w, &ts, &in);
-    CHECK(ts.inv.s[0].count == 1);                   /* red again: nothing happens, nothing used */
+    CHECK(ts.who[0].inv.s[0].count == 1);                   /* red again: nothing happens, nothing used */
     in.held = in.press = 0; sim_step(w, &ts, &in);
     in.sel = 1; in.held = in.press = SIM_PLACE;
     sim_step(w, &ts, &in);
-    CHECK(sign_glows(e) && !ts.inv.s[1].count && (e->cook & 31) == 15);
+    CHECK(sign_glows(e) && !ts.who[0].inv.s[1].count && (e->cook & 31) == 15);
     in.held = in.press = 0; sim_step(w, &ts, &in);
     in.sel = 2; in.held = in.press = SIM_PLACE;      /* an empty hand: write on it again */
     sim_step(w, &ts, &in);
-    CHECK(ts.open == OPEN_SIGN && ts.open_x == bx && ts.open_y == by + 1 && ts.open_z == bz && e->burn == 0);
-    s2 = sc; s2.ents = ts.ent; s2.decor = NULL; s2.ex = ts.pl.x; s2.ey = ts.pl.y; s2.ez = ts.pl.z;
+    CHECK(ts.who[0].open == OPEN_SIGN && ts.who[0].open_x == bx && ts.who[0].open_y == by + 1 && ts.who[0].open_z == bz && e->burn == 0);
+    s2 = sc; s2.ents = ts.ent; s2.decor = NULL; s2.ex = ts.who[0].pl.x; s2.ey = ts.who[0].pl.y; s2.ez = ts.who[0].pl.z;
     CHECK(sign_turned_nearest(&s2, NULL, 16, 6, pick) == 1);
     printf("looks097: signs 16 ways, dyed and glowing writing, written again ok\n");
     world_set(w, bx, by + 1, bz, B_AIR);
@@ -2766,10 +2766,10 @@ static int stores_place(World *w, Sim *s, int32_t cx, int32_t y0, int32_t z0)
     SimIn in;
     world_set(w, cx, y0 + 1, z0 + 2, B_STONE);       /* something to put it against */
     CHECK(world_get(w, cx, y0 + 1, z0 + 2) == B_STONE);
-    s->pl.x = FXI(cx) + 2048; s->pl.y = FXI(y0); s->pl.z = FXI(z0) + 2048;
-    s->pl.vx = s->pl.vy = s->pl.vz = 0;
-    s->inv.s[0].item = B_CHEST; s->inv.s[0].count = 1; s->inv.s[0].used = 0;
-    s->place_wait = 0; s->open = OPEN_NONE;
+    s->who[0].pl.x = FXI(cx) + 2048; s->who[0].pl.y = FXI(y0); s->who[0].pl.z = FXI(z0) + 2048;
+    s->who[0].pl.vx = s->who[0].pl.vy = s->who[0].pl.vz = 0;
+    s->who[0].inv.s[0].item = B_CHEST; s->who[0].inv.s[0].count = 1; s->who[0].inv.s[0].used = 0;
+    s->who[0].place_wait = 0; s->who[0].open = OPEN_NONE;
     memset(&in, 0, sizeof(in));
     in.press = in.held = SIM_PLACE;
     sim_step(w, s, &in);
@@ -2780,7 +2780,7 @@ static int stores_total(const Sim *s, item_t it)    /* on the ground and carried
 {
     int i, n = 0;
     for (i = 0; i < DROP_MAX; i++) if (s->drop[i].k.count && s->drop[i].k.item == it) n += s->drop[i].k.count;
-    for (i = 0; i < INV_N; i++) if (s->inv.s[i].count && s->inv.s[i].item == it) n += s->inv.s[i].count;
+    for (i = 0; i < INV_N; i++) if (s->who[0].inv.s[i].count && s->who[0].inv.s[i].item == it) n += s->who[0].inv.s[i].count;
     return n;
 }
 static void stores_slot(Slot *k, item_t it, int n, int used)
@@ -2807,7 +2807,7 @@ static void test_stores097(const Platform *p)
     w = sc.w;
     s = *app_sim();
     CHECK(!s.creative);
-    bx = fx_floor(s.pl.x); bz = fx_floor(s.pl.z);
+    bx = fx_floor(s.who[0].pl.x); bz = fx_floor(s.who[0].pl.z);
     for (x = bx - 1; x <= bx + 8; x++)               /* a clear shelf high up, a floor to stand on */
         for (y = y0 - 1; y <= y0 + 3; y++)
             for (i = 0; i < 4; i++) {
@@ -2823,7 +2823,7 @@ static void test_stores097(const Platform *p)
     CHECK(chest_pair(w, bx, y0 + 1, bz + 1) == CHEST_PAIR_EAST && chest_pair(w, bx + 1, y0 + 1, bz + 1) == CHEST_PAIR_WEST);
     CHECK(world_get(w, bx, y0 + 1, bz + 1) == world_get(w, bx + 1, y0 + 1, bz + 1));   /* both face the same way */
     CHECK(!stores_place(w, &s, bx + 2, y0, bz));
-    CHECK(s.inv.s[0].count == 1);                    /* the refused chest stays in the hand */
+    CHECK(s.who[0].inv.s[0].count == 1);                    /* the refused chest stays in the hand */
     CHECK(stores_place(w, &s, bx + 4, y0, bz));
     CHECK(stores_place(w, &s, bx + 6, y0, bz));
     CHECK(!stores_place(w, &s, bx + 5, y0, bz));
@@ -2831,23 +2831,23 @@ static void test_stores097(const Platform *p)
     printf("0.9.7 large chests: a pair joins, a third is refused\n");
 
     /* opening either half shows both, the west half on top */
-    memset(&s.inv.s[0], 0, sizeof(Slot));
-    s.pl.x = FXI(bx + 1) + 2048;
-    s.place_wait = 0;
+    memset(&s.who[0].inv.s[0], 0, sizeof(Slot));
+    s.who[0].pl.x = FXI(bx + 1) + 2048;
+    s.who[0].place_wait = 0;
     memset(&in, 0, sizeof(in));
     in.press = in.held = SIM_PLACE;
     ev = sim_step(w, &s, &in);
-    CHECK((ev & SIM_EV_OPEN_CHEST) && s.open == OPEN_CHEST && s.open_x == bx + 1 && s.open_pair == CHEST_PAIR_WEST);
+    CHECK((ev & SIM_EV_OPEN_CHEST) && s.who[0].open == OPEN_CHEST && s.who[0].open_x == bx + 1 && s.who[0].open_pair == CHEST_PAIR_WEST);
     ea = sim_ent(&s, bx, y0 + 1, bz + 1); eb = sim_ent(&s, bx + 1, y0 + 1, bz + 1);
     CHECK(ea && eb && ea != eb);
-    CHECK(sim_slot(&s, SLOT_C) == &ea->s[0] && sim_slot(&s, SLOT_C + 26) == &ea->s[26]);
-    CHECK(sim_slot(&s, SLOT_C + 27) == &eb->s[0] && sim_slot(&s, SLOT_C + 53) == &eb->s[26] && !sim_slot(&s, SLOT_C + 54));
+    CHECK(sim_slot(&s, &s.who[0], SLOT_C) == &ea->s[0] && sim_slot(&s, &s.who[0], SLOT_C + 26) == &ea->s[26]);
+    CHECK(sim_slot(&s, &s.who[0], SLOT_C + 27) == &eb->s[0] && sim_slot(&s, &s.who[0], SLOT_C + 53) == &eb->s[26] && !sim_slot(&s, &s.who[0], SLOT_C + 54));
     memset(&in, 0, sizeof(in));
     in.held = SIM_PAUSED;
     s2 = s;
     sim_step(w, &s, &in);                            /* a paused tick, counted or not, is the same tick */
     sim_step_stats(w, &s2, &in, &st, &st2);
-    CHECK(!memcmp(&s, &s2, sizeof(s)) && s.open_pair == CHEST_PAIR_WEST);
+    CHECK(!memcmp(&s, &s2, sizeof(s)) && s.who[0].open_pair == CHEST_PAIR_WEST);
     memset(&st, 0, sizeof(st)); memset(&st2, 0, sizeof(st2));
 
     /* Sort: like stacks merged, ordered by item then wear, and the same whatever the start */
@@ -2860,7 +2860,7 @@ static void test_stores097(const Platform *p)
     CHECK(ea->s[0].item == lo && ea->s[0].count == 64 && ea->s[1].item == lo && ea->s[1].count == (lo == B_DIRT ? 2 : 6));
     CHECK(ea->s[2].item == hi && ea->s[2].count == 64 && ea->s[3].item == hi && ea->s[3].count == (hi == B_DIRT ? 2 : 6));
     CHECK(ea->s[4].item == I_IRON_SWORD && ea->s[4].used == 2 && ea->s[5].item == I_IRON_SWORD && ea->s[5].used == 5);
-    for (i = 6; i < 2 * CHEST_N; i++) CHECK(!sim_slot(&s, SLOT_C + i)->count);
+    for (i = 6; i < 2 * CHEST_N; i++) CHECK(!sim_slot(&s, &s.who[0], SLOT_C + i)->count);
     memcpy(first.ent, s.ent, sizeof(first.ent));
     for (i = 0; i < 6; i++) { Slot t = ea->s[i]; memset(&ea->s[i], 0, sizeof(t)); eb->s[26 - 3 * i] = t; }   /* scattered */
     { Slot t = eb->s[26]; t.count = 30; eb->s[26] = t; stores_slot(&ea->s[8], t.item, 34, 0); }       /* and split */
@@ -2868,14 +2868,14 @@ static void test_stores097(const Platform *p)
     CHECK(!memcmp(first.ent, s.ent, sizeof(first.ent)));
 
     /* Move matching: what the chest already holds goes in, onto its stacks first; the rest stays */
-    stores_slot(&s.inv.s[12], B_COBBLE, 20, 0);
-    stores_slot(&s.inv.s[3], B_DIRT, 5, 0);
-    stores_slot(&s.inv.s[20], I_APPLE, 7, 0);
+    stores_slot(&s.who[0].inv.s[12], B_COBBLE, 20, 0);
+    stores_slot(&s.who[0].inv.s[3], B_DIRT, 5, 0);
+    stores_slot(&s.who[0].inv.s[20], I_APPLE, 7, 0);
     in.op = OP_MATCH;
     sim_step(w, &s, &in);
-    CHECK(!s.inv.s[12].count && !s.inv.s[3].count && s.inv.s[20].count == 7);
+    CHECK(!s.who[0].inv.s[12].count && !s.who[0].inv.s[3].count && s.who[0].inv.s[20].count == 7);
     for (found = 0, i = 0; i < 2 * CHEST_N; i++) {
-        const Slot *k = sim_slot(&s, SLOT_C + i);
+        const Slot *k = sim_slot(&s, &s.who[0], SLOT_C + i);
         if (k->count && k->item == B_COBBLE) found += k->count;
         CHECK(!k->count || k->item != I_APPLE);
     }
@@ -2888,7 +2888,7 @@ static void test_stores097(const Platform *p)
     frame(NULL); frame(NULL);
     dump("build/t_app/stores097_top.raw", is_ds ? bot_px : top_px);
     ea = sim_ent(app_sim(), bx, y0 + 1, bz + 1); eb = sim_ent(app_sim(), bx + 1, y0 + 1, bz + 1);
-    CHECK(app_sim()->open == OPEN_CHEST && app_sim()->open_pair);
+    CHECK(app_sim()->who[0].open == OPEN_CHEST && app_sim()->who[0].open_pair);
     tap(210, 102);                                   /* Sort */
     CHECK(!eb->s[20].count && ea->s[lo == B_DIRT ? 1 : 3].count == 8);
     stores_slot(&eb->s[0], B_GRAVEL, 5, 0);          /* the lower half's first slot */
@@ -2896,15 +2896,15 @@ static void test_stores097(const Platform *p)
     tap(210, 123);                                   /* the other half */
     frame(NULL);
     dump("build/t_app/stores097_lower.raw", is_ds ? bot_px : top_px);
-    CHECK(!app_sim()->inv.s[9].count);
+    CHECK(!app_sim()->who[0].inv.s[9].count);
     tap(4 + ((found - CHEST_N) % 9) * 19 + 9, 25 + ((found - CHEST_N) / 9) * 19 + 9);   /* pick the gravel up */
     tap(13, 97);                                     /* and put it in the first main row slot */
-    CHECK(app_sim()->inv.s[9].item == B_GRAVEL && app_sim()->inv.s[9].count == 5);
+    CHECK(app_sim()->who[0].inv.s[9].item == B_GRAVEL && app_sim()->who[0].inv.s[9].count == 5);
     stores_slot(&eb->s[25], B_GRAVEL, 1, 0);
     tap(210, 76);                                    /* Put same */
-    CHECK(!app_sim()->inv.s[9].count && eb->s[25].count == 6);
+    CHECK(!app_sim()->who[0].inv.s[9].count && eb->s[25].count == 6);
     tap(246, 8);                                     /* X: close */
-    CHECK(app_sim()->open == OPEN_NONE && app_wants_mouse());
+    CHECK(app_sim()->who[0].open == OPEN_NONE && app_wants_mouse());
     s = *app_sim();
     printf("0.9.7 large chest screen: both halves, sort, move matching\n");
 
@@ -2913,7 +2913,7 @@ static void test_stores097(const Platform *p)
     stores_slot(&eb->s[4], B_SAND, 33, 0);
     for (found = 0, i = 0; i < CHEST_N; i++) if (ea->s[i].count && ea->s[i].item == B_COBBLE) found += ea->s[i].count;
     found += stores_total(&s, B_COBBLE);
-    s.pl.x = FXI(bx) + 2048; s.pl.y = FXI(y0); s.pl.z = FXI(bz) + 2048;
+    s.who[0].pl.x = FXI(bx) + 2048; s.who[0].pl.y = FXI(y0); s.who[0].pl.z = FXI(bz) + 2048;
     memset(&in, 0, sizeof(in));
     in.held = SIM_BREAK; in.press = SIM_BREAK;
     for (i = 0; i < 1200 && state_base(world_get(w, bx, y0 + 1, bz + 1)) == B_CHEST; i++) {
@@ -2941,7 +2941,7 @@ static void test_stores097(const Platform *p)
     CHECK(st.nights == 1 && st2.nights == 1 && st.day == day + 1 && !st.day_mined);
     s.time = (day + 1) * DAY_TICKS + 15000; sim_step_stats(w, &s, &in, &st, &st2);
     i = (int)st.life;
-    s.health = 0;
+    s.who[0].health = 0;
     ev = sim_step_stats(w, &s, &in, &st, &st2);
     CHECK((ev & SIM_EV_DIED) && st.gen[SG_DEATHS] == 1 && st2.gen[SG_DEATHS] == 1 && !st.life && st.best_life >= (uint32_t)i);
     s.time = (day + 2) * DAY_TICKS + 10; sim_step_stats(w, &s, &in, &st, &st2);
@@ -2961,9 +2961,9 @@ static void test_stores097(const Platform *p)
     /* through the app: a fall counts as fallen and as damage taken, a jump as a jump, walking as walked */
     was = *app_stats(0);
     CHECK(was.gen[SG_OPENED] == 1 && was.gen[SG_CREATED] == 1 && was.gen[SG_TICKS] > 0);
-    app_sim()->pl.y = FXI(y0 + 12); app_sim()->fall_top = app_sim()->pl.y; app_sim()->pl.vy = 0;
-    for (i = 0; i < 300 && (i < 6 || !app_sim()->pl.on_ground); i++) frame(NULL);
-    CHECK(app_sim()->pl.on_ground && app_stats(0)->gen[SG_FALL] >= was.gen[SG_FALL] + 1000);
+    app_sim()->who[0].pl.y = FXI(y0 + 12); app_sim()->who[0].fall_top = app_sim()->who[0].pl.y; app_sim()->who[0].pl.vy = 0;
+    for (i = 0; i < 300 && (i < 6 || !app_sim()->who[0].pl.on_ground); i++) frame(NULL);
+    CHECK(app_sim()->who[0].pl.on_ground && app_stats(0)->gen[SG_FALL] >= was.gen[SG_FALL] + 1000);
     CHECK(app_stats(0)->gen[SG_TAKEN] > was.gen[SG_TAKEN] && app_stats(1)->gen[SG_TAKEN] >= app_stats(0)->gen[SG_TAKEN]);
     memset(&key, 0, sizeof(key));
     key.held = K_JUMP;
@@ -3006,9 +3006,9 @@ static void test_stores097(const Platform *p)
 
 static void at_table(World *w, Sim *s)
 {
-    s->open_x = fx_floor(s->pl.x) + 1; s->open_y = fx_floor(s->pl.y) + 2; s->open_z = fx_floor(s->pl.z);
-    world_set(w, s->open_x, s->open_y, s->open_z, B_TABLE);
-    s->open = OPEN_TABLE;
+    s->who[0].open_x = fx_floor(s->who[0].pl.x) + 1; s->who[0].open_y = fx_floor(s->who[0].pl.y) + 2; s->who[0].open_z = fx_floor(s->who[0].pl.z);
+    world_set(w, s->who[0].open_x, s->who[0].open_y, s->who[0].open_z, B_TABLE);
+    s->who[0].open = OPEN_TABLE;
 }
 /* 1.2.5: the item screens. Every creative item and everything a recipe makes is in their list; every group draws with
  * no text cut off, at the DSi's size and the PC's narrow and wide ones; at a table a tap makes what is shown; without one
@@ -3025,17 +3025,17 @@ static void item_screens(void)
     for (i = 0; CREATIVE_ITEMS[i]; i++) CHECK(app_item_listed(CREATIVE_ITEMS[i]));
     for (i = 0; i < RECIPE_N; i++) CHECK(app_item_listed(RECIPES[i].out));
     CHECK(app_wants_mouse());
-    memset(s->inv.s, 0, sizeof(s->inv.s));
-    s->inv.s[0].item = B_LOG; s->inv.s[0].count = 5;
-    s->inv.s[1].item = I_IRON_INGOT; s->inv.s[1].count = 7;
-    s->inv.s[2].item = I_STICK; s->inv.s[2].count = 3;
-    s->inv.s[3].item = B_BROWN_CAP; s->inv.s[3].count = 64;   /* the longest name */
+    memset(s->who[0].inv.s, 0, sizeof(s->who[0].inv.s));
+    s->who[0].inv.s[0].item = B_LOG; s->who[0].inv.s[0].count = 5;
+    s->who[0].inv.s[1].item = I_IRON_INGOT; s->who[0].inv.s[1].count = 7;
+    s->who[0].inv.s[2].item = I_STICK; s->who[0].inv.s[2].count = 3;
+    s->who[0].inv.s[3].item = B_BROWN_CAP; s->who[0].inv.s[3].count = 64;   /* the longest name */
     for (wide = 0; wide < (is_ds ? 1 : 2); wide++) {
         if (wide) { top.px = wide_px; top.w = 341; }
         x = wide ? 6 : 2;
         for (m = 0; m < 3; m++) {                    /* survival, a table, creative */
             s->creative = m == 2;
-            bag = s->inv;
+            bag = s->who[0].inv;
             press(K_CRAFT);
             if (m == 1) at_table(w, s);
             frame(NULL);
@@ -3047,8 +3047,8 @@ static void item_screens(void)
             tap(x + 68, 12); frame(NULL);            /* Bag */
             tap(x + 88, 113); frame(NULL); tap(x + 88, 113);
             tap(x + 20, 12); frame(NULL);
-            s->open = OPEN_NONE;
-            s->inv = bag;
+            s->who[0].open = OPEN_NONE;
+            s->who[0].inv = bag;
             press(K_CRAFT);
             CHECK(app_wants_mouse());
         }
@@ -3059,26 +3059,26 @@ static void item_screens(void)
 
     /* by hand: an iron pickaxe shows it needs a table, and nothing is taken; at a table two taps make one */
     s->creative = 0;
-    memset(s->inv.s, 0, sizeof(s->inv.s));
-    s->inv.s[0].item = I_IRON_INGOT; s->inv.s[0].count = 7;
-    s->inv.s[1].item = I_STICK; s->inv.s[1].count = 5;
+    memset(s->who[0].inv.s, 0, sizeof(s->who[0].inv.s));
+    s->who[0].inv.s[0].item = I_IRON_INGOT; s->who[0].inv.s[0].count = 7;
+    s->who[0].inv.s[1].item = I_STICK; s->who[0].inv.s[1].count = 5;
     press(K_CRAFT);
     tap(22, 139);                                    /* Tools */
     tap(60, 75); tap(60, 75); tap(220, 158);         /* third row: iron pickaxe */
-    CHECK(app_item_shown() == I_IRON_PICK && inv_count(&s->inv, I_IRON_INGOT) == 7 && !inv_count(&s->inv, I_IRON_PICK));
+    CHECK(app_item_shown() == I_IRON_PICK && inv_count(&s->who[0].inv, I_IRON_INGOT) == 7 && !inv_count(&s->who[0].inv, I_IRON_PICK));
     at_table(w, s);
     frame(NULL);
     tap(80, 75);                                     /* the axe beside it, then back */
-    CHECK(app_item_shown() == I_IRON_SAW && !inv_count(&s->inv, I_IRON_SAW));
+    CHECK(app_item_shown() == I_IRON_SAW && !inv_count(&s->who[0].inv, I_IRON_SAW));
     tap(60, 75);
-    CHECK(!inv_count(&s->inv, I_IRON_PICK));
+    CHECK(!inv_count(&s->who[0].inv, I_IRON_PICK));
     tap(60, 75);
-    CHECK(inv_count(&s->inv, I_IRON_PICK) == 1 && inv_count(&s->inv, I_IRON_INGOT) == 4 && inv_count(&s->inv, I_STICK) == 3);
+    CHECK(inv_count(&s->who[0].inv, I_IRON_PICK) == 1 && inv_count(&s->who[0].inv, I_IRON_INGOT) == 4 && inv_count(&s->who[0].inv, I_STICK) == 3);
     tap(220, 180);                                   /* All: one more */
-    CHECK(inv_count(&s->inv, I_IRON_PICK) == 2 && inv_count(&s->inv, I_IRON_INGOT) == 1);
+    CHECK(inv_count(&s->who[0].inv, I_IRON_PICK) == 2 && inv_count(&s->who[0].inv, I_IRON_INGOT) == 1);
     tap(94, 170);                                    /* its second part: how to make sticks */
     CHECK(app_item_shown() == I_STICK);
-    s->open = OPEN_NONE;
+    s->who[0].open = OPEN_NONE;
     press(K_CRAFT);
 
     /* the d-pad goes down past what shows: Build has more rows here than fit */
@@ -3093,37 +3093,37 @@ static void item_screens(void)
     press(K_CRAFT);
 
     /* Ready: what runs out stays where it was, and can't be made */
-    memset(s->inv.s, 0, sizeof(s->inv.s));
-    s->inv.s[0].item = B_LOG; s->inv.s[0].count = 1;
-    s->inv.s[1].item = B_ROSE; s->inv.s[1].count = 2;
+    memset(s->who[0].inv.s, 0, sizeof(s->who[0].inv.s));
+    s->who[0].inv.s[0].item = B_LOG; s->who[0].inv.s[0].count = 1;
+    s->who[0].inv.s[1].item = B_ROSE; s->who[0].inv.s[1].count = 2;
     press(K_CRAFT);
     tap(22, 34);                                     /* Ready: oak planks, then red dye */
     CHECK(app_item_shown() == B_PLANKS);
     tap(60, 35);
-    CHECK(inv_count(&s->inv, B_PLANKS) == 4 && !inv_count(&s->inv, B_LOG));
+    CHECK(inv_count(&s->who[0].inv, B_PLANKS) == 4 && !inv_count(&s->who[0].inv, B_LOG));
     tap(60, 35);
-    CHECK(app_item_shown() == B_PLANKS && inv_count(&s->inv, B_PLANKS) == 4);
+    CHECK(app_item_shown() == B_PLANKS && inv_count(&s->who[0].inv, B_PLANKS) == 4);
     tap(80, 35);
-    CHECK(app_item_shown() == I_ROSE_RED && !inv_count(&s->inv, I_ROSE_RED));
+    CHECK(app_item_shown() == I_ROSE_RED && !inv_count(&s->who[0].inv, I_ROSE_RED));
     tap(70, 12);                                     /* the Bag's quick row: a first tap picks, a second makes */
     frame(NULL);
-    for (i = 0; i < 8 && !inv_count(&s->inv, I_ROSE_RED); i++) { tap(52 + i * 20, 170); if (app_item_shown() == I_ROSE_RED) tap(52 + i * 20, 170); }
-    CHECK(inv_count(&s->inv, I_ROSE_RED) == 2 && inv_count(&s->inv, B_ROSE) == 1);
+    for (i = 0; i < 8 && !inv_count(&s->who[0].inv, I_ROSE_RED); i++) { tap(52 + i * 20, 170); if (app_item_shown() == I_ROSE_RED) tap(52 + i * 20, 170); }
+    CHECK(inv_count(&s->who[0].inv, I_ROSE_RED) == 2 && inv_count(&s->who[0].inv, B_ROSE) == 1);
     tap(26, 12);
     press(K_CRAFT);
 
     /* Other way: torches from charcoal when both are there */
-    memset(s->inv.s, 0, sizeof(s->inv.s));
-    s->inv.s[0].item = I_COAL; s->inv.s[0].count = 1;
-    s->inv.s[1].item = I_CHARCOAL; s->inv.s[1].count = 1;
-    s->inv.s[2].item = I_STICK; s->inv.s[2].count = 2;
+    memset(s->who[0].inv.s, 0, sizeof(s->who[0].inv.s));
+    s->who[0].inv.s[0].item = I_COAL; s->who[0].inv.s[0].count = 1;
+    s->who[0].inv.s[1].item = I_CHARCOAL; s->who[0].inv.s[1].count = 1;
+    s->who[0].inv.s[2].item = I_STICK; s->who[0].inv.s[2].count = 2;
     press(K_CRAFT);
     tap(22, 76);                                     /* Home: the second row starts with the torch */
     tap(60, 55);
     CHECK(app_item_shown() == B_TORCH);
     tap(170, 175);                                   /* Swap */
     tap(220, 158);                                   /* Make 1 */
-    CHECK(inv_count(&s->inv, B_TORCH) == 4 && inv_count(&s->inv, I_COAL) == 1 && !inv_count(&s->inv, I_CHARCOAL));
+    CHECK(inv_count(&s->who[0].inv, B_TORCH) == 4 && inv_count(&s->who[0].inv, I_COAL) == 1 && !inv_count(&s->who[0].inv, I_CHARCOAL));
     press(K_CRAFT);
 
     /* creative: a tap fills the chosen slot, another slot is chosen with a tap */
@@ -3131,18 +3131,18 @@ static void item_screens(void)
     press(K_CRAFT);
     tap(22, 34);                                     /* Build */
     tap(48 + 5 + (252 - 48 - 5 + 2 - 180) / 2 + 3 * 20 + 8, 177);
-    CHECK(s->inv.sel == 3);
+    CHECK(s->who[0].inv.sel == 3);
     tap(60, 55);
-    CHECK(s->inv.s[3].item == B_BIRCH_LOG);
+    CHECK(s->who[0].inv.s[3].item == B_BIRCH_LOG);
     CHECK(app_text_clipped(NULL) == clip0);
     press(K_CRAFT);
     CHECK(app_wants_mouse());
     s->creative = (uint8_t)c0;
     {   /* 1.9.8: a furnace that came with the land (a cabin's, an igloo's) has nothing kept for it yet: its screen opened and shut
          * at every frame. It stays open, shuts once, and holds what is put in */
-        int32_t bx = fx_floor(s->pl.x), by = fx_floor(s->pl.y) - 1, bz = fx_floor(s->pl.z);
+        int32_t bx = fx_floor(s->who[0].pl.x), by = fx_floor(s->who[0].pl.y) - 1, bz = fx_floor(s->who[0].pl.z);
         static const char *const HOW[3] = { "facing=south", "facing=south,lit=true", "facing=north" };
-        int16_t pitch = s->pl.pitch;
+        int16_t pitch = s->who[0].pl.pitch;
         bid_t was = world_get(w, bx, by, bz), over = world_get(w, bx, by + 1, bz);
         BlockEnt *e;
         world_set(w, bx, by + 1, bz, B_AIR);               /* the fern you stand in */
@@ -3150,23 +3150,23 @@ static void item_screens(void)
             int shut = 0;
             if ((e = sim_ent(s, bx, by, bz)) != NULL) memset(e, 0, sizeof(*e));
             world_set(w, bx, by, bz, i == 3 ? (bid_t)B_CHEST : (bid_t)state_with(B_FURNACE, HOW[i]));
-            s->pl.pitch = -16000;
+            s->who[0].pl.pitch = -16000;
             frame(NULL);
             press(K_PLACE);
-            CHECK(s->open == (i == 3 ? OPEN_CHEST : OPEN_FURNACE));
+            CHECK(s->who[0].open == (i == 3 ? OPEN_CHEST : OPEN_FURNACE));
             for (k = 0; k < 40; k++) frame(NULL);      /* a chest's lid takes a moment */
             for (k = 0; k < 30; k++) { frame(NULL); shut += app_wants_mouse(); }
             CHECK(!shut && (e = sim_ent(s, bx, by, bz)) != NULL);
             if (i == 0) dump("build/t_app/furnace198.raw", is_ds ? bot_px : top_px);
             press(K_CRAFT);
-            CHECK(s->open == OPEN_NONE && app_wants_mouse());
+            CHECK(s->who[0].open == OPEN_NONE && app_wants_mouse());
             for (k = 0; k < 40; k++) frame(NULL);
             CHECK(app_wants_mouse());                  /* and it doesn't come back by itself */
         }
         if ((e = sim_ent(s, bx, by, bz)) != NULL) memset(e, 0, sizeof(*e));
         world_set(w, bx, by, bz, was);
         world_set(w, bx, by + 1, bz, over);
-        s->pl.pitch = pitch;
+        s->who[0].pl.pitch = pitch;
     }
     printf("1.2.5 item screens: craft by tap, needs a table, parts, Ready, quick make, other way, creative slots\n");
 }
@@ -3383,32 +3383,32 @@ static void test_bars198_app(const Platform *p)
     new_world(0);
     load_world();
     s = app_sim();
-    CHECK(!s->creative && s->health == 100 && s->food == 100);
-    for (i = 0; i < ARMOR_N; i++) { s->armor[i].item = (item_t)((i & 1 ? I_DIAMOND_HELMET : I_TUNGSTEN_HELMET) + i); s->armor[i].count = 1; }
-    s->health = 45; s->food = 70; s->tired = 0;
+    CHECK(!s->creative && s->who[0].health == 100 && s->who[0].food == 100);
+    for (i = 0; i < ARMOR_N; i++) { s->who[0].armor[i].item = (item_t)((i & 1 ? I_DIAMOND_HELMET : I_TUNGSTEN_HELMET) + i); s->who[0].armor[i].count = 1; }
+    s->who[0].health = 45; s->who[0].food = 70; s->who[0].tired = 0;
     if (!is_ds) {                                    /* the PC's glide there, and the hit's trail shrinks after it */
         frame(NULL);
         CHECK(bar_len(&top, hx + 8, hy, 0) > 60);
-        for (i = 0; i < 12; i++) { s->health = 45; frame(NULL); }
+        for (i = 0; i < 12; i++) { s->who[0].health = 45; frame(NULL); }
         dump("build/t_app/bars_hit.raw", top_px);
     }
-    for (i = 0; i < 150; i++) { s->health = 45; s->food = 70; s->air = AIR_MAX / 2; frame(NULL); }
+    for (i = 0; i < 150; i++) { s->who[0].health = 45; s->who[0].food = 70; s->who[0].air = AIR_MAX / 2; frame(NULL); }
     dump("build/t_app/bars.raw", top_px);
     printf("  bars: health %d, food %d, armor %d (of 80 pixels)\n", bar_len(&top, hx + 8, hy, 0), bar_len(&top, is_ds ? fx + 8 : fx, fy, !is_ds), bar_len(&top, hx + 8, ay, 0));
     CHECK(bar_len(&top, hx + 8, hy, 0) == 36 && bar_len(&top, is_ds ? fx + 8 : fx, fy, !is_ds) >= 55);
     CHECK(bar_len(&top, hx + 8, ay, 0) >= 72 && bar_len(&top, hx + 8, ay, 0) <= 74);           /* two pieces of tungsten, two of diamond: 91 */
-    memset(s->armor, 0, sizeof(s->armor));
-    s->health = 100; s->food = 100;
+    memset(s->who[0].armor, 0, sizeof(s->who[0].armor));
+    s->who[0].health = 100; s->who[0].food = 100;
 
     /* a night: the bed is where the player stands; the eyes shut, open on the sky over the land, and on the morning */
-    s->time = 14000; s->sleep_from = 14000; s->has_bed = 1; s->spawn_fire = 0; s->ambush = 0;
-    s->bed_x = fx_floor(s->pl.x); s->bed_y = fx_floor(s->pl.y); s->bed_z = fx_floor(s->pl.z);
-    s->sleeping = 1;
+    s->time = 14000; s->who[0].sleep_from = 14000; s->who[0].has_bed = 1; s->who[0].spawn_fire = 0; s->who[0].ambush = 0;
+    s->who[0].bed_x = fx_floor(s->who[0].pl.x); s->who[0].bed_y = fx_floor(s->who[0].pl.y); s->who[0].bed_z = fx_floor(s->who[0].pl.z);
+    s->who[0].sleeping = 1;
     was = 14000; first = 1; n = 0;
-    while (s->sleeping && n < 1000) {
+    while (s->who[0].sleeping && n < 1000) {
         frame(NULL);
         n++;
-        if (!s->sleeping) break;
+        if (!s->who[0].sleeping) break;
         CHECK(sc.time >= was && sc.time <= 24000);
         was = sc.time;
         CHECK(!sc.show_hand && !sc.has_target && !(top_px[96 * 256 + 124] & 0x8000));   /* no crosshair */
@@ -3443,7 +3443,7 @@ static int differ(const uint16_t *a, const uint16_t *b, int x0, int y0, int x1, 
 static void die20(Sim *s)                             /* and the screen that follows, its buttons ready */
 {
     int i;
-    s->health = 0;
+    s->who[0].health = 0;
     for (i = 0; i < 12 && app_wants_mouse(); i++) frame(NULL);
     CHECK(!app_wants_mouse());
 }
@@ -3520,14 +3520,14 @@ static void test_small20_app(const Platform *p)
     frame(NULL); CHECK(sc.frame_ms == k && k < 40);
 
     /* a food in the hand says what it fills, and the bar shows it; never past full, nor in creative */
-    memset(&s->inv, 0, sizeof(s->inv));
-    s->food = 40; s->tired = 0;
+    memset(&s->who[0].inv, 0, sizeof(s->who[0].inv));
+    s->who[0].food = 40; s->who[0].tired = 0;
     for (i = 0; i < 80; i++) frame(NULL);
     memcpy(was, top_px, sizeof(was));
     CHECK(!is_ds || !app_uses_line(line, sizeof(line)));
-    s->inv.s[0].item = I_BREAD; s->inv.s[0].count = 3; s->inv.sel = 0;
+    s->who[0].inv.s[0].item = I_BREAD; s->who[0].inv.s[0].count = 3; s->who[0].inv.sel = 0;
     memset(&in, 0, sizeof(in)); in.slot = 1; frame(&in);
-    for (i = 0; i < 80; i++) { s->food = 40; frame(NULL); }
+    for (i = 0; i < 80; i++) { s->who[0].food = 40; frame(NULL); }
     n = is_ds ? differ(was, top_px, 160, 9, 256, 21) : differ(was, top_px, 120, 158, 220, 170);
     dump("build/t_app/food20.raw", top_px);
     if (is_ds) {
@@ -3536,7 +3536,7 @@ static void test_small20_app(const Platform *p)
     }
     printf("  food preview: %d pixels of the bar change, bread fills %d\n", n, item_info(I_BREAD)->food);
     CHECK(n > 20);
-    s->food = 95;
+    s->who[0].food = 95;
     frame(NULL); frame(NULL);
     if (is_ds) CHECK(app_uses_line(line, sizeof(line)) && atoi(line + 7) == item_info(I_BREAD)->food);   /* the line keeps the food's own number */
     press(K_CRAFT);
@@ -3547,15 +3547,15 @@ static void test_small20_app(const Platform *p)
     CHECK(app_wants_mouse());
 
     /* dying: the place you fell, what got you, the grave; buttons that wait, then Respawn at home */
-    s->food = 100;
-    s->spawn_x = fx_floor(s->pl.x); s->spawn_z = fx_floor(s->pl.z);
-    s->inv.s[0].item = B_COBBLE; s->inv.s[0].count = 9;
-    s->pl.x += FXI(20); s->pl.y = FXI(gen_surface(sc.w->seed, sc.w->gen, fx_floor(s->pl.x), fx_floor(s->pl.z)) + 1); s->fall_top = s->pl.y;
-    for (i = 0; i < 80; i++) { s->health = 100; s->fall_top = s->pl.y; frame(NULL); }
-    dx = s->pl.x; dy = s->pl.y; dz = s->pl.z;
+    s->who[0].food = 100;
+    s->spawn_x = fx_floor(s->who[0].pl.x); s->spawn_z = fx_floor(s->who[0].pl.z);
+    s->who[0].inv.s[0].item = B_COBBLE; s->who[0].inv.s[0].count = 9;
+    s->who[0].pl.x += FXI(20); s->who[0].pl.y = FXI(gen_surface(sc.w->seed, sc.w->gen, fx_floor(s->who[0].pl.x), fx_floor(s->who[0].pl.z)) + 1); s->who[0].fall_top = s->who[0].pl.y;
+    for (i = 0; i < 80; i++) { s->who[0].health = 100; s->who[0].fall_top = s->who[0].pl.y; frame(NULL); }
+    dx = s->who[0].pl.x; dy = s->who[0].pl.y; dz = s->who[0].pl.z;
     die20(s);
-    CHECK(s->has_grave && s->health == 100);         /* the game has gone on: you are home already, the screen waits */
-    gx = s->grave_x; gy = s->grave_y; gz = s->grave_z;
+    CHECK(s->who[0].has_grave && s->who[0].health == 100);         /* the game has gone on: you are home already, the screen waits */
+    gx = s->who[0].grave_x; gy = s->who[0].grave_y; gz = s->who[0].grave_z;
     CHECK(is_ds || (sc.ex - dx < FXI(1) && dx - sc.ex < FXI(1) && sc.ez - dz < FXI(1) && dz - sc.ez < FXI(1) && sc.ey <= dy + EYE_H));   /* the DSi's top screen holds its last picture */
     tap(128, is_ds ? 108 : 124);                     /* too soon: a press meant for the fight does nothing */
     CHECK(!app_wants_mouse());
@@ -3572,16 +3572,16 @@ static void test_small20_app(const Platform *p)
     CHECK((int)s->ticks == k);                       /* nothing moves behind it */
     tap(128, is_ds ? 108 : 124);                     /* Respawn */
     CHECK(app_wants_mouse());
-    for (i = land = 0; i < 400; i++) { frame(NULL); land += s->pl.on_ground; }
-    CHECK(land > 100 && s->health > 60 && s->pl.x - dx < -FXI(8) && !s->inv.s[0].count);
+    for (i = land = 0; i < 400; i++) { frame(NULL); land += s->who[0].pl.on_ground; }
+    CHECK(land > 100 && s->who[0].health > 60 && s->who[0].pl.x - dx < -FXI(8) && !s->who[0].inv.s[0].count);
     w = sc.w;
     if (world_column(w, gx >> 4, gz >> 4)) CHECK(world_get(w, gx, gy, gz) == B_GRAVE);
 
     /* with nothing carried there is no grave; Save and Quit from the screen, and the world opens at home */
-    memset(&s->inv, 0, sizeof(s->inv)); memset(s->armor, 0, sizeof(s->armor));
-    s->has_grave = 0;
+    memset(&s->who[0].inv, 0, sizeof(s->who[0].inv)); memset(s->who[0].armor, 0, sizeof(s->who[0].armor));
+    s->who[0].has_grave = 0;
     die20(s);
-    CHECK(!s->has_grave);
+    CHECK(!s->who[0].has_grave);
     for (i = 0; i < 60; i++) frame(NULL);
     dump("build/t_app/dead20_bare.raw", is_ds ? bot_px : top_px);
     tap(128, is_ds ? 140 : 156);                     /* Save and Quit */
@@ -3591,16 +3591,16 @@ static void test_small20_app(const Platform *p)
     tap_world(0);
     load_world();
     s = app_sim(); w = sc.w;
-    CHECK(s->health > 60);
+    CHECK(s->who[0].health > 60);
 
     /* dying right where you wake: the grave is kept through Save and Quit, and you wake on top of it, not in it */
-    gx = fx_floor(s->pl.x); gy = fx_floor(s->pl.y); gz = fx_floor(s->pl.z);
+    gx = fx_floor(s->who[0].pl.x); gy = fx_floor(s->who[0].pl.y); gz = fx_floor(s->who[0].pl.z);
     s->spawn_x = gx; s->spawn_y = (int16_t)gy; s->spawn_z = gz;
-    s->pl.x = FXI(gx) + 2048; s->pl.z = FXI(gz) + 2048;
-    s->inv.s[0].item = B_COBBLE; s->inv.s[0].count = 9;
+    s->who[0].pl.x = FXI(gx) + 2048; s->who[0].pl.z = FXI(gz) + 2048;
+    s->who[0].inv.s[0].item = B_COBBLE; s->who[0].inv.s[0].count = 9;
     die20(s);
-    CHECK(s->has_grave);
-    gx = s->grave_x; gy = s->grave_y; gz = s->grave_z;
+    CHECK(s->who[0].has_grave);
+    gx = s->who[0].grave_x; gy = s->who[0].grave_y; gz = s->who[0].grave_z;
     for (i = 0; i < 60; i++) frame(NULL);
     tap(128, is_ds ? 140 : 156);                     /* Save and Quit */
     for (i = 0; i < 3; i++) frame(NULL);
@@ -3609,15 +3609,15 @@ static void test_small20_app(const Platform *p)
     load_world();
     s = app_sim(); w = sc.w;
     printf("  a grave where you wake: %d %d %d, block %d; you at %d %d %d\n", (int)gx, (int)gy, (int)gz, world_get(w, gx, gy, gz) == B_GRAVE,
-           (int)fx_floor(s->pl.x), (int)fx_floor(s->pl.y), (int)fx_floor(s->pl.z));
-    CHECK(s->has_grave && world_get(w, gx, gy, gz) == B_GRAVE && sim_ent(s, gx, gy, gz) && player_box_free(w, s->pl.x, s->pl.y, s->pl.z));
+           (int)fx_floor(s->who[0].pl.x), (int)fx_floor(s->who[0].pl.y), (int)fx_floor(s->who[0].pl.z));
+    CHECK(s->who[0].has_grave && world_get(w, gx, gy, gz) == B_GRAVE && sim_ent(s, gx, gy, gz) && player_box_free(w, s->who[0].pl.x, s->who[0].pl.y, s->who[0].pl.z));
     for (i = 0; i < 3; i++) sim_ent(s, gx, gy, gz)->s[i].count = 0;
 
     /* fireflies over grass at night, leaves coming down in woods: on the PC, and never with Particles off or on the DSi */
     {
         static Sim t;
         int32_t x, y, z;
-        int32_t px = fx_floor(s->pl.x), py = fx_floor(s->pl.y), pz = fx_floor(s->pl.z);
+        int32_t px = fx_floor(s->who[0].pl.x), py = fx_floor(s->who[0].pl.y), pz = fx_floor(s->who[0].pl.z);
         uint64_t seed0;
         int lvl, got[3][4];                           /* [none, Fewer, All or the DSi's][night, day, wet night, leaves] */
         t = *s;
@@ -3641,7 +3641,7 @@ static void test_small20_app(const Platform *p)
             if (k == 3) for (z = -10; z <= 10; z++) for (x = -10; x <= 10; x++) if (world_column(w, (px + x) >> 4, (pz + z) >> 4)) world_set(w, px + x, py + 7, pz + z, B_BIRCH_LEAVES);
             for (i = 0; i < 400; i++) { fx_tick(w, &t, level); fx_move(w, 50); }
             got[lvl][k] = fx_count();
-            sc.fx = level; sc.ex = t.pl.x; sc.ey = t.pl.y + EYE_H; sc.ez = t.pl.z;
+            sc.fx = level; sc.ex = t.who[0].pl.x; sc.ey = t.who[0].pl.y + EYE_H; sc.ez = t.who[0].pl.z;
             for (n = m = 0; n < 65536; n += 4096) {
                 int q;
                 sc.yaw = (uint16_t)n; sc.pitch = 0;
@@ -3689,7 +3689,7 @@ static void test_island199_app(const Platform *p)
     tap(150, 33);                                    /* Create tutorial map */
     load_world();
     CHECK(s->limited == EDGE_KIND_ISLAND);
-    CHECK(fx_floor(s->pl.x) == 8 && fx_floor(s->pl.y) == 80 && fx_floor(s->pl.z) == 6);
+    CHECK(fx_floor(s->who[0].pl.x) == 8 && fx_floor(s->who[0].pl.y) == 80 && fx_floor(s->who[0].pl.z) == 6);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_SIGN && sign_numbered(&s->ent[i]) >= 0) {
         n++;
         for (k = 0; k < SIGN_LINES; k++) CHECK(sign_line(&s->ent[i], k, line) <= SIGN_COLS && !strchr(line, '{'));
@@ -3701,7 +3701,7 @@ static void test_island199_app(const Platform *p)
     CHECK(app_stats(1)->gen[SG_WALK] == walked && app_stats(0)->gen[SG_WALK] > 0);   /* its steps are not in every world's */
     dump(is_ds ? "build/t_app/tut_hall_ds.raw" : "build/t_app/tut_hall_pc.raw", top_px);
     /* its list, in Achievements' place: one stop is done (out of the door), and a pick puts a light there */
-    s->pl.x = FXI(56 - 48) + 2048; s->pl.y = FXI(81); s->pl.z = FXI(61 - 48) + 2048; s->fall_top = s->pl.y;
+    s->who[0].pl.x = FXI(56 - 48) + 2048; s->who[0].pl.y = FXI(81); s->who[0].pl.z = FXI(61 - 48) + 2048; s->who[0].fall_top = s->who[0].pl.y;
     for (i = 0; i < 40; i++) frame(NULL);
     CHECK(sim_island_done(s) == 1);
     dump(is_ds ? "build/t_app/tut_done_ds.raw" : "build/t_app/tut_done_pc.raw", top_px);
@@ -3721,7 +3721,7 @@ static void test_island199_app(const Platform *p)
     }
     dump(is_ds ? "build/t_app/tut_light_ds.raw" : "build/t_app/tut_light_pc.raw", is_ds ? bot_px : top_px);
     /* the button by your name: the map is saved, and the screen for a new world comes */
-    s->pl.x = FXI(57 - 48) + 2048; s->pl.y = FXI(81); s->pl.z = FXI(40 - 48) + 2048; s->pl.yaw = 32768; s->pl.pitch = -4500; s->fall_top = s->pl.y;
+    s->who[0].pl.x = FXI(57 - 48) + 2048; s->who[0].pl.y = FXI(81); s->who[0].pl.z = FXI(40 - 48) + 2048; s->who[0].pl.yaw = 32768; s->who[0].pl.pitch = -4500; s->who[0].fall_top = s->who[0].pl.y;
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_CART && s->ent[i].x == -1) { s->ent[i].burn = 0x7FF; s->ent[i].burn_max |= 0x25; }   /* as if all of it was done, and three secrets */
     for (i = 0; i < 160; i++) frame(NULL);
     CHECK(s->limited == EDGE_KIND_ISLAND && s->ticks > 60 && sim_island_done(s) == 0xFFF);
@@ -3796,7 +3796,7 @@ int main(int argc, char **argv)
     press(K_CRAFT);
     tap(22, 55);                                     /* 1.2.5: Create, Home */
     tap(80, 55);                                     /* lamp: second row, second column */
-    CHECK(app_sim()->inv.s[0].item == B_LAMP);
+    CHECK(app_sim()->who[0].inv.s[0].item == B_LAMP);
     tap(246, 8);                                     /* X: close */
     CHECK(app_wants_mouse());
     if (is_ds) {                                     /* drag the stylus to look down */
@@ -3844,15 +3844,15 @@ int main(int argc, char **argv)
         CHECK(app_toast() && !strcmp(app_toast(), "You can only sleep at night"));
         s->time = (t0 / 24000) * 24000 + 15000;
         press(K_PLACE);
-        s->ambush = 0;
+        s->who[0].ambush = 0;
         {
             int f;
-            for (f = 0; f < 400 && (s->sleeping || !app_toast() || strncmp(app_toast(), "Good morning", 12)); f++) frame(NULL);   /* 5 seconds asleep */
+            for (f = 0; f < 400 && (s->who[0].sleeping || !app_toast() || strncmp(app_toast(), "Good morning", 12)); f++) frame(NULL);   /* 5 seconds asleep */
         }
         CHECK(app_toast() && !strncmp(app_toast(), "Good morning", 12));
-        CHECK(s->has_bed && s->bed_x == tx && s->bed_y == ty && s->bed_z == tz);
+        CHECK(s->who[0].has_bed && s->who[0].bed_x == tx && s->who[0].bed_y == ty && s->who[0].bed_z == tz);
         printf("bed ok: %s\n", app_toast());
-        s->has_bed = 0;
+        s->who[0].has_bed = 0;
         world_set(w, tx, ty, tz, B_LAMP);
     }
 
@@ -4027,22 +4027,22 @@ int main(int argc, char **argv)
     /* 0.7.3 recipe book: Build tab, oak planks, make all from two logs */
     {
         Sim *s = app_sim();
-        CHECK(slots_add(s->inv.s, INV_N, B_LOG, 2) == 0);
+        CHECK(slots_add(s->who[0].inv.s, INV_N, B_LOG, 2) == 0);
         press(K_CRAFT);
         tap(26, 12);                                 /* 1.2.5: the Craft tab */
         tap(22, 55);                                 /* Build */
         tap(80, 55);                                 /* something else first (the oak slab), then */
         tap(60, 55);                                 /* 1.5 sweep: under the wood picker's row, oak planks: a first tap only shows what it needs */
-        CHECK(app_item_shown() == B_PLANKS && inv_count(&s->inv, B_LOG) == 2);
+        CHECK(app_item_shown() == B_PLANKS && inv_count(&s->who[0].inv, B_LOG) == 2);
         dump("build/t_app/book.raw", is_ds ? bot_px : top_px);   /* a picture of the screen, to look at */
         if (is_ds) dump("build/t_app/sheet.raw", top_px);         /* and the DSi's top screen beside it */
         tap(220, 180);                               /* All */
-        CHECK(inv_count(&s->inv, B_LOG) == 0);
-        CHECK(inv_count(&s->inv, B_PLANKS) == 8);
-        CHECK(slots_add(s->inv.s, INV_N, B_LOG, 1) == 0);
+        CHECK(inv_count(&s->who[0].inv, B_LOG) == 0);
+        CHECK(inv_count(&s->who[0].inv, B_PLANKS) == 8);
+        CHECK(slots_add(s->who[0].inv.s, INV_N, B_LOG, 1) == 0);
         tap(60, 55);                                 /* a second tap on it: makes one */
-        CHECK(inv_count(&s->inv, B_LOG) == 0);
-        CHECK(inv_count(&s->inv, B_PLANKS) == 12);
+        CHECK(inv_count(&s->who[0].inv, B_LOG) == 0);
+        CHECK(inv_count(&s->who[0].inv, B_PLANKS) == 12);
         tap(80, 35);                                 /* 1.5 sweep: the wood picker's second log, birch: Build shows birch things */
         tap(60, 55);
         CHECK(app_item_shown() == B_BIRCH_PLANKS);
@@ -4051,7 +4051,7 @@ int main(int argc, char **argv)
         CHECK(app_item_shown() == B_PLANKS);
         printf("wood picker ok\n");
         if (!is_ds) {                                /* search: finds planks in any tab */
-            CHECK(slots_add(s->inv.s, INV_N, B_LOG, 1) == 0);
+            CHECK(slots_add(s->who[0].inv.s, INV_N, B_LOG, 1) == 0);
             tap(22, 139);                            /* Tools: no planks there */
             tap(145, 12);                            /* the search field */
             type("planks");
@@ -4060,7 +4060,7 @@ int main(int argc, char **argv)
             tap(60, 35);                             /* first found: oak planks */
             CHECK(app_item_shown() == B_PLANKS);
             tap(220, 158);                           /* Make 1 */
-            CHECK(inv_count(&s->inv, B_PLANKS) == 16);
+            CHECK(inv_count(&s->who[0].inv, B_PLANKS) == 16);
             dump("build/t_app/search.raw", top_px);
             printf("search ok\n");
         }
@@ -4068,10 +4068,10 @@ int main(int argc, char **argv)
         CHECK(app_wants_mouse());
         printf("recipe book ok\n");
         {
-            Inventory keep = s->inv;
+            Inventory keep = s->who[0].inv;
             int mode = s->creative;
             item_screens();
-            s->inv = keep; s->creative = (uint8_t)mode;
+            s->who[0].inv = keep; s->creative = (uint8_t)mode;
         }
     }
 
@@ -4111,13 +4111,13 @@ int main(int argc, char **argv)
         char line[SIGN_COLS + 1];
         int k, j;
         uint16_t c0;
-        s->inv.s[s->inv.sel].item = B_SIGN; s->inv.s[s->inv.sel].count = 1; s->inv.s[s->inv.sel].used = 0;
-        s->pl.pitch = -15000;                        /* looking down at the ground */
+        s->who[0].inv.s[s->who[0].inv.sel].item = B_SIGN; s->who[0].inv.s[s->who[0].inv.sel].count = 1; s->who[0].inv.s[s->who[0].inv.sel].used = 0;
+        s->who[0].pl.pitch = -15000;                        /* looking down at the ground */
         frame(NULL);
         press(K_PLACE);
-        CHECK(s->open == OPEN_SIGN && !app_wants_mouse());
+        CHECK(s->who[0].open == OPEN_SIGN && !app_wants_mouse());
         for (k = 0; k < ENT_MAX; k++)
-            if (s->ent[k].kind == ENT_SIGN && s->ent[k].x == s->open_x && s->ent[k].y == s->open_y && s->ent[k].z == s->open_z) e = &s->ent[k];
+            if (s->ent[k].kind == ENT_SIGN && s->ent[k].x == s->who[0].open_x && s->ent[k].y == s->who[0].open_y && s->ent[k].z == s->who[0].open_z) e = &s->ent[k];
         CHECK(e != NULL);
         if (is_ds) {
             tap(8 + 5 * 24 + 11, 36 + 2 * 26 + 12);   /* h */
@@ -4142,23 +4142,23 @@ int main(int argc, char **argv)
         CHECK(j > 0);                                /* something drawn across the board */
         if (is_ds) tap(222, 17);                     /* Done */
         else press(K_PAUSE | K_BACK);                /* Esc */
-        CHECK(s->open == OPEN_NONE && app_wants_mouse());
+        CHECK(s->who[0].open == OPEN_NONE && app_wants_mouse());
         CHECK(sign_line(e, 1, NULL) == 2);
         printf("sign editor ok\n");
 
         /* 0.8.3: a map in the hand is Beta's explored map: a blank one gets its number on the first tick, then
          * fills in around the holder; the sheet sits in the middle (DSi: the lower screen), even with the map
          * setting off (the DSi test turned it off) */
-        s->inv.s[s->inv.sel].item = I_MAP; s->inv.s[s->inv.sel].count = 1; s->inv.s[s->inv.sel].used = 0;
-        s->pl.pitch = 0;
+        s->who[0].inv.s[s->who[0].inv.sel].item = I_MAP; s->who[0].inv.s[s->who[0].inv.sel].count = 1; s->who[0].inv.s[s->who[0].inv.sel].used = 0;
+        s->who[0].pl.pitch = 0;
         for (k = 0; k < 70; k++) frame(NULL);       /* 16 ms frames: about 22 ticks, every pixel column looked at */
-        CHECK(s->map_next >= 1 && s->inv.s[s->inv.sel].used == s->map_next);
+        CHECK(s->map_next >= 1 && s->who[0].inv.s[s->who[0].inv.sel].used == s->map_next);
         {
             const MapData *hm = app_held_map();
             const uint16_t *cv = is_ds ? bot_px : top_px;
             int seen = 0, mx0 = (256 - MAP_W) / 2, my0 = is_ds ? 40 : 14, differ = 0;
-            int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z);
-            CHECK(hm && hm->id == s->inv.s[s->inv.sel].used);
+            int32_t px = fx_floor(s->who[0].pl.x), pz = fx_floor(s->who[0].pl.z);
+            CHECK(hm && hm->id == s->who[0].inv.s[s->who[0].inv.sel].used);
             CHECK(px >= hm->x0 && px < hm->x0 + MAP_W && pz >= hm->z0 && pz < hm->z0 + MAP_W);   /* around the holder */
             CHECK((hm->x0 + 64) % 128 == 0 && (hm->z0 + 64) % 128 == 0);                          /* on Beta's grid */
             for (k = 0; k < MAP_W * MAP_W; k++) seen += hm->px[k] != 0;
@@ -4170,10 +4170,10 @@ int main(int argc, char **argv)
                    seen, MAP_W * MAP_W);
         }
         dump("build/t_app/map_held.raw", is_ds ? bot_px : top_px);
-        s->inv.s[s->inv.sel].item = I_COMPASS;
+        s->who[0].inv.s[s->who[0].inv.sel].item = I_COMPASS;
         for (k = 0; k < 4; k++) frame(NULL);
         dump("build/t_app/compass.raw", is_ds ? bot_px : top_px);
-        s->inv.s[s->inv.sel].count = 0; s->inv.s[s->inv.sel].item = 0;
+        s->who[0].inv.s[s->who[0].inv.sel].count = 0; s->who[0].inv.s[s->who[0].inv.sel].item = 0;
         frame(NULL);
         printf("held map and compass ok\n");
     }

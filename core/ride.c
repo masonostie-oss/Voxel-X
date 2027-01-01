@@ -310,8 +310,8 @@ static int32_t new_cart_ent(Sim *s)
     int32_t id = 0;
     int i;
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_CART && s->ent[i].x > id) id = s->ent[i].x;
-    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-    if (i == ENT_MAX) return 0;
+    for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+    if (i == LIM(s, ents)) return 0;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = ENT_CART; s->ent[i].x = id + 1; s->ent[i].y = CART_ENT_Y; s->ent[i].z = CART_ENT_Z;
     return id + 1;
@@ -359,14 +359,14 @@ void ride_broken(Sim *s, Mob *m)
     if (CART_KIND(m) == CART_POWERED) sim_drop_item(s, x, y, z, B_FURNACE, 1);
 }
 
-int ride_cart_near(const Sim *s, int32_t id)
+int ride_cart_near(const Sim *s, const Person *me, int32_t id)
 {
     int i;
     for (i = 0; i < MOB_MAX; i++) {
         const Mob *m = &s->mob[i];
         int64_t dx, dy, dz;
         if (!m->health || !HOLDS_CHEST(m) || m->wx != id) continue;
-        dx = fx_floor(m->b.x) - fx_floor(s->pl.x); dy = fx_floor(m->b.y) - fx_floor(s->pl.y); dz = fx_floor(m->b.z) - fx_floor(s->pl.z);
+        dx = fx_floor(m->b.x) - fx_floor(me->pl.x); dy = fx_floor(m->b.y) - fx_floor(me->pl.y); dz = fx_floor(m->b.z) - fx_floor(me->pl.z);
         return dx * dx + dy * dy + dz * dz <= 64;
     }
     return 0;
@@ -382,7 +382,7 @@ static int open_spot(const World *w, fx32 x, fx32 y, fx32 z)
         && BLOCKS[world_get(w, bx, by + 1, bz)].liquid != LIQ_LAVA;
 }
 
-int ride_get_off(World *w, Sim *s, const Mob *m, int must)
+int ride_get_off(World *w, Person *me, const Mob *m, int must)
 {
     static const int8_t SIDE[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
     fx32 x = m->b.x, y = m->b.y + mob_height(m), z = m->b.z;
@@ -394,26 +394,26 @@ int ride_get_off(World *w, Sim *s, const Mob *m, int must)
         if (open_spot(w, FXI(cx) + 2048, FXI(cy), FXI(cz) + 2048)) { x = FXI(cx) + 2048; y = FXI(cy); z = FXI(cz) + 2048; found = 1; }
     }
     if (!found && !must) return 0;
-    s->riding = 0;
-    s->pl.x = x; s->pl.y = y; s->pl.z = z;
-    s->fall_top = s->pl.y;
+    me->riding = 0;
+    me->pl.x = x; me->pl.y = y; me->pl.z = z;
+    me->fall_top = me->pl.y;
     return 1;
 }
 
 /* the use button on a vehicle: in, out, open a storage cart, or feed a powered one coal */
-int ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev)
+int ride_use(World *w, Sim *s, Person *me, const SimIn *in, uint32_t *ev)
 {
-    Mob *m = mob_aimed(w, s);
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    Mob *m = mob_aimed(w, s, me);
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     int id;
     if (!m || !IS_VEHICLE(m->kind)) return 0;
     if (!(in->press & SIM_PLACE)) return 1;            /* a held button does nothing more */
     id = IDX(s, m) + 1;
-    if (s->riding == id) {                              /* out again: on top of it, or 1.1 beside it if that has no room */
-        if (ride_get_off(w, s, m, 0)) *ev |= SIM_EV_RIDE;
+    if (me->riding == id) {                              /* out again: on top of it, or 1.1 beside it if that has no room */
+        if (ride_get_off(w, me, m, 0)) *ev |= SIM_EV_RIDE;
         return 1;
     }
-    if (m->kind == MOB_BOAT && !(m->extra & 8) && k->count && k->item == B_CHEST && !s->riding) {   /* 1.5: a chest put in a boat */
+    if (m->kind == MOB_BOAT && !(m->extra & 8) && k->count && k->item == B_CHEST && !me->riding) {   /* 1.5: a chest put in a boat */
         int32_t cid = new_cart_ent(s);
         if (!cid) { *ev |= SIM_EV_FULL; return 1; }
         m->wx = cid; m->extra |= 8;
@@ -422,10 +422,10 @@ int ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev)
         *ev |= SIM_EV_PLACED;
         return 1;
     }
-    if ((m->kind == MOB_MINECART && CART_KIND(m) == CART_STORAGE) || (m->kind == MOB_BOAT && (m->extra & 8) && (in->down || s->riding == id))) {
+    if ((m->kind == MOB_MINECART && CART_KIND(m) == CART_STORAGE) || (m->kind == MOB_BOAT && (m->extra & 8) && (in->down || me->riding == id))) {
         if (!cart_ent(s, m->wx)) return 1;          /* 1.5: a chest boat's chest: sneak and use it (or use it while riding) */
-        s->open = OPEN_CHEST;
-        s->open_x = m->wx; s->open_y = CART_ENT_Y; s->open_z = CART_ENT_Z;
+        me->open = OPEN_CHEST;
+        me->open_x = m->wx; me->open_y = CART_ENT_Y; me->open_z = CART_ENT_Z;
         *ev |= SIM_EV_OPEN_CHEST;
         return 1;
     }
@@ -433,21 +433,21 @@ int ride_use(World *w, Sim *s, const SimIn *in, uint32_t *ev)
         if (!k->count || (k->item != I_COAL && k->item != I_CHARCOAL)) return 1;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         m->timer = (uint16_t)(m->timer > 65535 - CART_FUEL ? 65535 : m->timer + CART_FUEL);
-        m->wx = m->b.x - s->pl.x; m->wz = m->b.z - s->pl.z;
+        m->wx = m->b.x - me->pl.x; m->wz = m->b.z - me->pl.z;
         s->hash = sim_mix(s->hash, 0xF0E10000u ^ (uint32_t)id);
         *ev |= SIM_EV_PLACED;
         return 1;
     }
-    if (s->riding) return 1;
-    s->riding = (uint8_t)id;
+    if (me->riding) return 1;
+    me->riding = (uint8_t)id;
     *ev |= SIM_EV_RIDE;
     return 1;
 }
 
 /* placing a rail, a boat or a minecart */
-int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
+int ride_place(World *w, Sim *s, Person *me, const SimIn *in, const RayHit *r, uint32_t *ev)
 {
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     item_t it = k->count ? k->item : 0;
     Mob *m;
     rails_init();
@@ -468,7 +468,7 @@ int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
         return 1;
     }
     if (IS_BOAT_ITEM(it)) {                             /* Beta: on top of the water (or block) it is aimed at. 1.5: any wood */
-        RayHit lr = player_raycast_liquid(w, &s->pl);
+        RayHit lr = player_raycast_liquid(w, &me->pl);
         int32_t cid = 0;
         if (!(in->press & SIM_PLACE)) return 1;
         if (!lr.hit || lr.y + 1 >= W_Y1(w) || !sim_in_area(s, lr.x, lr.z, 1)) return 1;
@@ -486,8 +486,8 @@ int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
         if (kind == CART_STORAGE) {                     /* its 27 slots: a record of their own, numbered after the others */
             for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_CART && s->ent[i].x > id) id = s->ent[i].x;
             id++;
-            for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-            if (i == ENT_MAX) { *ev |= SIM_EV_FULL; return 1; }
+            for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+            if (i == LIM(s, ents)) { *ev |= SIM_EV_FULL; return 1; }
         }
         m = mob_add(s, MOB_MINECART, r->x, r->y, r->z);
         if (!m) { *ev |= SIM_EV_FULL; return 1; }
@@ -498,7 +498,7 @@ int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
             m->wx = id;
         }
     } else return 0;
-    m->b.yaw = s->pl.yaw;
+    m->b.yaw = me->pl.yaw;
     m->wait = 0;
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     *ev |= SIM_EV_PLACED;
@@ -506,10 +506,10 @@ int ride_place(World *w, Sim *s, const SimIn *in, const RayHit *r, uint32_t *ev)
 }
 
 /* the rider paddles: Beta adds a fifth of the rider's own push, about 0.0036 a tick toward where they steer */
-void ride_steer(Sim *s, const SimIn *in)
+void ride_steer(Sim *s, Person *me, const SimIn *in)
 {
-    Mob *m = &s->mob[s->riding - 1];
-    fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw), ax, az, a = 15;
+    Mob *m = &s->mob[me->riding - 1];
+    fx32 sn = fx_sin(me->pl.yaw), cs = fx_cos(me->pl.yaw), ax, az, a = 15;
     if (m->kind != MOB_BOAT || !m->health || (!in->fwd && !in->strafe)) return;
     if (in->fwd && in->strafe) a = 11;
     ax = sn * in->fwd - cs * in->strafe;
@@ -678,7 +678,7 @@ static void boat_tick(World *w, Sim *s, Mob *m)
 
 uint32_t ride_tick(World *w, Sim *s, Mob *m)
 {
-    int ridden = IDX(s, m) + 1 == s->riding;
+    int ridden = sim_rider(s, IDX(s, m) + 1) != NULL, i;
     uint32_t ev = 0;
     rails_init();
     if (m->health < MOBS_VEHICLE_HEALTH && m->age % 2 == 0) m->health++;   /* a knock wears off, as Beta's damage does */
@@ -690,16 +690,18 @@ uint32_t ride_tick(World *w, Sim *s, Mob *m)
             sim_sound_at(s, SND_MINECART, m->b.x, m->b.y, m->b.z, v > 2400 ? 3 : v / 800);
         else if (m->kind == MOB_BOAT && v > 300 && m->age % 12 == 0) sim_sound_at(s, SND_BOAT, m->b.x, m->b.y, m->b.z, 0);
     }
-    if (!s->riding) {                                   /* the player walking into it pushes it, and is pushed back a little */
+    for (i = 0; i < s->people; i++) {
+        Person *me = &s->who[i];                   /* a player walking into it pushes it, and is pushed back a little */
         fx32 hw = m->kind == MOB_BOAT ? BOAT_HW : CART_HW, h = m->kind == MOB_BOAT ? BOAT_H : CART_H;
-        fx32 dx = s->pl.x - m->b.x, dz = s->pl.z - m->b.z, d;
+        fx32 dx = me->pl.x - m->b.x, dz = me->pl.z - m->b.z, d;
+        if (me->riding) continue;
         if (dx > -(hw + PL_HW) && dx < hw + PL_HW && dz > -(hw + PL_HW) && dz < hw + PL_HW
-            && s->pl.y < m->b.y + h && s->pl.y + PL_H > m->b.y && (d = hyp(dx, dz)) > 41) {
+            && me->pl.y < m->b.y + h && me->pl.y + PL_H > m->b.y && (d = hyp(dx, dz)) > 41) {
             fx32 f = d < FX_ONE ? 205 : (fx32)((int64_t)205 * FX_ONE / d);   /* 0.05, less from farther */
             fx32 px = (fx32)((int64_t)dx * f / d), pz = (fx32)((int64_t)dz * f / d);
             m->b.vx -= px; m->b.vz -= pz;
-            if (m->kind == MOB_BOAT) { s->pl.vx += px; s->pl.vz += pz; }
-            else { s->pl.vx += px / 4; s->pl.vz += pz / 4; }
+            if (m->kind == MOB_BOAT) { me->pl.vx += px; me->pl.vz += pz; }
+            else { me->pl.vx += px / 4; me->pl.vz += pz / 4; }
         }
     }
     return ev;

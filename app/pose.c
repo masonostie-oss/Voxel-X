@@ -52,7 +52,7 @@ void pose_tick(const World *w, const Sim *s)
         fx32 dx, dy, dz, ax, az, hd, eye = 0;
         int most, look, rel, after, was;
         if (!m->health) { a->kind = 0; a->near = 0; continue; }
-        dx = s->pl.x - m->b.x; dz = s->pl.z - m->b.z;
+        dx = YOU_IN(s).pl.x - m->b.x; dz = YOU_IN(s).pl.z - m->b.z;
         ax = dx < 0 ? -dx : dx; az = dz < 0 ? -dz : dz;
         if (ax > FXI(POSE_NEAR) || az > FXI(POSE_NEAR) || !(most = head_of(m, &eye))) { a->kind = 0; a->near = 0; continue; }
         if (a->kind != m->kind || m->age < a->age) {          /* a new one in this place */
@@ -63,11 +63,11 @@ void pose_tick(const World *w, const Sim *s)
         hd = ax > az ? ax + az * 3 / 8 : az + ax * 3 / 8;       /* within a twelfth of the true distance */
         a->near = (uint8_t)(!w->lean_mesh || (ax < FXI(DETAIL_NEAR) && az < FXI(DETAIL_NEAR)) ? 2 : 1);
         a->busy = (uint8_t)(m->kind == MOB_WOLF ? (m->flags & MF_TAMED) ? 2 : (m->flags & MF_ANGRY) ? 0 : 1 : 1);
-        dy = s->pl.y + EYE_H - m->b.y - eye;
-        after = hd < FXI(16) && dy < FXI(12) && dy > -FXI(12) && mob_after_player(s, m);
+        dy = YOU_IN(s).pl.y + EYE_H - m->b.y - eye;
+        after = hd < FXI(16) && dy < FXI(12) && dy > -FXI(12) && mob_after_player(s, &YOU_IN(s), m);
         /* an animal looks up at you about half of the time, a few seconds long; one that's after you, or yours, always */
         look = after || (hd < FXI(CALM_NEAR) && (a->busy == 2 || mix(ticks / 70 + (uint32_t)i * 977) % 2));
-        if (s->riding == i + 1 || !s->health) look = 0;
+        if (YOU_IN(s).riding == i + 1 || !YOU_IN(s).health) look = 0;
         a->yaw = a->pitch = 0;
         if (look) {
             rel = (int16_t)(yaw_toward(dx, dz) - m->b.yaw);

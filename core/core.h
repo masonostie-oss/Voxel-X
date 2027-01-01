@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stddef.h>
 #include "ow.h"                       /* fx32 math, CRC, byte order, record logs, replays */
+#include "limits.h"                   /* how much each machine takes on: creatures, living land, view */
 #include "numbers.h"                  /* walking speed, hunger, damage, creatures: every number of the rules in one list */
 
 #define SEC_N        16
@@ -512,9 +513,7 @@ typedef struct {
 } Column;
 
 typedef struct { int32_t x, z; int16_t y; uint8_t level; } LightNode;   /* 1.2.2: y 16-bit */
-#ifndef LIGHT_Q
-#define LIGHT_Q 16384
-#endif
+#define LIGHT_Q OW_MOST(light_queue)   /* 2.0.1: from the list in limits.h */
 typedef struct { LightNode n[LIGHT_Q]; uint32_t head, tail; } LightQueue;
 
 #define MESH_OUT 12                   /* 1.9.8 */
@@ -939,7 +938,7 @@ enum { ENT_NONE, ENT_CHEST, ENT_FURNACE, ENT_SIGN,      /* 0.8: a sign keeps its
 #define CART_ENT_Z (-2147483647 - 1)
 /* 0.8.3: was 64 (Beta has no cap). A new one takes the first free entry, so runs with fewer than 64 keep their digest.
  * Each entry is 180 bytes, so 1024 cost about 180 KB per Sim (see the DSi memory note in the guide) */
-#define ENT_MAX 1024
+#define ENT_MAX OW_MOST(ents)
 #define CHEST_N 27
 enum { FURN_IN, FURN_FUEL, FURN_OUT };
 #define DISPENSER_N 9                                    /* 0.9 */
@@ -1051,18 +1050,18 @@ enum { SAY_NONE, SAY_SPAWN_SET, SAY_SPAWN_RISK, SAY_FIRE_OUT, SAY_SLEEP_SAFE, SA
 enum { OPEN_NONE, OPEN_TABLE, OPEN_CHEST, OPEN_FURNACE, OPEN_SIGN, OPEN_DISPENSER, OPEN_STONECUTTER };   /* 1.4.1: a stonecutter's recipes */   /* 0.9: a dispenser's 9 slots */
 #define HEALTH_MAX 100                /* 1.9.8: health, food and armor run from 0 to 100 (were 20 half hearts) */
 #define FOOD_MAX   100
-#define DROP_MAX  128                 /* 1.9.8: was 64: three full chests broken in a row lost what was in them */
+#define DROP_MAX OW_MOST(drops)  /* 1.9.8: was 64: three full chests broken in a row lost what was in them */
 /* an item stack lying in the world */
 typedef struct { fx32 x, y, z, vy; Slot k; uint16_t age; uint8_t wait, pad; } Drop;
 /* blocks waiting to update: flowing liquids, falling sand, plants losing their ground */
-#define TICK_MAX  512
-#define TICK_STEP 64                    /* most updates done in one tick */
+#define TICK_MAX OW_MOST(updates)
+#define TICK_STEP OW_MOST(updates_tick)  /* most updates done in one tick */
 typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2: y 16-bit */   /* wait 0 = free */
 /* 0.6: creatures. A creature moves like the player, with its own box; only those in the 3 x 3 columns
  * around the player move, like drops, so a run is the same at any view distance */
 /* 0.9.3: 32 entries: up to 24 creatures, as before, and up to 8 boats and minecarts, which never despawn, so vehicles
  * left about the world no longer use up the creatures' room and stop spawning */
-#define MOB_MAX   32
+#define MOB_MAX (OW_MOST(creatures) + OW_MOST(vehicles))
 #define PORT_LINK_MAX 64             /* 1.1: portal pairs remembered (the oldest goes when full); 1.2: was 16 */
 #define PORT_RATIO_OLD 8             /* 1.2: blocks outside for one in the Ashlands, in worlds made before 1.2 */
 #define PORT_RATIO_NEW 4             /* 1.2: and in worlds made from 1.2 on (saved with each world) */
@@ -1071,11 +1070,10 @@ typedef struct { int32_t x, z; int16_t y; uint16_t wait; } BlockTick;   /* 1.2.2
  * is 3,000 x 3,000; Unlimited (and every world from before 1.2.3) stops short of where the Ashlands begin */
 #define EDGE_LIMITED   1500
 #define EDGE_UNLIMITED 250000
+#define PEOPLE_MAX OW_MOST(people)    /* 2.0.1: players in a world at once */
 #define PLAYERS_MAX 4                /* 1.2: the players list (one player for now; groundwork for co-op) */
 #define PLAYER_NAME_MAX 16
-#define CREATURE_MAX 24
-#define VEHICLE_MAX  8
-#define ARROW_MAX 16
+#define ARROW_MAX OW_MOST(arrows)
 enum { MF_ANGRY = 1, MF_SHEARED = 2, MF_BURNING = 4, MF_SPAWNER = 8, MF_TAMED = 64, MF_SIT = 128 };   /* 16 and 32: mob.c's own */
 #define MS_PENNED 0x80                 /* 1.5: in size (a slime's alone), an animal in a pen: kept when you go far */
 enum { MX_SADDLE = 1, MX_PATH = 2, MX_CHARGED = 4 /* unused since 1.8.3; Studio-X names it */, MX_STRIPED = 8 };   /* 1.7.6: a jungle spider */
@@ -1104,7 +1102,7 @@ typedef struct {
     uint16_t timer;                   /* a chicken's next egg, a Ghost's wail, how long a Raider stays angry */
     int32_t  wx, wz;                  /* the next block on its way to its target (with MX_PATH) */
 } Mob;
-typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; } Arrow;   /* from: ARROW_*; age 0 = free */
+typedef struct { fx32 x, y, z, vx, vy, vz; uint8_t from, pad; uint16_t age; uint8_t who; } Arrow;   /* from: ARROW_*; age 0 = free; who: 2.0.1: whose, an index in Sim.who */
 enum { ARROW_SKELETON, ARROW_PLAYER, ARROW_EGG, ARROW_FIREBALL, ARROW_SNOWBALL, ARROW_FIREBALL_BACK, ARROW_BOBBER, ARROW_FLARE };   /* 0.7: a Ghost's soul flame; 0.7.1 snowballs; 0.7.2 a flame the player hit back; 0.8 a fishing bobber */
 /* 0.8: a fishing bobber is an Arrow too. pad says where it is: BOB_FLYING, BOB_GROUND (lying where it landed) or
  * BOB_WATER (bobbing on water). There it no longer moves, so vx counts the ticks until a fish bites and vz the ticks
@@ -1119,7 +1117,7 @@ enum { BOB_FLYING, BOB_GROUND, BOB_WATER };
                                           * and no creature takes it for the player's */
 /* 0.6.1: sand or gravel on its way down. 0.9: one with id B_TNT is primed TNT, which never lands as a block:
  * it rests on the ground and goes off when its fuse (ticks) runs out. 0.9: was 16 */
-#define FALL_MAX 32
+#define FALL_MAX OW_MOST(falling)
 typedef struct { fx32 x, y, z, vy; bid_t id; uint8_t fuse; fx32 vx, vz; } Fall;   /* id 0 = free. 0.9.3: vx, vz from a blast
                                                                                      * or primed TNT's hop, mostly 0 */
 /* what last hurt the player, for the death message */
@@ -1161,7 +1159,7 @@ int  sound_material(bid_t id);                    /* the MAT_* a block sounds li
 typedef struct { int32_t x, z; int16_t y; uint8_t pitch; } NotePlay;   /* 1.2.2: y 16-bit */
 /* 0.9.3: Beta's redstone torch burnout. Each time a torch is turned off it is written down; a torch with 8 turn-offs in
  * the last 100 ticks fizzes and will not light again until they are older (Beta keeps no more, and saves none of it) */
-#define RS_BURN_MAX 24
+#define RS_BURN_MAX OW_MOST(burnouts)
 #define RS_BURN_N   8
 #define RS_BURN_TICKS 100
 typedef struct { int32_t x, z; int16_t y; uint32_t t; } RsBurn;   /* 1.2.2: y 16-bit */     /* t: Sim.ticks when it went off */
@@ -1174,48 +1172,83 @@ const char *ach_name(int a);
 const char *ach_text(int a);                      /* what earns it, in a line */
 int         ach_parent(int a);                    /* the one to earn first, -1 for none */
 int         ach_earn(uint32_t *got, int a);       /* 1 if newly earned now (its parent already was), 0 otherwise */
+/* 2.0.1: everything about one player, as "you": a world holds one of these for each (Sim.who). What a rule does to
+ * somebody it does to the Person it is handed, never to "the" player; what belongs to the world itself is in Sim */
 typedef struct {
     Player    pl;
+    /* what you carry and wear */
     Inventory inv;
-    uint8_t   creative;
-    int8_t    break_wait, place_wait;
+    Slot      armor[ARMOR_N];         /* 0.7.1: helmet, chestplate, leggings, boots */
+    uint8_t   armor_carry;            /* damage armor took off, in 125ths, carried to the next hit */
+    /* how you are */
     uint8_t   health;                 /* half hearts */
+    uint8_t   food;                   /* hunger bar, half drumsticks; health comes back while it is nearly full */
+    uint16_t  tired;                  /* exertion since food last went down */
     uint16_t  air;                    /* ticks of breath left under water */
-    uint8_t   open;                   /* OPEN_*: the table, chest or furnace in use */
+    uint16_t  burn;                   /* 0.9: ticks the player stays on fire */
+    uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
+    uint16_t  fx_hunger, fx_slow, fx_noheal;   /* 1.8.3: ticks left: hungry, slowed, no healing from food (packed, saved, hashed) */
+    fx32      fall_top;               /* highest point since the player last stood or swam */
+    uint16_t  soft_hit;               /* 1.8.2: ticks left in which a monster's hit costs AMBUSH_HURT and can't kill */
+    uint8_t   last_hurt;              /* HURT_* */
+    uint8_t   sprinting;              /* 0.9.4: the player sprinted this tick (worked out each tick from SimIn: not saved, packed or hashed) */
+    uint8_t   riding;                 /* 0.6.1: the pig the player sits on, index + 1 */
+    /* what your hands are doing */
+    int8_t    break_wait, place_wait;
+    uint8_t   bow_wait;
     uint8_t   digging;
+    uint16_t  dig, dig_need;          /* progress on the block being dug, and what it takes */
+    int32_t   dig_x, dig_y, dig_z;
+    uint8_t   open;                   /* OPEN_*: the table, chest or furnace in use */
+    uint8_t   open_pair;              /* 0.9.7: the open chest's other half (CHEST_PAIR_*, 0 none), found again each tick from the
+                                       * world: not saved, packed or hashed. With one, SLOT_C + 0..53 run top half, then bottom */
+    int32_t   open_x, open_y, open_z;
+    /* where you come back to, and how you sleep */
+    uint8_t   has_bed;                /* 0.8: slept in a bed, so the player comes back to life there while it stands */
+    uint8_t   spawn_fire;             /* 1.8.2: has_bed's spot is a campfire, not a bed (packed, saved and hashed) */
+    int32_t   bed_x, bed_y, bed_z;    /* that bed's foot */
+    uint8_t   sleeping;               /* 1.8.2: ticks asleep (0 awake); at SLEEP_TICKS it is morning (packed, saved and hashed) */
+    uint8_t   ambush;                 /* 1.8.2: something waits to wake the player outside (packed, saved and hashed) */
+    uint32_t  sleep_from;             /* 1.9.8: the world time the player fell asleep (packed and saved; hashed while asleep) */
+    uint8_t   has_grave;              /* 1.8.4: the newest grave, shown on the map and the death screen (packed, saved, hashed) */
+    int32_t   grave_x, grave_y, grave_z;
+    int32_t   stood_x, stood_y, stood_z;   /* 1.8.4: the last safe ground stood on, for a grave (packed, saved; not hashed) */
+    /* on your way through a portal */
+    uint8_t   portal;                 /* 0.7: ticks stood in a portal */
+    uint8_t   port_cool;              /* ticks before a portal can take the player again */
+    uint8_t   port_build;             /* 1: just went through; find or build the portal on this side once the land is in */
+    uint8_t   port_has_from;          /* 1.1: port_from holds the portal the player just went through */
+    int32_t   port_from[3];
+    /* this tick's word, steps and achievements */
+    uint8_t   say;                    /* 1.8.2: SAY_*: this tick's word to the player (not saved, packed or hashed) */
+    fx32      snd_walk;               /* 0.9.1: distance walked since the last footstep (not saved: a footstep may come early after a load) */
+    uint8_t   ach_n, ach[ACH_EV_MAX];  /* 0.9.3: achievements reported this tick (ACH_*), and what the cart and pig ones */
+    uint8_t   ach_cart, ach_pig;       /* follow; none of it saved, packed or hashed */
+    int32_t   ach_cart_x, ach_cart_z;
+    fx32      ach_pig_top;
+    uint32_t  ev;                     /* SIM_EV_*: this tick's events of anyone but who[0], whose sim_step returns (not saved, packed or hashed) */
+} Person;
+typedef struct {
+    Person    who[PEOPLE_MAX];        /* 2.0.1: the players, who[0] first; the land near who[0] is what lives (area_cx) */
+    uint8_t   people;                 /* 2.0.1: how many of them are here: 1 until someone can join (not packed, saved or hashed) */
+    uint8_t   machine;                /* 2.0.1: whose list in limits.h it plays by: OW_DSI, OW_MIDDLE or OW_PC (LIM; not hashed) */
+    uint8_t   creative;
     uint32_t  ticks;
     uint32_t  time;                   /* world time; DAY_TICKS a day, 0 = sunrise */
     uint32_t  hash;                   /* running hash of positions and edits, independent of view radius */
     uint32_t  rng;
-    fx32      fall_top;               /* highest point since the player last stood or swam */
     int32_t   spawn_x, spawn_y, spawn_z;
-    int32_t   dig_x, dig_y, dig_z;
-    uint16_t  dig, dig_need;          /* progress on the block being dug, and what it takes */
-    int32_t   open_x, open_y, open_z;
     BlockEnt  ent[ENT_MAX];
-    uint8_t   food;                   /* hunger bar, half drumsticks; health comes back while it is nearly full */
-    uint16_t  tired;                  /* exertion since food last went down */
     Drop      drop[DROP_MAX];         /* items on the ground (count 0 = free) */
     uint16_t  nticks;                 /* used entries of tick[] */
     BlockTick tick[TICK_MAX];         /* 0.5: pending block updates, in the order they were made */
     Mob       mob[MOB_MAX];           /* 0.6 */
     Arrow     arrow[ARROW_MAX];
-    uint8_t   bow_wait;
     uint16_t  spawner_wait;
     int32_t   area_cx, area_cz;       /* the loaded 3 x 3 columns this tick works in: around the player as the tick began (not saved) */
     int32_t   area_y0;                /* 1.6.5: and from this y up (in a tall world's deep ground SIM_DEEP under the player, else its floor) */
-    uint8_t   riding;                 /* 0.6.1: the pig the player sits on, index + 1 */
-    uint8_t   last_hurt;              /* HURT_* */
     Fall      fall[FALL_MAX];
-    uint8_t   portal;                 /* 0.7: ticks stood in a portal */
-    uint8_t   port_cool;              /* ticks before a portal can take the player again */
-    uint8_t   port_build;             /* 1: just went through; find or build the portal on this side once the land is in */
-    Slot      armor[ARMOR_N];         /* 0.7.1: helmet, chestplate, leggings, boots */
-    uint8_t   armor_carry;            /* damage armor took off, in 125ths, carried to the next hit */
-    uint8_t   has_bed;                /* 0.8: slept in a bed, so the player comes back to life there while it stands */
-    int32_t   bed_x, bed_y, bed_z;    /* that bed's foot */
     uint16_t  map_next;               /* 0.8.3: maps handed out so far; a map stack's used is its number + 1 (map_0 is 1), 0 = blank */
-    uint16_t  burn;                   /* 0.9: ticks the player stays on fire */
     uint16_t  mob_burn[MOB_MAX];      /* 0.9: the same for each creature */
     uint32_t  rain_end, thunder_end;  /* 0.9: world time the rain (or clear) and the thunder spells end; 0 = still the world's first clear spell (core/weather.c) */
     uint8_t   raining, thundering;    /* 0.9: a thunderstorm is both */
@@ -1226,43 +1259,24 @@ typedef struct {
     NotePlay  note_fx[NOTE_FX_MAX];
     uint8_t   snd_n;                  /* 0.9.1: sounds this tick (cleared each tick; only for the speakers: not saved or hashed) */
     SoundEv   snd[SND_MAX];
-    fx32      snd_walk;               /* 0.9.1: distance walked since the last footstep (not saved: a footstep may come early after a load) */
     uint8_t   rs_burn_n;              /* 0.9.3: torch turn-offs written down, oldest first (packed for replays, not saved or hashed) */
     RsBurn    rs_burn[RS_BURN_MAX];
-    uint8_t   ach_n, ach[ACH_EV_MAX];  /* 0.9.3: achievements reported this tick (ACH_*), and what the cart and pig ones */
-    uint8_t   ach_cart, ach_pig;       /* follow; none of it saved, packed or hashed */
-    int32_t   ach_cart_x, ach_cart_z;
-    fx32      ach_pig_top;
-    uint8_t   sprinting;              /* 0.9.4: the player sprinted this tick (worked out each tick from SimIn: not saved, packed or hashed) */
     uint8_t   difficulty;             /* 0.9.7: DIFF_* (worlds from before load as Normal) */
     uint16_t  mob_air[MOB_MAX];       /* 0.9.7: breath each creature has used with its head under water (0 = full) */
     fx32      mob_fall[MOB_MAX];      /* 0.9.7: how far each creature has fallen since it last stood or swam */
-    uint8_t   open_pair;              /* 0.9.7: the open chest's other half (CHEST_PAIR_*, 0 none), found again each tick from the
-                                       * world: not saved, packed or hashed. With one, SLOT_C + 0..53 run top half, then bottom */
     int32_t   port_link[PORT_LINK_MAX][6];   /* 1.1: portals that took the player somewhere: a portal's lowest, most negative
                                        * cell, then the cell of the portal it led to. A trip through a linked portal goes
                                        * straight to its partner, so a portal is never built twice for one trip */
     uint8_t   port_links, port_link_next;    /* 1.1: entries in use, and the one the next new link overwrites when full */
-    uint8_t   port_has_from;          /* 1.1: port_from holds the portal the player just went through */
-    int32_t   port_from[3];
     uint8_t   port_ratio;             /* 1.2: PORT_RATIO_OLD or PORT_RATIO_NEW; hashed only when not the old one */
-    uint8_t   nplayers;               /* 1.2: entries in player_list; entry 0 is pl (not hashed) */
+    uint8_t   nplayers;               /* 1.2: entries in player_list; entry 0 is who[0] (not hashed) */
     uint8_t   limited;                /* 1.2.3: a Limited world (EDGE_LIMITED); 0 = Unlimited. Hashed only when set */
     struct { uint32_t id; char name[PLAYER_NAME_MAX]; } player_list[PLAYERS_MAX];
-    uint8_t   sleeping;               /* 1.8.2: ticks asleep (0 awake); at SLEEP_TICKS it is morning (packed, saved and hashed) */
-    uint8_t   spawn_fire;             /* 1.8.2: has_bed's spot is a campfire, not a bed (packed, saved and hashed) */
-    uint8_t   ambush;                 /* 1.8.2: something waits to wake the player outside (packed, saved and hashed) */
-    uint16_t  soft_hit;               /* 1.8.2: ticks left in which a monster's hit costs AMBUSH_HURT and can't kill */
-    uint8_t   say;                    /* 1.8.2: SAY_*: this tick's word to the player (not saved, packed or hashed) */
-    uint16_t  fx_hunger, fx_slow, fx_noheal;   /* 1.8.3: ticks left: hungry, slowed, no healing from food (packed, saved, hashed) */
     uint8_t   rules[8];               /* 1.8.3: World settings, RULE_* (packed, saved; hashed when not as they start) */
-    uint8_t   has_grave;              /* 1.8.4: the newest grave, shown on the map and the death screen (packed, saved, hashed) */
-    int32_t   grave_x, grave_y, grave_z;
-    int32_t   stood_x, stood_y, stood_z;   /* 1.8.4: the last safe ground stood on, for a grave (packed, saved; not hashed) */
-    uint32_t  sleep_from;             /* 1.9.8: the world time the player fell asleep (packed and saved; hashed while asleep) */
-    uint8_t   frost;                  /* 1.7.6: ticks spent in powder snow with no leather on, coming back down out of it (packed, not saved or hashed) */
 } Sim;
-void    sim_island_start(Sim *s);            /* 1.9.9: a new tutorial map: where you stand, its signs, chests and creatures */
+/* 2.0.1: this run's number from the list in limits.h: a plain constant on the DSi */
+#define LIM(s, n) OW_LIMIT((s)->machine, n)
+void    sim_island_start(Sim *s, Person *me);            /* 1.9.9: a new tutorial map: where you stand, its signs, chests and creatures */
 #define ISLE_STOPS 11                       /* its stops, and what is kept of them: a bit for each one done, and each secret found */
 uint32_t sim_island_done(const Sim *s);
 uint32_t sim_island_found(const Sim *s);
@@ -1285,28 +1299,30 @@ void     weather_set(const World *w, Sim *s, int rain, int thunder);   /* tests:
 int      note_pitch(Sim *s, int32_t x, int32_t y, int32_t z);    /* 0.9: a note block's pitch 0..24 (0 if never tuned) */
 int      music_status(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, char *out, int n);   /* 0.9: a line about the note
                                                                * block or jukebox at x,y,z; 0 if it is neither */
-int      graves_known(const World *w, const Sim *s, int32_t at[][3], int most);   /* 2.0: every grave in this realm, x y z, the newest first */
-int      sim_compass(const Sim *s, int32_t *x, int32_t *z);   /* 1.8.4: where a compass points: your bed or campfire, else the start;
+int      graves_known(const World *w, const Sim *s, const Person *me, int32_t at[][3], int most);   /* 2.0: every grave in this realm, x y z, the newest first */
+int      sim_compass(const Sim *s, const Person *me, int32_t *x, int32_t *z);   /* 1.8.4: where a compass points: your bed or campfire, else the start;
                                                                * in the Molten Realm the portal you came through (2.0), else the nearest you know. 0: nowhere (it spins) */
-int      sim_armor_piece(const Sim *s, int i);   /* 1.9.8: one worn piece's part of that */
-int      sim_armor(const Sim *s);     /* 0.7.1: armor points now, 0..100 (worn armor counts less as it wears out) */
+int      sim_armor_piece(const Person *me, int i);   /* 1.9.8: one worn piece's part of that */
+int      sim_armor(const Person *me);     /* 0.7.1: armor points now, 0..100 (worn armor counts less as it wears out) */
 int      sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r);   /* 0.7.1: one random tick of the block (0.8: also wheat and farmland; 0.8.3: grass, thin snow, ice); 1 if it changed */
 void     sim_init(Sim *s, int creative);
+extern uint8_t sim_machine;                   /* 2.0.1: OW_*: whose list in limits.h a game started or read from now on plays by; the app sets it once */
+Person  *sim_join(Sim *s);                    /* 2.0.1: one more player, where the world begins; NULL when it is full */
 /* a tick needs the terrain around the player; false means "stream more first" */
 int      sim_ready(const World *w, const Sim *s);
-uint32_t sim_sleep_end(const Sim *s);  /* 1.9.8: the world time a sleep ends at (while s->sleeping) */
+uint32_t sim_sleep_end(const Person *me);  /* 1.9.8: the world time a sleep ends at (while s->sleeping) */
 /* 1.9.8: the three realms, by the x a thing is at. Names on the screen only: saves and code keep nether */
 enum { REALM_SURFACE, REALM_MOLTEN, REALM_OUTER };      /* the Outer Realm comes in 4.0 */
 int         realm_of(int32_t x);
 const char *realm_name(int realm);
 /* returns SIM_EV_* bits; SIM_EV_STALL (nothing changed) if the terrain is not there yet */
 uint32_t sim_step(World *w, Sim *s, const SimIn *in);
-int      mob_after_player(const Sim *s, const Mob *m);   /* 1.9.8: it goes for the player when near enough; for drawing */
+int      mob_after_player(const Sim *s, const Person *me, const Mob *m);   /* 1.9.8: it goes for the player when near enough; for drawing */
 int      sim_can_mine(bid_t id, item_t held);   /* 1.9.8: 0 when it breaks slowly and leaves nothing: the wrong tool, or too soft a one */
 uint32_t sim_digest(const Sim *s);    /* hash + player + inventory + health, time and block entities */
 uint32_t sim_selftest(World *w);      /* scripted run, same number on every platform */
 uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optionally recorded to a file */
-Slot    *sim_slot(Sim *s, int slot);  /* inventory or open container slot, NULL if none */
+Slot    *sim_slot(Sim *s, Person *me, int slot);  /* inventory or open container slot, NULL if none */
 BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
 #define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
@@ -1320,9 +1336,9 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
                         + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8 + 25 + 4)   /* 1.8.4: the grave, where you last stood. 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
 void sim_pack(const Sim *s, uint8_t *o);
 void sim_unpack(Sim *s, const uint8_t *o);
-int      can_reach_table(const Sim *s);
-item_t   sim_held(const Sim *s);      /* item in the selected hotbar slot */
-item_t   sim_held_tool(const Sim *s); /* 1.6.4: the same, or 0 (a bare hand) for a worn-out tool */
+int      can_reach_table(const Person *me);
+item_t   sim_held(const Person *me);      /* item in the selected hotbar slot */
+item_t   sim_held_tool(const Person *me); /* 1.6.4: the same, or 0 (a bare hand) for a worn-out tool */
 
 /* replay files: start state + SimIn stream (core/replay.c) */
 typedef struct { OwRecorder o; } Recorder;

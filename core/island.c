@@ -92,8 +92,8 @@ static const struct { uint8_t chest, at; item_t it; uint8_t n; } ISLE_HOLDS[] = 
 static BlockEnt *isle_ent(Sim *s, int kind, const uint8_t at[4])
 {
     int i;
-    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-    if (i == ENT_MAX) return NULL;
+    for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+    if (i == LIM(s, ents)) return NULL;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = (uint8_t)kind;
     s->ent[i].x = at[0] - ISLE_OFF; s->ent[i].y = at[1]; s->ent[i].z = at[2] - ISLE_OFF;
@@ -131,8 +131,8 @@ static const BlockEnt *isle_rec(const Sim *s)
 static BlockEnt *isle_rec_new(Sim *s)
 {
     int i;
-    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-    if (i == ENT_MAX) return NULL;
+    for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+    if (i == LIM(s, ents)) return NULL;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = ENT_CART; s->ent[i].x = ISLE_REC_X; s->ent[i].y = CART_ENT_Y; s->ent[i].z = CART_ENT_Z;
     return &s->ent[i];
@@ -174,16 +174,16 @@ static void isle_signs(Sim *s, const BlockEnt *r)
     }
 }
 
-static int isle_near(const Sim *s, int x, int y, int z, int d, int dy)
+static int isle_near(const Person *me, int x, int y, int z, int d, int dy)
 {
-    int32_t dx = fx_floor(s->pl.x) + ISLE_OFF - x, dz = fx_floor(s->pl.z) + ISLE_OFF - z, h = fx_floor(s->pl.y) - y;
+    int32_t dx = fx_floor(me->pl.x) + ISLE_OFF - x, dz = fx_floor(me->pl.z) + ISLE_OFF - z, h = fx_floor(me->pl.y) - y;
     return dx <= d && dx >= -d && dz <= d && dz >= -d && h <= dy && h >= -dy;
 }
 
-static int isle_has(const Sim *s, item_t it)
+static int isle_has(const Person *me, item_t it)
 {
     int i, n = 0;
-    for (i = 0; i < INV_N; i++) if (s->inv.s[i].item == it) n += s->inv.s[i].count;
+    for (i = 0; i < INV_N; i++) if (me->inv.s[i].item == it) n += me->inv.s[i].count;
     return n;
 }
 
@@ -199,72 +199,72 @@ static int isle_shed(const World *w)
 }
 
 /* a torch in the cave, near you */
-static int isle_torch(const World *w, const Sim *s)
+static int isle_torch(const World *w, const Person *me)
 {
-    int32_t px = fx_floor(s->pl.x) + ISLE_OFF, py = fx_floor(s->pl.y), pz = fx_floor(s->pl.z) + ISLE_OFF, x, y, z;
+    int32_t px = fx_floor(me->pl.x) + ISLE_OFF, py = fx_floor(me->pl.y), pz = fx_floor(me->pl.z) + ISLE_OFF, x, y, z;
     if (px < 22 || px > 36 || pz < 18 || pz > 42) return 0;
     for (y = py - 3; y <= py + 6; y++) for (z = pz - 5; z <= pz + 5; z++) for (x = px - 5; x <= px + 5; x++)
         if (x >= 23 && x <= 35 && z >= 19 && z <= 39 && y >= 79 && y <= 91 && state_base(world_get(w, x - ISLE_OFF, y, z - ISLE_OFF)) == B_TORCH) return 1;
     return 0;
 }
 
-static int isle_ach(const Sim *s, int a) { int i; for (i = 0; i < s->ach_n; i++) if (s->ach[i] == a) return 1; return 0; }
+static int isle_ach(const Person *me, int a) { int i; for (i = 0; i < me->ach_n; i++) if (me->ach[i] == a) return 1; return 0; }
 
 /* each tick on the island, last: did you just do a stop, or find something? It only looks, but for its signs, the big doors
  * and the ring in the hall's floor */
-void sim_island_tick(World *w, Sim *s, uint32_t ev)
+void sim_island_tick(World *w, Sim *s, Person *me, uint32_t ev)
 {
     BlockEnt *r = (BlockEnt *)isle_rec(s);
     int was, sec, i, k;
     if (!r && !(r = isle_rec_new(s))) return;
     was = r->burn; sec = r->burn_max; k = was;
-    if (s->ach_n) {
-        if (isle_ach(s, ACH_WOOD)) sec |= ISLE_CUT_WOOD;
-        if (isle_ach(s, ACH_PICKAXE) || isle_ach(s, ACH_BETTER_PICK)) k |= 1 << 2;
-        if (isle_ach(s, ACH_IRON)) k |= 1 << 5;
-        if (isle_ach(s, ACH_BREAD) || isle_ach(s, ACH_CAKE) || isle_ach(s, ACH_FISH)) sec |= ISLE_MADE_FOOD;
+    if (me->ach_n) {
+        if (isle_ach(me, ACH_WOOD)) sec |= ISLE_CUT_WOOD;
+        if (isle_ach(me, ACH_PICKAXE) || isle_ach(me, ACH_BETTER_PICK)) k |= 1 << 2;
+        if (isle_ach(me, ACH_IRON)) k |= 1 << 5;
+        if (isle_ach(me, ACH_BREAD) || isle_ach(me, ACH_CAKE) || isle_ach(me, ACH_FISH)) sec |= ISLE_MADE_FOOD;
     }
-    if (ev & SIM_EV_PLACED && isle_torch(w, s)) k |= 1 << 4;
-    if (sec & ISLE_MADE_FOOD && (ev & SIM_EV_ATE || s->food >= FOOD_MAX)) k |= 1 << 7;   /* too full to eat: making it will do */
-    if (ev & (SIM_EV_PLACED | SIM_EV_BROKE) && !(k >> 8 & 1) && isle_near(s, 59, 79, 91, 12, 8) && isle_shed(w)) k |= 1 << 8;
+    if (ev & SIM_EV_PLACED && isle_torch(w, me)) k |= 1 << 4;
+    if (sec & ISLE_MADE_FOOD && (ev & SIM_EV_ATE || me->food >= FOOD_MAX)) k |= 1 << 7;   /* too full to eat: making it will do */
+    if (ev & (SIM_EV_PLACED | SIM_EV_BROKE) && !(k >> 8 & 1) && isle_near(me, 59, 79, 91, 12, 8) && isle_shed(w)) k |= 1 << 8;
     if (ev & SIM_EV_SLEPT) k |= 1 << 9;
     if (s->ticks % 10 == 0) {
-        int32_t dx = fx_floor(s->pl.x) + ISLE_OFF - 56, dz = fx_floor(s->pl.z) + ISLE_OFF - 52, wood = 0;
+        int32_t dx = fx_floor(me->pl.x) + ISLE_OFF - 56, dz = fx_floor(me->pl.z) + ISLE_OFF - 52, wood = 0;
         if (dz >= 8 || dx * dx + dz * dz > 100) k |= 1;
-        for (i = 0; i < INV_N; i++) if (s->inv.s[i].count && IS_LOG(s->inv.s[i].item)) wood += s->inv.s[i].count;
+        for (i = 0; i < INV_N; i++) if (me->inv.s[i].count && IS_LOG(me->inv.s[i].item)) wood += me->inv.s[i].count;
         if (wood >= 3 && sec & ISLE_CUT_WOOD) k |= 1 << 1;
-        i = isle_has(s, I_RAW_COPPER);
-        if (isle_has(s, I_COAL) && i && i + isle_has(s, I_COPPER_INGOT) >= 5) k |= 1 << 3;
-        for (i = 0; i < INV_N; i++) if (s->inv.s[i].count && s->inv.s[i].item == I_COPPER_SAW && s->inv.s[i].used < item_info(I_COPPER_SAW)->uses) k |= 1 << 6;
-        if (s->riding && s->mob[s->riding - 1].kind == MOB_BOAT) sec |= ISLE_IN_BOAT;
-        else if (sec & ISLE_IN_BOAT && s->pl.on_ground && dx >= -9 && dx <= 9 && dz >= -34 && dz <= -10) k |= 1 << 10;
+        i = isle_has(me, I_RAW_COPPER);
+        if (isle_has(me, I_COAL) && i && i + isle_has(me, I_COPPER_INGOT) >= 5) k |= 1 << 3;
+        for (i = 0; i < INV_N; i++) if (me->inv.s[i].count && me->inv.s[i].item == I_COPPER_SAW && me->inv.s[i].used < item_info(I_COPPER_SAW)->uses) k |= 1 << 6;
+        if (me->riding && s->mob[me->riding - 1].kind == MOB_BOAT) sec |= ISLE_IN_BOAT;
+        else if (sec & ISLE_IN_BOAT && me->pl.on_ground && dx >= -9 && dx <= 9 && dz >= -34 && dz <= -10) k |= 1 << 10;
         /* the secrets: a chest opened, or gone; the sunken cart's; the note in the chimney's pipes */
         for (i = 0; i < (int)(sizeof(ISLE_CHEST) / sizeof(ISLE_CHEST[0])); i++) {
             const uint8_t *c = ISLE_CHEST[i];
             int bit = c[3] == ISLE_CH_PAINTING ? 0 : c[3] == ISLE_CH_CAT ? 1 : c[3] == ISLE_CH_CAMPFIRE ? 3 : c[3] == ISLE_CH_POND ? 5 : -1;
-            if (bit < 0 || sec >> bit & 1 || !isle_near(s, c[0], c[1], c[2], 8, 8)) continue;
-            if ((s->open == OPEN_CHEST && s->open_x == c[0] - ISLE_OFF && s->open_y == c[1] && s->open_z == c[2] - ISLE_OFF)
+            if (bit < 0 || sec >> bit & 1 || !isle_near(me, c[0], c[1], c[2], 8, 8)) continue;
+            if ((me->open == OPEN_CHEST && me->open_x == c[0] - ISLE_OFF && me->open_y == c[1] && me->open_z == c[2] - ISLE_OFF)
                 || state_base(world_get(w, c[0] - ISLE_OFF, c[1], c[2] - ISLE_OFF)) != B_CHEST) sec |= 1 << bit;
         }
-        if (s->open == OPEN_CHEST && s->open_y == CART_ENT_Y && s->open_z == CART_ENT_Z) sec |= 1 << 2;
+        if (me->open == OPEN_CHEST && me->open_y == CART_ENT_Y && me->open_z == CART_ENT_Z) sec |= 1 << 2;
         else if (!(sec >> 2 & 1)) { BlockEnt *c = sim_ent(s, 1, CART_ENT_Y, CART_ENT_Z); if (!c || c->kind != ENT_CART) sec |= 1 << 2; }
-        if (isle_near(s, 37, 89, 36, 4, 4)) sec |= 1 << 4;
+        if (isle_near(me, 37, 89, 36, 4, 4)) sec |= 1 << 4;
     }
     if (s->ticks % 40 == 0) for (i = 0; i <= ISLE_STOPS; i++) {   /* stuck at one? */
         Slot *t = &r->s[i];
-        int at = i < ISLE_STOPS ? !(k >> i & 1) && isle_near(s, ISLE_STOP[i][0], ISLE_STOP[i][1], ISLE_STOP[i][2], i ? 11 : 9, 7)
-                                : !(k >> 10 & 1) && isle_near(s, 103, 78, 64, 11, 7);
+        int at = i < ISLE_STOPS ? !(k >> i & 1) && isle_near(me, ISLE_STOP[i][0], ISLE_STOP[i][1], ISLE_STOP[i][2], i ? 11 : 9, 7)
+                                : !(k >> 10 & 1) && isle_near(me, 103, 78, 64, 11, 7);
         if (at && t->count < ISLE_STUCK) { t->item = B_STONE; t->count++; }
     }
     k |= was;
-    if (s->ticks % 20 == 0 && (k & ISLE_ALL) == ISLE_ALL && !(k & ISLE_DOORS) && isle_near(s, 56, 81, 43, 16, 12) && sim_in_area(s, 56 - ISLE_OFF, 43 - ISLE_OFF, 2)) {
+    if (s->ticks % 20 == 0 && (k & ISLE_ALL) == ISLE_ALL && !(k & ISLE_DOORS) && isle_near(me, 56, 81, 43, 16, 12) && sim_in_area(s, 56 - ISLE_OFF, 43 - ISLE_OFF, 2)) {
         for (i = 54; i <= 58; i++) if (i != 56) {        /* a hidden Spark torch under each door holds it open, by the game's own rules */
             sim_set_block(w, s, i - ISLE_OFF, 79, 43 - ISLE_OFF, B_REDSTONE_TORCH);
             sim_schedule(w, s, i - ISLE_OFF, 81, 43 - ISLE_OFF); sim_schedule(w, s, i - ISLE_OFF, 82, 43 - ISLE_OFF);
         }
         k |= ISLE_DOORS;
     }
-    if (s->ticks % 3 == 0 && !(k & ISLE_LIT) && (sec & ISLE_SECRETS) == ISLE_SECRETS && isle_near(s, 56, 80, 52, 9, 10)) {   /* all found: the ring lights, a block at a time, while you're there */
+    if (s->ticks % 3 == 0 && !(k & ISLE_LIT) && (sec & ISLE_SECRETS) == ISLE_SECRETS && isle_near(me, 56, 80, 52, 9, 10)) {   /* all found: the ring lights, a block at a time, while you're there */
         int dx, dz, lit = 0, glass = state_from_name("tinted_glass");
         for (dz = -4; dz <= 4 && !lit; dz++) for (dx = -4; dx <= 4 && !lit; dx++) {
             int32_t x = 56 + dx - ISLE_OFF, z = 52 + dz - ISLE_OFF;
@@ -277,12 +277,12 @@ void sim_island_tick(World *w, Sim *s, uint32_t ev)
     if (k != was || i != r->cook) { r->burn = (uint16_t)k; r->cook = (uint16_t)i; isle_signs(s, r); }
 }
 
-void sim_island_start(Sim *s)
+void sim_island_start(Sim *s, Person *me)
 {
     size_t i, k;
-    s->pl.x = FXI(ISLE_START_X - ISLE_OFF) + 2048; s->pl.y = FXI(ISLE_START_Y); s->pl.z = FXI(ISLE_START_Z - ISLE_OFF) + 2048;
-    s->pl.yaw = 0; s->pl.pitch = 0;                     /* south: the front door ahead */
-    s->fall_top = s->pl.y;
+    me->pl.x = FXI(ISLE_START_X - ISLE_OFF) + 2048; me->pl.y = FXI(ISLE_START_Y); me->pl.z = FXI(ISLE_START_Z - ISLE_OFF) + 2048;
+    me->pl.yaw = 0; me->pl.pitch = 0;                     /* south: the front door ahead */
+    me->fall_top = me->pl.y;
     s->spawn_x = ISLE_START_X - ISLE_OFF; s->spawn_y = ISLE_START_Y; s->spawn_z = ISLE_START_Z - ISLE_OFF;
     s->time = ISLAND_MORNING;
     for (i = 0; i < sizeof(ISLE_SIGN) / sizeof(ISLE_SIGN[0]); i++) {

@@ -280,7 +280,7 @@ static void gfx_setup(void)
     vramSetBankF(VRAM_F_TEX_PALETTE);          /* 1.3: the 16-colour textures' palettes (32 bytes each, 16 KB) */    /* 0.8: block textures and item icons are past bank A's 128 KB (about 150 KB) */
 }
 
-#define MAX_R 3                         /* largest radius the DS front end supports */
+#define MAX_R ow_dsi_view                         /* largest radius the DS front end supports */
 
 typedef struct { const SecSlot *s; QuadBase qb; fx32 x, y, z; int32_t dist; const Column *col; int inside; } Visible;   /* 0.9.6: col; 1.9: inside */
 static int reach = 32, fog_reach;      /* 0.7.6: blocks the DSi draws out to, and what the fog table is set for */
@@ -1615,7 +1615,7 @@ int main(int argc, char **argv)
     snprintf(p.browse_start, sizeof(p.browse_start), "%s", root);
 
     radius = isDSiMode() ? MAX_R : 2;
-    chunks = isDSiMode() ? 4500 : 1800;
+    chunks = isDSiMode() ? ow_dsi_mesh : 1800;
     p.world_mem = malloc(world_mem_size(radius, chunks));
     if (!p.world_mem && radius > 2) {
         radius = 2;

@@ -10,7 +10,7 @@
 
 #define PIC_BYTES (STILL_W * (STILL_TOP + STILL_BOT))
 #define RADIUS 3                        /* columns each way: the picture looks corner to corner of this much ground */
-#define CHUNKS 4500
+#define CHUNKS ow_dsi_mesh
 
 #define FOCAL   150                     /* pixels to the picture plane: about 81 degrees across */
 #define FOG_NEAR 56                     /* blocks ahead where the haze starts and where it hides everything */

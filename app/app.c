@@ -178,6 +178,7 @@ static struct {
     uint32_t note_tick[NOTE_SHOW];
     int note_next;
 } A;
+#define YOU YOU_IN(&A.sim)
 static ReplayRun *rp_run;               /* 0.7.5: Check replay, a few ticks a frame (1.2.4: from malloc while it runs) */
 static MapStore maps;                   /* 0.8.3: held maps, about 66 KB: MAP_CACHE in memory, the rest on the card */
 static void held_map_tick(void);
@@ -1531,7 +1532,7 @@ static void start_game(void)
     A.bed_wait = 0;
     A.pick = -1;
     if (A.save.has_player) A.sim = A.save.sim;
-    else spawn(A.save.meta.seed, A.w.gen, &A.sim.pl);
+    else spawn(A.save.meta.seed, A.w.gen, &YOU.pl);
     A.sim.limited = gen_island(A.save.meta.seed) ? EDGE_KIND_ISLAND : A.save.meta.limited;                /* 1.2.3: world.meta says; older worlds are Unlimited */
     A.at_edge = 0;
     {                                                   /* 0.9.7: this world's statistics; a world from before has none yet */
@@ -1543,16 +1544,16 @@ static void start_game(void)
     }
     A.sim.creative = A.save.meta.creative;
     if (A.user[0]) snprintf(A.sim.player_list[0].name, PLAYER_NAME_MAX, "%s", A.user);   /* 1.2: your username goes with you; never set, the world's stays */
-    A.sim.open = OPEN_NONE;
+    YOU.open = OPEN_NONE;
     map_store_init(&maps, A.save.dir);                 /* 0.8.3: this world's maps */
     maps.readonly = (uint8_t)A.save.readonly;
     A.sim.map_next = map_store_next(&maps, A.sim.map_next);   /* never hand out a number a map file already has */
-    A.sim.pl.flying = 0;
+    YOU.pl.flying = 0;
     A.readonly = A.save.readonly;    /* a newer build's world: play it, never write it */
     if (A.readonly) toast("Made by a newer version: NOT saving");
     A.seen_damaged = 0;
-    world_set_center(&A.w, floor_shift(fx_floor(A.sim.pl.x), 4), floor_shift(fx_floor(A.sim.pl.z), 4));
-    world_set_eye(&A.w, fx_floor(A.sim.pl.y));       /* 1.6.5: deep ground far under you waits to be made */
+    world_set_center(&A.w, floor_shift(fx_floor(YOU.pl.x), 4), floor_shift(fx_floor(YOU.pl.z), 4));
+    world_set_eye(&A.w, fx_floor(YOU.pl.y));       /* 1.6.5: deep ground far under you waits to be made */
     A.load_total = world_missing(&A.w);
     lmap_reset();                                       /* 0.9.5 */
     A.playing = 1;
@@ -1565,7 +1566,7 @@ static int isle_leave(void);
 static void new_world_begin(void);
 static void finish_loading(void)
 {
-    int32_t x = fx_floor(A.sim.pl.x), z = fx_floor(A.sim.pl.z);
+    int32_t x = fx_floor(YOU.pl.x), z = fx_floor(YOU.pl.z);
     if (!A.save.has_player && gen_island(A.w.seed)) checkpoint();   /* 1.9.9: sim_island_start has put you in the hall */
     else if (!A.save.has_player) {
         int y, k;
@@ -1580,14 +1581,14 @@ static void finish_loading(void)
             x -= 32;
             for (y = W_Y1(&A.w) - 1; y > W_Y0(&A.w); y--) if (BLOCKS[world_get(&A.w, x, y, z)].solid) break;
         }
-        A.sim.pl.x = FXI(x) + 2048;
-        A.sim.pl.y = FXI(y + 1);
-        A.sim.fall_top = A.sim.pl.y;
+        YOU.pl.x = FXI(x) + 2048;
+        YOU.pl.y = FXI(y + 1);
+        YOU.fall_top = YOU.pl.y;
         A.sim.spawn_x = x; A.sim.spawn_y = y + 1; A.sim.spawn_z = z;
         checkpoint();
     }
     isle_reset();                                       /* 1.9.9 */
-    A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
+    A.px = YOU.pl.x; A.py = YOU.pl.y; A.pz = YOU.pl.z;
     A.tick_acc = 0;
     A.rain_lvl = A.sim.raining && !IN_NETHER(x) ? 100 : 0;   /* 0.9: a world saved in the rain opens in it */
     A.thunder_lvl = A.rain_lvl && A.sim.thundering ? 100 : 0;
@@ -1717,7 +1718,7 @@ static void notes_after_tick(void)
         const BlockEnt *e = &A.sim.ent[i];
         int32_t dx, dz;
         if (e->kind != ENT_JUKEBOX || !e->s[0].count) continue;
-        dx = e->x - fx_floor(A.sim.pl.x); dz = e->z - fx_floor(A.sim.pl.z);
+        dx = e->x - fx_floor(YOU.pl.x); dz = e->z - fx_floor(YOU.pl.z);
         if (dx < -16 || dx > 16 || dz < -16 || dz > 16) continue;
         note_add(e->x, e->y, e->z, (int)((A.sim.ticks / 20 * 7 + (uint32_t)(e->x + e->z)) % NOTE_PITCHES));
         n++;
@@ -1789,7 +1790,7 @@ static int decor_n, decor_age = DECOR_EVERY, decor_full;
 static void decor_find(void)
 {
     int i;
-    grave_n = graves_known(&A.w, &A.sim, grave_at, GRAVE_SHOW);   /* 2.0 */
+    grave_n = graves_known(&A.w, &A.sim, &YOU, grave_at, GRAVE_SHOW);   /* 2.0 */
     decor_n = 0; decor_full = 0;
     for (i = 0; i < ENT_MAX; i++) if (A.sim.ent[i].kind == ENT_SIGN || A.sim.ent[i].kind == ENT_PAINTING) {
         if (decor_n == DECOR_MAX) { decor_full = 1; break; }
@@ -1808,16 +1809,16 @@ static void dead_begin(void)
     A.dead.on = 1;
     A.dead.x = A.px; A.dead.y = A.py; A.dead.z = A.pz;
     A.dead.gx = fx_floor(A.px); A.dead.gy = fx_floor(A.py); A.dead.gz = fx_floor(A.pz);
-    snprintf(A.dead.what, sizeof(A.dead.what), "%s", sim_death_text(A.sim.last_hurt));
+    snprintf(A.dead.what, sizeof(A.dead.what), "%s", sim_death_text(YOU.last_hurt));
     A.dead.how = A.sim.rules[RULE_KEEP] ? DEAD_KEPT : DEAD_BARE;
-    if (A.sim.say == SAY_GRAVE_MADE) {                  /* 1.8.4: where your things wait */
+    if (YOU.say == SAY_GRAVE_MADE) {                  /* 1.8.4: where your things wait */
         A.dead.how = DEAD_GRAVE;
-        A.dead.gx = A.sim.grave_x; A.dead.gy = A.sim.grave_y; A.dead.gz = A.sim.grave_z;
+        A.dead.gx = YOU.grave_x; A.dead.gy = YOU.grave_y; A.dead.gz = YOU.grave_z;
     } else for (i = 0; i < DROP_MAX && A.dead.how == DEAD_BARE; i++) {   /* no room for one: they lie where you fell */
         const Drop *d = &A.sim.drop[i];
         if (d->k.count && !d->age && d->x > A.px - FXI(2) && d->x < A.px + FXI(2) && d->z > A.pz - FXI(2) && d->z < A.pz + FXI(2)) A.dead.how = DEAD_DROPPED;
     }
-    A.bed_wait = A.sim.has_bed;
+    A.bed_wait = YOU.has_bed;
     A.toast_ms = 0;
     decor_age = DECOR_EVERY;                            /* the new grave is on the map at once */
 }
@@ -1825,26 +1826,26 @@ static void dead_begin(void)
 static int step_sim(const SimIn *in)
 {
     uint32_t ev;
-    int hp = A.sim.health, i;
-    A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
+    int hp = YOU.health, i;
+    A.px = YOU.pl.x; A.py = YOU.pl.y; A.pz = YOU.pl.z;
     PROF(P_SIM, ev = sim_step_stats(&A.w, &A.sim, in, &A.stats, gen_island(A.w.seed) ? NULL : &A.stats_all));   /* 0.9.7: counts, changes nothing */
     if (ev & (SIM_EV_BROKE | SIM_EV_PLACED | SIM_EV_BOOM)) { decor_age = DECOR_EVERY; near_two = 2; }   /* 1.9: signs and paintings looked for again */
     if (ev & SIM_EV_STALL) { A.stalls++; A.stalled = 1; return 0; }
-    if (A.sim.health < hp) rumble(50 + hp - A.sim.health, 200);   /* 0.9.2: a short shake when hurt */
+    if (YOU.health < hp) rumble(50 + hp - YOU.health, 200);   /* 0.9.2: a short shake when hurt */
     for (i = 0; i < A.sim.snd_n; i++) if (A.sim.snd[i].id == SND_EXPLODE) {   /* and a harder one for a blast nearby */
-        int32_t dx = A.sim.snd[i].x - fx_floor(A.sim.pl.x), dy = A.sim.snd[i].y - fx_floor(A.sim.pl.y);
-        int32_t dz = A.sim.snd[i].z - fx_floor(A.sim.pl.z), d;
+        int32_t dx = A.sim.snd[i].x - fx_floor(YOU.pl.x), dy = A.sim.snd[i].y - fx_floor(YOU.pl.y);
+        int32_t dz = A.sim.snd[i].z - fx_floor(YOU.pl.z), d;
         dx = dx < 0 ? -dx : dx; dy = dy < 0 ? -dy : dy; dz = dz < 0 ? -dz : dz;
         d = dx > dy ? (dx > dz ? dx : dz) : (dy > dz ? dy : dz);
         if (d < 16) rumble(100 - (int)d * 4, 400);
     }
-    sound_listen(A.sim.pl.x, A.sim.pl.y + EYE_H, A.sim.pl.z);   /* 0.9.1: this tick's sounds, heard from the eye */
+    sound_listen(YOU.pl.x, YOU.pl.y + EYE_H, YOU.pl.z);   /* 0.9.1: this tick's sounds, heard from the eye */
     {                                                /* 1.9.8: a slow tool's quiet knock, and the clink of one that can't mine this */
         SoundEv snd[SND_MAX];
-        int n = 0, wrong = A.sim.digging && !sim_can_mine(world_get(&A.w, A.sim.dig_x, A.sim.dig_y, A.sim.dig_z), sim_held(&A.sim));
+        int n = 0, wrong = YOU.digging && !sim_can_mine(world_get(&A.w, YOU.dig_x, YOU.dig_y, YOU.dig_z), sim_held(&YOU));
         for (i = 0; i < A.sim.snd_n && i < SND_MAX; i++) {
             const SoundEv *e = &A.sim.snd[i];
-            int mine = e->id == SND_DIG && A.sim.digging && e->x == A.sim.dig_x && e->y == A.sim.dig_y && e->z == A.sim.dig_z;
+            int mine = e->id == SND_DIG && YOU.digging && e->x == YOU.dig_x && e->y == YOU.dig_y && e->z == YOU.dig_z;
             if (mine && swing_quiet(&A.sim)) continue;
             snd[n] = *e;
             if (mine && wrong) snd[n].arg = SND_DIG_WRONG;
@@ -1858,19 +1859,19 @@ static int step_sim(const SimIn *in)
     hand_tick(&A.w, &A.sim, fx_level());
     pose_tick(&A.w, &A.sim);
     {                                                   /* 0.9: the rain fades in and out */
-        int wet = A.sim.raining && !IN_NETHER(fx_floor(A.sim.pl.x)), storm = wet && A.sim.thundering;
+        int wet = A.sim.raining && !IN_NETHER(fx_floor(YOU.pl.x)), storm = wet && A.sim.thundering;
         A.rain_lvl += wet ? (A.rain_lvl < 100) : -(A.rain_lvl > 0);
         A.thunder_lvl += storm ? (A.thunder_lvl < 100) : -(A.thunder_lvl > 0);
     }
     if (A.recording) rec_tick(&A.rec, in);
-    if (ev & SIM_EV_NO_ITEM) toast(sim_held(&A.sim) == I_BOW ? "No arrows" : "Nothing to place");
+    if (ev & SIM_EV_NO_ITEM) toast(sim_held(&YOU) == I_BOW ? "No arrows" : "Nothing to place");
     if (ev & SIM_EV_FLY_ON) toast("Flying");
     if (ev & SIM_EV_FLY_OFF) toast("Walking");
     if (ev & SIM_EV_CRAFT_FAIL) toast(A.sim.creative ? "Creative: take items instead" : "Not enough materials");
     if (ev & SIM_EV_FULL) toast("Too many chests, furnaces and signs");
     if (ev & SIM_EV_CAUGHT) toast("Caught a fish");   /* 0.8 */
     if (ev & SIM_EV_CLICK) {                        /* 0.9: a note block tuned, a disc in or out */
-        RayHit r = player_raycast(&A.w, &A.sim.pl);
+        RayHit r = player_raycast(&A.w, &YOU.pl);
         char t[sizeof(A.toast)];
         if (r.hit && music_status(&A.w, &A.sim, r.x, r.y, r.z, t, sizeof(t))) toast(t);
         else if (r.hit && painting_kind(&A.w, &A.sim, r.x, r.y, r.z) >= 0)   /* 0.9.7: stepped to another picture: its name */
@@ -1880,17 +1881,17 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_ATE) toast("Ate");
     if (ev & SIM_EV_TOOL_BROKE) toast("Worn out: repair it at a crafting table");   /* 1.6.4: it stays, as a stub */
     if (ev & SIM_EV_TAMED) toast("Tamed! Use it again to make it sit or follow");
-    if ((ev & SIM_EV_RIDE) && A.sim.riding) toast("Riding - sneak to get off");   /* 0.9.1: not on getting out */
+    if ((ev & SIM_EV_RIDE) && YOU.riding) toast("Riding - sneak to get off");   /* 0.9.1: not on getting out */
     if (ev & SIM_EV_LIT) toast("The portal is lit");
     if (ev & SIM_EV_PORTAL) {   /* 1.9.8: the realm by its name */
         char rn[32];
-        snprintf(rn, sizeof(rn), "The %s", realm_name(realm_of(fx_floor(A.sim.pl.x))));
+        snprintf(rn, sizeof(rn), "The %s", realm_name(realm_of(fx_floor(YOU.pl.x))));
         toast(rn);
     }
     if ((ev & SIM_EV_EDGE) && !A.at_edge) toast(A.sim.limited == EDGE_KIND_ISLAND ? "The sea goes on, but this map ends here" : A.sim.limited ? "The edge of this Limited world" : "The edge of the world");   /* 1.2.3 */
     A.at_edge = (ev & SIM_EV_EDGE) != 0;
     if (ev & SIM_EV_SLEPT) toast("Good morning!");   /* 0.8; 1.8.2: the bed was home already */
-    switch (A.sim.say) {                            /* 1.8.2 */
+    switch (YOU.say) {                            /* 1.8.2 */
     case SAY_SPAWN_SET: toast("Spawn point set!"); break;
     case SAY_SPAWN_RISK: toast("Spawn point set! Out here, sleep is a risk"); break;
     case SAY_FIRE_OUT: toast("It's out: light it with flint and steel"); break;
@@ -1904,11 +1905,11 @@ static int step_sim(const SimIn *in)
     if (ev & SIM_EV_NO_SLEEP)
         toast(sim_bed_time(&A.sim) ? "You may not rest now, there are monsters nearby" : "You can only sleep at night");
     if (A.bed_wait && !(ev & SIM_EV_DIED)) {       /* 0.8.3: the first tick back, the bed was looked for */
-        if (!A.sim.has_bed) toast("Your home bed was missing or blocked");
+        if (!YOU.has_bed) toast("Your home bed was missing or blocked");
         A.bed_wait = 0;
     }
     if (ev & SIM_EV_DIED) dead_begin();             /* 0.6.1: what did it; 2.0: on a screen of its own */
-    for (i = 0; i < A.sim.ach_n; i++) earn(A.sim.ach[i]);   /* 0.9.3: last, so its toast shows */
+    for (i = 0; i < YOU.ach_n; i++) earn(YOU.ach[i]);   /* 0.9.3: last, so its toast shows */
     if (A.sim.limited == EDGE_KIND_ISLAND) isle_after();   /* 1.9.9 */
     return 1;
 }
@@ -1924,7 +1925,7 @@ static void stop_recording(void)
  * and sneaking gets off a pig) */
 static int sneaking(uint32_t held)
 {
-    if (A.toggle_sneak && !A.sim.pl.flying && !A.sim.riding) return A.sneak_on;
+    if (A.toggle_sneak && !YOU.pl.flying && !YOU.riding) return A.sneak_on;
     return (held & K_SNEAK) != 0;
 }
 
@@ -1959,20 +1960,20 @@ static void move_extras(const Input *in, int ms)
         if (A.sprint_on && up) A.sprint_latch = 1;      /* going forward sprints whenever the Sim lets it */
     } else if (up && ((in->held & K_SPRINT) || (A.p.is_ds && (in->held & K_FLY)))) A.sprint_latch = 1;
     if (!up) A.sprint_latch = 0;
-    A.fov_kick += A.sim.sprinting ? ms / 2 : -(ms / 2);
+    A.fov_kick += YOU.sprinting ? ms / 2 : -(ms / 2);
     A.fov_kick = A.fov_kick < 0 ? 0 : A.fov_kick > 100 ? 100 : A.fov_kick;
-    if (!A.toggle_sneak || A.sim.riding) A.sneak_on = 0;
+    if (!A.toggle_sneak || YOU.riding) A.sneak_on = 0;
     else if (in->pressed & K_SNEAK) A.sneak_on = !A.sneak_on;
     if (in->pressed & K_PICK) {                         /* the hotbar's slot with it, or in creative, it put there */
-        RayHit r = player_raycast(&A.w, &A.sim.pl);
+        RayHit r = player_raycast(&A.w, &YOU.pl);
         item_t it = r.hit ? pick_of(world_get(&A.w, r.x, r.y, r.z)) : 0;
         int i, to = -1;
         if (!it) return;
-        for (i = 0; i < HOTBAR_N; i++) if (A.sim.inv.s[i].count && A.sim.inv.s[i].item == it) { A.sim.inv.sel = (uint8_t)i; return; }
+        for (i = 0; i < HOTBAR_N; i++) if (YOU.inv.s[i].count && YOU.inv.s[i].item == it) { YOU.inv.sel = (uint8_t)i; return; }
         if (!A.sim.creative) return;
-        if (!A.sim.inv.s[A.sim.inv.sel].count) to = A.sim.inv.sel;
-        for (i = 0; i < HOTBAR_N && to < 0; i++) if (!A.sim.inv.s[i].count) to = i;
-        A.sim.inv.sel = (uint8_t)(to < 0 ? A.sim.inv.sel : to);
+        if (!YOU.inv.s[YOU.inv.sel].count) to = YOU.inv.sel;
+        for (i = 0; i < HOTBAR_N && to < 0; i++) if (!YOU.inv.s[i].count) to = i;
+        YOU.inv.sel = (uint8_t)(to < 0 ? YOU.inv.sel : to);
         A.pick_item = it;
     }
 }
@@ -1980,7 +1981,7 @@ static void move_extras(const Input *in, int ms)
 static int tick(uint32_t held)
 {
     SimIn t;
-    fx32 x0 = A.sim.pl.x, z0 = A.sim.pl.z, dx, dz, d;
+    fx32 x0 = YOU.pl.x, z0 = YOU.pl.z, dx, dz, d;
     memset(&t, 0, sizeof(t));
     t.fwd = (int8_t)(!!(held & K_UP) - !!(held & K_DOWN));
     t.strafe = (int8_t)(!!(held & K_RIGHT) - !!(held & K_LEFT));
@@ -1989,20 +1990,20 @@ static int tick(uint32_t held)
     t.held = (uint8_t)((held & K_BREAK ? SIM_BREAK : 0) | (held & K_PLACE ? SIM_PLACE : 0)
                        | (A.sprint_latch ? SIM_SPRINT : 0) | (A.autojump ? SIM_AUTOJUMP : 0));   /* 0.9.4 */
     t.press = A.latch;
-    t.sel = A.sim.inv.sel;
-    t.yaw = A.sim.pl.yaw;
-    t.pitch = A.sim.pl.pitch;
-    if (A.drop_latch) { t.op = OP_DROP; t.a = A.sim.inv.sel; }   /* 0.9.2: a controller's X throws the held stack */
+    t.sel = YOU.inv.sel;
+    t.yaw = YOU.pl.yaw;
+    t.pitch = YOU.pl.pitch;
+    if (A.drop_latch) { t.op = OP_DROP; t.a = YOU.inv.sel; }   /* 0.9.2: a controller's X throws the held stack */
     else if (A.pick_item) { t.op = OP_PICK; t.a = (uint8_t)(A.pick_item & 255); t.b = (uint8_t)(A.pick_item >> 8); }   /* 0.9.4 */
     if (!step_sim(&t)) return 0;
     if (!A.drop_latch) A.pick_item = 0;
-    if ((t.held & SIM_SPRINT) && !A.sim.sprinting) A.sprint_latch = 0;   /* 0.9.4: stopped (or could not start) */
+    if ((t.held & SIM_SPRINT) && !YOU.sprinting) A.sprint_latch = 0;   /* 0.9.4: stopped (or could not start) */
     A.bob_was = A.bob_walk;                             /* 0.9.4: view bobbing follows the ground walked */
-    A.sneak_now = t.down && !A.sim.pl.flying && !A.sim.riding;
-    dx = A.sim.pl.x - x0; dz = A.sim.pl.z - z0;
+    A.sneak_now = t.down && !YOU.pl.flying && !YOU.riding;
+    dx = YOU.pl.x - x0; dz = YOU.pl.z - z0;
     dx = dx < 0 ? -dx : dx; dz = dz < 0 ? -dz : dz;
     d = dx > dz ? dx + dz / 2 : dz + dx / 2;            /* about the distance */
-    if (A.sim.pl.on_ground && !A.sim.pl.flying && !A.sim.riding && d < FX_ONE) {
+    if (YOU.pl.on_ground && !YOU.pl.flying && !YOU.riding && d < FX_ONE) {
         A.bob_walk += d;
         A.bob_amp += d > 300 ? 1024 : -1024;
     } else A.bob_amp -= 1024;
@@ -2020,7 +2021,7 @@ static void screen_tick(int op, int a, int b, int craft)
     memset(&t, 0, sizeof(t));
     t.held = SIM_PAUSED;
     t.op = (uint8_t)op; t.a = (uint8_t)a; t.b = (uint8_t)b; t.craft = (uint16_t)craft;   /* 1.4.1: past 255 recipes */
-    t.sel = A.sim.inv.sel; t.yaw = A.sim.pl.yaw; t.pitch = A.sim.pl.pitch;
+    t.sel = YOU.inv.sel; t.yaw = YOU.pl.yaw; t.pitch = YOU.pl.pitch;
     step_sim(&t);
 }
 
@@ -2028,11 +2029,11 @@ static void turn(int dx, int dy)
 {
     int pitch, sp = 20 + 14 * A.look;
     if (A.zoomed) sp /= 4;                              /* 0.7.5: slower while zoomed, so aiming stays steady */
-    A.sim.pl.yaw = (uint16_t)(A.sim.pl.yaw - dx * sp);
-    pitch = A.sim.pl.pitch - (A.invert ? -dy : dy) * sp;
+    YOU.pl.yaw = (uint16_t)(YOU.pl.yaw - dx * sp);
+    pitch = YOU.pl.pitch - (A.invert ? -dy : dy) * sp;
     if (pitch > PITCH_MAX) pitch = PITCH_MAX;
     if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
-    A.sim.pl.pitch = (int16_t)pitch;
+    YOU.pl.pitch = (int16_t)pitch;
 }
 
 /* ---------------------------------------------------------------- 0.9.2: a game controller
@@ -2114,11 +2115,11 @@ static void pad_look(const Pad *p, int ms)
     A.look_ry += stick_curve(p->ry) * rate * ms * 3 / 4;
     dyaw = A.look_rx / 1024; A.look_rx -= dyaw * 1024;
     dpitch = A.look_ry / 1024; A.look_ry -= dpitch * 1024;
-    A.sim.pl.yaw = (uint16_t)(A.sim.pl.yaw - dyaw);
-    pitch = A.sim.pl.pitch + (A.pad_invert ? -dpitch : dpitch);
+    YOU.pl.yaw = (uint16_t)(YOU.pl.yaw - dyaw);
+    pitch = YOU.pl.pitch + (A.pad_invert ? -dpitch : dpitch);
     if (pitch > PITCH_MAX) pitch = PITCH_MAX;
     if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
-    A.sim.pl.pitch = (int16_t)pitch;
+    YOU.pl.pitch = (int16_t)pitch;
 }
 
 /* a menu direction held: again after 0.4 s, then 8 times a second */
@@ -2138,7 +2139,7 @@ static void draw_hotbar(Canvas *c)
 {
     int i, x0 = hot_x(c);
     for (i = 0; i < HOTBAR_N; i++)
-        draw_slot(c, x0 + i * 20, HOT_Y, 20, &A.sim.inv.s[i], i == A.sim.inv.sel, !A.sim.creative);
+        draw_slot(c, x0 + i * 20, HOT_Y, 20, &YOU.inv.s[i], i == YOU.inv.sel, !A.sim.creative);
 }
 
 static uint16_t tone(uint16_t c, int d)             /* lighter (d > 0) or darker, per channel */
@@ -2182,13 +2183,13 @@ static void bar_draw(Canvas *c, int x, int y, int kind, int v, int trail, int ri
     for (j = 0; j < 7; j++) for (i = 0; i < 7; i++)
         if (BAR_ICON[kind][j] & (0x40 >> i)) fill(c, ix + i, y + j, 1, 1, lit);
     if (kind == BAR_ARMOR) {                            /* each piece worn, as long as what it guards, helmet first */
-        int k, at = 0, sum = 0, all = sim_armor(&A.sim);
+        int k, at = 0, sum = 0, all = sim_armor(&YOU);
         for (k = 0; k < ARMOR_N && all; k++) {
             int to;
-            sum += sim_armor_piece(&A.sim, k);
+            sum += sim_armor_piece(&YOU, k);
             to = sum * n / all;
             if (to > n) to = n;
-            if (to > at) fill(c, bx + at, y + 1, to - at, 5, armor_col(&A.sim.armor[k]));
+            if (to > at) fill(c, bx + at, y + 1, to - at, 5, armor_col(&YOU.armor[k]));
             at = to > at ? to : at;
         }
     } else fill(c, right ? bx + BAR_LEN - n : bx, y + 1, n, 5, lit);
@@ -2206,8 +2207,8 @@ static void bar_draw(Canvas *c, int x, int y, int kind, int v, int trail, int ri
 static int food_of(item_t it) { const ItemInfo *t = it ? item_info(it) : NULL; return t ? t->food : 0; }
 static int food_gain(void)
 {
-    int f = A.see_cake ? CAKE_FOOD : food_of(sim_held(&A.sim));
-    return A.sim.creative || !A.sim.rules[RULE_HUNGER] ? 0 : A.sim.food + f > FOOD_MAX ? FOOD_MAX - A.sim.food : f;
+    int f = A.see_cake ? CAKE_FOOD : food_of(sim_held(&YOU));
+    return A.sim.creative || !A.sim.rules[RULE_HUNGER] ? 0 : YOU.food + f > FOOD_MAX ? FOOD_MAX - YOU.food : f;
 }
 /* and the same beside a food's name: the bar's apple and the number, if there is room up to right */
 static void food_tag(Canvas *c, int x, int y, int right, item_t it)
@@ -2224,14 +2225,14 @@ static void food_tag(Canvas *c, int x, int y, int right, item_t it)
 
 /* the DSi draws a bar in steps of two pixels, so a slow change redraws its top screen no more often than it shows */
 #define DS_BAR(v) (((v) * (BAR_LEN / 2) + 99) / 100)
-static int air_pct(void) { return (A.sim.air * 100 + AIR_MAX - 1) / AIR_MAX; }
+static int air_pct(void) { return (YOU.air * 100 + AIR_MAX - 1) / AIR_MAX; }
 
 /* 1.9.8: the PC's bars glide to where they should be, and a hit leaves a pale trail for a moment */
 static void bars_step(int ms)
 {
     int want[BAR_N], i;
-    want[BAR_HEALTH] = A.sim.health * 256; want[BAR_FOOD] = A.sim.food * 256;
-    want[BAR_ARMOR] = sim_armor(&A.sim) * 256; want[BAR_AIR] = air_pct() * 256;
+    want[BAR_HEALTH] = YOU.health * 256; want[BAR_FOOD] = YOU.food * 256;
+    want[BAR_ARMOR] = sim_armor(&YOU) * 256; want[BAR_AIR] = air_pct() * 256;
     for (i = 0; i < BAR_N; i++) {
         int d = want[i] - A.bar[i], go = d * (ms > 120 ? 120 : ms) / 120;
         if (!A.bars_on || (d > -64 && d < 64)) A.bar[i] = want[i];
@@ -2248,22 +2249,22 @@ static void draw_status(Canvas *top)
 {
     if (!A.sim.creative) {
         int ds = A.p.is_ds, lx = ds ? top->w - BAR_W - 3 : hot_x(top), rx = ds ? lx : hot_x(top) + HOTBAR_N * 20 - BAR_W, i;
-        int ar = sim_armor(&A.sim), hy = ds ? 3 : HOT_Y - 9, fy = ds ? 12 : HOT_Y - 9;
+        int ar = sim_armor(&YOU), hy = ds ? 3 : HOT_Y - 9, fy = ds ? 12 : HOT_Y - 9;
         int ay = ds ? 21 : HOT_Y - 18, by = ds ? (ar ? 30 : 21) : HOT_Y - 18, v[BAR_N], trail = 0, more = food_gain();
         if (ds) {
-            v[BAR_HEALTH] = A.sim.health; v[BAR_FOOD] = A.sim.food; v[BAR_ARMOR] = ar; v[BAR_AIR] = air_pct();
+            v[BAR_HEALTH] = YOU.health; v[BAR_FOOD] = YOU.food; v[BAR_ARMOR] = ar; v[BAR_AIR] = air_pct();
             for (i = 0; i < BAR_N; i++) v[i] = DS_BAR(v[i]) * 25600 / (BAR_LEN / 2);
         } else {
             for (i = 0; i < BAR_N; i++) v[i] = A.bar[i];
             trail = A.bar_trail;
         }
         bar_draw(top, lx, hy, BAR_HEALTH, v[BAR_HEALTH], trail, 0);
-        bar_draw(top, rx, fy, BAR_FOOD, v[BAR_FOOD], !more ? 0 : ds ? DS_BAR(A.sim.food + more) * 25600 / (BAR_LEN / 2) : (A.sim.food + more) * 256, !ds);   /* 2.0 */
+        bar_draw(top, rx, fy, BAR_FOOD, v[BAR_FOOD], !more ? 0 : ds ? DS_BAR(YOU.food + more) * 25600 / (BAR_LEN / 2) : (YOU.food + more) * 256, !ds);   /* 2.0 */
         if (ar) bar_draw(top, lx, ay, BAR_ARMOR, v[BAR_ARMOR], 0, 0);
-        if (A.sim.air < AIR_MAX) bar_draw(top, rx, by, BAR_AIR, v[BAR_AIR], 0, !ds);
+        if (YOU.air < AIR_MAX) bar_draw(top, rx, by, BAR_AIR, v[BAR_AIR], 0, !ds);
     }
-    if (A.sim.dig && A.sim.dig_need && A.p.is_ds) {     /* 0.9.6: the block shows its cracks now; the DSi's small screen keeps the bar too */
-        int w = 24 * A.sim.dig / A.sim.dig_need;
+    if (YOU.dig && YOU.dig_need && A.p.is_ds) {     /* 0.9.6: the block shows its cracks now; the DSi's small screen keeps the bar too */
+        int w = 24 * YOU.dig / YOU.dig_need;
         fill(top, top->w / 2 - 12, top->h / 2 + 8, 24, 3, COL(2, 2, 2));
         fill(top, top->w / 2 - 12, top->h / 2 + 8, w > 24 ? 24 : w, 3, COL(31, 31, 31));
     }
@@ -2332,7 +2333,7 @@ static void map_build(MapCol *m, const Column *c)
 /* redo up to max stale columns within r columns of the player, nearest first */
 static void map_update(int r, int max)
 {
-    int32_t pcx = floor_shift(fx_floor(A.sim.pl.x), 4), pcz = floor_shift(fx_floor(A.sim.pl.z), 4);
+    int32_t pcx = floor_shift(fx_floor(YOU.pl.x), 4), pcz = floor_shift(fx_floor(YOU.pl.z), 4);
     int ring, dx, dz;
     if (r > MAP_C / 2) r = MAP_C / 2;
     for (ring = 0; ring <= r && max > 0; ring++)
@@ -2358,7 +2359,7 @@ static const MapCol *map_col_at(int32_t cx, int32_t cz)
 }
 
 static const char *const FACING[8] = { "S", "SE", "E", "NE", "N", "NW", "W", "SW" };   /* yaw 0 faces +z: south */
-static const char *facing(void) { return FACING[((A.sim.pl.yaw + 4096) >> 13) & 7]; }
+static const char *facing(void) { return FACING[((YOU.pl.yaw + 4096) >> 13) & 7]; }
 
 /* 1.9: a kept column's 256 spots as the map shows them, sunlit from the north (its row 0 by the column north of it, mn),
  * made once and kept until the column or its north neighbour changes: the map redraws when you move a block, and on
@@ -2394,7 +2395,7 @@ static int isle_at_beam(int32_t *x, int32_t *z);
 static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
 {
     int32_t gx, gz;
-    int32_t bx = fx_floor(A.sim.pl.x), bz = fx_floor(A.sim.pl.z);
+    int32_t bx = fx_floor(YOU.pl.x), bz = fx_floor(YOU.pl.z);
     int nw = w / scale, nh = h / scale, i, j, t;
     int direct = x0 >= 0 && y0 >= 0 && x0 + nw * scale <= c->w && y0 + nh * scale <= c->h && !IN_NETHER(bx);
     if (!direct) fill(c, x0 - 1, y0 - 1, w + 2, h + 2, COL(20, 20, 22));
@@ -2438,13 +2439,13 @@ static void draw_map(Canvas *c, int x0, int y0, int w, int h, int scale)
         }
     }
     for (i = grave_n - 1; i >= 0; i--)                  /* 1.8.4: your grave; 2.0: all of them, the newest last and brightest */
-        map_cross(c, x0, y0, nw, nh, scale, grave_at[i][0] - (bx - nw / 2), grave_at[i][2] - (bz - nh / 2), i || !A.sim.has_grave ? GRAVE_OLD : GRAVE_NEW);
+        map_cross(c, x0, y0, nw, nh, scale, grave_at[i][0] - (bx - nw / 2), grave_at[i][2] - (bz - nh / 2), i || !YOU.has_grave ? GRAVE_OLD : GRAVE_NEW);
     for (i = 0; i < ARROW_MAX; i++) if (A.sim.arrow[i].age && A.sim.arrow[i].from == ARROW_FLARE)   /* 1.9.8: a burning flare, in red */
         map_cross(c, x0, y0, nw, nh, scale, fx_floor(A.sim.arrow[i].x) - (bx - nw / 2), fx_floor(A.sim.arrow[i].z) - (bz - nh / 2), COL(31, 8, 5));
     if (isle_at_beam(&gx, &gz)) map_cross(c, x0, y0, nw, nh, scale, gx - (bx - nw / 2), gz - (bz - nh / 2), COL(31, 28, 8));   /* 1.9.9: the stop picked on the tutorial's list */
     {   /* you: a white dot with a line the way you face */
         int cx = x0 + (nw / 2) * scale + scale / 2, cy = y0 + (nh / 2) * scale + scale / 2;
-        fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
+        fx32 sx = fx_sin(YOU.pl.yaw), sz = fx_cos(YOU.pl.yaw);
         for (t = 2; t <= 6; t++) {
             int px = cx + (int)((sx * t) >> 12), py = cy + (int)((sz * t) >> 12);
             if (px >= x0 && px < x0 + w && py >= y0 && py < y0 + h) fill(c, px, py, 1, 1, COL(31, 6, 4));
@@ -2573,13 +2574,13 @@ static void lmap_draw(Canvas *c, int x0, int y0, int cs)
 
 static void coords_text(char *buf, size_t n)
 {
-    snprintf(buf, n, "%d %d %d  %s", (int)fx_floor(A.sim.pl.x), (int)fx_floor(A.sim.pl.y), (int)fx_floor(A.sim.pl.z), facing());
+    snprintf(buf, n, "%d %d %d  %s", (int)fx_floor(YOU.pl.x), (int)fx_floor(YOU.pl.y), (int)fx_floor(YOU.pl.z), facing());
 }
 
 /* uses left on the held tool, as "uses 120/250", how much a held food fills (2.0), or empty for anything else */
 static void uses_text(char *buf, size_t n)
 {
-    const Slot *k = &A.sim.inv.s[A.sim.inv.sel];
+    const Slot *k = &YOU.inv.s[YOU.inv.sel];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     buf[0] = 0;
     if (t && t->uses && k->used >= t->uses) snprintf(buf, n, "Uses left: 0 (worn out)");   /* 1.6.4: repaired at a table */
@@ -2590,7 +2591,7 @@ static void uses_text(char *buf, size_t n)
 /* 1.3: the DSi's shorter line beside the small map, "Uses: 120/250" or "Worn out" (1.9.8: it said "left: 120/250") */
 int app_uses_line(char *buf, size_t n)
 {
-    const Slot *k = &A.sim.inv.s[A.sim.inv.sel];
+    const Slot *k = &YOU.inv.s[YOU.inv.sel];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     buf[0] = 0;
     if (t && t->food && !A.sim.creative) { snprintf(buf, n, "Food: +%d", t->food); return 1; }   /* 2.0 */
@@ -2624,7 +2625,7 @@ static void draw_wear(Canvas *c, int x, int y)
     static const char *const PIECE[ARMOR_N] = { "Helmet", "Chest", "Legs", "Boots" };
     int i;
     for (i = 0; i < ARMOR_N; i++) {
-        const Slot *k = &A.sim.armor[i];
+        const Slot *k = &YOU.armor[i];
         const ItemInfo *t = k->count ? item_info(k->item) : NULL;
         int left;
         if (!t || !t->uses) continue;
@@ -2640,7 +2641,7 @@ static void draw_wear(Canvas *c, int x, int y)
 #define DS_MAP_X 6
 #define DS_MAP_Y 34
 /* 0.8: holding a map shows the large map, whatever the setting (outside the Nether) */
-static int holding_map(void) { return sim_held(&A.sim) == I_MAP && !IN_NETHER(fx_floor(A.sim.pl.x)); }
+static int holding_map(void) { return sim_held(&YOU) == I_MAP && !IN_NETHER(fx_floor(YOU.pl.x)); }
 static int map_mode(void) { return holding_map() ? 1 : A.map; }
 static int ds_map_w(void) { return map_mode() == 1 ? 244 : 112; }
 static int ds_map_h(void) { return map_mode() == 1 ? 130 : 112; }
@@ -2653,20 +2654,20 @@ static uint16_t map_pal[MAP_COLOURS * 4];
 
 static uint16_t held_map_id(void)
 {
-    const Slot *k = &A.sim.inv.s[A.sim.inv.sel];
+    const Slot *k = &YOU.inv.s[YOU.inv.sel];
     return k->count && k->item == I_MAP ? k->used : 0;
 }
 
 static MapData *held_map(void)
 {
     uint16_t id = held_map_id();
-    return id && holding_map() ? map_get(&maps, id, fx_floor(A.sim.pl.x), fx_floor(A.sim.pl.z)) : NULL;
+    return id && holding_map() ? map_get(&maps, id, fx_floor(YOU.pl.x), fx_floor(YOU.pl.z)) : NULL;
 }
 
 static void held_map_tick(void)
 {
     MapData *m = held_map();
-    if (m) map_explore(m, &A.w, fx_floor(A.sim.pl.x), fx_floor(A.sim.pl.z), map_step++);
+    if (m) map_explore(m, &A.w, fx_floor(YOU.pl.x), fx_floor(YOU.pl.z), map_step++);
 }
 
 static void draw_held_map(Canvas *c, int x0, int y0)
@@ -2691,10 +2692,10 @@ static void draw_held_map(Canvas *c, int x0, int y0)
     for (i = m ? grave_n - 1 : -1; i >= 0; i--) {     /* 2.0: the graves on it */
         int32_t gx = grave_at[i][0] - m->x0, gz = grave_at[i][2] - m->z0;
         if (gx < 3 || gz < 3 || gx > MAP_W - 4 || gz > MAP_W - 4) continue;
-        map_cross(c, x0, y0, MAP_W, MAP_W, 1, gx, gz, i || !A.sim.has_grave ? GRAVE_OLD : GRAVE_NEW);
+        map_cross(c, x0, y0, MAP_W, MAP_W, 1, gx, gz, i || !YOU.has_grave ? GRAVE_OLD : GRAVE_NEW);
     }
     if (m) {   /* you: an arrow the way you face; at the edge, a dot, when you are off the map */
-        int32_t mx = fx_floor(A.sim.pl.x) - m->x0, mz = fx_floor(A.sim.pl.z) - m->z0;
+        int32_t mx = fx_floor(YOU.pl.x) - m->x0, mz = fx_floor(YOU.pl.z) - m->z0;
         int off = mx < 0 || mx >= MAP_W || mz < 0 || mz >= MAP_W, t;
         if (mx < 0) mx = 0;
         if (mx >= MAP_W) mx = MAP_W - 1;
@@ -2702,7 +2703,7 @@ static void draw_held_map(Canvas *c, int x0, int y0)
         if (mz >= MAP_W) mz = MAP_W - 1;
         if (off) fill(c, x0 + mx - 1, y0 + mz - 1, 3, 3, COL(31, 31, 31));
         else {
-            fx32 sx = fx_sin(A.sim.pl.yaw), sz = fx_cos(A.sim.pl.yaw);
+            fx32 sx = fx_sin(YOU.pl.yaw), sz = fx_cos(YOU.pl.yaw);
             fill(c, x0 + mx - 2, y0 + mz - 2, 5, 5, COL(0, 0, 0));
             fill(c, x0 + mx - 1, y0 + mz - 1, 3, 3, COL(31, 31, 31));
             for (t = 3; t <= 6; t++) {
@@ -2725,12 +2726,12 @@ static int dial_angle(item_t it)
     int64_t bd = -((int64_t)1 << 62);
     int best = 0, i;
     int32_t tx, tz;
-    if (it == I_CLOCK && IN_NETHER(fx_floor(A.sim.pl.x))) return (int)((A.frame * 2731u) & 0xFFFF);
+    if (it == I_CLOCK && IN_NETHER(fx_floor(YOU.pl.x))) return (int)((A.frame * 2731u) & 0xFFFF);
     if (it == I_CLOCK) return (int)((((A.sim.time % DAY_TICKS) + DAY_TICKS - 6000) % DAY_TICKS) * 65536u / DAY_TICKS);
-    if (!sim_compass(&A.sim, &tx, &tz)) return (int)((A.frame * 2731u) & 0xFFFF);   /* 1.8.4: bed or campfire, else the start;
+    if (!sim_compass(&A.sim, &YOU, &tx, &tz)) return (int)((A.frame * 2731u) & 0xFFFF);   /* 1.8.4: bed or campfire, else the start;
                                                         * in the Ashlands the nearest portal you know, else it spins */
-    dx = tx - fx_floor(A.sim.pl.x); dz = tz - fx_floor(A.sim.pl.z);
-    sn = fx_sin(A.sim.pl.yaw); cs = fx_cos(A.sim.pl.yaw);
+    dx = tx - fx_floor(YOU.pl.x); dz = tz - fx_floor(YOU.pl.z);
+    sn = fx_sin(YOU.pl.yaw); cs = fx_cos(YOU.pl.yaw);
     while (dx > 30000 || dx < -30000 || dz > 30000 || dz < -30000) { dx /= 2; dz /= 2; }
     fwd = (dx * sn + dz * cs) >> 12;                    /* toward spawn: ahead of you */
     side = (dz * sn - dx * cs) >> 12;                   /* and to your right */
@@ -2776,25 +2777,25 @@ static void game_redraw(Canvas *top, Canvas *bot, int fresh)
     if (A.show_fps) t = mix(mix(mix(mix(mix(t, (uint32_t)A.fps), (uint32_t)A.quads), A.w.lost_light), A.w.lost_quads), (uint32_t)A.worst);
     t = mix(t, (uint32_t)A.readonly);
     if (A.toast_ms > 0) for (s = A.toast; *s; s++) t = mix(t, (uint8_t)*s);
-    t = mix(mix(mix(t, DS_BAR(A.sim.health)), DS_BAR(A.sim.food)), A.sim.air < AIR_MAX ? 1u + DS_BAR(air_pct()) : 0);   /* 1.9.8: in the steps they are drawn in */
-    t = mix(mix(t, A.sim.dig_need ? A.sim.dig * 24u / A.sim.dig_need : 0), (uint32_t)A.asleep);
-    t = mix(mix(t, (uint32_t)sim_armor(&A.sim)), (uint32_t)food_gain());   /* 2.0 */
-    b = mix(mix(b, A.sim.inv.sel), A.save.meta.creative);
+    t = mix(mix(mix(t, DS_BAR(YOU.health)), DS_BAR(YOU.food)), YOU.air < AIR_MAX ? 1u + DS_BAR(air_pct()) : 0);   /* 1.9.8: in the steps they are drawn in */
+    t = mix(mix(t, YOU.dig_need ? YOU.dig * 24u / YOU.dig_need : 0), (uint32_t)A.asleep);
+    t = mix(mix(t, (uint32_t)sim_armor(&YOU)), (uint32_t)food_gain());   /* 2.0 */
+    b = mix(mix(b, YOU.inv.sel), A.save.meta.creative);
     for (i = 0; i < HOTBAR_N; i++)
-        b = mix(mix(mix(b, A.sim.inv.s[i].item), A.sim.inv.s[i].count), A.sim.inv.s[i].used);
+        b = mix(mix(mix(b, YOU.inv.s[i].item), YOU.inv.s[i].count), YOU.inv.s[i].used);
     b = mix(b, (uint32_t)(A.in->ptr_down | (A.was_down << 1)));
     /* 0.7.5: map, coordinates, facing and wear; the map redraws when you move a block or a column changes. 1.9: on the
      * DSi those (in m) redraw only the map and the coordinates, not the whole bottom screen */
     b = mix(mix(b, (uint32_t)map_mode()), (uint32_t)A.zoom_on);
-    m = mix(mix(m, map_gen), ((A.sim.pl.yaw + 1024) >> 11));
+    m = mix(mix(m, map_gen), ((YOU.pl.yaw + 1024) >> 11));
     for (i = 0; i < grave_n; i++) m = mix(m, (uint32_t)(grave_at[i][0] * 31 + grave_at[i][2]));   /* 2.0 */
-    if (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK) b = mix(b, (uint32_t)dial_angle(sim_held(&A.sim)) >> 10);   /* 0.8 */
+    if (sim_held(&YOU) == I_COMPASS || sim_held(&YOU) == I_CLOCK) b = mix(b, (uint32_t)dial_angle(sim_held(&YOU)) >> 10);   /* 0.8 */
     if (holding_map()) {                                /* 0.8.3: the held map redraws when it learns something */
         const MapData *hm = held_map();
         b = mix(mix(b, held_map_id()), hm ? hm->rev : 0);
     }
-    m = mix(mix(mix(m, (uint32_t)fx_floor(A.sim.pl.x)), (uint32_t)fx_floor(A.sim.pl.y)), (uint32_t)fx_floor(A.sim.pl.z));
-    for (i = 0; i < ARMOR_N; i++) b = mix(mix(b, A.sim.armor[i].item), A.sim.armor[i].used);
+    m = mix(mix(mix(m, (uint32_t)fx_floor(YOU.pl.x)), (uint32_t)fx_floor(YOU.pl.y)), (uint32_t)fx_floor(YOU.pl.z));
+    for (i = 0; i < ARMOR_N; i++) b = mix(mix(b, YOU.armor[i].item), YOU.armor[i].used);
     if (!A.p.is_ds || holding_map() || A.old_way) b = mix(b, m);   /* a held map shows where you are on it */
     A.dirty = (fresh || !A.p.is_ds || t != A.top_sig ? 1 : 0) | (fresh || !A.p.is_ds || b != A.bot_sig ? 2 : 0);
     if (!(A.dirty & 2) && m != A.map_sig) A.dirty |= 2 | 8;     /* 8: only the map and the coordinates changed */
@@ -2826,12 +2827,12 @@ static void toast_draw(Canvas *c, int y)
 static void draw_face(Canvas *c, int x, int y, int s);
 static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 {
-    int old_sel = A.sim.inv.sel, cx, cz, open_menu = 0, open_craft = 0, fresh = A.shown_state != ST_GAME;
+    int old_sel = YOU.inv.sel, cx, cz, open_menu = 0, open_craft = 0, fresh = A.shown_state != ST_GAME;
     char buf[64];
 
     A.ms_total = (int)(((unsigned)A.ms_total + (unsigned)ms) & 0x3FFFFFFFu);   /* 0.9: the falling rain's clock */
     A.zoomed = A.p.is_ds ? A.zoom_on : (in->held & K_ZOOM) != 0;   /* 0.7.5: hold C on the PC; a button on the DSi */
-    A.spy = A.sim.inv.s[A.sim.inv.sel].item == I_SPYGLASS && (in->held & K_PLACE) != 0;   /* 1.3: twice the Zoom button's reach */
+    A.spy = YOU.inv.s[YOU.inv.sel].item == I_SPYGLASS && (in->held & K_PLACE) != 0;   /* 1.3: twice the Zoom button's reach */
     if (A.spy) A.zoomed = 1;
     if (A.p.is_ds) {                                    /* bottom screen */
         /* stylus: tap a slot, or drag anywhere above the hotbar to look */
@@ -2840,7 +2841,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
                 A.dragging = in->ptr_y > 28 && in->ptr_y < HOT_Y;   /* 0.9.2: from just under the buttons (was 32) */
                 if (in->ptr_y >= HOT_Y && in->ptr_x >= hot_x(bot)
                     && in->ptr_x < hot_x(bot) + HOTBAR_N * 20)
-                    A.sim.inv.sel = (uint8_t)((in->ptr_x - hot_x(bot)) / 20);
+                    YOU.inv.sel = (uint8_t)((in->ptr_x - hot_x(bot)) / 20);
             } else if (A.dragging) {
                 turn((in->ptr_x - A.drag_x) * 3, (in->ptr_y - A.drag_y) * 3);
             }
@@ -2848,7 +2849,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
             A.drag_y = in->ptr_y;
         }
         /* 0.7.5: a tap on the map (not a drag to look) changes it: small, large, off */
-        if (A.released && A.map != 2 && !holding_map() && !IN_NETHER(fx_floor(A.sim.pl.x))
+        if (A.released && A.map != 2 && !holding_map() && !IN_NETHER(fx_floor(YOU.pl.x))
             && inside(A.press_x, A.press_y, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h())
             && A.last_x - A.press_x < 4 && A.press_x - A.last_x < 4 && A.last_y - A.press_y < 4 && A.press_y - A.last_y < 4) {
             A.map = (A.map + 1) % 3;
@@ -2864,11 +2865,11 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     }
     if (in->pressed & K_DROP) A.drop_latch = 1;          /* 0.9.2: thrown on the next tick */
 
-    if (in->pressed & K_NEXT) A.sim.inv.sel = (uint8_t)((A.sim.inv.sel + 1) % HOTBAR_N);
-    if (in->pressed & K_PREV) A.sim.inv.sel = (uint8_t)((A.sim.inv.sel + HOTBAR_N - 1) % HOTBAR_N);
-    if (in->wheel) A.sim.inv.sel = (uint8_t)((A.sim.inv.sel + HOTBAR_N - (in->wheel > 0 ? 1 : -1)) % HOTBAR_N);
-    if (in->slot >= 1 && in->slot <= HOTBAR_N) A.sim.inv.sel = (uint8_t)(in->slot - 1);
-    if (old_sel != A.sim.inv.sel && !A.p.is_ds) toast(item_name(sim_held(&A.sim)));
+    if (in->pressed & K_NEXT) YOU.inv.sel = (uint8_t)((YOU.inv.sel + 1) % HOTBAR_N);
+    if (in->pressed & K_PREV) YOU.inv.sel = (uint8_t)((YOU.inv.sel + HOTBAR_N - 1) % HOTBAR_N);
+    if (in->wheel) YOU.inv.sel = (uint8_t)((YOU.inv.sel + HOTBAR_N - (in->wheel > 0 ? 1 : -1)) % HOTBAR_N);
+    if (in->slot >= 1 && in->slot <= HOTBAR_N) YOU.inv.sel = (uint8_t)(in->slot - 1);
+    if (old_sel != YOU.inv.sel && !A.p.is_ds) toast(item_name(sim_held(&YOU)));
     /* presses are kept until the next tick, so a quick click is never lost between two ticks */
     if (A.p.is_ds) {                                    /* 0.9.4: SELECT with the d-pad's up sprints; SELECT alone, let go, flies */
         if (in->held & K_FLY) { if (in->held & K_UP) A.sel_combo = 1; }
@@ -2897,20 +2898,20 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     body_frame(&A.sim, ms);
     pose_frame(&A.sim, ms);
 
-    cx = floor_shift(fx_floor(A.sim.pl.x), 4);
-    cz = floor_shift(fx_floor(A.sim.pl.z), 4);
+    cx = floor_shift(fx_floor(YOU.pl.x), 4);
+    cz = floor_shift(fx_floor(YOU.pl.z), 4);
     {   /* 1.9: flying fast on the DSi, the land loads a column further ahead (and keeps one less behind), so a hilly
          * stretch has twice the time to be made before the game needs it. Back to the middle a second and a half after */
         static fx32 lx, lz;
         static int32_t svx, svz;
         static int ahead_ms;
         static int8_t ax, az;
-        int32_t dx = A.sim.pl.x - lx, dz = A.sim.pl.z - lz, sp;
-        lx = A.sim.pl.x; lz = A.sim.pl.z;
+        int32_t dx = YOU.pl.x - lx, dz = YOU.pl.z - lz, sp;
+        lx = YOU.pl.x; lz = YOU.pl.z;
         if (dx > FXI(4) || dx < -FXI(4) || dz > FXI(4) || dz < -FXI(4) || ms <= 0) dx = dz = 0;   /* a jump to a new place */
         else { svx = (svx * 3 + dx * 1000 / ms) / 4; svz = (svz * 3 + dz * 1000 / ms) / 4; }   /* blocks a second */
         sp = (svx < 0 ? -svx : svx) + (svz < 0 ? -svz : svz);
-        if (A.p.is_ds && !A.old_way && A.sim.pl.flying && sp >= FXI(7)) {
+        if (A.p.is_ds && !A.old_way && YOU.pl.flying && sp >= FXI(7)) {
             ax = (int8_t)((svx < 0 ? -svx : svx) * 5 >= sp * 2 ? (svx > 0 ? 1 : -1) : 0);
             az = (int8_t)((svz < 0 ? -svz : svz) * 5 >= sp * 2 ? (svz > 0 ? 1 : -1) : 0);
             ahead_ms = 1500;
@@ -2920,7 +2921,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         cx += ax; cz += az;
     }
     world_set_center(&A.w, cx, cz);
-    world_set_eye(&A.w, fx_floor(A.sim.pl.y));       /* 1.6.5 */
+    world_set_eye(&A.w, fx_floor(YOU.pl.y));       /* 1.6.5 */
     PROF_REST(P_KEEP, stream_and_mesh());
     if (map_mode() != 2 && !holding_map()) PROF(P_SCREENS, map_update(A.p.is_ds ? 4 : 4, A.p.is_ds ? 1 : 6));   /* 0.7.5; 0.8.3: a held map keeps its own picture */
 
@@ -2937,7 +2938,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
          * so after a minute it waits until you have stood still for a second, and at most three minutes. As 1.8: a minute */
         static int32_t lx, ly, lz;
         static uint16_t lyaw;
-        const Player *pl = &A.sim.pl;
+        const Player *pl = &YOU.pl;
         if (pl->x == lx && pl->y == ly && pl->z == lz && pl->yaw == lyaw) A.still_ms += ms;
         else A.still_ms = 0;
         lx = pl->x; ly = pl->y; lz = pl->z; lyaw = pl->yaw;
@@ -2947,7 +2948,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         int saved; PROF(P_SAVE, saved = checkpoint_by(!A.p.is_ds || A.old_way)); if (saved) toast("Saved");
     }
 
-    A.asleep = A.sim.sleeping != 0;                     /* 1.9.8 */
+    A.asleep = YOU.sleeping != 0;                     /* 1.9.8 */
     if (A.asleep) A.wake_ms = WAKE_MS;
     else { A.sky_y = NO_TOP; if (A.wake_ms > 0) A.wake_ms -= ms; }
     prof_screens0 = prof_clock ? prof_clock() : 0;
@@ -2962,9 +2963,9 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         if (whole ? button(bot, 194, 6, 56, 22, "Items") : button_hit(194, 6, 56, 22)) open_craft = 1;
         A.focus = -1;
         if (A.dirty & 2) {
-            snprintf(buf, sizeof(buf), "%d %d", (int)fx_floor(A.sim.pl.x), (int)fx_floor(A.sim.pl.z));
+            snprintf(buf, sizeof(buf), "%d %d", (int)fx_floor(YOU.pl.x), (int)fx_floor(YOU.pl.z));
             text(bot, 113, 8, buf, COL(26, 28, 30), 1);          /* where you are, x and z, */
-            snprintf(buf, sizeof(buf), "Y %d  %s", (int)fx_floor(A.sim.pl.y), facing());
+            snprintf(buf, sizeof(buf), "Y %d  %s", (int)fx_floor(YOU.pl.y), facing());
             text(bot, 113, 18, buf, COL(26, 28, 30), 1);         /* then height and facing */
             if (!whole) {                               /* 1.9: only the map, and the coordinates above */
                 if (map_mode() != 2) draw_map(bot, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h(), map_mode() == 1 ? 2 : 1);
@@ -2974,19 +2975,19 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
                 centred(bot, 96, "X / Y change slot", COL(16, 18, 20), 1);
                 centred(bot, 110, A.save.meta.creative ? "SELECT fly   B sink" : "A jump   START pause", COL(16, 18, 20), 1);
                 centred(bot, 120, "Up twice or SELECT+Up: sprint", COL(16, 18, 20), 1);   /* 0.9.4 */
-                centred(bot, 130, item_name(sim_held(&A.sim)), COL(31, 31, 22), 1);
+                centred(bot, 130, item_name(sim_held(&YOU)), COL(31, 31, 22), 1);
                 uses_text(buf, sizeof(buf));
                 if (buf[0]) centred(bot, 146, buf, COL(22, 26, 22), 1);
             } else {
                 if (holding_map()) draw_held_map(bot, (bot->w - MAP_W) / 2, 40);   /* 0.8.3 */
                 else draw_map(bot, DS_MAP_X, DS_MAP_Y, ds_map_w(), ds_map_h(), map_mode() == 1 ? 2 : 1);
                 if (map_mode() == 0) {                       /* beside the small map: what you hold and what you wear */
-                    snprintf(buf, sizeof(buf), "%.21s", item_name(sim_held(&A.sim)));
+                    snprintf(buf, sizeof(buf), "%.21s", item_name(sim_held(&YOU)));
                     text(bot, 124, 36, buf, COL(31, 31, 22), 1);
                     if (app_uses_line(buf, sizeof(buf))) text(bot, 124, 48, buf, COL(22, 26, 22), 1);   /* "left: 120/250" */
                     if (!A.sim.creative) {
-                        snprintf(buf, sizeof(buf), "Armor: %d", sim_armor(&A.sim));
-                        if (sim_armor(&A.sim)) text(bot, 124, 66, buf, COL(24, 24, 26), 1);
+                        snprintf(buf, sizeof(buf), "Armor: %d", sim_armor(&YOU));
+                        if (sim_armor(&YOU)) text(bot, 124, 66, buf, COL(24, 24, 26), 1);
                         draw_wear(bot, 124, 78);
                     }
                     text(bot, 124, 134, "Tap map: bigger", COL(14, 16, 18), 1);
@@ -3004,7 +3005,7 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
         if (buf[0]) centred(top, A.sim.creative ? HOT_Y - 12 : HOT_Y - 29, buf, COL(26, 30, 26), 1);   /* 0.7.6: above the hearts */
     }
 
-    if (A.sim.frost) draw_frost(top, A.sim.frost);      /* 1.7.6 */
+    if (YOU.frost) draw_frost(top, YOU.frost);      /* 1.7.6 */
     if (A.asleep && !A.p.is_ds) memset(top->px, 0, (size_t)top->w * top->h * 2);   /* 1.9.8: only the sky (app_scene) */
     /* crosshair and status */
     if (!A.asleep && A.cam != VIEW_FRONT) {
@@ -3033,22 +3034,22 @@ static void game_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
     if (!A.p.is_ds) bars_step(ms);
     if ((A.dirty & 1) && !A.asleep) draw_status(top);
     if ((A.dirty & 2) && !(A.dirty & 8) && (!A.asleep || A.p.is_ds)) draw_hotbar(bot);
-    if ((A.dirty & 2) && !(A.dirty & 8) && (!A.asleep || A.p.is_ds) && (sim_held(&A.sim) == I_COMPASS || sim_held(&A.sim) == I_CLOCK))   /* 0.8: its dial, beside the hotbar */
-        draw_dial(bot, hot_x(bot) + HOTBAR_N * 20 + 4, HOT_Y + 1, sim_held(&A.sim));
+    if ((A.dirty & 2) && !(A.dirty & 8) && (!A.asleep || A.p.is_ds) && (sim_held(&YOU) == I_COMPASS || sim_held(&YOU) == I_CLOCK))   /* 0.8: its dial, beside the hotbar */
+        draw_dial(bot, hot_x(bot) + HOTBAR_N * 20 + 4, HOT_Y + 1, sim_held(&YOU));
     if (prof_clock) prof_us[P_SCREENS] += prof_clock() - prof_screens0;
 
     if (in->pressed & K_PAUSE) open_menu = 1;
     if (in->pressed & K_CRAFT) open_craft = 1;
-    if (A.sim.open != OPEN_NONE) open_craft = 1;          /* placed on a table, chest or furnace */
-    if (A.sim.open == OPEN_CHEST && !open_menu && !(in->pressed & K_CRAFT) && move_lid_opening() && (A.lid_ms += ms) < 400)
+    if (YOU.open != OPEN_NONE) open_craft = 1;          /* placed on a table, chest or furnace */
+    if (YOU.open == OPEN_CHEST && !open_menu && !(in->pressed & K_CRAFT) && move_lid_opening() && (A.lid_ms += ms) < 400)
         return;                                         /* 1.9.8: the lid goes up first */
     A.lid_ms = 0;
     if (isle_leave()) return;                           /* 1.9.9 */
-    if (A.sim.open == OPEN_SIGN) { open_craft = 0; open_menu = 0; set_state(ST_SIGN); return; }   /* 0.8: a sign to write on */
+    if (YOU.open == OPEN_SIGN) { open_craft = 0; open_menu = 0; set_state(ST_SIGN); return; }   /* 0.8: a sign to write on */
     if (open_menu) { checkpoint(); set_state(ST_PAUSE); }
     else if (open_craft) {
-        if (A.sim.open == OPEN_NONE) earn(ACH_INVENTORY);   /* 0.9.3: the inventory itself, as in Beta */
-        A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel;
+        if (YOU.open == OPEN_NONE) earn(ACH_INVENTORY);   /* 0.9.3: the inventory itself, as in Beta */
+        A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = YOU.inv.sel;
     }
 }
 
@@ -3078,9 +3079,9 @@ static const uint8_t MODE_OP[3] = { OP_MOVE, OP_HALF, OP_MOVE1 };   /* the move 
 static int rb_here(int r)
 {
     int t = RECIPES[r].table;                       /* 1.4.1: 2 is a stonecutter's, and only there */
-    return !t || (t == 1 ? A.sim.open == OPEN_TABLE : A.sim.open == OPEN_STONECUTTER);
+    return !t || (t == 1 ? YOU.open == OPEN_TABLE : YOU.open == OPEN_STONECUTTER);
 }
-#define AT_BENCH() (A.sim.open == OPEN_TABLE || A.sim.open == OPEN_STONECUTTER)   /* 1.4.1: both show the crafting screen */
+#define AT_BENCH() (YOU.open == OPEN_TABLE || YOU.open == OPEN_STONECUTTER)   /* 1.4.1: both show the crafting screen */
 
 /* does the item's name hold the search text (already lower case)? */
 static int name_has(item_t it, const char *q)
@@ -3148,7 +3149,7 @@ static void worn(uint8_t wear[4])
 {
     int i;
     for (i = 0; i < ARMOR_N; i++) {
-        const Slot *k = &A.sim.armor[i];
+        const Slot *k = &YOU.armor[i];
         wear[i] = (uint8_t)(k->count ? skin_gear(k->item, copper_stage(k)) + 1 : 0);
     }
 }
@@ -3169,8 +3170,8 @@ static void craft_all(int r)
 {
     const Recipe *k = &RECIPES[r];
     int i;
-    for (i = 0; i < 64 && can_craft(&A.sim.inv, r); i++) {
-        Inventory t = A.sim.inv;
+    for (i = 0; i < 64 && can_craft(&YOU.inv, r); i++) {
+        Inventory t = YOU.inv;
         craft_take(&t, r);
         if (i && slots_add(t.s, INV_N, k->out, k->nout)) break;
         screen_tick(0, 0, 0, r + 1);
@@ -3183,11 +3184,11 @@ static int move_target(const Slot *a, const int *to, int nto)
     const ItemInfo *t = item_info(a->item);
     int i;
     for (i = 0; i < nto; i++) {
-        const Slot *b = sim_slot(&A.sim, to[i]);
+        const Slot *b = sim_slot(&A.sim, &YOU, to[i]);
         if (b && b->count && b->item == a->item && b->count < t->stack) return to[i];
     }
     for (i = 0; i < nto; i++) {
-        const Slot *b = sim_slot(&A.sim, to[i]);
+        const Slot *b = sim_slot(&A.sim, &YOU, to[i]);
         if (b && !b->count) return to[i];
     }
     return -1;
@@ -3199,7 +3200,7 @@ static void move_all(const int *from, int nfrom, const int *to, int nto)
     int i, k;
     for (i = 0; i < nfrom; i++)
         for (k = 0; k < 4; k++) {
-            Slot *a = sim_slot(&A.sim, from[i]);
+            Slot *a = sim_slot(&A.sim, &YOU, from[i]);
             int before, dst;
             if (!a || !a->count || !item_info(a->item)) break;
             if ((dst = move_target(a, to, nto)) < 0) break;
@@ -3346,16 +3347,16 @@ static struct { item_t it[256]; int n; } ready;
 
 static void recipes_look(void)
 {
-    uint32_t h = 2166136261u ^ (uint32_t)(A.sim.open == OPEN_TABLE) ^ (uint32_t)(A.sim.open == OPEN_STONECUTTER) << 1;
+    uint32_t h = 2166136261u ^ (uint32_t)(YOU.open == OPEN_TABLE) ^ (uint32_t)(YOU.open == OPEN_STONECUTTER) << 1;
     int i, k, r;
-    for (i = 0; i < INV_N; i++) h = (h ^ (A.sim.inv.s[i].count ? (uint32_t)A.sim.inv.s[i].item << 8 | A.sim.inv.s[i].count : 0)) * 16777619u;
+    for (i = 0; i < INV_N; i++) h = (h ^ (YOU.inv.s[i].count ? (uint32_t)YOU.inv.s[i].item << 8 | YOU.inv.s[i].count : 0)) * 16777619u;
     if (!h) h = 1;
     if (h != rcp.sig) {
         memset(&rcp, 0, sizeof(rcp));
         rcp.sig = h;
         for (r = 0; r < RECIPE_N; r++) {
             item_t o = RECIPES[r].out;
-            int can = !rb_here(r) ? 0 : can_craft(&A.sim.inv, r) ? 2 : 1;
+            int can = !rb_here(r) ? 0 : can_craft(&YOU.inv, r) ? 2 : 1;
             if (RECIPES[r].in[0] == B_FIRE) continue;    /* chain armor: fire can't be held */
             if (!rcp.best[o] || can > rcp.can[o]) { rcp.best[o] = (uint16_t)(r + 1); rcp.can[o] = (uint8_t)can; }
         }
@@ -3444,7 +3445,7 @@ static void slot_look(Canvas *c, int x, int y, int sz, const Slot *k, uint16_t c
 /* one of your slots: tap a stack, then where it goes; or drag it */
 static void bag_slot(Canvas *c, int x, int y, int sz, int n)
 {
-    Slot *k = sim_slot(&A.sim, n);
+    Slot *k = sim_slot(&A.sim, &YOU, n);
     int on, hit;
     slot_size = sz;
     if (A.slot_n < SLOT_RECS) {
@@ -3480,7 +3481,7 @@ static int repair_slot(item_t it)
     int i, best = -1, most = 0;
     if (!repair_info(it, &mat)) return -1;
     for (i = 0; i < INV_N + ARMOR_N; i++) {
-        const Slot *k = i < INV_N ? &A.sim.inv.s[i] : &A.sim.armor[i - INV_N];
+        const Slot *k = i < INV_N ? &YOU.inv.s[i] : &YOU.armor[i - INV_N];
         if (k->count && k->item == it && k->used > most) { most = k->used; best = i; }
     }
     return best;
@@ -3488,11 +3489,11 @@ static int repair_slot(item_t it)
 static void repair_button(Canvas *c, int x, int y, int w, int h, item_t it)
 {
     item_t mat = 0;
-    int n = repair_slot(it), cost = repair_info(it, &mat), have = repair_count(&A.sim.inv, mat);
+    int n = repair_slot(it), cost = repair_info(it, &mat), have = repair_count(&YOU.inv, mat);
     char b[40];
     if (n < 0) return;
     snprintf(b, sizeof(b), w > 60 ? "Repair (%d %.9s)" : "Repair", cost, item_name(mat));
-    if (button_lit(c, x, y, w, h, b, have > 0 && A.sim.open == OPEN_TABLE) && have > 0 && A.sim.open == OPEN_TABLE)
+    if (button_lit(c, x, y, w, h, b, have > 0 && YOU.open == OPEN_TABLE) && have > 0 && YOU.open == OPEN_TABLE)
         screen_tick(0, 0, 0, RECIPE_N + n + 1);
 }
 
@@ -3508,10 +3509,10 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
         return;
     }
     k = &RECIPES[r];
-    here = rb_here(r); ok = here && can_craft(&A.sim.inv, r);
+    here = rb_here(r); ok = here && can_craft(&YOU.inv, r);
     for (i = 0; i < RECIPE_N; i++) alts += RECIPES[i].out == k->out && RECIPES[i].in[0] != B_FIRE;
     while (nin < RECIPE_IN && k->n[nin]) nin++;
-    for (most = 99, i = 0; i < nin; i++) { int m = craft_count(&A.sim.inv, r, i) / k->n[i]; if (m < most) most = m; }
+    for (most = 99, i = 0; i < nin; i++) { int m = craft_count(&YOU.inv, r, i) / k->n[i]; if (m < most) most = m; }
     if (wide) {
         int yy, bh = 20;
         slot_look(c, x + 5, y + 5, 21, &(Slot){ .item = k->out, .count = 1 }, TILE, 0, 0);
@@ -3519,7 +3520,7 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
         food_tag(c, x + 29 + (k->nout > 1 ? 54 : 0), yy, x + w, k->out);   /* 2.0 */
         if (k->nout > 1) { snprintf(b, sizeof(b), "Makes %d", k->nout); text(c, x + 29, yy, b, SOFT, 1); }
         for (i = 0; i < nin; i++) {
-            int have = craft_count(&A.sim.inv, r, i), on, iy = y + 36 + i * 22;
+            int have = craft_count(&YOU.inv, r, i), on, iy = y + 36 + i * 22;
             if (hit_area(x + 4, iy, w - 8, 21, &on) && recipe_for(k->in[i]) >= 0) V.shown = k->in[i];
             fill(c, x + 4, iy, w - 8, 21, on ? COL(12, 12, 14) : COL(7, 7, 9));
             item_icon_at(c, x + 6, iy + 2, k->in[i], 0);
@@ -3529,7 +3530,7 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
             text(c, x + 25, iy + 10, b, have >= k->n[i] ? GOOD : BAD, 1);
         }
         if (alts > 1 && nin < 4 && button(c, x + 4, y + h - 2 * bh - 24, w - 8, 18, "Other way")) A.rb_sel = other_way(r);
-        if (A.sim.open == OPEN_TABLE) repair_button(c, x + 4, y + h - 2 * bh - (alts > 1 && nin < 4 ? 44 : 24), w - 8, 18, k->out);   /* 1.6.4 */
+        if (YOU.open == OPEN_TABLE) repair_button(c, x + 4, y + h - 2 * bh - (alts > 1 && nin < 4 ? 44 : 24), w - 8, 18, k->out);   /* 1.6.4 */
         if (!here) para(c, x + 6, y + h - 26, w - 8, RECIPES[r].table == 2 ? "Needs a stonecutter" : "Needs a crafting table", COL(31, 24, 10));
         else {
             if (button_lit(c, x + 4, y + h - 2 * bh - 4, w - 8, bh, ok ? "Make 1" : "Need more", ok) && ok) screen_tick(0, 0, 0, r + 1);
@@ -3542,7 +3543,7 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
         text(c, x + 5, y + 3, b, INK, 1);
         food_tag(c, x + 11 + text_w(b, 1), y + 3, bx, k->out);   /* 2.0 */
         for (i = 0; i < nin; i++) {
-            int have = craft_count(&A.sim.inv, r, i), on, ix = x + 5 + i * 34;
+            int have = craft_count(&YOU.inv, r, i), on, ix = x + 5 + i * 34;
             if (hit_area(ix - 1, y + 14, 33, h - 14, &on) && recipe_for(k->in[i]) >= 0) V.shown = k->in[i];
             if (on) fill(c, ix - 1, y + 14, 33, h - 15, COL(9, 9, 11));
             item_icon_at(c, ix + 7, y + 15, k->in[i], 0);
@@ -3554,7 +3555,7 @@ static void craft_panel(Canvas *c, int x, int y, int w, int h)
         else {
             if (button_lit(c, bx, y + 2, 64, 20, ok ? "Make 1" : "Need more", ok) && ok) screen_tick(0, 0, 0, r + 1);
             snprintf(b, sizeof(b), most > 1 ? "All %d" : "All", most * k->nout);
-            if (A.sim.open == OPEN_TABLE && repair_slot(k->out) >= 0) repair_button(c, bx, y + 23, 64, 20, k->out);   /* 1.6.4: in the place of All */
+            if (YOU.open == OPEN_TABLE && repair_slot(k->out) >= 0) repair_button(c, bx, y + 23, 64, 20, k->out);   /* 1.6.4: in the place of All */
             else if (button(c, bx, y + 23, 64, 20, b) && ok) craft_all(r);
         }
     }
@@ -3603,7 +3604,7 @@ static void item_grid(const Input *in, Canvas *c, int x, int y, int cols, int vi
         if (!hit) continue;
         sound_click();
         if (creative) { screen_tick(OP_PICK, it & 255, it >> 8, 0); A.pick = -1; }
-        else if ((A.in->pressed & K_OK ? was : V.at_press) == it && rb_here(r) && can_craft(&A.sim.inv, r)) {
+        else if ((A.in->pressed & K_OK ? was : V.at_press) == it && rb_here(r) && can_craft(&YOU.inv, r)) {
             if (A.in->held & K_SNEAK) craft_all(r); else screen_tick(0, 0, 0, r + 1);   /* its needs were showing: make one, or all with Shift */
         }
     }
@@ -3630,15 +3631,15 @@ static int inv_screen(const Input *in, Canvas *bot)
     static const char *const MODES[3] = { "All", "Half", "One" };
     char buf[96];
     int w = page_w(bot), x, i, close = 0, creative = A.sim.creative, y = 25, wide, r;
-    int chest = A.sim.open == OPEN_CHEST, furnace = A.sim.open == OPEN_FURNACE, disp = A.sim.open == OPEN_DISPENSER;
+    int chest = YOU.open == OPEN_CHEST, furnace = YOU.open == OPEN_FURNACE, disp = YOU.open == OPEN_DISPENSER;
     int box = chest || furnace || disp, has_search;
-    int cart = chest && A.sim.open_y == CART_ENT_Y && A.sim.open_z == CART_ENT_Z;
+    int cart = chest && YOU.open_y == CART_ENT_Y && YOU.open_z == CART_ENT_Z;
     int *tab = AT_BENCH() ? &V.bag_table : &V.bag;   /* a table opens on Craft; your own items on the tab you left */
     if (box) w = 252;
     x = (bot->w - w) / 2; r = x + w; wide = w >= 320;
     if (!A.prev_nbtn) {                                   /* just opened: Craft shows the wood you carry (1.5 sweep) */
         V.at = -1; V.bag_table = 0; V.fresh = 1; ready.n = 0; V.shown = V.at_press = 0;
-        if (wood_of_item(sim_held(&A.sim)) >= 0) V.wood = wood_of_item(sim_held(&A.sim));
+        if (wood_of_item(sim_held(&YOU)) >= 0) V.wood = wood_of_item(sim_held(&YOU));
     }
     recipes_look();
     if (in->ptr_down && !A.was_down) V.at_press = V.shown;
@@ -3654,7 +3655,7 @@ static int inv_screen(const Input *in, Canvas *bot)
         V.scroll = 0; A.search[0] = 0; V.shown = 0; V.fresh = 1;
         if (V.grp == G_READY) ready_again();
     }
-    if (chest && A.sim.open_pair && (in->pressed & (K_NEXT | K_PREV))) A.page = !A.page;
+    if (chest && YOU.open_pair && (in->pressed & (K_NEXT | K_PREV))) A.page = !A.page;
     if (A.typing) {
         size_t len = strlen(A.search);
         if (in->pressed & K_PAUSE) A.typing = 0;
@@ -3669,13 +3670,13 @@ static int inv_screen(const Input *in, Canvas *bot)
     /* the top line: the two tabs, the search field, close */
     if (!box) {
         if (button_lit(bot, x, 3, 48, 18, creative ? "Create" : "Craft", !*tab)) { *tab = 0; ready_again(); V.fresh = 1; }
-        if (button_lit(bot, x + 50, 3, 36, 18, "Bag", *tab)) { *tab = 1; ready_again(); A.focus_want = A.sim.inv.sel; }
+        if (button_lit(bot, x + 50, 3, 36, 18, "Bag", *tab)) { *tab = 1; ready_again(); A.focus_want = YOU.inv.sel; }
         if (has_search && !*tab && field(bot, x + 90, 3, w - 114, 18, A.typing || A.search[0] ? A.search : "Search", A.typing)) A.typing = 1;
         if (A.toast_ms > 0 && !A.p.is_ds && !A.typing) {  /* a message (an achievement) lies over the field for a moment */
             snprintf(buf, sizeof(buf), "%.*s", (w - 124) / 6, A.toast);
             label_at(bot, x + 96, 7, buf, COL(31, 31, 22));
         }
-    } else label_at(bot, x + 5, 7, cart ? "Minecart with Chest" : chest && A.sim.open_pair ? "Large chest" : chest ? "Chest" : furnace ? "Furnace" : "Dispenser", INK);
+    } else label_at(bot, x + 5, 7, cart ? "Minecart with Chest" : chest && YOU.open_pair ? "Large chest" : chest ? "Chest" : furnace ? "Furnace" : "Dispenser", INK);
     if (button(bot, r - 22, 3, 22, 18, "X")) close = 1;
 
     if (!box && !*tab) {
@@ -3693,14 +3694,14 @@ static int inv_screen(const Input *in, Canvas *bot)
             fill(bot, gx - 2, y - 2, r - gx + 2, vis * sz + 3, PANEL);
             item_grid(in, bot, gx, y, cols, vis, sz);
             fill(bot, gx - 2, sy, r - gx + 2, 192 - sy, PANEL);
-            nm = V.over ? item_name((item_t)V.over) : item_name(sim_held(&A.sim));
+            nm = V.over ? item_name((item_t)V.over) : item_name(sim_held(&YOU));
             text(bot, gx + 3, sy + (wide ? 0 : 4), nm, V.over ? INK : SOFT, 1);
-            food_tag(bot, gx + 9 + text_w(nm, 1), sy + (wide ? 0 : 4), r, V.over ? (item_t)V.over : sim_held(&A.sim));
+            food_tag(bot, gx + 9 + text_w(nm, 1), sy + (wide ? 0 : 4), r, V.over ? (item_t)V.over : sim_held(&YOU));
             hx = gx + 3 + (r - gx - 5 - 9 * hs) / 2;
             for (i = 0; i < HOTBAR_N; i++) {
-                int on, hit = hit_area(hx + i * hs, hy - 1, hs, 21, &on), sel = i == A.sim.inv.sel;
-                if (hit) A.sim.inv.sel = (uint8_t)i;
-                slot_look(bot, hx + i * hs, hy, hs, &A.sim.inv.s[i], sel ? COL(9, 20, 8) : on ? COL(14, 14, 16) : TILE, sel, 0);
+                int on, hit = hit_area(hx + i * hs, hy - 1, hs, 21, &on), sel = i == YOU.inv.sel;
+                if (hit) YOU.inv.sel = (uint8_t)i;
+                slot_look(bot, hx + i * hs, hy, hs, &YOU.inv.s[i], sel ? COL(9, 20, 8) : on ? COL(14, 14, 16) : TILE, sel, 0);
             }
         } else if (wide) {
             item_grid(in, bot, gx, y, 9, 8, sz);
@@ -3718,7 +3719,7 @@ static int inv_screen(const Input *in, Canvas *bot)
             int px = ax + sz + 6;
             fill(bot, px, y - 2, r - px, 4 * sz + 8, PANEL);
             draw_player(bot, px + (r - px) / 2 - 16, y + 4, 2);
-            if (!creative) { snprintf(buf, sizeof(buf), "Armor %d", sim_armor(&A.sim)); text(bot, px + (r - px - text_w(buf, 1)) / 2, y + 76, buf, SOFT, 1); }
+            if (!creative) { snprintf(buf, sizeof(buf), "Armor %d", sim_armor(&YOU)); text(bot, px + (r - px - text_w(buf, 1)) / 2, y + 76, buf, SOFT, 1); }
         }
         label_at(bot, x + 4, by + 4, "Move", SOFT);
         A.mode = choose(bot, x + 36, x + 36 + (wide ? 120 : 102), by, 18, MODES, 3, A.mode);
@@ -3746,7 +3747,7 @@ static int inv_screen(const Input *in, Canvas *bot)
         }
         /* the name of what the pointer or the stylus is on */
         {
-            Slot *pk = A.pick >= 0 ? sim_slot(&A.sim, A.pick) : NULL;
+            Slot *pk = A.pick >= 0 ? sim_slot(&A.sim, &YOU, A.pick) : NULL;
             const char *nm = pk && pk->count ? item_name(pk->item) : V.over ? item_name((item_t)V.over) : "";
             if (A.toast_ms <= 0 || A.p.is_ds) {
                 item_t fd = pk && pk->count ? pk->item : (item_t)V.over;
@@ -3760,7 +3761,7 @@ static int inv_screen(const Input *in, Canvas *bot)
         for (i = 0; i < INV_N; i++) inv[i] = i < INV_N - HOTBAR_N ? HOTBAR_N + i : i - (INV_N - HOTBAR_N);
         fill(bot, x, y - 2, 9 * sz + 4, h, PANEL);
         if (chest) {
-            nbox = A.sim.open_pair ? 2 * CHEST_N : CHEST_N;
+            nbox = YOU.open_pair ? 2 * CHEST_N : CHEST_N;
             if (nbox == CHEST_N || A.page > 1) A.page = 0;
             half = A.page * CHEST_N;
             for (i = 0; i < CHEST_N; i++) bag_slot(bot, x + 2 + i % 9 * sz, y + i / 9 * sz, sz, SLOT_C + half + i);
@@ -3768,7 +3769,7 @@ static int inv_screen(const Input *in, Canvas *bot)
             nbox = DISPENSER_N;
             for (i = 0; i < nbox; i++) bag_slot(bot, x + 62 + i % 3 * sz, y + i / 3 * sz, sz, SLOT_C + i);
         } else {
-            BlockEnt *e = sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z);
+            BlockEnt *e = sim_ent(&A.sim, YOU.open_x, YOU.open_y, YOU.open_z);
             int f = e && e->burn_max ? 14 * e->burn / e->burn_max : 0, a = e ? 48 * e->cook / COOK_TICKS : 0, k;
             text(bot, x + 14, y + 5, "Cook", SOFT, 1); text(bot, x + 14, y + 44, "Fuel", SOFT, 1);
             bag_slot(bot, x + 44, y, sz, SLOT_C + FURN_IN);
@@ -3790,14 +3791,14 @@ static int inv_screen(const Input *in, Canvas *bot)
         A.mode = choose(bot, bx, r, y + 112, 18, MODES, 3, A.mode);
         if (button(bot, bx, y + 132, bw, 18, "Throw") && A.pick >= 0) { screen_tick(OP_DROP, A.pick, 0, 0); A.pick = -1; }
         if (nbox > CHEST_N && button(bot, bx, y + 90, bw, 18, A.page ? "2 of 2" : "1 of 2")) A.page = !A.page;
-        { Slot *pk = A.pick >= 0 ? sim_slot(&A.sim, A.pick) : NULL;
+        { Slot *pk = A.pick >= 0 ? sim_slot(&A.sim, &YOU, A.pick) : NULL;
           const char *nm = pk && pk->count ? item_name(pk->item) : V.over ? item_name((item_t)V.over) : "";
           label_at(bot, x + 132, 7, nm, INK); }
     }
 
     if (*tab || box) {   /* a stack dragged from one slot to another; X throws */
         int from = A.pick < 0 ? slot_at(A.press_x, A.press_y) : -1, mx = A.last_x - A.press_x, my = A.last_y - A.press_y;
-        Slot *k = from >= 0 ? sim_slot(&A.sim, from) : NULL;
+        Slot *k = from >= 0 ? sim_slot(&A.sim, &YOU, from) : NULL;
         if (k && k->count && mx * mx + my * my > 25) {
             int to = slot_at(A.last_x, A.last_y);
             if (A.released && to >= 0 && to != from) { screen_tick(MODE_OP[A.mode], from, to, 0); A.released = 0; }
@@ -3805,19 +3806,19 @@ static int inv_screen(const Input *in, Canvas *bot)
         }
         if (in->pressed & K_DROP) {
             int s = A.pick >= 0 ? A.pick : A.focus_slot;
-            Slot *d = s >= 0 ? sim_slot(&A.sim, s) : NULL;
+            Slot *d = s >= 0 ? sim_slot(&A.sim, &YOU, s) : NULL;
             if (d && d->count) { screen_tick(OP_DROP, s, 0, 0); A.pick = -1; }
         }
     }
     if (A.toast_ms > 0) A.toast_ms -= 16;
     if (close) {
-        if (A.sim.open != OPEN_NONE) screen_tick(OP_CLOSE, 0, 0, 0);
+        if (YOU.open != OPEN_NONE) screen_tick(OP_CLOSE, 0, 0, 0);
         A.pick = -1;
         A.typing = 0;
         A.search[0] = 0;
         return 0;
     }
-    if (A.sim.open != OPEN_NONE && !AT_BENCH() && !sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z)) {
+    if (YOU.open != OPEN_NONE && !AT_BENCH() && !sim_ent(&A.sim, YOU.open_x, YOU.open_y, YOU.open_z)) {
         screen_tick(OP_CLOSE, 0, 0, 0);                  /* 1.9.8: shut for good: left open, the screen came back at every other frame */
         return 0;
     }
@@ -3829,7 +3830,7 @@ static int inv_screen(const Input *in, Canvas *bot)
 static void draw_sheet(Canvas *top)
 {
     char buf[64];
-    int bag = A.sim.open == OPEN_NONE || AT_BENCH() ? !(AT_BENCH() ? V.bag_table : V.bag) && !A.sim.creative : 0, m = bag ? 100 : 124, i, tx, ty = 8;
+    int bag = YOU.open == OPEN_NONE || AT_BENCH() ? !(AT_BENCH() ? V.bag_table : V.bag) && !A.sim.creative : 0, m = bag ? 100 : 124, i, tx, ty = 8;
     fill(top, 0, 0, top->w, top->h, MENU_SLATE);
     fill(top, 2, 2, m + 4, m + 4, PANEL);
     draw_map(top, 4, 4, m, m, 1);
@@ -3840,33 +3841,33 @@ static void draw_sheet(Canvas *top)
         tx += 48;
     } else { draw_player(top, tx + 37, 14, 3); tx += 6; ty = 0; }
     if (!A.sim.creative && bag) {
-        snprintf(buf, sizeof(buf), "Health %d/%d", A.sim.health, HEALTH_MAX);
+        snprintf(buf, sizeof(buf), "Health %d/%d", YOU.health, HEALTH_MAX);
         text(top, tx, ty, buf, COL(31, 16, 14), 1);
-        snprintf(buf, sizeof(buf), "Food %d/%d", A.sim.food, FOOD_MAX);
+        snprintf(buf, sizeof(buf), "Food %d/%d", YOU.food, FOOD_MAX);
         text(top, tx, ty + 12, buf, COL(30, 22, 10), 1);
-        snprintf(buf, sizeof(buf), "Armor %d/100", sim_armor(&A.sim));
+        snprintf(buf, sizeof(buf), "Armor %d/100", sim_armor(&YOU));
         text(top, tx, ty + 24, buf, COL(24, 24, 26), 1);
     }
     if (bag) {
-        snprintf(buf, sizeof(buf), "X %d", (int)fx_floor(A.sim.pl.x)); text(top, tx, ty + 44, buf, SOFT, 1);
-        snprintf(buf, sizeof(buf), "Y %d", (int)fx_floor(A.sim.pl.y)); text(top, tx, ty + 56, buf, SOFT, 1);
-        snprintf(buf, sizeof(buf), "Z %d", (int)fx_floor(A.sim.pl.z)); text(top, tx, ty + 68, buf, SOFT, 1);
+        snprintf(buf, sizeof(buf), "X %d", (int)fx_floor(YOU.pl.x)); text(top, tx, ty + 44, buf, SOFT, 1);
+        snprintf(buf, sizeof(buf), "Y %d", (int)fx_floor(YOU.pl.y)); text(top, tx, ty + 56, buf, SOFT, 1);
+        snprintf(buf, sizeof(buf), "Z %d", (int)fx_floor(YOU.pl.z)); text(top, tx, ty + 68, buf, SOFT, 1);
         fill(top, 2, 108, 252, 82, PANEL);
         for (i = 0; i < INV_N; i++) {
             int row = i < HOTBAR_N ? 3 : i / 9 - 1;
-            slot_look(top, 4 + i % 9 * 20, 110 + row * 20 - (row == 3 ? 0 : 0), 20, &A.sim.inv.s[i], TILE, 0, 1);
+            slot_look(top, 4 + i % 9 * 20, 110 + row * 20 - (row == 3 ? 0 : 0), 20, &YOU.inv.s[i], TILE, 0, 1);
         }
-        for (i = 0; i < ARMOR_N; i++) slot_look(top, 192, 110 + i * 20, 20, &A.sim.armor[i], TILE, 0, 1);
+        for (i = 0; i < ARMOR_N; i++) slot_look(top, 192, 110 + i * 20, 20, &YOU.armor[i], TILE, 0, 1);
         text(top, 219, 114, "Your", SOFT, 1); text(top, 219, 126, "bag", SOFT, 1);
     } else {
         fill(top, 2, 134, 252, 56, PANEL);
-        snprintf(buf, sizeof(buf), "At %d %d %d", (int)fx_floor(A.sim.pl.x), (int)fx_floor(A.sim.pl.y), (int)fx_floor(A.sim.pl.z));
+        snprintf(buf, sizeof(buf), "At %d %d %d", (int)fx_floor(YOU.pl.x), (int)fx_floor(YOU.pl.y), (int)fx_floor(YOU.pl.z));
         text(top, 8, 139, buf, INK, 1);
         snprintf(buf, sizeof(buf), "Facing %s", facing()); text(top, 8, 151, buf, SOFT, 1);
         if (!A.sim.creative) {
-            snprintf(buf, sizeof(buf), "Health %d/%d", A.sim.health, HEALTH_MAX); text(top, 144, 139, buf, COL(31, 16, 14), 1);
-            snprintf(buf, sizeof(buf), "Food %d/%d", A.sim.food, FOOD_MAX); text(top, 144, 151, buf, COL(30, 22, 10), 1);
-            snprintf(buf, sizeof(buf), "Armor %d/100", sim_armor(&A.sim)); text(top, 144, 163, buf, COL(24, 24, 26), 1);
+            snprintf(buf, sizeof(buf), "Health %d/%d", YOU.health, HEALTH_MAX); text(top, 144, 139, buf, COL(31, 16, 14), 1);
+            snprintf(buf, sizeof(buf), "Food %d/%d", YOU.food, FOOD_MAX); text(top, 144, 151, buf, COL(30, 22, 10), 1);
+            snprintf(buf, sizeof(buf), "Armor %d/100", sim_armor(&YOU)); text(top, 144, 163, buf, COL(24, 24, 26), 1);
         } else text(top, 144, 139, "Creative", SOFT, 1);
     }
     if (A.toast_ms > 0) {
@@ -4376,7 +4377,7 @@ static void settings_screen(Canvas *bot, int back)
  * DSi: the sign up top and a keyboard on the touch screen; B rubs out, A or Down next line, START is Done */
 static void sign_board(Canvas *c, int y, int sc)
 {
-    const BlockEnt *e = A.sim.open == OPEN_SIGN ? sim_ent(&A.sim, A.sim.open_x, A.sim.open_y, A.sim.open_z) : NULL;
+    const BlockEnt *e = YOU.open == OPEN_SIGN ? sim_ent(&A.sim, YOU.open_x, YOU.open_y, YOU.open_z) : NULL;
     int w = SIGN_COLS * 6 * sc + 12 * sc, lh = 11 * sc, h = SIGN_LINES * lh + 6 * sc, x = (c->w - w) / 2, i, j;
     char line[SIGN_COLS + 2];
     for (j = 0; j < h; j += 4 * sc) for (i = 0; i < w; i += 16 * sc) {   /* planks, in big squares of the sign's wood */
@@ -4424,7 +4425,7 @@ static int key_grid(Canvas *bot, int y, const char *last)
 static void sign_screen(const Input *in, Canvas *top, Canvas *bot)
 {
     int done = 0, k;
-    if (A.sim.open != OPEN_SIGN) { set_state(ST_GAME); return; }
+    if (YOU.open != OPEN_SIGN) { set_state(ST_GAME); return; }
     A.focus = -1;                                       /* keys here type; they do not move a focus */
     label(top, A.p.is_ds ? 10 : 8, "Edit sign message", COL(31, 31, 31));
     sign_board(top, A.p.is_ds ? 30 : 22, 2);
@@ -4952,12 +4953,12 @@ static void figure(Canvas *c, int x, int y, int s)      /* the player without th
 {
     Slot keep[4];
     int w = text_w(A.tbuf[0] ? A.tbuf : "Player", 1) + 8, cx = x + 8 * s;
-    memcpy(keep, A.sim.armor, sizeof(keep));
-    memset(A.sim.armor, 0, sizeof(keep));
+    memcpy(keep, YOU.armor, sizeof(keep));
+    memset(YOU.armor, 0, sizeof(keep));
     fill(c, cx - w / 2, y - 18, w, 13, COL(3, 3, 4));
     text(c, cx - w / 2 + 4, y - 16, A.tbuf[0] ? A.tbuf : "Player", COL(31, 31, 31), 1);
     draw_player(c, x, y, s);
-    memcpy(A.sim.armor, keep, sizeof(keep));
+    memcpy(YOU.armor, keep, sizeof(keep));
 }
 
 static void profile_screen(const Input *in, Canvas *top, Canvas *bot)
@@ -5455,8 +5456,8 @@ static void bench_record(int ms)
     if (!B.have_pend) memset(B.pend, 0, sizeof(B.pend));   /* a platform that doesn't time its frames */
     if (B.part < 0 || B.part >= BENCH_PARTS || B.frames_in < 2) { B.have_pend = 0; return; }
     r = &B.r[B.pass][B.part];
-    if (!r->frames) { r->x0 = fx_floor(A.sim.pl.x); r->z0 = fx_floor(A.sim.pl.z); }
-    r->x1 = fx_floor(A.sim.pl.x); r->y1 = fx_floor(A.sim.pl.y); r->z1 = fx_floor(A.sim.pl.z);
+    if (!r->frames) { r->x0 = fx_floor(YOU.pl.x); r->z0 = fx_floor(YOU.pl.z); }
+    r->x1 = fx_floor(YOU.pl.x); r->y1 = fx_floor(YOU.pl.y); r->z1 = fx_floor(YOU.pl.z);
     r->frames++;
     r->ms += (uint32_t)ms;
     r->stalls = A.stalls - B.stalls0;
@@ -5498,7 +5499,7 @@ static void bench_input(Input *in, int ms)
     B.frames_in++;
     if (B.part < 0) {                                    /* the start: all the land around made and drawn first */
         B.settle_ms += (uint32_t)ms;
-        s->pl.flying = 0;
+        s->who[0].pl.flying = 0;
         if ((world_missing(&A.w) || B.settle_ms < 5000) && B.settle_ms < 30000) return;
         B.part = 0; B.part_tick = s->ticks; B.frames_in = 0;
         A.since_save = 0;
@@ -5506,7 +5507,7 @@ static void bench_input(Input *in, int ms)
     }
     if (B.settling) {                                    /* 1.9: like the start: nothing counted until the land is made */
         B.settle_ms += (uint32_t)ms;
-        s->pl.flying = 1; s->pl.vy = 0;
+        s->who[0].pl.flying = 1; s->who[0].pl.vy = 0;
         B.part_tick = s->ticks; B.frames_in = 0;
         if ((world_missing(&A.w) || B.settle_ms < 3000) && B.settle_ms < 30000) return;
         B.settling = 0; B.stalls0 = A.stalls;
@@ -5520,34 +5521,34 @@ static void bench_input(Input *in, int ms)
         }
         B.part_tick = s->ticks; t = 0; B.frames_in = 0;
         B.stalls0 = A.stalls;
-        if (B.part == 2) s->pl.flying = 1;
+        if (B.part == 2) s->who[0].pl.flying = 1;
         if (B.part == BENCH_LAND_PART) {                /* 1.9: to the land route, and the land around it made first */
-            s->pl.x = FXI(B.lx) + FX_ONE / 2; s->pl.z = FXI(B.lz) + FX_ONE / 2;
-            s->pl.y = FXI(gen_surface(A.w.seed, A.w.gen, B.lx, B.lz) + 12); s->pl.vy = 0;
-            s->pl.flying = 1; B.settling = 1; B.settle_ms = 0;
+            s->who[0].pl.x = FXI(B.lx) + FX_ONE / 2; s->who[0].pl.z = FXI(B.lz) + FX_ONE / 2;
+            s->who[0].pl.y = FXI(gen_surface(A.w.seed, A.w.gen, B.lx, B.lz) + 12); s->who[0].pl.vy = 0;
+            s->who[0].pl.flying = 1; B.settling = 1; B.settle_ms = 0;
         }
 
     }
     in->held = K_UP;
     if (B.part >= 1) in->held |= K_SPRINT;
     if (B.part <= 1) {                                   /* along the ground, jumping up steps; a wall or a tree: up over it */
-        s->pl.flying = 0; s->pl.yaw = 0;
+        s->who[0].pl.flying = 0; s->who[0].pl.yaw = 0;
         if (t % 20 == 10) in->pressed = in->held |= K_JUMP;
-        if (s->pl.z - B.last_z < FX_ONE / 64) B.stuck++; else B.stuck = 0;
-        if (B.stuck >= 20 && s->pl.vy == 0) { s->pl.y += FXI(4); s->pl.z += FX_ONE / 2; B.stuck = 0; }
-        B.last_z = s->pl.z;
+        if (s->who[0].pl.z - B.last_z < FX_ONE / 64) B.stuck++; else B.stuck = 0;
+        if (B.stuck >= 20 && s->who[0].pl.vy == 0) { s->who[0].pl.y += FXI(4); s->who[0].pl.z += FX_ONE / 2; B.stuck = 0; }
+        B.last_z = s->who[0].pl.z;
     }
     else {                                               /* flying 12 over the ground, looking a little down, as you would */
-        int32_t x = fx_floor(s->pl.x), z = fx_floor(s->pl.z), y;
-        y = fx_floor(s->pl.y) + 24;                       /* 1.9: from a little above, not the sky's top (384 looks a frame) */
+        int32_t x = fx_floor(s->who[0].pl.x), z = fx_floor(s->who[0].pl.z), y;
+        y = fx_floor(s->who[0].pl.y) + 24;                       /* 1.9: from a little above, not the sky's top (384 looks a frame) */
         if (y > W_Y1(&A.w) - 1) y = W_Y1(&A.w) - 1;
         for (; y > W_Y0(&A.w) && !BLOCKS[world_get(&A.w, x, y, z)].solid && !BLOCKS[world_get(&A.w, x, y, z)].liquid; y--) { }
-        s->pl.flying = 1; s->pl.yaw = (uint16_t)(B.part == 3 ? 49152 : 16384); s->pl.vy = 0;
-        if (y > W_Y0(&A.w)) s->pl.y += (FXI(y + 12) - s->pl.y) / 8;   /* eased, so a hill lifts it over a few frames */
-        s->pl.pitch = -1800;
+        s->who[0].pl.flying = 1; s->who[0].pl.yaw = (uint16_t)(B.part == 3 ? 49152 : 16384); s->who[0].pl.vy = 0;
+        if (y > W_Y0(&A.w)) s->who[0].pl.y += (FXI(y + 12) - s->who[0].pl.y) / 8;   /* eased, so a hill lifts it over a few frames */
+        s->who[0].pl.pitch = -1800;
         return;
     }
-    s->pl.pitch = 0;
+    s->who[0].pl.pitch = 0;
 }
 
 static void speedtest_screen(Canvas *bot)
@@ -5602,13 +5603,13 @@ static void big_words(Canvas *c, int y, const char *t, uint16_t col)   /* twice 
     }
 }
 
-static const char *home_name(void) { return !A.sim.has_bed ? "where you began" : A.sim.spawn_fire ? "your campfire" : "your bed"; }
+static const char *home_name(void) { return !YOU.has_bed ? "where you began" : YOU.spawn_fire ? "your campfire" : "your bed"; }
 
 /* how far and which way the grave is from where you wake: "84 blocks north-east of your bed" */
 static void dead_way(char *o, size_t n)
 {
     static const char *const WAY[8] = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
-    int32_t hx = fx_floor(A.sim.pl.x), hz = fx_floor(A.sim.pl.z), dx = A.dead.gx - hx, dz = A.dead.gz - hz, ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
+    int32_t hx = fx_floor(YOU.pl.x), hz = fx_floor(YOU.pl.z), dx = A.dead.gx - hx, dz = A.dead.gz - hz, ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
     uint32_t d2, d = 0, b;
     int w;
     if (realm_of(A.dead.gx) != realm_of(hx)) { snprintf(o, n, "in the %s", realm_name(realm_of(A.dead.gx))); return; }
@@ -5631,8 +5632,8 @@ static void dead_screen(Canvas *top, Canvas *bot)
         A.dead.land = 0;
         checkpoint();
     } else if (ds) {                                    /* the top screen holds its picture: home can load */
-        world_set_center(&A.w, floor_shift(fx_floor(A.sim.pl.x), 4), floor_shift(fx_floor(A.sim.pl.z), 4));
-        world_set_eye(&A.w, fx_floor(A.sim.pl.y));
+        world_set_center(&A.w, floor_shift(fx_floor(YOU.pl.x), 4), floor_shift(fx_floor(YOU.pl.z), 4));
+        world_set_eye(&A.w, fx_floor(YOU.pl.y));
         A.stalled = world_missing(&A.w) != 0;           /* and has the frame to itself */
         if (!A.dead.land) A.dead.land = world_missing(&A.w) + 1;
         stream_and_mesh();
@@ -5662,11 +5663,11 @@ static void dead_screen(Canvas *top, Canvas *bot)
         label(bot, 166, b, COL(20, 22, 24));
     } else {
         snprintf(b, sizeof(b), "You'll wake at %s", home_name());
-        if (!A.sim.has_bed) snprintf(b, sizeof(b), "You'll wake where you began");
+        if (!YOU.has_bed) snprintf(b, sizeof(b), "You'll wake where you began");
         label(bot, ds ? 166 : 172, b, COL(20, 22, 24));
     }
     if (go) {
-        A.px = A.sim.pl.x; A.py = A.sim.pl.y; A.pz = A.sim.pl.z;
+        A.px = YOU.pl.x; A.py = YOU.pl.y; A.pz = YOU.pl.z;
         A.bars_on = 0; A.latch = 0;
         set_state(ST_GAME);
     }
@@ -5840,10 +5841,10 @@ static int menu_frame(const Input *in, Canvas *top, Canvas *bot)
     case ST_DEAD: dead_screen(top, bot); break;         /* 2.0 */
 
     case ST_PAUSE:
-        snprintf(buf, sizeof(buf), "Paused in the %s - saved", realm_name(realm_of(fx_floor(A.sim.pl.x))));   /* 1.9.8 */
+        snprintf(buf, sizeof(buf), "Paused in the %s - saved", realm_name(realm_of(fx_floor(YOU.pl.x))));   /* 1.9.8 */
         label(bot, 14, buf, COL(31, 31, 31));
         if (button(bot, BX, 30, BW, 24, "Resume") || back || (in->pressed & K_PAUSE)) set_state(ST_GAME);   /* 2.0: first */
-        else if (button(bot, BX, 58, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = A.sim.inv.sel; }
+        else if (button(bot, BX, 58, BW, 24, "Items")) { A.pick = -1; A.rb_sel = -1; A.page = 0; set_state(ST_CRAFT); A.focus_want = YOU.inv.sel; }
         else if (button(bot, BX, 86, BW, 24, "World settings")) { A.rules_back = ST_PAUSE; set_state(ST_RULES); }   /* 1.8.3: the difficulty is there now */
         else if (button(bot, BX, 114, BW, 24, "Settings")) { A.settings_back = ST_PAUSE; set_state(ST_SETTINGS); }
         else if (button(bot, BX, 142, BW, 24, "Save and Quit")) leave_game();
@@ -5890,6 +5891,7 @@ void app_init(const Platform *p)
     char root[SAVE_PATH_MAX];
     memset(&A, 0, sizeof(A));
     A.p = *p;
+    sim_machine = p->is_ds ? OW_DSI : OW_PC;            /* 2.0.1: which list in core/limits.h its games play by */
     registry_init();                                    /* 1.9.8: before anything asks for a block by its name */
     if (!tex_px) {                                      /* 1.3: made once, kept for good; the first thing the game asks for */
         uint16_t (*all)[256] = (uint16_t (*)[256])calloc((size_t)(T_COUNT + (I_END - I_STICK) + B_COUNT), sizeof(*all));
@@ -6000,7 +6002,7 @@ static void surroundings_frame(int32_t x, int32_t y, int32_t z, int sky, int net
 static void sound_frame(void)
 {
     if (A.playing) {
-        int32_t x = fx_floor(A.sim.pl.x), y = fx_floor(A.sim.pl.y + EYE_H), z = fx_floor(A.sim.pl.z);
+        int32_t x = fx_floor(YOU.pl.x), y = fx_floor(YOU.pl.y + EYE_H), z = fx_floor(YOU.pl.z);
         int sky = world_light(&A.w, x, y, z) >> 4, nether = IN_NETHER(x);
         cave_sounds(x, y, z, sky);
         sound_music(SM_WORLD, nether, !nether && (sky_dark(A.sim.time) >= 6 || !sky), A.sim.creative);
@@ -6077,11 +6079,11 @@ int app_frame(const Input *in, int ms, Canvas *top, Canvas *bot)
 #define EYES_MS 600
 static int sleep_scene(Scene *s, fx32 t)
 {
-    int at = A.sim.sleeping * 50 + (int)(t * 50 / FX_ONE), end = SLEEP_TICKS * 50, d;
-    if (at < EYES_MS || IN_NETHER(fx_floor(A.sim.pl.x))) { s->veil = at >= EYES_MS ? 256 : at * 256 / EYES_MS; return 0; }
+    int at = YOU.sleeping * 50 + (int)(t * 50 / FX_ONE), end = SLEEP_TICKS * 50, d;
+    if (at < EYES_MS || IN_NETHER(fx_floor(YOU.pl.x))) { s->veil = at >= EYES_MS ? 256 : at * 256 / EYES_MS; return 0; }
     if (A.sky_y == NO_TOP) {                            /* once a night: over the highest land there is around */
         int sy;
-        int32_t top = fx_floor(A.sim.pl.y), px = floor_shift(fx_floor(A.sim.pl.x), 4), pz = floor_shift(fx_floor(A.sim.pl.z), 4), dx, dz;
+        int32_t top = fx_floor(YOU.pl.y), px = floor_shift(fx_floor(YOU.pl.x), 4), pz = floor_shift(fx_floor(YOU.pl.z), 4), dx, dz;
         for (dz = -A.w.radius; dz <= A.w.radius; dz++) for (dx = -A.w.radius; dx <= A.w.radius; dx++) {
             const Column *c = world_column(&A.w, px + dx, pz + dz);
             for (sy = c ? W_SY1(&A.w) - 1 : -1; c && sy >= W_SY0(&A.w) && sy * 16 + 16 > top; sy--)
@@ -6108,24 +6110,24 @@ void app_scene(Scene *s)
     s->draw3d = 1;
     s->w = &A.w;
     s->auto_view = A.p.is_ds && !A.ds_view && A.p.max_radius >= 3;   /* 1.2.4 */
-    s->ex = A.px + fx_mul(A.sim.pl.x - A.px, t);
-    s->ey = A.py + fx_mul(A.sim.pl.y - A.py, t) + EYE_H;
-    s->ez = A.pz + fx_mul(A.sim.pl.z - A.pz, t);
-    s->yaw = A.sim.pl.yaw;
-    s->pitch = A.sim.pl.pitch;
+    s->ex = A.px + fx_mul(YOU.pl.x - A.px, t);
+    s->ey = A.py + fx_mul(YOU.pl.y - A.py, t) + EYE_H;
+    s->ez = A.pz + fx_mul(YOU.pl.z - A.pz, t);
+    s->yaw = YOU.pl.yaw;
+    s->pitch = YOU.pl.pitch;
     if (A.state == ST_DEAD) {                           /* 2.0: where you fell, the eye sinking to the ground */
         int left = A.dead.ms < 600 ? 600 - A.dead.ms : 0;
         s->ex = A.dead.x; s->ez = A.dead.z;
         s->ey = A.dead.y + 1200 + (EYE_H - 1200) * (left * left / 600) / 600;
     }
     if (A.asleep) {                                     /* 1.9.8: the hours glide by between the ticks too */
-        uint32_t to = sim_sleep_end(&A.sim);
-        int left = SLEEP_TICKS + 1 - A.sim.sleeping;
+        uint32_t to = sim_sleep_end(&YOU);
+        int left = SLEEP_TICKS + 1 - YOU.sleeping;
         sky = sleep_scene(s, t);
         if (to > now && left > 0) now += (uint32_t)((uint64_t)((to - now) / (uint32_t)left) * (uint32_t)t / FX_ONE);
     } else if (A.wake_ms > 0) s->veil = A.wake_ms * 256 / WAKE_MS;
     {
-        RayHit r = player_raycast(&A.w, &A.sim.pl);
+        RayHit r = player_raycast(&A.w, &YOU.pl);
         s->has_target = r.hit;
         s->tx = r.x; s->ty = r.y; s->tz = r.z;
         memset(s->tbox, 0, 3); memset(s->tbox + 3, 16, 3);
@@ -6134,10 +6136,10 @@ void app_scene(Scene *s)
         A.see_cake = r.hit && state_base(world_get(&A.w, r.x, r.y, r.z)) == B_CAKE;   /* 2.0 */
     }
     s->fx = fx_level();                                 /* 0.9.6: the dug block's crack, and the particles */
-    if (A.sim.digging && A.sim.dig && A.sim.dig_need) {
-        int st = A.sim.dig * CRACK_STAGES / A.sim.dig_need;
+    if (YOU.digging && YOU.dig && YOU.dig_need) {
+        int st = YOU.dig * CRACK_STAGES / YOU.dig_need;
         s->crack = 1 + (st >= CRACK_STAGES ? CRACK_STAGES - 1 : st);
-        s->crack_x = A.sim.dig_x; s->crack_y = A.sim.dig_y; s->crack_z = A.sim.dig_z;
+        s->crack_x = YOU.dig_x; s->crack_y = YOU.dig_y; s->crack_z = YOU.dig_z;
     }
     if (A.state == ST_DEAD) s->has_target = s->crack = 0;   /* 2.0: those are at home */
     s->ms = (uint32_t)A.ms_total;

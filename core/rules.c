@@ -44,13 +44,13 @@ int rules_starve_floor(const Sim *s)
 
 /* Peaceful: 5 health back every second, as in Beta (1.9.8: a point at a time), and the food bar never runs down (it
  * fills back up as fast, so a starving player who turns on Peaceful is fed) */
-void rules_player_tick(Sim *s)
+void rules_player_tick(Sim *s, Person *me)
 {
     if (sim_difficulty(s) != DIFF_PEACEFUL) return;
-    s->tired = 0;
+    me->tired = 0;
     if (s->ticks % 4) return;
-    if (s->health && s->health < HEALTH_MAX) s->health++;
-    if (s->food < FOOD_MAX) s->food++;
+    if (me->health && me->health < HEALTH_MAX) me->health++;
+    if (me->food < FOOD_MAX) me->food++;
 }
 
 /* 1.9.8: what a fall of d hurts, the player and creatures alike: smooth, so a slab's height counts for half a block */

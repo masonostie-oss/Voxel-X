@@ -439,7 +439,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
 {
     uint8_t *o;
     uint32_t n, body;
-    const Player *p = &sim->pl;
+    const Person *me = &sim->who[0];                    /* a world file holds one player, as it always has */
+    const Player *p = &me->pl;
     static NameTab t;                                   /* 1.9.8: 2 KB, off the stack */
     int i, pass, nent = 0;
     const Park *pk = s->live ? s->live : &s->park;     /* 1.8.1: the world's, or as opened */
@@ -455,17 +456,17 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     ow_w32(o + n, (uint32_t)p->x); ow_w32(o + n + 4, (uint32_t)p->y); ow_w32(o + n + 8, (uint32_t)p->z);
     ow_w16(o + n + 12, p->yaw); ow_w16(o + n + 14, (uint16_t)p->pitch);
     n += 16;
-    o[n] = sim->inv.sel; o[n + 1] = sim->health; ow_w16(o + n + 2, sim->air); ow_w32(o + n + 4, sim->time);
+    o[n] = me->inv.sel; o[n + 1] = me->health; ow_w16(o + n + 2, me->air); ow_w32(o + n + 4, sim->time);
     ow_w32(o + n + 8, (uint32_t)sim->spawn_x); ow_w32(o + n + 12, (uint32_t)sim->spawn_y); ow_w32(o + n + 16, (uint32_t)sim->spawn_z);
-    ow_w32(o + n + 20, sim->rng); ow_w32(o + n + 24, (uint32_t)sim->fall_top);
+    ow_w32(o + n + 20, sim->rng); ow_w32(o + n + 24, (uint32_t)me->fall_top);
     n += 28;
     for (i = 0; i < ENT_MAX; i++) nent += sim->ent[i].kind != ENT_NONE;
     /* pass 0 collects the names and sizes the body, pass 1 writes the name table and then the body */
     t.n = 0;
-    body = pack_slots(o, 0, sim->inv.s, INV_N, &t, 0);
+    body = pack_slots(o, 0, me->inv.s, INV_N, &t, 0);
     for (i = 0; i < ENT_MAX; i++) if (sim->ent[i].kind) body = pack_slots(o, body, sim->ent[i].s, CHEST_N, &t, 0);
     for (i = 0; i < DROP_MAX; i++) if (sim->drop[i].k.count) name_ix(&t, sim->drop[i].k.item);
-    pack_slots(o, 0, sim->armor, ARMOR_N, &t, 0);      /* 0.7.1: names only, the armor goes at the end */
+    pack_slots(o, 0, me->armor, ARMOR_N, &t, 0);      /* 0.7.1: names only, the armor goes at the end */
     ow_w16(o + n, (uint32_t)t.n);
     n += 2;
     for (i = 0; i < t.n; i++) {
@@ -476,7 +477,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += (uint32_t)l;
     }
     for (pass = 1; pass < 2; pass++) {
-        n = pack_slots(o, n, sim->inv.s, INV_N, &t, 1);
+        n = pack_slots(o, n, me->inv.s, INV_N, &t, 1);
         ow_w16(o + n, (uint32_t)nent);
         n += 2;
         for (i = 0; i < ENT_MAX; i++) {
@@ -487,7 +488,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             n = pack_slots(o, n + 16, e->s, CHEST_N, &t, 1);
         }
     }
-    o[n] = sim->food; ow_w16(o + n + 1, sim->tired);
+    o[n] = me->food; ow_w16(o + n + 1, me->tired);
     n += 5;
     for (i = 0, nent = 0; i < DROP_MAX; i++) {
         const Drop *d = &sim->drop[i];
@@ -507,7 +508,7 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         const BlockTick *t = &sim->tick[i];
         ow_w32(o + n, (uint32_t)t->x); o[n + 4] = (uint8_t)t->y; ow_w32(o + n + 5, (uint32_t)t->z); ow_w16(o + n + 9, t->wait);
     }
-    o[n] = sim->bow_wait; ow_w16(o + n + 1, sim->spawner_wait);   /* 0.6: creatures and arrows in flight */
+    o[n] = me->bow_wait; ow_w16(o + n + 1, sim->spawner_wait);   /* 0.6: creatures and arrows in flight */
     n += 4;
     for (i = 0, nent = 0; i < MOB_MAX; i++) if (sim->mob[i].health) { mob_pack(&sim->mob[i], o + n); n += MOB_BYTES; nent++; }
     o[n - MOB_BYTES * nent - 1] = (uint8_t)nent;
@@ -527,20 +528,20 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             mobx_pack(&t, o + n);
             n += MOBX_BYTES;
         }
-        o[n] = sim->riding ? re[sim->riding - 1] : 0; o[n + 1] = sim->last_hurt;   /* the pig being ridden; what last hurt */
+        o[n] = me->riding ? re[me->riding - 1] : 0; o[n + 1] = me->last_hurt;   /* the pig being ridden; what last hurt */
         n += 3;
         for (i = 0, nent = 0; i < FALL_MAX; i++) if (sim->fall[i].id) { fall_pack(&sim->fall[i], o + n); n += FALL_BYTES; nent++; }
         o[n - FALL_BYTES * nent - 1] = (uint8_t)nent;
-        o[n] = sim->portal; o[n + 1] = sim->port_cool; o[n + 2] = sim->port_build;   /* 0.7: a trip through a portal */
+        o[n] = me->portal; o[n + 1] = me->port_cool; o[n + 2] = me->port_build;   /* 0.7: a trip through a portal */
         n += 3;
-        n = pack_slots(o, n, sim->armor, ARMOR_N, &t, 1);   /* 0.7.1: what the player wears */
-        o[n++] = sim->armor_carry;
-        o[n] = sim->has_bed;                            /* 0.8: the bed the player comes back to */
-        ow_w32(o + n + 1, (uint32_t)sim->bed_x); ow_w32(o + n + 5, (uint32_t)sim->bed_y); ow_w32(o + n + 9, (uint32_t)sim->bed_z);
+        n = pack_slots(o, n, me->armor, ARMOR_N, &t, 1);   /* 0.7.1: what the player wears */
+        o[n++] = me->armor_carry;
+        o[n] = me->has_bed;                            /* 0.8: the bed the player comes back to */
+        ow_w32(o + n + 1, (uint32_t)me->bed_x); ow_w32(o + n + 5, (uint32_t)me->bed_y); ow_w32(o + n + 9, (uint32_t)me->bed_z);
         n += 13;
         ow_w16(o + n, sim->map_next);                   /* 0.8.3: maps handed out so far */
         n += 2;
-        ow_w16(o + n, sim->burn);                       /* 0.9: the player burning; then the kept creatures' burning and */
+        ow_w16(o + n, me->burn);                       /* 0.9: the player burning; then the kept creatures' burning and */
         n += 2;                                         /* the kept primed TNT's fuses, in the orders written above */
         for (i = 0; i < MOB_MAX; i++) if (sim->mob[i].health) { ow_w16(o + n, sim->mob_burn[i]); n += 2; }
         for (i = 0; i < FALL_MAX; i++) if (sim->fall[i].id) o[n++] = sim->fall[i].fuse;
@@ -555,8 +556,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         o[n] = sim->port_links; o[n + 1] = sim->port_link_next;   /* 1.1: portal pairs, then a trip under way */
         n += 2;
         for (i = 0; i < sim->port_links * 6; i++, n += 4) ow_w32(o + n, (uint32_t)sim->port_link[i / 6][i % 6]);
-        o[n++] = sim->port_has_from;
-        for (i = 0; i < 3; i++, n += 4) ow_w32(o + n, (uint32_t)sim->port_from[i]);
+        o[n++] = me->port_has_from;
+        for (i = 0; i < 3; i++, n += 4) ow_w32(o + n, (uint32_t)me->port_from[i]);
         o[n++] = sim->port_ratio;                       /* 1.2: the portal ratio, then the players list (id, name length, name) */
         o[n++] = sim->nplayers;
         for (i = 0; i < sim->nplayers; i++) {
@@ -577,17 +578,17 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         for (i = 0; i < MOB_MAX; i++) nk += sim->mob[i].health != 0;
         o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = (uint8_t)(49 + nk);   /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings;
                                                         * 1.8.4: the grave, then each kept creature's own slot */
-        o[n + 3] = sim->sleeping; o[n + 4] = sim->spawn_fire; o[n + 5] = sim->ambush;
-        ow_w16(o + n + 6, sim->soft_hit);
-        ow_w16(o + n + 8, sim->fx_hunger); ow_w16(o + n + 10, sim->fx_slow); ow_w16(o + n + 12, sim->fx_noheal);
+        o[n + 3] = me->sleeping; o[n + 4] = me->spawn_fire; o[n + 5] = me->ambush;
+        ow_w16(o + n + 6, me->soft_hit);
+        ow_w16(o + n + 8, me->fx_hunger); ow_w16(o + n + 10, me->fx_slow); ow_w16(o + n + 12, me->fx_noheal);
         memcpy(o + n + 14, sim->rules, 8);
-        o[n + 22] = sim->has_grave;
-        ow_w32(o + n + 23, (uint32_t)sim->grave_x); ow_w32(o + n + 27, (uint32_t)sim->grave_y); ow_w32(o + n + 31, (uint32_t)sim->grave_z);
-        ow_w32(o + n + 35, (uint32_t)sim->stood_x); ow_w32(o + n + 39, (uint32_t)sim->stood_y); ow_w32(o + n + 43, (uint32_t)sim->stood_z);
+        o[n + 22] = me->has_grave;
+        ow_w32(o + n + 23, (uint32_t)me->grave_x); ow_w32(o + n + 27, (uint32_t)me->grave_y); ow_w32(o + n + 31, (uint32_t)me->grave_z);
+        ow_w32(o + n + 35, (uint32_t)me->stood_x); ow_w32(o + n + 39, (uint32_t)me->stood_y); ow_w32(o + n + 43, (uint32_t)me->stood_z);
         o[n + 47] = (uint8_t)nk;
         for (i = 0, nk = 0; i < MOB_MAX; i++) if (sim->mob[i].health) o[n + 48 + nk++] = (uint8_t)i;
         n += 48 + nk;
-        ow_w32(o + n, sim->sleep_from);                 /* 1.9.8 */
+        ow_w32(o + n, me->sleep_from);                 /* 1.9.8 */
         n += 4;
     }
     return n;
@@ -602,6 +603,7 @@ static void mob_slots(Sim *sim, const uint8_t *slot, int n)
     uint16_t burn[MOB_MAX], air[MOB_MAX];
     fx32 fall[MOB_MAX];
     uint32_t used = 0;
+    Person *me = &sim->who[0];
     int i, k = 0;
     for (i = 0; i < MOB_MAX && sim->mob[i].health; i++) k++;
     if (k != n || n > MOB_MAX) return;
@@ -619,7 +621,7 @@ static void mob_slots(Sim *sim, const uint8_t *slot, int n)
         d->foe = d->foe && d->foe <= n ? (uint8_t)(slot[d->foe - 1] + 1) : 0;
         sim->mob_burn[slot[i]] = burn[i]; sim->mob_air[slot[i]] = air[i]; sim->mob_fall[slot[i]] = fall[i];
     }
-    sim->riding = sim->riding && sim->riding <= n ? (uint8_t)(slot[sim->riding - 1] + 1) : 0;
+    me->riding = me->riding && me->riding <= n ? (uint8_t)(slot[me->riding - 1] + 1) : 0;
 }
 
 /* reads slots into k (count entries); 0 = damaged */
@@ -641,6 +643,7 @@ static int parse_slots(const uint8_t *p, uint32_t len, uint32_t *o, Slot *k, int
 
 static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
 {
+    Person *me;
     static Sim *sim;                                    /* 1.2.4: from malloc (about 200 KB), not in the program */
     uint32_t n, o, i, items, seq;
     int32_t pitch;
@@ -652,15 +655,16 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
     n = ow_r32(p + 4);
     if (n > len / 12 || 8 + 12 * n + 16 + (v2 ? 30 : 3) > len || !lv_room(s, (int)n)) return 0;   /* 1.2.3: no fixed most */
     sim_init(sim, s->meta.creative);
+    me = &sim->who[0];
     park_clear(&s->park);                               /* 1.8.1: this commit's own, if it has them */
     o = 8 + 12 * n;
-    sim->pl.x = (fx32)ow_r32(p + o); sim->pl.y = (fx32)ow_r32(p + o + 4); sim->pl.z = (fx32)ow_r32(p + o + 8);
-    sim->pl.yaw = (uint16_t)ow_r16(p + o + 12);
+    me->pl.x = (fx32)ow_r32(p + o); me->pl.y = (fx32)ow_r32(p + o + 4); me->pl.z = (fx32)ow_r32(p + o + 8);
+    me->pl.yaw = (uint16_t)ow_r16(p + o + 12);
     pitch = (int32_t)ow_r16(p + o + 14);
     if (pitch > 32767) pitch -= 65536;
-    sim->pl.pitch = (int16_t)pitch;
+    me->pl.pitch = (int16_t)pitch;
     o += 16;
-    sim->inv.sel = (uint8_t)(p[o] % HOTBAR_N);
+    me->inv.sel = (uint8_t)(p[o] % HOTBAR_N);
     if (!v2) {
         Slot got[INV_N];
         o++;
@@ -682,18 +686,18 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
             }
             o += nl + 2;
         }
-        if (!s->meta.creative) memcpy(sim->inv.s, got, sizeof(got));
-        sim->fall_top = sim->pl.y;
+        if (!s->meta.creative) memcpy(me->inv.s, got, sizeof(got));
+        me->fall_top = me->pl.y;
     } else {
         static int16_t names[NAMES_MAX];
         uint32_t nn, ne;
-        sim->health = p[o + 1];
-        if (sim->health > HEALTH_MAX) sim->health = HEALTH_MAX;
-        sim->air = (uint16_t)ow_r16(p + o + 2);
+        me->health = p[o + 1];
+        if (me->health > HEALTH_MAX) me->health = HEALTH_MAX;
+        me->air = (uint16_t)ow_r16(p + o + 2);
         sim->time = ow_r32(p + o + 4);
         sim->spawn_x = (int32_t)ow_r32(p + o + 8); sim->spawn_y = (int32_t)ow_r32(p + o + 12); sim->spawn_z = (int32_t)ow_r32(p + o + 16);
         sim->rng = ow_r32(p + o + 20);
-        sim->fall_top = (fx32)ow_r32(p + o + 24);
+        me->fall_top = (fx32)ow_r32(p + o + 24);
         o += 28;
         if (o + 2 > len) return 0;
         nn = ow_r16(p + o);
@@ -709,8 +713,8 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
             if (nl < sizeof(name)) { memcpy(name, p + o, nl); name[nl] = 0; names[i] = (int16_t)item_from_name(name); }
             o += nl;
         }
-        memset(sim->inv.s, 0, sizeof(sim->inv.s));
-        if (!parse_slots(p, len, &o, sim->inv.s, INV_N, names, (int)nn)) return 0;
+        memset(me->inv.s, 0, sizeof(me->inv.s));
+        if (!parse_slots(p, len, &o, me->inv.s, INV_N, names, (int)nn)) return 0;
         if (o + 2 > len) return 0;
         ne = ow_r16(p + o);
         o += 2;
@@ -729,8 +733,8 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
         }
         if (o + 5 <= len) {                             /* 0.4.1: hunger and items on the ground */
             uint32_t nd, k = 0;
-            sim->food = p[o] > FOOD_MAX ? FOOD_MAX : p[o];
-            sim->tired = (uint16_t)ow_r16(p + o + 1);
+            me->food = p[o] > FOOD_MAX ? FOOD_MAX : p[o];
+            me->tired = (uint16_t)ow_r16(p + o + 1);
             nd = ow_r16(p + o + 3);
             o += 5;
             if (nd > DROP_MAX || o + 24 * nd > len) return 0;
@@ -756,7 +760,7 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                 sim->nticks = (uint16_t)nt;
                 if (o + 4 <= len) {                     /* 0.6: creatures and arrows */
                     uint32_t nm, na;
-                    sim->bow_wait = p[o]; sim->spawner_wait = (uint16_t)ow_r16(p + o + 1);
+                    me->bow_wait = p[o]; sim->spawner_wait = (uint16_t)ow_r16(p + o + 1);
                     nm = p[o + 3];
                     o += 4;
                     if (nm > MOB_MAX || o + MOB_BYTES * nm + 1 > len) return 0;
@@ -768,25 +772,25 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                         uint32_t nx = p[o++], nf;
                         if (nx != nm || o + MOBX_BYTES * nx + 3 > len) return 0;
                         for (i = 0; i < nx; i++, o += MOBX_BYTES) mobx_unpack(&sim->mob[i], p + o);
-                        sim->riding = p[o] <= nm ? p[o] : 0; sim->last_hurt = p[o + 1];
+                        me->riding = p[o] <= nm ? p[o] : 0; me->last_hurt = p[o + 1];
                         nf = p[o + 2];
                         o += 3;
                         if (nf > FALL_MAX || o + FALL_BYTES * nf > len) return 0;
                         for (i = 0; i < nf; i++, o += FALL_BYTES) fall_unpack(&sim->fall[i], p + o);
                         if (o + 3 <= len) {             /* 0.7 */
-                            sim->portal = p[o]; sim->port_cool = p[o + 1] ? 1 : 0; sim->port_build = p[o + 2] ? 1 : 0;
+                            me->portal = p[o]; me->port_cool = p[o + 1] ? 1 : 0; me->port_build = p[o + 2] ? 1 : 0;
                             o += 3;
                             if (o + 1 <= len) {         /* 0.7.1: armor */
-                                if (!parse_slots(p, len, &o, sim->armor, ARMOR_N, names, (int)nn) || o + 1 > len) return 0;
-                                sim->armor_carry = (uint8_t)(p[o++] % 125);
+                                if (!parse_slots(p, len, &o, me->armor, ARMOR_N, names, (int)nn) || o + 1 > len) return 0;
+                                me->armor_carry = (uint8_t)(p[o++] % 125);
                                 if (o + 13 <= len) {    /* 0.8: the bed */
-                                    sim->has_bed = p[o] ? 1 : 0;
-                                    sim->bed_x = (int32_t)ow_r32(p + o + 1); sim->bed_y = (int32_t)ow_r32(p + o + 5);
-                                    sim->bed_z = (int32_t)ow_r32(p + o + 9);
+                                    me->has_bed = p[o] ? 1 : 0;
+                                    me->bed_x = (int32_t)ow_r32(p + o + 1); me->bed_y = (int32_t)ow_r32(p + o + 5);
+                                    me->bed_z = (int32_t)ow_r32(p + o + 9);
                                     o += 13;
                                     if (o + 2 <= len) { sim->map_next = (uint16_t)ow_r16(p + o); o += 2; }   /* 0.8.3 */
                                     if (o + 2 + 2 * nm + nf <= len) {   /* 0.9: burning and fuses */
-                                        sim->burn = (uint16_t)ow_r16(p + o);
+                                        me->burn = (uint16_t)ow_r16(p + o);
                                         o += 2;
                                         for (i = 0; i < nm; i++, o += 2) sim->mob_burn[i] = sim->mob[i].health ? (uint16_t)ow_r16(p + o) : 0;
                                         for (i = 0; i < nf; i++, o++) sim->fall[i].fuse = sim->fall[i].id == B_TNT ? p[o] : 0;
@@ -807,8 +811,8 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                         sim->port_links = p[o]; sim->port_link_next = (uint8_t)(p[o + 1] % PORT_LINK_MAX);
                                                         for (o += 2, i = 0; i < sim->port_links * 6u; i++, o += 4)
                                                             sim->port_link[i / 6][i % 6] = (int32_t)ow_r32(p + o);
-                                                        sim->port_has_from = p[o] ? 1 : 0;
-                                                        for (o++, i = 0; i < 3; i++, o += 4) sim->port_from[i] = (int32_t)ow_r32(p + o);
+                                                        me->port_has_from = p[o] ? 1 : 0;
+                                                        for (o++, i = 0; i < 3; i++, o += 4) me->port_from[i] = (int32_t)ow_r32(p + o);
                                                         if (o + 2 <= len && p[o + 1] >= 1 && p[o + 1] <= PLAYERS_MAX) {   /* 1.2: ratio, players (older worlds: 8:1, one player) */
                                                             uint32_t np = p[o + 1], q = o + 2, ok = 1;
                                                             for (i = 0; i < np && ok; i++) {
@@ -838,18 +842,18 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                             && pq + pn + 3 + p[pq + pn + 2] <= len) {   /* 1.8.2, 1.8.3 */
                                                                             const uint8_t *q3 = p + pq + pn + 3;
                                                                             int r;
-                                                                            sim->sleeping = q3[0] < SLEEP_TICKS ? q3[0] : 0;
-                                                                            sim->spawn_fire = q3[1] ? 1 : 0; sim->ambush = q3[2] ? 1 : 0;
-                                                                            sim->soft_hit = (uint16_t)ow_r16(q3 + 3);
-                                                                            sim->fx_hunger = (uint16_t)ow_r16(q3 + 5); sim->fx_slow = (uint16_t)ow_r16(q3 + 7); sim->fx_noheal = (uint16_t)ow_r16(q3 + 9);
+                                                                            me->sleeping = q3[0] < SLEEP_TICKS ? q3[0] : 0;
+                                                                            me->spawn_fire = q3[1] ? 1 : 0; me->ambush = q3[2] ? 1 : 0;
+                                                                            me->soft_hit = (uint16_t)ow_r16(q3 + 3);
+                                                                            me->fx_hunger = (uint16_t)ow_r16(q3 + 5); me->fx_slow = (uint16_t)ow_r16(q3 + 7); me->fx_noheal = (uint16_t)ow_r16(q3 + 9);
                                                                             for (r = 0; r < RULE_N; r++) sim->rules[r] = q3[11 + r] ? 1 : 0;
                                                                             if (p[pq + pn + 2] >= 44) {   /* 1.8.4 */
-                                                                                sim->has_grave = q3[19] ? 1 : 0;
-                                                                                sim->grave_x = (int32_t)ow_r32(q3 + 20); sim->grave_y = (int32_t)ow_r32(q3 + 24); sim->grave_z = (int32_t)ow_r32(q3 + 28);
-                                                                                sim->stood_x = (int32_t)ow_r32(q3 + 32); sim->stood_y = (int32_t)ow_r32(q3 + 36); sim->stood_z = (int32_t)ow_r32(q3 + 40);
+                                                                                me->has_grave = q3[19] ? 1 : 0;
+                                                                                me->grave_x = (int32_t)ow_r32(q3 + 20); me->grave_y = (int32_t)ow_r32(q3 + 24); me->grave_z = (int32_t)ow_r32(q3 + 28);
+                                                                                me->stood_x = (int32_t)ow_r32(q3 + 32); me->stood_y = (int32_t)ow_r32(q3 + 36); me->stood_z = (int32_t)ow_r32(q3 + 40);
                                                                             }
                                                                             if (p[pq + pn + 2] >= 45 && p[pq + pn + 2] >= 45 + q3[44]) mob_slots(sim, q3 + 45, q3[44]);   /* 1.8.4 */
-                                                                            if (p[pq + pn + 2] >= 49 && p[pq + pn + 2] == 49 + q3[44]) sim->sleep_from = ow_r32(q3 + 45 + q3[44]);   /* 1.9.8 */
+                                                                            if (p[pq + pn + 2] >= 49 && p[pq + pn + 2] == 49 + q3[44]) me->sleep_from = ow_r32(q3 + 45 + q3[44]);   /* 1.9.8 */
                                                                         }
                                                                     }
                                                                 }

@@ -77,14 +77,14 @@ static int32_t rain_top(const World *w, int32_t x, int32_t z)
  * (or leaves, not ice), or its still water freezes. Here: each of the 3 x 3 chunks, one tick in 16 */
 static void snow_tick(World *w, Sim *s)
 {
-    int c;
-    for (c = 0; c < 9; c++) {
+    int c, land = LIM(s, land), n = 2 * land + 1;
+    for (c = 0; c < n * n; c++) {
         uint32_t h = whash(w->seed, s->time, 0x5E0A0000u + (uint32_t)c);
         int32_t x, z, y;
         bid_t top, up;
         if (h & 15) continue;
-        x = (s->area_cx - 1 + c % 3) * 16 + (int32_t)((h >> 4) & 15);
-        z = (s->area_cz - 1 + c / 3) * 16 + (int32_t)((h >> 8) & 15);
+        x = (s->area_cx - land + c % n) * 16 + (int32_t)((h >> 4) & 15);
+        z = (s->area_cz - land + c / n) * 16 + (int32_t)((h >> 8) & 15);
         if (!biome_snowy(gen_biome_at(w->seed, w->gen, x, z))) continue;   /* 0.9.5 */
         y = rain_top(w, x, z);
         if (y < W_Y0(w) || y + 1 >= W_Y1(w) || (world_light(w, x, y + 1, z) & 15) >= 10) continue;
@@ -103,11 +103,11 @@ static void snow_tick(World *w, Sim *s)
 static uint32_t lightning_tick(World *w, Sim *s)
 {
     uint32_t h = whash(w->seed, s->time, 0xB0170000u), ev = 0;
-    int32_t x, z, y;
+    int32_t x, z, y, land = LIM(s, land), wide = (2 * land + 1) * 16 - 2;
     if (h % BOLT_ODDS) return 0;
     h = whash(w->seed, s->time, 0xB0171111u);
-    x = (s->area_cx - 1) * 16 + 1 + (int32_t)(h % 46);
-    z = (s->area_cz - 1) * 16 + 1 + (int32_t)((h >> 8) % 46);
+    x = (s->area_cx - land) * 16 + 1 + (int32_t)(h % (uint32_t)wide);
+    z = (s->area_cz - land) * 16 + 1 + (int32_t)((h >> 8) % (uint32_t)wide);
     y = rain_top(w, x, z) + 1;
     if (y <= W_Y0(w) || y >= W_Y1(w) || sim_rain_at(w, s, x, y, z) != 1) return 0;
     s->bolt = BOLT_TICKS; s->bolt_x = x; s->bolt_y = (int16_t)y; s->bolt_z = z;
@@ -130,7 +130,7 @@ uint32_t weather_tick(World *w, Sim *s)
     if (spell_tick(w, s, &s->rain_end, &s->raining, 0)) s->hash = sim_mix(s->hash, 0x5A140000u | s->raining);
     if (spell_tick(w, s, &s->thunder_end, &s->thundering, 1)) s->hash = sim_mix(s->hash, 0x7404DE00u | s->thundering);
     if (s->bolt) s->bolt--;
-    if (!s->raining || IN_NETHER(fx_floor(s->pl.x))) return 0;
+    if (!s->raining || IN_NETHER(fx_floor(HOST(s)->pl.x))) return 0;
     snow_tick(w, s);
     if (s->thundering) ev |= lightning_tick(w, s);
     return ev;

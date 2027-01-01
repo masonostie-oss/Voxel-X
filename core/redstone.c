@@ -189,7 +189,7 @@ int  rs_powered(const World *w, int32_t x, int32_t y, int32_t z) { rs_init(); re
 void rs_changed(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id) { rs_init(); changed(w, s, x, y, z, id); }
 
 /* ---- wire: a whole connected run is worked out at once ---- */
-#define NET_MAX 256
+#define NET_MAX OW_MOST(wires)
 static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 {
     static int32_t nx[NET_MAX], nz[NET_MAX];
@@ -208,7 +208,7 @@ static void wire_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
                 if (dy > 0 && !open_up) continue;                                       /* up a step: room above this one */
                 if (!sim_in_area(s, cx, cz, 1)) continue;
                 for (j = 0; j < n; j++) if (nx[j] == cx && ny[j] == cy && nz[j] == cz) break;
-                if (j == n && n < NET_MAX) { nx[n] = cx; ny[n] = (int16_t)cy; nz[n] = cz; n++; }
+                if (j == n && n < LIM(s, wires)) { nx[n] = cx; ny[n] = (int16_t)cy; nz[n] = cz; n++; }
             }
         }
     }
@@ -257,7 +257,8 @@ static int breaks_when_pushed(bid_t id)               /* air, liquids, plants an
 static void shove(const World *w, Sim *s, int32_t x, int32_t y, int32_t z, int d)
 {
     int i;
-    if (player_overlaps_block(&s->pl, x, y, z)) body_shove(w, &s->pl, 1229, 7373, x, y, z, DX[d], DY[d], DZ[d]);
+    for (i = 0; i < s->people; i++)
+        if (player_overlaps_block(&s->who[i].pl, x, y, z)) body_shove(w, &s->who[i].pl, 1229, 7373, x, y, z, DX[d], DY[d], DZ[d]);
     for (i = 0; i < MOB_MAX; i++) {
         Mob *m = &s->mob[i];
         if (m->health && fx_floor(m->b.x) == x && fx_floor(m->b.z) == z && fx_floor(m->b.y) <= y && fx_floor(m->b.y + mob_height(m)) >= y) {
@@ -350,7 +351,7 @@ static int burn_count(Sim *s, int32_t x, int32_t y, int32_t z, int add)
     for (i = 0; i < s->rs_burn_n; i++) if (s->ticks - s->rs_burn[i].t <= RS_BURN_TICKS) s->rs_burn[k++] = s->rs_burn[i];
     s->rs_burn_n = (uint8_t)k;
     if (add) {
-        if (s->rs_burn_n == RS_BURN_MAX) { memmove(s->rs_burn, s->rs_burn + 1, sizeof(s->rs_burn) - sizeof(s->rs_burn[0])); s->rs_burn_n--; }
+        if (s->rs_burn_n >= LIM(s, burnouts)) { memmove(s->rs_burn, s->rs_burn + 1, sizeof(s->rs_burn) - sizeof(s->rs_burn[0])); s->rs_burn_n--; }
         s->rs_burn[s->rs_burn_n].x = x; s->rs_burn[s->rs_burn_n].y = (int16_t)y; s->rs_burn[s->rs_burn_n].z = z;
         s->rs_burn[s->rs_burn_n++].t = s->ticks;
     }
@@ -486,7 +487,7 @@ uint32_t rs_use(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 }
 
 /* the state an item becomes when placed at p, having been aimed at the face of h; 0 = it cannot go there */
-bid_t rs_place_state(const World *w, const Sim *s, item_t it, const RayHit *r)
+bid_t rs_place_state(const World *w, const Person *me, item_t it, const RayHit *r)
 {
     int face = -1, k, look;
     rs_init();
@@ -494,7 +495,7 @@ bid_t rs_place_state(const World *w, const Sim *s, item_t it, const RayHit *r)
         if (r->px == r->x + DX[k] && r->py == r->y + DY[k] && r->pz == r->z + DZ[k]) face = k;
     if (face < 0 && r->px == r->x && r->py == r->y && r->pz == r->z) face = 4;   /* 0.8.1: in place of tall grass or snow: on its floor */
     {
-        fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+        fx32 sn = fx_sin(me->pl.yaw), cs = fx_cos(me->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         look = ac >= as ? (cs > 0 ? 0 : 1) : (sn > 0 ? 2 : 3);
     }
@@ -519,7 +520,7 @@ bid_t rs_place_state(const World *w, const Sim *s, item_t it, const RayHit *r)
     case B_REPEATER:
         return rs_supported(w, REP[look][1][0], r->px, r->py, r->pz) ? REP[look][1][0] : 0;
     case B_PISTON: case B_STICKY_PISTON: {            /* its face looks back at the player */
-        int d = s->pl.pitch < -8000 ? 4 : s->pl.pitch > 8000 ? 5 : look ^ 1;
+        int d = me->pl.pitch < -8000 ? 4 : me->pl.pitch > 8000 ? 5 : look ^ 1;
         return PISTON[it == B_STICKY_PISTON][d][0];
     }
     }
@@ -550,7 +551,10 @@ void rs_door_set(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int open, in
 int rs_plate_pressed(const Sim *s, int32_t x, int32_t y, int32_t z, int wooden)
 {
     int i;
-    if (fx_floor(s->pl.x) == x && fx_floor(s->pl.y + 256) == y && fx_floor(s->pl.z) == z) return 1;
+    for (i = 0; i < s->people; i++) {
+        const Player *p = &s->who[i].pl;
+        if (fx_floor(p->x) == x && fx_floor(p->y + 256) == y && fx_floor(p->z) == z) return 1;
+    }
     for (i = 0; i < MOB_MAX; i++) {
         const Mob *m = &s->mob[i];
         if (m->health && fx_floor(m->b.x) == x && fx_floor(m->b.y + 256) == y && fx_floor(m->b.z) == z
@@ -569,11 +573,11 @@ void rs_plates_tick(World *w, Sim *s)
 {
     int i;
     rs_init();
-    for (i = -1; i < MOB_MAX + DROP_MAX; i++) {
+    for (i = -s->people; i < MOB_MAX + DROP_MAX; i++) {   /* the players first: -people to -1 */
         fx32 px, py, pz;
         bid_t id;
         int b;
-        if (i < 0) { px = s->pl.x; py = s->pl.y; pz = s->pl.z; }
+        if (i < 0) { const Player *p = &s->who[i + s->people].pl; px = p->x; py = p->y; pz = p->z; }
         else if (i < MOB_MAX) { if (!s->mob[i].health) continue; px = s->mob[i].b.x; py = s->mob[i].b.y; pz = s->mob[i].b.z; }
         else { const Drop *d = &s->drop[i - MOB_MAX]; if (!d->k.count) continue; px = d->x; py = d->y; pz = d->z; }
         if (!sim_in_area(s, fx_floor(px), fx_floor(pz), 1)) continue;

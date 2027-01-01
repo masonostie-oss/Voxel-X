@@ -15,8 +15,9 @@ typedef struct {
     uint8_t kind, size;                             /* FXK_*; half its width in 1/64 blocks */
 } Part;
 
-static Part pool[FX_PART_PC];
-static int ring, cap = FX_PART_PC, lvl_now = -1;
+#define POOL OW_MOST(particles)                     /* 2.0.1: the DSi keeps room for its own few, not the PC's 400 */
+static Part pool[POOL];
+static int ring, cap = POOL, lvl_now = -1;
 static uint32_t rs = 0x2545F491u;                   /* xorshift: never the Sim's rng */
 static bid_t aim_id;
 static int32_t aim_x, aim_y = -1, aim_z;
@@ -46,6 +47,7 @@ int fx_count(void)
 static void set_level(int level)
 {
     int c = level == FX_DSI ? FX_PART_DS : level == FX_FEWER ? FX_PART_PC / 3 : FX_PART_PC;
+    if (c > POOL) c = POOL;
     if (level == lvl_now) return;
     lvl_now = level;
     if (c != cap || level == FX_OFF) { memset(pool, 0, sizeof(pool)); ring = 0; }
@@ -387,7 +389,7 @@ static void ambient_at(const World *w, int32_t x, int32_t y, int32_t z, int e)
 void fx_crumbs(const World *w, const Sim *s, item_t it, int level)
 {
     static uint16_t px[256];
-    const Player *pl = &s->pl;
+    const Player *pl = &YOU_IN(s).pl;
     uint16_t up = (uint16_t)pl->pitch;
     fx32 cp = fx_cos(up), x = pl->x + fx_mul(fx_mul(fx_sin(pl->yaw), cp), 1800), y = pl->y + EYE_H + fx_mul(fx_sin(up), 1800) - 700,
          z = pl->z + fx_mul(fx_mul(fx_cos(pl->yaw), cp), 1800);
@@ -407,7 +409,7 @@ void fx_crumbs(const World *w, const Sim *s, item_t it, int level)
 
 void fx_tick(const World *w, const Sim *s, int level)
 {
-    const Player *pl = &s->pl;
+    const Player *pl = &YOU_IN(s).pl;
     int32_t px = fx_floor(pl->x), py = fx_floor(pl->y + EYE_H), pz = fx_floor(pl->z);
     int i, n, r, sh;
     fx32 ex = pl->x, ey = pl->y + EYE_H, ez = pl->z;

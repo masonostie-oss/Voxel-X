@@ -59,20 +59,20 @@ static fx32 absfx(fx32 v) { return v < 0 ? -v : v; }
 
 /* after the player moved: a footstep about every 1.7 blocks walked on the ground (a swim stroke in water), and a
  * splash on falling into water. The block underfoot gives the step its sound */
-void sim_sound_feet(const World *w, Sim *s, fx32 x0, fx32 z0, int was_water)
+void sim_sound_feet(const World *w, Sim *s, Person *me, fx32 x0, fx32 z0, int was_water)
 {
-    const Player *p = &s->pl;
+    const Player *p = &me->pl;
     fx32 dx = absfx(p->x - x0), dz = absfx(p->z - z0);
     fx32 d = dx > dz ? dx + dz / 2 : dz + dx / 2;      /* near enough to the length */
     if (p->in_water == LIQ_WATER && was_water != LIQ_WATER && p->vy < -800) {
         sim_sound_at(s, SND_SPLASH, p->x, p->y, p->z, 0);
-        s->snd_walk = 0;
+        me->snd_walk = 0;
         return;
     }
-    if (p->flying || s->riding || d > FX_ONE || (!p->on_ground && !p->in_water)) { if (p->flying) s->snd_walk = 0; return; }
-    s->snd_walk += d;
-    if (s->snd_walk < FX_ONE * 17 / 10) return;
-    s->snd_walk = 0;
+    if (p->flying || me->riding || d > FX_ONE || (!p->on_ground && !p->in_water)) { if (p->flying) me->snd_walk = 0; return; }
+    me->snd_walk += d;
+    if (me->snd_walk < FX_ONE * 17 / 10) return;
+    me->snd_walk = 0;
     if (p->in_water) {
         sim_sound_at(s, SND_SWIM, p->x, p->y, p->z, 0);
         return;

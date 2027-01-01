@@ -6,6 +6,8 @@
 #include "../core/core.h"
 #include "../core/skin.h"
 
+#define YOU_IN(s) ((s)->who[0])           /* 2.0.1: of the players in a world, the one at this screen */
+
 #define COL(r, g, b) ((uint16_t)(0x8000 | ((b) << 10) | ((g) << 5) | (r)))   /* 0..31 */
 
 /* RGB555 pixels, bit 15 = opaque */
@@ -284,8 +286,8 @@ int  sky_dome(const SkyLook *k, int segs, int band_only, fx32 r, int most, SkyVe
 int  sky_body(const SkyLook *k, int moon, fx32 r, fx32 q[4][3]);
 /* stars above the horizon as small quads r (at most 128 blocks) from the eye, up to most (fixed places in the sky,
  * turning with it), half to twice half (1/4096 blocks) across from the middle */
-#define SKY_STARS_PC 320
-#define SKY_STARS_DS 24
+#define SKY_STARS_PC ow_pc_stars             /* 2.0.1: from the lists in core/limits.h */
+#define SKY_STARS_DS ow_dsi_stars
 int  sky_stars(const SkyLook *k, int most, fx32 r, fx32 half, fx32 q[][4][3]);
 void sky_texture(int moon, uint16_t px[256]);   /* original 16x16 pixel art, every pixel opaque */
 /* the cloud layer: cells 12 blocks across at y CLOUD_Y..CLOUD_Y + CLOUD_H, drifting east with the time; boxes within
@@ -321,10 +323,10 @@ int  sound_voices(void);                     /* voices playing */
  * (its sound events, creatures and drops) and never write them, and their random numbers are their own.
  * Quads come as corners relative to the eye in 1/4096 blocks along the world's axes, like weather_quads */
 enum { FX_OFF, FX_FEWER, FX_ALL, FX_DSI };          /* the Particles setting; the DSi has its own few, or none (1.8) */
-#define FX_PART_PC 400                    /* particles at most: PC (All; Fewer keeps a third), */
-#define FX_PART_DS 36                     /* the DSi */
-#define FX_SHADOW_PC 32                   /* shadows at most, nearest first */
-#define FX_SHADOW_DS 6
+#define FX_PART_PC ow_pc_particles                    /* particles at most: PC (All; Fewer keeps a third), */
+#define FX_PART_DS ow_dsi_particles                     /* the DSi */
+#define FX_SHADOW_PC ow_pc_shadows                   /* shadows at most, nearest first */
+#define FX_SHADOW_DS ow_dsi_shadows
 #define CRACK_STAGES 10
 typedef struct { fx32 q[4][3]; uint16_t col; uint8_t alpha, light; } FxQuad;   /* col RGB555 unlit; alpha 0..31; light 0..15 */
 typedef struct { fx32 q[4][3]; uint8_t alpha, pad[3]; } FxShadow;   /* texture corners (0,0) (16,0) (16,16) (0,16) */

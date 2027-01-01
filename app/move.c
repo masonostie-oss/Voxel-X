@@ -112,7 +112,7 @@ static int mv_clean(const World *w, const Mover *m)
 static void mv_start(World *w, const Sim *s, int kind, int open, int32_t x, int32_t y, int32_t z)
 {
     int i, free_at = -1, k, cells = kind == MV_DOOR ? 2 : 1, far = w->lean_mesh ? 20 : 48;
-    int64_t dx = (int64_t)x - fx_floor(s->pl.x), dy = (int64_t)y - fx_floor(s->pl.y), dz = (int64_t)z - fx_floor(s->pl.z);
+    int64_t dx = (int64_t)x - fx_floor(YOU_IN(s).pl.x), dy = (int64_t)y - fx_floor(YOU_IN(s).pl.y), dz = (int64_t)z - fx_floor(YOU_IN(s).pl.z);
     Mover *m;
     for (i = 0; i < MOVE_MOST; i++) {
         if (mv[i].kind && mv[i].x == x && mv[i].y == y && mv[i].z == z) break;
@@ -185,7 +185,7 @@ void move_frame(World *w, const Sim *s, int ms)
             m->kind = MV_NONE;
             continue;
         }
-        if (m->kind == MV_LID && m->open && s->open != OPEN_CHEST) {   /* shut without a sound (another world's save) */
+        if (m->kind == MV_LID && m->open && YOU_IN(s).open != OPEN_CHEST) {   /* shut without a sound (another world's save) */
             m->from = mv_at(m); m->ms = 0; m->open = 0;
             if (m->state == MV_STAY) m->state = MV_GO;
         }
@@ -441,33 +441,33 @@ void hand_tick(const World *w, const Sim *s, int fx)
         hv.eat_ms = EAT_MS;
         fx_crumbs(w, s, hv.food, fx);
     }
-    if (s->pl.on_ground && !hv.was_ground && hv.vy < -1200 && !s->pl.in_water && !s->riding) {
+    if (YOU_IN(s).pl.on_ground && !hv.was_ground && hv.vy < -1200 && !YOU_IN(s).pl.in_water && !YOU_IN(s).riding) {
         hv.land = -hv.vy / 7 > 900 ? 900 : -hv.vy / 7;   /* a jump's end 0.06 of a block, a long fall 0.22 at most */
         hv.land_ms = LAND_MS;
     }
-    hv.was_ground = s->pl.on_ground; hv.vy = s->pl.vy;
-    hv.last = sim_held(s);
+    hv.was_ground = YOU_IN(s).pl.on_ground; hv.vy = YOU_IN(s).pl.vy;
+    hv.last = sim_held(&YOU_IN(s));
     if (hv.last == I_BOW) {
-        hv.arrows = s->creative || inv_count(&s->inv, I_ARROW) > 0;
-        if (s->bow_wait) hv.ready_ms = READY_MS;
-        hv.wait = s->bow_wait;
+        hv.arrows = s->creative || inv_count(&YOU_IN(s).inv, I_ARROW) > 0;
+        if (YOU_IN(s).bow_wait) hv.ready_ms = READY_MS;
+        hv.wait = YOU_IN(s).bow_wait;
     } else hv.ready_ms = hv.wait = 0;
 }
 
 void hand_frame(const Sim *s, int ms, int moves)
 {
-    const Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    item_t now = sim_held(s);
+    const Slot *k = &YOU_IN(s).inv.s[YOU_IN(s).inv.sel % HOTBAR_N];
+    item_t now = sim_held(&YOU_IN(s));
     hv.moves = moves;
     if (hv.eat_ms > 0) { hv.eat_ms -= ms; if (moves && hv.eat_ms > 0) now = hv.food; }
     if (hv.land_ms > 0) hv.land_ms -= ms;
-    if (hv.ready_ms > 0 && !s->bow_wait) hv.ready_ms -= ms;
+    if (hv.ready_ms > 0 && !YOU_IN(s).bow_wait) hv.ready_ms -= ms;
     if (!moves) { hv.show = now; hv.down = 0; }
     else if (hv.show != now) {
         hv.down += ms * 4096 / DOWN_MS;
         if (hv.down >= 4096 || (hv.eat_ms > 0 && now == hv.food)) { if (hv.down > 4096) hv.down = 4096; hv.show = now; }
     } else if (hv.down > 0) { hv.down -= ms * 4096 / UP_MS; if (hv.down < 0) hv.down = 0; }
-    if (hv.show == sim_held(s)) hv.show_worn = (uint8_t)(hv.show && SLOT_WORN(k));
+    if (hv.show == sim_held(&YOU_IN(s))) hv.show_worn = (uint8_t)(hv.show && SLOT_WORN(k));
 }
 
 static int bow_now(void)                  /* right after a shot the string is slack, then it's drawn again, and let down later */

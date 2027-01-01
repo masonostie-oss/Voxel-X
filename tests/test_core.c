@@ -156,8 +156,8 @@ static uint32_t disk_state(World *w, const char *dir, Player *p)
     if (!save_open(&s, dir)) return 0;
     world_reset(w, s.meta.seed, &s);
     fill(w);
-    *p = s.sim.pl;
-    return area_hash(w, 1, 0) ^ (uint32_t)s.sim.pl.x ^ (uint32_t)inv_count(&s.sim.inv, B_STONE);
+    *p = s.sim.who[0].pl;
+    return area_hash(w, 1, 0) ^ (uint32_t)s.sim.who[0].pl.x ^ (uint32_t)inv_count(&s.sim.who[0].inv, B_STONE);
 }
 
 /* ---- save format 2 ---- */
@@ -288,8 +288,8 @@ static void power_cuts(World *a, World *b, Save *s, uint32_t edits, fx32 px, uin
         world_reset(a, s->meta.seed, s);
         fill(a);
         random_edits(a, 60, edits);
-        memset(sim.inv.s, 0, sizeof(sim.inv.s));
-        sim.pl.x = px; slots_add(sim.inv.s, INV_N, B_STONE, stone);
+        memset(sim.who[0].inv.s, 0, sizeof(sim.who[0].inv.s));
+        sim.who[0].pl.x = px; slots_add(sim.who[0].inv.s, INV_N, B_STONE, stone);
         after = area_hash(a, 1, 0) ^ (uint32_t)px ^ stone;
         ow_fail_after = cut;
         ok = save_checkpoint(s, a, &sim);
@@ -367,7 +367,7 @@ static void test_save(World *a, World *b)
     static Snap s1, s2;
     WorldMeta m;
     static Sim sim;
-    Player *p = &sim.pl, q;
+    Player *p = &sim.who[0].pl, q;
     uint32_t before;
     long cut;
     int old_n = 0, new_n = 0, i, log_x;
@@ -390,15 +390,15 @@ static void test_save(World *a, World *b)
     world_set(a, 1, 70, 1, (bid_t)log_x);
     world_set(a, -3, 70, -3, (bid_t)log_x);
     p->x = FXI(3); p->y = FXI(-2); p->yaw = 40000; p->pitch = -1200;
-    slots_add(sim.inv.s, INV_N, B_STONE, 7); slots_add(sim.inv.s, INV_N, B_LOG, 200); sim.inv.sel = 4;
-    sim.inv.s[30].item = I_IRON_PICK; sim.inv.s[30].count = 1; sim.inv.s[30].used = 17;
-    sim.health = 45; sim.air = 120; sim.time = 30000; sim.spawn_x = -4; sim.spawn_y = 71; sim.spawn_z = 12; sim.rng = 777;
+    slots_add(sim.who[0].inv.s, INV_N, B_STONE, 7); slots_add(sim.who[0].inv.s, INV_N, B_LOG, 200); sim.who[0].inv.sel = 4;
+    sim.who[0].inv.s[30].item = I_IRON_PICK; sim.who[0].inv.s[30].count = 1; sim.who[0].inv.s[30].used = 17;
+    sim.who[0].health = 45; sim.who[0].air = 120; sim.time = 30000; sim.spawn_x = -4; sim.spawn_y = 71; sim.spawn_z = 12; sim.rng = 777;
     sim.ent[5].kind = ENT_FURNACE; sim.ent[5].x = -9; sim.ent[5].y = 64; sim.ent[5].z = 3;
     sim.ent[5].burn = 300; sim.ent[5].burn_max = 1600; sim.ent[5].cook = 41;
     sim.ent[5].s[FURN_IN].item = I_APPLE; sim.ent[5].s[FURN_IN].count = 3;
     sim.ent[9].kind = ENT_CHEST; sim.ent[9].x = 2; sim.ent[9].y = 70; sim.ent[9].z = -2;
     sim.ent[9].s[26].item = B_GLASS; sim.ent[9].s[26].count = 64;
-    sim.food = 35; sim.tired = 345;
+    sim.who[0].food = 35; sim.who[0].tired = 345;
     sim.drop[3].x = FXI(5) + 100; sim.drop[3].y = FXI(66); sim.drop[3].z = -FXI(2); sim.drop[3].vy = -300;
     sim.drop[3].k.item = I_IRON_PICK; sim.drop[3].k.count = 1; sim.drop[3].k.used = 9; sim.drop[3].age = 77; sim.drop[3].wait = 5;
     sim.drop[8].x = FXI(1); sim.drop[8].k.item = B_DOOR; sim.drop[8].k.count = 1;
@@ -408,13 +408,13 @@ static void test_save(World *a, World *b)
     sim.mob[6].kind = MOB_WOLF; sim.mob[6].health = 100; sim.mob[6].flags = MF_TAMED | MF_SIT; sim.mob[6].b.x = FXI(6);
     sim.mob[6].size = 1; sim.mob[6].timer = 4321; sim.mob[6].wx = FXI(7); sim.mob[6].wz = -FXI(3); sim.mob[6].extra = MX_PATH;
     sim.mob[9].kind = MOB_PIG; sim.mob[9].health = 50; sim.mob[9].extra = MX_SADDLE; sim.mob[9].size = 1;
-    sim.mob[6].foe = 10; sim.riding = 10; sim.last_hurt = HURT_LAVA;   /* references renumber when saved */
+    sim.mob[6].foe = 10; sim.who[0].riding = 10; sim.who[0].last_hurt = HURT_LAVA;   /* references renumber when saved */
     sim.fall[3].x = FXI(1) + 2048; sim.fall[3].y = FXI(80); sim.fall[3].z = FXI(2) + 2048; sim.fall[3].vy = -500; sim.fall[3].id = B_GRAVEL;
-    sim.bow_wait = 4; sim.spawner_wait = 321;
-    sim.portal = 37; sim.port_cool = 1; sim.port_build = 1;       /* 0.7: halfway through a portal */
-    sim.armor[1].item = I_IRON_CHEST; sim.armor[1].count = 1; sim.armor[1].used = 5;   /* 0.7.1: what the player wears */
-    sim.armor[3].item = I_DIAMOND_BOOTS; sim.armor[3].count = 1; sim.armor_carry = 13;
-    sim.has_bed = 1; sim.bed_x = -7; sim.bed_y = 66; sim.bed_z = 9;   /* 0.8: slept in a bed */
+    sim.who[0].bow_wait = 4; sim.spawner_wait = 321;
+    sim.who[0].portal = 37; sim.who[0].port_cool = 1; sim.who[0].port_build = 1;       /* 0.7: halfway through a portal */
+    sim.who[0].armor[1].item = I_IRON_CHEST; sim.who[0].armor[1].count = 1; sim.who[0].armor[1].used = 5;   /* 0.7.1: what the player wears */
+    sim.who[0].armor[3].item = I_DIAMOND_BOOTS; sim.who[0].armor[3].count = 1; sim.who[0].armor_carry = 13;
+    sim.who[0].has_bed = 1; sim.who[0].bed_x = -7; sim.who[0].bed_y = 66; sim.who[0].bed_z = 9;   /* 0.8: slept in a bed */
     {                                                   /* 1.8.1: a cow waiting far away, and a column whose herd came */
         uint8_t rec[PARK_BYTES];
         memset(rec, 0, sizeof(rec));
@@ -435,28 +435,28 @@ static void test_save(World *a, World *b)
     CHECK(before == (area_hash(a, 1, 0) ^ (uint32_t)p->x ^ 7u), "round trip");
     CHECK(q.x == FXI(3) && q.y == FXI(-2) && q.yaw == 40000 && q.pitch == -1200, "player position");
     CHECK(world_get(b, 1, 70, 1) == log_x && world_get(b, -3, 70, -3) == log_x, "block state kept");
-    CHECK(save_open(&s, TS_DIR) && inv_count(&s.sim.inv, B_LOG) == 200 && s.sim.inv.sel == 4, "inventory");
+    CHECK(save_open(&s, TS_DIR) && inv_count(&s.sim.who[0].inv, B_LOG) == 200 && s.sim.who[0].inv.sel == 4, "inventory");
     CHECK(s.park.n == 1 && s.park.rec[29] == MOB_COW && s.park.rec[30] == 7 && ow_r32(s.park.rec) == (uint32_t)FXI(900)
           && s.park.herd_n == 1 && s.park.herd[0] == ((uint64_t)(uint32_t)-5 << 32 | 9u), "1.8.1: the creatures waiting far away are kept");
-    CHECK(s.sim.portal == 37 && s.sim.port_cool == 1 && s.sim.port_build == 1, "time in a portal kept");
-    CHECK(s.sim.armor[1].item == I_IRON_CHEST && s.sim.armor[1].used == 5 && s.sim.armor[3].item == I_DIAMOND_BOOTS
-          && !s.sim.armor[0].count && s.sim.armor_carry == 13, "armor kept");
-    CHECK(s.sim.has_bed == 1 && s.sim.bed_x == -7 && s.sim.bed_y == 66 && s.sim.bed_z == 9, "the bed the player comes back to is kept");
-    CHECK(s.sim.inv.s[30].item == I_IRON_PICK && s.sim.inv.s[30].used == 17, "tool wear kept");
-    CHECK(s.sim.food == 35 && s.sim.tired == 345 && s.sim.drop[0].k.item == I_IRON_PICK && s.sim.drop[0].k.used == 9
+    CHECK(s.sim.who[0].portal == 37 && s.sim.who[0].port_cool == 1 && s.sim.who[0].port_build == 1, "time in a portal kept");
+    CHECK(s.sim.who[0].armor[1].item == I_IRON_CHEST && s.sim.who[0].armor[1].used == 5 && s.sim.who[0].armor[3].item == I_DIAMOND_BOOTS
+          && !s.sim.who[0].armor[0].count && s.sim.who[0].armor_carry == 13, "armor kept");
+    CHECK(s.sim.who[0].has_bed == 1 && s.sim.who[0].bed_x == -7 && s.sim.who[0].bed_y == 66 && s.sim.who[0].bed_z == 9, "the bed the player comes back to is kept");
+    CHECK(s.sim.who[0].inv.s[30].item == I_IRON_PICK && s.sim.who[0].inv.s[30].used == 17, "tool wear kept");
+    CHECK(s.sim.who[0].food == 35 && s.sim.who[0].tired == 345 && s.sim.drop[0].k.item == I_IRON_PICK && s.sim.drop[0].k.used == 9
           && s.sim.drop[0].x == FXI(5) + 100 && s.sim.drop[0].vy == -300 && s.sim.drop[0].age == 77 && s.sim.drop[0].wait == 5
           && s.sim.drop[1].k.item == B_DOOR && !s.sim.drop[2].k.count, "hunger and items on the ground kept");
-    CHECK(s.sim.health == 45 && s.sim.air == 120 && s.sim.time == 30000 && s.sim.spawn_y == 71 && s.sim.rng == 777,
+    CHECK(s.sim.who[0].health == 45 && s.sim.who[0].air == 120 && s.sim.time == 30000 && s.sim.spawn_y == 71 && s.sim.rng == 777,
           "health, time and spawn kept");
     /* 1.8.4: each in its own slot (they were packed together before) */
     CHECK(s.sim.mob[2].kind == MOB_SHEEP && s.sim.mob[2].health == 25 && s.sim.mob[2].flags == MF_SHEARED
           && s.sim.mob[2].b.x == FXI(4) + 7 && s.sim.mob[2].b.yaw == 1234 && s.sim.mob[2].wait == 33 && s.sim.mob[2].cool == 9
           && !s.sim.mob[0].health && !s.sim.mob[3].health && s.sim.arrow[0].vz == -900 && s.sim.arrow[0].age == 12 && s.sim.arrow[0].from == 1
-          && s.sim.bow_wait == 4 && s.sim.spawner_wait == 321, "creatures and arrows kept");
+          && s.sim.who[0].bow_wait == 4 && s.sim.spawner_wait == 321, "creatures and arrows kept");
     CHECK(s.sim.mob[6].kind == MOB_WOLF && (s.sim.mob[6].flags & MF_TAMED) && (s.sim.mob[6].flags & MF_SIT)
           && s.sim.mob[6].timer == 4321 && s.sim.mob[6].wx == FXI(7) && s.sim.mob[6].wz == -FXI(3)
-          && s.sim.mob[9].kind == MOB_PIG && s.sim.mob[9].extra == MX_SADDLE && s.sim.mob[6].foe == 10 && s.sim.riding == 10
-          && s.sim.last_hurt == HURT_LAVA, "tame wolf, saddle, riding and last hurt kept (0.6.1)");
+          && s.sim.mob[9].kind == MOB_PIG && s.sim.mob[9].extra == MX_SADDLE && s.sim.mob[6].foe == 10 && s.sim.who[0].riding == 10
+          && s.sim.who[0].last_hurt == HURT_LAVA, "tame wolf, saddle, riding and last hurt kept (0.6.1)");
     {
         int k, got = 0;
         for (k = 0; k < FALL_MAX; k++)
@@ -751,9 +751,9 @@ static void test_sim(World *a)
     sim_init(&s, 1);
     memset(&in, 0, sizeof(in));
     in.fwd = 1;
-    s.pl.x = FXI(8); s.pl.y = FXI(80); s.pl.z = FXI(8);
+    s.who[0].pl.x = FXI(8); s.who[0].pl.y = FXI(80); s.who[0].pl.z = FXI(8);
     CHECK(!sim_ready(c, &s), "no terrain yet");
-    CHECK((sim_step(c, &s, &in) & SIM_EV_STALL) && s.ticks == 0 && s.pl.y == FXI(80), "stalled tick changes nothing");
+    CHECK((sim_step(c, &s, &in) & SIM_EV_STALL) && s.ticks == 0 && s.who[0].pl.y == FXI(80), "stalled tick changes nothing");
     free(c); free(d);
 }
 
@@ -775,19 +775,19 @@ static void test_survival(World *w)
     fill(w);
     for (y = WORLD_H - 1; y > 0 && !BLOCKS[world_get(w, 8, y, 8)].solid; y--) { }
     sim_init(&s, 0);
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(8) + 2048; s.pl.y = FXI(y + 1); s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(8) + 2048; s.who[0].pl.y = FXI(y + 1); s.who[0].fall_top = s.who[0].pl.y;
     s.spawn_x = 8; s.spawn_y = y + 1; s.spawn_z = 8;
-    slots_add(s.inv.s, INV_N, B_LOG, 3);
-    slots_add(s.inv.s, INV_N, B_COBBLE, 2);
-    slots_add(s.inv.s, INV_N, I_COAL, 1);
+    slots_add(s.who[0].inv.s, INV_N, B_LOG, 3);
+    slots_add(s.who[0].inv.s, INV_N, B_COBBLE, 2);
+    slots_add(s.who[0].inv.s, INV_N, I_COAL, 1);
     memset(&in, 0, sizeof(in));
     in.held = SIM_PAUSED;
     in.craft = 1;
-    CHECK((sim_step(w, &s, &in) & SIM_EV_CRAFTED) && inv_count(&s.inv, B_PLANKS) == 4 && inv_count(&s.inv, B_LOG) == 2,
+    CHECK((sim_step(w, &s, &in) & SIM_EV_CRAFTED) && inv_count(&s.who[0].inv, B_PLANKS) == 4 && inv_count(&s.who[0].inv, B_LOG) == 2,
           "craft planks by hand");
     for (k = 0; k < RECIPE_N && RECIPES[k].out != I_WOOD_PICK; k++) { }
     in.craft = (uint8_t)(k + 1);
-    CHECK((sim_step(w, &s, &in) & SIM_EV_CRAFT_FAIL) && !inv_count(&s.inv, I_WOOD_PICK), "a pickaxe needs a table");
+    CHECK((sim_step(w, &s, &in) & SIM_EV_CRAFT_FAIL) && !inv_count(&s.who[0].inv, I_WOOD_PICK), "a pickaxe needs a table");
     CHECK(sky_dark(0) == 0 && sky_dark(DAY_TICKS / 2 + 3000) == 11, "day and night");
 
     /* a furnace beside the player, filled and emptied with screen actions */
@@ -796,16 +796,16 @@ static void test_survival(World *w)
     e = &s.ent[0];
     memset(e, 0, sizeof(*e));
     e->kind = ENT_FURNACE; e->x = fx; e->y = (uint8_t)(y + 1); e->z = 8;
-    s.open = OPEN_FURNACE; s.open_x = fx; s.open_y = y + 1; s.open_z = 8;
+    s.who[0].open = OPEN_FURNACE; s.who[0].open_x = fx; s.who[0].open_y = y + 1; s.who[0].open_z = 8;
     in.craft = 0;
     in.op = OP_MOVE;
-    for (k = 0; k < INV_N && s.inv.s[k].item != B_COBBLE; k++) { }
+    for (k = 0; k < INV_N && s.who[0].inv.s[k].item != B_COBBLE; k++) { }
     in.a = (uint8_t)k; in.b = SLOT_C + FURN_IN;
     sim_step(w, &s, &in);
-    for (k = 0; k < INV_N && s.inv.s[k].item != I_COAL; k++) { }
+    for (k = 0; k < INV_N && s.who[0].inv.s[k].item != I_COAL; k++) { }
     in.a = (uint8_t)k; in.b = SLOT_C + FURN_FUEL;
     sim_step(w, &s, &in);
-    CHECK(e->s[FURN_IN].count == 2 && e->s[FURN_FUEL].count == 1 && !inv_count(&s.inv, B_COBBLE), "fill the furnace");
+    CHECK(e->s[FURN_IN].count == 2 && e->s[FURN_FUEL].count == 1 && !inv_count(&s.who[0].inv, B_COBBLE), "fill the furnace");
     in.op = OP_CLOSE;
     sim_step(w, &s, &in);
     memset(&in, 0, sizeof(in));
@@ -817,61 +817,61 @@ static void test_survival(World *w)
           && BLOCKS[world_get(w, fx, y + 1, 8)].emit, "a burning furnace looks lit");
 
     /* a fall of ten blocks costs 35 of 100 (food below 90, so nothing heals meanwhile) */
-    s.food = 85;
-    s.pl.y += FXI(10); s.fall_top = s.pl.y; s.pl.vy = 0; s.health = HEALTH_MAX;
+    s.who[0].food = 85;
+    s.who[0].pl.y += FXI(10); s.who[0].fall_top = s.who[0].pl.y; s.who[0].pl.vy = 0; s.who[0].health = HEALTH_MAX;
     step_n(w, &s, &in, 60);
-    CHECK(s.health == HEALTH_MAX - 35, "fall damage");
-    printf("  survival: health %d after a 10-block fall\n", s.health);
+    CHECK(s.who[0].health == HEALTH_MAX - 35, "fall damage");
+    printf("  survival: health %d after a 10-block fall\n", s.who[0].health);
 
     /* hunger: nearly full food heals, empty food hurts down to one half heart, apples fill it */
-    s.food = FOOD_MAX; s.health = 50; s.tired = 0;
+    s.who[0].food = FOOD_MAX; s.who[0].health = 50; s.who[0].tired = 0;
     step_n(w, &s, &in, 400);
-    CHECK(s.health == 75 && s.food < FOOD_MAX, "full food heals and costs food");
-    s.food = 0; s.health = 15;
+    CHECK(s.who[0].health == 75 && s.who[0].food < FOOD_MAX, "full food heals and costs food");
+    s.who[0].food = 0; s.who[0].health = 15;
     step_n(w, &s, &in, 400);
-    CHECK(s.health == 5, "an empty food bar hurts, but never kills");
-    memset(&s.inv.s[0], 0, sizeof(Slot));
-    s.inv.s[0].item = I_APPLE; s.inv.s[0].count = 2;
+    CHECK(s.who[0].health == 5, "an empty food bar hurts, but never kills");
+    memset(&s.who[0].inv.s[0], 0, sizeof(Slot));
+    s.who[0].inv.s[0].item = I_APPLE; s.who[0].inv.s[0].count = 2;
     in.sel = 0; in.op = OP_EAT;
     sim_step(w, &s, &in);
-    CHECK(s.food == 20 && s.inv.s[0].count == 1, "an apple fills 20");
+    CHECK(s.who[0].food == 20 && s.who[0].inv.s[0].count == 1, "an apple fills 20");
     in.op = 0;
 
     /* a thrown stack lies on the ground, then comes back when the player walks over it */
-    s.food = FOOD_MAX; s.health = HEALTH_MAX;
-    s.inv.s[1].item = B_DIRT; s.inv.s[1].count = 5;
+    s.who[0].food = FOOD_MAX; s.who[0].health = HEALTH_MAX;
+    s.who[0].inv.s[1].item = B_DIRT; s.who[0].inv.s[1].count = 5;
     in.op = OP_DROP; in.a = 1;
     sim_step(w, &s, &in);
     in.op = 0;
     for (k = 0; k < DROP_MAX && s.drop[k].k.item != B_DIRT; k++) { }
-    CHECK(k < DROP_MAX && s.drop[k].k.count == 5 && !inv_count(&s.inv, B_DIRT), "a thrown stack lands on the ground");
+    CHECK(k < DROP_MAX && s.drop[k].k.count == 5 && !inv_count(&s.who[0].inv, B_DIRT), "a thrown stack lands on the ground");
     step_n(w, &s, &in, 30);
     CHECK(s.drop[k].k.count == 5 && s.drop[k].vy == 0 && !(s.drop[k].y & (FX_ONE - 1))
           && BLOCKS[world_get(w, fx_floor(s.drop[k].x), fx_floor(s.drop[k].y) - 1, fx_floor(s.drop[k].z))].solid,
           "it falls to the floor and waits");
-    s.pl.x = s.drop[k].x; s.pl.z = s.drop[k].z;
-    CHECK((step_n(w, &s, &in, 20) & SIM_EV_PICKED) && inv_count(&s.inv, B_DIRT) == 5 && !s.drop[k].k.count,
+    s.who[0].pl.x = s.drop[k].x; s.who[0].pl.z = s.drop[k].z;
+    CHECK((step_n(w, &s, &in, 20) & SIM_EV_PICKED) && inv_count(&s.who[0].inv, B_DIRT) == 5 && !s.drop[k].k.count,
           "walking over it picks it up");
 
     /* dying leaves everything carried where the player fell; 1.8.4: in a grave there */
     {
-        int32_t dx = fx_floor(s.pl.x), dz = fx_floor(s.pl.z);
+        int32_t dx = fx_floor(s.who[0].pl.x), dz = fx_floor(s.who[0].pl.z);
         int on_ground = 0, total = 0, carried = 0, kept = 0, back = 0;
-        for (k = 0; k < INV_N; k++) carried += s.inv.s[k].count;
-        s.health = 0;
+        for (k = 0; k < INV_N; k++) carried += s.who[0].inv.s[k].count;
+        s.who[0].health = 0;
         CHECK(sim_step(w, &s, &in) & SIM_EV_DIED, "died");
-        for (k = 0; k < INV_N; k++) total += s.inv.s[k].count;
+        for (k = 0; k < INV_N; k++) total += s.who[0].inv.s[k].count;
         for (k = 0; k < DROP_MAX; k++) on_ground += s.drop[k].k.count;
         for (k = 0; k < ENT_MAX; k++) if (s.ent[k].kind == ENT_GRAVE || s.ent[k].kind == ENT_GRAVE2) {
             int j;
             for (j = 0; j < CHEST_N; j++) kept += s.ent[k].s[j].count;
         }
-        CHECK(total == 0 && carried > 5 && !on_ground && kept == carried && s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_GRAVE
-              && abs(s.grave_x - dx) <= 2 && abs(s.grave_z - dz) <= 2, "1.8.4: the items wait in a grave where the player died");
-        CHECK(s.health == HEALTH_MAX && s.food == FOOD_MAX, "respawn with full health and food");
-        grave_use(w, &s, s.grave_x, s.grave_y, s.grave_z);
-        for (k = 0; k < INV_N; k++) back += s.inv.s[k].count;
-        CHECK(back == carried && !s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_AIR, "1.8.4: using the grave gives everything back");
+        CHECK(total == 0 && carried > 5 && !on_ground && kept == carried && s.who[0].has_grave && world_get(w, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z) == B_GRAVE
+              && abs(s.who[0].grave_x - dx) <= 2 && abs(s.who[0].grave_z - dz) <= 2, "1.8.4: the items wait in a grave where the player died");
+        CHECK(s.who[0].health == HEALTH_MAX && s.who[0].food == FOOD_MAX, "respawn with full health and food");
+        grave_use(w, &s, &s.who[0], s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z);
+        for (k = 0; k < INV_N; k++) back += s.who[0].inv.s[k].count;
+        CHECK(back == carried && !s.who[0].has_grave && world_get(w, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z) == B_AIR, "1.8.4: using the grave gives everything back");
     }
 }
 
@@ -918,61 +918,61 @@ static void test_shapes(World *w)
 
     /* walking into the slab steps up onto it; a stair too; a full block stops the player */
     sim_init(&s, 0);
-    s.pl.x = FXI(6) + 2048; s.pl.z = FXI(8) + 2048; s.pl.y = FXI(y + 1); s.pl.yaw = 16384;   /* looking +x */
-    s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(6) + 2048; s.who[0].pl.z = FXI(8) + 2048; s.who[0].pl.y = FXI(y + 1); s.who[0].pl.yaw = 16384;   /* looking +x */
+    s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     in.yaw = 16384;
     step_n(w, &s, &in, 5);
     in.fwd = 1;
     {
         fx32 top = 0;
-        for (k = 0; k < 30; k++) { sim_step(w, &s, &in); if (s.pl.y > top) top = s.pl.y; }
-        CHECK(top == FXI(y + 1) + 2048 && s.pl.x > FXI(10), "walk up over a slab");
+        for (k = 0; k < 30; k++) { sim_step(w, &s, &in); if (s.who[0].pl.y > top) top = s.who[0].pl.y; }
+        CHECK(top == FXI(y + 1) + 2048 && s.who[0].pl.x > FXI(10), "walk up over a slab");
     }
     world_set(w, 8, y + 1, 8, B_STONE);                    /* a whole block is too high to step onto */
-    s.pl.x = FXI(6) + 2048; s.pl.y = FXI(y + 1); s.pl.vx = 0; s.pl.vy = 0;
+    s.who[0].pl.x = FXI(6) + 2048; s.who[0].pl.y = FXI(y + 1); s.who[0].pl.vx = 0; s.who[0].pl.vy = 0;
     step_n(w, &s, &in, 30);
-    CHECK(s.pl.x < FXI(8) && s.pl.y < FXI(y + 2), "a full block stops the player");
+    CHECK(s.who[0].pl.x < FXI(8) && s.who[0].pl.y < FXI(y + 2), "a full block stops the player");
     world_set(w, 8, y + 1, 8, B_AIR);
 
     /* placing: slab on slab makes a full block; a door goes in as two halves and opens and shuts */
     sim_init(&s, 0);
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(8) + 328; s.pl.y = FXI(y + 1); s.fall_top = s.pl.y;
-    s.inv.s[0].item = B_PLANK_SLAB; s.inv.s[0].count = 2;
-    s.inv.s[1].item = B_DOOR; s.inv.s[1].count = 1;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(8) + 328; s.who[0].pl.y = FXI(y + 1); s.who[0].fall_top = s.who[0].pl.y;
+    s.who[0].inv.s[0].item = B_PLANK_SLAB; s.who[0].inv.s[0].count = 2;
+    s.who[0].inv.s[1].item = B_DOOR; s.who[0].inv.s[1].count = 1;
     memset(&in, 0, sizeof(in));
     in.yaw = 0; in.pitch = -8192;                          /* looking +z and 45 degrees down, at the next block */
     step_n(w, &s, &in, 3);
     {
-        RayHit r = player_raycast(w, &s.pl);
+        RayHit r = player_raycast(w, &s.who[0].pl);
         int32_t tx = r.px, ty = r.py, tz = r.pz;
         CHECK(r.hit && r.py == y + 1, "aiming at the ground ahead");
         in.press = SIM_PLACE;
         sim_step(w, &s, &in);
         CHECK(world_get(w, tx, ty, tz) == B_PLANK_SLAB, "a slab on the ground is a bottom slab");
         sim_step(w, &s, &in);
-        CHECK(world_get(w, tx, ty, tz) == B_PLANKS && !s.inv.s[0].count, "slab on slab makes planks");
+        CHECK(world_get(w, tx, ty, tz) == B_PLANKS && !s.who[0].inv.s[0].count, "slab on slab makes planks");
         world_set(w, tx, ty, tz, B_AIR);
         in.sel = 1;
         sim_step(w, &s, &in);
         door = world_get(w, tx, ty, tz);
         CHECK(state_base(door) == B_DOOR && state_base(world_get(w, tx, ty + 1, tz)) == B_DOOR
-              && strstr(BLOCKS[door].props, "open=false") && !s.inv.s[1].count, "a door is placed as two halves");
+              && strstr(BLOCKS[door].props, "open=false") && !s.who[0].inv.s[1].count, "a door is placed as two halves");
         CHECK(sim_step(w, &s, &in) & SIM_EV_DOOR, "using a door");
         CHECK(strstr(BLOCKS[world_get(w, tx, ty, tz)].props, "open=true") && strstr(BLOCKS[world_get(w, tx, ty + 1, tz)].props, "open=true"),
               "both halves open");
-        s.pl.x = FXI(8) + 200;                             /* the open door is along the side now */
+        s.who[0].pl.x = FXI(8) + 200;                             /* the open door is along the side now */
         CHECK(sim_step(w, &s, &in) & SIM_EV_DOOR, "using it again");
         CHECK(strstr(BLOCKS[world_get(w, tx, ty, tz)].props, "open=false"), "shut again");
-        s.pl.x = FXI(8) + 2048;
+        s.who[0].pl.x = FXI(8) + 2048;
         /* breaking the top half takes the bottom too, and leaves one door on the ground */
         in.press = 0; in.held = SIM_BREAK; in.pitch = 2000;
-        s.inv.sel = 0; in.sel = 0;
+        s.who[0].inv.sel = 0; in.sel = 0;
         for (k = 0; k < 200 && state_base(world_get(w, tx, ty, tz)) == B_DOOR; k++) sim_step(w, &s, &in);
         CHECK(world_get(w, tx, ty, tz) == B_AIR && world_get(w, tx, ty + 1, tz) == B_AIR, "a broken door goes whole");
         in.held = 0;
         step_n(w, &s, &in, 60);
-        CHECK(inv_count(&s.inv, B_DOOR) == 1 || (s.drop[0].k.item == B_DOOR && s.drop[0].k.count == 1), "one door back");
+        CHECK(inv_count(&s.who[0].inv, B_DOOR) == 1 || (s.drop[0].k.item == B_DOOR && s.drop[0].k.count == 1), "one door back");
     }
 }
 
@@ -1242,7 +1242,7 @@ static void test_world05(void)
     world_set_center(w, 0, 0);
     fill(w);
     sim_init(&s, 1);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(115); s.pl.z = FXI(8) + 2048; s.pl.flying = 1;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(115); s.who[0].pl.z = FXI(8) + 2048; s.who[0].pl.flying = 1;
     for (z = -12; z <= 28; z++) for (x = -12; x <= 28; x++) world_set(w, x, 100, z, B_STONE);
     world_set(w, 8, 101, 8, B_WATER);
     queue(&s, 8, 101, 8);
@@ -1322,17 +1322,17 @@ static void test_world05(void)
 
     /* buckets: fill one from a spring, pour it out again (survival, standing on the shelf) */
     sim_init(&s, 0);
-    s.pl.x = FXI(-6) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048; s.fall_top = s.pl.y;
-    s.inv.s[0].item = I_WATER_BUCKET; s.inv.s[0].count = 1;
+    s.who[0].pl.x = FXI(-6) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(-6) + 2048; s.who[0].fall_top = s.who[0].pl.y;
+    s.who[0].inv.s[0].item = I_WATER_BUCKET; s.who[0].inv.s[0].count = 1;
     memset(&in, 0, sizeof(in));
     in.pitch = -PITCH_MAX; in.press = SIM_PLACE;
     CHECK(sim_step(w, &s, &in) & SIM_EV_BUCKET, "pour a water bucket");
-    CHECK(world_get(w, -6, 101, -6) == B_WATER && s.inv.s[0].item == I_BUCKET, "a spring, and an empty bucket");
+    CHECK(world_get(w, -6, 101, -6) == B_WATER && s.who[0].inv.s[0].item == I_BUCKET, "a spring, and an empty bucket");
     in.press = 0;
     step_n(w, &s, &in, 4);
     in.press = SIM_PLACE;
     CHECK(sim_step(w, &s, &in) & SIM_EV_BUCKET, "fill the bucket");
-    CHECK(s.inv.s[0].item == I_WATER_BUCKET && world_get(w, -6, 101, -6) != B_WATER, "the spring is in the bucket");
+    CHECK(s.who[0].inv.s[0].item == I_WATER_BUCKET && world_get(w, -6, 101, -6) != B_WATER, "the spring is in the bucket");
 
     /* the queue goes through the replay byte form */
     {
@@ -1389,7 +1389,7 @@ static void test_mobs06(void)
     fill(w);
     for (y = WORLD_H - 1; y > 0 && !BLOCKS[world_get(w, 8, y, 8)].solid; y--) { }
     sim_init(&s, 1);                                     /* creative: nothing attacks, the count is about spawning */
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(8) + 2048; s.pl.y = FXI(y + 1);
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(8) + 2048; s.who[0].pl.y = FXI(y + 1);
     s.time = DAY_TICKS / 2 + 1000;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 1200);
@@ -1407,19 +1407,19 @@ static void test_mobs06(void)
     memset(s.drop, 0, sizeof(s.drop));
     s.creative = 0;
     s.time = 1000;
-    s.inv.s[0].item = I_IRON_SWORD; s.inv.s[0].count = 1; s.inv.s[0].used = 0; s.inv.sel = 0;
+    s.who[0].inv.s[0].item = I_IRON_SWORD; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = 0; s.who[0].inv.sel = 0;
     in.yaw = 0; in.pitch = -6000;
     s.mob[0].kind = MOB_PIG; s.mob[0].health = 50; s.mob[0].wait = 400;
-    s.mob[0].b.x = s.pl.x; s.mob[0].b.y = s.pl.y; s.mob[0].b.z = s.pl.z + FXI(1) + 2048;
+    s.mob[0].b.x = s.who[0].pl.x; s.mob[0].b.y = s.who[0].pl.y; s.mob[0].b.z = s.who[0].pl.z + FXI(1) + 2048;
     for (killed = 0, i = 0; i < 60 && !killed; i++) {
-        s.mob[0].b.x = s.pl.x; s.mob[0].b.z = s.pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0;
+        s.mob[0].b.x = s.who[0].pl.x; s.mob[0].b.z = s.who[0].pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0;
         in.press = SIM_BREAK;
         sim_step(w, &s, &in);
         in.press = 0;
         killed = !s.mob[0].health;
     }
     for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.item == I_PORKCHOP) porkchop += s.drop[i].k.count;
-    CHECK(killed && s.inv.s[0].used >= 2, "the sword kills the pig in a few hits and wears");
+    CHECK(killed && s.who[0].inv.s[0].used >= 2, "the sword kills the pig in a few hits and wears");
     printf("  creatures 0.6: %d dungeon rooms in 64x64 columns, night %d animals %d monsters, pig gave %ld porkchop\n",
            rooms, animals, monsters, porkchop);
     free(w);
@@ -1454,11 +1454,11 @@ static int zombie_reaches(World *w, Sim *s, SimIn *in, int door)
     int i;
     arena(w, door);
     memset(s->mob, 0, sizeof(s->mob));
-    s->health = 100; s->time = DAY_TICKS / 2 + 2000;              /* night, so it does not burn */
-    s->pl.x = FXI(8) + 2048; s->pl.y = FXI(101); s->pl.z = FXI(8) + 2048;
+    s->who[0].health = 100; s->time = DAY_TICKS / 2 + 2000;              /* night, so it does not burn */
+    s->who[0].pl.x = FXI(8) + 2048; s->who[0].pl.y = FXI(101); s->who[0].pl.z = FXI(8) + 2048;
     put_mob(s, 0, MOB_ZOMBIE, 100, FXI(8) + 2048, FXI(101), FXI(14) + 2048);
     for (i = 0; i < 400; i++) {
-        s->mob[0].health = 100; s->health = 100; s->food = 100;
+        s->mob[0].health = 100; s->who[0].health = 100; s->who[0].food = 100;
         sim_step(w, s, in);
         if (s->mob[0].b.z < FXI(10) && s->mob[0].b.z > FXI(6)) return i;
     }
@@ -1490,51 +1490,51 @@ static void test_mobs061(void)
     arena(w, 0);
     for (i = 101; i < 104; i++) world_set(w, 8, i, 11, 0);
     while (world_stream(w, 1)) { }
-    s.time = 1000; s.health = 100;
-    s.pl.x = px = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = pz = FXI(4) + 2048;
-    memset(s.mob, 0, sizeof(s.mob)); memset(s.drop, 0, sizeof(s.drop)); memset(s.inv.s, 0, sizeof(s.inv.s));
-    in.yaw = 0; in.pitch = -6000; in.sel = 0; s.inv.sel = 0;
+    s.time = 1000; s.who[0].health = 100;
+    s.who[0].pl.x = px = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = pz = FXI(4) + 2048;
+    memset(s.mob, 0, sizeof(s.mob)); memset(s.drop, 0, sizeof(s.drop)); memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    in.yaw = 0; in.pitch = -6000; in.sel = 0; s.who[0].inv.sel = 0;
 #define FRONT(k, kind, hp) do { put_mob(&s, 0, kind, hp, px, FXI(101), pz + FXI(1) + 2048); s.mob[0].wait = 400; } while (0)
-#define USE() do { s.pl.x = px; s.pl.z = pz; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
+#define USE() do { s.who[0].pl.x = px; s.who[0].pl.z = pz; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
     {
         uint32_t ev;
         /* shears on a sheep give wool; hitting a sheep no longer does */
         FRONT(0, MOB_SHEEP, 40);
-        s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1;
+        s.who[0].inv.s[0].item = I_SHEARS; s.who[0].inv.s[0].count = 1;
         USE();
         for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.item == B_WOOL) wool += s.drop[i].k.count;
-        CHECK(wool >= 1 && wool <= 3 && (s.mob[0].flags & MF_SHEARED) && s.inv.s[0].used == 1, "shears on a sheep");
+        CHECK(wool >= 1 && wool <= 3 && (s.mob[0].flags & MF_SHEARED) && s.who[0].inv.s[0].used == 1, "shears on a sheep");
         /* a bucket on a cow */
         FRONT(0, MOB_COW, 50);
-        s.inv.s[0].item = I_BUCKET; s.inv.s[0].count = 1; s.inv.s[0].used = 0;
+        s.who[0].inv.s[0].item = I_BUCKET; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = 0;
         USE();
-        CHECK(s.inv.s[0].item == I_MILK_BUCKET && (ev & SIM_EV_BUCKET), "milking a cow");
+        CHECK(s.who[0].inv.s[0].item == I_MILK_BUCKET && (ev & SIM_EV_BUCKET), "milking a cow");
         /* a saddle on a pig, then riding it, then getting off */
         FRONT(0, MOB_PIG, 50);
-        s.inv.s[0].item = I_SADDLE; s.inv.s[0].count = 1;
+        s.who[0].inv.s[0].item = I_SADDLE; s.who[0].inv.s[0].count = 1;
         USE();
-        CHECK((s.mob[0].extra & MX_SADDLE) && !s.inv.s[0].count, "a saddle goes on a pig");
+        CHECK((s.mob[0].extra & MX_SADDLE) && !s.who[0].inv.s[0].count, "a saddle goes on a pig");
         USE();
-        CHECK(s.riding == 1 && (ev & SIM_EV_RIDE), "riding a saddled pig");
+        CHECK(s.who[0].riding == 1 && (ev & SIM_EV_RIDE), "riding a saddled pig");
         sim_step(w, &s, &in);
-        CHECK(s.pl.y == s.mob[0].b.y + 2458, "the rider sits on the pig");
+        CHECK(s.who[0].pl.y == s.mob[0].b.y + 2458, "the rider sits on the pig");
         sim_pack(&s, buf); sim_unpack(&t, buf);
-        CHECK(sim_digest(&t) == sim_digest(&s) && t.riding == 1, "riding packs and unpacks");
+        CHECK(sim_digest(&t) == sim_digest(&s) && t.who[0].riding == 1, "riding packs and unpacks");
         in.down = 1; sim_step(w, &s, &in); in.down = 0;
-        CHECK(!s.riding, "sneak to get off");
+        CHECK(!s.who[0].riding, "sneak to get off");
         /* bones tame a wolf about one time in three */
         FRONT(0, MOB_WOLF, 40);
-        s.inv.s[0].item = I_BONE; s.inv.s[0].count = 20;
+        s.who[0].inv.s[0].item = I_BONE; s.who[0].inv.s[0].count = 20;
         for (i = 0; i < 20 && !tamed; i++) { USE(); tamed = (s.mob[0].flags & MF_TAMED) != 0; s.mob[0].b.vx = s.mob[0].b.vz = 0; }
-        CHECK(tamed && (s.mob[0].flags & MF_SIT) && s.mob[0].health == 100 && s.inv.s[0].count < 20, "taming a wolf with bones");
+        CHECK(tamed && (s.mob[0].flags & MF_SIT) && s.mob[0].health == 100 && s.who[0].inv.s[0].count < 20, "taming a wolf with bones");
         USE();
         CHECK(!(s.mob[0].flags & MF_SIT), "using a tame wolf makes it stand");
         /* an egg flies when nothing is in front */
         memset(s.mob, 0, sizeof(s.mob));
-        s.inv.s[0].item = I_EGG; s.inv.s[0].count = 4; in.pitch = 0;
+        s.who[0].inv.s[0].item = I_EGG; s.who[0].inv.s[0].count = 4; in.pitch = 0;
         USE();
         for (i = 0; i < ARROW_MAX; i++) if (s.arrow[i].age && s.arrow[i].from == ARROW_EGG) eggs++;
-        CHECK(eggs == 1 && s.inv.s[0].count == 3, "throwing an egg");
+        CHECK(eggs == 1 && s.who[0].inv.s[0].count == 3, "throwing an egg");
         /* squid out of water, a big slime that splits, packing all of them */
         put_mob(&s, 1, MOB_SQUID, 50, FXI(3), FXI(101), FXI(3));
         put_mob(&s, 2, MOB_SLIME, 80, FXI(14), FXI(101), FXI(3)); s.mob[2].size = 4;
@@ -1545,11 +1545,11 @@ static void test_mobs061(void)
         CHECK(sim_digest(&t) == sim_digest(&s) && t.mob[2].size == 4, "new creatures pack and unpack");
         {
             int small = 0, k;
-            s.inv.s[0].item = I_IRON_SWORD; s.inv.s[0].count = 1; s.inv.s[0].used = 0; in.pitch = -6000;
+            s.who[0].inv.s[0].item = I_IRON_SWORD; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = 0; in.pitch = -6000;
             memset(s.mob, 0, sizeof(s.mob));
             FRONT(0, MOB_SLIME, 80); s.mob[0].size = 4;
             for (k = 0; k < 80 && s.mob[0].health; k++) {
-                s.pl.x = px; s.pl.z = pz; s.health = 100;
+                s.who[0].pl.x = px; s.who[0].pl.z = pz; s.who[0].health = 100;
                 if (s.mob[0].size == 4) { s.mob[0].b.x = px; s.mob[0].b.z = pz + FXI(2) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0; }
                 in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
                 if (s.mob[0].size != 4) break;
@@ -1560,9 +1560,9 @@ static void test_mobs061(void)
     }
     /* a long fall says what did it */
     memset(s.mob, 0, sizeof(s.mob));
-    s.pl.y = FXI(140); s.pl.vy = 0; s.health = 30; in.pitch = 0;
+    s.who[0].pl.y = FXI(140); s.who[0].pl.vy = 0; s.who[0].health = 30; in.pitch = 0;
     for (i = 0; i < 200 && !died; i++) died = (sim_step(w, &s, &in) & SIM_EV_DIED) != 0;
-    cause = s.last_hurt;
+    cause = s.who[0].last_hurt;
     CHECK(died && cause == HURT_FALL && strcmp(sim_death_text(cause), "You fell too far") == 0, "a death message for a fall");
     CHECK(strstr(sim_death_text(HURT_MOB + MOB_ZOMBIE), "Zombie") != NULL, "a death message names the creature");
 #undef FRONT
@@ -1610,7 +1610,7 @@ static void test_redstone07(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
 
@@ -1668,7 +1668,7 @@ static void test_redstone07(void)
     put(w, &s, 8, 101, 8, "stone_pressure_plate[powered=false]");
     step_n(w, &s, &in, 3);
     CHECK(rs_on(world_get(w, 8, 101, 8)), "standing on a plate presses it");
-    s.pl.x = FXI(10) + 2048;
+    s.who[0].pl.x = FXI(10) + 2048;
     step_n(w, &s, &in, 30);
     CHECK(!rs_on(world_get(w, 8, 101, 8)), "the plate comes up again");
 
@@ -1689,22 +1689,22 @@ static void test_redstone07(void)
     for (y = 102; y <= 104; y++) { put(w, &s, 15, y, -4, "obsidian"); put(w, &s, 18, y, -4, "obsidian"); }
     memset(&r, 0, sizeof(r));
     r.x = 16; r.y = 101; r.z = -4; r.px = 16; r.py = 102; r.pz = -4;
-    CHECK(portal_light(w, &s, &r) & SIM_EV_LIT, "flint and steel lights the frame");
+    CHECK(portal_light(w, &s, &s.who[0], &r) & SIM_EV_LIT, "flint and steel lights the frame");
     CHECK(state_base(world_get(w, 17, 104, -4)) == B_PORTAL, "the portal fills the frame");
-    s.pl.x = FXI(16) + 2048; s.pl.y = FXI(102); s.pl.z = FXI(-4) + 2048;
+    s.who[0].pl.x = FXI(16) + 2048; s.who[0].pl.y = FXI(102); s.who[0].pl.z = FXI(-4) + 2048;
     for (i = 0; i < 120 && travel_t < 0; i++) {
-        s.health = 100;
+        s.who[0].health = 100;
         if (sim_step(w, &s, &in) & SIM_EV_PORTAL) travel_t = i + 1;
     }
     CHECK(travel_t >= 75 && travel_t <= 85, "the portal takes about 4 seconds");
-    CHECK(IN_NETHER(fx_floor(s.pl.x)) && fx_floor(s.pl.x) - NETHER_MID == 2, "one block in the Nether is eight outside");
+    CHECK(IN_NETHER(fx_floor(s.who[0].pl.x)) && fx_floor(s.who[0].pl.x) - NETHER_MID == 2, "one block in the Nether is eight outside");
 
     /* the Nether loads around the player and a portal is found or built on arrival */
-    world_set_center(w, fx_floor(s.pl.x) >> 4, fx_floor(s.pl.z) >> 4);
+    world_set_center(w, fx_floor(s.who[0].pl.x) >> 4, fx_floor(s.who[0].pl.z) >> 4);
     fill(w);
-    for (i = 0; i < 20 && s.port_build; i++) { s.health = 100; sim_step(w, &s, &in); }
-    CHECK(!s.port_build, "the arrival is worked out once the Nether is loaded");
-    nx = fx_floor(s.pl.x); nz = fx_floor(s.pl.z);
+    for (i = 0; i < 20 && s.who[0].port_build; i++) { s.who[0].health = 100; sim_step(w, &s, &in); }
+    CHECK(!s.who[0].port_build, "the arrival is worked out once the Nether is loaded");
+    nx = fx_floor(s.who[0].pl.x); nz = fx_floor(s.who[0].pl.z);
     for (z = nz - 3; z <= nz + 3; z++) for (x = nx - 3; x <= nx + 3; x++) for (y = 1; y < 127; y++) {
         bid_t id = world_get(w, x, y, z);
         near += state_base(id) == B_PORTAL;
@@ -1737,17 +1737,17 @@ static void test_redstone07(void)
     s.creative = 0;
     for (z = nz - 3; z <= nz + 3 && home_t < 0; z++) for (x = nx - 3; x <= nx + 3 && home_t < 0; x++) for (y = 1; y < 126; y++)
         if (state_base(world_get(w, x, y, z)) == B_PORTAL && state_base(world_get(w, x, y - 1, z)) != B_PORTAL) {
-            s.pl.x = FXI(x) + 2048; s.pl.y = FXI(y); s.pl.z = FXI(z) + 2048; s.pl.vy = 0; home_t = 0; break;
+            s.who[0].pl.x = FXI(x) + 2048; s.who[0].pl.y = FXI(y); s.who[0].pl.z = FXI(z) + 2048; s.who[0].pl.vy = 0; home_t = 0; break;
         }
-    s.port_cool = 0;
-    for (i = 0, home_t = -1; i < 120 && home_t < 0; i++) { s.health = 100; if (sim_step(w, &s, &in) & SIM_EV_PORTAL) home_t = i + 1; }
-    CHECK(home_t > 0 && !IN_NETHER(fx_floor(s.pl.x)), "the Nether portal leads home");
-    world_set_center(w, fx_floor(s.pl.x) >> 4, fx_floor(s.pl.z) >> 4);
+    s.who[0].port_cool = 0;
+    for (i = 0, home_t = -1; i < 120 && home_t < 0; i++) { s.who[0].health = 100; if (sim_step(w, &s, &in) & SIM_EV_PORTAL) home_t = i + 1; }
+    CHECK(home_t > 0 && !IN_NETHER(fx_floor(s.who[0].pl.x)), "the Nether portal leads home");
+    world_set_center(w, fx_floor(s.who[0].pl.x) >> 4, fx_floor(s.who[0].pl.z) >> 4);
     fill(w);
-    for (i = 0; i < 20 && s.port_build; i++) { s.health = 100; sim_step(w, &s, &in); }
-    CHECK(!s.port_build && fx_floor(s.pl.x) > 0 && fx_floor(s.pl.x) < 40, "home again near the first portal");
+    for (i = 0; i < 20 && s.who[0].port_build; i++) { s.who[0].health = 100; sim_step(w, &s, &in); }
+    CHECK(!s.who[0].port_build && fx_floor(s.who[0].pl.x) > 0 && fx_floor(s.who[0].pl.x) < 40, "home again near the first portal");
     printf("  redstone 0.7: far wire %d, repeater %d ticks, portal %d ticks, Nether lava %d, %d Ghosts %d Raiders, home x %d\n",
-           wire_far, rep_t, travel_t, lava, ghosts, raiders, (int)fx_floor(s.pl.x));
+           wire_far, rep_t, travel_t, lava, ghosts, raiders, (int)fx_floor(s.who[0].pl.x));
     (void)ev;
     free(w);
 }
@@ -1779,7 +1779,7 @@ static void test_gaps071(void)
     fill(w);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
 
@@ -1800,7 +1800,7 @@ static void test_gaps071(void)
         if (IS_LEAVES(state_base(world_get(w, i, y, r)))) gone = 0;
     CHECK(gone, "leaves with no log near wither away");
     /* leaves the player puts down stay */
-    s.inv.s[0].item = B_LEAVES; s.inv.s[0].count = 4;
+    s.who[0].inv.s[0].item = B_LEAVES; s.who[0].inv.s[0].count = 4;
     CHECK(strstr(BLOCKS[state_from_name("oak_leaves[persistent=true]")].props, "persistent") != NULL, "persistent leaves exist");
     put(w, &s, 10, 101, 20, "oak_leaves[persistent=true]");
     step_n(w, &s, &in, 60);
@@ -1820,39 +1820,39 @@ static void test_gaps071(void)
     CHECK(!has_prop(w, 2, 101, 14, "open=true") && state_base(world_get(w, 2, 102, 14)) == B_IRON_DOOR, "and shuts them again");
 
     /* armor: cuts a creature's hit and wears; 0.9.7: and a fall, as in Beta */
-    s.health = 100;
-    s.armor[0].item = I_DIAMOND_HELMET; s.armor[0].count = 1;
-    s.armor[1].item = I_DIAMOND_CHEST; s.armor[1].count = 1;
-    s.armor[2].item = I_DIAMOND_LEGS; s.armor[2].count = 1;
-    s.armor[3].item = I_DIAMOND_BOOTS; s.armor[3].count = 1;
-    CHECK(sim_armor(&s) == 100, "1.9.8: a full diamond set is 100 points");
-    sim_hurt(&s, 50, HURT_MOB + MOB_ZOMBIE);
-    CHECK(s.health == 90 && s.armor[1].used == 2, "armor takes 80% of a hit and wears");
-    before = s.health;
-    sim_hurt(&s, 25, HURT_FALL);
-    CHECK(s.health == before - 5, "0.9.7: armor takes 80% of a fall too");
-    s.armor[3].used = (uint16_t)(item_info(I_DIAMOND_BOOTS)->uses - 1);
-    sim_hurt(&s, 20, HURT_SHOT);
-    CHECK(s.armor[3].count && s.armor[3].used == item_info(I_DIAMOND_BOOTS)->uses && sim_armor(&s) == 85, "1.6.4: worn-out boots stay on and protect nothing");
-    sim_hurt(&s, 20, HURT_SHOT);
-    CHECK(s.armor[3].used == item_info(I_DIAMOND_BOOTS)->uses, "and wear no further");
-    memset(&s.armor[3], 0, sizeof(s.armor[3]));        /* taken off */
+    s.who[0].health = 100;
+    s.who[0].armor[0].item = I_DIAMOND_HELMET; s.who[0].armor[0].count = 1;
+    s.who[0].armor[1].item = I_DIAMOND_CHEST; s.who[0].armor[1].count = 1;
+    s.who[0].armor[2].item = I_DIAMOND_LEGS; s.who[0].armor[2].count = 1;
+    s.who[0].armor[3].item = I_DIAMOND_BOOTS; s.who[0].armor[3].count = 1;
+    CHECK(sim_armor(&s.who[0]) == 100, "1.9.8: a full diamond set is 100 points");
+    sim_hurt(&s, &s.who[0], 50, HURT_MOB + MOB_ZOMBIE);
+    CHECK(s.who[0].health == 90 && s.who[0].armor[1].used == 2, "armor takes 80% of a hit and wears");
+    before = s.who[0].health;
+    sim_hurt(&s, &s.who[0], 25, HURT_FALL);
+    CHECK(s.who[0].health == before - 5, "0.9.7: armor takes 80% of a fall too");
+    s.who[0].armor[3].used = (uint16_t)(item_info(I_DIAMOND_BOOTS)->uses - 1);
+    sim_hurt(&s, &s.who[0], 20, HURT_SHOT);
+    CHECK(s.who[0].armor[3].count && s.who[0].armor[3].used == item_info(I_DIAMOND_BOOTS)->uses && sim_armor(&s.who[0]) == 85, "1.6.4: worn-out boots stay on and protect nothing");
+    sim_hurt(&s, &s.who[0], 20, HURT_SHOT);
+    CHECK(s.who[0].armor[3].used == item_info(I_DIAMOND_BOOTS)->uses, "and wear no further");
+    memset(&s.who[0].armor[3], 0, sizeof(s.who[0].armor[3]));        /* taken off */
     CHECK(!item_info(I_LEATHER_HELMET)->uses && item_info(I_DIAMOND_CHEST)->uses == 448, "1.9.8: clothes don't wear out");
     /* only the right piece goes in each armor slot */
-    s.inv.s[5].item = I_TUNGSTEN_BOOTS; s.inv.s[5].count = 1;
-    s.inv.s[6].item = B_DIRT; s.inv.s[6].count = 3;
+    s.who[0].inv.s[5].item = I_TUNGSTEN_BOOTS; s.who[0].inv.s[5].count = 1;
+    s.who[0].inv.s[6].item = B_DIRT; s.who[0].inv.s[6].count = 3;
     memset(&in, 0, sizeof(in)); in.held = SIM_PAUSED;
     in.op = OP_MOVE; in.a = 6; in.b = SLOT_ARMOR + 3; sim_step(w, &s, &in);
-    CHECK(!s.armor[3].count, "dirt is not boots");
+    CHECK(!s.who[0].armor[3].count, "dirt is not boots");
     in.a = 5; sim_step(w, &s, &in);
-    CHECK(s.armor[3].item == I_TUNGSTEN_BOOTS && !s.inv.s[5].count, "boots go on the feet");
-    in.a = 5; in.b = SLOT_ARMOR; s.inv.s[5].item = I_TUNGSTEN_LEGS; s.inv.s[5].count = 1; sim_step(w, &s, &in);
-    CHECK(s.armor[0].item == I_DIAMOND_HELMET, "leggings are not a helmet");
+    CHECK(s.who[0].armor[3].item == I_TUNGSTEN_BOOTS && !s.who[0].inv.s[5].count, "boots go on the feet");
+    in.a = 5; in.b = SLOT_ARMOR; s.who[0].inv.s[5].item = I_TUNGSTEN_LEGS; s.who[0].inv.s[5].count = 1; sim_step(w, &s, &in);
+    CHECK(s.who[0].armor[0].item == I_DIAMOND_HELMET, "leggings are not a helmet");
     memset(&in, 0, sizeof(in));
     /* the pack keeps it */
     sim_pack(&s, buf);
     sim_unpack(&t, buf);
-    CHECK(sim_digest(&t) == sim_digest(&s) && t.armor[3].item == I_TUNGSTEN_BOOTS, "armor packs and unpacks");
+    CHECK(sim_digest(&t) == sim_digest(&s) && t.who[0].armor[3].item == I_TUNGSTEN_BOOTS, "armor packs and unpacks");
 
     /* uses for old blocks, ore blocks, slabs, the iron door */
     CHECK(recipe_for(B_BRICK, 1) == 19 && RECIPES[19].in[0] == I_BRICK, "bricks come from fired clay, at the old number");
@@ -1863,19 +1863,19 @@ static void test_gaps071(void)
     CHECK(recipe_for(B_STONE_SLAB, 6) >= 0 && recipe_for(B_IRON_DOOR, 1) >= 0 && recipe_for(I_IRON_CHEST, 1) >= 0, "slabs, iron door, armor");
     CHECK(BLOCKS[B_JACK_O_LANTERN].emit == 15, "a jack o'lantern gives light");
     /* stew leaves its bowl */
-    s.food = 20; s.inv.sel = 1; s.inv.s[1].item = I_MUSHROOM_STEW; s.inv.s[1].count = 1;
+    s.who[0].food = 20; s.who[0].inv.sel = 1; s.who[0].inv.s[1].item = I_MUSHROOM_STEW; s.who[0].inv.s[1].count = 1;
     memset(&in, 0, sizeof(in)); in.held = SIM_PAUSED; in.op = OP_EAT; in.sel = 1;
     sim_step(w, &s, &in);
-    CHECK(s.food == 50 && s.inv.s[1].item == I_BOWL && s.inv.s[1].count == 1, "stew fills 30 and leaves the bowl");
+    CHECK(s.who[0].food == 50 && s.who[0].inv.s[1].item == I_BOWL && s.who[0].inv.s[1].count == 1, "stew fills 30 and leaves the bowl");
     memset(&in, 0, sizeof(in));
     /* two stone slabs make smooth stone (1.4.1: which now breaks into itself, and stone in a furnace makes it) */
     put(w, &s, 12, 101, 4, "stone_slab[type=bottom]");
     CHECK(BLOCKS[world_get(w, 12, 101, 4)].shape == SHAPE_SLAB_LOW && BLOCKS[st("stone_slab[type=top]")].shape == SHAPE_SLAB_HIGH, "stone slabs");
     CHECK(BLOCKS[B_SMOOTH_STONE].drop == B_SMOOTH_STONE && item_info(B_STONE)->smelt == B_SMOOTH_STONE, "smooth stone breaks into itself and comes from a furnace");
     /* a snowball flies and lands */
-    s.inv.s[2].item = I_SNOWBALL; s.inv.s[2].count = 2; s.inv.sel = 2;
-    ev = egg_throw(&s);
-    CHECK(ev == SIM_EV_SHOT && s.inv.s[2].count == 1, "a snowball is thrown");
+    s.who[0].inv.s[2].item = I_SNOWBALL; s.who[0].inv.s[2].count = 2; s.who[0].inv.sel = 2;
+    ev = egg_throw(&s, &s.who[0]);
+    CHECK(ev == SIM_EV_SHOT && s.who[0].inv.s[2].count == 1, "a snowball is thrown");
     for (i = 0; i < ARROW_MAX && s.arrow[i].from != ARROW_SNOWBALL; i++) { }
     CHECK(i < ARROW_MAX, "it flies as a snowball");
     printf("  gaps 0.7.1: oak %d logs %d leaves after %d turns, armor 20 points, %d recipes\n", logs, leaves, tries, RECIPE_N);
@@ -1918,7 +1918,7 @@ static void test_fixes072(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.who[0].pl.x = FXI(-3) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
 
@@ -1936,14 +1936,14 @@ static void test_fixes072(void)
     /* a soul flame punched back flies the way the player looks and kills the Ghost it hits */
     put_mob(&s, 0, MOB_GHAST, 50, FXI(-3) + 2048, FXI(101), FXI(14));
     s.mob[0].cool = 250;
-    s.arrow[0].x = FXI(-3) + 2048; s.arrow[0].y = s.pl.y + EYE_H; s.arrow[0].z = FXI(2) + 2048;
+    s.arrow[0].x = FXI(-3) + 2048; s.arrow[0].y = s.who[0].pl.y + EYE_H; s.arrow[0].z = FXI(2) + 2048;
     s.arrow[0].vz = -3277; s.arrow[0].from = ARROW_FIREBALL; s.arrow[0].age = 1;
     in.press = SIM_BREAK;
     sim_step(w, &s, &in);
     in.press = 0;
     CHECK(s.arrow[0].age && s.arrow[0].from == ARROW_FIREBALL_BACK && s.arrow[0].vz > 3000, "a punched soul flame turns round");
     for (i = 0; i < 40 && !ghost_gone; i++) { sim_step(w, &s, &in); if (!s.mob[0].health) ghost_gone = 1, back = i; }
-    CHECK(ghost_gone && s.health == 100, "it kills the Ghost and spares the player");
+    CHECK(ghost_gone && s.who[0].health == 100, "it kills the Ghost and spares the player");
 
     /* water poured in the Nether dries up and leaves an empty bucket */
     world_set_center(w, (NETHER_MID + 8) >> 4, 0);
@@ -1951,15 +1951,15 @@ static void test_fixes072(void)
     for (i = 0; i < 9 * 9 * 5; i++) world_set(w, NETHER_MID + 4 + i % 9, 60 + i / 81, 4 + (i / 9) % 9, i < 81 ? B_STONE : B_AIR);
     fill(w);
     sim_init(&s, 0);
-    s.pl.x = FXI(NETHER_MID + 8) + 2048; s.pl.y = FXI(61); s.pl.z = FXI(8) + 2048;
-    s.inv.s[0].item = I_WATER_BUCKET; s.inv.s[0].count = 1;
+    s.who[0].pl.x = FXI(NETHER_MID + 8) + 2048; s.who[0].pl.y = FXI(61); s.who[0].pl.z = FXI(8) + 2048;
+    s.who[0].inv.s[0].item = I_WATER_BUCKET; s.who[0].inv.s[0].count = 1;
     step_n(w, &s, &in, 2);
     in.pitch = -16000; in.press = SIM_PLACE;
     sim_step(w, &s, &in);
     in.press = 0;
     step_n(w, &s, &in, 10);
     for (i = 0; i < 9 * 9 * 4; i++) wet += BLOCKS[world_get(w, NETHER_MID + 4 + i % 9, 61 + i / 81, 4 + (i / 9) % 9)].liquid != 0;
-    CHECK(!wet && s.inv.s[0].item == I_BUCKET, "water in the Nether dries up");
+    CHECK(!wet && s.who[0].inv.s[0].item == I_BUCKET, "water in the Nether dries up");
     printf("  fixes 0.7.2: wire joins, fireball back in %d ticks, Nether water dries\n", back);
     free(w);
 }
@@ -1982,7 +1982,7 @@ static void test_polish073(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.who[0].pl.x = FXI(-3) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
 
@@ -2003,7 +2003,7 @@ static void test_polish073(void)
     }
     for (k = 0; k < 6000; k++) {
         sim_step(w, &s, &in);
-        s.pl.x = FXI(-3) + 2048; s.pl.z = FXI(0) + 2048; s.health = 100; s.food = 100;
+        s.who[0].pl.x = FXI(-3) + 2048; s.who[0].pl.z = FXI(0) + 2048; s.who[0].health = 100; s.who[0].food = 100;
     }
     for (i = 0; i < 35; i++) {
         int32_t x = -5 + (i % 7) * 3, z = -5 + (i / 7) * 3, h = 0;
@@ -2023,14 +2023,14 @@ static void test_polish073(void)
             for (y = 101; y < 105; y++) world_set(w, -6 + i % 9, y, -6 + i / 9, B_AIR);   /* the cacti out of the way */
         }
         sim_init(&s, 0);
-        s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+        s.who[0].pl.x = FXI(-2) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(-6) + 2048;
         memset(&in, 0, sizeof(in));
         step_n(w, &s, &in, 3);
         in.fwd = 1;
         step_n(w, &s, &in, 20);
         in.fwd = 0;
         step_n(w, &s, &in, 3);
-        v = s.pl.vz < 0 ? -s.pl.vz : s.pl.vz;
+        v = s.who[0].pl.vz < 0 ? -s.who[0].pl.vz : s.who[0].pl.vz;
         if (k) v_ice = v; else v_stone = v;
     }
     CHECK(v_ice > 4 * v_stone && v_ice > 0, "on ice the player slides on");
@@ -2038,7 +2038,7 @@ static void test_polish073(void)
         fx32 z0, top = 0;
         for (i = 0; i < 9 * 9; i++) world_set(w, -6 + i % 9, 100, -6 + i / 9, B_STONE);
         sim_init(&s, 0);
-        s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+        s.who[0].pl.x = FXI(-2) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(-6) + 2048;
         memset(&in, 0, sizeof(in));
         step_n(w, &s, &in, 3);
         in.fwd = 1;
@@ -2046,10 +2046,10 @@ static void test_polish073(void)
         in.jump = 1;
         sim_step(w, &s, &in);
         in.jump = 0; in.fwd = 0;
-        z0 = s.pl.z;
-        for (i = 0; i < 12; i++) { sim_step(w, &s, &in); if (s.pl.y - FXI(101) > top) top = s.pl.y - FXI(101); }
-        printf("  jump: %d forward, %d up\n", (int)(s.pl.z - z0), (int)top);
-        CHECK(s.pl.z - z0 > 3277, "a jump carries on forward with the keys let go");
+        z0 = s.who[0].pl.z;
+        for (i = 0; i < 12; i++) { sim_step(w, &s, &in); if (s.who[0].pl.y - FXI(101) > top) top = s.who[0].pl.y - FXI(101); }
+        printf("  jump: %d forward, %d up\n", (int)(s.who[0].pl.z - z0), (int)top);
+        CHECK(s.who[0].pl.z - z0 > 3277, "a jump carries on forward with the keys let go");
         CHECK(top > 4915 && top < 5325, "a jump goes about 1.25 blocks up");
     }
 
@@ -2072,7 +2072,7 @@ static void test_polish073(void)
 
     /* a birch door opens as a birch door; a spruce button springs back; a birch plate goes down under the player */
     sim_init(&s, 0);
-    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.who[0].pl.x = FXI(-3) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     put(w, &s, 10, 101, 8, "birch_door[facing=south,half=lower,open=false]");
@@ -2095,26 +2095,26 @@ static void test_polish073(void)
         int hp;
         for (i = 0; i < 9; i++) { world_set(w, -2, 101, -6 + i, B_COBWEB); world_set(w, -2, 102, -6 + i, B_COBWEB); }
         sim_init(&s, 0);
-        s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+        s.who[0].pl.x = FXI(-2) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(-6) + 2048;
         memset(&in, 0, sizeof(in));
         step_n(w, &s, &in, 3);
-        z0 = s.pl.z;
+        z0 = s.who[0].pl.z;
         in.fwd = 1;
         step_n(w, &s, &in, 20);
         in.fwd = 0;
-        printf("  cobweb: walked %d in 20 ticks\n", (int)(s.pl.z - z0));
-        CHECK(s.pl.z - z0 > 0 && s.pl.z - z0 < 2048, "a cobweb slows walking to a crawl");
+        printf("  cobweb: walked %d in 20 ticks\n", (int)(s.who[0].pl.z - z0));
+        CHECK(s.who[0].pl.z - z0 > 0 && s.who[0].pl.z - z0 < 2048, "a cobweb slows walking to a crawl");
         for (i = 0; i < 9; i++) { world_set(w, -2, 101, -6 + i, B_AIR); world_set(w, -2, 102, -6 + i, B_AIR); }
         for (i = 101; i < WORLD_H; i++) world_set(w, -2, i, -2, B_AIR);   /* the ground stands higher here; clear a shaft */
         for (k = 0; k < 2; k++) {
             world_set(w, -2, 101, -2, k ? B_COBWEB : B_AIR);
             sim_init(&s, 0);
-            s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(112); s.pl.z = FXI(-2) + 2048;   /* eleven blocks: hurts, does not kill */
-            s.fall_top = s.pl.y;
-            hp = s.health;
+            s.who[0].pl.x = FXI(-2) + 2048; s.who[0].pl.y = FXI(112); s.who[0].pl.z = FXI(-2) + 2048;   /* eleven blocks: hurts, does not kill */
+            s.who[0].fall_top = s.who[0].pl.y;
+            hp = s.who[0].health;
             step_n(w, &s, &in, 300);
-            CHECK(s.pl.on_ground && s.pl.y < FXI(102), "the faller lands");
-            CHECK(k ? s.health == hp : s.health < hp, k ? "landing in a cobweb hurts nothing" : "the same fall onto stone hurts");
+            CHECK(s.who[0].pl.on_ground && s.who[0].pl.y < FXI(102), "the faller lands");
+            CHECK(k ? s.who[0].health == hp : s.who[0].health < hp, k ? "landing in a cobweb hurts nothing" : "the same fall onto stone hurts");
         }
         CHECK(BLOCKS[B_COBWEB].drop == I_STRING && !BLOCKS[B_COBWEB].solid && BLOCKS[B_SPONGE].solid, "a cobweb gives string; a sponge is a plain block");
     }
@@ -2123,23 +2123,23 @@ static void test_polish073(void)
         for (i = 0; i < 9 * 9; i++) world_set(w, -6 + i % 9, 101, -6 + i / 9, B_AIR);
         sim_init(&s, 0);
         s.time = DAY_TICKS / 2 + 1000;                 /* night */
-        s.pl.x = FXI(-2) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+        s.who[0].pl.x = FXI(-2) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(-6) + 2048;
         memset(&in, 0, sizeof(in));
         step_n(w, &s, &in, 3);
         memset(s.mob, 0, sizeof(s.mob));
         s.mob[0].kind = MOB_SPIDER; s.mob[0].health = 80; s.mob[0].wait = 400;
-        s.mob[0].b.x = s.pl.x; s.mob[0].b.y = s.pl.y; s.mob[0].b.z = s.pl.z + FXI(1) + 2048;
-        for (i = 0; i < 200; i++) { sim_step(w, &s, &in); if (s.health < 100) calm = 0; }
+        s.mob[0].b.x = s.who[0].pl.x; s.mob[0].b.y = s.who[0].pl.y; s.mob[0].b.z = s.who[0].pl.z + FXI(1) + 2048;
+        for (i = 0; i < 200; i++) { sim_step(w, &s, &in); if (s.who[0].health < 100) calm = 0; }
         CHECK(calm && !(s.mob[0].flags & MF_ANGRY), "a spider at night leaves the player be");
         CHECK(mob_width(&s.mob[0]) <= 1434 && mob_height(&s.mob[0]) <= 2048, "a spider is about a bee's size");
-        s.inv.s[0].item = I_STICK; s.inv.s[0].count = 1; s.inv.sel = 0;
+        s.who[0].inv.s[0].item = I_STICK; s.who[0].inv.s[0].count = 1; s.who[0].inv.sel = 0;
         in.yaw = 0; in.pitch = -9000;
         for (i = 0; i < 300 && low == 20; i++) {
-            if (i < 40) { s.mob[0].b.x = s.pl.x; s.mob[0].b.z = s.pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0; }
+            if (i < 40) { s.mob[0].b.x = s.who[0].pl.x; s.mob[0].b.z = s.who[0].pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0; }
             in.press = i < 40 && !(s.mob[0].flags & MF_ANGRY) ? SIM_BREAK : 0;
             sim_step(w, &s, &in);
-            s.pl.x = FXI(-2) + 2048; s.pl.z = FXI(-6) + 2048;
-            if (s.health < low) low = s.health;
+            s.who[0].pl.x = FXI(-2) + 2048; s.who[0].pl.z = FXI(-6) + 2048;
+            if (s.who[0].health < low) low = s.who[0].health;
         }
         CHECK(s.mob[0].health && low < 20, "once hit, it bites back");
     }
@@ -2155,15 +2155,15 @@ static int aim_at(World *w, Sim *s, SimIn *in, int32_t x, int32_t y, int32_t z) 
     for (pitch = -15000; pitch <= 15000; pitch += 250)
         for (yaw = 0; yaw < 65536; yaw += 256) {
             RayHit r;
-            s->pl.yaw = (uint16_t)yaw; s->pl.pitch = (int16_t)pitch;
-            r = player_raycast(w, &s->pl);
+            s->who[0].pl.yaw = (uint16_t)yaw; s->who[0].pl.pitch = (int16_t)pitch;
+            r = player_raycast(w, &s->who[0].pl);
             if (r.hit && r.x == x && r.y == y && r.z == z) { in->yaw = (uint16_t)yaw; in->pitch = (int16_t)pitch; return 1; }
         }
     return 0;
 }
 static int count_item(const Sim *s, item_t it)                  /* on the ground and in the pockets */
 {
-    int i, n = inv_count(&s->inv, it);
+    int i, n = inv_count(&s->who[0].inv, it);
     for (i = 0; i < DROP_MAX; i++) if (s->drop[i].k.count && s->drop[i].k.item == it) n += s->drop[i].k.count;
     return n;
 }
@@ -2198,7 +2198,7 @@ static void test_home08(void)
     sim_init(&s, 0);
     s.time = 1000;
     s.spawn_x = 0; s.spawn_y = 101; s.spawn_z = 0;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
 
@@ -2219,24 +2219,24 @@ static void test_home08(void)
     }
 
     /* a bed: the foot where aimed, the head one block the way the player looks */
-    s.inv.s[0].item = B_BED; s.inv.s[0].count = 1;
+    s.who[0].inv.s[0].item = B_BED; s.who[0].inv.s[0].count = 1;
     in.sel = 0; in.yaw = 0; in.pitch = -6000;
-    s.pl.yaw = 0; s.pl.pitch = -6000;
-    r = player_raycast(w, &s.pl);
+    s.who[0].pl.yaw = 0; s.who[0].pl.pitch = -6000;
+    r = player_raycast(w, &s.who[0].pl);
     in.press = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = 0;
     fx = r.px; fy = r.py; fz = r.pz;
-    CHECK(r.hit && (ev & SIM_EV_PLACED) && !s.inv.s[0].count, "a bed is placed");
+    CHECK(r.hit && (ev & SIM_EV_PLACED) && !s.who[0].inv.s[0].count, "a bed is placed");
     CHECK(has_prop(w, fx, fy, fz, "facing=south,part=foot") && has_prop(w, fx, fy, fz + 1, "facing=south,part=head"),
           "the head goes one block the way the player looks");
     CHECK(BLOCKS[world_get(w, fx, fy, fz)].tex[2] != BLOCKS[world_get(w, fx, fy, fz + 1)].tex[2], "the head shows its pillow");
-    s.inv.s[0].item = B_BED; s.inv.s[0].count = 1;
+    s.who[0].inv.s[0].item = B_BED; s.who[0].inv.s[0].count = 1;
     {                                                   /* no room for a head against the wall: nothing happens */
         RayHit q = r;
         q.px = 8; q.py = 101; q.pz = 10; q.x = 8; q.y = 100; q.z = 10;
-        s.pl.yaw = 0;
-        CHECK(home_place(w, &s, B_BED, &q, &ev) && !ev && world_get(w, 8, 101, 10) == B_AIR, "a bed needs room for both halves");
+        s.who[0].pl.yaw = 0;
+        CHECK(home_place(w, &s, &s.who[0], B_BED, &q, &ev) && !ev && world_get(w, 8, 101, 10) == B_AIR, "a bed needs room for both halves");
     }
 
     /* 1.8.2: the first use makes the bed the spawn point; sleep only at night, out in the open with no monster near;
@@ -2245,51 +2245,51 @@ static void test_home08(void)
     in.press = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = 0;
-    CHECK(ok && !(ev & SIM_EV_SLEPT) && s.has_bed && !s.spawn_fire && s.bed_x == fx && s.bed_z == fz && !s.sleeping,
+    CHECK(ok && !(ev & SIM_EV_SLEPT) && s.who[0].has_bed && !s.who[0].spawn_fire && s.who[0].bed_x == fx && s.who[0].bed_z == fz && !s.who[0].sleeping,
           "1.8.2: the first use makes the bed the spawn point, by day too");
     in.press = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = 0;
-    CHECK((ev & SIM_EV_NO_SLEEP) && !s.sleeping, "no sleeping by day");
+    CHECK((ev & SIM_EV_NO_SLEEP) && !s.who[0].sleeping, "no sleeping by day");
     s.time = 15000;
     put_mob(&s, 0, MOB_ZOMBIE, 100, FXI(fx) + 2048, FXI(101), FXI(fz + 5) + 2048);
-    CHECK(home_sleep(w, &s, fx, fy, fz) == SIM_EV_NO_SLEEP && !s.sleeping && s.time == 15000, "no sleeping out in the open with a monster near");
+    CHECK(home_sleep(w, &s, &s.who[0], fx, fy, fz) == SIM_EV_NO_SLEEP && !s.who[0].sleeping && s.time == 15000, "no sleeping out in the open with a monster near");
     s.mob[0].b.z = FXI(fz + 40);
     in.press = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = 0;
-    s.ambush = 0;
+    s.who[0].ambush = 0;
     {
-        int k, slept = 0, before = s.sleeping;
+        int k, slept = 0, before = s.who[0].sleeping;
         for (k = 0; k < SLEEP_TICKS + 5 && !slept; k++) slept = (sim_step(w, &s, &in) & SIM_EV_SLEPT) != 0;
-        CHECK(before && slept && k >= SLEEP_TICKS - 2 && s.has_bed && s.bed_x == fx && s.bed_y == fy && s.bed_z == fz
+        CHECK(before && slept && k >= SLEEP_TICKS - 2 && s.who[0].has_bed && s.who[0].bed_x == fx && s.who[0].bed_y == fy && s.who[0].bed_z == fz
               && s.time % DAY_TICKS < 5 && s.time >= DAY_TICKS, "1.8.2: 5 seconds asleep, then morning");
     }
     memset(&s.mob[0], 0, sizeof(s.mob[0]));
     s.time = DAY_TICKS + 14000;
-    home_sleep(w, &s, fx, fy, fz + 1);
-    s.ambush = 0;
+    home_sleep(w, &s, &s.who[0], fx, fy, fz + 1);
+    s.who[0].ambush = 0;
     step_n(w, &s, &in, SLEEP_TICKS + 2);
-    CHECK(s.bed_z == fz && s.time / DAY_TICKS == 2 && s.time % DAY_TICKS < SLEEP_TICKS, "the head half works too");
+    CHECK(s.who[0].bed_z == fz && s.time / DAY_TICKS == 2 && s.time % DAY_TICKS < SLEEP_TICKS, "the head half works too");
     sim_pack(&s, buf);
     sim_unpack(&t, buf);
-    CHECK(t.has_bed && t.bed_x == fx && t.bed_y == fy && t.bed_z == fz && sim_digest(&t) == sim_digest(&s), "the bed is in the packed state");
+    CHECK(t.who[0].has_bed && t.who[0].bed_x == fx && t.who[0].bed_y == fy && t.who[0].bed_z == fz && sim_digest(&t) == sim_digest(&s), "the bed is in the packed state");
     /* dying brings the player back on the bed */
-    s.pl.x = FXI(0) + 2048; s.pl.z = FXI(0) + 2048;
-    s.health = 0;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.z = FXI(0) + 2048;
+    s.who[0].health = 0;
     ev = sim_step(w, &s, &in);
-    CHECK((ev & SIM_EV_DIED) && fx_floor(s.pl.x) == fx && fx_floor(s.pl.z) == fz && s.pl.y >= FXI(fy), "back to life on the bed");
+    CHECK((ev & SIM_EV_DIED) && fx_floor(s.who[0].pl.x) == fx && fx_floor(s.who[0].pl.z) == fz && s.who[0].pl.y >= FXI(fy), "back to life on the bed");
 
     /* breaking either half takes both and gives one bed back; then home is the world's spawn again */
-    s.pl.x = FXI(fx) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(fz - 2) + 2048;
+    s.who[0].pl.x = FXI(fx) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(fz - 2) + 2048;
     memset(s.drop, 0, sizeof(s.drop));
-    memset(&s.inv, 0, sizeof(s.inv));
+    memset(&s.who[0].inv, 0, sizeof(s.who[0].inv));
     step_n(w, &s, &in, 3);
     CHECK(dig_out(w, &s, &in, fx, fy, fz + 1) && world_get(w, fx, fy, fz) == B_AIR, "breaking the head takes the foot too");
-    CHECK(count_item(&s, B_BED) == 1 && !s.has_bed, "one bed comes back, and it is no longer home");
-    s.health = 0;
+    CHECK(count_item(&s, B_BED) == 1 && !s.who[0].has_bed, "one bed comes back, and it is no longer home");
+    s.who[0].health = 0;
     step_n(w, &s, &in, 1);
-    CHECK(fx_floor(s.pl.x) == 0 && fx_floor(s.pl.z) == 0, "with the bed gone, back at the world's spawn");
+    CHECK(fx_floor(s.who[0].pl.x) == 0 && fx_floor(s.who[0].pl.z) == 0, "with the bed gone, back at the world's spawn");
     put(w, &s, 2, 101, 2, "bed[facing=east,part=foot]");
     put(w, &s, 3, 101, 2, "bed[facing=east,part=head]");
     step_n(w, &s, &in, 3);
@@ -2301,36 +2301,36 @@ static void test_home08(void)
     /* ladders: on the side of a wall, facing away from it; climbing, holding on, sliding down with no harm */
     for (k = 101; k <= 103; k++) {
         r.x = 8; r.y = k; r.z = 11; r.px = 8; r.py = k; r.pz = 10;
-        CHECK(home_place(w, &s, B_LADDER, &r, &ev) && (ev & SIM_EV_PLACED), "a ladder goes on a wall");
+        CHECK(home_place(w, &s, &s.who[0], B_LADDER, &r, &ev) && (ev & SIM_EV_PLACED), "a ladder goes on a wall");
     }
     CHECK(has_prop(w, 8, 102, 10, "facing=north") && BLOCKS[world_get(w, 8, 102, 10)].shape == SHAPE_LADDER_N, "it faces away from its wall");
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(10) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(10) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
-    y0 = s.pl.y;
+    y0 = s.who[0].pl.y;
     in.fwd = 1; in.yaw = 0;                             /* into the wall */
     step_n(w, &s, &in, 10);
-    CHECK(s.pl.y - y0 > FXI(1) * 8 / 10 && s.pl.y - y0 < FXI(1) * 3 / 2, "a ladder climbs at Beta's speed (about 0.12 a tick)");
+    CHECK(s.who[0].pl.y - y0 > FXI(1) * 8 / 10 && s.who[0].pl.y - y0 < FXI(1) * 3 / 2, "a ladder climbs at Beta's speed (about 0.12 a tick)");
     in.fwd = 0; in.down = 1;
-    y0 = s.pl.y;
+    y0 = s.who[0].pl.y;
     step_n(w, &s, &in, 20);
-    CHECK(s.pl.y >= y0 - 64 && s.pl.y <= y0 + FXI(1) / 4, "sneaking holds on");
+    CHECK(s.who[0].pl.y >= y0 - 64 && s.who[0].pl.y <= y0 + FXI(1) / 4, "sneaking holds on");
     in.down = 0;
     step_n(w, &s, &in, 3);
-    CHECK(s.pl.vy >= -614 && s.pl.vy < 0, "the slide down a ladder is slow");
+    CHECK(s.who[0].pl.vy >= -614 && s.who[0].pl.vy < 0, "the slide down a ladder is slow");
     for (k = 106; k <= 122; k++) { int a, b; for (a = 2; a <= 6; a++) for (b = 2; b <= 7; b++) world_set(w, a, k, b, B_AIR); }
     for (k = 101; k <= 118; k++) {                      /* a tall ladder on a pillar: down from the top without a scratch */
         world_set(w, 4, k, 4, B_STONE);
         r.x = 4; r.y = k; r.z = 4; r.px = 4; r.py = k; r.pz = 5;
-        home_place(w, &s, B_LADDER, &r, &ev);
+        home_place(w, &s, &s.who[0], B_LADDER, &r, &ev);
     }
-    s.pl.x = FXI(4) + 2048; s.pl.y = FXI(118); s.pl.z = FXI(5) + 2048; s.pl.vy = 0;
-    s.fall_top = s.pl.y; s.health = 100; s.food = 100;
+    s.who[0].pl.x = FXI(4) + 2048; s.who[0].pl.y = FXI(118); s.who[0].pl.z = FXI(5) + 2048; s.who[0].pl.vy = 0;
+    s.who[0].fall_top = s.who[0].pl.y; s.who[0].health = 100; s.who[0].food = 100;
     memset(&in, 0, sizeof(in));
-    for (k = 0; k < 200 && !(s.pl.on_ground && s.pl.y < FXI(102)); k++) sim_step(w, &s, &in);
-    CHECK(s.pl.on_ground && s.pl.y < FXI(102) && s.health == 100, "no fall damage coming down a ladder");
+    for (k = 0; k < 200 && !(s.who[0].pl.on_ground && s.who[0].pl.y < FXI(102)); k++) sim_step(w, &s, &in);
+    CHECK(s.who[0].pl.on_ground && s.who[0].pl.y < FXI(102) && s.who[0].health == 100, "no fall damage coming down a ladder");
     sim_set_block(w, &s, 8, 102, 11, B_AIR);
     step_n(w, &s, &in, 3);
     CHECK(world_get(w, 8, 102, 10) == B_AIR && state_base(world_get(w, 8, 101, 10)) == B_LADDER, "a ladder pops off when its wall goes");
@@ -2346,17 +2346,17 @@ static void test_home08(void)
     for (k = -6; k < 24; k++) world_set(w, k, 101, 7, B_FENCE);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(12) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(5) + 2048;
+    s.who[0].pl.x = FXI(12) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(5) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     in.fwd = 1; in.jump = 1; in.yaw = 0;
     top = 0;
-    for (k = 0; k < 60; k++) { sim_step(w, &s, &in); if (s.pl.y > top) top = s.pl.y; }
-    CHECK(s.pl.z < FXI(7) && top < FXI(102) + 2048, "a fence cannot be jumped");
-    CHECK(s.pl.on_ground && s.pl.y < FXI(101) + 256, "and the player stays down on this side");
+    for (k = 0; k < 60; k++) { sim_step(w, &s, &in); if (s.who[0].pl.y > top) top = s.who[0].pl.y; }
+    CHECK(s.who[0].pl.z < FXI(7) && top < FXI(102) + 2048, "a fence cannot be jumped");
+    CHECK(s.who[0].pl.on_ground && s.who[0].pl.y < FXI(101) + 256, "and the player stays down on this side");
     world_set(w, 12, 101, 7, B_STONE);
     world_set(w, 12, 102, 7, B_AIR);
-    for (k = 0; k < 60; k++) { sim_step(w, &s, &in); if (s.pl.y > top) top = s.pl.y; }
+    for (k = 0; k < 60; k++) { sim_step(w, &s, &in); if (s.who[0].pl.y > top) top = s.who[0].pl.y; }
     CHECK(top >= FXI(102), "a block in its place can be jumped onto");
     for (k = -6; k < 24; k++) world_set(w, k, 101, 7, B_AIR);
     world_set(w, 12, 102, 7, B_AIR);
@@ -2364,14 +2364,14 @@ static void test_home08(void)
     /* trapdoors: on a wall, opened by hand and by power, and gone with their wall */
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     r.x = 5; r.y = 101; r.z = 11; r.px = 5; r.py = 101; r.pz = 10;
-    CHECK(home_place(w, &s, B_TRAPDOOR, &r, &ev) && (ev & SIM_EV_PLACED) && has_prop(w, 5, 101, 10, "facing=north,open=false")
+    CHECK(home_place(w, &s, &s.who[0], B_TRAPDOOR, &r, &ev) && (ev & SIM_EV_PLACED) && has_prop(w, 5, 101, 10, "facing=north,open=false")
           && BLOCKS[world_get(w, 5, 101, 10)].shape == SHAPE_PLATE, "a trapdoor hangs on a wall, shut low in its cell");
     r.x = 5; r.y = 100; r.z = 9; r.px = 5; r.py = 101; r.pz = 9;
-    CHECK(home_place(w, &s, B_TRAPDOOR, &r, &ev) && !ev, "not on a floor (Beta's trapdoors hinge on a wall)");
+    CHECK(home_place(w, &s, &s.who[0], B_TRAPDOOR, &r, &ev) && !ev, "not on a floor (Beta's trapdoors hinge on a wall)");
     CHECK(rs_trapdoor_use(w, &s, 5, 101, 10) == SIM_EV_DOOR && has_prop(w, 5, 101, 10, "open=true")
           && BLOCKS[world_get(w, 5, 101, 10)].shape == SHAPE_PANEL_Z3, "opened by hand: up against its wall");
     ok = !BLOCKS[world_get(w, 5, 101, 10)].solid || BLOCKS[world_get(w, 5, 101, 10)].shape != SHAPE_PLATE;
@@ -2392,16 +2392,16 @@ static void test_home08(void)
 
     /* paintings: a picture chosen by the place, on a wall, gone with it */
     r.x = 10; r.y = 102; r.z = 11; r.px = 10; r.py = 102; r.pz = 10;
-    CHECK(home_place(w, &s, B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED) && state_base(world_get(w, 10, 102, 10)) == B_PAINTING
+    CHECK(home_place(w, &s, &s.who[0], B_PAINTING, &r, &ev) && (ev & SIM_EV_PLACED) && state_base(world_get(w, 10, 102, 10)) == B_PAINTING
           && has_prop(w, 10, 102, 10, "facing=north"), "a painting hangs on a wall");
     art0 = BLOCKS[world_get(w, 10, 102, 10)].level;
     sim_set_block(w, &s, 10, 102, 10, B_AIR);
-    home_place(w, &s, B_PAINTING, &r, &ev);
+    home_place(w, &s, &s.who[0], B_PAINTING, &r, &ev);
     /* 0.9.7: the picture is the Sim's random pick among the largest that fit (as in Beta), so a replay still shows the same */
     CHECK(state_base(world_get(w, 10, 102, 10)) == B_PAINTING && art0 <= 4, "the same place takes a picture again");
     for (k = 0, n0 = 0; k < 16; k++) {                  /* along the wall, more than one picture */
         r.x = k - 4; r.px = k - 4;
-        if (k - 4 >= 3 && k - 4 < 14) { home_place(w, &s, B_PAINTING, &r, &ev); n0 |= 1 << BLOCKS[world_get(w, k - 4, 102, 10)].level; }
+        if (k - 4 >= 3 && k - 4 < 14) { home_place(w, &s, &s.who[0], B_PAINTING, &r, &ev); n0 |= 1 << BLOCKS[world_get(w, k - 4, 102, 10)].level; }
     }
     CHECK(n0 != 1 && n0 != 2 && n0 != 4 && n0 != 8, "the pictures vary along a wall");
     memset(s.drop, 0, sizeof(s.drop));
@@ -2411,9 +2411,9 @@ static void test_home08(void)
 
     /* bookshelves give three books; the recipes */
     world_set(w, 8, 101, 7, B_BOOKSHELF);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(5) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(5) + 2048;
     memset(s.drop, 0, sizeof(s.drop));
-    memset(&s.inv, 0, sizeof(s.inv));
+    memset(&s.who[0].inv, 0, sizeof(s.who[0].inv));
     step_n(w, &s, &in, 2);
     CHECK(dig_out(w, &s, &in, 8, 101, 7) && count_item(&s, I_BOOK) == 3 && !count_item(&s, B_BOOKSHELF), "a bookshelf gives three books");
     k = recipe_of(B_LADDER);  CHECK(k >= 0 && RECIPES[k].nout == 2 && RECIPES[k].in[0] == I_STICK && RECIPES[k].n[0] == 7, "ladder recipe");
@@ -2458,7 +2458,7 @@ static void type_text(World *w, Sim *s, const char *t)
     SimIn in;
     memset(&in, 0, sizeof(in));
     in.held = SIM_PAUSED; in.op = OP_TEXT;
-    in.yaw = s->pl.yaw; in.pitch = s->pl.pitch;
+    in.yaw = s->who[0].pl.yaw; in.pitch = s->who[0].pl.pitch;
     for (; *t; t++) { in.a = (uint8_t)*t; sim_step(w, s, &in); }
 }
 
@@ -2506,7 +2506,7 @@ static void test_left081(void)
     sim_init(&s, 0);
     s.time = 1000;
     memset(&in, 0, sizeof(in));
-#define STAND(a, b) do { s.pl.x = FXI(a) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(b) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; } while (0)
+#define STAND(a, b) do { s.who[0].pl.x = FXI(a) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(b) + 2048; s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0; } while (0)
 #define CLICK(slot) do { memset(s.mob, 0, sizeof(s.mob)); in.sel = (uint8_t)(slot); in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
 
     /* 1. bone meal on grass grows tall grass and flowers on the grass around, the same way every time */
@@ -2515,11 +2515,11 @@ static void test_left081(void)
     STAND(8, 4);
     step_n(w, &s, &in, 2);
     in.pitch = -PITCH_MAX;
-    s.inv.s[0].item = I_BONE_MEAL; s.inv.s[0].count = 5;
+    s.who[0].inv.s[0].item = I_BONE_MEAL; s.who[0].inv.s[0].count = 5;
     sim_pack(&s, buf);
     CLICK(0);
     n1 = plants_on_grass(w, &f1, &where1);
-    CHECK((ev & SIM_EV_PLACED) && s.inv.s[0].count == 4, "bone meal on grass is used up");
+    CHECK((ev & SIM_EV_PLACED) && s.who[0].inv.s[0].count == 4, "bone meal on grass is used up");
     CHECK(n1 >= 20 && n1 <= 128, "bone meal on grass grows plants around it, only on grass");
     for (z = -6; z < 11; z++) for (x = -6; x < 24; x++) {
         bid_t id = world_get(w, x, 101, z);
@@ -2540,7 +2540,7 @@ static void test_left081(void)
             int f, n;
             uint32_t wh;
             for (z = -6; z < 11; z++) for (x = -6; x < 24; x++) world_set(w, x, 101, z, B_AIR);
-            s.inv.s[0].item = I_BONE_MEAL; s.inv.s[0].count = 5;
+            s.who[0].inv.s[0].item = I_BONE_MEAL; s.who[0].inv.s[0].count = 5;
             CLICK(0);
             n = plants_on_grass(w, &f, &wh);
             plants += n; flowers += f;
@@ -2550,10 +2550,10 @@ static void test_left081(void)
     }
     for (z = -6; z < 11; z++) for (x = -6; x < 24; x++) world_set(w, x, 101, z, B_AIR);
     world_set(w, 8, 100, 4, B_STONE);
-    s.inv.s[0].count = 5;
+    s.who[0].inv.s[0].count = 5;
     CLICK(0);
     n1 = plants_on_grass(w, &f1, &where1);
-    CHECK(s.inv.s[0].count == 5 && n1 == 0, "bone meal on stone does nothing");
+    CHECK(s.who[0].inv.s[0].count == 5 && n1 == 0, "bone meal on stone does nothing");
     world_set(w, 8, 100, 4, B_GRASS);
 
     /* 2. sheep born in the world wear Beta's natural colours */
@@ -2579,7 +2579,7 @@ static void test_left081(void)
         fill(w);
         STAND(8, 4);
         for (i = 0; i < 40000 && sheep < 8; i++) {   /* 1.8.1: they come more seldom, and only out of sight */
-            s.time = 1000; s.health = 100; s.food = 100;
+            s.time = 1000; s.who[0].health = 100; s.who[0].food = 100;
             sim_step(w, &s, &in);
             for (k = 0; k < MOB_MAX; k++) {
                 Mob *m = &s.mob[k];
@@ -2612,7 +2612,7 @@ static void test_left081(void)
     put_mob(&s, 0, MOB_SHEEP, 40, FXI(3) + 2048, FXI(101), FXI(3) + 2048);
     s.mob[0].flags = MF_SHEARED; s.mob[0].extra = 12 << 4;
     for (i = 0; i < 8000 && (s.mob[0].flags & MF_SHEARED); i++) {
-        s.time = 1000; s.health = 100; s.food = 100;
+        s.time = 1000; s.who[0].health = 100; s.who[0].food = 100;
         memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0]));
         sim_step(w, &s, &in);
     }
@@ -2621,7 +2621,7 @@ static void test_left081(void)
     CHECK(s.mob[0].health && !(s.mob[0].flags & MF_SHEARED) && grazed == 1 && (s.mob[0].extra >> 4) == 12,
           "a shorn sheep eats one grass block to dirt and grows its own colour back");
     for (i = 0; i < 3000; i++) {                        /* with its wool on, it leaves the grass alone */
-        s.time = 1000; s.health = 100; s.food = 100;
+        s.time = 1000; s.who[0].health = 100; s.who[0].food = 100;
         memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0]));
         sim_step(w, &s, &in);
     }
@@ -2630,7 +2630,7 @@ static void test_left081(void)
     for (z = 1; z <= 5; z++) for (x = 1; x <= 5; x++) world_set(w, x, 100, z, B_STONE);
     s.mob[0].flags |= MF_SHEARED;
     for (i = 0; i < 4000; i++) {
-        s.time = 1000; s.health = 100; s.food = 100;
+        s.time = 1000; s.who[0].health = 100; s.who[0].food = 100;
         memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0]));
         sim_step(w, &s, &in);
     }
@@ -2646,7 +2646,7 @@ static void test_left081(void)
             world_set(w, 4, 100, 16, wet);
             memset(s.mob, 0, sizeof(s.mob));
             put_mob(&s, 0, MOB_PIG, 50, FXI(4) + 2048, FXI(103), FXI(16) + 2048); s.mob[0].wait = 400;
-            for (r = 0; r < 40 && !s.mob[0].b.on_ground; r++) { s.time = 1000; s.health = 100; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
+            for (r = 0; r < 40 && !s.mob[0].b.on_ground; r++) { s.time = 1000; s.who[0].health = 100; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
             step_n(w, &s, &in, 2);
             falls++;
             tramples += world_get(w, 4, 100, 16) == B_DIRT;
@@ -2656,7 +2656,7 @@ static void test_left081(void)
             world_set(w, 4, 100, 16, wet);
             memset(s.mob, 0, sizeof(s.mob));
             put_mob(&s, 0, MOB_PIG, 50, FXI(4) + 2048, FXI(101) + 1638, FXI(16) + 2048); s.mob[0].wait = 400;
-            for (r = 0; r < 40 && !s.mob[0].b.on_ground; r++) { s.time = 1000; s.health = 100; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
+            for (r = 0; r < 40 && !s.mob[0].b.on_ground; r++) { s.time = 1000; s.who[0].health = 100; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
             step_n(w, &s, &in, 2);
             soft += world_get(w, 4, 100, 16) == B_DIRT;
         }
@@ -2664,7 +2664,7 @@ static void test_left081(void)
         world_set(w, 4, 100, 16, wet);
         memset(s.mob, 0, sizeof(s.mob));
         put_mob(&s, 0, MOB_COW, 50, FXI(4) + 2048, FXI(101), FXI(16) + 2048); s.mob[0].wait = 400;
-        for (i = 0; i < 200; i++) { s.time = 1000; s.health = 100; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
+        for (i = 0; i < 200; i++) { s.time = 1000; s.who[0].health = 100; memset(&s.mob[1], 0, sizeof(s.mob) - sizeof(s.mob[0])); sim_step(w, &s, &in); }
         CHECK(world_get(w, 4, 100, 16) == wet, "a creature standing on farmland leaves it be");
         printf("  0.8.1 creatures: %d of %d falls trampled farmland\n", tramples, falls);
     }
@@ -2697,13 +2697,13 @@ static void test_left081(void)
     arena(w, 0);
     STAND(8, 4);
     in.yaw = 0; in.pitch = -6000;
-    memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop));
-    s.inv.s[0].item = I_COCOA_BEANS; s.inv.s[0].count = 1;
-    s.inv.s[1].item = I_SHEARS; s.inv.s[1].count = 1;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s)); memset(s.drop, 0, sizeof(s.drop));
+    s.who[0].inv.s[0].item = I_COCOA_BEANS; s.who[0].inv.s[0].count = 1;
+    s.who[0].inv.s[1].item = I_SHEARS; s.who[0].inv.s[1].count = 1;
     put_mob(&s, 0, MOB_SHEEP, 40, FXI(8) + 2048, FXI(101), FXI(5) + 2048 + FXI(1)); s.mob[0].wait = 400;
     in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
-    CHECK((s.mob[0].extra >> 4) == 12 && !s.inv.s[0].count, "cocoa beans dye a sheep brown");
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(4) + 2048;
+    CHECK((s.mob[0].extra >> 4) == 12 && !s.who[0].inv.s[0].count, "cocoa beans dye a sheep brown");
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(4) + 2048;
     in.sel = 1; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
     CHECK(drops_of(&s, B_BROWN_WOOL) >= 1, "a brown sheep gives brown wool");
     {                                                   /* in dungeon chests, only in slots left empty: the rest is as before */
@@ -2769,14 +2769,14 @@ static void test_bugs081(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.yaw = 32768; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(6) + 2048; s.who[0].pl.yaw = 32768; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     in.yaw = 32768;
     step_n(w, &s, &in, 2);
 
     /* redstone wire can be aimed at, so breaking it takes the wire, not the floor under it */
     world_set(w, 8, 101, 4, B_WIRE);
-    pitch = aim_pitch(w, &s.pl, 8, 101, 4);
+    pitch = aim_pitch(w, &s.who[0].pl, 8, 101, 4);
     CHECK(pitch != 99999, "redstone wire can be aimed at");
     in.pitch = (int16_t)pitch; in.held = in.press = SIM_BREAK;
     for (i = 0, ev = 0; i < 40 && !(ev & SIM_EV_BROKE); i++) { ev = sim_step(w, &s, &in); in.press = 0; }
@@ -2789,10 +2789,10 @@ static void test_bugs081(void)
         bid_t cover = i & 1 ? B_SNOW_LAYER : B_TALL_GRASS;
         item_t hold = i < 2 ? B_TORCH : B_LEVER;
         world_set(w, 8, 101, 4, cover);
-        memset(&s.inv.s[0], 0, sizeof(Slot));
-        s.inv.s[0].item = hold; s.inv.s[0].count = 1;
+        memset(&s.who[0].inv.s[0], 0, sizeof(Slot));
+        s.who[0].inv.s[0].item = hold; s.who[0].inv.s[0].count = 1;
         in.sel = 0;
-        in.pitch = (int16_t)aim_pitch(w, &s.pl, 8, 101, 4);
+        in.pitch = (int16_t)aim_pitch(w, &s.who[0].pl, 8, 101, 4);
         in.press = in.held = SIM_PLACE;
         ev = sim_step(w, &s, &in);
         in.press = in.held = 0;
@@ -2825,18 +2825,18 @@ static void test_bugs081(void)
     CHECK(BLOCKS[world_get(w, 16, 101, 4)].liquid == LIQ_WATER, "water still washes a torch away");
 
     /* things that never stack, picked up as one drop of three (signs crafted with full pockets), take a slot each */
-    memset(s.inv.s, 0, sizeof(s.inv.s));
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
     memset(s.drop, 0, sizeof(s.drop));
-    s.drop[0].x = s.pl.x; s.drop[0].y = s.pl.y; s.drop[0].z = s.pl.z;
+    s.drop[0].x = s.who[0].pl.x; s.drop[0].y = s.who[0].pl.y; s.drop[0].z = s.who[0].pl.z;
     s.drop[0].k.item = B_BED; s.drop[0].k.count = 3;   /* 1.5: signs stack to 64 now; beds still don't */
     step_n(w, &s, &in, 2);
-    for (i = 0, n = 0; i < INV_N; i++) n += s.inv.s[i].item == B_BED && s.inv.s[i].count == 1;
+    for (i = 0, n = 0; i < INV_N; i++) n += s.who[0].inv.s[i].item == B_BED && s.who[0].inv.s[i].count == 1;
     CHECK(n == 3 && !s.drop[0].k.count, "three beds picked up go one to a slot");
 
     /* a creature 65536 blocks away goes (its distance squared no longer wraps round to near zero) */
     memset(s.mob, 0, sizeof(s.mob));
     s.mob[0].kind = MOB_ZOMBIE; s.mob[0].health = 100; s.mob[0].size = 1;
-    s.mob[0].b.x = s.pl.x + FXI(65536); s.mob[0].b.y = FXI(101); s.mob[0].b.z = s.pl.z;
+    s.mob[0].b.x = s.who[0].pl.x + FXI(65536); s.mob[0].b.y = FXI(101); s.mob[0].b.z = s.who[0].pl.z;
     sim_step(w, &s, &in);
     CHECK(!s.mob[0].health, "a creature far away is let go");
 
@@ -2859,7 +2859,7 @@ static void test_bugs082(void)
     sim_init(&s, 0);
     s.rules[RULE_MONSTERS] = 0;                         /* 1.8.3: these checks are about blocks; a Vampire at night would get in the way */
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.yaw = 32768; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(6) + 2048; s.who[0].pl.yaw = 32768; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     in.yaw = 32768;
     step_n(w, &s, &in, 2);
@@ -2868,13 +2868,13 @@ static void test_bugs082(void)
     for (i = 0; i < 2; i++) {
         item_t hold = i ? B_REDSTONE_TORCH : B_TORCH;
         world_set(w, 8, 101, 4, B_FENCE);
-        memset(s.inv.s, 0, sizeof(s.inv.s));
+        memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
         memset(s.drop, 0, sizeof(s.drop));
-        s.inv.s[0].item = hold; s.inv.s[0].count = 1; in.sel = 0;
+        s.who[0].inv.s[0].item = hold; s.who[0].inv.s[0].count = 1; in.sel = 0;
         for (k = -16000; k <= 6000; k += 50) {          /* aimed at the post's top */
             RayHit r;
-            s.pl.pitch = (int16_t)k;
-            r = player_raycast(w, &s.pl);
+            s.who[0].pl.pitch = (int16_t)k;
+            r = player_raycast(w, &s.who[0].pl);
             if (r.hit && r.x == 8 && r.y == 101 && r.z == 4 && r.py == 102) break;
         }
         in.pitch = (int16_t)k;
@@ -2894,9 +2894,9 @@ static void test_bugs082(void)
         bid_t cover = i & 1 ? B_SNOW_LAYER : B_TALL_GRASS;
         item_t hold = i < 2 ? B_PAINTING : B_TRAPDOOR;
         world_set(w, 8, 101, 4, cover);
-        memset(s.inv.s, 0, sizeof(s.inv.s));
-        s.inv.s[0].item = hold; s.inv.s[0].count = 1; in.sel = 0;
-        in.pitch = (int16_t)aim_pitch(w, &s.pl, 8, 101, 4);
+        memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+        s.who[0].inv.s[0].item = hold; s.who[0].inv.s[0].count = 1; in.sel = 0;
+        in.pitch = (int16_t)aim_pitch(w, &s.who[0].pl, 8, 101, 4);
         in.press = in.held = SIM_PLACE;
         ev = sim_step(w, &s, &in);
         in.press = in.held = 0;
@@ -2926,7 +2926,7 @@ static void test_bugs082(void)
     step_n(w, &s, &in, 2);
 
     /* 4. sugar cane that loses its water, or its ground, pops off at once */
-    memset(s.drop, 0, sizeof(s.drop)); memset(s.inv.s, 0, sizeof(s.inv.s));
+    memset(s.drop, 0, sizeof(s.drop)); memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
     world_set(w, 16, 100, 6, B_DIRT);
     world_set(w, 17, 100, 6, B_WATER);
     world_set(w, 16, 101, 6, B_SUGAR_CANE);
@@ -2950,7 +2950,7 @@ static void test_bugs082(void)
     /* 5. a door (or a bed) caught in an explosion gives at most one item back */
     for (i = 0, most = 0, some = 0; i < 64; i++) {
         int n;
-        memset(s.drop, 0, sizeof(s.drop)); memset(s.inv.s, 0, sizeof(s.inv.s));
+        memset(s.drop, 0, sizeof(s.drop)); memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
         world_set(w, 12, 101, 4, (bid_t)state_from_name("oak_door[facing=south,half=lower,open=false]"));
         world_set(w, 12, 102, 4, (bid_t)state_from_name("oak_door[facing=south,half=upper,open=false]"));
         world_set(w, 14, 101, 4, (bid_t)state_from_name("bed[facing=south,part=foot]"));
@@ -2972,29 +2972,29 @@ static void test_bugs082(void)
     CHECK(most == 1 && some > 16, "an explosion never gives two doors or two beds for one");
 
     /* the furnace's output can be taken, but nothing can be swapped into it */
-    memset(s.ent, 0, sizeof(s.ent)); memset(s.inv.s, 0, sizeof(s.inv.s));
+    memset(s.ent, 0, sizeof(s.ent)); memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
     world_set(w, 8, 101, 4, B_FURNACE);
     s.ent[0].kind = ENT_FURNACE; s.ent[0].x = 8; s.ent[0].y = 101; s.ent[0].z = 4;
     s.ent[0].s[FURN_OUT].item = B_GLASS; s.ent[0].s[FURN_OUT].count = 3;
-    s.inv.s[5].item = B_DIRT; s.inv.s[5].count = 9;
-    s.open = OPEN_FURNACE; s.open_x = 8; s.open_y = 101; s.open_z = 4;
+    s.who[0].inv.s[5].item = B_DIRT; s.who[0].inv.s[5].count = 9;
+    s.who[0].open = OPEN_FURNACE; s.who[0].open_x = 8; s.who[0].open_y = 101; s.who[0].open_z = 4;
     in.held = SIM_PAUSED; in.op = OP_MOVE; in.a = SLOT_C + FURN_OUT; in.b = 5;
     sim_step(w, &s, &in);
-    CHECK(s.ent[0].s[FURN_OUT].item == B_GLASS && s.ent[0].s[FURN_OUT].count == 3 && s.inv.s[5].item == B_DIRT,
+    CHECK(s.ent[0].s[FURN_OUT].item == B_GLASS && s.ent[0].s[FURN_OUT].count == 3 && s.who[0].inv.s[5].item == B_DIRT,
           "the furnace output does not swap with a different stack");
     in.b = 6;
     sim_step(w, &s, &in);
     in.op = 0; in.held = 0;
-    CHECK(!s.ent[0].s[FURN_OUT].count && s.inv.s[6].item == B_GLASS && s.inv.s[6].count == 3, "but it can be taken");
-    s.open = OPEN_NONE;
+    CHECK(!s.ent[0].s[FURN_OUT].count && s.who[0].inv.s[6].item == B_GLASS && s.who[0].inv.s[6].count == 3, "but it can be taken");
+    s.who[0].open = OPEN_NONE;
     world_set(w, 8, 101, 4, B_AIR);
 
     /* shears cut placed (kept) leaves and dyed wool as fast as wild leaves and white wool */
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1; in.sel = 0;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    s.who[0].inv.s[0].item = I_SHEARS; s.who[0].inv.s[0].count = 1; in.sel = 0;
     world_set(w, 8, 101, 4, B_LEAVES);
-    s.digging = 0;
-    in.pitch = (int16_t)aim_pitch(w, &s.pl, 8, 101, 4);
+    s.who[0].digging = 0;
+    in.pitch = (int16_t)aim_pitch(w, &s.who[0].pl, 8, 101, 4);
     for (i = 0; i < 2; i++) {
         bid_t blk = i ? (bid_t)B_RED_WOOL : (bid_t)state_with(B_LEAVES, "persistent=true");
         int t1, t2;
@@ -3016,7 +3016,7 @@ static void test_bugs082(void)
         WorldMeta m;
         const char *dir = "build/t_names082";
         int kinds = 0, back = 0, e;
-        memset(s.ent, 0, sizeof(s.ent)); memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop));
+        memset(s.ent, 0, sizeof(s.ent)); memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s)); memset(s.drop, 0, sizeof(s.drop));
         for (i = 0; i < 4; i++) {
             s.ent[i].kind = ENT_CHEST; s.ent[i].x = 2 + i; s.ent[i].y = 101; s.ent[i].z = 2;
             world_set(w, 2 + i, 101, 2, B_CHEST);
@@ -3042,7 +3042,7 @@ static void test_bugs082(void)
     /* aimed right at an edge, the block goes against the face that was aimed at, never off to one side (the ray
      * used to step across two cell walls at once there) */
     {
-        Player p = s.pl;
+        Player p = s.who[0].pl;
         int yaw, odd = 0, hits = 0;
         world_set(w, 8, 101, 3, B_STONE); world_set(w, 9, 102, 3, B_STONE); world_set(w, 7, 101, 4, B_STONE);
         for (yaw = 0; yaw < 65536; yaw += 1500) for (k = -16000; k <= 16000; k += 37) {
@@ -3060,17 +3060,17 @@ static void test_bugs082(void)
     /* creative pick only gives things that are real items: a piston head (which never stacks) is refused */
     {
         SimIn in;
-        Slot keep = s.inv.s[s.inv.sel % HOTBAR_N];
+        Slot keep = s.who[0].inv.s[s.who[0].inv.sel % HOTBAR_N];
         int cr = s.creative;
         s.creative = 1;
         memset(&in, 0, sizeof(in));
         in.held = SIM_PAUSED; in.op = OP_PICK; in.a = B_PISTON_HEAD & 255; in.b = B_PISTON_HEAD >> 8;
         sim_step(w, &s, &in);
-        CHECK(s.inv.s[s.inv.sel % HOTBAR_N].item != B_PISTON_HEAD, "creative pick refuses a piston head");
+        CHECK(s.who[0].inv.s[s.who[0].inv.sel % HOTBAR_N].item != B_PISTON_HEAD, "creative pick refuses a piston head");
         in.a = B_STONE & 255; in.b = B_STONE >> 8;
         sim_step(w, &s, &in);
-        CHECK(s.inv.s[s.inv.sel % HOTBAR_N].item == B_STONE, "creative pick still gives stone");
-        s.inv.s[s.inv.sel % HOTBAR_N] = keep;
+        CHECK(s.who[0].inv.s[s.who[0].inv.sel % HOTBAR_N].item == B_STONE, "creative pick still gives stone");
+        s.who[0].inv.s[s.who[0].inv.sel % HOTBAR_N] = keep;
         s.creative = cr;
     }
 
@@ -3262,31 +3262,31 @@ static void test_map083(void)
     world_set_center(w, 0, 0);
     fill(w);
     sim_init(&s, 0);
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(8) + 2048;
-    s.pl.y = FXI(gen_surface(w->seed, w->gen, 8, 8) + 2); s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(8) + 2048;
+    s.who[0].pl.y = FXI(gen_surface(w->seed, w->gen, 8, 8) + 2); s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
 
     /* 1. a blank map gets the next number the first tick it is held in the overworld; each one its own */
-    s.inv.s[0].item = I_MAP; s.inv.s[0].count = 1;
-    s.inv.s[1].item = I_MAP; s.inv.s[1].count = 1;
-    s.inv.s[2] = s.inv.s[1];
+    s.who[0].inv.s[0].item = I_MAP; s.who[0].inv.s[0].count = 1;
+    s.who[0].inv.s[1].item = I_MAP; s.who[0].inv.s[1].count = 1;
+    s.who[0].inv.s[2] = s.who[0].inv.s[1];
     in.sel = 2; in.held = SIM_PAUSED;
-    s.pl.x += FXI(NETHER_MID);                        /* in the Nether it stays blank, as the held map shows nothing there */
+    s.who[0].pl.x += FXI(NETHER_MID);                        /* in the Nether it stays blank, as the held map shows nothing there */
     sim_step(w, &s, &in);
-    CHECK(!s.inv.s[2].used && !s.map_next, "a blank map held in the Nether stays blank");
-    s.pl.x -= FXI(NETHER_MID);
+    CHECK(!s.who[0].inv.s[2].used && !s.map_next, "a blank map held in the Nether stays blank");
+    s.who[0].pl.x -= FXI(NETHER_MID);
     in.held = 0; in.sel = 0;
     sim_step(w, &s, &in);
     in.sel = 1;
     sim_step(w, &s, &in);
     sim_step(w, &s, &in);
-    CHECK(s.inv.s[0].used == 1 && s.inv.s[1].used == 2 && !s.inv.s[2].used && s.map_next == 2,
+    CHECK(s.who[0].inv.s[0].used == 1 && s.who[0].inv.s[1].used == 2 && !s.who[0].inv.s[2].used && s.map_next == 2,
           "held blank maps get numbers 1, 2 (map_0, map_1) in turn, once each");
-    CHECK(map_number(s.inv.s[0].used) == 0 && map_number(0) == -1, "map_N numbering");
+    CHECK(map_number(s.who[0].inv.s[0].used) == 0 && map_number(0) == -1, "map_N numbering");
     sim_pack(&s, buf);
     sim_unpack(&t, buf);
-    CHECK(t.map_next == 2 && t.inv.s[1].used == 2 && sim_digest(&t) == sim_digest(&s), "the map count and numbers pack and unpack");
-    s.inv.s[1].count = 0; s.inv.s[1].used = 0; s.inv.s[1].item = 0;
+    CHECK(t.map_next == 2 && t.who[0].inv.s[1].used == 2 && sim_digest(&t) == sim_digest(&s), "the map count and numbers pack and unpack");
+    s.who[0].inv.s[1].count = 0; s.who[0].inv.s[1].used = 0; s.who[0].inv.s[1].item = 0;
 
     /* 2. the map's area: Beta's grid of 128 around where it was first wanted; ground within 64 blocks fills in */
     mkdir(dir, 0777); snap_put(&none, dir);
@@ -3394,7 +3394,7 @@ static void test_map083(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(6) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     for (i = 0; i < 100; i++) {                     /* 100 chests out of reach, then one more placed by hand */
@@ -3402,7 +3402,7 @@ static void test_map083(void)
         s.ent[i].x = -5 + i % 25; s.ent[i].y = 104; s.ent[i].z = 20 + i / 25;
         world_set(w, s.ent[i].x, 104, s.ent[i].z, i % 3 == 2 ? B_FURNACE : B_CHEST);
     }
-    s.inv.s[0].item = B_CHEST; s.inv.s[0].count = 1; in.sel = 0;
+    s.who[0].inv.s[0].item = B_CHEST; s.who[0].inv.s[0].count = 1; in.sel = 0;
     ok = aim_at(w, &s, &in, 8, 100, 9);
     in.press = in.held = SIM_PLACE;
     ev = sim_step(w, &s, &in);
@@ -3420,18 +3420,18 @@ static void test_map083(void)
             if (!item_info(e->s[k].item)) e->s[k].item = I_STICK;
         }
     }
-    s.inv.s[4].item = I_MAP; s.inv.s[4].count = 1; s.inv.s[4].used = 6;
+    s.who[0].inv.s[4].item = I_MAP; s.who[0].inv.s[4].count = 1; s.who[0].inv.s[4].used = 6;
     s.map_next = 7;
     memset(&meta, 0, sizeof(meta));
     meta.seed = 4242; strcpy(meta.name, "Maps");
     mkdir(sdir, 0777); snap_put(&none, sdir);
     ok = save_create(&sv, sdir, &meta) && save_checkpoint(&sv, w, &s) && save_open(&sv, sdir);
-    CHECK(ok && sv.sim.map_next == 7 && sv.sim.inv.s[4].used == 6 && sv.meta.data_version >= 13,
+    CHECK(ok && sv.sim.map_next == 7 && sv.sim.who[0].inv.s[4].used == 6 && sv.meta.data_version >= 13,
           "the map count and a map's number come back from the save (data version 13 or later)");
     for (i = 0, n = 0; i < ENT_MAX; i++) n += !memcmp(&sv.sim.ent[i], &s.ent[i], sizeof(BlockEnt));
     CHECK(n == ENT_MAX, "1024 block entities, full chests too, come back from the save");
     for (i = 0, n = 0; i < ENT_MAX; i++) n += s.ent[i].kind != ENT_NONE;
-    s.inv.s[0].item = B_CHEST; s.inv.s[0].count = 1;
+    s.who[0].inv.s[0].item = B_CHEST; s.who[0].inv.s[0].count = 1;
     ok = aim_at(w, &s, &in, 9, 100, 9);
     in.press = in.held = SIM_PLACE;
     ev = sim_step(w, &s, &in);
@@ -3465,7 +3465,7 @@ static void test_audit083(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.yaw = 32768; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(6) + 2048; s.who[0].pl.yaw = 32768; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     in.yaw = 32768;
     step_n(w, &s, &in, 2);
@@ -3473,16 +3473,16 @@ static void test_audit083(void)
     /* 1. digging with a helmet or a bow in hand wears neither; a shovel still wears */
     for (i = 0; i < 3; i++) {
         item_t hold = i == 0 ? I_IRON_HELMET : i == 1 ? I_BOW : I_WOOD_SHOVEL;
-        memset(s.inv.s, 0, sizeof(s.inv.s));
-        s.inv.s[0].item = hold; s.inv.s[0].count = 1; in.sel = 0;
+        memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+        s.who[0].inv.s[0].item = hold; s.who[0].inv.s[0].count = 1; in.sel = 0;
         world_set(w, 8, 101, 4, B_DIRT);
         CHECK(dig_out(w, &s, &in, 8, 101, 4), "the dirt is dug");
-        CHECK(s.inv.s[0].item == hold && s.inv.s[0].used == (i == 2), "digging wears tools only, not held armor or a bow");
+        CHECK(s.who[0].inv.s[0].item == hold && s.who[0].inv.s[0].used == (i == 2), "digging wears tools only, not held armor or a bow");
     }
 
     /* 2. hitting a pig with a helmet: a bare-hand hit, and the helmet does not wear */
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    s.inv.s[0].item = I_IRON_HELMET; s.inv.s[0].count = 1; in.sel = 0;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    s.who[0].inv.s[0].item = I_IRON_HELMET; s.who[0].inv.s[0].count = 1; in.sel = 0;
     for (found = 0, k = -16000; k <= 16000 && !found; k += 250) {
         t = s;
         put_mob(&t, 0, MOB_PIG, 50, FXI(8) + 2048, FXI(101), FXI(4) + 2048);
@@ -3491,53 +3491,53 @@ static void test_audit083(void)
         in.press = 0;
         if (t.mob[0].health != 50) found = 1;
     }
-    CHECK(found && t.mob[0].health == 45 && t.inv.s[0].used == 0, "a helmet hits like a bare hand and does not wear");
+    CHECK(found && t.mob[0].health == 45 && t.who[0].inv.s[0].used == 0, "a helmet hits like a bare hand and does not wear");
 
     /* 3. a bow that wears out says so */
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    s.inv.s[0].item = I_BOW; s.inv.s[0].count = 1; s.inv.s[0].used = (uint16_t)(item_info(I_BOW)->uses - 1);
-    s.inv.s[1].item = I_ARROW; s.inv.s[1].count = 4; in.sel = 0;
-    s.bow_wait = 0;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    s.who[0].inv.s[0].item = I_BOW; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = (uint16_t)(item_info(I_BOW)->uses - 1);
+    s.who[0].inv.s[1].item = I_ARROW; s.who[0].inv.s[1].count = 4; in.sel = 0;
+    s.who[0].bow_wait = 0;
     in.pitch = 12000; in.press = in.held = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = in.held = 0; in.pitch = 0;
-    CHECK((ev & SIM_EV_SHOT) && (ev & SIM_EV_TOOL_BROKE) && s.inv.s[0].count && SLOT_WORN(&s.inv.s[0]), "1.6.4: the last shot wears the bow out, with the tool-broke event, and it stays");
+    CHECK((ev & SIM_EV_SHOT) && (ev & SIM_EV_TOOL_BROKE) && s.who[0].inv.s[0].count && SLOT_WORN(&s.who[0].inv.s[0]), "1.6.4: the last shot wears the bow out, with the tool-broke event, and it stays");
     step_n(w, &s, &in, 20);
     in.pitch = 12000; in.press = in.held = SIM_PLACE;
     ev = sim_step(w, &s, &in);
     in.press = in.held = 0; in.pitch = 0;
-    CHECK(!(ev & SIM_EV_SHOT) && inv_count(&s.inv, I_ARROW) == 3, "a worn-out bow shoots nothing");
-    memset(&s.inv.s[0], 0, sizeof(s.inv.s[0]));
+    CHECK(!(ev & SIM_EV_SHOT) && inv_count(&s.who[0].inv, I_ARROW) == 3, "a worn-out bow shoots nothing");
+    memset(&s.who[0].inv.s[0], 0, sizeof(s.who[0].inv.s[0]));
     step_n(w, &s, &in, 60);
     memset(s.arrow, 0, sizeof(s.arrow));
     memset(s.drop, 0, sizeof(s.drop));
 
     /* 4. back to life at a bed under a low roof: beside it, free to walk, not stuck in the roof */
-    memset(s.inv.s, 0, sizeof(s.inv.s));
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
     put(w, &s, 12, 101, 8, "bed[facing=south,part=foot]");
     put(w, &s, 12, 101, 9, "bed[facing=south,part=head]");
     world_set(w, 12, 103, 8, B_STONE); world_set(w, 12, 103, 9, B_STONE);
-    s.has_bed = 1; s.bed_x = 12; s.bed_y = 101; s.bed_z = 8;
-    s.health = 0;
+    s.who[0].has_bed = 1; s.who[0].bed_x = 12; s.who[0].bed_y = 101; s.who[0].bed_z = 8;
+    s.who[0].health = 0;
     ev = sim_step(w, &s, &in);
     step_n(w, &s, &in, 2);
-    CHECK((ev & SIM_EV_DIED) && s.has_bed && s.pl.y == FXI(101) && fx_floor(s.pl.x) >= 11 && fx_floor(s.pl.x) <= 13
-          && fx_floor(s.pl.z) >= 7 && fx_floor(s.pl.z) <= 10 && !(fx_floor(s.pl.x) == 12 && (fx_floor(s.pl.z) == 8 || fx_floor(s.pl.z) == 9)),
+    CHECK((ev & SIM_EV_DIED) && s.who[0].has_bed && s.who[0].pl.y == FXI(101) && fx_floor(s.who[0].pl.x) >= 11 && fx_floor(s.who[0].pl.x) <= 13
+          && fx_floor(s.who[0].pl.z) >= 7 && fx_floor(s.who[0].pl.z) <= 10 && !(fx_floor(s.who[0].pl.x) == 12 && (fx_floor(s.who[0].pl.z) == 8 || fx_floor(s.who[0].pl.z) == 9)),
           "back to life standing beside the bed");
     {
-        fx32 x0 = s.pl.x, z0 = s.pl.z;
+        fx32 x0 = s.who[0].pl.x, z0 = s.who[0].pl.z;
         SimIn q = in;
         q.fwd = 1;
         for (k = 0; k < 4; k++) { q.yaw = (uint16_t)(k * 16384); step_n(w, &s, &q, 10); }
-        CHECK(s.pl.x != x0 || s.pl.z != z0, "and can walk away");
+        CHECK(s.who[0].pl.x != x0 || s.who[0].pl.z != z0, "and can walk away");
     }
     /* walled in on every side: the bed is forgotten and it is the world's spawn */
     for (k = 7; k <= 10; k++) for (i = 11; i <= 13; i++) if (!(i == 12 && (k == 8 || k == 9))) world_set(w, i, 101, k, B_STONE);
-    s.health = 0;
+    s.who[0].health = 0;
     step_n(w, &s, &in, 3);
-    CHECK(!s.has_bed && fx_floor(s.pl.x) == s.spawn_x && fx_floor(s.pl.z) == s.spawn_z, "a walled-in bed sends the player to the world's spawn");
+    CHECK(!s.who[0].has_bed && fx_floor(s.who[0].pl.x) == s.spawn_x && fx_floor(s.who[0].pl.z) == s.spawn_z, "a walled-in bed sends the player to the world's spawn");
     for (k = 7; k <= 10; k++) for (i = 11; i <= 13; i++) { world_set(w, i, 101, k, B_AIR); world_set(w, i, 103, k, B_AIR); }
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(6) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     step_n(w, &s, &in, 2);
 
     /* 5. grass: dies under stone, spreads to lit dirt by it; thin snow and ice melt by a torch (the arena is a cave) */
@@ -3569,7 +3569,7 @@ static void test_audit083(void)
         for (lit = 0; lit < 2; lit++) {
             sim_init(&t, 1);                            /* creative, so nothing attacks */
             t.time = 1000;
-            t.pl.x = FXI(d.x) + 2048; t.pl.z = FXI(d.z + 2) + 2048; t.pl.y = FXI(d.y); t.fall_top = t.pl.y;
+            t.who[0].pl.x = FXI(d.x) + 2048; t.who[0].pl.z = FXI(d.z + 2) + 2048; t.who[0].pl.y = FXI(d.y); t.who[0].fall_top = t.who[0].pl.y;
             if (lit) world_set(w, d.x, d.y + 1, d.z, B_TORCH);
             memset(&in, 0, sizeof(in));
             for (k = 0; k < 2000 && !spawner_mobs(&t); k++) sim_step(w, &t, &in);
@@ -3672,7 +3672,7 @@ static void test_gen09(void)
     fill(w);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(4) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    s.who[0].pl.x = FXI(4) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     put(w, &s, 4, 101, 20, "oak_sapling[stage=1]");
@@ -3712,13 +3712,13 @@ static void test_gen09(void)
         item_icon(I_COOKIE, px16);
         for (i = 0, x = 0; x < 256; x++) i += (px16[x] & 0x8000) != 0;
         CHECK(i >= 60, "the cookie has an icon");
-        s.food = 50;
-        memset(&s.inv.s[0], 0, sizeof(Slot));
-        s.inv.s[0].item = I_COOKIE; s.inv.s[0].count = 2;
+        s.who[0].food = 50;
+        memset(&s.who[0].inv.s[0], 0, sizeof(Slot));
+        s.who[0].inv.s[0].item = I_COOKIE; s.who[0].inv.s[0].count = 2;
         in.sel = 0; in.op = OP_EAT;
         sim_step(w, &s, &in);
         in.op = 0;
-        CHECK(s.food == 55 && s.inv.s[0].count == 1, "a cookie fills 5");
+        CHECK(s.who[0].food == 55 && s.who[0].inv.s[0].count == 1, "a cookie fills 5");
     }
 }
 
@@ -3779,7 +3779,7 @@ static void test_fire09(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     calm_n(w, &s, &in, 2);
 
@@ -3801,17 +3801,17 @@ static void test_fire09(void)
     CHECK(!n, "neither fire nor TNT is in the creative list");
 
     /* 2. flint and steel lights fire on the floor; on stone it burns out, on netherrack it never does */
-    s.inv.s[0].item = I_FLINT_STEEL; s.inv.s[0].count = 1; in.sel = 0;
+    s.who[0].inv.s[0].item = I_FLINT_STEEL; s.who[0].inv.s[0].count = 1; in.sel = 0;
     CHECK(aim_at(w, &s, &in, 8, 100, 5), "aim at the floor");
     ev = click(w, &s, &in);
-    CHECK(fire_at(w, 8, 101, 5) && s.inv.s[0].used == 1 && (ev & SIM_EV_PLACED), "flint and steel lights fire and wears");
+    CHECK(fire_at(w, 8, 101, 5) && s.who[0].inv.s[0].used == 1 && (ev & SIM_EV_PLACED), "flint and steel lights fire and wears");
     world_set(w, 10, 100, 5, B_NETHERRACK);
     CHECK(fire_place(w, &s, 10, 101, 5, 0), "fire on netherrack");
     CHECK(!fire_place(w, &s, 12, 103, 5, 0), "no fire in the air with nothing beside it");
     for (i = 0; i < 3000; i++) { calm_step(w, &s, &in); if (first < 0 && !fire_at(w, 8, 101, 5)) first = i; }
     printf("  0.9 fire on stone went out after %d ticks\n", first);
     CHECK(first > 0 && fire_at(w, 10, 101, 5), "fire burns out on stone, and burns on netherrack");
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(2) + 2048;
     CHECK(dig_out(w, &s, &in, 10, 101, 5) && world_get(w, 10, 100, 5) == B_NETHERRACK, "punching fire puts it out");
 
     /* 3. fire spreads through planks, eats them, and goes out */
@@ -3828,20 +3828,20 @@ static void test_fire09(void)
     CHECK(most >= 3 && planks < 20, "fire spreads through planks and burns them");
 
     /* 4. the player in fire is hurt and set alight; burning goes on, and water puts it out */
-    s.health = 100; s.burn = 0;
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048; s.pl.vx = s.pl.vz = 0;
+    s.who[0].health = 100; s.who[0].burn = 0;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(2) + 2048; s.who[0].pl.vx = s.who[0].pl.vz = 0;
     CHECK(fire_place(w, &s, 8, 101, 2, 0), "fire where the player stands");
     calm_n(w, &s, &in, 30);
-    CHECK(s.health < 100 && s.burn >= 270 && s.last_hurt == HURT_FIRE, "fire hurts the player and sets them alight");
+    CHECK(s.who[0].health < 100 && s.who[0].burn >= 270 && s.who[0].last_hurt == HURT_FIRE, "fire hurts the player and sets them alight");
     sim_set_block(w, &s, 8, 101, 2, B_AIR);
-    k = s.health;
+    k = s.who[0].health;
     calm_n(w, &s, &in, 61);
-    CHECK(s.burn > 0 && s.burn < 270 && s.health < k, "burning goes on hurting after the fire");
+    CHECK(s.who[0].burn > 0 && s.who[0].burn < 270 && s.who[0].health < k, "burning goes on hurting after the fire");
     world_set(w, 8, 101, 2, B_WATER);
     calm_n(w, &s, &in, 2);
     world_set(w, 8, 101, 2, B_AIR);
-    CHECK(s.burn == 0, "water puts the player out");
-    s.health = 100;
+    CHECK(s.who[0].burn == 0, "water puts the player out");
+    s.who[0].health = 100;
 
     /* 5. creatures burn too, and a pig that burns to death leaves cooked pork */
     put_mob(&s, 0, MOB_PIG, 50, FXI(4) + 2048, FXI(101), FXI(4) + 2048);
@@ -3871,30 +3871,30 @@ static void test_fire09(void)
 
     /* 8. burning and primed TNT survive a replay's packing and a save */
     put_mob(&s, 3, MOB_COW, 50, FXI(1) + 2048, FXI(101), FXI(-4) + 2048);
-    s.burn = 123; s.mob_burn[3] = 77;
+    s.who[0].burn = 123; s.mob_burn[3] = 77;
     CHECK(tnt_prime(w, &s, 20, 101, -5, 42), "TNT primed");
     sim_pack(&s, buf);
     sim_unpack(&t, buf);
-    CHECK(t.burn == 123 && t.mob_burn[3] == 77 && primed(&t, &fuse) == 1 && fuse == 42 && sim_digest(&t) == sim_digest(&s),
+    CHECK(t.who[0].burn == 123 && t.mob_burn[3] == 77 && primed(&t, &fuse) == 1 && fuse == 42 && sim_digest(&t) == sim_digest(&s),
           "burning and fuses are packed");
     memset(&m, 0, sizeof(m));
     m.seed = 4242; strcpy(m.name, "Fire");
     mkdir(TS_DIR "_fire", 0777); snap_put(&none, TS_DIR "_fire");
     CHECK(save_create(&sv, TS_DIR "_fire", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, TS_DIR "_fire"), "save");
     for (i = 0, k = -1; i < MOB_MAX; i++) if (sv.sim.mob[i].kind == MOB_COW && sv.sim.mob[i].health) k = i;
-    CHECK(sv.sim.burn == 123 && k >= 0 && sv.sim.mob_burn[k] == 77 && primed(&sv.sim, &fuse) == 1 && fuse == 42,
+    CHECK(sv.sim.who[0].burn == 123 && k >= 0 && sv.sim.mob_burn[k] == 77 && primed(&sv.sim, &fuse) == 1 && fuse == 42,
           "burning and fuses come back from the save");
-    s.burn = 0; s.mob_burn[3] = 0; s.mob[3].health = 0;
+    s.who[0].burn = 0; s.mob_burn[3] = 0; s.mob[3].health = 0;
     memset(s.fall, 0, sizeof(s.fall));
 
     /* 9. TNT hit with flint and steel is lit, hops, and goes off 4 seconds later */
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(2) + 2048;
     world_set(w, 11, 101, 2, B_TNT);
     CHECK(dig_out(w, &s, &in, 11, 101, 2) && primed(&s, &fuse) == 1 && fuse >= 75 && !drops_of(&s, B_TNT), "flint and steel lights TNT");
-    s.pl.x = FXI(1) + 2048; s.pl.z = FXI(1) + 2048; s.health = 100;   /* out of reach of the blasts, in the same 3 x 3 columns */
+    s.who[0].pl.x = FXI(1) + 2048; s.who[0].pl.z = FXI(1) + 2048; s.who[0].health = 100;   /* out of reach of the blasts, in the same 3 x 3 columns */
     ev = until_no_tnt(w, &s, &in, 120, &k);
     CHECK((ev & SIM_EV_BOOM) && k > 70 && k <= 80 && world_get(w, 11, 100, 2) == B_AIR, "primed TNT goes off after 4 seconds, leaving a hole");
-    CHECK(s.health == 100, "the player 10 blocks away is not hurt");
+    CHECK(s.who[0].health == 100, "the player 10 blocks away is not hurt");
 
     /* 10. redstone power lights TNT; its blast lights TNT near it with a shorter fuse */
     put(w, &s, 16, 101, 13, "redstone_torch[facing=up,lit=true]");
@@ -3913,7 +3913,7 @@ static void test_fire09(void)
     CHECK(world_get(w, 12, 101, 19) != B_TNT && primed(&s, NULL) == 1, "fire lights TNT");
     printf("  0.9 fire lit TNT after %d ticks\n", i);
     until_no_tnt(w, &s, &in, 100, NULL);
-    CHECK(s.health == 100, "the player far from all three blasts is not hurt");
+    CHECK(s.who[0].health == 100, "the player far from all three blasts is not hurt");
 
     /* 12. (a bed used in the Nether blew up until 1.9.8: see test_bars198) */
     printf("fire and TNT ok\n");
@@ -3946,7 +3946,7 @@ static void test_weather09(void)
     fill(w);
     arena(w, 0);
     sim_init(&s, 0);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     s.area_cx = 0; s.area_cz = 0;
     memset(&in, 0, sizeof(in));
 
@@ -4019,14 +4019,14 @@ static void test_weather09(void)
     weather_tick(w, &u);
     CHECK(u.bolt == k - 1, "the flash fades");
     u = s;
-    u.health = 100;
+    u.who[0].health = 100;
     put_mob(&u, 1, MOB_PIG, 50, FXI(7), FXI(101), FXI(9));
     u.mob[1].extra = MX_SADDLE;
     put_mob(&u, 2, MOB_ZOMBIE, 100, FXI(10), FXI(101), FXI(10));
     put_mob(&u, 3, MOB_COW, 50, FXI(20), FXI(101), FXI(20));
-    u.pl.x = FXI(8); u.pl.z = FXI(10);
+    u.who[0].pl.x = FXI(8); u.who[0].pl.z = FXI(10);
     ev = mob_lightning(&u, FXI(8) + 2048, FXI(101), FXI(8) + 2048);
-    CHECK((ev & SIM_EV_HURT) && u.health == 75 && u.last_hurt == HURT_LIGHTNING, "the player takes 25");
+    CHECK((ev & SIM_EV_HURT) && u.who[0].health == 75 && u.who[0].last_hurt == HURT_LIGHTNING, "the player takes 25");
     CHECK(strcmp(sim_death_text(HURT_LIGHTNING), "You died") != 0, "lightning has its death message");
     CHECK(u.mob[1].kind == MOB_PIG && u.mob[1].health == 25 && (u.mob[1].flags & MF_BURNING) && (u.mob[1].extra & MX_SADDLE), "1.9.8: a pig is hurt and burns, and stays a pig");
     CHECK(u.mob[2].health == 75 && (u.mob[2].flags & MF_BURNING), "a zombie is hurt and burns");
@@ -4053,17 +4053,17 @@ static void test_weather09(void)
     weather_set(w, &u, 1, 1);
     world_set(w, 8, 101, 6, (bid_t)state_with(B_BED, "facing=south,part=foot"));
     world_set(w, 8, 101, 7, (bid_t)state_with(B_BED, "facing=south,part=head"));
-    home_sleep(w, &u, 8, 101, 6);                       /* 1.8.2: the first use sets the spawn, the next sleeps */
-    home_sleep(w, &u, 8, 101, 6);
-    u.ambush = 0;
+    home_sleep(w, &u, &u.who[0], 8, 101, 6);                       /* 1.8.2: the first use sets the spawn, the next sleeps */
+    home_sleep(w, &u, &u.who[0], 8, 101, 6);
+    u.who[0].ambush = 0;
     step_n(w, &u, &in, SLEEP_TICKS + 2);
-    CHECK(u.sleeping == 0 && u.time / DAY_TICKS == 1 && u.time % DAY_TICKS < SLEEP_TICKS && !u.raining && !u.thundering && (int32_t)(u.rain_end - u.time) >= 12000,
+    CHECK(u.who[0].sleeping == 0 && u.time / DAY_TICKS == 1 && u.time % DAY_TICKS < SLEEP_TICKS && !u.raining && !u.thundering && (int32_t)(u.rain_end - u.time) >= 12000,
           "sleeping through a thunderstorm ends it");
     u = s;
     u.time = 3000;
     weather_set(w, &u, 1, 0);
-    home_sleep(w, &u, 8, 101, 6);
-    CHECK(home_sleep(w, &u, 8, 101, 6) == SIM_EV_NO_SLEEP, "plain rain by day is no time to sleep");
+    home_sleep(w, &u, &u.who[0], 8, 101, 6);
+    CHECK(home_sleep(w, &u, &u.who[0], 8, 101, 6) == SIM_EV_NO_SLEEP, "plain rain by day is no time to sleep");
     world_set(w, 8, 101, 6, B_AIR); world_set(w, 8, 101, 7, B_AIR);
 
     /* 8. packing and saving keep the weather */
@@ -4137,7 +4137,7 @@ static void test_ride09(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
 
@@ -4151,7 +4151,7 @@ static void test_ride09(void)
 
     /* laid rails join: a corner, and a slope up onto a block */
 #define LAY(it, X, Y, Z) do { memset(&r, 0, sizeof(r)); r.hit = 1; r.x = (X); r.y = (Y) - 1; r.z = (Z); r.px = (X); r.py = (Y); r.pz = (Z); \
-        s.inv.s[0].item = (it); s.inv.s[0].count = 10; s.inv.sel = 0; in.press = SIM_PLACE; ev = 0; ride_place(w, &s, &in, &r, &ev); in.press = 0; } while (0)
+        s.who[0].inv.s[0].item = (it); s.who[0].inv.s[0].count = 10; s.who[0].inv.sel = 0; in.press = SIM_PLACE; ev = 0; ride_place(w, &s, &s.who[0], &in, &r, &ev); in.press = 0; } while (0)
     LAY(B_RAIL, 0, 101, 0); LAY(B_RAIL, 1, 101, 0); LAY(B_RAIL, 0, 101, 1);
     CHECK(has_prop(w, 0, 101, 0, "south_east") && has_prop(w, 1, 101, 0, "east_west") && has_prop(w, 0, 101, 1, "north_south"), "rails join into a corner");
     world_set(w, 4, 101, 0, B_STONE);
@@ -4225,56 +4225,56 @@ static void test_ride09(void)
     /* riding: the use button gets in, sneaking gets out; the seat sits low in the cart */
     m = mob_add(&s, MOB_MINECART, 5, 101, 6);
     ci = (int)(m - s.mob);
-    s.pl.x = FXI(3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048;
+    s.who[0].pl.x = FXI(3) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(6) + 2048;
     for (found = 0, k = -15000; k <= 15000 && !found; k += 250) {
-        s.pl.yaw = 16384; s.pl.pitch = (int16_t)k;
-        if (mob_aimed(w, &s) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
+        s.who[0].pl.yaw = 16384; s.who[0].pl.pitch = (int16_t)k;
+        if (mob_aimed(w, &s, &s.who[0]) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
     }
     click(w, &s, &in);
-    CHECK(found && s.riding == ci + 1 && s.pl.y == m->b.y + 410, "use gets into a minecart");
+    CHECK(found && s.who[0].riding == ci + 1 && s.who[0].pl.y == m->b.y + 410, "use gets into a minecart");
     in.down = 1;
     sim_step(w, &s, &in);
     in.down = 0;
-    CHECK(!s.riding, "sneaking gets out");
+    CHECK(!s.who[0].riding, "sneaking gets out");
     mob_remove(&s, m);
 
     /* a storage cart keeps 27 slots, saved with the world; broken it gives back the cart, the chest and its load */
-    s.pl.x = FXI(3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048;
-    s.inv.s[0].item = I_STORAGE_MINECART; s.inv.s[0].count = 1; s.inv.sel = 0;
+    s.who[0].pl.x = FXI(3) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(6) + 2048;
+    s.who[0].inv.s[0].item = I_STORAGE_MINECART; s.who[0].inv.s[0].count = 1; s.who[0].inv.sel = 0;
     CHECK(aim_at(w, &s, &in, 5, 101, 6), "aim at the rail");
     click(w, &s, &in);
     for (i = 0, m = NULL; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_MINECART) m = &s.mob[i];
-    CHECK(m && CART_KIND(m) == CART_STORAGE && !s.inv.s[0].count, "a storage cart goes on the rail");
+    CHECK(m && CART_KIND(m) == CART_STORAGE && !s.who[0].inv.s[0].count, "a storage cart goes on the rail");
     if (m) {
         for (found = 0, k = -15000; k <= 15000 && !found; k += 250) {
-            s.pl.yaw = 16384; s.pl.pitch = (int16_t)k;
-            if (mob_aimed(w, &s) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
+            s.who[0].pl.yaw = 16384; s.who[0].pl.pitch = (int16_t)k;
+            if (mob_aimed(w, &s, &s.who[0]) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
         }
         ev = click(w, &s, &in);
-        CHECK((ev & SIM_EV_OPEN_CHEST) && s.open == OPEN_CHEST && sim_slot(&s, SLOT_C + 26) != NULL, "using it opens its 27 slots");
-        if (sim_slot(&s, SLOT_C + 3)) { sim_slot(&s, SLOT_C + 3)->item = I_DIAMOND; sim_slot(&s, SLOT_C + 3)->count = 3; }
+        CHECK((ev & SIM_EV_OPEN_CHEST) && s.who[0].open == OPEN_CHEST && sim_slot(&s, &s.who[0], SLOT_C + 26) != NULL, "using it opens its 27 slots");
+        if (sim_slot(&s, &s.who[0], SLOT_C + 3)) { sim_slot(&s, &s.who[0], SLOT_C + 3)->item = I_DIAMOND; sim_slot(&s, &s.who[0], SLOT_C + 3)->count = 3; }
         sim_pack(&s, buf);
         memset(&t, 0, sizeof(t));
         sim_unpack(&t, buf);
-        CHECK(sim_digest(&t) == sim_digest(&s) && sim_slot(&t, SLOT_C + 3) && sim_slot(&t, SLOT_C + 3)->count == 3, "the cart and its load pack and unpack");
+        CHECK(sim_digest(&t) == sim_digest(&s) && sim_slot(&t, &t.who[0], SLOT_C + 3) && sim_slot(&t, &t.who[0], SLOT_C + 3)->count == 3, "the cart and its load pack and unpack");
         in.press = 0;
         for (k = 0; k < 30 && m->health; k++) {
             in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0; sim_step(w, &s, &in);
         }
-        CHECK(!m->health && s.open == OPEN_NONE && drops_of(&s, I_MINECART) == 1 && drops_of(&s, B_CHEST) == 1 && drops_of(&s, I_DIAMOND) == 3 && k >= 5,
+        CHECK(!m->health && s.who[0].open == OPEN_NONE && drops_of(&s, I_MINECART) == 1 && drops_of(&s, B_CHEST) == 1 && drops_of(&s, I_DIAMOND) == 3 && k >= 5,
               "five punches break it into the cart, the chest and what it held");
     }
 
     /* a powered cart burns coal and pushes away from the player */
-    s.inv.s[0].item = I_POWERED_MINECART; s.inv.s[0].count = 1;
+    s.who[0].inv.s[0].item = I_POWERED_MINECART; s.who[0].inv.s[0].count = 1;
     click(w, &s, &in);
     for (i = 0, m = NULL; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_MINECART) m = &s.mob[i];
     CHECK(m && CART_KIND(m) == CART_POWERED, "a powered cart goes on the rail");
     if (m) {
         fx32 x0 = m->b.x;
-        s.inv.s[0].item = I_COAL; s.inv.s[0].count = 2;
+        s.who[0].inv.s[0].item = I_COAL; s.who[0].inv.s[0].count = 2;
         click(w, &s, &in);
-        CHECK(m->timer > 0 && s.inv.s[0].count == 1, "coal goes in");
+        CHECK(m->timer > 0 && s.who[0].inv.s[0].count == 1, "coal goes in");
         step_n(w, &s, &in, 40);
         CHECK(m->b.x > x0 + FXI(1) && m->timer > 0, "and it drives itself along");
         mob_remove(&s, m);
@@ -4283,29 +4283,29 @@ static void test_ride09(void)
     /* a boat sits on water, is paddled the way the rider looks, and stops at a bank */
     for (z = 14; z < 23; z++) for (x = 16; x < 23; x++) { world_set(w, x, 99, z, B_STONE); world_set(w, x, 100, z, B_WATER); }
     while (world_stream(w, 1)) { }
-    s.pl.x = FXI(19) + 2048; s.pl.y = FXI(102); s.pl.z = FXI(16) + 2048;
+    s.who[0].pl.x = FXI(19) + 2048; s.who[0].pl.y = FXI(102); s.who[0].pl.z = FXI(16) + 2048;
     m = mob_add(&s, MOB_BOAT, 19, 101, 18);
     ci = (int)(m - s.mob);
     step_n(w, &s, &in, 80);
     boat_y = m->b.y;
     CHECK(boat_y > FXI(100) + 2048 && boat_y < FXI(101), "a boat sits on the water");
-    s.riding = (uint8_t)(ci + 1);
+    s.who[0].riding = (uint8_t)(ci + 1);
     in.fwd = 1; in.yaw = 16384; in.pitch = 0;
     step_n(w, &s, &in, 20);
     in.fwd = 0;
     boat_dx = m->b.x - (FXI(19) + 2048);
-    CHECK(boat_dx > 2048 && s.pl.y == m->b.y + 205, "paddling moves it the way the rider looks");
+    CHECK(boat_dx > 2048 && s.who[0].pl.y == m->b.y + 205, "paddling moves it the way the rider looks");
     for (k = 0; k < 12; k++) { m->b.vx = k & 1 ? -3000 : 3000; m->b.vz = k & 2 ? -2000 : 1500; step_n(w, &s, &in, 20); }
-    CHECK(m->health == MOBS_VEHICLE_HEALTH && s.riding == ci + 1 && !count_item(&s, B_PLANKS) && !count_item(&s, I_STICK),
+    CHECK(m->health == MOBS_VEHICLE_HEALTH && s.who[0].riding == ci + 1 && !count_item(&s, B_PLANKS) && !count_item(&s, I_STICK),
           "1.9.8: however hard it runs into the banks it stops, whole, with you in it");
-    s.riding = 0;
+    s.who[0].riding = 0;
     mob_remove(&s, m);
     m = mob_add(&s, MOB_BOAT, 17, 101, 18);
     step_n(w, &s, &in, 20);
-    s.pl.x = FXI(15) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(18) + 2048;
+    s.who[0].pl.x = FXI(15) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(18) + 2048;
     for (found = 0, k = -15000; k <= 15000 && !found; k += 250) {
-        s.pl.yaw = 16384; s.pl.pitch = (int16_t)k;
-        if (mob_aimed(w, &s) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
+        s.who[0].pl.yaw = 16384; s.who[0].pl.pitch = (int16_t)k;
+        if (mob_aimed(w, &s, &s.who[0]) == m) { found = 1; in.yaw = 16384; in.pitch = (int16_t)k; }
     }
     for (k = 0; k < 30 && m->health; k++) { in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0; sim_step(w, &s, &in); }
     CHECK(found && !m->health && count_item(&s, I_BOAT) == 1, "punched, it gives the boat back");
@@ -4361,7 +4361,7 @@ static void test_music09(void)
     sim_init(&s, 0);
     s.time = 1000;
     memset(&in, 0, sizeof(in));
-#define STAND(a, b) do { s.pl.x = FXI(a) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(b) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; } while (0)
+#define STAND(a, b) do { s.who[0].pl.x = FXI(a) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(b) + 2048; s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0; } while (0)
 #define CLICK(slot) do { memset(s.mob, 0, sizeof(s.mob)); in.sel = (uint8_t)(slot); in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
 
     /* recipes, pictures and the instrument from the block below */
@@ -4404,7 +4404,7 @@ static void test_music09(void)
     put(w, &s, 8, 101, 6, "note_block");
     STAND(8, 4);
     step_n(w, &s, &in, 2);
-    in.pitch = (int16_t)aim_pitch(w, &s.pl, 8, 101, 6);
+    in.pitch = (int16_t)aim_pitch(w, &s.who[0].pl, 8, 101, 6);
     CLICK(0);
     CHECK((ev & SIM_EV_CLICK) && s.note_n == 1 && s.note_fx[0].pitch == 1 && s.note_fx[0].x == 8 && s.note_fx[0].y == 101,
           "using a note block tunes it up and plays it");
@@ -4442,20 +4442,20 @@ static void test_music09(void)
     put(w, &s, 11, 101, 6, "jukebox");
     STAND(11, 4);
     step_n(w, &s, &in, 2);
-    in.pitch = (int16_t)aim_pitch(w, &s.pl, 11, 101, 6);
-    memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop));
-    s.inv.s[1].item = I_DISC_13; s.inv.s[1].count = 1;
+    in.pitch = (int16_t)aim_pitch(w, &s.who[0].pl, 11, 101, 6);
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s)); memset(s.drop, 0, sizeof(s.drop));
+    s.who[0].inv.s[1].item = I_DISC_13; s.who[0].inv.s[1].count = 1;
     CLICK(0);
     CHECK(!(ev & SIM_EV_CLICK) && !sim_ent(&s, 11, 101, 6), "an empty hand on an empty jukebox does nothing");
     CLICK(1);
     e = sim_ent(&s, 11, 101, 6);
-    CHECK((ev & SIM_EV_CLICK) && !s.inv.s[1].count && e && e->kind == ENT_JUKEBOX && e->s[0].item == I_DISC_13, "a disc goes in");
+    CHECK((ev & SIM_EV_CLICK) && !s.who[0].inv.s[1].count && e && e->kind == ENT_JUKEBOX && e->s[0].item == I_DISC_13, "a disc goes in");
     CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Now playing: Disc Dusk"), "the jukebox says what it plays");
     CLICK(1);
     CHECK((ev & SIM_EV_CLICK) && drops_of(&s, I_DISC_13) == 1 && !sim_ent(&s, 11, 101, 6), "using it again throws the disc out");
     CHECK(music_status(w, &s, 11, 101, 6, line, sizeof(line)) && !strcmp(line, "Jukebox: empty"), "then it is empty");
     memset(s.drop, 0, sizeof(s.drop));
-    s.inv.s[1].item = I_DISC_CAT; s.inv.s[1].count = 1;
+    s.who[0].inv.s[1].item = I_DISC_CAT; s.who[0].inv.s[1].count = 1;
     CLICK(1);
     sim_pack(&s, buf);
     memset(&t, 0, sizeof(t));
@@ -4465,22 +4465,22 @@ static void test_music09(void)
     in.press = in.held = SIM_BREAK;
     for (i = 0; i < 400 && world_get(w, 11, 101, 6) != B_AIR; i++) { sim_step(w, &s, &in); in.press = 0; }
     in.held = 0;
-    CHECK(world_get(w, 11, 101, 6) == B_AIR && drops_of(&s, I_DISC_CAT) + inv_count(&s.inv, I_DISC_CAT) == 1
+    CHECK(world_get(w, 11, 101, 6) == B_AIR && drops_of(&s, I_DISC_CAT) + inv_count(&s.who[0].inv, I_DISC_CAT) == 1
           && !sim_ent(&s, 11, 101, 6), "breaking a jukebox gives its disc back");
 
     /* 3. a dispenser faces the player, opens to 9 slots, and fires one thing on each rising edge */
-    memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop)); memset(s.arrow, 0, sizeof(s.arrow));
-    s.inv.s[0].item = B_DISPENSER; s.inv.s[0].count = 1;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s)); memset(s.drop, 0, sizeof(s.drop)); memset(s.arrow, 0, sizeof(s.arrow));
+    s.who[0].inv.s[0].item = B_DISPENSER; s.who[0].inv.s[0].count = 1;
     STAND(14, 4);
     step_n(w, &s, &in, 2);
-    in.pitch = (int16_t)aim_pitch(w, &s.pl, 14, 100, 6);
+    in.pitch = (int16_t)aim_pitch(w, &s.who[0].pl, 14, 100, 6);
     CLICK(0);
     CHECK((ev & SIM_EV_PLACED) && state_base(world_get(w, 14, 101, 6)) == B_DISPENSER && has_prop(w, 14, 101, 6, "facing=north")
           && BLOCKS[world_get(w, 14, 101, 6)].tex[5] == T_DISPENSER_FRONT, "a dispenser is placed facing the player");
-    in.pitch = (int16_t)aim_pitch(w, &s.pl, 14, 101, 6);
+    in.pitch = (int16_t)aim_pitch(w, &s.who[0].pl, 14, 101, 6);
     CLICK(0);
-    CHECK(s.open == OPEN_DISPENSER && sim_slot(&s, SLOT_C + 8) && !sim_slot(&s, SLOT_C + 9), "it opens to 9 slots");
-    k = sim_slot(&s, SLOT_C + 4);
+    CHECK(s.who[0].open == OPEN_DISPENSER && sim_slot(&s, &s.who[0], SLOT_C + 8) && !sim_slot(&s, &s.who[0], SLOT_C + 9), "it opens to 9 slots");
+    k = sim_slot(&s, &s.who[0], SLOT_C + 4);
     k->item = I_ARROW; k->count = 2;
     in.op = OP_CLOSE; sim_step(w, &s, &in); in.op = 0;
     put(w, &s, 15, 101, 6, "lever[facing=east,powered=false]");
@@ -4580,29 +4580,29 @@ static void test_bugs091(void)
     sim_init(&s, 0);
     s.time = 1000;
     s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 2;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     calm_n(w, &s, &in, 2);
 
     /* 1. dying in a minecart: back at the spawn, not put back in the cart by the next tick */
     put_mob(&s, 0, MOB_MINECART, 25, FXI(8) + 2048, FXI(101), FXI(6) + 2048);
-    s.riding = 1;
-    s.health = 0;
+    s.who[0].riding = 1;
+    s.who[0].health = 0;
     for (i = 0; i < 3; i++) sim_step(w, &s, &in);
-    CHECK(s.riding == 0 && s.health == HEALTH_MAX && fx_floor(s.pl.z) <= 3 && s.mob[0].health,
+    CHECK(s.who[0].riding == 0 && s.who[0].health == HEALTH_MAX && fx_floor(s.who[0].pl.z) <= 3 && s.mob[0].health,
           "dying while riding leaves the cart behind");
     memset(s.mob, 0, sizeof(s.mob));
 
     /* 2. a dispenser's arrow hits the player, as in Beta, with its own death message */
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(7) + 2048; s.pl.vx = s.pl.vz = 0; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(7) + 2048; s.who[0].pl.vx = s.who[0].pl.vz = 0; s.who[0].fall_top = s.who[0].pl.y;
     world_set(w, 8, 101, 5, (bid_t)state_with(B_DISPENSER, "facing=south"));
-    CHECK(music_use(w, &s, 8, 101, 5, &ev) && (e = sim_ent(&s, 8, 101, 5)) != NULL, "a dispenser's slots");
-    s.open = OPEN_NONE;
+    CHECK(music_use(w, &s, &s.who[0], 8, 101, 5, &ev) && (e = sim_ent(&s, 8, 101, 5)) != NULL, "a dispenser's slots");
+    s.who[0].open = OPEN_NONE;
     if (e) { e->s[0].item = I_ARROW; e->s[0].count = 3; }
-    s.health = HEALTH_MAX;
+    s.who[0].health = HEALTH_MAX;
     music_power(w, &s, 8, 101, 5, world_get(w, 8, 101, 5), 1);
-    for (i = 0; i < 10 && s.health == HEALTH_MAX; i++) calm_step(w, &s, &in);
-    CHECK(s.health < HEALTH_MAX && s.last_hurt == HURT_ARROW && !strcmp(sim_death_text(HURT_ARROW), "An arrow got you"),
+    for (i = 0; i < 10 && s.who[0].health == HEALTH_MAX; i++) calm_step(w, &s, &in);
+    CHECK(s.who[0].health < HEALTH_MAX && s.who[0].last_hurt == HURT_ARROW && !strcmp(sim_death_text(HURT_ARROW), "An arrow got you"),
           "a dispenser's arrow hurts the player");
 
     /* 3. fire that missed the update list (as when it is full) still gets turns, and burns out on stone */
@@ -4648,7 +4648,7 @@ static void busy_scene(World *w, Sim *s, int busy)
     arena(w, 0);
     sim_init(s, 1);
     s->time = 1000;
-    s->pl.x = FXI(8) + 2048; s->pl.y = FXI(101); s->pl.z = FXI(2) + 2048; s->fall_top = s->pl.y;
+    s->who[0].pl.x = FXI(8) + 2048; s->who[0].pl.y = FXI(101); s->who[0].pl.z = FXI(2) + 2048; s->who[0].fall_top = s->who[0].pl.y;
     if (!busy) return;
     for (x = -5; x <= 24; x++) put(w, s, x, 101, 0, "rail[shape=east_west]");
     for (k = 0; k < 3; k++) { Mob *m = mob_add(s, MOB_MINECART, k * 7, 101, 0); if (m) m->b.vx = 500 + 100 * k; }
@@ -4817,7 +4817,7 @@ static void test_bugs093(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     calm_n(w, &s, &in, 2);
 
@@ -4829,18 +4829,18 @@ static void test_bugs093(void)
     e->kind = ENT_CHEST; e->x = 9; e->y = 102; e->z = 9;
     e->s[3].item = B_COBBLE; e->s[3].count = 5;
     memset(s.drop, 0, sizeof(s.drop));
-    portal_arrive(w, &s);
+    portal_arrive(w, &s, &s.who[0]);
     for (i = 0, n = 0; i < DROP_MAX; i++) n += s.drop[i].k.item == B_COBBLE ? s.drop[i].k.count : 0;
     CHECK(world_get(w, 9, 102, 9) == B_AIR && !sim_ent(&s, 9, 102, 9) && n == 5, "a portal frame built over a chest spills it");
 
     /* 2. a chest put where an old entry was left behind starts empty */
     memset(s.drop, 0, sizeof(s.drop));
     for (i = -2; i <= 3; i++) for (n = 99; n <= 106; n++) for (ok = 5; ok <= 11; ok++) world_set(w, i + 8, n, ok, n < 101 ? B_STONE : B_AIR);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(6) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(6) + 2048; s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0; s.who[0].fall_top = s.who[0].pl.y;
     memset(e, 0, sizeof(*e));
     e->kind = ENT_CHEST; e->x = 8; e->y = 101; e->z = 9;
     e->s[0].item = B_COBBLE; e->s[0].count = 64;
-    s.inv.s[0].item = B_CHEST; s.inv.s[0].count = 1; in.sel = 0;
+    s.who[0].inv.s[0].item = B_CHEST; s.who[0].inv.s[0].count = 1; in.sel = 0;
     ok = aim_at(w, &s, &in, 8, 100, 9);
     in.press = in.held = SIM_PLACE;
     ev = sim_step(w, &s, &in);
@@ -4856,20 +4856,20 @@ static void test_bugs093(void)
     CHECK(b.from == ARROW_PLAYER && b.pad == ARROW_DISPENSED && b.age == 7, "a dispensed arrow is packed as one");
 
     /* 4. armor guards against a dispenser's arrow as against a skeleton's */
-    for (i = 0; i < ARMOR_N; i++) { s.armor[i].item = (item_t)(I_DIAMOND_HELMET + i); s.armor[i].count = 1; s.armor[i].used = 0; }
-    s.health = HEALTH_MAX; s.armor_carry = 0;
-    sim_hurt(&s, 15, HURT_ARROW);
-    CHECK(s.health == HEALTH_MAX - 3 && s.armor[1].used > 0, "armor takes a dispenser's arrow");
-    memset(s.armor, 0, sizeof(s.armor));
+    for (i = 0; i < ARMOR_N; i++) { s.who[0].armor[i].item = (item_t)(I_DIAMOND_HELMET + i); s.who[0].armor[i].count = 1; s.who[0].armor[i].used = 0; }
+    s.who[0].health = HEALTH_MAX; s.who[0].armor_carry = 0;
+    sim_hurt(&s, &s.who[0], 15, HURT_ARROW);
+    CHECK(s.who[0].health == HEALTH_MAX - 3 && s.who[0].armor[1].used > 0, "armor takes a dispenser's arrow");
+    memset(s.who[0].armor, 0, sizeof(s.who[0].armor));
 
     /* 5. a portal far out in the Nether comes out inside the overworld, not in the Nether */
     world_set_center(w, (NETHER_MID + 40000) >> 4, 0);
     fill(w);
-    s.pl.x = FXI(NETHER_MID + 40000) + 2048; s.pl.y = FXI(70); s.pl.z = FXI(8) + 2048;
+    s.who[0].pl.x = FXI(NETHER_MID + 40000) + 2048; s.who[0].pl.y = FXI(70); s.who[0].pl.z = FXI(8) + 2048;
     world_set(w, NETHER_MID + 40000, 70, 8, B_PORTAL);
-    s.portal = 200; s.port_cool = s.port_build = 0;
-    ev = portal_tick(w, &s);
-    CHECK((ev & SIM_EV_PORTAL) && !IN_NETHER(fx_floor(s.pl.x)) && fx_floor(s.pl.x) > 0 && fx_floor(s.pl.z) == 64,
+    s.who[0].portal = 200; s.who[0].port_cool = s.who[0].port_build = 0;
+    ev = portal_tick(w, &s, &s.who[0]);
+    CHECK((ev & SIM_EV_PORTAL) && !IN_NETHER(fx_floor(s.who[0].pl.x)) && fx_floor(s.who[0].pl.x) > 0 && fx_floor(s.who[0].pl.z) == 64,
           "a portal far out in the Nether leads into the overworld");
     free(w);
     printf("0.9.3 bug hunt ok\n");
@@ -4896,7 +4896,7 @@ static void test_left093(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     calm_n(w, &s, &in, 2);
 
@@ -4917,16 +4917,16 @@ static void test_left093(void)
     CHECK(!fire_at(w, 15, 101, 20) && BLOCKS[world_get(w, 15, 101, 20)].liquid == LIQ_LAVA, "lava runs into fire too");
     world_set(w, 18, 100, 14, B_NETHERRACK);
     CHECK(fire_place(w, &s, 18, 101, 14, 0), "fire to pour water on");
-    s.pl.x = FXI(18) + 2048; s.pl.z = FXI(12) + 2048;
-    memset(&s.inv.s[0], 0, sizeof(Slot));
-    s.inv.s[0].item = I_WATER_BUCKET; s.inv.s[0].count = 1; in.sel = 0;
+    s.who[0].pl.x = FXI(18) + 2048; s.who[0].pl.z = FXI(12) + 2048;
+    memset(&s.who[0].inv.s[0], 0, sizeof(Slot));
+    s.who[0].inv.s[0].item = I_WATER_BUCKET; s.who[0].inv.s[0].count = 1; in.sel = 0;
     CHECK(aim_at(w, &s, &in, 18, 100, 14) || aim_at(w, &s, &in, 18, 101, 14), "aim at the fire");
     click(w, &s, &in);
-    CHECK(!fire_at(w, 18, 101, 14) && BLOCKS[world_get(w, 18, 101, 14)].liquid == LIQ_WATER && s.inv.s[0].item == I_BUCKET,
+    CHECK(!fire_at(w, 18, 101, 14) && BLOCKS[world_get(w, 18, 101, 14)].liquid == LIQ_WATER && s.who[0].inv.s[0].item == I_BUCKET,
           "a water bucket poured over fire puts it out");
     sim_set_block(w, &s, 18, 101, 14, B_AIR);
-    memset(&s.inv.s[0], 0, sizeof(Slot));
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(2) + 2048;
+    memset(&s.who[0].inv.s[0], 0, sizeof(Slot));
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(2) + 2048;
     calm_n(w, &s, &in, 10);
 
     /* 2. rain puts out a fire under a roof when rain falls beside it; a fire walled in on every side stays */
@@ -4970,21 +4970,21 @@ static void test_left093(void)
     put_mob(&s, 0, MOB_PIG, 50, FXI(4) + 2048, FXI(101), FXI(7) + 2048);
     s.mob[0].extra = MX_SADDLE;
     for (i = 2; i <= 6; i++) for (k = 5; k <= 9; k++) world_set(w, i, 103, k, B_STONE);
-    s.riding = 1;
+    s.who[0].riding = 1;
     calm_step(w, &s, &in);
-    CHECK(s.riding == 1 && !player_box_free(w, s.pl.x, s.pl.y, s.pl.z), "riding under the roof: the seat is in the roof");
+    CHECK(s.who[0].riding == 1 && !player_box_free(w, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z), "riding under the roof: the seat is in the roof");
     in.down = 1;
     calm_step(w, &s, &in);
     in.down = 0;
-    CHECK(!s.riding && player_box_free(w, s.pl.x, s.pl.y, s.pl.z), "getting off: the player is clear of the roof");
+    CHECK(!s.who[0].riding && player_box_free(w, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z), "getting off: the player is clear of the roof");
     for (i = 2; i <= 6; i++) for (k = 5; k <= 9; k++) world_set(w, i, 103, k, B_AIR);
     memset(s.mob, 0, sizeof(s.mob));
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048; s.who[0].fall_top = s.who[0].pl.y;
 
     /* 6. vehicles have 8 slots of their own: 8 boats and still 24 creatures */
     for (i = 0, n = 0; i < 10; i++) n += mob_add(&s, MOB_BOAT, 1 + i, 101, 20) != NULL;
     for (i = 0, k = 0; i < 30; i++) k += mob_add(&s, MOB_PIG, i - 5, 101, 21) != NULL;
-    CHECK(n == VEHICLE_MAX && k == CREATURE_MAX, "8 vehicles and 24 creatures fit, no more of either");
+    CHECK(n == ow_pc_vehicles && k == ow_pc_creatures, "8 vehicles and 24 creatures fit, no more of either");
     memset(s.mob, 0, sizeof(s.mob));
 
     /* 7. primed TNT hops a little north; a blast pushes other primed TNT and creatures away */
@@ -5014,7 +5014,7 @@ static void test_left093(void)
     }
     s.creative = 1; s.time = 1000;
     memset(s.mob, 0, sizeof(s.mob));
-    s.pl.x = FXI(15) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(15) + 2048; s.pl.yaw = 0; in.yaw = 0;   /* at a column's corner, looking
+    s.who[0].pl.x = FXI(15) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(15) + 2048; s.who[0].pl.yaw = 0; in.yaw = 0;   /* at a column's corner, looking
                                                         * away from the far side of the 3 x 3: open ground 24 off is there */
     t = s;
     weather_set(w, &s, 1, 1);
@@ -5046,7 +5046,7 @@ static void test_left093(void)
 static int got_ach(const Sim *s, int a)
 {
     int i;
-    for (i = 0; i < s->ach_n; i++) if (s->ach[i] == a) return 1;
+    for (i = 0; i < s->who[0].ach_n; i++) if (s->who[0].ach[i] == a) return 1;
     return 0;
 }
 static int dig_ticks(World *w, Sim *s, SimIn *in, int32_t x, int32_t y, int32_t z)   /* ticks to dig it out, 0 if it never goes */
@@ -5092,7 +5092,7 @@ static void test_parity093(void)
     sim_init(&s, 0);
     s.time = 1000;
     s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 2;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     calm_n(w, &s, &in, 2);
 
@@ -5105,31 +5105,31 @@ static void test_parity093(void)
     for (i = 0; i < 128; i++) world_set(w, i % 16, 104, -4 + i / 16, B_AIR);
 
     /* 3. a head inside stone chokes (not glass), half a heart every half second */
-    s.health = HEALTH_MAX;
+    s.who[0].health = HEALTH_MAX;
     world_set(w, 8, 102, 8, B_GLASS);
     calm_n(w, &s, &in, 20);
-    CHECK(s.health == HEALTH_MAX, "glass at the eyes does not choke");
+    CHECK(s.who[0].health == HEALTH_MAX, "glass at the eyes does not choke");
     world_set(w, 8, 102, 8, B_STONE);
     calm_n(w, &s, &in, 20);
-    CHECK(s.health >= HEALTH_MAX - 10 && s.health <= HEALTH_MAX - 8 && s.last_hurt == HURT_SUFFOCATE, "stone at the eyes chokes");
+    CHECK(s.who[0].health >= HEALTH_MAX - 10 && s.who[0].health <= HEALTH_MAX - 8 && s.who[0].last_hurt == HURT_SUFFOCATE, "stone at the eyes chokes");
     world_set(w, 8, 102, 8, B_AIR);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
-    s.health = HEALTH_MAX;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
+    s.who[0].health = HEALTH_MAX;
 
     /* 4. a sword digs anything 1.5 times as fast as a hand */
     world_set(w, 10, 101, 8, B_PLANKS);
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    s.inv.sel = in.sel = 0;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    s.who[0].inv.sel = in.sel = 0;
     hand = dig_ticks(w, &s, &in, 10, 101, 8);
     world_set(w, 10, 101, 8, B_PLANKS);
-    s.inv.s[0].item = I_WOOD_SWORD; s.inv.s[0].count = 1;
+    s.who[0].inv.s[0].item = I_WOOD_SWORD; s.who[0].inv.s[0].count = 1;
     sword = dig_ticks(w, &s, &in, 10, 101, 8);
     printf("  0.9.3 planks: %d ticks by hand, %d with a sword\n", hand, sword);
     CHECK(hand > 50 && sword > 30 && sword * 3 <= hand * 2 + 3, "a sword digs 1.5 times as fast");
 
     /* 5. shears keep tall grass, ferns and dead bushes (and no seeds) */
     memset(s.drop, 0, sizeof(s.drop));
-    s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1; s.inv.s[0].used = 0;
+    s.who[0].inv.s[0].item = I_SHEARS; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = 0;
     {                                                   /* one at a time, each on ground it can stand on */
         static const bid_t PL[3] = { B_TALL_GRASS, B_FERN, B_DEAD_BUSH };
         for (n = 0, i = 0; i < 3; i++) {
@@ -5142,7 +5142,7 @@ static void test_parity093(void)
     }
     calm_n(w, &s, &in, 30);
     CHECK(count_item(&s, B_TALL_GRASS) == 1 && count_item(&s, B_FERN) == 1 && count_item(&s, B_DEAD_BUSH) == 1
-          && count_item(&s, I_SEEDS) == 0 && s.inv.s[0].used == 3, "shears keep the plants");
+          && count_item(&s, I_SEEDS) == 0 && s.who[0].inv.s[0].used == 3, "shears keep the plants");
 
     /* 6. torch burnout: a lever on the block a torch hangs on, flipped fast. The 8th time off it fizzes and stays off */
     world_set(w, 12, 101, 4, B_STONE);
@@ -5178,43 +5178,43 @@ static void test_parity093(void)
           && got == 3, "an achievement waits for its parent");
     for (n = 0, i = 0; i < ACH_COUNT; i++) n += ach_parent(i) < i && ach_name(i)[0] && ach_text(i)[0];
     CHECK(n == ACH_COUNT && !strcmp(ach_name(ACH_PIG), "Flying Bacon"), "16 achievements, each after its parent");
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    s.inv.s[1].item = B_PLANKS; s.inv.s[1].count = 4;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    s.who[0].inv.s[1].item = B_PLANKS; s.who[0].inv.s[1].count = 4;
     in.craft = (uint16_t)(recipe_of(B_TABLE) + 1);
     calm_step(w, &s, &in);
     in.craft = 0;
-    CHECK(got_ach(&s, ACH_TABLE) && inv_count(&s.inv, B_TABLE) == 1, "crafting a table reports the table");
+    CHECK(got_ach(&s, ACH_TABLE) && inv_count(&s.who[0].inv, B_TABLE) == 1, "crafting a table reports the table");
     calm_step(w, &s, &in);
-    CHECK(s.ach_n == 0, "only that tick");
-    sim_drop_item(&s, s.pl.x, s.pl.y, s.pl.z, B_BIRCH_LOG, 1);
+    CHECK(s.who[0].ach_n == 0, "only that tick");
+    sim_drop_item(&s, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z, B_BIRCH_LOG, 1);
     for (i = 0, n = 0; i < 40 && !n; i++) { calm_step(w, &s, &in); n = got_ach(&s, ACH_WOOD); }
     CHECK(n, "picking up a log reports the first log");
-    s.inv.s[0].item = I_IRON_SWORD; s.inv.s[0].count = 1; s.inv.s[0].used = 0; s.inv.sel = in.sel = 0;
+    s.who[0].inv.s[0].item = I_IRON_SWORD; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = 0; s.who[0].inv.sel = in.sel = 0;
     in.yaw = 0; in.pitch = -6000;
     for (i = 0, n = 0; i < 40 && !n; i++) {
-        if (!s.mob[0].health) put_mob(&s, 0, MOB_PIG, 50, s.pl.x, s.pl.y, s.pl.z + FXI(1) + 2048);
+        if (!s.mob[0].health) put_mob(&s, 0, MOB_PIG, 50, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z + FXI(1) + 2048);
         s.mob[0].kind = MOB_ZOMBIE;
-        s.mob[0].b.x = s.pl.x; s.mob[0].b.z = s.pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0;
+        s.mob[0].b.x = s.who[0].pl.x; s.mob[0].b.z = s.who[0].pl.z + FXI(1) + 2048; s.mob[0].b.vx = s.mob[0].b.vz = 0;
         in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
         n = got_ach(&s, ACH_MONSTER);
     }
     CHECK(n && !s.mob[0].health, "killing a zombie reports the first monster");
     memset(s.mob, 0, sizeof(s.mob));
     put_mob(&s, 0, MOB_PIG, 50, FXI(8), FXI(120), FXI(8));
-    s.riding = 1; s.ach_n = 0;
-    ach_ride_tick(&s);
+    s.who[0].riding = 1; s.who[0].ach_n = 0;
+    ach_ride_tick(&s, &s.who[0]);
     s.mob[0].b.y = FXI(114); s.mob[0].b.on_ground = 1;
-    ach_ride_tick(&s);
+    ach_ride_tick(&s, &s.who[0]);
     CHECK(got_ach(&s, ACH_PIG), "a ridden pig landing from 6 blocks reports it");
-    s.mob[0].kind = MOB_MINECART; s.ach_n = 0;
-    ach_ride_tick(&s);
+    s.mob[0].kind = MOB_MINECART; s.who[0].ach_n = 0;
+    ach_ride_tick(&s, &s.who[0]);
     s.mob[0].b.x += FXI(800); s.mob[0].b.z += FXI(599);
-    ach_ride_tick(&s);
+    ach_ride_tick(&s, &s.who[0]);
     CHECK(!got_ach(&s, ACH_RAIL), "999.6 blocks is not yet 1 km");
     s.mob[0].b.z += FXI(1);
-    ach_ride_tick(&s);
+    ach_ride_tick(&s, &s.who[0]);
     CHECK(got_ach(&s, ACH_RAIL), "a minecart 1 km from where it began reports On A Rail");
-    s.riding = 0;
+    s.who[0].riding = 0;
     memset(s.mob, 0, sizeof(s.mob));
     free(w);
     printf("0.9.3 parity ok\n");
@@ -5415,7 +5415,7 @@ static uint32_t dsi094_blast(World *w, Sim *s, int n, int32_t x0, int32_t z0, ui
     sim_init(s, 0);
     for (y0 = WORLD_H - 1; y0 > 0 && !BLOCKS[world_get(w, x0, y0, z0)].solid; y0--) { }
     y0 -= n;
-    s->pl.x = FXI(x0 + 12) + 2048; s->pl.z = FXI(z0) + 2048; s->pl.y = FXI(y0 + n + 3); s->fall_top = s->pl.y;
+    s->who[0].pl.x = FXI(x0 + 12) + 2048; s->who[0].pl.z = FXI(z0) + 2048; s->who[0].pl.y = FXI(y0 + n + 3); s->who[0].fall_top = s->who[0].pl.y;
     s->creative = 1;
     s->time = 1000;
     for (y = 0; y < n; y++) for (z = 0; z < n; z++) for (x = 0; x < n; x++) sim_set_block(w, s, x0 + x, y0 + y, z0 + z, B_TNT);
@@ -5539,17 +5539,17 @@ static void test_dsi094(void)
 static fx32 qol_walk(World *w, Sim *s, SimIn *in, fx32 x, fx32 z, uint16_t yaw, int ticks, fx32 *top)
 {
     int k;
-    s->pl.x = x; s->pl.y = FXI(101); s->pl.z = z; s->pl.vx = s->pl.vy = s->pl.vz = 0; s->pl.on_ground = 1;
+    s->who[0].pl.x = x; s->who[0].pl.y = FXI(101); s->who[0].pl.z = z; s->who[0].pl.vx = s->who[0].pl.vy = s->who[0].pl.vz = 0; s->who[0].pl.on_ground = 1;
     in->yaw = yaw; in->fwd = 1;
     step_n(w, s, in, 1);                                /* settles on the floor */
-    s->pl.x = x; s->pl.z = z;
-    if (top) *top = s->pl.y;
+    s->who[0].pl.x = x; s->who[0].pl.z = z;
+    if (top) *top = s->who[0].pl.y;
     for (k = 0; k < ticks; k++) {
         sim_step(w, s, in);
-        if (top && s->pl.y > *top) *top = s->pl.y;
+        if (top && s->who[0].pl.y > *top) *top = s->who[0].pl.y;
     }
     in->fwd = 0;
-    return yaw ? s->pl.x - x : s->pl.z - z;
+    return yaw ? s->who[0].pl.x - x : s->who[0].pl.z - z;
 }
 
 static void test_qol094(void)
@@ -5588,7 +5588,7 @@ static void test_qol094(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     world_set(w, 5, 101, 5, B_DIRT); world_set(w, 5, 102, 5, B_SNOW_LAYER);
@@ -5610,57 +5610,57 @@ static void test_qol094(void)
     world_set(w, 9, 102, 9, B_AIR); world_set(w, 9, 101, 9, B_AIR);
 
     /* sprinting: along open floor (x = 0.5 runs south past the wall), 30 ticks each */
-    s.food = 100; s.tired = 0;
+    s.who[0].food = 100; s.who[0].tired = 0;
     walk = qol_walk(w, &s, &in, 2048, FXI(-5), 0, 30, NULL);
-    tired = s.tired;
-    s.tired = 0;
+    tired = s.who[0].tired;
+    s.who[0].tired = 0;
     in.held = SIM_SPRINT;
     run = qol_walk(w, &s, &in, 2048, FXI(-5), 0, 30, NULL);
-    CHECK(s.sprinting && run > walk + walk / 5 && run < walk + walk / 2, "sprinting is about 1.3 times walking");
-    s.tired = (uint16_t)(s.tired + (100 - s.food) * HUNGER_COST);   /* 1.9.8: a point of food goes every 200 */
-    CHECK(s.tired > tired * 3, "sprinting tires the player more");
-    printf("  0.9.4 30 ticks: walk %d, sprint %d (1/4096 blocks); tiredness %d and %d\n", (int)walk, (int)run, (int)tired, (int)s.tired);
-    s.food = 30;
+    CHECK(s.who[0].sprinting && run > walk + walk / 5 && run < walk + walk / 2, "sprinting is about 1.3 times walking");
+    s.who[0].tired = (uint16_t)(s.who[0].tired + (100 - s.who[0].food) * HUNGER_COST);   /* 1.9.8: a point of food goes every 200 */
+    CHECK(s.who[0].tired > tired * 3, "sprinting tires the player more");
+    printf("  0.9.4 30 ticks: walk %d, sprint %d (1/4096 blocks); tiredness %d and %d\n", (int)walk, (int)run, (int)tired, (int)s.who[0].tired);
+    s.who[0].food = 30;
     d = qol_walk(w, &s, &in, 2048, FXI(-5), 0, 30, NULL);
-    CHECK(!s.sprinting && d == walk, "no sprinting with 3 drumsticks or fewer");
-    s.food = 100; in.down = 1;
+    CHECK(!s.who[0].sprinting && d == walk, "no sprinting with 3 drumsticks or fewer");
+    s.who[0].food = 100; in.down = 1;
     d = qol_walk(w, &s, &in, 2048, FXI(-5), 0, 30, NULL);
-    CHECK(!s.sprinting && d < walk / 2, "no sprinting while sneaking, and sneaking is slow");
+    CHECK(!s.who[0].sprinting && d < walk / 2, "no sprinting while sneaking, and sneaking is slow");
     in.down = 0;
     qol_walk(w, &s, &in, FXI(8) + 2048, FXI(8), 0, 20, NULL);   /* into the wall at z 11 */
-    CHECK(!s.sprinting && s.pl.z < FXI(11), "a wall stops sprinting");
+    CHECK(!s.who[0].sprinting && s.who[0].pl.z < FXI(11), "a wall stops sprinting");
     in.held = 0;
 
     /* sneaking at the edge of a pit (from x 19 on): it stops there, where walking falls in */
     for (z = 2; z < 9; z++) for (x = 19; x < 24; x++) for (y = 97; y <= 100; y++) world_set(w, x, y, z, B_AIR);
     in.down = 1;
     qol_walk(w, &s, &in, FXI(16) + 2048, FXI(5), 16384, 60, NULL);
-    CHECK(s.pl.y == FXI(101) && s.pl.x > FXI(18) + 2048 && s.pl.x < FXI(19) + 1229, "sneaking never walks off an edge");
+    CHECK(s.who[0].pl.y == FXI(101) && s.who[0].pl.x > FXI(18) + 2048 && s.who[0].pl.x < FXI(19) + 1229, "sneaking never walks off an edge");
     in.down = 0;
     qol_walk(w, &s, &in, FXI(16) + 2048, FXI(5), 16384, 30, NULL);
-    CHECK(s.pl.y < FXI(100), "walking does");
-    s.health = 100;
+    CHECK(s.who[0].pl.y < FXI(100), "walking does");
+    s.who[0].health = 100;
 
     /* auto-jump: up a step one block high; not with it off, not into two blocks, nor sneaking; never off an edge */
     for (z = 3; z < 9; z++) for (x = -6; x < 3; x++) world_set(w, x, 101, z, B_COBBLE);
     in.held = SIM_AUTOJUMP;
     qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
-    CHECK(s.pl.y >= FXI(102) && s.pl.y < FXI(102) + 256 && s.pl.z > FXI(4), "auto-jump goes up a one-block step");
+    CHECK(s.who[0].pl.y >= FXI(102) && s.who[0].pl.y < FXI(102) + 256 && s.who[0].pl.z > FXI(4), "auto-jump goes up a one-block step");
     in.held = 0;
     qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
-    CHECK(top == FXI(101) && s.pl.z < FXI(3), "without it the step stops the player");
+    CHECK(top == FXI(101) && s.who[0].pl.z < FXI(3), "without it the step stops the player");
     in.held = SIM_AUTOJUMP; in.down = 1;
     qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
     CHECK(top == FXI(101), "no auto-jump while sneaking");
     in.down = 0;
     for (x = -6; x < 3; x++) world_set(w, x, 102, 3, B_COBBLE);
     qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
-    CHECK(top == FXI(101) && s.pl.z < FXI(3), "no auto-jump into a wall two blocks high");
+    CHECK(top == FXI(101) && s.who[0].pl.z < FXI(3), "no auto-jump into a wall two blocks high");
     for (z = 3; z < 9; z++) { world_set(w, 0, 101, z, B_STONE_SLAB); world_set(w, 0, 102, z, B_AIR); }
     qol_walk(w, &s, &in, 2048, 2048, 0, 30, &top);
-    CHECK(top < FXI(101) + 2048 + 512 && s.pl.z > FXI(4), "a slab is stepped onto, not jumped");
+    CHECK(top < FXI(101) + 2048 + 512 && s.who[0].pl.z > FXI(4), "a slab is stepped onto, not jumped");
     qol_walk(w, &s, &in, FXI(16) + 2048, FXI(5), 16384, 30, &top);
-    CHECK(top == FXI(101) && s.pl.y < FXI(100), "auto-jump never jumps off an edge");
+    CHECK(top == FXI(101) && s.who[0].pl.y < FXI(100), "auto-jump never jumps off an edge");
     in.held = 0;
     for (z = 3; z < 9; z++) for (x = -6; x < 3; x++) { world_set(w, x, 101, z, B_AIR); world_set(w, x, 102, z, B_AIR); }
     free(w);
@@ -5982,7 +5982,7 @@ static void test_rules097(void)
     fill(w);
     for (z = -4; z < 32; z++) for (x = -4; x < 32; x++) world_set(w, x, 100, z, B_STONE);
     sim_init(&s, 0);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     s.time = 1000;
     memset(&in, 0, sizeof(in));
     CHECK(sim_difficulty(&s) == DIFF_NORMAL && !strcmp(difficulty_name(DIFF_PEACEFUL), "Peaceful")
@@ -5991,27 +5991,27 @@ static void test_rules097(void)
     /* 1. a monster's hit by difficulty (Beta: none, half and one, as is, half again); a wolf's and a fall's stay */
     for (d = 0, ok = 1; d < DIFF_COUNT; d++) {
         sim_set_difficulty(&s, d);
-        s.health = 100; sim_hurt(&s, 30, HURT_MOB + MOB_ZOMBIE); lost[d] = 100 - s.health;
-        s.health = 100; sim_hurt(&s, 20, HURT_MOB + MOB_WOLF); ok &= s.health == 80;
-        s.health = 100; sim_hurt(&s, 20, HURT_FALL); ok &= s.health == 80;
-        s.health = 100; sim_hurt(&s, 5, HURT_SHOT); ok &= s.health == (!d ? 100 : d == DIFF_HARD ? 93 : 95);
+        s.who[0].health = 100; sim_hurt(&s, &s.who[0], 30, HURT_MOB + MOB_ZOMBIE); lost[d] = 100 - s.who[0].health;
+        s.who[0].health = 100; sim_hurt(&s, &s.who[0], 20, HURT_MOB + MOB_WOLF); ok &= s.who[0].health == 80;
+        s.who[0].health = 100; sim_hurt(&s, &s.who[0], 20, HURT_FALL); ok &= s.who[0].health == 80;
+        s.who[0].health = 100; sim_hurt(&s, &s.who[0], 5, HURT_SHOT); ok &= s.who[0].health == (!d ? 100 : d == DIFF_HARD ? 93 : 95);
     }
     CHECK(!memcmp(lost, ZOMBIE_LOST, sizeof(lost)) && ok, "0.9.7 a zombie's 30 takes 0, 20, 30, 45 by difficulty; wolves and falls as they were");
     printf("  rules 0.9.7: a zombie's 30 takes %d, %d, %d, %d on Peaceful, Easy, Normal, Hard\n", lost[0], lost[1], lost[2], lost[3]);
 
     /* 2. armour: everything but starving, as in Beta */
     sim_set_difficulty(&s, DIFF_NORMAL);
-    s.armor[0].item = I_DIAMOND_HELMET; s.armor[1].item = I_DIAMOND_CHEST; s.armor[2].item = I_DIAMOND_LEGS; s.armor[3].item = I_DIAMOND_BOOTS;
-    for (i = 0; i < ARMOR_N; i++) { s.armor[i].count = 1; s.armor[i].used = 0; }
-    s.armor_carry = 0;
-    s.health = 100; sim_hurt(&s, 50, HURT_LAVA);  ok = s.health == 90;
-    s.health = 100; sim_hurt(&s, 50, HURT_DROWN); ok &= s.health == 90;
-    s.health = 100; sim_hurt(&s, 50, HURT_FIRE);  ok &= s.health == 90;
-    s.health = 100; sim_hurt(&s, 50, HURT_FALL);  ok &= s.health == 90;
-    s.health = 100; sim_hurt(&s, 10, HURT_STARVE); ok &= s.health == 90;
-    CHECK(ok && s.armor[1].used > 0, "0.9.7 armour cuts lava, drowning, fire and falls, not starving, and wears");
-    memset(s.armor, 0, sizeof(s.armor));
-    s.armor_carry = 0;
+    s.who[0].armor[0].item = I_DIAMOND_HELMET; s.who[0].armor[1].item = I_DIAMOND_CHEST; s.who[0].armor[2].item = I_DIAMOND_LEGS; s.who[0].armor[3].item = I_DIAMOND_BOOTS;
+    for (i = 0; i < ARMOR_N; i++) { s.who[0].armor[i].count = 1; s.who[0].armor[i].used = 0; }
+    s.who[0].armor_carry = 0;
+    s.who[0].health = 100; sim_hurt(&s, &s.who[0], 50, HURT_LAVA);  ok = s.who[0].health == 90;
+    s.who[0].health = 100; sim_hurt(&s, &s.who[0], 50, HURT_DROWN); ok &= s.who[0].health == 90;
+    s.who[0].health = 100; sim_hurt(&s, &s.who[0], 50, HURT_FIRE);  ok &= s.who[0].health == 90;
+    s.who[0].health = 100; sim_hurt(&s, &s.who[0], 50, HURT_FALL);  ok &= s.who[0].health == 90;
+    s.who[0].health = 100; sim_hurt(&s, &s.who[0], 10, HURT_STARVE); ok &= s.who[0].health == 90;
+    CHECK(ok && s.who[0].armor[1].used > 0, "0.9.7 armour cuts lava, drowning, fire and falls, not starving, and wears");
+    memset(s.who[0].armor, 0, sizeof(s.who[0].armor));
+    s.who[0].armor_carry = 0;
 
     /* 3. the pause menu's change goes through the Sim, kept in the packed state and the save */
     in.held = SIM_PAUSED; in.op = OP_DIFFICULTY; in.a = DIFF_HARD;
@@ -6050,18 +6050,18 @@ static void test_rules097(void)
     memset(s.mob_fall, 0, sizeof(s.mob_fall));
 
     /* 4. starving: stops at 5 hearts on Easy, half a heart on Normal, kills on Hard */
-    s.food = 0; s.tired = 0;
-    sim_set_difficulty(&s, DIFF_EASY);   s.health = 65; step_n(w, &s, &in, 400); ok = s.health == 50;
-    sim_set_difficulty(&s, DIFF_NORMAL); s.health = 15;  step_n(w, &s, &in, 400); ok &= s.health == 5;
-    sim_set_difficulty(&s, DIFF_HARD);   s.health = 15;  died = (step_n(w, &s, &in, 400) & SIM_EV_DIED) != 0;
+    s.who[0].food = 0; s.who[0].tired = 0;
+    sim_set_difficulty(&s, DIFF_EASY);   s.who[0].health = 65; step_n(w, &s, &in, 400); ok = s.who[0].health == 50;
+    sim_set_difficulty(&s, DIFF_NORMAL); s.who[0].health = 15;  step_n(w, &s, &in, 400); ok &= s.who[0].health == 5;
+    sim_set_difficulty(&s, DIFF_HARD);   s.who[0].health = 15;  died = (step_n(w, &s, &in, 400) & SIM_EV_DIED) != 0;
     CHECK(ok && died, "0.9.7 starving stops at 50 (Easy) and 5 (Normal), and kills on Hard");
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
-    s.pl.vx = s.pl.vy = s.pl.vz = 0;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
+    s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0;
 
     /* 5. Peaceful: monsters go (not wolves), none come, half a heart a second back and the food fills */
     sim_set_difficulty(&s, DIFF_PEACEFUL);
     CHECK(mob_add(&s, MOB_ZOMBIE, 5, 101, 5) && mob_add(&s, MOB_SLIME, 6, 101, 5) && mob_add(&s, MOB_WOLF, 7, 101, 5), "three creatures");
-    s.health = 50; s.food = 20;
+    s.who[0].health = 50; s.who[0].food = 20;
     step_n(w, &s, &in, 1);
     for (i = 0, k = 0, d = 0; i < MOB_MAX; i++) { k += s.mob[i].health && rules_monster(s.mob[i].kind); d += s.mob[i].health && s.mob[i].kind == MOB_WOLF; }
     CHECK(!k && d == 1, "0.9.7 Peaceful takes the monsters away, not the wolf");
@@ -6070,11 +6070,11 @@ static void test_rules097(void)
         sim_step(w, &s, &in);
         for (d = 0; d < MOB_MAX; d++) k += s.mob[d].health && rules_monster(s.mob[d].kind);
     }
-    CHECK(!k && s.health == 100 && s.food == FOOD_MAX, "0.9.7 no monster all night on Peaceful; health and food back");
+    CHECK(!k && s.who[0].health == 100 && s.who[0].food == FOOD_MAX, "0.9.7 no monster all night on Peaceful; health and food back");
     memset(s.mob, 0, sizeof(s.mob));
     s.time = 1000;
     sim_init(&t, 1);                                    /* a creative Sim for the creatures: nothing goes for the player */
-    t.pl = s.pl; t.fall_top = s.fall_top; t.time = 1000;
+    t.who[0].pl = s.who[0].pl; t.who[0].fall_top = s.who[0].fall_top; t.time = 1000;
     sim_step(w, &t, &in);
 
     /* 6. creatures fall as the player does: 11 blocks take 8; a chicken flaps, a slime bounces; a spider stays calm */
@@ -6144,19 +6144,19 @@ static void test_rules097(void)
     lq0 = rules097_quads(w, 1);
     world_set(w, 4, 100, 14, B_GRASS);
     world_set(w, 4, 101, 14, B_BROWN_MUSHROOM);
-    t.inv.s[0].item = I_BONE_MEAL; t.inv.s[0].count = 5;
-    t.pl.x = FXI(4) + 2048; t.pl.y = FXI(101); t.pl.z = FXI(11) + 2048; t.pl.yaw = 0;
+    t.who[0].inv.s[0].item = I_BONE_MEAL; t.who[0].inv.s[0].count = 5;
+    t.who[0].pl.x = FXI(4) + 2048; t.who[0].pl.y = FXI(101); t.who[0].pl.z = FXI(11) + 2048; t.who[0].pl.yaw = 0;
     for (pitch = -1000; pitch > -14000; pitch -= 250) {
-        t.pl.pitch = (int16_t)pitch;
-        r = player_raycast(w, &t.pl);
+        t.who[0].pl.pitch = (int16_t)pitch;
+        r = player_raycast(w, &t.who[0].pl);
         if (r.hit && r.x == 4 && r.y == 101 && r.z == 14) break;
     }
     in.sel = 0; in.yaw = 0; in.pitch = (int16_t)pitch; in.press = SIM_PLACE;
-    t.creative = 0; t.health = 100;
+    t.creative = 0; t.who[0].health = 100;
     sim_step(w, &t, &in);
     memset(&in, 0, sizeof(in));
     k = rules097_count(w, B_MUSHROOM_STEM, 4, 101, 14, 4, 107, 14);
-    CHECK(k >= 4 && k <= 6 && rules097_count(w, B_BROWN_CAP, 1, 101 + k, 11, 7, 101 + k, 17) == 45 && t.inv.s[0].count == 4,
+    CHECK(k >= 4 && k <= 6 && rules097_count(w, B_BROWN_CAP, 1, 101 + k, 11, 7, 101 + k, 17) == 45 && t.who[0].inv.s[0].count == 4,
           "0.9.7 bone meal on a brown mushroom grows a flat cap of 45 on a stem of 4 to 6");
     q1 = rules097_quads(w, 0);
     lq1 = rules097_quads(w, 1);
@@ -6249,17 +6249,17 @@ static void test_signs08(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
 
     /* a sign on the ground stands on a post and looks back at the player; it opens to be written on */
-    s.inv.s[0].item = B_SIGN; s.inv.s[0].count = 1; s.inv.sel = 0;
+    s.who[0].inv.s[0].item = B_SIGN; s.who[0].inv.s[0].count = 1; s.who[0].inv.sel = 0;
     in.yaw = 0; in.pitch = -12000;                      /* looking south and down at the floor */
     ev = click(w, &s, &in);
-    CHECK(state_base(world_get(w, 0, 101, 1)) == B_SIGN && (ev & SIM_EV_OPEN_SIGN) && s.open == OPEN_SIGN, "a standing sign goes down and opens");
+    CHECK(state_base(world_get(w, 0, 101, 1)) == B_SIGN && (ev & SIM_EV_OPEN_SIGN) && s.who[0].open == OPEN_SIGN, "a standing sign goes down and opens");
     CHECK(sign_facing(world_get(w, 0, 101, 1), &wall) == 1 && !wall, "its front looks back at the player");
-    CHECK(!s.inv.s[0].count, "the sign is used up");
+    CHECK(!s.who[0].inv.s[0].count, "the sign is used up");
     e = sign_ent(&s, 0, 101, 1);
     CHECK(e >= 0, "the sign has its text entity");
     type_text(w, &s, "Hello\nVoxel X!\b\n\nabcdefghijklmnopqrst");
@@ -6271,7 +6271,7 @@ static void test_signs08(void)
     in.held = SIM_PAUSED; in.op = OP_CLOSE;
     sim_step(w, &s, &in);
     in.op = 0; in.held = 0;
-    CHECK(s.open == OPEN_NONE, "done closes the sign");
+    CHECK(s.who[0].open == OPEN_NONE, "done closes the sign");
     /* nothing can be written once it is shut */
     type_text(w, &s, "zz");
     CHECK(sign_line(&s.ent[e], 3, NULL) == SIGN_COLS, "a shut sign takes no letters");
@@ -6279,19 +6279,19 @@ static void test_signs08(void)
     /* on a wall it hangs facing away from the wall */
     for (k = 101; k < 104; k++) world_set(w, 4, k, 3, B_STONE);
     fill(w);
-    s.pl.x = FXI(4) + 2048; s.pl.z = FXI(0) + 2048;
-    s.inv.s[0].item = B_SIGN; s.inv.s[0].count = 1;
+    s.who[0].pl.x = FXI(4) + 2048; s.who[0].pl.z = FXI(0) + 2048;
+    s.who[0].inv.s[0].item = B_SIGN; s.who[0].inv.s[0].count = 1;
     in.yaw = 0; in.pitch = 0;
     step_n(w, &s, &in, 1);
     ev = click(w, &s, &in);
     CHECK(state_base(world_get(w, 4, 102, 2)) == B_WALL_SIGN && sign_facing(world_get(w, 4, 102, 2), &wall) == 1 && wall,
           "a wall sign hangs on the wall's face");
-    CHECK(s.open == OPEN_SIGN && s.open_x == 4 && s.open_y == 102 && s.open_z == 2, "and opens");
+    CHECK(s.who[0].open == OPEN_SIGN && s.who[0].open_x == 4 && s.who[0].open_y == 102 && s.who[0].open_z == 2, "and opens");
     type_text(w, &s, "Wall");
     in.held = SIM_PAUSED; in.op = OP_CLOSE; sim_step(w, &s, &in); in.op = 0; in.held = 0;
     /* a sign can be aimed at and broken although it is flat */
     {
-        RayHit rh = player_raycast(w, &s.pl);
+        RayHit rh = player_raycast(w, &s.who[0].pl);
         CHECK(rh.hit && rh.x == 4 && rh.y == 102 && rh.z == 2, "a wall sign can be aimed at");
     }
 
@@ -6325,8 +6325,8 @@ static void test_signs08(void)
     fill(w);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(10) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
-    s.inv.s[0].item = I_FISHING_ROD; s.inv.s[0].count = 1;
+    s.who[0].pl.x = FXI(10) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
+    s.who[0].inv.s[0].item = I_FISHING_ROD; s.who[0].inv.s[0].count = 1;
     memset(&in, 0, sizeof(in));
     in.yaw = 0; in.pitch = -2000;
     step_n(w, &s, &in, 2);
@@ -6340,12 +6340,12 @@ static void test_signs08(void)
     CHECK(b >= 0 && BOBBER_BITING(&s.arrow[b]), "a fish bites in time");
     printf("  signs 0.8: signs saved and popped off, a fish bit after %d ticks, %d recipes\n", k, RECIPE_N);
     ev = click(w, &s, &in);
-    CHECK((ev & SIM_EV_CAUGHT) && inv_count(&s.inv, I_RAW_FISH) == 1 && s.inv.s[0].used == 1, "reeling in on a bite catches a fish and wears the rod");
+    CHECK((ev & SIM_EV_CAUGHT) && inv_count(&s.who[0].inv, I_RAW_FISH) == 1 && s.who[0].inv.s[0].used == 1, "reeling in on a bite catches a fish and wears the rod");
     for (k = 0, b = 0; k < ARROW_MAX; k++) if (s.arrow[k].age && s.arrow[k].from == ARROW_BOBBER) b++;
     CHECK(b == 0, "the bobber comes back");
     ev = click(w, &s, &in);
     ev |= click(w, &s, &in);
-    CHECK(!(ev & SIM_EV_CAUGHT) && inv_count(&s.inv, I_RAW_FISH) == 1 && s.inv.s[0].used == 2, "reeling in with no bite catches nothing");
+    CHECK(!(ev & SIM_EV_CAUGHT) && inv_count(&s.who[0].inv, I_RAW_FISH) == 1 && s.who[0].inv.s[0].used == 2, "reeling in with no bite catches nothing");
     click(w, &s, &in);
     in.sel = 1;
     step_n(w, &s, &in, 2);
@@ -6465,33 +6465,33 @@ static void test_farm08(void)
     sim_init(&s, 0);
     s.time = 1000;
     memset(&in, 0, sizeof(in));
-#define STAND(a, b) do { s.pl.x = FXI(a) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(b) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; } while (0)
+#define STAND(a, b) do { s.who[0].pl.x = FXI(a) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(b) + 2048; s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0; } while (0)
 #define CLICK(slot) do { memset(s.mob, 0, sizeof(s.mob)); in.sel = (uint8_t)(slot); in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0; } while (0)
     STAND(8, 8);
     step_n(w, &s, &in, 2);
     in.pitch = -PITCH_MAX;
-    s.inv.s[0].item = I_WOOD_SHOVEL; s.inv.s[0].count = 1;
-    s.inv.s[1].item = I_SEEDS; s.inv.s[1].count = 10;
-    s.inv.s[2].item = I_BONE_MEAL; s.inv.s[2].count = 5;
+    s.who[0].inv.s[0].item = I_WOOD_SHOVEL; s.who[0].inv.s[0].count = 1;
+    s.who[0].inv.s[1].item = I_SEEDS; s.who[0].inv.s[1].count = 10;
+    s.who[0].inv.s[2].item = I_BONE_MEAL; s.who[0].inv.s[2].count = 5;
 
     /* a hoe tills grass or dirt with air over it, and wears */
     world_set(w, 8, 100, 8, B_GRASS);
     CLICK(0);
-    CHECK(state_base(world_get(w, 8, 100, 8)) == B_FARMLAND && s.inv.s[0].used == 1 && (ev & SIM_EV_PLACED), "1.9.8: a shovel tills grass into farmland");
+    CHECK(state_base(world_get(w, 8, 100, 8)) == B_FARMLAND && s.who[0].inv.s[0].used == 1 && (ev & SIM_EV_PLACED), "1.9.8: a shovel tills grass into farmland");
     CHECK(world_get(w, 8, 100, 8) == B_FARMLAND, "farmland far from water is dry");
     STAND(9, 8); world_set(w, 9, 100, 8, B_STONE);
     CLICK(0);
-    CHECK(world_get(w, 9, 100, 8) == B_STONE && s.inv.s[0].used == 1, "a shovel does nothing to stone");
+    CHECK(world_get(w, 9, 100, 8) == B_STONE && s.who[0].inv.s[0].used == 1, "a shovel does nothing to stone");
     world_set(w, 10, 100, 8, B_DIRT); world_set(w, 10, 101, 8, B_STONE);
     STAND(8, 8);
     CHECK(BLOCKS[B_FARMLAND].solid && SHAPES[BLOCKS[B_FARMLAND].shape].n == 1, "farmland is a whole block");
 
     /* seeds go on farmland only, and make wheat */
     CLICK(1);
-    CHECK(world_get(w, 8, 101, 8) == B_WHEAT && s.inv.s[1].count == 9, "seeds planted on farmland");
+    CHECK(world_get(w, 8, 101, 8) == B_WHEAT && s.who[0].inv.s[1].count == 9, "seeds planted on farmland");
     STAND(9, 8);
     CLICK(1);
-    CHECK(world_get(w, 9, 101, 8) == B_AIR && s.inv.s[1].count == 9, "seeds do not go on stone");
+    CHECK(world_get(w, 9, 101, 8) == B_AIR && s.who[0].inv.s[1].count == 9, "seeds do not go on stone");
 
     /* wheat grows stage by stage to 7 on its random turns (wet farmland: every other turn) */
     for (i = 0, ok = 1; i < 7; i++) {
@@ -6512,7 +6512,7 @@ static void test_farm08(void)
         }
         fill(w);
         STAND(4, 4);
-        for (i = 0; i < 1500; i++) { memset(s.mob, 0, sizeof(s.mob)); s.health = 100; s.food = 100; sim_step(w, &s, &in); }   /* no zombies from the caves */
+        for (i = 0; i < 1500; i++) { memset(s.mob, 0, sizeof(s.mob)); s.who[0].health = 100; s.who[0].food = 100; sim_step(w, &s, &in); }   /* no zombies from the caves */
         for (r = 0; r < 9; r++) for (i = 14; i < 23; i++) {
             if (state_base(world_get(w, i, 101, r)) == B_WHEAT && BLOCKS[world_get(w, i, 101, r)].level > 0) grew++;
             if (state_base(world_get(w, i, 100, r)) == B_FARMLAND && world_get(w, i, 100, r) != wet) dried++;
@@ -6547,14 +6547,14 @@ static void test_farm08(void)
     STAND(8, 8);
     CLICK(1);
     CLICK(2);
-    CHECK(world_get(w, 8, 101, 8) == (bid_t)state_from_name("wheat[age=7]") && s.inv.s[2].count == 4, "bone meal ripens wheat");
+    CHECK(world_get(w, 8, 101, 8) == (bid_t)state_from_name("wheat[age=7]") && s.who[0].inv.s[2].count == 4, "bone meal ripens wheat");
     CLICK(2);
-    CHECK(s.inv.s[2].count == 4, "bone meal is not spent on grown wheat");
+    CHECK(s.who[0].inv.s[2].count == 4, "bone meal is not spent on grown wheat");
     world_set(w, 14, 100, 14, B_GRASS); world_set(w, 14, 101, 14, B_OAK_SAPLING);
     STAND(14, 14);
     CLICK(2);
     for (y = 101; y < 112; y++) logs += world_get(w, 14, y, 14) == B_LOG;
-    CHECK(logs >= 3 && s.inv.s[2].count == 3, "bone meal grows a sapling into a tree");
+    CHECK(logs >= 3 && s.who[0].inv.s[2].count == 3, "bone meal grows a sapling into a tree");
 
     /* farmland: wet near water, dries away from it, and goes back to dirt if dry with nothing planted */
     world_set(w, 2, 100, 2, B_GRASS); world_set(w, 5, 100, 2, B_WATER);
@@ -6580,8 +6580,8 @@ static void test_farm08(void)
     CHECK(world_get(w, 4, 100, 12) == B_FARMLAND, "walking on farmland does not trample it");
     for (i = 0; i < 40; i++) {
         world_set(w, 4, 100, 12, B_FARMLAND);
-        STAND(4, 12); s.pl.y = FXI(103); s.fall_top = s.pl.y; s.health = 100;
-        for (r = 0; r < 30 && !s.pl.on_ground; r++) sim_step(w, &s, &in);
+        STAND(4, 12); s.who[0].pl.y = FXI(103); s.who[0].fall_top = s.who[0].pl.y; s.who[0].health = 100;
+        for (r = 0; r < 30 && !s.who[0].pl.on_ground; r++) sim_step(w, &s, &in);
         step_n(w, &s, &in, 2);
         falls++;
         tramples += world_get(w, 4, 100, 12) == B_DIRT;
@@ -6590,29 +6590,29 @@ static void test_farm08(void)
 
     /* cake: placed on the floor, six bites, a little food each; not when full; never picked back up */
     world_set(w, 4, 100, 4, B_STONE);
-    STAND(4, 2); s.pl.x = FXI(4) + 3686;
+    STAND(4, 2); s.who[0].pl.x = FXI(4) + 3686;
     in.yaw = 0; in.pitch = -7100;
-    s.inv.s[3].item = B_CAKE; s.inv.s[3].count = 1;
+    s.who[0].inv.s[3].item = B_CAKE; s.who[0].inv.s[3].count = 1;
     CLICK(3);
-    CHECK(world_get(w, 4, 101, 4) == B_CAKE && !s.inv.s[3].count, "a cake is placed");
-    s.food = 100;
+    CHECK(world_get(w, 4, 101, 4) == B_CAKE && !s.who[0].inv.s[3].count, "a cake is placed");
+    s.who[0].food = 100;
     CLICK(4);
-    CHECK(world_get(w, 4, 101, 4) == B_CAKE && s.food == 100, "a full player leaves the cake alone");
+    CHECK(world_get(w, 4, 101, 4) == B_CAKE && s.who[0].food == 100, "a full player leaves the cake alone");
     for (i = 0; i < 8 && world_get(w, 4, 101, 4) != B_AIR; i++) {
-        s.food = 50;
+        s.who[0].food = 50;
         CLICK(4);
-        if ((ev & SIM_EV_ATE) && s.food == 65) bites++;
+        if ((ev & SIM_EV_ATE) && s.who[0].food == 65) bites++;
     }
     CHECK(bites == 6 && world_get(w, 4, 101, 4) == B_AIR, "a cake lasts six bites of 15 food");
     CHECK(BLOCKS[B_CAKE].drop == B_AIR && BLOCKS[state_from_name("cake[bites=5]")].shape == SHAPE_CAKE_3, "a cake gives nothing back; slices go from the west");
 
     /* bread is eaten like other food; a golden apple fills food and health */
-    s.inv.s[4].item = I_BREAD; s.inv.s[4].count = 2; s.food = 50;
+    s.who[0].inv.s[4].item = I_BREAD; s.who[0].inv.s[4].count = 2; s.who[0].food = 50;
     in.sel = 4; in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
-    CHECK(s.food == 75 && s.inv.s[4].count == 1, "eating bread");
-    s.inv.s[4].item = I_GOLDEN_APPLE; s.inv.s[4].count = 1; s.food = 100; s.health = 20;
+    CHECK(s.who[0].food == 75 && s.who[0].inv.s[4].count == 1, "eating bread");
+    s.who[0].inv.s[4].item = I_GOLDEN_APPLE; s.who[0].inv.s[4].count = 1; s.who[0].food = 100; s.who[0].health = 20;
     in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
-    CHECK(s.food == 100 && s.health == 100 && !s.inv.s[4].count, "a golden apple heals fully even when fed");
+    CHECK(s.who[0].food == 100 && s.who[0].health == 100 && !s.who[0].inv.s[4].count, "a golden apple heals fully even when fed");
 
     /* dyes: what they colour, where they come from, how they mix */
     CHECK(dye_color(I_INK_SAC) == 15 && dye_color(I_LAPIS) == 11 && dye_color(I_BONE_MEAL) == 0 && dye_color(I_ROSE_RED) == 14
@@ -6654,39 +6654,39 @@ static void test_farm08(void)
     /* crafting a cake gives the milk buckets back; it needs a table */
     world_set(w, 0, 101, 0, B_TABLE);
     STAND(1, 1);
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    slots_add(s.inv.s, INV_N, I_MILK_BUCKET, 3); slots_add(s.inv.s, INV_N, I_SUGAR, 2);
-    slots_add(s.inv.s, INV_N, I_EGG, 1); slots_add(s.inv.s, INV_N, I_WHEAT, 3);
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    slots_add(s.who[0].inv.s, INV_N, I_MILK_BUCKET, 3); slots_add(s.who[0].inv.s, INV_N, I_SUGAR, 2);
+    slots_add(s.who[0].inv.s, INV_N, I_EGG, 1); slots_add(s.who[0].inv.s, INV_N, I_WHEAT, 3);
     in.craft = (uint8_t)(recipe_for(B_CAKE, 1) + 1);
     ev = sim_step(w, &s, &in);
     CHECK(ev & SIM_EV_CRAFT_FAIL, "a cake needs a table");
-    s.open = OPEN_TABLE; s.open_x = 0; s.open_y = 101; s.open_z = 0;
+    s.who[0].open = OPEN_TABLE; s.who[0].open_x = 0; s.who[0].open_y = 101; s.who[0].open_z = 0;
     ev = sim_step(w, &s, &in); in.craft = 0;
-    CHECK((ev & SIM_EV_CRAFTED) && inv_count(&s.inv, B_CAKE) == 1 && inv_count(&s.inv, I_BUCKET) == 3 && !inv_count(&s.inv, I_MILK_BUCKET)
-          && !inv_count(&s.inv, I_WHEAT), "a cake, and the buckets back");
-    s.open = OPEN_NONE;
+    CHECK((ev & SIM_EV_CRAFTED) && inv_count(&s.who[0].inv, B_CAKE) == 1 && inv_count(&s.who[0].inv, I_BUCKET) == 3 && !inv_count(&s.who[0].inv, I_MILK_BUCKET)
+          && !inv_count(&s.who[0].inv, I_WHEAT), "a cake, and the buckets back");
+    s.who[0].open = OPEN_NONE;
 
     /* a dye on a sheep colours it; shearing it gives that colour; it looks that colour; it packs */
     arena(w, 0);
     STAND(8, 4);
     in.yaw = 0; in.pitch = -6000;
-    memset(s.inv.s, 0, sizeof(s.inv.s)); memset(s.drop, 0, sizeof(s.drop));
-    s.inv.s[0].item = I_ROSE_RED; s.inv.s[0].count = 2;
-    s.inv.s[1].item = I_SHEARS; s.inv.s[1].count = 1;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s)); memset(s.drop, 0, sizeof(s.drop));
+    s.who[0].inv.s[0].item = I_ROSE_RED; s.who[0].inv.s[0].count = 2;
+    s.who[0].inv.s[1].item = I_SHEARS; s.who[0].inv.s[1].count = 1;
     put_mob(&s, 0, MOB_SHEEP, 40, FXI(8) + 2048, FXI(101), FXI(5) + 2048 + FXI(1)); s.mob[0].wait = 400;
     in.sel = 0; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0;
-    CHECK((s.mob[0].extra >> 4) == 14 && s.inv.s[0].count == 1, "rose red dyes a sheep red");
+    CHECK((s.mob[0].extra >> 4) == 14 && s.who[0].inv.s[0].count == 1, "rose red dyes a sheep red");
     in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
-    CHECK(s.inv.s[0].count == 1, "a red sheep takes no more red");
+    CHECK(s.who[0].inv.s[0].count == 1, "a red sheep takes no more red");
     mob_model(&s.mob[0], &bx, &scale);
     CHECK(bx[0].r == WOOL_RGB[14][0] >> 3 && bx[0].g == WOOL_RGB[14][1] >> 3, "a red sheep is drawn red");
     sim_pack(&s, buf); sim_unpack(&t, buf);
     CHECK((t.mob[0].extra >> 4) == 14 && sim_digest(&t) == sim_digest(&s), "a dyed sheep packs and unpacks");
-    s.pl.x = FXI(8) + 2048; s.pl.z = FXI(4) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(4) + 2048;
     in.sel = 1; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
     CHECK((s.mob[0].flags & MF_SHEARED) && drops_of(&s, B_RED_WOOL) >= 1 && !drops_of(&s, B_WOOL), "shearing a red sheep gives red wool");
     in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
-    CHECK(s.inv.s[0].count == 1, "a shorn sheep cannot be dyed");
+    CHECK(s.who[0].inv.s[0].count == 1, "a shorn sheep cannot be dyed");
 
     /* icons: every new item draws something */
     {
@@ -6726,31 +6726,31 @@ static void test_fixes11(void)
     for (i = 3; i < 14; i++) for (k = 101; k < 104; k++) world_set(w, i, k, 11, B_AIR);   /* no wall */
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(18) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(18) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     calm_n(w, &s, &in, 2);
 
     /* stacks of 16, and a stew eaten from a stack */
     CHECK(item_info(I_MUSHROOM_STEW)->stack == 16 && item_info(I_SADDLE)->stack == 16, "stews and saddles stack to 16");
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    s.inv.s[0].item = I_MUSHROOM_STEW; s.inv.s[0].count = 3; s.food = 20;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    s.who[0].inv.s[0].item = I_MUSHROOM_STEW; s.who[0].inv.s[0].count = 3; s.who[0].food = 20;
     in.sel = 0; in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
-    for (i = 0, k = 0; i < INV_N; i++) k += s.inv.s[i].item == I_BOWL ? s.inv.s[i].count : 0;
-    CHECK(s.inv.s[0].item == I_MUSHROOM_STEW && s.inv.s[0].count == 2 && k == 1 && s.food == 50, "one stew of 3 eaten: 2 left and a bowl");
-    s.inv.s[0].count = 1; s.food = 20;
+    for (i = 0, k = 0; i < INV_N; i++) k += s.who[0].inv.s[i].item == I_BOWL ? s.who[0].inv.s[i].count : 0;
+    CHECK(s.who[0].inv.s[0].item == I_MUSHROOM_STEW && s.who[0].inv.s[0].count == 2 && k == 1 && s.who[0].food == 50, "one stew of 3 eaten: 2 left and a bowl");
+    s.who[0].inv.s[0].count = 1; s.who[0].food = 20;
     in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
-    CHECK(s.inv.s[0].item == I_BOWL && s.inv.s[0].count == 1, "the last stew leaves its bowl in the slot");
+    CHECK(s.who[0].inv.s[0].item == I_BOWL && s.who[0].inv.s[0].count == 1, "the last stew leaves its bowl in the slot");
 
     /* Sort the pockets: the hotbar stays */
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    s.inv.s[2].item = B_DIRT; s.inv.s[2].count = 5;
-    s.inv.s[30].item = B_STONE; s.inv.s[30].count = 10;
-    s.inv.s[12].item = B_DIRT; s.inv.s[12].count = 60;
-    s.inv.s[20].item = B_DIRT; s.inv.s[20].count = 7;
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    s.who[0].inv.s[2].item = B_DIRT; s.who[0].inv.s[2].count = 5;
+    s.who[0].inv.s[30].item = B_STONE; s.who[0].inv.s[30].count = 10;
+    s.who[0].inv.s[12].item = B_DIRT; s.who[0].inv.s[12].count = 60;
+    s.who[0].inv.s[20].item = B_DIRT; s.who[0].inv.s[20].count = 7;
     in.op = OP_SORT; in.a = 1; in.held = SIM_PAUSED; sim_step(w, &s, &in); in.op = in.a = 0; in.held = 0;
-    ok = s.inv.s[2].item == B_DIRT && s.inv.s[2].count == 5;   /* the hotbar's stack stays */
-    ok &= s.inv.s[HOTBAR_N].count && s.inv.s[HOTBAR_N + 1].count && s.inv.s[HOTBAR_N + 2].count && !s.inv.s[HOTBAR_N + 3].count;
-    for (i = HOTBAR_N, k = 0; i < INV_N; i++) k += s.inv.s[i].item == B_DIRT ? s.inv.s[i].count : 0;
+    ok = s.who[0].inv.s[2].item == B_DIRT && s.who[0].inv.s[2].count == 5;   /* the hotbar's stack stays */
+    ok &= s.who[0].inv.s[HOTBAR_N].count && s.who[0].inv.s[HOTBAR_N + 1].count && s.who[0].inv.s[HOTBAR_N + 2].count && !s.who[0].inv.s[HOTBAR_N + 3].count;
+    for (i = HOTBAR_N, k = 0; i < INV_N; i++) k += s.who[0].inv.s[i].item == B_DIRT ? s.who[0].inv.s[i].count : 0;
     CHECK(ok && k == 67, "Sort packs the pockets to the front, merged, and leaves the hotbar");
 
     /* off a pig with no room anywhere: stays on, not in a block */
@@ -6761,23 +6761,23 @@ static void test_fixes11(void)
         world_set(w, i, 103, k, B_STONE);
         if (i != 4 || k != 7) { world_set(w, i, 101, k, B_STONE); world_set(w, i, 102, k, B_STONE); }
     }
-    s.riding = 1;
+    s.who[0].riding = 1;
     calm_step(w, &s, &in);
     in.down = 1;
     calm_step(w, &s, &in);
     in.down = 0;
-    CHECK(s.riding == 1, "boxed in: sneaking leaves the player on the pig");
+    CHECK(s.who[0].riding == 1, "boxed in: sneaking leaves the player on the pig");
     world_set(w, 5, 101, 7, B_AIR); world_set(w, 5, 102, 7, B_AIR);
     in.down = 1;
     calm_step(w, &s, &in);
     in.down = 0;
-    CHECK(!s.riding && fx_floor(s.pl.x) == 5 && fx_floor(s.pl.z) == 7 && player_box_free(w, s.pl.x, s.pl.y, s.pl.z),
+    CHECK(!s.who[0].riding && fx_floor(s.who[0].pl.x) == 5 && fx_floor(s.who[0].pl.z) == 7 && player_box_free(w, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z),
           "with one open cell beside it, the player steps off into it");
     for (i = 3; i <= 5; i++) for (k = 6; k <= 8; k++) for (ok = 101; ok <= 103; ok++) world_set(w, i, ok, k, B_AIR);
     memset(s.mob, 0, sizeof(s.mob));
 
     /* a tame wolf left behind: never into fire; onto the nearest safe cell */
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(18) + 2048; s.pl.vx = s.pl.vy = s.pl.vz = 0; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(18) + 2048; s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0; s.who[0].fall_top = s.who[0].pl.y;
     calm_n(w, &s, &in, 4);
     for (i = -2; i <= 2; i++) for (k = -2; k <= 2; k++) world_set(w, 8 + i, 101, 18 + k, B_FIRE);
     memset(s.mob, 0, sizeof(s.mob));
@@ -6799,23 +6799,23 @@ static void test_fixes11(void)
 
     /* portals: a trip links the two, and the way back comes out at the first portal, not where an eighth leads */
     for (i = 0; i < 2; i++) for (k = 0; k < 3; k++) world_set(w, 13 + i, 101 + k, 4, B_PORTAL);
-    s.pl.x = FXI(14) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
-    s.portal = 200; s.port_cool = s.port_build = 0;
-    ev = portal_tick(w, &s);
-    CHECK((ev & SIM_EV_PORTAL) && s.port_has_from && s.port_from[0] == 13 && s.port_from[1] == 101 && s.port_from[2] == 4
-          && IN_NETHER(fx_floor(s.pl.x)), "going through: the portal's own cell is kept");
+    s.who[0].pl.x = FXI(14) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048;
+    s.who[0].portal = 200; s.who[0].port_cool = s.who[0].port_build = 0;
+    ev = portal_tick(w, &s, &s.who[0]);
+    CHECK((ev & SIM_EV_PORTAL) && s.who[0].port_has_from && s.who[0].port_from[0] == 13 && s.who[0].port_from[1] == 101 && s.who[0].port_from[2] == 4
+          && IN_NETHER(fx_floor(s.who[0].pl.x)), "going through: the portal's own cell is kept");
     world_set_center(w, (NETHER_MID + 1) >> 4, 0);
     fill(w);
-    portal_arrive(w, &s);
-    CHECK(s.port_links == 2 && !s.port_has_from && s.port_link[0][0] == 13 && s.port_link[0][2] == 4
+    portal_arrive(w, &s, &s.who[0]);
+    CHECK(s.port_links == 2 && !s.who[0].port_has_from && s.port_link[0][0] == 13 && s.port_link[0][2] == 4
           && s.port_link[1][3] == 13 && s.port_link[1][5] == 4 && IN_NETHER(s.port_link[0][3]), "arriving links the two portals both ways");
     sim_pack(&s, buf);
     sim_unpack(&t, buf);
     CHECK(t.port_links == 2 && !memcmp(t.port_link, s.port_link, sizeof(s.port_link)), "the links are kept in the packed state");
-    s.pl.x = FXI(s.port_link[0][3] + 1) + 2048; s.pl.y = FXI(s.port_link[0][4]); s.pl.z = FXI(s.port_link[0][5]) + 2048;
-    s.portal = 200; s.port_cool = s.port_build = 0;
-    ev = portal_tick(w, &s);
-    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.pl.x) == 13 && fx_floor(s.pl.z) == 4,
+    s.who[0].pl.x = FXI(s.port_link[0][3] + 1) + 2048; s.who[0].pl.y = FXI(s.port_link[0][4]); s.who[0].pl.z = FXI(s.port_link[0][5]) + 2048;
+    s.who[0].portal = 200; s.who[0].port_cool = s.who[0].port_build = 0;
+    ev = portal_tick(w, &s, &s.who[0]);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.who[0].pl.x) == 13 && fx_floor(s.who[0].pl.z) == 4,
           "back through: out at the first portal (an eighth's way would be x 16, z 8)");
     free(w);
     printf("1.1 fixes ok\n");
@@ -6864,23 +6864,23 @@ static void test_names12(void)
     fill(w);
     for (i = 0; i < 2; i++) for (k = 0; k < 3; k++) world_set(w, 24 + i, 101 + k, 8, B_PORTAL);
     s.port_ratio = PORT_RATIO_NEW;
-    s.pl.x = FXI(24) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
-    s.portal = 200; s.port_cool = s.port_build = 0;
-    ev = portal_tick(w, &s);
-    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.pl.x) == NETHER_MID + 6 && fx_floor(s.pl.z) == 2, "at 4:1, x 24 z 8 leads to a quarter");
-    t.pl = s.pl; t.pl.x = FXI(24) + 2048; t.pl.z = FXI(8) + 2048;
-    t.portal = 200; t.port_cool = t.port_build = 0;
-    ev = portal_tick(w, &t);
-    CHECK((ev & SIM_EV_PORTAL) && fx_floor(t.pl.x) == NETHER_MID + 3 && fx_floor(t.pl.z) == 1, "an older world keeps its eighth");
-    s.port_has_from = 0; s.port_link_next = 0;
-    s.pl.x = FXI(NETHER_MID + 6) + 2048; s.pl.z = FXI(2) + 2048; s.pl.y = FXI(101);
+    s.who[0].pl.x = FXI(24) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048;
+    s.who[0].portal = 200; s.who[0].port_cool = s.who[0].port_build = 0;
+    ev = portal_tick(w, &s, &s.who[0]);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.who[0].pl.x) == NETHER_MID + 6 && fx_floor(s.who[0].pl.z) == 2, "at 4:1, x 24 z 8 leads to a quarter");
+    t.who[0].pl = s.who[0].pl; t.who[0].pl.x = FXI(24) + 2048; t.who[0].pl.z = FXI(8) + 2048;
+    t.who[0].portal = 200; t.who[0].port_cool = t.who[0].port_build = 0;
+    ev = portal_tick(w, &t, &t.who[0]);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(t.who[0].pl.x) == NETHER_MID + 3 && fx_floor(t.who[0].pl.z) == 1, "an older world keeps its eighth");
+    s.who[0].port_has_from = 0; s.port_link_next = 0;
+    s.who[0].pl.x = FXI(NETHER_MID + 6) + 2048; s.who[0].pl.z = FXI(2) + 2048; s.who[0].pl.y = FXI(101);
     world_set_center(w, (NETHER_MID + 6) >> 4, 0);
     fill(w);
     for (i = 0; i < 2; i++) for (k = 0; k < 3; k++) world_set(w, NETHER_MID + 6 + i, 101 + k, 2, B_PORTAL);
     s.port_links = 0;
-    s.portal = 200; s.port_cool = s.port_build = 0;
-    ev = portal_tick(w, &s);
-    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.pl.x) == 24 && fx_floor(s.pl.z) == 8, "and back at 4:1 to four times as far");
+    s.who[0].portal = 200; s.who[0].port_cool = s.who[0].port_build = 0;
+    ev = portal_tick(w, &s, &s.who[0]);
+    CHECK((ev & SIM_EV_PORTAL) && fx_floor(s.who[0].pl.x) == 24 && fx_floor(s.who[0].pl.z) == 8, "and back at 4:1 to four times as far");
 
     /* more than 16 portal pairs, the ratio and the players list: kept in the packed state and the save */
     s.port_links = 40; s.port_link_next = 0;
@@ -6963,12 +6963,12 @@ static void test_bugs12(void)
         for (i = -4; i <= 4; i++) for (k = -4; k <= 4; k++) { for (y = 100; y < 108; y++) world_set(w, px + i, y, pz + k, B_AIR); world_set(w, px + i, 99, pz + k, B_STONE); }
         for (i = -3; i <= 3; i++) for (y = 100; y < 106; y++) world_set(w, d < 2 ? px + i : wx, y, d < 2 ? wz : pz + i, B_PLANKS);
         sim_init(&s, 0);
-        s.pl.x = FXI(px) + 2048; s.pl.y = FXI(100); s.pl.z = FXI(pz) + 2048; s.fall_top = s.pl.y;
-        s.inv.s[0].item = B_PAINTING; s.inv.s[0].count = 1;
+        s.who[0].pl.x = FXI(px) + 2048; s.who[0].pl.y = FXI(100); s.who[0].pl.z = FXI(pz) + 2048; s.who[0].fall_top = s.who[0].pl.y;
+        s.who[0].inv.s[0].item = B_PAINTING; s.who[0].inv.s[0].count = 1;
         memset(&in, 0, sizeof(in));
         for (pitch = -15000; pitch <= 15000 && !aimed; pitch += 250) for (yaw = 0; yaw < 65536 && !aimed; yaw += 256) {
-            s.pl.yaw = (uint16_t)yaw; s.pl.pitch = (int16_t)pitch;
-            r = player_raycast(w, &s.pl);
+            s.who[0].pl.yaw = (uint16_t)yaw; s.who[0].pl.pitch = (int16_t)pitch;
+            r = player_raycast(w, &s.who[0].pl);
             if (r.hit && r.y == 102 && r.x == (d < 2 ? px : wx) && r.z == (d < 2 ? wz : pz)) { in.yaw = (uint16_t)yaw; in.pitch = (int16_t)pitch; aimed = 1; }
         }
         in.press = SIM_PLACE; in.held = SIM_PLACE;
@@ -6977,7 +6977,7 @@ static void test_bugs12(void)
         for (i = 0; i < 40; i++) sim_step(w, &s, &in);
         for (i = -4; i <= 4; i++) for (k = -4; k <= 4; k++) for (y = 100; y < 106; y++) cells += state_base(world_get(w, px + i, y, pz + k)) == B_PAINTING;
         for (i = 0; i < ENT_MAX; i++) ents += s.ent[i].kind == ENT_PAINTING && PAINT_W[s.ent[i].burn] == 4 && PAINT_H[s.ent[i].burn] == 4;
-        if (!aimed || !(ev & SIM_EV_PLACED) || cells != 16 || ents != 1 || s.inv.s[0].count) {
+        if (!aimed || !(ev & SIM_EV_PLACED) || cells != 16 || ents != 1 || s.who[0].inv.s[0].count) {
             ok = 0; printf("  painting facing %s: aimed %d, placed %d, %d cells, %d entries\n", F[d], aimed, !!(ev & SIM_EV_PLACED), cells, ents);
         }
         for (i = -4; i <= 4; i++) for (k = -4; k <= 4; k++) for (y = 100; y < 108; y++) world_set(w, px + i, y, pz + k, B_AIR);
@@ -7130,9 +7130,9 @@ static void test_stones13(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048;
     memset(&in, 0, sizeof(in));
-    s.inv.s[0].item = I_IRON_PICK; s.inv.s[0].count = 1; s.inv.sel = 0;
+    s.who[0].inv.s[0].item = I_IRON_PICK; s.who[0].inv.s[0].count = 1; s.who[0].inv.sel = 0;
     step_n(w, &s, &in, 2);
     {
         static const bid_t DIG[6] = { B_IRON_ORE, B_GOLD_ORE, B_COPPER_ORE, B_NITRE_ORE, B_DEEPSLATE, B_EMERALD_ORE };
@@ -7188,7 +7188,7 @@ static void test_stones13(void)
 static uint32_t use_on(World *w, Sim *s, SimIn *in, item_t it, int32_t x, int32_t y, int32_t z)
 {
     uint32_t ev;
-    s->inv.s[0].item = it; s->inv.s[0].count = (uint8_t)(it ? 1 : 0); s->inv.s[0].used = 0; in->sel = 0;
+    s->who[0].inv.s[0].item = it; s->who[0].inv.s[0].count = (uint8_t)(it ? 1 : 0); s->who[0].inv.s[0].used = 0; in->sel = 0;
     if (!aim_at(w, s, in, x, y, z)) return 0;
     in->press = in->held = SIM_PLACE;
     ev = sim_step(w, s, in);
@@ -7244,7 +7244,7 @@ static void test_shapes14(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     {   /* a gate: placed across the way, opened away from the player, walked through, shut */
@@ -7321,27 +7321,27 @@ static void test_fixes141(void)
     arena(w, 0);
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     /* a recipe past the 255th, by hand: four tuff polished */
     r = station_recipe(B_POLISHED_TUFF, 0);
-    memset(s.inv.s, 0, sizeof(s.inv.s));
-    slots_add(s.inv.s, INV_N, B_TUFF, 4);
+    memset(s.who[0].inv.s, 0, sizeof(s.who[0].inv.s));
+    slots_add(s.who[0].inv.s, INV_N, B_TUFF, 4);
     in.craft = (uint16_t)(r + 1);
     ev = sim_step(w, &s, &in); in.craft = 0;
-    made_far = r > 255 && (ev & SIM_EV_CRAFTED) && inv_count(&s.inv, B_POLISHED_TUFF) == 4;
+    made_far = r > 255 && (ev & SIM_EV_CRAFTED) && inv_count(&s.who[0].inv, B_POLISHED_TUFF) == 4;
     /* the stonecutter: its recipes only at one */
     r = station_recipe(B_STONE_BRICK_STAIRS, 2);
-    slots_add(s.inv.s, INV_N, B_STONE_BRICKS, 2);
+    slots_add(s.who[0].inv.s, INV_N, B_STONE_BRICKS, 2);
     in.craft = (uint16_t)(r + 1);
     ev = sim_step(w, &s, &in);
     cut_fail = (ev & SIM_EV_CRAFT_FAIL) != 0;
     world_set(w, 9, 101, 3, B_STONECUTTER);
-    s.open = OPEN_STONECUTTER; s.open_x = 9; s.open_y = 101; s.open_z = 3;
+    s.who[0].open = OPEN_STONECUTTER; s.who[0].open_x = 9; s.who[0].open_y = 101; s.who[0].open_z = 3;
     ev = sim_step(w, &s, &in); in.craft = 0;
-    ok_cut = r >= 0 && cut_fail && (ev & SIM_EV_CRAFTED) && inv_count(&s.inv, B_STONE_BRICK_STAIRS) == 1 && inv_count(&s.inv, B_STONE_BRICKS) == 1;
-    s.open = OPEN_NONE;
+    ok_cut = r >= 0 && cut_fail && (ev & SIM_EV_CRAFTED) && inv_count(&s.who[0].inv, B_STONE_BRICK_STAIRS) == 1 && inv_count(&s.who[0].inv, B_STONE_BRICKS) == 1;
+    s.who[0].open = OPEN_NONE;
     CHECK(made_far && ok_cut, "1.4.1: recipes past the 255th are made; a stonecutter's only at a stonecutter");
     {   /* a gate opens while a spark torch beside it is lit, and shuts when it goes */
         int opened, shut;
@@ -7427,16 +7427,16 @@ static void test_tools164(void)
     fill(w);
     for (y = 100; y < 108; y++) for (z = 0; z < 16; z++) for (x = 0; x < 16; x++) world_set(w, x, y, z, y == 100 ? B_STONE : B_AIR);
     sim_init(&s, 0);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
     world_set(w, 8, 101, 10, B_STONE);
     ok = aim_at(w, &s, &in, 8, 101, 10);
     /* how long stone takes: by hand, with a new pickaxe, with a worn-out one */
-    s.inv.s[0].item = I_IRON_PICK; s.inv.s[0].count = 1; s.inv.s[0].used = (uint16_t)(item_info(I_IRON_PICK)->uses - 1); in.sel = 0;
+    s.who[0].inv.s[0].item = I_IRON_PICK; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = (uint16_t)(item_info(I_IRON_PICK)->uses - 1); in.sel = 0;
     in.held = SIM_BREAK;
     for (iron = 0; iron < 400 && world_get(w, 8, 101, 10) == B_STONE; iron++) sim_step(w, &s, &in);
     in.held = 0;
-    ok &= world_get(w, 8, 101, 10) == B_AIR && s.inv.s[0].count == 1 && SLOT_WORN(&s.inv.s[0]);
+    ok &= world_get(w, 8, 101, 10) == B_AIR && s.who[0].inv.s[0].count == 1 && SLOT_WORN(&s.who[0].inv.s[0]);
     CHECK(ok, "1.6.4: a pickaxe's last use wears it out, and it stays");
     world_set(w, 8, 101, 10, B_STONE);
     c0 = count_item(&s, B_COBBLE);
@@ -7445,45 +7445,45 @@ static void test_tools164(void)
     in.held = 0;
     printf("  tools 1.6.4: stone takes %d ticks with an iron pickaxe, %d with it worn out\n", iron, hand);
     step_n(w, &s, &in, 40);
-    CHECK(hand > iron * 3 && s.inv.s[0].used == item_info(I_IRON_PICK)->uses && count_item(&s, B_COBBLE) == c0,
+    CHECK(hand > iron * 3 && s.who[0].inv.s[0].used == item_info(I_IRON_PICK)->uses && count_item(&s, B_COBBLE) == c0,
           "1.6.4: worn out, it digs as a bare hand (no cobblestone), and wears no further");
     item_icon(I_IRON_PICK, a); item_stub_icon(I_IRON_PICK, b);
     CHECK(memcmp(a, b, sizeof(a)) != 0, "1.6.4: a worn-out tool has its own picture");
     /* repair: at a table, 2 iron for a pickaxe, each giving back half */
-    s.inv.s[1].item = I_IRON_INGOT; s.inv.s[1].count = 3;
+    s.who[0].inv.s[1].item = I_IRON_INGOT; s.who[0].inv.s[1].count = 3;
     in.craft = (uint16_t)(RECIPE_N + 0 + 1);
     ev = sim_step(w, &s, &in);
-    CHECK(!(ev & SIM_EV_CRAFTED) && s.inv.s[1].count == 3, "1.6.4: no repair away from a crafting table");
+    CHECK(!(ev & SIM_EV_CRAFTED) && s.who[0].inv.s[1].count == 3, "1.6.4: no repair away from a crafting table");
     world_set(w, 9, 101, 8, B_TABLE);
-    s.open = OPEN_TABLE; s.open_x = 9; s.open_y = 101; s.open_z = 8; in.held = SIM_PAUSED;
-    s.inv.s[1].count = 1;
+    s.who[0].open = OPEN_TABLE; s.who[0].open_x = 9; s.who[0].open_y = 101; s.who[0].open_z = 8; in.held = SIM_PAUSED;
+    s.who[0].inv.s[1].count = 1;
     ev = sim_step(w, &s, &in);
-    ok = (ev & SIM_EV_CRAFTED) && !s.inv.s[1].count && s.inv.s[0].used == item_info(I_IRON_PICK)->uses - (item_info(I_IRON_PICK)->uses + 1) / 2;
+    ok = (ev & SIM_EV_CRAFTED) && !s.who[0].inv.s[1].count && s.who[0].inv.s[0].used == item_info(I_IRON_PICK)->uses - (item_info(I_IRON_PICK)->uses + 1) / 2;
     CHECK(ok, "1.6.4: one iron mends half a pickaxe");
-    s.inv.s[1].item = I_IRON_INGOT; s.inv.s[1].count = 3;
+    s.who[0].inv.s[1].item = I_IRON_INGOT; s.who[0].inv.s[1].count = 3;
     ev = sim_step(w, &s, &in);
-    CHECK((ev & SIM_EV_CRAFTED) && s.inv.s[0].used == 0 && s.inv.s[1].count == 2, "and one more the rest, taking no more than it needs");
+    CHECK((ev & SIM_EV_CRAFTED) && s.who[0].inv.s[0].used == 0 && s.who[0].inv.s[1].count == 2, "and one more the rest, taking no more than it needs");
     /* a sword, 1 diamond; a wooden one, planks of any wood; diamond chestplate half a new one's 8 */
-    s.inv.s[0].item = I_DIAMOND_SWORD; s.inv.s[0].used = item_info(I_DIAMOND_SWORD)->uses;
-    s.inv.s[1].item = I_DIAMOND; s.inv.s[1].count = 5;
+    s.who[0].inv.s[0].item = I_DIAMOND_SWORD; s.who[0].inv.s[0].used = item_info(I_DIAMOND_SWORD)->uses;
+    s.who[0].inv.s[1].item = I_DIAMOND; s.who[0].inv.s[1].count = 5;
     ev = sim_step(w, &s, &in);
-    CHECK((ev & SIM_EV_CRAFTED) && !s.inv.s[0].used && s.inv.s[1].count == 4, "1.6.4: a diamond mends a sword");
-    s.inv.s[0].item = I_WOOD_SAW; s.inv.s[0].used = item_info(I_WOOD_SAW)->uses;
-    s.inv.s[1].item = B_BIRCH_PLANKS; s.inv.s[1].count = 5;
+    CHECK((ev & SIM_EV_CRAFTED) && !s.who[0].inv.s[0].used && s.who[0].inv.s[1].count == 4, "1.6.4: a diamond mends a sword");
+    s.who[0].inv.s[0].item = I_WOOD_SAW; s.who[0].inv.s[0].used = item_info(I_WOOD_SAW)->uses;
+    s.who[0].inv.s[1].item = B_BIRCH_PLANKS; s.who[0].inv.s[1].count = 5;
     ev = sim_step(w, &s, &in);
-    CHECK((ev & SIM_EV_CRAFTED) && !s.inv.s[0].used && s.inv.s[1].count == 3, "1.6.4: 2 birch planks mend a wooden axe");
-    memset(&s.inv.s[0], 0, sizeof(Slot));
-    s.armor[1].item = I_DIAMOND_CHEST; s.armor[1].count = 1; s.armor[1].used = item_info(I_DIAMOND_CHEST)->uses;
-    s.inv.s[1].item = I_DIAMOND; s.inv.s[1].count = 9;
+    CHECK((ev & SIM_EV_CRAFTED) && !s.who[0].inv.s[0].used && s.who[0].inv.s[1].count == 3, "1.6.4: 2 birch planks mend a wooden axe");
+    memset(&s.who[0].inv.s[0], 0, sizeof(Slot));
+    s.who[0].armor[1].item = I_DIAMOND_CHEST; s.who[0].armor[1].count = 1; s.who[0].armor[1].used = item_info(I_DIAMOND_CHEST)->uses;
+    s.who[0].inv.s[1].item = I_DIAMOND; s.who[0].inv.s[1].count = 9;
     in.craft = (uint16_t)(RECIPE_N + INV_N + 1 + 1);
     ev = sim_step(w, &s, &in);
-    CHECK((ev & SIM_EV_CRAFTED) && !s.armor[1].used && s.inv.s[1].count == 5, "1.6.4: 4 diamonds mend a worn diamond chestplate");
+    CHECK((ev & SIM_EV_CRAFTED) && !s.who[0].armor[1].used && s.who[0].inv.s[1].count == 5, "1.6.4: 4 diamonds mend a worn diamond chestplate");
     in.craft = 0;
-    s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1; s.inv.s[0].used = 3;
+    s.who[0].inv.s[0].item = I_SHEARS; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = 3;
     in.craft = (uint16_t)(RECIPE_N + 0 + 1);
-    s.inv.s[1].item = I_IRON_INGOT; s.inv.s[1].count = 1;
+    s.who[0].inv.s[1].item = I_IRON_INGOT; s.who[0].inv.s[1].count = 1;
     ev = sim_step(w, &s, &in);
-    CHECK((ev & SIM_EV_CRAFTED) && !s.inv.s[0].used && !s.inv.s[1].count, "1.6.4: an iron mends shears");
+    CHECK((ev & SIM_EV_CRAFTED) && !s.who[0].inv.s[0].used && !s.who[0].inv.s[1].count, "1.6.4: an iron mends shears");
     free(w);
 }
 
@@ -7545,16 +7545,16 @@ static void test_deep165(void)
         Sim *s = k ? &sb : &sa;
         sim_init(s, 0);
         s->time = DAY_TICKS / 2;                          /* night: monsters about */
-        s->pl.x = FXI(X) + 2048; s->pl.y = FXI(top + 2); s->pl.z = FXI(Z) + 2048;
+        s->who[0].pl.x = FXI(X) + 2048; s->who[0].pl.y = FXI(top + 2); s->who[0].pl.z = FXI(Z) + 2048;
     }
     memset(&in, 0, sizeof(in));
     for (i = 0; i < 1600; i++) {
         int32_t py = top + 2 - (int32_t)((top + 2 - floor_y) * (i < 1200 ? i : 1200) / 1200);
         for (k = 0; k < 2; k++) {
             Sim *s = k ? &sb : &sa;
-            if (i % 8 == 0 || i < 1200) { s->pl.x = FXI(X) + 2048; s->pl.y = FXI(py); s->pl.z = FXI(Z) + 2048; s->pl.vy = 0; }
+            if (i % 8 == 0 || i < 1200) { s->who[0].pl.x = FXI(X) + 2048; s->who[0].pl.y = FXI(py); s->who[0].pl.z = FXI(Z) + 2048; s->who[0].pl.vy = 0; }
         }
-        world_set_eye(b, fx_floor(sb.pl.y));
+        world_set_eye(b, fx_floor(sb.who[0].pl.y));
         world_stream_units(b, 3000);                    /* a DSi frame's loading or so */
         while (!sim_ready(b, &sb)) { world_stream_units(b, 3000); stalls++; }
         sim_step(a, &sa, &in);
@@ -7598,8 +7598,8 @@ static void test_deep165(void)
         int n = 0;
         sim_init(&sc, 0);
         sc.time = DAY_TICKS / 2;
-        sc.pl.x = FXI(X) + 2048; sc.pl.y = FXI(floor_y); sc.pl.z = FXI(Z) + 2048;
-        for (i = 0; i < 2400; i++) { sc.pl.x = FXI(X) + 2048; sc.pl.y = FXI(floor_y); sc.pl.z = FXI(Z) + 2048; sc.pl.vy = 0; sim_step(a, &sc, &in); }
+        sc.who[0].pl.x = FXI(X) + 2048; sc.who[0].pl.y = FXI(floor_y); sc.who[0].pl.z = FXI(Z) + 2048;
+        for (i = 0; i < 2400; i++) { sc.who[0].pl.x = FXI(X) + 2048; sc.who[0].pl.y = FXI(floor_y); sc.who[0].pl.z = FXI(Z) + 2048; sc.who[0].pl.vy = 0; sim_step(a, &sc, &in); }
         for (k = 0; k < MOB_MAX; k++) n += sc.mob[k].health && sc.mob[k].kind >= MOB_ZOMBIE && sc.mob[k].b.y < FXI(0);
         printf("  1.6.5: %d monsters about in a great cavern at %d after 2 minutes\n", n, (int)floor_y);
         CHECK(n > 0, "1.6.5: monsters come in deep caves");
@@ -7609,7 +7609,7 @@ static void test_deep165(void)
         Drop *d;
         int32_t dy = floor_y;
         sim_drop_item(&sa, FXI(X + 6) + 2048, FXI(dy) + 2048, FXI(Z) + 2048, B_COBBLE, 1);   /* out of reach */
-        sa.pl.y = FXI(dy + 1);
+        sa.who[0].pl.y = FXI(dy + 1);
         for (i = 0; i < 40; i++) sim_step(a, &sa, &in);
         for (d = NULL, k = 0; k < DROP_MAX; k++) if (sa.drop[k].k.count && sa.drop[k].k.item == B_COBBLE && fx_floor(sa.drop[k].y) < 0) d = &sa.drop[k];
         CHECK(d != NULL, "1.6.5: an item dropped in a deep cave stays (it fell out of the world under -16 before)");
@@ -7755,14 +7755,14 @@ static void test_plants174(void)
     sim_init(&s, 0);
     s.time = 1000;
     memset(&in, 0, sizeof(in));
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(3) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(3) + 2048;
     step_n(w, &s, &in, 2);
-    s.inv.s[0].item = B_SUNFLOWER; s.inv.s[0].count = 2;
+    s.who[0].inv.s[0].item = B_SUNFLOWER; s.who[0].inv.s[0].count = 2;
     CHECK(aim_at(w, &s, &in, 8, 100, 6), "1.7.4: aim at the grass");
     in.sel = 0; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0;
     CHECK((ev & SIM_EV_PLACED) && world_get(w, 8, 101, 6) == B_SUNFLOWER && world_get(w, 8, 102, 6) == tall_upper(B_SUNFLOWER)
-          && s.inv.s[0].count == 1, "1.7.4: a sunflower stands two blocks tall from one item");
-    s.inv.s[1].item = I_BONE_MEAL; s.inv.s[1].count = 1;
+          && s.who[0].inv.s[0].count == 1, "1.7.4: a sunflower stands two blocks tall from one item");
+    s.who[0].inv.s[1].item = I_BONE_MEAL; s.who[0].inv.s[1].count = 1;
     CHECK(aim_at(w, &s, &in, 8, 101, 6), "1.7.4: aim at the sunflower");
     in.sel = 1; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
     step_n(w, &s, &in, 2);
@@ -7800,11 +7800,11 @@ static void test_plants174(void)
     CHECK(kinds == B_BAMBOO - B_POPPY + 1 && !old, "1.7.4: terrain 10 grows every new plant, the old terrains none");
     /* berries: planted, grown with bone meal, picked; the bush holds you back; bamboo grows; litter piles up */
     for (k = 0; k < 6; k++) world_set(w, 8, 101, 6 + k, B_AIR), world_set(w, 8, 102, 6 + k, B_AIR);
-    s.inv.s[2].item = I_SWEET_BERRIES; s.inv.s[2].count = 1;
-    s.inv.s[3].item = I_BONE_MEAL; s.inv.s[3].count = 9;
+    s.who[0].inv.s[2].item = I_SWEET_BERRIES; s.who[0].inv.s[2].count = 1;
+    s.who[0].inv.s[3].item = I_BONE_MEAL; s.who[0].inv.s[3].count = 9;
     CHECK(aim_at(w, &s, &in, 8, 100, 8), "1.7.4: aim at the ground");
     in.sel = 2; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
-    CHECK(world_get(w, 8, 101, 8) == B_SWEET_BERRY_BUSH && !s.inv.s[2].count, "1.7.4: sweet berries plant a bush");
+    CHECK(world_get(w, 8, 101, 8) == B_SWEET_BERRY_BUSH && !s.who[0].inv.s[2].count, "1.7.4: sweet berries plant a bush");
     CHECK(aim_at(w, &s, &in, 8, 101, 8), "1.7.4: aim at the bush");
     for (k = 0; k < 3; k++) { in.sel = 3; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
     CHECK(BLOCKS[world_get(w, 8, 101, 8)].level == 3, "1.7.4: bone meal grows it to ripe");
@@ -7814,27 +7814,27 @@ static void test_plants174(void)
     CHECK(k >= 2 && k <= 3 && BLOCKS[world_get(w, 8, 101, 8)].level == 1, "1.7.4: a ripe bush gives 2 or 3 berries and starts over");
     {
         fx32 z0;
-        int hp = s.health, t;
+        int hp = s.who[0].health, t;
         for (t = 0; t < 10; t++) world_set(w, 16, 101, t, (bid_t)state_with(B_SWEET_BERRY_BUSH, "age=3"));   /* a hedge along +z */
-        s.pl.x = FXI(16) + 2048; s.pl.z = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.vx = s.pl.vz = 0;
+        s.who[0].pl.x = FXI(16) + 2048; s.who[0].pl.z = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.vx = s.who[0].pl.vz = 0;
         in.yaw = 0; in.pitch = 0; in.fwd = 1;       /* walk +z through the bush */
-        z0 = s.pl.z;
+        z0 = s.who[0].pl.z;
         for (t = 0; t < 30; t++) sim_step(w, &s, &in);
         in.fwd = 0;
-        CHECK(s.pl.z - z0 > 0 && s.health < hp, "1.7.4: walking through a berry bush scratches");
-        printf("  1.7.4: 30 ticks walking into a berry bush went %d/16 of a block, health %d to %d\n", (int)((s.pl.z - z0) * 16 / FX_ONE), hp, s.health);
+        CHECK(s.who[0].pl.z - z0 > 0 && s.who[0].health < hp, "1.7.4: walking through a berry bush scratches");
+        printf("  1.7.4: 30 ticks walking into a berry bush went %d/16 of a block, health %d to %d\n", (int)((s.who[0].pl.z - z0) * 16 / FX_ONE), hp, s.who[0].health);
     }
     world_set(w, 9, 100, 9, B_GRASS); world_set(w, 10, 100, 9, B_GRASS);
     world_set(w, 9, 101, 9, B_BAMBOO);
-    s.pl.x = FXI(9) + 2048; s.pl.z = FXI(5) + 2048; s.pl.y = FXI(101); step_n(w, &s, &in, 2);
+    s.who[0].pl.x = FXI(9) + 2048; s.who[0].pl.z = FXI(5) + 2048; s.who[0].pl.y = FXI(101); step_n(w, &s, &in, 2);
     CHECK(aim_at(w, &s, &in, 9, 101, 9), "1.7.4: aim at the bamboo");
     for (k = 0; k < 3; k++) { in.sel = 3; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
     CHECK(world_get(w, 9, 102, 9) == B_BAMBOO && world_get(w, 9, 104, 9) == B_BAMBOO, "1.7.4: bone meal grows bamboo");
     world_set(w, 10, 101, 9, B_LEAF_LITTER);
-    s.inv.s[5].item = B_LEAF_LITTER; s.inv.s[5].count = 5;
+    s.who[0].inv.s[5].item = B_LEAF_LITTER; s.who[0].inv.s[5].count = 5;
     CHECK(aim_at(w, &s, &in, 10, 101, 9), "1.7.4: aim at the leaf litter");
     for (k = 0; k < 5; k++) { in.sel = 5; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
-    CHECK(BLOCKS[world_get(w, 10, 101, 9)].level == 4 && s.inv.s[5].count == 2, "1.7.4: leaf litter piles up to four clumps in a block");
+    CHECK(BLOCKS[world_get(w, 10, 101, 9)].level == 4 && s.who[0].inv.s[5].count == 2, "1.7.4: leaf litter piles up to four clumps in a block");
     CHECK(halves, "1.7.4: every tall plant in new land has its top");
 }
 
@@ -7883,9 +7883,9 @@ static void test_trees175(void)
     for (k = 0; k < 40; k++) { int32_t y; for (y = 102; y < 140; y++) world_set(w, 4 + (k % 8) - 2, y, 4 + (k / 8) - 2, B_AIR); }
     sim_init(&s, 0);
     memset(&in, 0, sizeof(in));
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048;
     step_n(w, &s, &in, 2);
-    s.inv.s[0].item = I_BONE_MEAL; s.inv.s[0].count = 9;
+    s.who[0].inv.s[0].item = I_BONE_MEAL; s.who[0].inv.s[0].count = 9;
     CHECK(aim_at(w, &s, &in, 5, 101, 4), "1.7.5: aim at a sapling");
     for (k = 0; k < 9 && world_get(w, 5, 101, 4) != B_SPRUCE_LOG; k++) { in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0; }
     CHECK(world_get(w, 4, 101, 4) == B_SPRUCE_LOG && world_get(w, 5, 101, 5) == B_SPRUCE_LOG && world_get(w, 4, 110, 5) == B_SPRUCE_LOG,
@@ -7909,46 +7909,46 @@ static void test_snow176(void)
     sim_init(&s, 0);
     s.time = 1000;
     memset(&in, 0, sizeof(in));
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
-    y0 = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048;
+    y0 = s.who[0].pl.y;
     for (k = 0; k < 20; k++) sim_step(w, &s, &in);
-    CHECK(s.pl.y < y0 && s.pl.y > y0 - FXI(2) - 2048, "1.7.6: you sink into powder snow, slowly");
-    hp = s.health;
+    CHECK(s.who[0].pl.y < y0 && s.who[0].pl.y > y0 - FXI(2) - 2048, "1.7.6: you sink into powder snow, slowly");
+    hp = s.who[0].health;
     for (k = 0; k < 260; k++) sim_step(w, &s, &in);
-    printf("  1.7.6: 14 s in powder snow: frost %d, health %d to %d (y %d, at feet %d)\n", s.frost, hp, s.health, s.pl.y * 16 / FX_ONE, world_get(w, 8, fx_floor(s.pl.y), 8));
-    CHECK(s.frost >= FROST_FULL && s.health < hp, "1.7.6: the cold builds, and after 7 seconds it hurts");
-    s.armor[0].item = I_LEATHER_HELMET; s.armor[0].count = 1;
+    printf("  1.7.6: 14 s in powder snow: frost %d, health %d to %d (y %d, at feet %d)\n", s.who[0].frost, hp, s.who[0].health, s.who[0].pl.y * 16 / FX_ONE, world_get(w, 8, fx_floor(s.who[0].pl.y), 8));
+    CHECK(s.who[0].frost >= FROST_FULL && s.who[0].health < hp, "1.7.6: the cold builds, and after 7 seconds it hurts");
+    s.who[0].armor[0].item = I_LEATHER_HELMET; s.who[0].armor[0].count = 1;
     for (k = 0; k < 100; k++) sim_step(w, &s, &in);
-    CHECK(s.frost == 0, "1.7.6: any leather keeps the cold out");
-    s.armor[0].count = 0; s.armor[0].item = 0;
-    s.armor[3].item = I_LEATHER_BOOTS; s.armor[3].count = 1;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.pl.vy = 0;
+    CHECK(s.who[0].frost == 0, "1.7.6: any leather keeps the cold out");
+    s.who[0].armor[0].count = 0; s.who[0].armor[0].item = 0;
+    s.who[0].armor[3].item = I_LEATHER_BOOTS; s.who[0].armor[3].count = 1;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].pl.vy = 0;
     for (k = 0; k < 40; k++) sim_step(w, &s, &in);
-    CHECK(s.pl.y == FXI(101) && s.pl.on_ground, "1.7.6: leather boots walk on powder snow");
-    s.armor[3].count = 0; s.armor[3].item = 0;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
-    s.inv.s[0].item = I_BUCKET; s.inv.s[0].count = 1;
+    CHECK(s.who[0].pl.y == FXI(101) && s.who[0].pl.on_ground, "1.7.6: leather boots walk on powder snow");
+    s.who[0].armor[3].count = 0; s.who[0].armor[3].item = 0;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048;
+    s.who[0].inv.s[0].item = I_BUCKET; s.who[0].inv.s[0].count = 1;
     CHECK(aim_at(w, &s, &in, 8, 100, 7), "1.7.6: aim at the powder snow");
     in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
-    CHECK(s.inv.s[0].item == I_POWDER_SNOW_BUCKET && world_get(w, 8, 100, 7) == B_AIR, "1.7.6: a bucket scoops up powder snow");
+    CHECK(s.who[0].inv.s[0].item == I_POWDER_SNOW_BUCKET && world_get(w, 8, 100, 7) == B_AIR, "1.7.6: a bucket scoops up powder snow");
     world_set(w, 8, 100, 6, B_STONE);
     CHECK(aim_at(w, &s, &in, 8, 100, 6), "1.7.6: aim at the stone");
     in.sel = 0; in.press = SIM_PLACE; sim_step(w, &s, &in); in.press = 0;
-    CHECK(s.inv.s[0].item == I_BUCKET && world_get(w, 8, 101, 6) == B_POWDER_SNOW, "1.7.6: and sets it down again");
+    CHECK(s.who[0].inv.s[0].item == I_BUCKET && world_get(w, 8, 101, 6) == B_POWDER_SNOW, "1.7.6: and sets it down again");
     /* the Stag: shears give five mushrooms, its moss grows back when it grazes, it gives leather and venison */
     arena(w, 0);
     for (k = 0; k < 400; k++) world_set(w, -6 + k % 20, 100, -6 + k / 20, B_MYCELIUM);
     fill(w);
     memset(s.drop, 0, sizeof(s.drop)); memset(s.mob, 0, sizeof(s.mob));
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
-    put_mob(&s, 0, MOB_STAG, 50, s.pl.x, FXI(101), s.pl.z + FXI(1) + 2048); s.mob[0].wait = 400;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048;
+    put_mob(&s, 0, MOB_STAG, 50, s.who[0].pl.x, FXI(101), s.who[0].pl.z + FXI(1) + 2048); s.mob[0].wait = 400;
     in.yaw = 0; in.pitch = -6000;
-    s.inv.s[0].item = I_SHEARS; s.inv.s[0].count = 1; s.inv.s[0].used = 0;
+    s.who[0].inv.s[0].item = I_SHEARS; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = 0;
     in.sel = 0; in.press = SIM_PLACE; ev = sim_step(w, &s, &in); in.press = 0;
     CHECK(ev & SIM_EV_PICKED, "1.7.6: the shears were used on the Stag");
     for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.item == B_RED_MUSHROOM || s.drop[i].k.item == B_BROWN_MUSHROOM) shrooms += s.drop[i].k.count;
     CHECK(shrooms == 5 && (s.mob[0].flags & MF_SHEARED), "1.7.6: shears on a Mossback Stag give 5 mushrooms");
-    for (k = 0; k < 6000 && (s.mob[0].flags & MF_SHEARED); k++) { s.pl.x = FXI(8) + 2048; s.pl.z = FXI(-4); sim_step(w, &s, &in); }
+    for (k = 0; k < 6000 && (s.mob[0].flags & MF_SHEARED); k++) { s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(-4); sim_step(w, &s, &in); }
     CHECK(!(s.mob[0].flags & MF_SHEARED) && world_get(w, fx_floor(s.mob[0].b.x), 100, fx_floor(s.mob[0].b.z)) == B_MYCELIUM,
           "1.7.6: its moss grows back as it grazes, and the ground stays");
     memset(s.drop, 0, sizeof(s.drop));
@@ -7997,7 +7997,7 @@ static void test_night183(void)
         sim_set_difficulty(&s, DIFF_NORMAL);
         s.rules[RULE_MONSTERS] = (uint8_t)!r;
         s.creative = 1; s.time = 15000 + 3 * DAY_TICKS;
-        s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+        s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
         sim_step(w, &s, &in);
         for (i = 0; i < 3000; i++) {
             uint8_t was[MOB_MAX];
@@ -8015,14 +8015,14 @@ static void test_night183(void)
     CHECK(!(born[1][MOB_ZOMBIE] + born[1][MOB_SKELETON] + born[1][MOB_SPIDER] + born[1][MOB_VAMPIRE]), "1.8.3: World settings: no monsters at all");
     /* 2. a torch holds a Vampire back: it never steps into light of 8 or more */
     sim_init(&s, 0);
-    s.time = 15000; s.health = 100; s.food = 100;
-    s.pl.x = FXI(14) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.time = 15000; s.who[0].health = 100; s.who[0].food = 100;
+    s.who[0].pl.x = FXI(14) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     world_set(w, 6, 101, 0, B_TORCH);
     fill(w);
     put_mob(&s, 0, MOB_VAMPIRE, 100, FXI(-4) + 2048, FXI(101), FXI(0) + 2048);
     for (i = 0; i < 300; i++) {
         sim_step(w, &s, &in);
-        s.time = 15000; s.health = 100;
+        s.time = 15000; s.who[0].health = 100;
         if (s.mob[0].health && (world_light(w, fx_floor(s.mob[0].b.x), fx_floor(s.mob[0].b.y), fx_floor(s.mob[0].b.z)) & 15) >= 8) lit++;
     }
     printf("  1.8.3: a Vampire 300 ticks beside a torch: %d ticks in its light, alive %d\n", lit, s.mob[0].health > 0);
@@ -8048,39 +8048,39 @@ static void test_night183(void)
     sim_init(&s, 0);
     sim_set_difficulty(&s, DIFF_NORMAL);
     s.rules[RULE_MONSTERS] = 0;
-    s.time = 15000; s.health = 100; s.food = 100;
-    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.time = 15000; s.who[0].health = 100; s.who[0].food = 100;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     put_mob(&s, 0, MOB_ZOMBIE, 100, FXI(1) + 2048, FXI(101), FXI(0) + 2048);
     s.mob[0].extra = (uint8_t)(MK_DESERT << 4);
-    for (i = 0; i < 200 && s.health == 100; i++) { sim_step(w, &s, &in); s.time = 15000; }
-    k = s.health < 100 && s.fx_hunger > 0;
+    for (i = 0; i < 200 && s.who[0].health == 100; i++) { sim_step(w, &s, &in); s.time = 15000; }
+    k = s.who[0].health < 100 && s.who[0].fx_hunger > 0;
     for (r = 0; r < 2; r++) {
         sim_init(&t, 0);
         t.rules[RULE_MONSTERS] = 0;
-        t.time = 1000; t.health = 100; t.food = 100;
-        t.pl.x = FXI(-30) + 2048; t.pl.y = FXI(101); t.pl.z = FXI(-30) + 2048; t.pl.yaw = 0;
+        t.time = 1000; t.who[0].health = 100; t.who[0].food = 100;
+        t.who[0].pl.x = FXI(-30) + 2048; t.who[0].pl.y = FXI(101); t.who[0].pl.z = FXI(-30) + 2048; t.who[0].pl.yaw = 0;
         sim_step(w, &t, &in);
-        t.fx_slow = r ? 200 : 0;
+        t.who[0].fx_slow = r ? 200 : 0;
         in.fwd = 1;
         for (i = 0; i < 40; i++) sim_step(w, &t, &in);
         in.fwd = 0;
-        walked[r] = abs(t.pl.z - (FXI(-30) + 2048)) + abs(t.pl.x - (FXI(-30) + 2048));
+        walked[r] = abs(t.who[0].pl.z - (FXI(-30) + 2048)) + abs(t.who[0].pl.x - (FXI(-30) + 2048));
     }
     printf("  1.8.3: a desert zombie's hit: hungry %d; walked in 2 s %d, slowed %d (1/4096 blocks)\n", k, walked[0], walked[1]);
     CHECK(k, "1.8.3: a desert zombie's hit makes you hungry");
     CHECK(walked[0] > FXI(4) && walked[1] * 10 > walked[0] * 5 && walked[1] * 10 < walked[0] * 7, "1.8.3: a snow skeleton's arrow slows you to about 0.6");
     for (i = 0; i < 60; i++) {
-        s.food = 50; s.fx_hunger = 0;
-        s.inv.sel = 0; s.inv.s[0].item = I_SPOILED_MEAT; s.inv.s[0].count = 1;
+        s.who[0].food = 50; s.who[0].fx_hunger = 0;
+        s.who[0].inv.sel = 0; s.who[0].inv.s[0].item = I_SPOILED_MEAT; s.who[0].inv.s[0].count = 1;
         in.op = OP_EAT; sim_step(w, &s, &in); in.op = 0;
-        spoiled += s.fx_hunger > 0;
+        spoiled += s.who[0].fx_hunger > 0;
     }
     printf("  1.8.3: spoiled meat: hungry after %d of 60 bites\n", spoiled);
     CHECK(spoiled >= 10 && spoiled <= 32, "1.8.3: spoiled meat leaves you hungry one bite in three");
     /* 5. World settings: keep your things, no hunger, changed in play through the Sim */
     sim_init(&s, 0);
-    s.time = 1000; s.health = 100; s.food = 100;
-    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.time = 1000; s.who[0].health = 100; s.who[0].food = 100;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     sim_step(w, &s, &in);
     h0 = sim_digest(&s);
     in.op = OP_RULE; in.a = RULE_KEEP; in.b = 1; sim_step(w, &s, &in);
@@ -8088,22 +8088,22 @@ static void test_night183(void)
     in.a = RULE_N; in.b = 1; sim_step(w, &s, &in);       /* no such rule: nothing */
     in.op = 0; in.a = in.b = 0;
     ruled = s.rules[RULE_KEEP] == 1 && s.rules[RULE_HUNGER] == 0 && sim_digest(&s) != h0;
-    s.inv.s[3].item = B_DIRT; s.inv.s[3].count = 5;
-    s.health = 0;
+    s.who[0].inv.s[3].item = B_DIRT; s.who[0].inv.s[3].count = 5;
+    s.who[0].health = 0;
     step_n(w, &s, &in, 3);
-    keep = s.health > 0 && s.inv.s[3].item == B_DIRT && s.inv.s[3].count == 5 && !drops_of(&s, B_DIRT);
-    s.food = 15;
+    keep = s.who[0].health > 0 && s.who[0].inv.s[3].item == B_DIRT && s.who[0].inv.s[3].count == 5 && !drops_of(&s, B_DIRT);
+    s.who[0].food = 15;
     step_n(w, &s, &in, 2);
-    full = s.food == FOOD_MAX;
+    full = s.who[0].food == FOOD_MAX;
     printf("  1.8.3: World settings: changed in play %d, things kept on death %d, never hungry %d\n", ruled, keep, full);
     CHECK(ruled && keep && full, "1.8.3: World settings change in play and do what they say");
     /* 6. the World settings and the effects are saved */
-    s.fx_slow = 77; s.fx_noheal = 33; s.fx_hunger = 11;
+    s.who[0].fx_slow = 77; s.who[0].fx_noheal = 33; s.who[0].fx_hunger = 11;
     memset(&m, 0, sizeof(m));
     m.seed = 9; strcpy(m.name, "Rules");
     mkdir(TS_DIR "_rules", 0777); snap_put(&none, TS_DIR "_rules");
     kept = save_create(&sv, TS_DIR "_rules", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, TS_DIR "_rules")
-        && !memcmp(sv.sim.rules, s.rules, RULE_N) && sv.sim.fx_slow == 77 && sv.sim.fx_noheal == 33 && sv.sim.fx_hunger == 11;
+        && !memcmp(sv.sim.rules, s.rules, RULE_N) && sv.sim.who[0].fx_slow == 77 && sv.sim.who[0].fx_noheal == 33 && sv.sim.who[0].fx_hunger == 11;
     CHECK(kept, "1.8.3: World settings and effects come back from the save");
     free(w);
 }
@@ -8129,91 +8129,91 @@ static void test_night184(void)
     fill(w);
     /* 1. a grave beside a lava pool, on dry ground */
     sim_init(&s, 0);
-    s.time = 1000; s.health = 100; s.food = 100;
+    s.time = 1000; s.who[0].health = 100; s.who[0].food = 100;
     for (z = -4; z <= 4; z++) for (x = -4; x <= 4; x++) world_set(w, x, 100, z, B_LAVA);
     fill(w);
-    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(100) + 2048; s.pl.z = FXI(0) + 2048;
-    s.inv.s[0].item = B_DIRT; s.inv.s[0].count = 7; s.inv.s[30].item = I_IRON_PICK; s.inv.s[30].count = 1; s.inv.s[30].used = 40;
-    s.armor[0].item = I_LEATHER_HELMET; s.armor[0].count = 1;
-    s.health = 0;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(100) + 2048; s.who[0].pl.z = FXI(0) + 2048;
+    s.who[0].inv.s[0].item = B_DIRT; s.who[0].inv.s[0].count = 7; s.who[0].inv.s[30].item = I_IRON_PICK; s.who[0].inv.s[30].count = 1; s.who[0].inv.s[30].used = 40;
+    s.who[0].armor[0].item = I_LEATHER_HELMET; s.who[0].armor[0].count = 1;
+    s.who[0].health = 0;
     sim_step(w, &s, &in);
-    lava_ok = s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_GRAVE && !BLOCKS[world_get(w, s.grave_x, s.grave_y - 1, s.grave_z)].liquid
-           && (abs(s.grave_x) == 5 || abs(s.grave_z) == 5) && !s.inv.s[0].count && !s.armor[0].count;
+    lava_ok = s.who[0].has_grave && world_get(w, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z) == B_GRAVE && !BLOCKS[world_get(w, s.who[0].grave_x, s.who[0].grave_y - 1, s.who[0].grave_z)].liquid
+           && (abs(s.who[0].grave_x) == 5 || abs(s.who[0].grave_z) == 5) && !s.who[0].inv.s[0].count && !s.who[0].armor[0].count;
     /* its pieces go back to their own slots; it can't be dug or blown up */
-    k = dig_out(w, &s, &in, s.grave_x, s.grave_y, s.grave_z);
-    sim_blast_block(w, &s, s.grave_x, s.grave_y, s.grave_z);
-    hard_ok = !k && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_GRAVE;
-    for (i = 0; i < INV_N; i++) memset(&s.inv.s[i], 0, sizeof(Slot));
-    grave_use(w, &s, s.grave_x, s.grave_y, s.grave_z);
-    slots_ok = s.inv.s[0].item == B_DIRT && s.inv.s[0].count == 7 && s.inv.s[30].item == I_IRON_PICK && s.inv.s[30].used == 40
-            && s.armor[0].item == I_LEATHER_HELMET && !s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_AIR;
+    k = dig_out(w, &s, &in, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z);
+    sim_blast_block(w, &s, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z);
+    hard_ok = !k && world_get(w, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z) == B_GRAVE;
+    for (i = 0; i < INV_N; i++) memset(&s.who[0].inv.s[i], 0, sizeof(Slot));
+    grave_use(w, &s, &s.who[0], s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z);
+    slots_ok = s.who[0].inv.s[0].item == B_DIRT && s.who[0].inv.s[0].count == 7 && s.who[0].inv.s[30].item == I_IRON_PICK && s.who[0].inv.s[30].used == 40
+            && s.who[0].armor[0].item == I_LEATHER_HELMET && !s.who[0].has_grave && world_get(w, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z) == B_AIR;
     for (z = -4; z <= 4; z++) for (x = -4; x <= 4; x++) world_set(w, x, 100, z, B_GRASS);
     fill(w);
     /* 2. high in the sky, nothing within reach: where they last stood */
-    s.pl.x = FXI(10) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(10) + 2048; s.health = 100;
+    s.who[0].pl.x = FXI(10) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(10) + 2048; s.who[0].health = 100;
     step_n(w, &s, &in, 3);
-    s.pl.y = FXI(200); s.pl.on_ground = 0;
-    s.inv.s[1].item = B_COBBLE; s.inv.s[1].count = 3;
-    s.health = 0;
+    s.who[0].pl.y = FXI(200); s.who[0].pl.on_ground = 0;
+    s.who[0].inv.s[1].item = B_COBBLE; s.who[0].inv.s[1].count = 3;
+    s.who[0].health = 0;
     sim_step(w, &s, &in);
-    sky_ok = s.has_grave && s.grave_x == 10 && s.grave_y == 101 && s.grave_z == 10 && world_get(w, 10, 101, 10) == B_GRAVE;
+    sky_ok = s.who[0].has_grave && s.who[0].grave_x == 10 && s.who[0].grave_y == 101 && s.who[0].grave_z == 10 && world_get(w, 10, 101, 10) == B_GRAVE;
     /* a full pocket: no room to take it all, so the rest stays */
-    for (i = 0; i < INV_N; i++) { s.inv.s[i].item = B_SAND; s.inv.s[i].count = 64; s.inv.s[i].used = 0; }
-    grave_use(w, &s, 10, 101, 10);
-    full_ok = s.say == SAY_GRAVE_FULL && world_get(w, 10, 101, 10) == B_GRAVE && s.has_grave;
+    for (i = 0; i < INV_N; i++) { s.who[0].inv.s[i].item = B_SAND; s.who[0].inv.s[i].count = 64; s.who[0].inv.s[i].used = 0; }
+    grave_use(w, &s, &s.who[0], 10, 101, 10);
+    full_ok = s.who[0].say == SAY_GRAVE_FULL && world_get(w, 10, 101, 10) == B_GRAVE && s.who[0].has_grave;
     /* saved with the world */
     memset(&m, 0, sizeof(m));
     m.seed = 11; strcpy(m.name, "Grave");
     mkdir(TS_DIR "_grave", 0777); snap_put(&none, TS_DIR "_grave");
-    saved_ok = save_create(&sv, TS_DIR "_grave", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, TS_DIR "_grave") && sv.sim.has_grave
-            && sv.sim.grave_x == 10 && sv.sim.grave_y == 101;
+    saved_ok = save_create(&sv, TS_DIR "_grave", &m) && save_checkpoint(&sv, w, &s) && save_open(&sv, TS_DIR "_grave") && sv.sim.who[0].has_grave
+            && sv.sim.who[0].grave_x == 10 && sv.sim.who[0].grave_y == 101;
     for (i = 0, n = 0; i < ENT_MAX; i++) n += (sv.sim.ent[i].kind == ENT_GRAVE || sv.sim.ent[i].kind == ENT_GRAVE2) && sv.sim.ent[i].x == 10;
     saved_ok = saved_ok && n == 2;
-    for (i = 0; i < INV_N; i++) memset(&s.inv.s[i], 0, sizeof(Slot));
-    grave_use(w, &s, 10, 101, 10);
+    for (i = 0; i < INV_N; i++) memset(&s.who[0].inv.s[i], 0, sizeof(Slot));
+    grave_use(w, &s, &s.who[0], 10, 101, 10);
     /* 3. a pocket of water in solid stone: out to the nearest dry ground */
     for (z = 16; z <= 24; z++) for (x = 16; x <= 24; x++) for (y = 101; y <= 106; y++) world_set(w, x, y, z, B_STONE);
     world_set(w, 20, 102, 20, B_WATER); world_set(w, 20, 103, 20, B_WATER);
     fill(w);
-    s.pl.x = FXI(20) + 2048; s.pl.y = FXI(102); s.pl.z = FXI(20) + 2048; s.stood_x = s.stood_y = s.stood_z = 0;
-    s.inv.s[2].item = B_GLASS; s.inv.s[2].count = 2;
-    s.health = 0;
+    s.who[0].pl.x = FXI(20) + 2048; s.who[0].pl.y = FXI(102); s.who[0].pl.z = FXI(20) + 2048; s.who[0].stood_x = s.who[0].stood_y = s.who[0].stood_z = 0;
+    s.who[0].inv.s[2].item = B_GLASS; s.who[0].inv.s[2].count = 2;
+    s.who[0].health = 0;
     sim_step(w, &s, &in);
-    pocket_ok = s.has_grave && world_get(w, s.grave_x, s.grave_y, s.grave_z) == B_GRAVE && (s.grave_y == 107 || s.grave_x < 16 || s.grave_x > 24 || s.grave_z < 16 || s.grave_z > 24);
-    for (i = 0; i < INV_N; i++) memset(&s.inv.s[i], 0, sizeof(Slot));
-    grave_use(w, &s, s.grave_x, s.grave_y, s.grave_z);
+    pocket_ok = s.who[0].has_grave && world_get(w, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z) == B_GRAVE && (s.who[0].grave_y == 107 || s.who[0].grave_x < 16 || s.who[0].grave_x > 24 || s.who[0].grave_z < 16 || s.who[0].grave_z > 24);
+    for (i = 0; i < INV_N; i++) memset(&s.who[0].inv.s[i], 0, sizeof(Slot));
+    grave_use(w, &s, &s.who[0], s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z);
     for (z = 16; z <= 24; z++) for (x = 16; x <= 24; x++) for (y = 101; y <= 106; y++) world_set(w, x, y, z, B_AIR);
     /* World settings: keep things on death, so no grave */
     s.rules[RULE_KEEP] = 1;
-    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
-    s.inv.s[3].item = B_DIRT; s.inv.s[3].count = 4;
-    s.health = 0;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
+    s.who[0].inv.s[3].item = B_DIRT; s.who[0].inv.s[3].count = 4;
+    s.who[0].health = 0;
     sim_step(w, &s, &in);
-    kept_ok = !s.has_grave && s.inv.s[3].count == 4;
+    kept_ok = !s.who[0].has_grave && s.who[0].inv.s[3].count == 4;
     s.rules[RULE_KEEP] = 0;
     printf("  1.8.4 graves: by lava %d, in the sky %d, a water pocket %d, unbreakable %d, back to their slots %d, full pockets %d, saved %d, none with Keep %d\n",
            lava_ok, sky_ok, pocket_ok, hard_ok, slots_ok, full_ok, saved_ok, kept_ok);
     CHECK(lava_ok && sky_ok && pocket_ok && hard_ok && slots_ok && full_ok && saved_ok && kept_ok, "1.8.4: graves");
     /* 4. the compass: the start, then your bed or campfire; in the Ashlands the nearest portal you know */
-    ok = sim_compass(&s, &tx, &tz) && tx == s.spawn_x && tz == s.spawn_z;
-    s.has_bed = 1; s.bed_x = 30; s.bed_z = -12;
-    ok = ok && sim_compass(&s, &tx, &tz) && tx == 30 && tz == -12;
-    s.pl.x = FXI(NETHER_X0 + 100);
+    ok = sim_compass(&s, &s.who[0], &tx, &tz) && tx == s.spawn_x && tz == s.spawn_z;
+    s.who[0].has_bed = 1; s.who[0].bed_x = 30; s.who[0].bed_z = -12;
+    ok = ok && sim_compass(&s, &s.who[0], &tx, &tz) && tx == 30 && tz == -12;
+    s.who[0].pl.x = FXI(NETHER_X0 + 100);
     s.port_links = 0;
-    ok = ok && !sim_compass(&s, &tx, &tz);
+    ok = ok && !sim_compass(&s, &s.who[0], &tx, &tz);
     s.port_links = 2;
     s.port_link[0][0] = 5; s.port_link[0][3] = NETHER_X0 + 900; s.port_link[0][5] = 0;
     s.port_link[1][0] = NETHER_X0 + 120; s.port_link[1][2] = 7; s.port_link[1][3] = 5;
-    ok = ok && sim_compass(&s, &tx, &tz) && tx == NETHER_X0 + 120 && tz == 7;
-    s.has_bed = 0; s.port_links = 0;
+    ok = ok && sim_compass(&s, &s.who[0], &tx, &tz) && tx == NETHER_X0 + 120 && tz == 7;
+    s.who[0].has_bed = 0; s.port_links = 0;
     CHECK(ok, "1.8.4: the compass points to your bed or campfire, else the start; in the Ashlands to a portal");
     /* 5. bats come out of a cave mouth at dusk, and go back in by day */
     sim_init(&s, 0);
-    s.creative = 1; s.health = 100;
+    s.creative = 1; s.who[0].health = 100;
     for (z = -16; z <= -4; z++) for (x = -16; x <= -4; x++) for (y = 94; y <= 96; y++) world_set(w, x, y, z, B_AIR);
     for (y = 97; y <= 100; y++) world_set(w, -10, y, -10, B_AIR);   /* its mouth */
     fill(w);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.pl.yaw = 0; in.yaw = 0;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].pl.yaw = 0; in.yaw = 0;
     for (i = 0; i < 2400; i++) {
         uint8_t was[MOB_MAX];
         for (k = 0; k < MOB_MAX; k++) was[k] = s.mob[k].health;
@@ -8230,10 +8230,10 @@ static void test_night184(void)
     memset(s.mob, 0, sizeof(s.mob));
     /* 6. the Frost Construct: built, throws at a monster, leaves snow; melts in hot land */
     sim_init(&s, 0);
-    s.creative = 1; s.time = 1000; s.health = 100; s.rules[RULE_MONSTERS] = 0;
-    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-6) + 2048;
+    s.creative = 1; s.time = 1000; s.who[0].health = 100; s.rules[RULE_MONSTERS] = 0;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(-6) + 2048;
     world_set(w, 0, 101, 0, B_SNOW); world_set(w, 0, 102, 0, B_SNOW); world_set(w, 0, 103, 0, B_PUMPKIN);
-    built = mob_frost_build(w, &s, 0, 103, 0) && world_get(w, 0, 101, 0) == B_AIR && world_get(w, 0, 103, 0) == B_AIR;
+    built = mob_frost_build(w, &s, &s.who[0], 0, 103, 0) && world_get(w, 0, 101, 0) == B_AIR && world_get(w, 0, 103, 0) == B_AIR;
     for (i = 0, k = -1; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_FROST) k = i;
     built = built && k >= 0;
     put_mob(&s, 5, MOB_ZOMBIE, 100, FXI(6) + 2048, FXI(101), FXI(0) + 2048);
@@ -8266,7 +8266,7 @@ static void test_night184(void)
             fill(w2);
             sim_init(&d, 0);
             d.creative = 1; d.time = 1000; d.rules[RULE_MONSTERS] = 0;
-            d.pl.x = FXI(dx) + 2048; d.pl.y = FXI(101); d.pl.z = FXI(dz - 4) + 2048;
+            d.who[0].pl.x = FXI(dx) + 2048; d.who[0].pl.y = FXI(101); d.who[0].pl.z = FXI(dz - 4) + 2048;
             put_mob(&d, 0, MOB_FROST, 40, FXI(dx) + 2048, FXI(101), FXI(dz) + 2048);
             for (i = 0; i < 400 && d.mob[0].health; i++) { sim_step(w2, &d, &in); d.time = 1000; }
             melt = !d.mob[0].health || d.mob[0].kind != MOB_FROST;
@@ -8279,7 +8279,7 @@ static void test_night184(void)
     sim_init(&s, 0);
     sim_set_difficulty(&s, DIFF_NORMAL);
     s.creative = 1;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048;
     for (i = 0; i < 8000; i++) {
         uint8_t was[MOB_MAX];
         in.yaw = (uint16_t)(i / 100 * 9000);
@@ -8291,8 +8291,8 @@ static void test_night184(void)
             int64_t ddx, ddz, d2, dot;
             if (was[k] || !q->health || q->kind == MOB_BAT) continue;
             born++;
-            ddx = fx_floor(q->b.x) - fx_floor(s.pl.x); ddz = fx_floor(q->b.z) - fx_floor(s.pl.z); d2 = ddx * ddx + ddz * ddz;
-            dot = (int64_t)fx_sin(s.pl.yaw) * ddx + (int64_t)fx_cos(s.pl.yaw) * ddz;
+            ddx = fx_floor(q->b.x) - fx_floor(s.who[0].pl.x); ddz = fx_floor(q->b.z) - fx_floor(s.who[0].pl.z); d2 = ddx * ddx + ddz * ddz;
+            dot = (int64_t)fx_sin(s.who[0].pl.yaw) * ddx + (int64_t)fx_cos(s.who[0].pl.yaw) * ddz;
             if (rules_monster(q->kind) && dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) seen++;
             if (rules_monster(q->kind) && (world_light(w, fx_floor(q->b.x), fx_floor(q->b.y) + 2, fx_floor(q->b.z)) >> 4) == 15 && d2 < 24 * 24) near_open++;
         }
@@ -8498,7 +8498,7 @@ static void test_ents19(void)
     memset(&in, 0, sizeof(in));
     sim_init(&a, 1);
     a.time = 1000;
-    a.pl.x = FXI(0) + 2048; a.pl.y = FXI(y); a.pl.z = FXI(0) + 2048;
+    a.who[0].pl.x = FXI(0) + 2048; a.who[0].pl.y = FXI(y); a.who[0].pl.z = FXI(0) + 2048;
     a.ent[0].kind = ENT_FURNACE; a.ent[0].x = 3; a.ent[0].y = (int16_t)y; a.ent[0].z = 3;
     a.ent[0].s[FURN_IN].item = B_IRON_ORE; a.ent[0].s[FURN_IN].count = 20;
     a.ent[0].s[FURN_FUEL].item = I_COAL; a.ent[0].s[FURN_FUEL].count = 2;
@@ -8556,9 +8556,9 @@ static void test_goon184(void)
     int t, first = -1, na = 0, nb = 0, k;
     sim_init(&a, 0);
     sim_set_difficulty(&a, DIFF_NORMAL);
-    a.time = 13000; a.health = 100; a.food = 100;
-    a.pl.x = FXI(0) + 2048; a.pl.y = FXI(gen_surface(13, GEN_VERSION, 0, 0) + 1); a.pl.z = FXI(0) + 2048;
-    a.inv.s[0].item = B_DIRT; a.inv.s[0].count = 64; a.inv.s[1].item = I_IRON_PICK; a.inv.s[1].count = 1;
+    a.time = 13000; a.who[0].health = 100; a.who[0].food = 100;
+    a.who[0].pl.x = FXI(0) + 2048; a.who[0].pl.y = FXI(gen_surface(13, GEN_VERSION, 0, 0) + 1); a.who[0].pl.z = FXI(0) + 2048;
+    a.who[0].inv.s[0].item = B_DIRT; a.who[0].inv.s[0].count = 64; a.who[0].inv.s[1].item = I_IRON_PICK; a.who[0].inv.s[1].count = 1;
     b = a;
     for (t = 0; t < 600; t++) { goon_in(&in, t); sim_step(wa, &a, &in); sim_step(wb, &b, &in); }
     for (k = 0, na = 0; k < MOB_MAX; k++) if (a.mob[k].health && ++na == 2) break;   /* a gap among the creatures' slots, as one gone leaves */
@@ -8574,21 +8574,21 @@ static void test_goon184(void)
         CHECK(same, "1.8.4: a save keeps each creature in its own slot, so new ones take the same free slots after it");
     }
     b = sv.sim;                                         /* what Studio-X's tape keeps for itself: */
-    b.ticks = a.ticks; b.pl.vx = a.pl.vx; b.pl.vy = a.pl.vy; b.pl.vz = a.pl.vz; b.pl.on_ground = a.pl.on_ground; b.pl.flying = a.pl.flying;
-    b.pl.in_water = a.pl.in_water; b.break_wait = a.break_wait; b.place_wait = a.place_wait; b.sprinting = a.sprinting;
+    b.ticks = a.ticks; b.who[0].pl.vx = a.who[0].pl.vx; b.who[0].pl.vy = a.who[0].pl.vy; b.who[0].pl.vz = a.who[0].pl.vz; b.who[0].pl.on_ground = a.who[0].pl.on_ground; b.who[0].pl.flying = a.who[0].pl.flying;
+    b.who[0].pl.in_water = a.who[0].pl.in_water; b.who[0].break_wait = a.who[0].break_wait; b.who[0].place_wait = a.who[0].place_wait; b.who[0].sprinting = a.who[0].sprinting;
     for (t = 600; t < 3600 && first < 0; t++) {
         goon_in(&in, t);
         if (t % 600 == 0 && t > 600) {                  /* and again every half minute */
             CHECK(save_checkpoint(&sv, wb, &b) && save_open(&sv, TS_DIR "_goon"), "1.8.4: saved again");
             {
                 Sim c = sv.sim;
-                c.ticks = b.ticks; c.pl.vx = b.pl.vx; c.pl.vy = b.pl.vy; c.pl.vz = b.pl.vz; c.pl.on_ground = b.pl.on_ground; c.pl.flying = b.pl.flying;
-                c.pl.in_water = b.pl.in_water; c.break_wait = b.break_wait; c.place_wait = b.place_wait; c.sprinting = b.sprinting;
+                c.ticks = b.ticks; c.who[0].pl.vx = b.who[0].pl.vx; c.who[0].pl.vy = b.who[0].pl.vy; c.who[0].pl.vz = b.who[0].pl.vz; c.who[0].pl.on_ground = b.who[0].pl.on_ground; c.who[0].pl.flying = b.who[0].pl.flying;
+                c.who[0].pl.in_water = b.who[0].pl.in_water; c.who[0].break_wait = b.who[0].break_wait; c.who[0].place_wait = b.who[0].place_wait; c.who[0].sprinting = b.who[0].sprinting;
                 b = c;
             }
         }
         sim_step(wa, &a, &in); sim_step(wb, &b, &in);
-        if (a.pl.x != b.pl.x || a.pl.y != b.pl.y || a.pl.z != b.pl.z || a.health != b.health || a.food != b.food || a.tired != b.tired || a.rng != b.rng) first = t;
+        if (a.who[0].pl.x != b.who[0].pl.x || a.who[0].pl.y != b.who[0].pl.y || a.who[0].pl.z != b.who[0].pl.z || a.who[0].health != b.who[0].health || a.who[0].food != b.who[0].food || a.who[0].tired != b.who[0].tired || a.rng != b.rng) first = t;
         {                                               /* and every creature, wherever its slot */
             int p, q, same = 1;
             for (p = 0; p < MOB_MAX; p++) if (a.mob[p].health) {
@@ -8609,7 +8609,7 @@ static void test_goon184(void)
     }
     for (k = 0; k < MOB_MAX; k++) { na += a.mob[k].health != 0; nb += b.mob[k].health != 0; }
     if (first >= 0) printf("  1.8.4: from a save, the game first went another way at tick %d: rng %08X %08X, health %d %d, food %d %d, tired %d %d, creatures %d %d\n",
-                           first, (unsigned)a.rng, (unsigned)b.rng, a.health, b.health, a.food, b.food, a.tired, b.tired, na, nb);
+                           first, (unsigned)a.rng, (unsigned)b.rng, a.who[0].health, b.who[0].health, a.who[0].food, b.who[0].food, a.who[0].tired, b.who[0].tired, na, nb);
     CHECK(first < 0, "1.8.4: the game goes on from a save as it would have without one");
     free(wa); free(wb);
 }
@@ -8627,20 +8627,20 @@ static void test_rest182(void)
     fill(w);
     for (z = -12; z < 12; z++) for (x = -12; x < 12; x++) { world_set(w, x, 100, z, B_GRASS); for (y = 101; y < 110; y++) world_set(w, x, y, z, B_AIR); }
     fill(w);
-    s.pl.x = FXI(0) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048; s.health = 100; s.food = 100; s.time = 1000;
+    s.who[0].pl.x = FXI(0) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048; s.who[0].health = 100; s.who[0].food = 100; s.time = 1000;
     sim_step(w, &s, &in);
     world_set(w, 3, 101, 3, B_CAMPFIRE);
-    home_campfire(w, &s, 3, 101, 3, 0);
-    set = s.has_bed && s.spawn_fire && s.bed_x == 3 && s.say == SAY_SPAWN_SET;
+    home_campfire(w, &s, &s.who[0], 3, 101, 3, 0);
+    set = s.who[0].has_bed && s.who[0].spawn_fire && s.who[0].bed_x == 3 && s.who[0].say == SAY_SPAWN_SET;
     world_set(w, 4, 101, 3, (bid_t)liquid_state(LIQ_WATER, 1));
     sim_set_block(w, &s, 4, 102, 3, B_WATER);          /* a spring above it runs down beside the fire */
     step_n(w, &s, &in, 40);
-    out = world_get(w, 3, 101, 3) == B_CAMPFIRE_OUT && s.has_bed && s.spawn_fire;
+    out = world_get(w, 3, 101, 3) == B_CAMPFIRE_OUT && s.who[0].has_bed && s.who[0].spawn_fire;
     world_set(w, 4, 102, 3, B_AIR);
     for (y = 101; y < 103; y++) world_set(w, 4, y, 3, B_AIR);
-    s.health = 0;
+    s.who[0].health = 0;
     step_n(w, &s, &in, 3);
-    back = s.health && fx_floor(s.pl.x) >= 2 && fx_floor(s.pl.x) <= 4 && fx_floor(s.pl.z) >= 2 && fx_floor(s.pl.z) <= 4;
+    back = s.who[0].health && fx_floor(s.who[0].pl.x) >= 2 && fx_floor(s.who[0].pl.x) <= 4 && fx_floor(s.who[0].pl.z) >= 2 && fx_floor(s.who[0].pl.z) <= 4;
     printf("  1.8.2: campfire spawn %d, put out by water and still the spawn %d, back to life beside it %d\n", set, out, back);
     CHECK(set && out && back, "1.8.2: a campfire is the spawn, and stays it when water puts it out");
     /* a stone room, a torch, a door: safe */
@@ -8652,32 +8652,32 @@ static void test_rest182(void)
     world_set(w, -6, 101, -7, (bid_t)state_with(B_BED, "facing=south,part=foot"));
     world_set(w, -6, 101, -6, (bid_t)state_with(B_BED, "facing=south,part=head"));
     fill(w);
-    s.pl.x = FXI(-6) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(-5) + 2048; s.time = 15000;
-    home_sleep(w, &s, -6, 101, -7);
-    home_sleep(w, &s, -6, 101, -7);
-    safe = s.sleeping && s.say == SAY_SLEEP_SAFE && !s.ambush && home_room_closed(w, -6, 102, -7);
-    s.sleeping = 0;
+    s.who[0].pl.x = FXI(-6) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(-5) + 2048; s.time = 15000;
+    home_sleep(w, &s, &s.who[0], -6, 101, -7);
+    home_sleep(w, &s, &s.who[0], -6, 101, -7);
+    safe = s.who[0].sleeping && s.who[0].say == SAY_SLEEP_SAFE && !s.who[0].ambush && home_room_closed(w, -6, 102, -7);
+    s.who[0].sleeping = 0;
     world_set(w, -6, 101, -4, B_AIR); world_set(w, -6, 102, -4, B_AIR);   /* the doorway open to the field: not closed */
     safe = safe && !home_room_closed(w, -6, 102, -7);
     /* out in the open: one in ten */
     world_set(w, 6, 101, -6, (bid_t)state_with(B_BED, "facing=south,part=foot"));
     world_set(w, 6, 101, -5, (bid_t)state_with(B_BED, "facing=south,part=head"));
     s.time = 15000;
-    home_sleep(w, &s, 6, 101, -6);
+    home_sleep(w, &s, &s.who[0], 6, 101, -6);
     for (k = 0; k < 400; k++) {
-        s.time = 15000; s.sleeping = 0; s.ambush = 0;
-        home_sleep(w, &s, 6, 101, -6);
-        amb += s.ambush;
+        s.time = 15000; s.who[0].sleeping = 0; s.who[0].ambush = 0;
+        home_sleep(w, &s, &s.who[0], 6, 101, -6);
+        amb += s.who[0].ambush;
     }
-    s.sleeping = 0; s.ambush = 1; s.time = 15000; s.health = 5; s.food = 50;   /* too hungry to heal */
-    home_sleep(w, &s, 6, 101, -6);
-    s.ambush = 1;
+    s.who[0].sleeping = 0; s.who[0].ambush = 1; s.time = 15000; s.who[0].health = 5; s.who[0].food = 50;   /* too hungry to heal */
+    home_sleep(w, &s, &s.who[0], 6, 101, -6);
+    s.who[0].ambush = 1;
     memset(s.mob, 0, sizeof(s.mob));
     step_n(w, &s, &in, SLEEP_TICKS + 2);
-    soft = s.soft_hit > 0 && s.health == 5;
-    for (k = 0; k < MOB_MAX; k++) if (s.mob[k].health) s.mob[k].b.x = s.pl.x + 1024, s.mob[k].b.z = s.pl.z;
-    for (k = 0; k < 200 && s.soft_hit; k++) sim_step(w, &s, &in);   /* until its first hit lands */
-    soft = soft && s.health == 5;
+    soft = s.who[0].soft_hit > 0 && s.who[0].health == 5;
+    for (k = 0; k < MOB_MAX; k++) if (s.mob[k].health) s.mob[k].b.x = s.who[0].pl.x + 1024, s.mob[k].b.z = s.who[0].pl.z;
+    for (k = 0; k < 200 && s.who[0].soft_hit; k++) sim_step(w, &s, &in);   /* until its first hit lands */
+    soft = soft && s.who[0].health == 5;
     printf("  1.8.2: a closed lit room sleeps safe %d; out in the open %d of 400 nights woke to something; its hit can't kill %d\n", safe, amb, soft);
     CHECK(safe && amb > 20 && amb < 70 && soft, "1.8.2: safe inside, one night in ten outside, and the wake-up hit can't kill");
     free(w);
@@ -8704,14 +8704,14 @@ static void test_catchup182(void)
         }
         for (z = 0; z < 16; z++) for (x = 136; x < 152; x++) { world_set(w, x, 100, z, B_GRASS); for (y = 101; y < 116; y++) world_set(w, x, y, z, B_AIR); }
         fill(w);
-        s.pl.x = FXI(56) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.time = 0; s.health = 100; s.food = 100;
+        s.who[0].pl.x = FXI(56) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.time = 0; s.who[0].health = 100; s.who[0].food = 100;
         sim_step(w, &s, &in);
-        if (run == 0) { int k; for (k = 0; k < DAY_TICKS; k++) { s.pl.x = FXI(56) + 2048; s.pl.y = FXI(101); s.pl.vy = 0; s.food = 100; sim_step(w, &s, &in); } }
+        if (run == 0) { int k; for (k = 0; k < DAY_TICKS; k++) { s.who[0].pl.x = FXI(56) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.vy = 0; s.who[0].food = 100; sim_step(w, &s, &in); } }
         else {
-            s.pl.x = FXI(144) + 2048; s.pl.z = FXI(8) + 2048;   /* away, nine columns east */
+            s.who[0].pl.x = FXI(144) + 2048; s.who[0].pl.z = FXI(8) + 2048;   /* away, nine columns east */
             sim_step(w, &s, &in);
             s.time += DAY_TICKS;
-            s.pl.x = FXI(56) + 2048; s.pl.y = FXI(101); s.pl.vy = 0;
+            s.who[0].pl.x = FXI(56) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.vy = 0;
             sim_step(w, &s, &in);
         }
         for (z = 0; z < 16; z++) for (x = 48; x < 64; x++) if (!((x + z) & 1)) {
@@ -8744,15 +8744,15 @@ static void test_herds181(void)
             world_set_center(w, floor_shift(x, 4), floor_shift(z, 4));
             world_set_eye(w, gen_surface(4242, 10, x, z));
             fill(w);
-            s.pl.x = FXI(x) + 2048; s.pl.z = FXI(z) + 2048; s.pl.y = FXI(gen_surface(4242, 10, x, z) + 1);
-            s.pl.vx = s.pl.vy = s.pl.vz = 0; s.pl.yaw = 16384;   /* looking east, the way it walks */
-            s.health = 100; s.food = 100; s.time = 1000;
+            s.who[0].pl.x = FXI(x) + 2048; s.who[0].pl.z = FXI(z) + 2048; s.who[0].pl.y = FXI(gen_surface(4242, 10, x, z) + 1);
+            s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0; s.who[0].pl.yaw = 16384;   /* looking east, the way it walks */
+            s.who[0].health = 100; s.who[0].food = 100; s.time = 1000;
             for (i = 0; i < 20; i++) {
                 int before[MOB_MAX], m;
                 for (m = 0; m < MOB_MAX; m++) before[m] = s.mob[m].health != 0;
                 sim_step(w, &s, &in);
                 for (m = 0; m < MOB_MAX; m++) if (!before[m] && s.mob[m].health) {
-                    int64_t dx = fx_floor(s.mob[m].b.x) - fx_floor(s.pl.x), dz = fx_floor(s.mob[m].b.z) - fx_floor(s.pl.z);
+                    int64_t dx = fx_floor(s.mob[m].b.x) - fx_floor(s.who[0].pl.x), dz = fx_floor(s.mob[m].b.z) - fx_floor(s.who[0].pl.z);
                     animals[run]++;
                     if (dx * dx + dz * dz < 20 * 20) near++;
                 }
@@ -8883,15 +8883,15 @@ static int places_opens(World *w, Sim *s, int32_t x, int y, int32_t z)   /* stan
         SimIn in;
         uint32_t ev;
         memset(&in, 0, sizeof(in));
-        s->creative = 1; s->pl.flying = 1; s->open = OPEN_NONE;
-        s->pl.x = FXI(x + AX[i]) + 2048; s->pl.z = FXI(z + AZ[i]) + 2048; s->pl.y = FXI(y + dy - 1);
-        s->pl.vx = s->pl.vy = s->pl.vz = 0; s->fall_top = s->pl.y;
+        s->creative = 1; s->who[0].pl.flying = 1; s->who[0].open = OPEN_NONE;
+        s->who[0].pl.x = FXI(x + AX[i]) + 2048; s->who[0].pl.z = FXI(z + AZ[i]) + 2048; s->who[0].pl.y = FXI(y + dy - 1);
+        s->who[0].pl.vx = s->who[0].pl.vy = s->who[0].pl.vz = 0; s->who[0].fall_top = s->who[0].pl.y;
         if (!aim_at(w, s, &in, x, y, z)) continue;
         in.press = SIM_PLACE;
         ev = sim_step(w, s, &in);
         if (!(ev & SIM_EV_OPEN_CHEST)) continue;
-        for (i = 0; i < CHEST_N; i++) n += sim_slot(s, SLOT_C + i)->count > 0;
-        s->open = OPEN_NONE;
+        for (i = 0; i < CHEST_N; i++) n += sim_slot(s, s->who, SLOT_C + i)->count > 0;
+        s->who[0].open = OPEN_NONE;
         return n;
     }
     return -1;
@@ -9042,7 +9042,7 @@ static void test_places198(void)
                     if (n > in_dun[d.style]) in_dun[d.style] = n;
                 }
                 for (i = 0; i < d.nchest; i++) { chests++; opened += places_opens(w, &s, d.chest[i][0], (int)d.chest[i][1], d.chest[i][2]) > 3; }
-                s.pl.x = FXI(d.x) + 2048; s.pl.z = FXI(d.z) + 2048; s.pl.y = FXI(d.y + 1); s.pl.flying = 1; s.pl.vx = s.pl.vy = s.pl.vz = 0;
+                s.who[0].pl.x = FXI(d.x) + 2048; s.who[0].pl.z = FXI(d.z) + 2048; s.who[0].pl.y = FXI(d.y + 1); s.who[0].pl.flying = 1; s.who[0].pl.vx = s.who[0].pl.vy = s.who[0].pl.vz = 0;
                 memset(&in, 0, sizeof(in));
                 for (k = 0; k < 2000 && !spawner_mobs(&s); k++) sim_step(w, &s, &in);
                 cages += spawner_mobs(&s) > 0;
@@ -9183,7 +9183,7 @@ static void test_terrain12(void)
             world_set_eye(w, SEA_OF(12));
             fill(w);
             sim_init(&v, 1);
-            v.pl.x = FXI(X) + FXI(12); v.pl.y = FXI(SEA_OF(12) + 20); v.pl.z = FXI(Z) + 2048; v.pl.flying = 1; v.creative = 1;
+            v.who[0].pl.x = FXI(X) + FXI(12); v.who[0].pl.y = FXI(SEA_OF(12) + 20); v.who[0].pl.z = FXI(Z) + 2048; v.who[0].pl.flying = 1; v.creative = 1;
             q = mob_add(&v, MOB_SQUID, X, SEA_OF(12) - 3, Z); b = mob_add(&v, MOB_BOAT, X, SEA_OF(12), Z);
             for (k = 0; k < 600; k++) sim_step(w, &v, &in);
             squid += q->health > 0 && q->kind == MOB_SQUID && q->b.in_water == LIQ_WATER;
@@ -9408,11 +9408,11 @@ static void test_terrain163(void)
                 world_set(w, x, y, z, y == Y - 1 ? B_STONE : B_AIR);
             world_set(w, X, Y, 4, (bid_t)state_with(B_BED, "facing=south,part=foot"));
             world_set(w, X, Y, 5, (bid_t)state_with(B_BED, "facing=south,part=head"));
-            s.has_bed = 1; s.bed_x = X; s.bed_y = Y; s.bed_z = 4;
-            home_wake(w, &s);
-            ok &= s.has_bed && s.pl.y == FXI(Y);
+            s.who[0].has_bed = 1; s.who[0].bed_x = X; s.who[0].bed_y = Y; s.who[0].bed_z = 4;
+            home_wake(w, &s, &s.who[0]);
+            ok &= s.who[0].has_bed && s.who[0].pl.y == FXI(Y);
             sim_pack(&s, buf); sim_unpack(&t, buf);
-            ok &= t.bed_y == Y;
+            ok &= t.who[0].bed_y == Y;
         }
         CHECK(ok, "1.6.3: a home at y 0, -1 and -90 works, and is kept");
         world_set(w, 1, -95, 1, B_GLASS); world_set(w, 1, 287, 1, B_GLASS);
@@ -9540,49 +9540,49 @@ static void test_woods15(void)
     for (i = 0; i < 2; i++) { int32_t x, y, z; for (z = -6; z < 24; z++) for (x = -6; x < 24; x++) for (y = 106; y < 140; y++) world_set(w, x, y, z, 0); }
     sim_init(&s, 0);
     s.time = 1000;
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048;
     memset(&in, 0, sizeof(in));
     step_n(w, &s, &in, 2);
     /* a jungle sapling alone: a small tree; four in a square: the giant; four with no room: nothing, the saplings stay */
     world_set(w, 0, 100, 0, B_DIRT);
     sim_set_block(w, &s, 0, 101, 0, B_JUNGLE_SAPLING);
-    s.pl.x = FXI(2) + 2048; s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(2) + 2048; s.who[0].pl.z = FXI(2) + 2048;
     use_on(w, &s, &in, I_BONE_MEAL, 0, 101, 0);
     small = logs_in(w, B_JUNGLE_LOG, -2, -2, 2, 2);
     for (i = 0; i < 4; i++) { world_set(w, 14 + (i & 1), 100, 18 + (i >> 1), B_DIRT); sim_set_block(w, &s, 14 + (i & 1), 101, 18 + (i >> 1), B_JUNGLE_SAPLING); }
-    s.pl.x = FXI(14) + 2048; s.pl.z = FXI(14) + 2048;
+    s.who[0].pl.x = FXI(14) + 2048; s.who[0].pl.z = FXI(14) + 2048;
     use_on(w, &s, &in, I_BONE_MEAL, 14, 101, 18);
     giant = logs_in(w, B_JUNGLE_LOG, 9, 13, 20, 23);
     for (i = 0; i < 4; i++) { world_set(w, 2 + (i & 1), 100, 16 + (i >> 1), B_DIRT); sim_set_block(w, &s, 2 + (i & 1), 101, 16 + (i >> 1), B_DARK_OAK_SAPLING);
                               world_set(w, 2 + (i & 1), 104, 16 + (i >> 1), B_STONE); }
-    s.pl.x = FXI(4) + 2048; s.pl.z = FXI(13) + 2048;
+    s.who[0].pl.x = FXI(4) + 2048; s.who[0].pl.z = FXI(13) + 2048;
     use_on(w, &s, &in, I_BONE_MEAL, 2, 101, 16);
     for (i = 0, kept = 0; i < 4; i++) kept += world_get(w, 2 + (i & 1), 101, 16 + (i >> 1)) == B_DARK_OAK_SAPLING;
     printf("  woods 1.5: small jungle %d logs, giant %d, saplings kept under a roof %d of 4\n", small, giant, kept);
     CHECK(small >= 5 && small <= 10 && giant >= 4 * 17 && kept == 4, "1.5: a jungle sapling grows a small tree, four the giant; with no room nothing grows and the saplings stay");
 
     /* an axe through a wild tree's bottom log fells it, every log at the stump; logs the player put down are never taken */
-    s.pl.x = FXI(2) + 2048; s.pl.z = FXI(2) + 2048;
+    s.who[0].pl.x = FXI(2) + 2048; s.who[0].pl.z = FXI(2) + 2048;
     n = small;
     memset(s.drop, 0, sizeof(s.drop));
-    s.inv.s[0].item = I_IRON_SAW; s.inv.s[0].count = 1; s.inv.s[0].used = 0; in.sel = 0;
+    s.who[0].inv.s[0].item = I_IRON_SAW; s.who[0].inv.s[0].count = 1; s.who[0].inv.s[0].used = 0; in.sel = 0;
     dig_out(w, &s, &in, 0, 101, 0);
     step_n(w, &s, &in, 4);
     felled = n - logs_in(w, B_JUNGLE_LOG, -2, -2, 2, 2);
     sim_set_block(w, &s, 6, 101, 6, (bid_t)state_with(B_LOG, "axis=y,placed=true"));
     sim_set_block(w, &s, 6, 102, 6, (bid_t)state_with(B_LOG, "axis=y,placed=true"));
     for (i = 0; i < 9; i++) sim_set_block(w, &s, 5 + i % 3, 103, 5 + i / 3, B_LEAVES);
-    s.inv.s[0].item = I_IRON_SAW; s.inv.s[0].count = 1; in.sel = 0;
+    s.who[0].inv.s[0].item = I_IRON_SAW; s.who[0].inv.s[0].count = 1; in.sel = 0;
     dig_out(w, &s, &in, 6, 101, 6);
     kept_placed = state_base(world_get(w, 6, 102, 6)) == B_LOG;
-    printf("  woods 1.5: felled %d of %d logs, %d jungle logs picked up or lying, the axe used %d\n", felled, n, count_item(&s, B_JUNGLE_LOG), s.inv.s[0].used);
+    printf("  woods 1.5: felled %d of %d logs, %d jungle logs picked up or lying, the axe used %d\n", felled, n, count_item(&s, B_JUNGLE_LOG), s.who[0].inv.s[0].used);
     CHECK(felled == n && count_item(&s, B_JUNGLE_LOG) == n && kept_placed, "1.5: an axe fells a wild tree whole, the logs at the stump; placed logs come down one by one");
 
     /* a vine only grows straight down, 12 at most */
     for (i = 0; i < 16; i++) world_set(w, 18, 101 + i, 2, B_STONE);
     for (i = 0; i < 11; i++) sim_set_block(w, &s, 18, 118 - i, 3, (bid_t)state_with(B_VINE, "facing=south"));   /* one short of the most */
     for (i = 0; i < 18; i++) world_set(w, 18, 100 - i, 3, B_AIR);
-    s.pl.x = FXI(14) + 2048; s.pl.z = FXI(4) + 2048;
+    s.who[0].pl.x = FXI(14) + 2048; s.who[0].pl.z = FXI(4) + 2048;
     for (i = 0, n = 0; i < 200; i++) { step_n(w, &s, &in, 500); for (n = 0, r = 80; r < 130; r++) n += state_base(world_get(w, 18, r, 3)) == B_VINE; if (n > 12) break; }
     for (r = 90, vine_ok = n <= 12; r < 130; r++) {
         vine_ok &= state_base(world_get(w, 17, r, 3)) != B_VINE && state_base(world_get(w, 19, r, 3)) != B_VINE && state_base(world_get(w, 18, r, 4)) != B_VINE;
@@ -9592,7 +9592,7 @@ static void test_woods15(void)
 
     /* a chest boat keeps its things, and leaves boat, chest and things when broken */
     for (i = 0; i < 9; i++) world_set(w, 4 + i % 3, 100, 6 + i / 3, B_WATER);
-    s.pl.x = FXI(5) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(3) + 2048;
+    s.who[0].pl.x = FXI(5) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(3) + 2048;
     use_on(w, &s, &in, I_JUNGLE_CHEST_BOAT, 5, 99, 7);
     boat_ok = 0;
     for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_BOAT && s.mob[i].extra == (8 | WOOD_JUNGLE)) {
@@ -9610,7 +9610,7 @@ static void test_woods15(void)
         int parked, back = 0, gone;
         uint32_t k0 = w->park.n, k;
         memset(s.mob, 0, sizeof(s.mob));
-        s.pl.x = FXI(4) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048;
+        s.who[0].pl.x = FXI(4) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048;
         cow = mob_add(&s, MOB_COW, 11, 101, 15);
         zom = mob_add(&s, MOB_ZOMBIE, 2, 101, 20);
         step_n(w, &s, &in, 5);
@@ -9764,22 +9764,22 @@ static void test_tall123(void)
     world_reset(w, 9, NULL);
     world_set_center(w, 100, 0);
     fill(w);
-    s.pl.x = FXI(1600); s.pl.y = FXI(110); s.pl.z = FXI(8); s.pl.vx = FXI(1);
+    s.who[0].pl.x = FXI(1600); s.who[0].pl.y = FXI(110); s.who[0].pl.z = FXI(8); s.who[0].pl.vx = FXI(1);
     ev = sim_step(w, &s, &in);
-    CHECK((ev & SIM_EV_EDGE) && fx_floor(s.pl.x) == 1499 && s.pl.vx <= 0, "past a Limited world's edge, the player is held inside it");
-    s.pl.x = FXI(1400);
+    CHECK((ev & SIM_EV_EDGE) && fx_floor(s.who[0].pl.x) == 1499 && s.who[0].pl.vx <= 0, "past a Limited world's edge, the player is held inside it");
+    s.who[0].pl.x = FXI(1400);
     CHECK(!(sim_step(w, &s, &in) & SIM_EV_EDGE), "and inside it, free");
     world_set_center(w, (NETHER_MID + 500) >> 4, 0);
     fill(w);
     for (i = 360; i <= 510; i++) { int y; world_set(w, NETHER_MID + i, 59, -8, B_STONE); for (y = 60; y < 63; y++) world_set(w, NETHER_MID + i, y, -8, B_AIR); }
-    s.health = 100;
-    s.pl.x = FXI(NETHER_MID + 500); s.pl.y = FXI(60); s.pl.z = FXI(-8) + 2048;
-    s.fall_top = s.pl.y;
+    s.who[0].health = 100;
+    s.who[0].pl.x = FXI(NETHER_MID + 500); s.who[0].pl.y = FXI(60); s.who[0].pl.z = FXI(-8) + 2048;
+    s.who[0].fall_top = s.who[0].pl.y;
     ev = sim_step(w, &s, &in);
-    if (!(ev & SIM_EV_EDGE) || fx_floor(s.pl.x) != NETHER_MID + 374) printf("  ashlands: ev %08X x %d\n", (unsigned)ev, (int)(fx_floor(s.pl.x) - NETHER_MID));
-    CHECK((ev & SIM_EV_EDGE) && fx_floor(s.pl.x) == NETHER_MID + 374, "in its Ashlands, at a quarter of it");
+    if (!(ev & SIM_EV_EDGE) || fx_floor(s.who[0].pl.x) != NETHER_MID + 374) printf("  ashlands: ev %08X x %d\n", (unsigned)ev, (int)(fx_floor(s.who[0].pl.x) - NETHER_MID));
+    CHECK((ev & SIM_EV_EDGE) && fx_floor(s.who[0].pl.x) == NETHER_MID + 374, "in its Ashlands, at a quarter of it");
     s.limited = 0;
-    s.pl.x = FXI(NETHER_MID + 500);
+    s.who[0].pl.x = FXI(NETHER_MID + 500);
     CHECK(!(sim_step(w, &s, &in) & SIM_EV_EDGE), "an Unlimited world's Ashlands go on");
     free(w);
     printf("1.2.3 tall storage, regions and edges ok\n");
@@ -9836,26 +9836,26 @@ static void test_bars198(void)
     fill(w);
     for (i = 0; i < 24 * 24; i++) world_set(w, i % 24 - 4, 100, i / 24 - 4, B_STONE);
     sim_init(&s, 0);
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     s.time = 1000;
     step_n(w, &s, &in, 2);
 
     /* healing: a point at a time and evenly, as fast as half a heart every 4 seconds was */
-    s.health = 40; s.food = 100; s.tired = 0;
-    for (i = 0, up = 0, most = 0; i < 320; i++) { was = s.health; sim_step(w, &s, &in); if (s.health - was > most) most = s.health - was; }
-    up = s.health - 40;
+    s.who[0].health = 40; s.who[0].food = 100; s.who[0].tired = 0;
+    for (i = 0, up = 0, most = 0; i < 320; i++) { was = s.who[0].health; sim_step(w, &s, &in); if (s.who[0].health - was > most) most = s.who[0].health - was; }
+    up = s.who[0].health - 40;
     even = most == 1;
-    s.health = 50; s.food = 80;
+    s.who[0].health = 50; s.who[0].food = 80;
     step_n(w, &s, &in, 200);
-    CHECK(up == 20 && even && s.health == 50, "1.9.8: 16 seconds heal 20, a point at a time; too hungry, nothing");
+    CHECK(up == 20 && even && s.who[0].health == 50, "1.9.8: 16 seconds heal 20, a point at a time; too hungry, nothing");
     /* a fall, by its height in quarters of a block: 5 a block past 3 */
     for (i = 0, ok = 1; i < (int)(sizeof(FALL) / sizeof(FALL[0])); i++) ok &= rules_fall(FALL[i].quarters * 1024) == FALL[i].hurt;
     CHECK(ok, "1.9.8: a fall hurts 5 a block past 3, and smoothly in between");
     /* a hit through armor half worn: the bar goes down with the wear, and the cut with it */
-    s.armor[1].item = I_DIAMOND_CHEST; s.armor[1].count = 1; s.armor[1].used = (uint16_t)(item_info(I_DIAMOND_CHEST)->uses / 2);
-    k = sim_armor(&s); s.armor_carry = 0; s.health = 100; sim_hurt(&s, 50, HURT_MOB + MOB_ZOMBIE);
-    CHECK(k == 20 && s.health == 58, "1.9.8: a chestplate at half its wear guards 20 of 100");   /* 50 x 105 / 125 */
-    memset(s.armor, 0, sizeof(s.armor));
+    s.who[0].armor[1].item = I_DIAMOND_CHEST; s.who[0].armor[1].count = 1; s.who[0].armor[1].used = (uint16_t)(item_info(I_DIAMOND_CHEST)->uses / 2);
+    k = sim_armor(&s.who[0]); s.who[0].armor_carry = 0; s.who[0].health = 100; sim_hurt(&s, &s.who[0], 50, HURT_MOB + MOB_ZOMBIE);
+    CHECK(k == 20 && s.who[0].health == 58, "1.9.8: a chestplate at half its wear guards 20 of 100");   /* 50 x 105 / 125 */
+    memset(s.who[0].armor, 0, sizeof(s.who[0].armor));
     /* what a zombie, a skeleton's arrow and a Vampire take */
     {
         static const struct { const char *name; int health, hit; } R[] = {
@@ -9883,19 +9883,19 @@ static void test_bars198(void)
     /* the night races past: evenly over the 5 seconds, ending at sunrise; packed half way it goes on the same */
     world_set(w, 8, 101, 4, (bid_t)state_with(B_BED, "facing=south,part=foot"));
     world_set(w, 8, 101, 5, (bid_t)state_with(B_BED, "facing=south,part=head"));
-    s.time = 13000; s.health = s.food = 100;
+    s.time = 13000; s.who[0].health = s.who[0].food = 100;
     memset(s.mob, 0, sizeof(s.mob));
-    home_sleep(w, &s, 8, 101, 4);
-    home_sleep(w, &s, 8, 101, 4);
-    s.ambush = 0;
+    home_sleep(w, &s, &s.who[0], 8, 101, 4);
+    home_sleep(w, &s, &s.who[0], 8, 101, 4);
+    s.who[0].ambush = 0;
     t0 = s.time;
-    for (ticks = 0, step_lo = ~0u, step_hi = 0, ev = 0, ok = s.sleeping; ticks < SLEEP_TICKS + 5 && !(ev & SIM_EV_SLEPT); ticks++) {
+    for (ticks = 0, step_lo = ~0u, step_hi = 0, ev = 0, ok = s.who[0].sleeping; ticks < SLEEP_TICKS + 5 && !(ev & SIM_EV_SLEPT); ticks++) {
         last = s.time;
         memset(s.mob, 0, sizeof(s.mob));
         ev = sim_step(w, &s, &in);
         if (s.time - last < step_lo) step_lo = s.time - last;
         if (s.time - last > step_hi) step_hi = s.time - last;
-        if (ticks == 40) { sim_pack(&s, buf); sim_unpack(&t, buf); ok &= t.sleep_from == t0 && sim_digest(&t) == sim_digest(&s); }
+        if (ticks == 40) { sim_pack(&s, buf); sim_unpack(&t, buf); ok &= t.who[0].sleep_from == t0 && sim_digest(&t) == sim_digest(&s); }
     }
     printf("  1.9.8 sleep: %d ticks from %u, %u to %u of the night a tick, up at %u\n", ticks, (unsigned)t0, (unsigned)step_lo, (unsigned)step_hi, (unsigned)s.time);
     CHECK(ok && (ev & SIM_EV_SLEPT) && ticks <= SLEEP_TICKS && s.time / DAY_TICKS == 1 && s.time % DAY_TICKS < 3
@@ -9903,16 +9903,16 @@ static void test_bars198(void)
     /* hurt half way: awake, and the time that passed stays passed */
     s.time = DAY_TICKS + 13000;
     memset(s.mob, 0, sizeof(s.mob));
-    home_sleep(w, &s, 8, 101, 4);
-    s.ambush = 0;
+    home_sleep(w, &s, &s.who[0], 8, 101, 4);
+    s.who[0].ambush = 0;
     for (i = 0; i < 50; i++) { memset(s.mob, 0, sizeof(s.mob)); sim_step(w, &s, &in); }
-    s.sleep_from = DAY_TICKS + 13000;
-    foot = s.sleeping;
+    s.who[0].sleep_from = DAY_TICKS + 13000;
+    foot = s.who[0].sleeping;
     world_set(w, 8, 101, 3, B_AIR);
-    s.burn = 20;                                        /* it hurts on the next whole second alight */
-    for (i = 0; i < 25 && s.sleeping; i++) { memset(s.mob, 0, sizeof(s.mob)); sim_step(w, &s, &in); }
-    CHECK(foot && !s.sleeping && s.time > DAY_TICKS + 17000 && s.time < 2 * DAY_TICKS - 1000, "1.9.8: woken half way, it is the middle of the night");
-    s.burn = 0;
+    s.who[0].burn = 20;                                        /* it hurts on the next whole second alight */
+    for (i = 0; i < 25 && s.who[0].sleeping; i++) { memset(s.mob, 0, sizeof(s.mob)); sim_step(w, &s, &in); }
+    CHECK(foot && !s.who[0].sleeping && s.time > DAY_TICKS + 17000 && s.time < 2 * DAY_TICKS - 1000, "1.9.8: woken half way, it is the middle of the night");
+    s.who[0].burn = 0;
 
     /* the Molten Realm: a bed is a bed there too. It sets the spawn, sleeps, and you come back to life beside it */
     world_set_center(w, (NETHER_MID + 8) >> 4, 0);
@@ -9920,28 +9920,28 @@ static void test_bars198(void)
     for (i = 0; i < 15 * 15 * 6; i++) world_set(w, NETHER_MID + 1 + i % 15, 60 + i / 225, 1 + (i / 15) % 15, i < 225 ? B_NETHERRACK : B_AIR);
     fill(w);
     sim_init(&t, 0);
-    t.pl.x = FXI(NETHER_MID + 8) + 2048; t.pl.y = FXI(61); t.pl.z = FXI(4) + 2048; t.fall_top = t.pl.y;
+    t.who[0].pl.x = FXI(NETHER_MID + 8) + 2048; t.who[0].pl.y = FXI(61); t.who[0].pl.z = FXI(4) + 2048; t.who[0].fall_top = t.who[0].pl.y;
     t.time = 15000;
     step_n(w, &t, &in, 2);
     sim_set_block(w, &t, NETHER_MID + 8, 61, 8, (bid_t)state_with(B_BED, "facing=south,part=foot"));
     sim_set_block(w, &t, NETHER_MID + 8, 61, 9, (bid_t)state_with(B_BED, "facing=south,part=head"));
     memset(t.mob, 0, sizeof(t.mob));
-    ev = home_sleep(w, &t, NETHER_MID + 8, 61, 9);
-    ok = !ev && t.has_bed && t.bed_x == NETHER_MID + 8 && t.bed_z == 8 && t.health == 100;
-    for (i = 0, k = 0; i < 60; i++) { t.sleeping = 0; t.ambush = 0; home_sleep(w, &t, NETHER_MID + 8, 61, 9); k += t.ambush; }
-    ok &= t.sleeping && !k;
+    ev = home_sleep(w, &t, &t.who[0], NETHER_MID + 8, 61, 9);
+    ok = !ev && t.who[0].has_bed && t.who[0].bed_x == NETHER_MID + 8 && t.who[0].bed_z == 8 && t.who[0].health == 100;
+    for (i = 0, k = 0; i < 60; i++) { t.who[0].sleeping = 0; t.who[0].ambush = 0; home_sleep(w, &t, &t.who[0], NETHER_MID + 8, 61, 9); k += t.who[0].ambush; }
+    ok &= t.who[0].sleeping && !k;
     for (i = 0; i < SLEEP_TICKS + 2; i++) { memset(t.mob, 0, sizeof(t.mob)); sim_step(w, &t, &in); }
-    ok &= !t.sleeping && t.time / DAY_TICKS == 1;
+    ok &= !t.who[0].sleeping && t.time / DAY_TICKS == 1;
     CHECK(ok && state_base(world_get(w, NETHER_MID + 8, 61, 8)) == B_BED, "1.9.8: a bed in the Molten Realm sets the spawn and sleeps, and doesn't blow up");
-    t.health = 0;
+    t.who[0].health = 0;
     ev = sim_step(w, &t, &in);
     step_n(w, &t, &in, 2);
-    CHECK((ev & SIM_EV_DIED) && t.has_bed && IN_NETHER(fx_floor(t.pl.x)) && fx_floor(t.pl.x) >= NETHER_MID + 7 && fx_floor(t.pl.x) <= NETHER_MID + 9,
+    CHECK((ev & SIM_EV_DIED) && t.who[0].has_bed && IN_NETHER(fx_floor(t.who[0].pl.x)) && fx_floor(t.who[0].pl.x) >= NETHER_MID + 7 && fx_floor(t.who[0].pl.x) <= NETHER_MID + 9,
           "1.9.8: and you come back to life beside it");
     {
         int32_t cx = 0, cz = 0;                         /* a compass on the surface never points at a home in another realm */
-        t.pl.x = FXI(8); t.spawn_x = 5; t.spawn_z = 6;
-        CHECK(sim_compass(&t, &cx, &cz) && cx == 5 && cz == 6, "1.9.8: a compass keeps to its own realm");
+        t.who[0].pl.x = FXI(8); t.spawn_x = 5; t.spawn_z = 6;
+        CHECK(sim_compass(&t, &t.who[0], &cx, &cz) && cx == 5 && cz == 6, "1.9.8: a compass keeps to its own realm");
     }
     CHECK(!strcmp(realm_name(realm_of(0)), "Surface Realm") && !strcmp(realm_name(realm_of(NETHER_MID)), "Molten Realm")
           && !strcmp(realm_name(REALM_OUTER), "Outer Realm"), "1.9.8: the three realms' names");
@@ -10163,16 +10163,16 @@ static void test_gear198(void)
 
     /* a wooden pickaxe gets copper, not iron; copper gets iron; tungsten gets diamond */
     sim_init(&s, 0); s.time = 1000; memset(&in, 0, sizeof(in));
-    s.pl.x = FXI(8) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(5) + 2048; s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(5) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     {
         static const struct { item_t tool; bid_t ore; item_t gives; int got; } DIG[] = {
             { I_WOOD_PICK, B_COPPER_ORE, I_RAW_COPPER, 1 }, { I_WOOD_PICK, B_IRON_ORE, I_RAW_IRON, 0 }, { I_COPPER_PICK, B_IRON_ORE, I_RAW_IRON, 1 },
             { I_COPPER_PICK, B_TUNGSTEN_ORE, I_RAW_TUNGSTEN, 0 }, { I_IRON_PICK, B_TUNGSTEN_ORE, I_RAW_TUNGSTEN, 1 }, { I_IRON_PICK, B_DIAMOND_ORE, I_DIAMOND, 0 },
             { I_TUNGSTEN_PICK, B_DIAMOND_ORE, I_DIAMOND, 1 }, { I_IRON_PICK, B_RUBY_ORE, I_RUBY, 1 } };
         for (n = 0, ok = 1; n < 8; n++) {
-            memset(s.drop, 0, sizeof(s.drop)); memset(&s.inv, 0, sizeof(s.inv)); memset(s.mob, 0, sizeof(s.mob));
-            s.inv.s[0].item = DIG[n].tool; s.inv.s[0].count = 1;
-            s.pl.x = FXI(8) + 2048; s.pl.z = FXI(5) + 2048;
+            memset(s.drop, 0, sizeof(s.drop)); memset(&s.who[0].inv, 0, sizeof(s.who[0].inv)); memset(s.mob, 0, sizeof(s.mob));
+            s.who[0].inv.s[0].item = DIG[n].tool; s.who[0].inv.s[0].count = 1;
+            s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(5) + 2048;
             world_set(w, 8, 101, 7, DIG[n].ore);
             for (i = 0; i < 1500 && world_get(w, 8, 101, 7) != B_AIR; i++) dig_out(w, &s, &in, 8, 101, 7);
             k = count_item(&s, DIG[n].gives);
@@ -10185,8 +10185,8 @@ static void test_gear198(void)
     CHECK(SWORD_HURT + SWORD_STEP * TIER_WOOD == 20 && SWORD_HURT + SWORD_STEP * TIER_DIAMOND == 40, "1.9.8: swords hit for 20 to 40");
 
     /* the shovel: rough ground, tilling, a path, and a campfire put out */
-    memset(s.drop, 0, sizeof(s.drop)); memset(&s.inv, 0, sizeof(s.inv));
-    s.ach_n = 0;
+    memset(s.drop, 0, sizeof(s.drop)); memset(&s.who[0].inv, 0, sizeof(s.who[0].inv));
+    s.who[0].ach_n = 0;
     world_set(w, 7, 100, 6, B_COARSE_DIRT);
     use_on(w, &s, &in, I_WOOD_SHOVEL, 7, 100, 6); ok = world_get(w, 7, 100, 6) == B_DIRT;
     use_on(w, &s, &in, I_WOOD_SHOVEL, 7, 100, 6); ok &= state_base(world_get(w, 7, 100, 6)) == B_FARMLAND;
@@ -10195,9 +10195,9 @@ static void test_gear198(void)
     in.down = 0;
     CHECK(ok, "1.9.8: a shovel loosens, tills, and sneaking makes a path");
     world_set(w, 7, 100, 6, B_STONE); world_set(w, 7, 101, 6, B_CAMPFIRE);
-    s.has_bed = 0;
+    s.who[0].has_bed = 0;
     use_on(w, &s, &in, I_COPPER_SHOVEL, 7, 101, 6);
-    CHECK(world_get(w, 7, 101, 6) == B_CAMPFIRE_OUT && !s.has_bed, "1.9.8: a shovel puts a campfire out");
+    CHECK(world_get(w, 7, 101, 6) == B_CAMPFIRE_OUT && !s.who[0].has_bed, "1.9.8: a shovel puts a campfire out");
     world_set(w, 7, 101, 6, B_AIR);
 
     /* shears cut ripe wheat and cocoa and leave them planted; unripe wheat is left alone */
@@ -10213,30 +10213,30 @@ static void test_gear198(void)
 
     /* armor: 20 a material, clothes and the crown */
     for (m = 0, ok = 1; m < 6; m++) {
-        for (i = 0; i < ARMOR_N; i++) { s.armor[i].item = (item_t)(I_LEATHER_HELMET + m * 4 + i); s.armor[i].count = 1; s.armor[i].used = 0; ok &= recipe_of(s.armor[i].item) >= 0; }
-        if (sim_armor(&s) != m * 20) { ok = 0; printf("  set %d guards %d\n", m, sim_armor(&s)); }
-        s.health = 100; s.armor_carry = 0; sim_hurt(&s, 50, HURT_MOB + MOB_ZOMBIE);
-        ok &= s.health == 100 - 50 * (125 - m * 20) / 125 && (m ? s.armor[1].used > 0 : !s.armor[1].used);
+        for (i = 0; i < ARMOR_N; i++) { s.who[0].armor[i].item = (item_t)(I_LEATHER_HELMET + m * 4 + i); s.who[0].armor[i].count = 1; s.who[0].armor[i].used = 0; ok &= recipe_of(s.who[0].armor[i].item) >= 0; }
+        if (sim_armor(&s.who[0]) != m * 20) { ok = 0; printf("  set %d guards %d\n", m, sim_armor(&s.who[0])); }
+        s.who[0].health = 100; s.who[0].armor_carry = 0; sim_hurt(&s, &s.who[0], 50, HURT_MOB + MOB_ZOMBIE);
+        ok &= s.who[0].health == 100 - 50 * (125 - m * 20) / 125 && (m ? s.who[0].armor[1].used > 0 : !s.who[0].armor[1].used);
     }
     CHECK(ok, "1.9.8: leather guards nothing and never wears; wood to diamond guard 20 to 100");
-    memset(s.armor, 0, sizeof(s.armor));
-    s.armor[0].item = I_GOLD_CROWN; s.armor[0].count = 1;
-    CHECK(sim_armor(&s) == 3 && recipe_of(I_GOLD_CROWN) >= 0, "1.9.8: a gold crown guards as a wooden helmet does");
+    memset(s.who[0].armor, 0, sizeof(s.who[0].armor));
+    s.who[0].armor[0].item = I_GOLD_CROWN; s.who[0].armor[0].count = 1;
+    CHECK(sim_armor(&s.who[0]) == 3 && recipe_of(I_GOLD_CROWN) >= 0, "1.9.8: a gold crown guards as a wooden helmet does");
     for (i = 0; i < item_info(I_COPPER_CHEST)->uses; i++) {
         Slot c;
         c.item = I_COPPER_CHEST; c.count = 1; c.pad = 0; c.used = (uint16_t)i;
         if (copper_stage(&c) != stages) { stages++; ok &= copper_stage(&c) == stages; }
     }
     CHECK(ok && stages == 3, "1.9.8: copper armor turns green in three steps as it wears");
-    memset(s.armor, 0, sizeof(s.armor));
+    memset(s.who[0].armor, 0, sizeof(s.who[0].armor));
 
     /* a flare goes up, hangs, burns out, and takes one from the stack */
-    memset(&s.inv, 0, sizeof(s.inv)); memset(s.arrow, 0, sizeof(s.arrow));
-    s.inv.s[0].item = I_FLARE; s.inv.s[0].count = 2;
-    s.pl.pitch = 0; in.pitch = 0; in.sel = 0; in.press = SIM_PLACE;
+    memset(&s.who[0].inv, 0, sizeof(s.who[0].inv)); memset(s.arrow, 0, sizeof(s.arrow));
+    s.who[0].inv.s[0].item = I_FLARE; s.who[0].inv.s[0].count = 2;
+    s.who[0].pl.pitch = 0; in.pitch = 0; in.sel = 0; in.press = SIM_PLACE;
     ev = (int)sim_step(w, &s, &in); in.press = 0;
     for (i = 0, k = -1; i < ARROW_MAX; i++) if (s.arrow[i].age && s.arrow[i].from == ARROW_FLARE) k = i;
-    ok = (ev & SIM_EV_SHOT) && k >= 0 && s.inv.s[0].count == 1;
+    ok = (ev & SIM_EV_SHOT) && k >= 0 && s.who[0].inv.s[0].count == 1;
     if (k >= 0) {
         for (i = 0; i < 100; i++) { memset(s.mob, 0, sizeof(s.mob)); sim_step(w, &s, &in); }
         n = fx_floor(s.arrow[k].y) - 101;
@@ -10372,7 +10372,7 @@ static void test_own198(void)
     /* the Ghost: a second's wail, one slow flame that hurts once and breaks nothing */
     sim_init(&s, 0);
     s.time = 1000; s.rules[RULE_MONSTERS] = 0;
-    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.who[0].pl.x = FXI(-3) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     put_mob(&s, 0, MOB_GHAST, 50, FXI(-3) + 2048, FXI(104), FXI(12));
     CHECK(mob_width(&s.mob[0]) * 2 < FX_ONE && mob_height(&s.mob[0]) == FXI(2), "a Ghost is 1 x 2");
     for (i = -8; i < 8; i++) for (k = -8; k < 8; k++) high += world_get(w, i, 100, k) == B_AIR;
@@ -10380,20 +10380,20 @@ static void test_own198(void)
         sim_step(w, &s, &in);
         if (wail < 0 && GHOST_WAILS(&s.mob[0])) { wail = i; skin_look(&s.mob[0], &l); skin_pixels(l.skin, px); CHECK(l.p[l.n - 1].b.pad == 3, "the flame shows in its hands as it wails"); }
         for (k = 0; k < ARROW_MAX; k++) if (flame < 0 && s.arrow[k].age) flame = i;
-        if (s.health < 100) hit = i;
+        if (s.who[0].health < 100) hit = i;
     }
     CHECK(wail >= 0 && flame - wail == GHOST_WAIL && hit > flame + 10, "it wails a second, and its flame is slow");
-    CHECK(s.health == 100 - FLAME_HURT && !s.burn && s.last_hurt == HURT_MOB + MOB_GHAST, "a soul flame hurts once and sets nobody alight");
+    CHECK(s.who[0].health == 100 - FLAME_HURT && !s.who[0].burn && s.who[0].last_hurt == HURT_MOB + MOB_GHAST, "a soul flame hurts once and sets nobody alight");
     for (i = -8; i < 8; i++) for (k = -8; k < 8; k++) high -= world_get(w, i, 100, k) == B_AIR;
     CHECK(!high, "and breaks no blocks");
     CHECK(!strcmp(sim_death_text(HURT_MOB + MOB_GHAST), "A Ghost's soul flame got you") && !strcmp(mob_name(MOB_PIGMAN), "Revenant Raider"), "their names");
-    s.health = 100;
-    for (i = 0; i < 400; i++) { s.health = 100; sim_step(w, &s, &in); }
-    CHECK(s.mob[0].health && s.mob[0].b.y < s.pl.y + FXI(2) && s.mob[0].b.z - s.pl.z < FXI(GHOST_NEAR + 2), "it comes near and low enough for a sword");
+    s.who[0].health = 100;
+    for (i = 0; i < 400; i++) { s.who[0].health = 100; sim_step(w, &s, &in); }
+    CHECK(s.mob[0].health && s.mob[0].b.y < s.who[0].pl.y + FXI(2) && s.mob[0].b.z - s.who[0].pl.z < FXI(GHOST_NEAR + 2), "it comes near and low enough for a sword");
     /* a hit breaks the wail */
     s.mob[0].cool = 0; s.mob[0].hurt = 0;
-    for (i = 0; i < 300 && !(s.mob[0].timer == 10); i++) { s.health = 100; sim_step(w, &s, &in); }
-    s.mob[0].b.x = s.pl.x; s.mob[0].b.y = s.pl.y; s.mob[0].b.z = s.pl.z + FXI(2);
+    for (i = 0; i < 300 && !(s.mob[0].timer == 10); i++) { s.who[0].health = 100; sim_step(w, &s, &in); }
+    s.mob[0].b.x = s.who[0].pl.x; s.mob[0].b.y = s.who[0].pl.y; s.mob[0].b.z = s.who[0].pl.z + FXI(2);
     memset(s.arrow, 0, sizeof(s.arrow));
     in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
     CHECK(s.mob[0].health == 50 - HAND_HURT && !GHOST_WAILS(&s.mob[0]) && s.mob[0].cool, "a hit breaks its wail");
@@ -10401,7 +10401,7 @@ static void test_own198(void)
     /* behind a wall you are safe */
     sim_init(&s, 0);
     s.time = 1000; s.rules[RULE_MONSTERS] = 0;
-    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.who[0].pl.x = FXI(-3) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     put_mob(&s, 0, MOB_GHAST, 50, FXI(-3) + 2048, FXI(101), FXI(6));
     for (i = 0; i < 100 && !GHOST_WAILS(&s.mob[0]); i++) sim_step(w, &s, &in);
     for (i = -9; i < 4; i++) for (k = 101; k < 108; k++) world_set(w, i, k, 3, B_STONE);
@@ -10411,30 +10411,30 @@ static void test_own198(void)
     /* the Raider: lets you be, lifts its arm before a blow, and misses if you step back */
     sim_init(&s, 0);
     s.time = 1000; s.rules[RULE_MONSTERS] = 0;
-    s.pl.x = FXI(-3) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(0) + 2048;
+    s.who[0].pl.x = FXI(-3) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(0) + 2048;
     put_mob(&s, 0, MOB_PIGMAN, 100, FXI(-3) + 2048, FXI(101), FXI(2));
     put_mob(&s, 1, MOB_PIGMAN, 100, FXI(3), FXI(101), FXI(6));
     put_mob(&s, 2, MOB_PIGMAN, 100, FXI(3), FXI(101), FXI(6 + RAIDER_CALL));
-    for (i = 0; i < 100; i++) { s.mob[0].b.x = s.pl.x; s.mob[0].b.z = s.pl.z + FXI(2); s.mob[1].b.z = FXI(6); s.mob[2].b.z = FXI(6 + RAIDER_CALL); sim_step(w, &s, &in); }
-    CHECK(s.health == 100 && !(s.mob[0].flags & MF_ANGRY), "a Raider lets you be");
+    for (i = 0; i < 100; i++) { s.mob[0].b.x = s.who[0].pl.x; s.mob[0].b.z = s.who[0].pl.z + FXI(2); s.mob[1].b.z = FXI(6); s.mob[2].b.z = FXI(6 + RAIDER_CALL); sim_step(w, &s, &in); }
+    CHECK(s.who[0].health == 100 && !(s.mob[0].flags & MF_ANGRY), "a Raider lets you be");
     in.press = SIM_BREAK; sim_step(w, &s, &in); in.press = 0;
     CHECK((s.mob[0].flags & MF_ANGRY) && (s.mob[1].flags & MF_ANGRY) && !(s.mob[2].flags & MF_ANGRY), "hit one and those near join in, not the far one");
     memset(&s.mob[1], 0, sizeof(Mob) * 2);
-    for (i = 0; i < 200 && s.health == 100; i++) { sim_step(w, &s, &in); if (up < 0 && RAIDER_LIFTS(&s.mob[0])) { up = i; skin_look(&s.mob[0], &l); } }
-    CHECK(up >= 0 && i - 1 - up == RAIDER_SWING && s.health == 100 - 20, "its arm is up half a second before the blow");
-    s.health = 100; s.pl.vx = s.pl.vz = 0;
+    for (i = 0; i < 200 && s.who[0].health == 100; i++) { sim_step(w, &s, &in); if (up < 0 && RAIDER_LIFTS(&s.mob[0])) { up = i; skin_look(&s.mob[0], &l); } }
+    CHECK(up >= 0 && i - 1 - up == RAIDER_SWING && s.who[0].health == 100 - 20, "its arm is up half a second before the blow");
+    s.who[0].health = 100; s.who[0].pl.vx = s.who[0].pl.vz = 0;
     for (i = 0; i < 200 && miss < 0; i++) {
         sim_step(w, &s, &in);
-        if (RAIDER_LIFTS(&s.mob[0])) s.pl.z = s.mob[0].b.z - FXI(2) - 1024;   /* a step back */
+        if (RAIDER_LIFTS(&s.mob[0])) s.who[0].pl.z = s.mob[0].b.z - FXI(2) - 1024;   /* a step back */
         if (RAIDER_OPEN(&s.mob[0])) miss = i;
     }
-    CHECK(miss >= 0 && s.health == 100, "step back and it misses");
+    CHECK(miss >= 0 && s.who[0].health == 100, "step back and it misses");
     s.mob[0].health = 100; s.mob[0].hurt = 0;
-    CHECK(mob_attack(w, &s, &(uint32_t){ 0 }) && s.mob[0].health == 100 - 2 * HAND_HURT, "off balance, a hit counts double");
-    s.pl.z = FXI(-6); s.pl.x = FXI(-6);
+    CHECK(mob_attack(w, &s, &s.who[0], &(uint32_t){ 0 }) && s.mob[0].health == 100 - 2 * HAND_HURT, "off balance, a hit counts double");
+    s.who[0].pl.z = FXI(-6); s.who[0].pl.x = FXI(-6);
     for (i = -14; i < 8; i++) for (k = 101; k < 105; k++) world_set(w, i, k, -3, B_STONE);
     for (i = 0; i < RAIDER_FORGET + 40 && calm < 0; i++) {
-        s.mob[0].b.x = FXI(-3); s.mob[0].b.z = FXI(5); s.health = 100;
+        s.mob[0].b.x = FXI(-3); s.mob[0].b.z = FXI(5); s.who[0].health = 100;
         sim_step(w, &s, &in);
         if (!(s.mob[0].flags & MF_ANGRY)) calm = i;
     }
@@ -10451,7 +10451,7 @@ static void known_floor(World *w, Sim *s, SimIn *in)     /* a stone floor at y 1
     sim_init(s, 0);
     s->time = 1000;
     memset(in, 0, sizeof(*in));
-    s->pl.x = FXI(8) + 2048; s->pl.y = FXI(101); s->pl.z = FXI(8) + 2048; s->fall_top = s->pl.y;
+    s->who[0].pl.x = FXI(8) + 2048; s->who[0].pl.y = FXI(101); s->who[0].pl.z = FXI(8) + 2048; s->who[0].fall_top = s->who[0].pl.y;
 }
 static uint32_t known_step(World *w, Sim *s, const SimIn *in, int n)   /* with no creatures about */
 {
@@ -10474,9 +10474,9 @@ static void test_known198(void)
         for (k = 0; k < 2; k++) {
             known_floor(w, &s, &in);
             world_set(w, 8, 101, 8, k ? B_POWDER_SNOW : B_WATER);
-            s.pl.y = FXI(108 + n) + 137 * n; s.fall_top = s.pl.y;
-            for (i = 0; i < 90; i++) { s.nticks = 0; known_step(w, &s, &in, 1); if (s.health < 100) ok = 0; }
-            if (s.pl.y >= FXI(102)) ok = 0;
+            s.who[0].pl.y = FXI(108 + n) + 137 * n; s.who[0].fall_top = s.who[0].pl.y;
+            for (i = 0; i < 90; i++) { s.nticks = 0; known_step(w, &s, &in, 1); if (s.who[0].health < 100) ok = 0; }
+            if (s.who[0].pl.y >= FXI(102)) ok = 0;
         }
         known_floor(w, &s, &in);
         world_set(w, 12, 101, 12, B_WATER);
@@ -10486,9 +10486,9 @@ static void test_known198(void)
     }
     CHECK(ok, "1.9.8: a fall into water or powder snow a block deep never hurts, from any height");
     known_floor(w, &s, &in);
-    s.pl.y = FXI(111); s.fall_top = s.pl.y;
+    s.who[0].pl.y = FXI(111); s.who[0].fall_top = s.who[0].pl.y;
     known_step(w, &s, &in, 60);
-    CHECK(s.health < 100, "1.9.8: the same fall onto stone does");
+    CHECK(s.who[0].health < 100, "1.9.8: the same fall onto stone does");
 
     /* a door shut on you, or a tree or sand come down on you: you can walk out of it, though not on into the next wall */
     for (n = 0, ok = 1; n < 12; n++) {
@@ -10498,18 +10498,18 @@ static void test_known198(void)
         known_floor(w, &s, &in);
         if (wall) for (i = 0; i < 25; i++) if (i % 5 == 0 || i % 5 == 4 || i < 5 || i >= 20) for (k = 101; k < 104; k++) world_set(w, 6 + i % 5, k, 6 + i / 5, B_STONE);
         if (what == 0) for (k = 0; k < 2; k++) world_set(w, 8, 101 + k, 8, (bid_t)state_with(B_DOOR, k ? "facing=south,half=upper,open=true" : "facing=south,half=lower,open=true"));
-        s.pl.x = FXI(8) + 2300; s.pl.z = FXI(8) + 1300;
+        s.who[0].pl.x = FXI(8) + 2300; s.who[0].pl.z = FXI(8) + 1300;
         known_step(w, &s, &in, 2);
-        if (!player_box_free(w, s.pl.x, s.pl.y, s.pl.z)) ok = 0;
+        if (!player_box_free(w, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z)) ok = 0;
         if (what == 0) rs_door_set(w, &s, 8, 101, 8, 0, 0);
         else for (k = 0; k < 2; k++) world_set(w, 8, 101 + k, 8, what == 1 ? B_LOG : B_SAND);
-        if (player_box_free(w, s.pl.x, s.pl.y, s.pl.z)) ok = 0;
+        if (player_box_free(w, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z)) ok = 0;
         in.yaw = (uint16_t)(d * 16384); in.fwd = 1;
         known_step(w, &s, &in, 30);
-        far = D[d][0] ? (s.pl.x - FXI(8) - 2300) * D[d][0] : (s.pl.z - FXI(8) - 1300) * D[d][1];
-        if (far < FX_ONE || !player_box_free(w, s.pl.x, s.pl.y, s.pl.z) || s.pl.y != FXI(101)) ok = 0;
-        if (wall && (s.pl.x < FXI(7) || s.pl.x > FXI(10) || s.pl.z < FXI(7) || s.pl.z > FXI(10))) ok = 0;
-        if (!ok) { printf("  shut in: case %d went %d, at %d %d %d\n", n, (int)far, (int)s.pl.x, (int)s.pl.y, (int)s.pl.z); break; }
+        far = D[d][0] ? (s.who[0].pl.x - FXI(8) - 2300) * D[d][0] : (s.who[0].pl.z - FXI(8) - 1300) * D[d][1];
+        if (far < FX_ONE || !player_box_free(w, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z) || s.who[0].pl.y != FXI(101)) ok = 0;
+        if (wall && (s.who[0].pl.x < FXI(7) || s.who[0].pl.x > FXI(10) || s.who[0].pl.z < FXI(7) || s.who[0].pl.z > FXI(10))) ok = 0;
+        if (!ok) { printf("  shut in: case %d went %d, at %d %d %d\n", n, (int)far, (int)s.who[0].pl.x, (int)s.who[0].pl.y, (int)s.who[0].pl.z); break; }
     }
     CHECK(ok, "1.9.8: a door, a tree or sand that lands on you lets you walk out");
 
@@ -10522,17 +10522,17 @@ static void test_known198(void)
             known_floor(w, &s, &in);
             for (i = 0; i < 3; i++) for (k = 101; k < 104; k++) world_set(w, 7 + i, k, 11, B_STONE);
             world_set(w, 8, 101 + R[n].up, 10, R[n].in);
-            s.inv.s[0].item = B_DOOR; s.inv.s[0].count = 1; in.sel = 0;
+            s.who[0].inv.s[0].item = B_DOOR; s.who[0].inv.s[0].count = 1; in.sel = 0;
             for (i = -14000, k = 0; i < 4000 && !k; i += 50) {       /* aim at the lower part of the wall behind */
-                s.pl.yaw = 0; s.pl.pitch = (int16_t)i;
-                r = player_raycast(w, &s.pl);
+                s.who[0].pl.yaw = 0; s.who[0].pl.pitch = (int16_t)i;
+                r = player_raycast(w, &s.who[0].pl);
                 k = r.hit && r.z == 11 && r.py == 101 && r.pz == 10;
                 in.pitch = (int16_t)i;
             }
             if (!k) { printf("  door case %d: no aim\n", n); ok = 0; continue; }
             in.press = SIM_PLACE; known_step(w, &s, &in, 1); in.press = 0;
             k = state_base(world_get(w, 8, 101, 10)) == B_DOOR && state_base(world_get(w, 8, 102, 10)) == B_DOOR;
-            if (k != R[n].goes || s.inv.s[0].count != !k || (!k && world_get(w, 8, 101 + R[n].up, 10) != R[n].in)) { printf("  door case %d: %d\n", n, k); ok = 0; }
+            if (k != R[n].goes || s.who[0].inv.s[0].count != !k || (!k && world_get(w, 8, 101 + R[n].up, 10) != R[n].in)) { printf("  door case %d: %d\n", n, k); ok = 0; }
         }
         CHECK(ok, "1.9.8: a door never takes the place of a slab, a torch, a sign or a flower");
     }
@@ -10540,7 +10540,7 @@ static void test_known198(void)
     /* what three full chests held stays on the ground, kept through a save; what you left far off waits, unaged; with no
      * room left the far one goes, not the one at your feet */
     known_floor(w, &s, &in);
-    s.pl.x = FXI(-3) + 2048; s.pl.z = FXI(-3) + 2048;
+    s.who[0].pl.x = FXI(-3) + 2048; s.who[0].pl.z = FXI(-3) + 2048;
     known_step(w, &s, &in, 1);
     sim_drop_item(&s, FXI(300), FXI(80), FXI(300), I_DIAMOND, 1);
     for (i = 0; i < 81; i++) {
@@ -10570,7 +10570,7 @@ static void test_known198(void)
 
     /* an item buried by a block under a thick ceiling comes out beside it, not on the roof */
     known_floor(w, &s, &in);
-    s.pl.x = FXI(1) + 2048; s.pl.z = FXI(1) + 2048;
+    s.who[0].pl.x = FXI(1) + 2048; s.who[0].pl.z = FXI(1) + 2048;
     for (i = 0; i < 6; i++) for (k = 0; k < 9; k++) world_set(w, 7 + k % 3, 102 + i, 11 + k / 3, B_STONE);
     sim_drop_item(&s, FXI(8) + 3000, FXI(101), FXI(12) + 2048, I_STICK, 1);
     known_step(w, &s, &in, 15);
@@ -10597,22 +10597,22 @@ static void test_known198(void)
     /* another tool half way through a block: it starts over at its own speed */
     known_floor(w, &s, &in);
     world_set(w, 8, 102, 10, B_STONE);
-    s.inv.s[0].item = I_DIAMOND_PICK; s.inv.s[0].count = 1;
+    s.who[0].inv.s[0].item = I_DIAMOND_PICK; s.who[0].inv.s[0].count = 1;
     in.held = SIM_BREAK;
     known_step(w, &s, &in, 2);
     in.sel = 1;
     known_step(w, &s, &in, 20);
-    CHECK(world_get(w, 8, 102, 10) == B_STONE && s.dig_need > 30 && s.dig == 20, "1.9.8: a pickaxe's speed doesn't stay with an empty hand");
+    CHECK(world_get(w, 8, 102, 10) == B_STONE && s.who[0].dig_need > 30 && s.who[0].dig == 20, "1.9.8: a pickaxe's speed doesn't stay with an empty hand");
     in.held = 0;
 
     /* a house built over the world's spawn: back to life on top of what stands there, not inside it */
     known_floor(w, &s, &in);
     s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 8;
     for (k = 101; k < 106; k++) for (i = 0; i < 9; i++) world_set(w, 7 + i % 3, k, 7 + i / 3, B_STONE);
-    s.pl.x = FXI(2); s.pl.z = FXI(2);
-    s.health = 0;
+    s.who[0].pl.x = FXI(2); s.who[0].pl.z = FXI(2);
+    s.who[0].health = 0;
     known_step(w, &s, &in, 30);
-    CHECK(s.health == 100 && s.pl.y == FXI(106) && player_box_free(w, s.pl.x, s.pl.y, s.pl.z), "1.9.8: the spawn built over, you come back on top");
+    CHECK(s.who[0].health == 100 && s.who[0].pl.y == FXI(106) && player_box_free(w, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z), "1.9.8: the spawn built over, you come back on top");
 
     /* sugar cane below y 0 stops at three as well */
     {
@@ -10620,14 +10620,14 @@ static void test_known198(void)
         world_set_height(t, TALL_Y0, TALL_HEIGHT);
         fill(t);
         sim_init(&s, 0);
-        s.pl.x = FXI(8) + 2048; s.pl.y = FXI(-40); s.pl.z = FXI(8) + 2048; s.fall_top = s.pl.y;
+        s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(-40); s.who[0].pl.z = FXI(8) + 2048; s.who[0].fall_top = s.who[0].pl.y;
         memset(&in, 0, sizeof(in));
         world_set(t, 8, -41, 8, B_STONE);
         for (k = 0; k < 8; k++) for (i = 0; i < 9; i++) world_set(t, 7 + i % 3, -40 + k, 7 + i / 3, B_AIR);
         for (k = 0; k < 24; k++) world_set(t, 10, -40 + k, 8, k ? B_AIR : B_SAND);
         world_set(t, 11, -40, 8, B_WATER); world_set(t, 10, -41, 8, B_STONE); world_set(t, 11, -41, 8, B_STONE);
         for (k = 1; k < 4; k++) world_set(t, 10, -40 + k, 8, B_SUGAR_CANE);
-        for (i = 0; i < 40000 && world_get(t, 10, -36, 8) == B_AIR; i++) { s.nticks = 0; s.pl.y = FXI(-40); s.health = 100; s.food = 100; known_step(t, &s, &in, 1); }
+        for (i = 0; i < 40000 && world_get(t, 10, -36, 8) == B_AIR; i++) { s.nticks = 0; s.who[0].pl.y = FXI(-40); s.who[0].health = 100; s.who[0].food = 100; known_step(t, &s, &in, 1); }
         CHECK(world_get(t, 10, -36, 8) == B_AIR && world_get(t, 10, -37, 8) == B_SUGAR_CANE, "1.9.8: cane below y 0 stops at three");
         world_reset(t, 0, NULL);
         free(t);
@@ -10639,25 +10639,25 @@ static void test_known198(void)
         world_set(w, n == 2 ? 8 : 7, n == 2 ? 101 : 102, 8, B_STONE);
         world_set(w, n == 2 ? 8 : 6, n == 2 ? 100 : 102, 8, (bid_t)state_with(B_PISTON, n == 2 ? "facing=up,extended=false" : "facing=east,extended=false"));
         if (n == 1) for (k = 101; k < 104; k++) for (i = 0; i < 9; i++) world_set(w, 9 + i / 3, k, 7 + i % 3, B_STONE);
-        s.pl.x = n == 2 ? FXI(8) + 2048 : FXI(8) + 1300; if (n == 2) s.pl.y = FXI(102);
+        s.who[0].pl.x = n == 2 ? FXI(8) + 2048 : FXI(8) + 1300; if (n == 2) s.who[0].pl.y = FXI(102);
         known_step(w, &s, &in, 2);
         world_set(w, n == 2 ? 7 : 5, n == 2 ? 99 : 101, 8, B_STONE);
         sim_set_block(w, &s, n == 2 ? 7 : 5, n == 2 ? 100 : 102, 8, (bid_t)state_with(B_REDSTONE_TORCH, "facing=up,lit=true"));
         known_step(w, &s, &in, 6);
-        k = n == 2 ? s.pl.y == FXI(103) && world_get(w, 8, 102, 8) == B_STONE
-                   : world_get(w, 8, 102, 8) == B_STONE && (n ? s.pl.x <= FXI(9) - 1229 && s.pl.x > FXI(8) : s.pl.x == FXI(9) + 1229 && player_box_free(w, s.pl.x, s.pl.y, s.pl.z));
-        if (!k) { printf("  piston case %d: at %d %d, block %d\n", n, (int)s.pl.x, (int)s.pl.y, world_get(w, 8, 102, 8)); ok = 0; }
+        k = n == 2 ? s.who[0].pl.y == FXI(103) && world_get(w, 8, 102, 8) == B_STONE
+                   : world_get(w, 8, 102, 8) == B_STONE && (n ? s.who[0].pl.x <= FXI(9) - 1229 && s.who[0].pl.x > FXI(8) : s.who[0].pl.x == FXI(9) + 1229 && player_box_free(w, s.who[0].pl.x, s.who[0].pl.y, s.who[0].pl.z));
+        if (!k) { printf("  piston case %d: at %d %d, block %d\n", n, (int)s.who[0].pl.x, (int)s.who[0].pl.y, world_get(w, 8, 102, 8)); ok = 0; }
     }
     CHECK(ok, "1.9.8: a piston moves you out of its way, never into a wall");
 
     /* a portal that opens on a grave: everything in it lies on the ground, the armor too */
     known_floor(w, &s, &in);
-    s.inv.s[0].item = I_DIAMOND; s.inv.s[0].count = 5;
-    s.inv.s[INV_N - 1].item = I_GOLD_INGOT; s.inv.s[INV_N - 1].count = 7;
-    s.armor[1].item = I_IRON_CHEST; s.armor[1].count = 1;
-    ok = grave_make(w, &s) && s.has_grave;
-    sim_drop_ent(w, &s, s.grave_x, s.grave_y, s.grave_z);
-    CHECK(ok && !s.has_grave && !sim_ent(&s, s.grave_x, s.grave_y, s.grave_z) && count_item(&s, I_DIAMOND) == 5 && count_item(&s, I_GOLD_INGOT) == 7
+    s.who[0].inv.s[0].item = I_DIAMOND; s.who[0].inv.s[0].count = 5;
+    s.who[0].inv.s[INV_N - 1].item = I_GOLD_INGOT; s.who[0].inv.s[INV_N - 1].count = 7;
+    s.who[0].armor[1].item = I_IRON_CHEST; s.who[0].armor[1].count = 1;
+    ok = grave_make(w, &s, &s.who[0]) && s.who[0].has_grave;
+    sim_drop_ent(w, &s, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z);
+    CHECK(ok && !s.who[0].has_grave && !sim_ent(&s, s.who[0].grave_x, s.who[0].grave_y, s.who[0].grave_z) && count_item(&s, I_DIAMOND) == 5 && count_item(&s, I_GOLD_INGOT) == 7
           && count_item(&s, I_IRON_CHEST) == 1, "1.9.8: a grave in the way of a new portal gives up all it held");
 
     /* a button pressed just after something beside it changed stays in as long as any other */
@@ -10684,17 +10684,17 @@ static void test_known198(void)
     s.spawn_x = 8; s.spawn_y = 101; s.spawn_z = 8;
     world_set(w, 10, 101, 8, B_CHEST);
     s.ent[0].kind = ENT_CHEST; s.ent[0].x = 10; s.ent[0].y = 101; s.ent[0].z = 8; s.ent[0].s[3].item = I_APPLE; s.ent[0].s[3].count = 4;
-    s.pl.x = FXI(600); s.pl.y = FXI(110);
+    s.who[0].pl.x = FXI(600); s.who[0].pl.y = FXI(110);
     world_set_center(w, 600 >> 4, 0);
     fill(w);
-    s.creative = 1; s.pl.flying = 1;
+    s.creative = 1; s.who[0].pl.flying = 1;
     known_step(w, &s, &in, 12);
     ok = !sim_ent(&s, 10, 101, 8) && w->park.ent_n == 1;
     s.creative = 0;
     while (s.ticks % 10 != 9) known_step(w, &s, &in, 1);
-    s.health = 0;
+    s.who[0].health = 0;
     known_step(w, &s, &in, 1);
-    CHECK(ok && fx_floor(s.pl.x) == 8 && sim_ent(&s, 10, 101, 8) && sim_ent(&s, 10, 101, 8)->s[3].count == 4, "1.9.8: a chest where you come back is never empty");
+    CHECK(ok && fx_floor(s.who[0].pl.x) == 8 && sim_ent(&s, 10, 101, 8) && sim_ent(&s, 10, 101, 8)->s[3].count == 4, "1.9.8: a chest where you come back is never empty");
     world_set_center(w, 0, 0);
     fill(w);
 
@@ -10702,16 +10702,16 @@ static void test_known198(void)
     known_floor(w, &s, &in);
     for (i = 0; i < 9; i++) world_set(w, 7 + i % 3, 101 + i / 3, 10, B_STONE);
     in.pitch = -6000;
-    s.pl.pitch = in.pitch;
+    s.who[0].pl.pitch = in.pitch;
     {
-        RayHit r = player_raycast(w, &s.pl);
-        s.inv.s[0].item = I_BOAT; s.inv.s[0].count = 1;
+        RayHit r = player_raycast(w, &s.who[0].pl);
+        s.who[0].inv.s[0].item = I_BOAT; s.who[0].inv.s[0].count = 1;
         in.press = SIM_PLACE;
         memset(s.mob, 0, sizeof(s.mob));
         sim_step(w, &s, &in);
         in.press = 0;
         for (i = 0, k = 0; i < MOB_MAX; i++) k += s.mob[i].health && s.mob[i].kind == MOB_BOAT;
-        CHECK(r.hit && r.z == 10 && r.y == 101 && !k && s.inv.s[0].count == 1, "1.9.8: a boat never goes into a wall");
+        CHECK(r.hit && r.z == 10 && r.y == 101 && !k && s.who[0].inv.s[0].count == 1, "1.9.8: a boat never goes into a wall");
     }
 
     world_reset(w, 0, NULL);
@@ -10758,16 +10758,16 @@ static int isle_aim(World *w, Sim *s, int32_t x, int32_t y, int32_t z)      /* l
     int yaw, pitch;
     for (pitch = -14000; pitch <= 14000; pitch += 400) for (yaw = 0; yaw < 65536; yaw += 512) {
         RayHit r;
-        s->pl.yaw = (uint16_t)yaw; s->pl.pitch = (int16_t)pitch;
-        r = player_raycast(w, &s->pl);
+        s->who[0].pl.yaw = (uint16_t)yaw; s->who[0].pl.pitch = (int16_t)pitch;
+        r = player_raycast(w, &s->who[0].pl);
         if (r.hit && r.x == x && r.y == y && r.z == z) return 1;
     }
     return 0;
 }
 static void isle_at(World *w, Sim *s, int x, int y, int z)                 /* stand there: the map's own x and z */
 {
-    s->pl.x = FXI(x - 48) + 2048; s->pl.y = FXI(y); s->pl.z = FXI(z - 48) + 2048;
-    s->pl.vx = s->pl.vy = s->pl.vz = 0; s->fall_top = s->pl.y;
+    s->who[0].pl.x = FXI(x - 48) + 2048; s->who[0].pl.y = FXI(y); s->who[0].pl.z = FXI(z - 48) + 2048;
+    s->who[0].pl.vx = s->who[0].pl.vy = s->who[0].pl.vz = 0; s->who[0].fall_top = s->who[0].pl.y;
     world_set_center(w, floor_shift(x - 48, 4), floor_shift(z - 48, 4));
     world_set_eye(w, y);
     fill(w);
@@ -10779,28 +10779,28 @@ static int isle_walk(World *w, Sim *s, const uint8_t (*to)[3], int n)       /* w
     for (i = 0; i < n; i++) {
         int32_t tx = FXI(to[i][0] - 48) + 2048, tz = FXI(to[i][1] - 48) + 2048;
         for (t = 0; t < 400; t++) {
-            int32_t dx = tx - s->pl.x, dz = tz - s->pl.z, ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz, x, z;
+            int32_t dx = tx - s->who[0].pl.x, dz = tz - s->who[0].pl.z, ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz, x, z;
             int yaw, best = 0;
             int64_t top = INT64_MIN;
-            if (ax < 1000 && az < 1000 && s->pl.on_ground && (to[i][2] == fx_floor(s->pl.y + 100) || to[i][2] == fx_floor(s->pl.y + 2100))) break;
+            if (ax < 1000 && az < 1000 && s->who[0].pl.on_ground && (to[i][2] == fx_floor(s->who[0].pl.y + 100) || to[i][2] == fx_floor(s->who[0].pl.y + 2100))) break;
             for (yaw = 0; yaw < 65536; yaw += 1024) {   /* the way there: of 64, the one nearest to it */
                 int64_t d = (int64_t)dx * fx_sin((uint16_t)yaw) + (int64_t)dz * fx_cos((uint16_t)yaw);
                 if (d > top) { top = d; best = yaw; }
             }
             memset(&in, 0, sizeof(in));
             in.yaw = (uint16_t)best; in.fwd = (ax > 600 || az > 600) ? 1 : 0;
-            x = fx_floor(s->pl.x + (int32_t)((int64_t)fx_sin((uint16_t)best) * 700 / FX_ONE)); z = fx_floor(s->pl.z + (int32_t)((int64_t)fx_cos((uint16_t)best) * 700 / FX_ONE));
-            in.jump = s->pl.in_water || (s->pl.on_ground && (BLOCKS[world_get(w, fx_floor(s->pl.x + (int32_t)((int64_t)fx_sin((uint16_t)best) * 1900 / FX_ONE)), fx_floor(s->pl.y + 100), fx_floor(s->pl.z + (int32_t)((int64_t)fx_cos((uint16_t)best) * 1900 / FX_ONE)))].solid || !BLOCKS[world_get(w, x, fx_floor(s->pl.y + 100) - 1, z)].solid));
-            world_set_center(w, floor_shift(fx_floor(s->pl.x), 4), floor_shift(fx_floor(s->pl.z), 4)); fill(w);
+            x = fx_floor(s->who[0].pl.x + (int32_t)((int64_t)fx_sin((uint16_t)best) * 700 / FX_ONE)); z = fx_floor(s->who[0].pl.z + (int32_t)((int64_t)fx_cos((uint16_t)best) * 700 / FX_ONE));
+            in.jump = s->who[0].pl.in_water || (s->who[0].pl.on_ground && (BLOCKS[world_get(w, fx_floor(s->who[0].pl.x + (int32_t)((int64_t)fx_sin((uint16_t)best) * 1900 / FX_ONE)), fx_floor(s->who[0].pl.y + 100), fx_floor(s->who[0].pl.z + (int32_t)((int64_t)fx_cos((uint16_t)best) * 1900 / FX_ONE)))].solid || !BLOCKS[world_get(w, x, fx_floor(s->who[0].pl.y + 100) - 1, z)].solid));
+            world_set_center(w, floor_shift(fx_floor(s->who[0].pl.x), 4), floor_shift(fx_floor(s->who[0].pl.z), 4)); fill(w);
             sim_step(w, s, &in);
         }
-        if (t == 400) { printf("  stuck before %d, %d at %d.%02d, %d.%02d, %d.%02d\n", to[i][0], to[i][1], (int)fx_floor(s->pl.x) + 48, (int)(s->pl.x & 4095) * 100 / 4096, (int)fx_floor(s->pl.y), (int)(s->pl.y & 4095) * 100 / 4096, (int)fx_floor(s->pl.z) + 48, (int)(s->pl.z & 4095) * 100 / 4096); return 0; }
+        if (t == 400) { printf("  stuck before %d, %d at %d.%02d, %d.%02d, %d.%02d\n", to[i][0], to[i][1], (int)fx_floor(s->who[0].pl.x) + 48, (int)(s->who[0].pl.x & 4095) * 100 / 4096, (int)fx_floor(s->who[0].pl.y), (int)(s->who[0].pl.y & 4095) * 100 / 4096, (int)fx_floor(s->who[0].pl.z) + 48, (int)(s->who[0].pl.z & 4095) * 100 / 4096); return 0; }
     }
     return 1;
 }
 static int isle_sign_at(Sim *s, int x, int y, int z) { return sign_numbered(sim_ent(s, x - 48, y, z - 48)); }
-static void isle_ticks(World *w, Sim *s, int n) { SimIn in; memset(&in, 0, sizeof(in)); in.yaw = s->pl.yaw; in.pitch = s->pl.pitch; while (n--) sim_step(w, s, &in); }
-static void isle_give(Sim *s, int at, item_t it, int n) { s->inv.s[at].item = it; s->inv.s[at].count = (uint8_t)n; s->inv.s[at].used = 0; }
+static void isle_ticks(World *w, Sim *s, int n) { SimIn in; memset(&in, 0, sizeof(in)); in.yaw = s->who[0].pl.yaw; in.pitch = s->who[0].pl.pitch; while (n--) sim_step(w, s, &in); }
+static void isle_give(Sim *s, int at, item_t it, int n) { s->who[0].inv.s[at].item = it; s->who[0].inv.s[at].count = (uint8_t)n; s->who[0].inv.s[at].used = 0; }
 /* put a block of slot `at` against the face of a block you look at; 1 if it is at x, y, z then */
 static int isle_place(World *w, Sim *s, int at, int x, int y, int z)
 {
@@ -10809,10 +10809,10 @@ static int isle_place(World *w, Sim *s, int at, int x, int y, int z)
     memset(&in, 0, sizeof(in));
     for (pitch = -14000; pitch <= 14000; pitch += 400) for (yaw = 0; yaw < 65536; yaw += 512) {
         RayHit r;
-        s->pl.yaw = (uint16_t)yaw; s->pl.pitch = (int16_t)pitch;
-        r = player_raycast(w, &s->pl);
+        s->who[0].pl.yaw = (uint16_t)yaw; s->who[0].pl.pitch = (int16_t)pitch;
+        r = player_raycast(w, &s->who[0].pl);
         if (!r.hit || r.px != x - 48 || r.py != y || r.pz != z - 48) continue;
-        in.yaw = s->pl.yaw; in.pitch = s->pl.pitch; in.sel = (uint8_t)at; in.press = in.held = SIM_PLACE;
+        in.yaw = s->who[0].pl.yaw; in.pitch = s->who[0].pl.pitch; in.sel = (uint8_t)at; in.press = in.held = SIM_PLACE;
         sim_step(w, s, &in);
         in.press = in.held = 0; sim_step(w, s, &in);
         return world_get(w, x - 48, y, z - 48) != B_AIR;
@@ -10827,11 +10827,11 @@ static int isle_do(World *w, Sim *s, int k)
     memset(&in, 0, sizeof(in));
     switch (k) {
     case 0: isle_at(w, s, 56, 81, 58); isle_ticks(w, s, 5); isle_at(w, s, 56, 81, 60); isle_ticks(w, s, 12); break;
-    case 1: isle_at(w, s, 25, 79, 70); isle_give(s, 0, B_LOG, 2); sim_drop_item(s, s->pl.x, s->pl.y, s->pl.z, B_LOG, 1); isle_ticks(w, s, 60); break;
+    case 1: isle_at(w, s, 25, 79, 70); isle_give(s, 0, B_LOG, 2); sim_drop_item(s, s->who[0].pl.x, s->who[0].pl.y, s->who[0].pl.z, B_LOG, 1); isle_ticks(w, s, 60); break;
     case 2: isle_at(w, s, 45, 81, 64); isle_give(s, 1, B_PLANKS, 3); isle_give(s, 2, I_STICK, 2);
-        s->open = OPEN_TABLE; s->open_x = 44 - 48; s->open_y = 81; s->open_z = 64 - 48;
+        s->who[0].open = OPEN_TABLE; s->who[0].open_x = 44 - 48; s->who[0].open_y = 81; s->who[0].open_z = 64 - 48;
         in.craft = (uint16_t)(recipe_of(I_WOOD_PICK) + 1);
-        sim_step(w, s, &in); s->open = 0; isle_ticks(w, s, 11); break;
+        sim_step(w, s, &in); s->who[0].open = 0; isle_ticks(w, s, 11); break;
     case 3: isle_give(s, 3, I_COAL, 1); isle_give(s, 4, I_RAW_COPPER, 5); isle_ticks(w, s, 11); break;
     case 4: isle_at(w, s, 28, 80, 28); isle_give(s, 5, B_TORCH, 2);
         for (x = 24; x < 33 && !(sim_island_done(s) >> 4 & 1); x++) for (y = 79; y < 83; y++) if (isle_place(w, s, 5, x, y, 28)) break;
@@ -10839,40 +10839,40 @@ static int isle_do(World *w, Sim *s, int k)
     case 5: { BlockEnt *e = sim_ent(s, 36 - 48, 81, 36 - 48);
         isle_at(w, s, 36, 81, 38); isle_ticks(w, s, 3);
         if (!e || !isle_aim(w, s, 36 - 48, 81, 36 - 48)) return 0;
-        in.yaw = s->pl.yaw; in.pitch = s->pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, s, &in);
-        if (s->open != OPEN_FURNACE) return 0;
+        in.yaw = s->who[0].pl.yaw; in.pitch = s->who[0].pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, s, &in);
+        if (s->who[0].open != OPEN_FURNACE) return 0;
         e->s[FURN_IN].item = I_RAW_COPPER; e->s[FURN_IN].count = 1; e->s[FURN_FUEL].item = I_COAL; e->s[FURN_FUEL].count = 1;
         in.press = in.held = 0; for (i = 0; i < 260; i++) sim_step(w, s, &in);
-        in.op = OP_MOVE; in.a = SLOT_C + FURN_OUT; in.b = 20; sim_step(w, s, &in); s->open = 0;
+        in.op = OP_MOVE; in.a = SLOT_C + FURN_OUT; in.b = 20; sim_step(w, s, &in); s->who[0].open = 0;
         break; }
     case 6: isle_give(s, 6, I_COPPER_SAW, 1); isle_ticks(w, s, 11); break;
-    case 7: isle_give(s, 7, I_WHEAT, 3); s->open = OPEN_TABLE; s->open_x = 61 - 48; s->open_y = 79; s->open_z = 92 - 48; isle_at(w, s, 60, 79, 91);
+    case 7: isle_give(s, 7, I_WHEAT, 3); s->who[0].open = OPEN_TABLE; s->who[0].open_x = 61 - 48; s->who[0].open_y = 79; s->who[0].open_z = 92 - 48; isle_at(w, s, 60, 79, 91);
         in.craft = (uint16_t)(recipe_of(I_BREAD) + 1);
-        sim_step(w, s, &in); s->open = 0; memset(&in, 0, sizeof(in));
-        for (i = 0; i < INV_N && s->inv.s[i].item != I_BREAD; i++) { }
+        sim_step(w, s, &in); s->who[0].open = 0; memset(&in, 0, sizeof(in));
+        for (i = 0; i < INV_N && s->who[0].inv.s[i].item != I_BREAD; i++) { }
         if (i == INV_N) return 0;
-        memset(&s->inv.s[i], 0, sizeof(Slot)); isle_give(s, 7, I_BREAD, 1);
-        s->food = 20; in.sel = 7; in.press = in.held = SIM_PLACE; in.pitch = 15000; isle_at(w, s, 80, 79, 85); s->open = 0; sim_step(w, s, &in); break;
+        memset(&s->who[0].inv.s[i], 0, sizeof(Slot)); isle_give(s, 7, I_BREAD, 1);
+        s->who[0].food = 20; in.sel = 7; in.press = in.held = SIM_PLACE; in.pitch = 15000; isle_at(w, s, 80, 79, 85); s->who[0].open = 0; sim_step(w, s, &in); break;
     case 8: isle_at(w, s, 59, 79, 91); isle_give(s, 8, B_PLANKS, 40); isle_ticks(w, s, 3);
         for (y = 79; y < 81; y++) for (x = 57; x <= 61; x++) if (x != 59) CHECK(isle_place(w, s, 8, x, y, 89), "the shed's wall goes in");
         CHECK(!(sim_island_done(s) >> 8 & 1), "not a room yet");
         isle_give(s, 8, B_DOOR, 1); CHECK(isle_place(w, s, 8, 59, 79, 89), "and its door"); break;
     case 9: isle_at(w, s, 59, 79, 92); isle_ticks(w, s, 3); s->time = 13500; if (!isle_aim(w, s, 58 - 48, 79, 93 - 48)) return 0;
-        for (i = 0; i < 2; i++) { in.yaw = s->pl.yaw; in.pitch = s->pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, s, &in); in.press = in.held = 0; sim_step(w, s, &in); }
+        for (i = 0; i < 2; i++) { in.yaw = s->who[0].pl.yaw; in.pitch = s->who[0].pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, s, &in); in.press = in.held = 0; sim_step(w, s, &in); }
         for (i = 0; i < 200; i++) sim_step(w, s, &in);
         break;
     case 10: for (i = 0; i < MOB_MAX && !(s->mob[i].health && s->mob[i].kind == MOB_BOAT); i++) { }
         if (i == MOB_MAX) return 0;
-        isle_at(w, s, 56, 75, 20); s->mob[i].b.x = s->pl.x; s->mob[i].b.y = s->pl.y; s->mob[i].b.z = s->pl.z; s->riding = (uint8_t)(i + 1);
-        isle_ticks(w, s, 12); s->riding = 0; isle_at(w, s, 56, 77, 26); isle_ticks(w, s, 20); break;
+        isle_at(w, s, 56, 75, 20); s->mob[i].b.x = s->who[0].pl.x; s->mob[i].b.y = s->who[0].pl.y; s->mob[i].b.z = s->who[0].pl.z; s->who[0].riding = (uint8_t)(i + 1);
+        isle_ticks(w, s, 12); s->who[0].riding = 0; isle_at(w, s, 56, 77, 26); isle_ticks(w, s, 20); break;
     }
     return (int)(sim_island_done(s) >> k & 1);
 }
 static void isle_new(World *w, Sim *s)
 {
     world_reset(w, ISLAND_SEED, NULL); w->gen = GEN_VERSION;
-    sim_init(s, 0); s->limited = EDGE_KIND_ISLAND; sim_island_start(s);
-    isle_at(w, s, 56, 80, 54); s->pl.y = FXI(80);
+    sim_init(s, 0); s->limited = EDGE_KIND_ISLAND; sim_island_start(s, s->who);
+    isle_at(w, s, 56, 80, 54); s->who[0].pl.y = FXI(80);
 }
 /* the stops: each can be done first; all of them in any order; the signs, the big doors and the ring answer */
 static void test_isle_stops199(void)
@@ -10903,7 +10903,7 @@ static void test_isle_stops199(void)
     isle_new(w, &s);
     for (k = ISLE_STOPS - 1; k >= 0; k--) {
         n = isle_do(w, &s, k);
-        if (!n) printf("  backwards, stop %d: say %d time %d sleeping %d at %d %d %d bed %d riding %d health %d\n", k + 1, s.say, (int)s.time, s.sleeping, (int)fx_floor(s.pl.x) + 48, (int)fx_floor(s.pl.y), (int)fx_floor(s.pl.z) + 48, s.has_bed, s.riding, s.health);
+        if (!n) printf("  backwards, stop %d: say %d time %d sleeping %d at %d %d %d bed %d riding %d health %d\n", k + 1, s.who[0].say, (int)s.time, s.who[0].sleeping, (int)fx_floor(s.who[0].pl.x) + 48, (int)fx_floor(s.who[0].pl.y), (int)fx_floor(s.who[0].pl.z) + 48, s.who[0].has_bed, s.who[0].riding, s.who[0].health);
         CHECK(n, "in any order");
         if (k == 5) { sim_pack(&s, buf); memset(&t, 0, sizeof(t)); sim_unpack(&t, buf); CHECK(sim_island_done(&t) == sim_island_done(&s) && sim_digest(&t) == sim_digest(&s), "a replay's start keeps them"); }
         isle_at(w, &s, 56, 81, 45); isle_ticks(w, &s, 30);
@@ -10916,20 +10916,20 @@ static void test_isle_stops199(void)
     /* the button by your name */
     isle_at(w, &s, 57, 81, 40); isle_ticks(w, &s, 3);
     CHECK(!sim_island_button(w) && isle_aim(w, &s, 57 - 48, 81, 38 - 48), "the button can be reached");
-    { SimIn in; memset(&in, 0, sizeof(in)); in.yaw = s.pl.yaw; in.pitch = s.pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, &s, &in); CHECK(sim_island_button(w), "and pressed"); }
+    { SimIn in; memset(&in, 0, sizeof(in)); in.yaw = s.who[0].pl.yaw; in.pitch = s.who[0].pl.pitch; in.sel = 8; in.press = in.held = SIM_PLACE; sim_step(w, &s, &in); CHECK(sim_island_button(w), "and pressed"); }
     /* the secrets: opened, or broken; then the ring lights while you stand by */
     { BlockEnt *c = sim_ent(&s, 1, CART_ENT_Y, CART_ENT_Z); CHECK(c && c->kind == ENT_CART && c->s[14].item == I_DIAMOND, "the sunken cart's chest"); }
     { int32_t id = 0; for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_MINECART && s.mob[i].wx == 1) { id = 1; isle_at(w, &s, fx_floor(s.mob[i].b.x) + 48, fx_floor(s.mob[i].b.y), fx_floor(s.mob[i].b.z) + 48); }
       CHECK(id, "the sunken cart is there"); }
-    for (i = 0; i < 11; i++) { s.open = OPEN_CHEST; s.open_x = 1; s.open_y = CART_ENT_Y; s.open_z = CART_ENT_Z; isle_ticks(w, &s, 1); }
-    s.open = 0;
+    for (i = 0; i < 11; i++) { s.who[0].open = OPEN_CHEST; s.who[0].open_x = 1; s.who[0].open_y = CART_ENT_Y; s.who[0].open_z = CART_ENT_Z; isle_ticks(w, &s, 1); }
+    s.who[0].open = 0;
     for (i = 0; i < 5; i++) {
-        isle_at(w, &s, SECRET[i][0], SECRET[i][1] + (i == 4), SECRET[i][2]); s.pl.flying = 1;
+        isle_at(w, &s, SECRET[i][0], SECRET[i][1] + (i == 4), SECRET[i][2]); s.who[0].pl.flying = 1;
         if (i == 1) sim_set_block(w, &s, SECRET[i][0] - 48, SECRET[i][1], SECRET[i][2] - 48, B_AIR);
-        else if (i < 4) { s.open = OPEN_CHEST; s.open_x = SECRET[i][0] - 48; s.open_y = SECRET[i][1]; s.open_z = SECRET[i][2] - 48; }
+        else if (i < 4) { s.who[0].open = OPEN_CHEST; s.who[0].open_x = SECRET[i][0] - 48; s.who[0].open_y = SECRET[i][1]; s.who[0].open_z = SECRET[i][2] - 48; }
         k = (int)sim_island_found(&s);
-        for (n = 0; n < 11; n++) { SimIn in; memset(&in, 0, sizeof(in)); if (i < 4 && i != 1) s.open = OPEN_CHEST; sim_step(w, &s, &in); }
-        s.open = 0; s.pl.flying = 0;
+        for (n = 0; n < 11; n++) { SimIn in; memset(&in, 0, sizeof(in)); if (i < 4 && i != 1) s.who[0].open = OPEN_CHEST; sim_step(w, &s, &in); }
+        s.who[0].open = 0; s.who[0].pl.flying = 0;
         if ((int)sim_island_found(&s) == k) { printf("  secret %d: %x\n", i, k); CHECK(0, "each secret counts when it is found"); }
     }
     CHECK(sim_island_found(&s) == 0x3F, "all six");
@@ -10963,7 +10963,7 @@ static void test_island199(void)
     h = area_hash(w, 1, 0);
     sim_init(&s, 0);
     s.limited = EDGE_KIND_ISLAND;
-    sim_island_start(&s);
+    sim_island_start(&s, &s.who[0]);
     isle_at(w, &s, 56, 80, 54);
     CHECK(s.spawn_x == 8 && s.spawn_y == 80 && s.spawn_z == 6 && BLOCKS[world_get(w, 8, 79, 6)].solid && !BLOCKS[world_get(w, 8, 80, 6)].solid && !BLOCKS[world_get(w, 8, 81, 6)].solid, "you start standing on the hall's floor");
     for (i = 0; i < ENT_MAX; i++) {
@@ -10988,26 +10988,26 @@ static void test_island199(void)
     /* a minute in the hall: the animals stay as many, nothing else comes by day */
     isle_at(w, &s, 56, 80, 52);
     for (i = 0; i < 1200; i++) sim_step(w, &s, &in);
-    CHECK(s.health == 100 && fx_floor(s.pl.y) == 80 && !(s.time < ISLAND_MORNING), "a quiet minute in the hall");
+    CHECK(s.who[0].health == 100 && fx_floor(s.who[0].pl.y) == 80 && !(s.time < ISLAND_MORNING), "a quiet minute in the hall");
 
     /* the cart: in, the lever, and it runs to the dock with you in it */
-    isle_at(w, &s, 74, 83, 63); s.pl.y = FXI(82) + 2048;
+    isle_at(w, &s, 74, 83, 63); s.who[0].pl.y = FXI(82) + 2048;
     for (i = 0; i < 40; i++) sim_step(w, &s, &in);
     for (i = 0; i < MOB_MAX; i++) if (s.mob[i].health && s.mob[i].kind == MOB_MINECART && fx_floor(s.mob[i].b.x) == 73 - 48) cart = i;
     CHECK(cart >= 0, "a cart waits on the track");
     if (cart >= 0) {
-        s.riding = (uint8_t)(cart + 1);
+        s.who[0].riding = (uint8_t)(cart + 1);
         sim_step(w, &s, &in);
         CHECK(isle_aim(w, &s, 73 - 48, 83, 63 - 48), "the lever can be reached from the cart");
-        in.yaw = s.pl.yaw; in.pitch = s.pl.pitch;
+        in.yaw = s.who[0].pl.yaw; in.pitch = s.who[0].pl.pitch;
         in.press = SIM_PLACE; in.held = SIM_PLACE;
         sim_step(w, &s, &in);
         in.press = in.held = 0;
-        CHECK(s.riding == cart + 1 && rs_on(world_get(w, 73 - 48, 83, 63 - 48)), "it pulls the lever and you stay in");
-        for (i = 0; i < 400; i++) { world_set_center(w, floor_shift(fx_floor(s.pl.x), 4), floor_shift(fx_floor(s.pl.z), 4)); fill(w); sim_step(w, &s, &in); }
+        CHECK(s.who[0].riding == cart + 1 && rs_on(world_get(w, 73 - 48, 83, 63 - 48)), "it pulls the lever and you stay in");
+        for (i = 0; i < 400; i++) { world_set_center(w, floor_shift(fx_floor(s.who[0].pl.x), 4), floor_shift(fx_floor(s.who[0].pl.z), 4)); fill(w); sim_step(w, &s, &in); }
         printf("  the cart stops at %d, %d\n", (int)fx_floor(s.mob[cart].b.x) + 48, (int)fx_floor(s.mob[cart].b.z) + 48);
-        CHECK(fx_floor(s.mob[cart].b.x) + 48 >= 100 && s.health == 100 && s.riding, "to the dock, unhurt");
-        s.riding = 0;
+        CHECK(fx_floor(s.mob[cart].b.x) + 48 >= 100 && s.who[0].health == 100 && s.who[0].riding, "to the dock, unhurt");
+        s.who[0].riding = 0;
     }
     for (i = k = 0; i < MOB_MAX; i++) k += s.mob[i].health && s.mob[i].kind == MOB_BOAT;
     CHECK(k == 1, "a boat lies at the dock");
@@ -11019,10 +11019,10 @@ static void test_island199(void)
         isle_at(w, &s, 49, 77, 87);
         for (i = 0; i < 20; i++) sim_step(w, &s, &in);
         CHECK(isle_walk(w, &s, HOP, 10), "every stone in the pond can be jumped to");
-        isle_at(w, &s, 46, 75, 90); s.pl.y = FXI(74);
+        isle_at(w, &s, 46, 75, 90); s.who[0].pl.y = FXI(74);
         { static const uint8_t OUT[][3] = { { 49, 90, 76 }, { 52, 90, 79 } }; CHECK(isle_walk(w, &s, OUT, 2), "fallen in, you walk out on the beach"); }
         isle_at(w, &s, 29, 81, 43);
-        CHECK(isle_walk(w, &s, UP, 7) && s.health == 100, "the trail goes up to the lookout");
+        CHECK(isle_walk(w, &s, UP, 7) && s.who[0].health == 100, "the trail goes up to the lookout");
         memset(&in, 0, sizeof(in));
     }
 
@@ -11031,7 +11031,7 @@ static void test_island199(void)
     s.time = 14000;
     for (i = 0; i < 6000; i++) {
         int z = 0, a = 0, j;
-        s.health = 100;
+        s.who[0].health = 100;
         sim_step(w, &s, &in);
         for (j = 0; j < MOB_MAX; j++) if (s.mob[j].health) {
             int kd = s.mob[j].kind;
@@ -11067,10 +11067,10 @@ static void test_island199(void)
     }
 
     /* the edge */
-    isle_at(w, &s, 111, 90, 60); s.pl.x = FXI(ISLAND_MID + ISLAND_EDGE + 1);
-    CHECK((sim_step(w, &s, &in) & SIM_EV_EDGE) && fx_floor(s.pl.x) == ISLAND_MID + ISLAND_EDGE - 1, "the sea ends 72 from the middle");
-    isle_at(w, &s, 0, 90, 60); s.pl.x = FXI(ISLAND_MID - ISLAND_EDGE - 1);
-    CHECK((sim_step(w, &s, &in) & SIM_EV_EDGE) && fx_floor(s.pl.x) == ISLAND_MID - ISLAND_EDGE, "on both sides");
+    isle_at(w, &s, 111, 90, 60); s.who[0].pl.x = FXI(ISLAND_MID + ISLAND_EDGE + 1);
+    CHECK((sim_step(w, &s, &in) & SIM_EV_EDGE) && fx_floor(s.who[0].pl.x) == ISLAND_MID + ISLAND_EDGE - 1, "the sea ends 72 from the middle");
+    isle_at(w, &s, 0, 90, 60); s.who[0].pl.x = FXI(ISLAND_MID - ISLAND_EDGE - 1);
+    CHECK((sim_step(w, &s, &in) & SIM_EV_EDGE) && fx_floor(s.who[0].pl.x) == ISLAND_MID - ISLAND_EDGE, "on both sides");
     { static uint8_t buf[SIM_PACK_BYTES]; sim_pack(&s, buf); sim_unpack(&t, buf); CHECK(t.limited == EDGE_KIND_ISLAND && t.port_ratio == s.port_ratio, "and that is kept"); }
 
     /* saved and opened again */
@@ -11120,17 +11120,17 @@ static void test_found198(void)
     if (!found) return;
     sim_init(&s, 1);
     for (k = 1; k < 4; k++) { world_set(w, fx, fy + k, fz, B_AIR); }
-    s.pl.x = FXI(fx) + 2048; s.pl.y = FXI(fy + 1); s.pl.z = FXI(fz) + 2048; s.pl.on_ground = 1;
+    s.who[0].pl.x = FXI(fx) + 2048; s.who[0].pl.y = FXI(fy + 1); s.who[0].pl.z = FXI(fz) + 2048; s.who[0].pl.on_ground = 1;
     in.pitch = -16000;
     CHECK(!sim_ent(&s, fx, fy, fz), "the land keeps nothing for it");
     for (n = 0; n < 3; n++) {                          /* used, used again, and with a chest in its place */
         if (n == 2) { e = sim_ent(&s, fx, fy, fz); memset(e, 0, sizeof(*e)); world_set(w, fx, fy, fz, B_CHEST); }
         ev = click(w, &s, &in);
         e = sim_ent(&s, fx, fy, fz);
-        made += (ev & (n == 2 ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE)) && e && e->kind == (n == 2 ? ENT_CHEST : ENT_FURNACE) && sim_slot(&s, SLOT_C) == &e->s[0];
+        made += (ev & (n == 2 ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE)) && e && e->kind == (n == 2 ? ENT_CHEST : ENT_FURNACE) && sim_slot(&s, &s.who[0], SLOT_C) == &e->s[0];
         for (k = 0, x = 0; k < ENT_MAX; k++) x += s.ent[k].kind != 0;
         made += x == 1;
-        s.open = OPEN_NONE;
+        s.who[0].open = OPEN_NONE;
         step_n(w, &s, &in, 8);
     }
     CHECK(made == 6, "it opens, with one place kept for it, however often");
@@ -11138,14 +11138,14 @@ static void test_found198(void)
     world_set(w, fx, fy, fz, B_FURNACE);
     for (k = 0; k < ENT_MAX; k++) { s.ent[k].kind = ENT_SIGN; s.ent[k].x = 100000 + k; s.ent[k].y = 1; s.ent[k].z = 100000; }
     ev = click(w, &s, &in);
-    CHECK((ev & SIM_EV_FULL) && s.open == OPEN_NONE, "no room for one more: it says so and stays shut");
+    CHECK((ev & SIM_EV_FULL) && s.who[0].open == OPEN_NONE, "no room for one more: it says so and stays shut");
     memset(s.ent, 0, sizeof(s.ent));
     step_n(w, &s, &in, 8);
     click(w, &s, &in);
     e = sim_ent(&s, fx, fy, fz);
     if (e) {
         e->s[FURN_IN].item = B_COBBLE; e->s[FURN_IN].count = 3; e->s[FURN_FUEL].item = I_COAL; e->s[FURN_FUEL].count = 1;
-        s.open = OPEN_NONE;
+        s.who[0].open = OPEN_NONE;
         step_n(w, &s, &in, 230);
         CHECK(e->s[FURN_OUT].item == B_STONE && e->s[FURN_OUT].count == 1 && BLOCKS[world_get(w, fx, fy, fz)].emit, "it cooks, and its front is lit");
         CHECK(save_checkpoint(&sv, w, &s), "saved");
@@ -11234,21 +11234,21 @@ static void test_chest20(void)
     chest_box(chest_pair(w, 8, 101, 8), b); CHECK(b[0] == 1 && b[3] == 16, "a large chest's west half reaches its other half");
     chest_box(chest_pair(w, 9, 101, 8), b); CHECK(b[0] == 0 && b[3] == 15, "and its east half");
     sim_init(&s, 0); s.time = 6000;
-    s.pl.x = FXI(4) + 2048; s.pl.z = FXI(4) + 2048; s.pl.y = FXI(104); s.fall_top = s.pl.y;
+    s.who[0].pl.x = FXI(4) + 2048; s.who[0].pl.z = FXI(4) + 2048; s.who[0].pl.y = FXI(104); s.who[0].fall_top = s.who[0].pl.y;
     for (i = 0; i < 60; i++) sim_step(w, &s, &in);
-    CHECK(s.pl.on_ground && s.pl.y >= FXI(101) + 3584 && s.pl.y < FXI(101) + 3584 + 64, "you stand on its lid");
-    s.pl.x = FXI(9); s.pl.z = FXI(8) + 2048; s.pl.y = FXI(104); s.fall_top = s.pl.y;
+    CHECK(s.who[0].pl.on_ground && s.who[0].pl.y >= FXI(101) + 3584 && s.who[0].pl.y < FXI(101) + 3584 + 64, "you stand on its lid");
+    s.who[0].pl.x = FXI(9); s.who[0].pl.z = FXI(8) + 2048; s.who[0].pl.y = FXI(104); s.who[0].fall_top = s.who[0].pl.y;
     for (i = 0; i < 60; i++) sim_step(w, &s, &in);
-    CHECK(s.pl.on_ground && s.pl.y >= FXI(101) + 3584 && s.pl.y < FXI(101) + 3584 + 64, "and where a large one's halves meet");
-    s.pl.y = FXI(101); s.pl.x = FXI(4) + 2048; s.pl.z = FXI(2); s.pl.yaw = 0;       /* walked into from the north: past the cell's edge, up to the chest */
+    CHECK(s.who[0].pl.on_ground && s.who[0].pl.y >= FXI(101) + 3584 && s.who[0].pl.y < FXI(101) + 3584 + 64, "and where a large one's halves meet");
+    s.who[0].pl.y = FXI(101); s.who[0].pl.x = FXI(4) + 2048; s.who[0].pl.z = FXI(2); s.who[0].pl.yaw = 0;       /* walked into from the north: past the cell's edge, up to the chest */
     in.fwd = 1;
     for (i = 0; i < 40; i++) sim_step(w, &s, &in);
-    CHECK(s.pl.z + 1228 > FXI(4) + 64 && s.pl.z + 1228 <= FXI(4) + 256 + 64, "you walk up to its side, a sixteenth in");
+    CHECK(s.who[0].pl.z + 1228 > FXI(4) + 64 && s.who[0].pl.z + 1228 <= FXI(4) + 256 + 64, "you walk up to its side, a sixteenth in");
     in.fwd = 0;
-    s.pl.x = FXI(4) + 128; s.pl.z = FXI(2); s.pl.yaw = 0; s.pl.pitch = -5000;       /* aimed along the gap beside it */
-    r = player_raycast(w, &s.pl); CHECK(!r.hit || !(r.x == 4 && r.y == 101 && r.z == 4), "the gap beside it isn't the chest");
-    s.pl.x = FXI(4) + 400;
-    r = player_raycast(w, &s.pl); CHECK(r.hit && r.x == 4 && r.y == 101 && r.z == 4 && r.pz == 3, "a sixteenth on it is, by the side it was hit from");
+    s.who[0].pl.x = FXI(4) + 128; s.who[0].pl.z = FXI(2); s.who[0].pl.yaw = 0; s.who[0].pl.pitch = -5000;       /* aimed along the gap beside it */
+    r = player_raycast(w, &s.who[0].pl); CHECK(!r.hit || !(r.x == 4 && r.y == 101 && r.z == 4), "the gap beside it isn't the chest");
+    s.who[0].pl.x = FXI(4) + 400;
+    r = player_raycast(w, &s.who[0].pl); CHECK(r.hit && r.x == 4 && r.y == 101 && r.z == 4 && r.pz == 3, "a sixteenth on it is, by the side it was hit from");
     while (world_mesh_step(w, 1000)) { }
     CHECK(world_light(w, 4, 101, 4) >> 4 >= 14 && world_light(w, 8, 101, 8) >> 4 >= 14, "daylight reaches round it");
     for (m = world_column(w, 0, 0)->sec[6]->mesh; m; m = m->next) for (i = 0; i < m->n; i++) if (IS_CHEST_TEX(QUAD_TEX(&m->q[i]))) {
@@ -11282,35 +11282,35 @@ static void test_small20(void)
     fill(w);
 
     known_floor(w, &s, &in);
-    CHECK(graves_known(w, &s, at, 8) == 0, "2.0: no graves yet");
+    CHECK(graves_known(w, &s, &s.who[0], at, 8) == 0, "2.0: no graves yet");
     for (i = 0, ok = 1; i < 3; i++) {
-        memset(&s.inv, 0, sizeof(s.inv));
-        s.inv.s[0].item = B_COBBLE; s.inv.s[0].count = (uint8_t)(i + 1);
-        s.pl.x = FXI(2 + i * 5) + 2048; s.pl.y = FXI(101); s.pl.z = FXI(4) + 2048; s.fall_top = s.pl.y;
+        memset(&s.who[0].inv, 0, sizeof(s.who[0].inv));
+        s.who[0].inv.s[0].item = B_COBBLE; s.who[0].inv.s[0].count = (uint8_t)(i + 1);
+        s.who[0].pl.x = FXI(2 + i * 5) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048; s.who[0].fall_top = s.who[0].pl.y;
         known_step(w, &s, &in, 2);
-        ok &= grave_make(w, &s);
+        ok &= grave_make(w, &s, &s.who[0]);
     }
-    n = graves_known(w, &s, at, 8);
-    CHECK(ok && n == 3 && at[0][0] == s.grave_x && at[0][1] == s.grave_y && at[0][2] == s.grave_z, "2.0: all three graves known, the newest first");
+    n = graves_known(w, &s, &s.who[0], at, 8);
+    CHECK(ok && n == 3 && at[0][0] == s.who[0].grave_x && at[0][1] == s.who[0].grave_y && at[0][2] == s.who[0].grave_z, "2.0: all three graves known, the newest first");
     for (i = 0; i < 3; i++) for (k = 0; k < i; k++) ok &= at[i][0] != at[k][0] || at[i][2] != at[k][2];
     CHECK(ok, "2.0: each grave once");
-    CHECK(graves_known(w, &s, at, 2) == 2, "2.0: no more than asked for");
-    s.pl.x = FXI(500) + 2048;                          /* far off: they are put away with their land (ents_tick) */
+    CHECK(graves_known(w, &s, &s.who[0], at, 2) == 2, "2.0: no more than asked for");
+    s.who[0].pl.x = FXI(500) + 2048;                          /* far off: they are put away with their land (ents_tick) */
     world_set_center(w, 500 >> 4, 0); fill(w);
     s.creative = 1; known_step(w, &s, &in, 40); s.creative = 0;
     for (i = 0, k = 0; i < ENT_MAX; i++) k += s.ent[i].kind == ENT_GRAVE;
-    CHECK(!k && graves_known(w, &s, at, 8) == 3, "2.0: and known when they are far away");
-    s.pl.x = FXI(NETHER_X0 + 100);
-    CHECK(graves_known(w, &s, at, 8) == 0, "2.0: but not in the other realm");
+    CHECK(!k && graves_known(w, &s, &s.who[0], at, 8) == 3, "2.0: and known when they are far away");
+    s.who[0].pl.x = FXI(NETHER_X0 + 100);
+    CHECK(graves_known(w, &s, &s.who[0], at, 8) == 0, "2.0: but not in the other realm");
 
     /* the compass: the near portal is not the one you came by */
     s.port_links = 2; memset(s.port_link, 0, sizeof(s.port_link));
     s.port_link[0][0] = 5; s.port_link[0][1] = 80; s.port_link[0][2] = 9; s.port_link[0][3] = NETHER_X0 + 900; s.port_link[0][5] = 33;
     s.port_link[1][0] = 70; s.port_link[1][1] = 80; s.port_link[1][3] = NETHER_X0 + 120; s.port_link[1][5] = 7;
-    s.port_from[0] = 5; s.port_from[1] = 80; s.port_from[2] = 9;
-    ok = sim_compass(&s, &tx, &tz) && tx == NETHER_X0 + 900 && tz == 33;
-    s.port_from[2] = 10;
-    ok = ok && sim_compass(&s, &tx, &tz) && tx == NETHER_X0 + 120 && tz == 7;
+    s.who[0].port_from[0] = 5; s.who[0].port_from[1] = 80; s.who[0].port_from[2] = 9;
+    ok = sim_compass(&s, &s.who[0], &tx, &tz) && tx == NETHER_X0 + 900 && tz == 33;
+    s.who[0].port_from[2] = 10;
+    ok = ok && sim_compass(&s, &s.who[0], &tx, &tz) && tx == NETHER_X0 + 120 && tz == 7;
     CHECK(ok, "2.0: in the Molten Realm the compass points to the portal you came through, else the nearest");
 
     /* a spider in the open runs from you and never bites; in a closed corner it warns, nips once, and lets you be */
@@ -11318,17 +11318,17 @@ static void test_small20(void)
     for (n = 0; n < 2; n++) {
         known_floor(w, &s, &in);
         s.rules[RULE_MONSTERS] = 0; s.time = DAY_TICKS / 2 + 1000;
-        s.pl.z = FXI(n ? 11 : 9) - (n ? 400 : 0);
+        s.who[0].pl.z = FXI(n ? 11 : 9) - (n ? 400 : 0);
         if (n) for (k = 101; k < 104; k++) for (i = 0; i < 15; i++) if (k == 103 || i % 3 != 1 || i < 3) world_set(w, 7 + i % 3, k, 8 + i / 3, B_STONE);   /* a dead end, one wide, with a lid */
         fill(w);
         put_mob(&s, 0, MOB_SPIDER, 80, FXI(8) + 2048, FXI(101), n ? FXI(9) + 2048 : FXI(8));
-        for (i = 0, hp = s.health, bites = low = hiss = 0; i < 300; i++) {
+        for (i = 0, hp = s.who[0].health, bites = low = hiss = 0; i < 300; i++) {
             fx32 d;
             sim_step(w, &s, &in);
             for (k = 0; k < s.snd_n; k++) hiss += !bites && s.snd[k].id == SND_MOB_IDLE && s.snd[k].arg == MOB_SPIDER;
-            if (s.health < hp) { bites++; low = hp - s.health; }
-            hp = s.health;
-            d = s.mob[0].b.z - s.pl.z; if (d < 0) d = -d;
+            if (s.who[0].health < hp) { bites++; low = hp - s.who[0].health; }
+            hp = s.who[0].health;
+            d = s.mob[0].b.z - s.who[0].pl.z; if (d < 0) d = -d;
             if (d > far) far = d;
         }
         if (!n) CHECK(!bites && far > FXI(2), "2.0: with room, a spider keeps away and never bites");
@@ -11337,10 +11337,10 @@ static void test_small20(void)
             CHECK(bites == 1 && low == SPIDER_NIP && hiss >= 1 && !(s.mob[0].flags & MF_ANGRY), "2.0: cornered, it hisses, nips once, lightly, and stays calm");
         }
     }
-    s.health = SPIDER_NIP; s.mob[0].timer = 0; s.food = 50;
+    s.who[0].health = SPIDER_NIP; s.mob[0].timer = 0; s.who[0].food = 50;
     known_step(w, &s, &in, 0);
     for (i = 0; i < 60; i++) sim_step(w, &s, &in);
-    CHECK(s.health >= SPIDER_NIP, "2.0: its nip never kills");
+    CHECK(s.who[0].health >= SPIDER_NIP, "2.0: its nip never kills");
 
     /* rock with ores in it, closed in by more of it, is passed over: the faces and the ways through are the same as looked for */
     {
@@ -11372,13 +11372,13 @@ static void test_small20(void)
         mkdir("build/t_short20", 0777);
         CHECK(!system("rm -f build/t_short20/*") && save_create(&sv, "build/t_short20", &m), "2.0: a world");
         known_floor(w, &s, &in);
-        s.inv.s[0].item = I_BREAD; s.inv.s[0].count = 3;
+        s.who[0].inv.s[0].item = I_BREAD; s.who[0].inv.s[0].count = 3;
         CHECK(save_checkpoint(&sv, NULL, &s), "2.0: saved");
         save_test_fail_alloc = 1;
         ok = !save_open(&sv2, "build/t_short20") && save_nomem;
         save_test_fail_alloc = 0;
         CHECK(ok, "2.0: short of memory it stays shut");
-        CHECK(save_open(&sv2, "build/t_short20") && sv2.has_player && sv2.sim.inv.s[0].count == 3, "2.0: and opens whole after");
+        CHECK(save_open(&sv2, "build/t_short20") && sv2.has_player && sv2.sim.who[0].inv.s[0].count == 3, "2.0: and opens whole after");
     }
     /* cocoa: a pop, and the leafy rustle under it */
     known_floor(w, &s, &in);
@@ -11398,26 +11398,26 @@ static void test_small20(void)
 typedef struct { World *w; Sim s; SimIn in; Save sv; int32_t cx, cy, cz; int digs; uint32_t ticks; } Run20;
 static Run20 R20;
 static void run_step(int n) { while (n-- > 0) { memset(R20.s.mob, 0, sizeof(R20.s.mob)); sim_step(R20.w, &R20.s, &R20.in); R20.ticks++; } }
-static int have20(item_t it) { return inv_count(&R20.s.inv, it); }
+static int have20(item_t it) { return inv_count(&R20.s.who[0].inv, it); }
 static void goto20(int32_t x, int32_t y, int32_t z)
 {
     world_set_center(R20.w, floor_shift(x, 4), floor_shift(z, 4));
     world_set_eye(R20.w, y);
     fill(R20.w);
-    R20.s.pl.x = FXI(x) + 2048; R20.s.pl.y = FXI(y); R20.s.pl.z = FXI(z) + 2048;
-    R20.s.pl.vx = R20.s.pl.vy = R20.s.pl.vz = 0; R20.s.fall_top = R20.s.pl.y;
+    R20.s.who[0].pl.x = FXI(x) + 2048; R20.s.who[0].pl.y = FXI(y); R20.s.who[0].pl.z = FXI(z) + 2048;
+    R20.s.who[0].pl.vx = R20.s.who[0].pl.vy = R20.s.who[0].pl.vz = 0; R20.s.who[0].fall_top = R20.s.who[0].pl.y;
 }
-static int slot20(item_t it) { int i; for (i = 0; i < INV_N; i++) if (R20.s.inv.s[i].count && R20.s.inv.s[i].item == it) return i; return -1; }
+static int slot20(item_t it) { int i; for (i = 0; i < INV_N; i++) if (R20.s.who[0].inv.s[i].count && R20.s.who[0].inv.s[i].item == it) return i; return -1; }
 static void move20(int a, int b) { R20.in.op = OP_MOVE; R20.in.a = (uint8_t)a; R20.in.b = (uint8_t)b; run_step(1); R20.in.op = 0; }
 static int hold20(item_t it)                           /* into the hand: the hotbar slot it lies in, else the first */
 {
     int k = it ? slot20(it) : -1;
-    if (!it) { for (k = 0; k < HOTBAR_N && R20.s.inv.s[k].count; k++) { } if (k == HOTBAR_N) return 0; }
+    if (!it) { for (k = 0; k < HOTBAR_N && R20.s.who[0].inv.s[k].count; k++) { } if (k == HOTBAR_N) return 0; }
     if (k < 0) return 0;
     if (k >= HOTBAR_N) { move20(k, 0); k = 0; }
     R20.in.sel = (uint8_t)k;
     run_step(1);
-    return R20.s.inv.sel == k && (it ? R20.s.inv.s[k].item == it : !R20.s.inv.s[k].count);
+    return R20.s.who[0].inv.sel == k && (it ? R20.s.who[0].inv.s[k].item == it : !R20.s.who[0].inv.s[k].count);
 }
 static int dig20(int32_t x, int32_t y, int32_t z)      /* 1 dug, 0 not a place to stand */
 {
@@ -11496,9 +11496,9 @@ static int smelt20(item_t raw, item_t out, int n)      /* in the furnace, two bl
     k = slot20(I_COAL); if (k < 0) return 0;
     move20(k, SLOT_C + FURN_FUEL);
     run_step(n * 210);
-    for (i = 0; i < INV_N && R20.s.inv.s[i].count; i++) { }
+    for (i = 0; i < INV_N && R20.s.who[0].inv.s[i].count; i++) { }
     move20(SLOT_C + FURN_OUT, i);
-    for (i = 0; i < INV_N && R20.s.inv.s[i].count; i++) { }
+    for (i = 0; i < INV_N && R20.s.who[0].inv.s[i].count; i++) { }
     move20(SLOT_C + FURN_FUEL, i);
     R20.in.op = OP_CLOSE; run_step(1); R20.in.op = 0; run_step(1);
     return have20(out) == was + n;
@@ -11542,7 +11542,7 @@ static void test_tree_to_diamond20(void)
     world_set_height(R20.w, TALL_Y0, HEIGHT_OF(12));
     sim_init(&R20.s, 0);
     R20.s.time = 1000;
-    for (k = 0; k < INV_N; k++) CHECK(!R20.s.inv.s[k].count, "2.0: with empty pockets");
+    for (k = 0; k < INV_N; k++) CHECK(!R20.s.who[0].inv.s[k].count, "2.0: with empty pockets");
 
     /* the first tree, by hand; planks, sticks and a table by hand */
     ok = gather20(seed, B_LOG, 0, 7);
@@ -11557,7 +11557,7 @@ static void test_tree_to_diamond20(void)
     R20.in.craft = (uint16_t)(recipe_of(B_TABLE) + 1); run_step(1); R20.in.craft = 0; run_step(1);
     CHECK(have20(I_STICK) == 12 && have20(B_TABLE) == 1, "2.0: twelve sticks and a crafting table");
     /* the camp: a level spot by the tree */
-    R20.cx = fx_floor(R20.s.pl.x); R20.cz = fx_floor(R20.s.pl.z); R20.cy = gen_surface(seed, 12, R20.cx, R20.cz) + 1;
+    R20.cx = fx_floor(R20.s.who[0].pl.x); R20.cz = fx_floor(R20.s.who[0].pl.z); R20.cy = gen_surface(seed, 12, R20.cx, R20.cz) + 1;
     goto20(R20.cx, R20.cy, R20.cz);
     for (z = -3; z <= 3; z++) for (x = -3; x <= 3; x++) for (y = -1; y < 5; y++) world_set(R20.w, R20.cx + x, R20.cy + y, R20.cz + z, y < 0 ? B_GRASS : B_AIR);
     home20();
@@ -11588,7 +11588,7 @@ static void test_tree_to_diamond20(void)
         pick = STEP[k].tool;
     }
     CHECK(have20(I_DIAMOND_PICK) == 1, "2.0: from the first tree to a diamond pickaxe");
-    CHECK(R20.s.health > 0 && !R20.s.has_grave, "2.0: and alive");
+    CHECK(R20.s.who[0].health > 0 && !R20.s.who[0].has_grave, "2.0: and alive");
     printf("  2.0: tree to diamond: %d blocks dug, %u ticks, home at %d %d %d\n", R20.digs, (unsigned)R20.ticks, (int)R20.cx, (int)R20.cy, (int)R20.cz);
     free(R20.w);
 }

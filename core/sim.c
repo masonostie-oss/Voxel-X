@@ -25,55 +25,104 @@ static uint32_t mix_edit(uint32_t h, int32_t x, int32_t y, int32_t z, uint32_t i
 {
     return mix32(mix32(mix32(mix32(h, (uint32_t)x), (uint32_t)y), (uint32_t)z), id);
 }
+static void respawn(Sim *s, Person *me);
 static uint32_t rand_next(Sim *s) { s->rng = s->rng * 1103515245u + 12345u; return s->rng >> 16; }
+
+uint8_t sim_machine = OW_PC;
+OW_LIMITS_TABLE(GAME_LIMITS)
+
+/* 2.0.1: the nearest of several players (sim_int.h's sim_nearest and sim_near answer by themselves with one) */
+Person *sim_nearest_of(Sim *s, fx32 x, fx32 y, fx32 z)
+{
+    int64_t best = 0;
+    int i, at = 0;
+    for (i = 0; i < s->people; i++) {
+        const Player *p = &s->who[i].pl;
+        int64_t dx = p->x - (int64_t)x, dy = p->y - (int64_t)y, dz = p->z - (int64_t)z, d = (dx * dx >> 12) + (dy * dy >> 12) + (dz * dz >> 12);
+        if (!i || d < best) { best = d; at = i; }
+    }
+    return &s->who[at];
+}
+const Person *sim_near_of(const Sim *s, int32_t x, int32_t z)
+{
+    int64_t best = 0;
+    int i, at = 0;
+    for (i = 0; i < s->people; i++) {
+        int64_t dx = fx_floor(s->who[i].pl.x) - (int64_t)x, dz = fx_floor(s->who[i].pl.z) - (int64_t)z, d = dx * dx + dz * dz;
+        if (!i || d < best) { best = d; at = i; }
+    }
+    return &s->who[at];
+}
+
+/* 2.0.1: a player as they start: well, fed, and with nothing but a creative player's first blocks */
+static void person_init(Person *me, int creative)
+{
+    int i;
+    memset(me, 0, sizeof(*me));
+    me->health = HEALTH_MAX;
+    me->air = AIR_MAX;
+    me->food = FOOD_MAX;
+    if (creative)
+        for (i = 0; i < HOTBAR_N && CREATIVE_ITEMS[i]; i++) { me->inv.s[i].item = CREATIVE_ITEMS[i]; me->inv.s[i].count = 1; }
+}
+
+/* 2.0.1: one more player, where the world begins; NULL when it holds all it can */
+Person *sim_join(Sim *s)
+{
+    Person *me;
+    if (s->people >= LIM(s, people)) return NULL;
+    me = &s->who[s->people++];
+    person_init(me, s->creative);
+    respawn(s, me);
+    return me;
+}
 
 void sim_init(Sim *s, int creative)
 {
-    int i;
     memset(s, 0, sizeof(*s));
+    s->people = 1;
+    s->machine = sim_machine;
+    person_init(HOST(s), creative);
     s->creative = (uint8_t)creative;
     memcpy(s->rules, RULE_START, RULE_N);             /* 1.8.3: World settings as the game always was */
-    s->health = HEALTH_MAX;
-    s->air = AIR_MAX;
-    s->food = FOOD_MAX;
     s->rng = 0x5EED;
     s->difficulty = DIFF_NORMAL;                        /* 0.9.7 */
     s->port_ratio = PORT_RATIO_OLD;                     /* 1.2: a new world's screen sets PORT_RATIO_NEW */
     s->nplayers = 1;                                    /* 1.2: the players list, with the one player in it */
     s->player_list[0].id = 1;
     memcpy(s->player_list[0].name, "Player", 7);
-    if (creative)
-        for (i = 0; i < HOTBAR_N && CREATIVE_ITEMS[i]; i++) { s->inv.s[i].item = CREATIVE_ITEMS[i]; s->inv.s[i].count = 1; }
 }
 
-int sim_ready(const World *w, const Sim *s)
+/* is the land a tick works on, land columns each way from me, all here? */
+static int land_ready(const World *w, const Person *me, int land)
 {
-    int32_t cx = floor_shift(fx_floor(s->pl.x), 4), cz = floor_shift(fx_floor(s->pl.z), 4);
+    int32_t cx = floor_shift(fx_floor(me->pl.x), 4), cz = floor_shift(fx_floor(me->pl.z), 4);
     int dx, dz;
-    for (dz = -1; dz <= 1; dz++) for (dx = -1; dx <= 1; dx++)
-        if (!world_deep_ready(w, cx + dx, cz + dz, fx_floor(s->pl.y))) return 0;   /* 1.6.5: loaded, its deep ground made */
+    for (dz = -land; dz <= land; dz++) for (dx = -land; dx <= land; dx++)
+        if (!world_deep_ready(w, cx + dx, cz + dz, fx_floor(me->pl.y))) return 0;   /* 1.6.5: loaded, its deep ground made */
     return 1;
 }
+int sim_ready(const World *w, const Sim *s) { return land_ready(w, HOST(s), LIM(s, land)); }
 
 /* 1.6.5: how low a tick works: in a tall world's deep ground SIM_DEEP under the player, so what waits to be made
  * further down never changes a run */
-static int32_t area_floor(const World *w, const Sim *s)
+static int32_t area_floor(const World *w, const Person *me)
 {
-    int32_t y = fx_floor(s->pl.y) - SIM_DEEP;
-    if (!W_DEEP(w, floor_shift(fx_floor(s->pl.x), 4)) || y < W_Y0(w)) return W_Y0(w);
+    int32_t y = fx_floor(me->pl.y) - SIM_DEEP;
+    if (!W_DEEP(w, floor_shift(fx_floor(me->pl.x), 4)) || y < W_Y0(w)) return W_Y0(w);
     return y;
 }
 
-item_t sim_held(const Sim *s)
+item_t sim_held(const Person *me)
 {
-    const Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     return k->count ? k->item : 0;
 }
 
 /* 1.6.4: what the held thing works as: nothing (a bare hand) when it is a worn-out tool */
-item_t sim_held_tool(const Sim *s)
+item_t sim_held_tool(const Person *me)
 {
-    const Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     return k->count && !SLOT_WORN(k) ? k->item : 0;
 }
 
@@ -87,8 +136,8 @@ BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z)
     return NULL;
 }
 
-int can_reach_table(const Sim *s) { return s->open == OPEN_TABLE; }
-static int at_station(const Sim *s, int table) { return !table || (table == 1 ? s->open == OPEN_TABLE : s->open == OPEN_STONECUTTER); }
+int can_reach_table(const Person *me) { return me->open == OPEN_TABLE; }
+static int at_station(const Person *me, int table) { return !table || (table == 1 ? me->open == OPEN_TABLE : me->open == OPEN_STONECUTTER); }
 
 /* ---- 0.8: signs. The text sits in the block entity's slots, three letters to a slot: count, then used's
  * low and high bytes. A line's letters run from its first column with no gaps, so a slot that holds any
@@ -195,7 +244,7 @@ int sign_glows(const BlockEnt *e) { return e && e->kind == ENT_SIGN && (e->cook 
 
 /* 0.9.7: the use button on a sign, past Beta: a dye colours its writing, glowstone dust makes it glow (each takes one,
  * and nothing if the sign already shows it), anything else opens it to write on again. 0: not a sign with writing */
-static uint32_t sign_use(World *w, Sim *s, Slot *k, item_t it, int32_t x, int32_t y, int32_t z)
+static uint32_t sign_use(World *w, Sim *s, Person *me, Slot *k, item_t it, int32_t x, int32_t y, int32_t z)
 {
     BlockEnt *e = sim_ent(s, x, y, z);
     int c = it ? dye_color(it) : -1;
@@ -212,16 +261,16 @@ static uint32_t sign_use(World *w, Sim *s, Slot *k, item_t it, int32_t x, int32_
         return SIM_EV_CLICK;
     }
     e->burn = 0;                                        /* writing starts again on the first line */
-    s->open = OPEN_SIGN;
-    s->open_x = x; s->open_y = y; s->open_z = z;
+    me->open = OPEN_SIGN;
+    me->open_x = x; me->open_y = y; me->open_z = z;
     return SIM_EV_OPEN_SIGN;
 }
 
 /* a letter typed into the open sign: 8 rubs out the last letter of the line, 10 goes to the next line, 11 back
  * to the one before (both wrap round, as in Beta), anything printable is added to the line if it has room */
-static void sign_type(Sim *s, int c)
+static void sign_type(Sim *s, Person *me, int c)
 {
-    BlockEnt *e = s->open == OPEN_SIGN ? sim_ent(s, s->open_x, s->open_y, s->open_z) : NULL;
+    BlockEnt *e = me->open == OPEN_SIGN ? sim_ent(s, me->open_x, me->open_y, me->open_z) : NULL;
     int line, len;
     if (!e || e->kind != ENT_SIGN) return;
     line = e->burn % SIGN_LINES;
@@ -242,20 +291,20 @@ int chest_pair(const World *w, int32_t x, int32_t y, int32_t z)
     return CHEST_PAIR_NONE;
 }
 
-Slot *sim_slot(Sim *s, int n)
+Slot *sim_slot(Sim *s, Person *me, int n)
 {
     BlockEnt *e;
-    if (n >= 0 && n < INV_N) return &s->inv.s[n];
-    if (n >= SLOT_ARMOR && n < SLOT_ARMOR + ARMOR_N) return &s->armor[n - SLOT_ARMOR];   /* 0.7.1 */
-    if (n < SLOT_C || (s->open != OPEN_CHEST && s->open != OPEN_FURNACE && s->open != OPEN_DISPENSER)) return NULL;
-    if (s->open == OPEN_CHEST && s->open_pair >= 1 && s->open_pair <= 4) {   /* 0.9.7: a large chest, top half first */
-        int i = n - SLOT_C, d = s->open_pair, top_other = d == CHEST_PAIR_WEST || d == CHEST_PAIR_NORTH;
+    if (n >= 0 && n < INV_N) return &me->inv.s[n];
+    if (n >= SLOT_ARMOR && n < SLOT_ARMOR + ARMOR_N) return &me->armor[n - SLOT_ARMOR];   /* 0.7.1 */
+    if (n < SLOT_C || (me->open != OPEN_CHEST && me->open != OPEN_FURNACE && me->open != OPEN_DISPENSER)) return NULL;
+    if (me->open == OPEN_CHEST && me->open_pair >= 1 && me->open_pair <= 4) {   /* 0.9.7: a large chest, top half first */
+        int i = n - SLOT_C, d = me->open_pair, top_other = d == CHEST_PAIR_WEST || d == CHEST_PAIR_NORTH;
         if (i >= 2 * CHEST_N) return NULL;
-        if (top_other == (i < CHEST_N)) e = sim_ent(s, s->open_x + PAIR_DX[d], s->open_y, s->open_z + PAIR_DZ[d]);
-        else e = sim_ent(s, s->open_x, s->open_y, s->open_z);
+        if (top_other == (i < CHEST_N)) e = sim_ent(s, me->open_x + PAIR_DX[d], me->open_y, me->open_z + PAIR_DZ[d]);
+        else e = sim_ent(s, me->open_x, me->open_y, me->open_z);
         return e && e->kind == ENT_CHEST ? &e->s[i % CHEST_N] : NULL;
     }
-    e = sim_ent(s, s->open_x, s->open_y, s->open_z);
+    e = sim_ent(s, me->open_x, me->open_y, me->open_z);
     if (!e || n - SLOT_C >= (e->kind == ENT_CHEST || e->kind == ENT_CART ? CHEST_N : e->kind == ENT_DISPENSER ? DISPENSER_N : 3)) return NULL;   /* 0.9: a storage cart's 27, a dispenser's 9 */
     return &e->s[n - SLOT_C];
 }
@@ -265,9 +314,11 @@ Slot *sim_slot(Sim *s, int n)
  * farther ones wait where they are, so a run is the same at any view distance. */
 static int near_player(const Sim *s, fx32 x, fx32 z)
 {
-    int32_t dx = floor_shift(fx_floor(x), 4) - floor_shift(fx_floor(s->pl.x), 4);
-    int32_t dz = floor_shift(fx_floor(z), 4) - floor_shift(fx_floor(s->pl.z), 4);
-    return dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1;
+    const Person *me = HOST(s);
+    int land = LIM(s, land);
+    int32_t dx = floor_shift(fx_floor(x), 4) - floor_shift(fx_floor(me->pl.x), 4);
+    int32_t dz = floor_shift(fx_floor(z), 4) - floor_shift(fx_floor(me->pl.z), 4);
+    return dx >= -land && dx <= land && dz >= -land && dz <= land;
 }
 
 static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait)
@@ -275,9 +326,9 @@ static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait)
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     Slot left = *k;
     Drop *d;
-    int i, free = -1;
+    int i, free = -1, most = LIM(s, drops);
     if (!t) return;
-    for (i = 0; i < DROP_MAX && left.count; i++) {   /* join a stack of the same thing close by */
+    for (i = 0; i < most && left.count; i++) {   /* join a stack of the same thing close by */
         fx32 dx, dy, dz;
         int room;
         d = &s->drop[i];
@@ -296,11 +347,12 @@ static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait)
     if (!left.count) return;
     if (free < 0) {                                   /* all in use: one left behind far away goes, else the oldest */
         int64_t far = 0;
-        for (i = 0; i < DROP_MAX; i++) {
-            int64_t dx = fx_floor(s->drop[i].x) - fx_floor(s->pl.x), dz = fx_floor(s->drop[i].z) - fx_floor(s->pl.z), dd = dx * dx + dz * dz;
+        for (i = 0; i < most; i++) {
+            const Person *me = sim_near(s, fx_floor(s->drop[i].x), fx_floor(s->drop[i].z));
+            int64_t dx = fx_floor(s->drop[i].x) - fx_floor(me->pl.x), dz = fx_floor(s->drop[i].z) - fx_floor(me->pl.z), dd = dx * dx + dz * dz;
             if (dd > far && !near_player(s, s->drop[i].x, s->drop[i].z)) { far = dd; free = i; }
         }
-        if (free < 0) for (free = 0, i = 1; i < DROP_MAX; i++) if (s->drop[i].age > s->drop[free].age) free = i;
+        if (free < 0) for (free = 0, i = 1; i < most; i++) if (s->drop[i].age > s->drop[free].age) free = i;
     }
     d = &s->drop[free];
     memset(d, 0, sizeof(*d));
@@ -311,19 +363,19 @@ static void drop_spawn(Sim *s, fx32 x, fx32 y, fx32 z, const Slot *k, int wait)
 }
 
 /* a whole stack into the inventory; tools keep their wear. Returns how many did not fit */
-static int pick_up(Sim *s, const Slot *k)
+static int pick_up(Person *me, const Slot *k)
 {
     const ItemInfo *t = item_info(k->item);
     int i, left = k->count;
     if (!t) return 0;
-    if (t->stack > 1) return slots_add(s->inv.s, INV_N, k->item, k->count);
+    if (t->stack > 1) return slots_add(me->inv.s, INV_N, k->item, k->count);
     for (i = 0; i < INV_N && left; i++)                /* 0.8.1: one to a slot (3 signs crafted with full pockets) */
-        if (!s->inv.s[i].count) { s->inv.s[i] = *k; s->inv.s[i].count = 1; s->inv.s[i].pad = 0; left--; }
+        if (!me->inv.s[i].count) { me->inv.s[i] = *k; me->inv.s[i].count = 1; me->inv.s[i].pad = 0; left--; }
     return left;
 }
 
 /* one item into the pockets; returns 1 if there was no room */
-static int pick_up_item(Sim *s, item_t it) { return slots_add(s->inv.s, INV_N, it, 1) != 0; }
+static int pick_up_item(Person *me, item_t it) { return slots_add(me->inv.s, INV_N, it, 1) != 0; }
 
 static int in_area(const Sim *s, int32_t x, int32_t z, int margin);
 int block_top16(bid_t id)
@@ -362,7 +414,7 @@ static int drop_aside(const World *w, const Sim *s, Drop *d, int32_t cy)
 static uint32_t drops_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
-    int i;
+    int i, p;
     for (i = 0; i < DROP_MAX; i++) {
         Drop *d = &s->drop[i];
         fx32 ny, top;
@@ -386,13 +438,15 @@ static uint32_t drops_tick(World *w, Sim *s)
             d->y = ny;
             if (d->y < FXI(W_Y0(w) - 16)) { memset(d, 0, sizeof(*d)); continue; }   /* 1.6.5: under the world's own floor, not 0's */
         }
-        if (!d->wait && s->health) {
-            fx32 dx = d->x - s->pl.x, dy = d->y - s->pl.y, dz = d->z - s->pl.z;
+        for (p = 0; p < s->people && d->k.count && !d->wait; p++) {
+            Person *me = &s->who[p];
+            if (!me->health) continue;
+            fx32 dx = d->x - me->pl.x, dy = d->y - me->pl.y, dz = d->z - me->pl.z;
             if (dx > -6144 && dx < 6144 && dz > -6144 && dz < 6144 && dy > -FX_ONE && dy < FXI(2)) {
-                int left = pick_up(s, &d->k);
+                int left = pick_up(me, &d->k);
                 if (left < d->k.count) {
-                    ach_item(s, d->k.item, 0);          /* 0.9.3 */
-                    ev |= SIM_EV_PICKED;
+                    ach_item(me, d->k.item, 0);          /* 0.9.3 */
+                    ev |= sim_told(s, me, SIM_EV_PICKED);
                     s->hash = mix32(s->hash, 0xB0000000u | d->k.item);
                 }
                 if (left) d->k.count = (uint8_t)left;
@@ -421,12 +475,13 @@ void sim_spill(Sim *s, fx32 x, fx32 y, fx32 z, Slot *k, int n) { spill(s, x, y, 
  * farther ones wait, so a run is the same at any view distance. */
 /* sim_ready checked the columns around where the player stood when the tick began; moving during the tick
  * must not pull an unloaded column in, or the outcome would depend on how far the world is loaded */
-static int32_t near_x0(const Sim *s) { return (s->area_cx - 1) * 16; }
-static int32_t near_z0(const Sim *s) { return (s->area_cz - 1) * 16; }
+#define LAND_N(s) (2 * LIM(s, land) + 1)               /* 2.0.1: how many columns across: 3 */
+static int32_t near_x0(const Sim *s) { return (s->area_cx - LIM(s, land)) * 16; }
+static int32_t near_z0(const Sim *s) { return (s->area_cz - LIM(s, land)) * 16; }
 static int in_area(const Sim *s, int32_t x, int32_t z, int margin)     /* inside the 3 x 3, less margin blocks */
 {
-    int32_t x0 = near_x0(s), z0 = near_z0(s);
-    return x >= x0 + margin && x < x0 + 48 - margin && z >= z0 + margin && z < z0 + 48 - margin;
+    int32_t x0 = near_x0(s), z0 = near_z0(s), wide = LAND_N(s) * 16;
+    return x >= x0 + margin && x < x0 + wide - margin && z >= z0 + margin && z < z0 + wide - margin;
 }
 /* 1.6.5: and no lower than the tick works (Sim.area_y0) */
 static int in_area3(const Sim *s, int32_t x, int32_t y, int32_t z, int margin) { return y >= s->area_y0 && in_area(s, x, z, margin); }
@@ -470,14 +525,15 @@ static void schedule(const World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
     for (i = 0; i < s->nticks; i++)
         if (s->tick[i].x == x && s->tick[i].z == z && s->tick[i].y == y) return;
-    if (s->nticks >= TICK_MAX) {                       /* full: 1.9.8: near the player, the farthest waiting one gives up its
+    if (s->nticks >= LIM(s, updates)) {                       /* full: 1.9.8: near the player, the farthest waiting one gives up its
                                                          * place. Half-done flows left behind all over a world used to fill the
                                                          * list for good, and then no sand fell and no water ran anywhere */
         int64_t far = 0;
         int at = -1;
         if (!in_area3(s, x, y, z, 0)) return;
         for (i = 0; i < s->nticks; i++) {
-            int64_t dx = s->tick[i].x - fx_floor(s->pl.x), dz = s->tick[i].z - fx_floor(s->pl.z), dd = dx * dx + dz * dz;
+            const Person *me = sim_near(s, s->tick[i].x, s->tick[i].z);
+            int64_t dx = s->tick[i].x - fx_floor(me->pl.x), dz = s->tick[i].z - fx_floor(me->pl.z), dd = dx * dx + dz * dz;
             if (dd > far && !in_area(s, s->tick[i].x, s->tick[i].z, 0)) { far = dd; at = i; }
         }
         if (at < 0) return;                            /* all of them near: this one is skipped */
@@ -512,11 +568,14 @@ static void schedule_around(const World *w, Sim *s, int32_t x, int32_t y, int32_
 static int set_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     bid_t was = world_get(w, x, y, z);
-    int was_sign = sign_facing(was, NULL) >= 0;
+    int was_sign = sign_facing(was, NULL) >= 0, i;
     if (!world_set(w, x, y, z, id)) return 0;
     s->hash = mix_edit(s->hash, x, y, z, id);
-    if (s->has_bed && x == s->bed_x && y == s->bed_y && z == s->bed_z
-        && (s->spawn_fire ? id != B_CAMPFIRE && id != B_CAMPFIRE_OUT : state_base(id) != B_BED)) s->has_bed = s->spawn_fire = 0;   /* 0.8: the bed is gone (1.8.2: or the campfire; put out, it stays) */
+    for (i = 0; i < s->people; i++) {
+        Person *me = &s->who[i];
+        if (me->has_bed && x == me->bed_x && y == me->bed_y && z == me->bed_z
+            && (me->spawn_fire ? id != B_CAMPFIRE && id != B_CAMPFIRE_OUT : state_base(id) != B_BED)) me->has_bed = me->spawn_fire = 0;   /* 0.8: the bed is gone (1.8.2: or the campfire; put out, it stays) */
+    }
     schedule_around(w, s, x, y, z);
     fire_neighbour_changed(w, s, x, y, z);              /* 0.9 */
     if (BLOCKS[was].liquid == LIQ_WATER && BLOCKS[id].liquid != LIQ_WATER && y + 1 < W_Y1(w)) {
@@ -787,8 +846,8 @@ static void block_update(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
         if (y <= W_Y0(w) || !(open_cell(at = world_get(w, x, y - 1, z)) || BLOCKS[at].liquid)) return;
         if (in_area3(s, x, y, z, 1)) {
             int i;
-            for (i = 0; i < FALL_MAX && s->fall[i].id; i++) { }
-            if (i < FALL_MAX) {
+            for (i = 0; i < LIM(s, falling) && s->fall[i].id; i++) { }
+            if (i < LIM(s, falling)) {
                 Fall *f = &s->fall[i];
                 f->x = FXI(x) + 2048; f->y = FXI(y); f->z = FXI(z) + 2048; f->vy = 0; f->id = id;
                 set_block(w, s, x, y, z, B_AIR);
@@ -890,7 +949,7 @@ static void updates_tick(World *w, Sim *s)
                 if (!t.wait) continue;
             }
             if (t.wait > 1) t.wait--;
-            else if (nd < TICK_STEP) { due[nd++] = t; continue; }
+            else if (nd < LIM(s, updates_tick)) { due[nd++] = t; continue; }
         }
         s->tick[k++] = t;
     }
@@ -899,23 +958,23 @@ static void updates_tick(World *w, Sim *s)
 }
 
 /* ---- buckets ---- */
-static void hand_over(Sim *s, Slot *k, item_t it)     /* the held stack becomes it (one of a stack of buckets: it goes in the pockets) */
+static void hand_over(Sim *s, Person *me, Slot *k, item_t it)     /* the held stack becomes it (one of a stack of buckets: it goes in the pockets) */
 {
     Slot one;
     if (s->creative) return;
     if (k->count <= 1) { k->item = it; k->count = 1; k->used = 0; return; }
     k->count--;
-    if (pick_up_item(s, it)) {
+    if (pick_up_item(me, it)) {
         one.item = it; one.count = 1; one.pad = 0; one.used = 0;
-        drop_spawn(s, s->pl.x, s->pl.y + 1024, s->pl.z, &one, 40);
+        drop_spawn(s, me->pl.x, me->pl.y + 1024, me->pl.z, &one, 40);
     }
 }
 
-static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *solid)
+static uint32_t use_bucket(World *w, Sim *s, Person *me, Slot *k, item_t it, const RayHit *solid)
 {
     if (it == I_BUCKET && solid->hit && world_get(w, solid->x, solid->y, solid->z) == B_POWDER_SNOW) {   /* 1.7.6: scooped up */
         if (!set_block(w, s, solid->x, solid->y, solid->z, B_AIR)) return 0;
-        hand_over(s, k, I_POWDER_SNOW_BUCKET);
+        hand_over(s, me, k, I_POWDER_SNOW_BUCKET);
         return SIM_EV_BUCKET;
     }
     if (it == I_POWDER_SNOW_BUCKET) {                   /* 1.7.6: and set down again where a block could go */
@@ -925,17 +984,17 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
         at = world_get(w, x, y, z);
         if (!open_cell(at) && !(BLOCKS[at].flags & BF_REPLACE)) return 0;
         if (!set_block(w, s, x, y, z, B_POWDER_SNOW)) return 0;
-        hand_over(s, k, I_BUCKET);
+        hand_over(s, me, k, I_BUCKET);
         return SIM_EV_BUCKET;
     }
     if (it == I_BUCKET) {
-        RayHit r = player_raycast_liquid(w, &s->pl);
+        RayHit r = player_raycast_liquid(w, &me->pl);
         bid_t id;
         if (!r.hit) return 0;
         id = world_get(w, r.x, r.y, r.z);
         if (!BLOCKS[id].liquid || BLOCKS[id].level) return 0;   /* only a source fills a bucket */
         set_block(w, s, r.x, r.y, r.z, B_AIR);
-        hand_over(s, k, BLOCKS[id].liquid == LIQ_WATER ? I_WATER_BUCKET : I_LAVA_BUCKET);
+        hand_over(s, me, k, BLOCKS[id].liquid == LIQ_WATER ? I_WATER_BUCKET : I_LAVA_BUCKET);
         return SIM_EV_BUCKET;
     } else {
         int32_t x = solid->px, y = solid->py, z = solid->pz;
@@ -947,12 +1006,12 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
         if (!open_cell(at) && !BLOCKS[at].liquid && state_base(at) != B_FIRE) return 0;   /* 0.9.3: poured over fire, as in Beta */
         if (it == I_WATER_BUCKET && IN_NETHER(x)) {         /* 0.7.2: water poured in the Nether dries up at once */
             s->hash = sim_mix(s->hash, 0xD7000000u ^ (uint32_t)y);
-            hand_over(s, k, I_BUCKET);
+            hand_over(s, me, k, I_BUCKET);
             return SIM_EV_BUCKET;
         }
         if (at != B_AIR && !BLOCKS[at].liquid) wash_away(w, s, x, y, z, at, (bid_t)(it == I_WATER_BUCKET ? B_WATER : B_LAVA));
         else set_block(w, s, x, y, z, (bid_t)(it == I_WATER_BUCKET ? B_WATER : B_LAVA));
-        hand_over(s, k, I_BUCKET);
+        hand_over(s, me, k, I_BUCKET);
         return SIM_EV_BUCKET;
     }
 }
@@ -962,28 +1021,28 @@ static uint32_t use_bucket(World *w, Sim *s, Slot *k, item_t it, const RayHit *s
  * 20 points take off 80 % of a hit (1.9.8: 100 points, 15, 40, 30 and 15, so the bar runs smoothly). 0.9.7: as in Beta it guards against everything but hunger (falls, drowning, lava
  * and fire too; see rules_armor_guards). Each hit wears every piece worn */
 static const uint8_t ARMOR_PTS[ARMOR_N] = ARMOR_NUMBERS;
-int sim_armor_piece(const Sim *s, int i)
+int sim_armor_piece(const Person *me, int i)
 {
-    const Slot *k = &s->armor[i];
+    const Slot *k = &me->armor[i];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     if (!t || t->tool != TOOL_ARMOR || !t->uses) return 0;
     return (ARMOR_PTS[i] * t->speed * (t->uses - k->used) / 5 + t->uses - 1) / t->uses;   /* 1.9.8: a fifth of it a material */
 }
-int sim_armor(const Sim *s)
+int sim_armor(const Person *me)
 {
     int i, n = 0;
-    for (i = 0; i < ARMOR_N; i++) n += sim_armor_piece(s, i);
+    for (i = 0; i < ARMOR_N; i++) n += sim_armor_piece(me, i);
     return n > 100 ? 100 : n;
 }
 
-static int armor_cut(Sim *s, int dmg)
+static int armor_cut(Person *me, int dmg)
 {
-    int pts = sim_armor(s), i, total, wear_by = dmg / 20 > 1 ? dmg / 20 : 1;
+    int pts = sim_armor(me), i, total, wear_by = dmg / 20 > 1 ? dmg / 20 : 1;
     if (!pts) return dmg;
-    total = dmg * (125 - pts) + s->armor_carry;
-    s->armor_carry = (uint8_t)(total % 125);
+    total = dmg * (125 - pts) + me->armor_carry;
+    me->armor_carry = (uint8_t)(total % 125);
     for (i = 0; i < ARMOR_N; i++) {
-        Slot *k = &s->armor[i];
+        Slot *k = &me->armor[i];
         const ItemInfo *t = k->count ? item_info(k->item) : NULL;
         if (!t || t->tool != TOOL_ARMOR || !t->uses) continue;   /* 1.9.8: clothes don't wear */
         if (k->used >= t->uses) continue;               /* 1.6.4: worn through, it stays on but protects nothing */
@@ -993,62 +1052,62 @@ static int armor_cut(Sim *s, int dmg)
     return total / 125;
 }
 
-static uint32_t hurt(Sim *s, int dmg, int cause)
+static uint32_t hurt(Sim *s, Person *me, int dmg, int cause)
 {
     if (s->creative || dmg <= 0) return 0;
     if ((dmg = rules_damage(s, dmg, cause)) <= 0) return 0;   /* 0.9.7: the difficulty (Peaceful: no monster hurts) */
-    sim_sound_at(s, SND_HURT, s->pl.x, s->pl.y, s->pl.z, 0);   /* 0.9.1 */
+    sim_sound_at(s, SND_HURT, me->pl.x, me->pl.y, me->pl.z, 0);   /* 0.9.1 */
     /* 0.9.7: a stats hook for damage taken (dmg, before armour) can go here */
     if (rules_armor_guards(cause)) {                    /* 0.9.7: was creatures, arrows, blasts and cactus only */
-        dmg = armor_cut(s, dmg);
-        if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return SIM_EV_HURT; }   /* the armor took all of it */
+        dmg = armor_cut(me, dmg);
+        if (!dmg) { s->hash = mix32(s->hash, 0xD1000000u); return sim_told(s, me, SIM_EV_HURT); }   /* the armor took all of it */
     }
-    if (s->soft_hit && cause >= HURT_MOB) {           /* 1.8.2: woken by it: a scratch, and never the last */
+    if (me->soft_hit && cause >= HURT_MOB) {           /* 1.8.2: woken by it: a scratch, and never the last */
         dmg = AMBUSH_HURT;
-        s->soft_hit = 0;
-        if (s->health <= AMBUSH_HURT) return SIM_EV_HURT;
+        me->soft_hit = 0;
+        if (me->health <= AMBUSH_HURT) return sim_told(s, me, SIM_EV_HURT);
     }
-    s->last_hurt = (uint8_t)cause;
-    stats_taken(dmg >= s->health ? s->health : dmg);    /* 0.9.7: counts only */
-    s->health = (uint8_t)(dmg >= s->health ? 0 : s->health - dmg);
+    me->last_hurt = (uint8_t)cause;
+    if (me == HOST(s)) stats_taken(dmg >= me->health ? me->health : dmg);    /* 0.9.7: counts only */
+    me->health = (uint8_t)(dmg >= me->health ? 0 : me->health - dmg);
     s->hash = mix32(s->hash, 0xD0000000u | (uint32_t)dmg);
-    return SIM_EV_HURT;
+    return sim_told(s, me, SIM_EV_HURT);
 }
 
-uint32_t sim_hurt(Sim *s, int dmg, int cause) { return hurt(s, dmg, cause); }
+uint32_t sim_hurt(Sim *s, Person *me, int dmg, int cause) { return hurt(s, me, dmg, cause); }
 
-static void respawn(Sim *s)
+static void respawn(Sim *s, Person *me)
 {
-    Player *p = &s->pl;
+    Player *p = &me->pl;
     p->x = FXI(s->spawn_x) + 2048; p->y = FXI(s->spawn_y ? s->spawn_y : WORLD_H); p->z = FXI(s->spawn_z) + 2048;
-    if (s->has_bed) { p->x = FXI(s->bed_x) + 2048; p->y = FXI(s->bed_y) + 2048; p->z = FXI(s->bed_z) + 2048; }   /* 0.8: on the bed */
+    if (me->has_bed) { p->x = FXI(me->bed_x) + 2048; p->y = FXI(me->bed_y) + 2048; p->z = FXI(me->bed_z) + 2048; }   /* 0.8: on the bed */
     p->vx = p->vy = p->vz = 0;
     p->flying = 0;
-    s->health = HEALTH_MAX;
-    s->air = AIR_MAX;
-    s->food = FOOD_MAX;
-    s->tired = 0;
-    s->burn = 0;                                        /* 0.9 */
-    s->riding = 0;                                      /* 0.9.1: off the boat, cart or pig, or the next tick puts the player back on it */
-    s->fall_top = p->y;
-    s->digging = 0;
-    s->open = OPEN_NONE;
+    me->health = HEALTH_MAX;
+    me->air = AIR_MAX;
+    me->food = FOOD_MAX;
+    me->tired = 0;
+    me->burn = 0;                                        /* 0.9 */
+    me->riding = 0;                                      /* 0.9.1: off the boat, cart or pig, or the next tick puts the player back on it */
+    me->fall_top = p->y;
+    me->digging = 0;
+    me->open = OPEN_NONE;
 }
 
-static uint32_t eat(Sim *s)
+static uint32_t eat(Sim *s, Person *me)
 {
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     int golden = k->count && k->item == I_GOLDEN_APPLE;  /* 0.8: fills the food and heals fully, so it is good even when full */
-    if (!t || !t->food || s->creative || (s->food >= FOOD_MAX && !(golden && s->health < HEALTH_MAX))) return 0;
-    s->food = (uint8_t)(s->food + t->food > FOOD_MAX ? FOOD_MAX : s->food + t->food);
-    if (golden) s->health = HEALTH_MAX;
-    if (k->item == I_SPOILED_MEAT && sim_rand(s) % 3 == 0) s->fx_hunger = 600;   /* 1.8.3: one bite in three: hungry for 30 s */
+    if (!t || !t->food || s->creative || (me->food >= FOOD_MAX && !(golden && me->health < HEALTH_MAX))) return 0;
+    me->food = (uint8_t)(me->food + t->food > FOOD_MAX ? FOOD_MAX : me->food + t->food);
+    if (golden) me->health = HEALTH_MAX;
+    if (k->item == I_SPOILED_MEAT && sim_rand(s) % 3 == 0) me->fx_hunger = 600;   /* 1.8.3: one bite in three: hungry for 30 s */
     if (!--k->count) {
         memset(k, 0, sizeof(*k));
         if (t->left) { k->item = t->left; k->count = 1; }   /* 0.7.1: stew leaves its bowl */
-    } else if (t->left && slots_add(s->inv.s, INV_N, t->left, 1))   /* 1.1: stews stack; the bowl goes in the pockets, or */
-        sim_drop_item(s, s->pl.x, s->pl.y + FXI(1), s->pl.z, t->left, 1);   /* drops at the player's feet when they are full */
+    } else if (t->left && slots_add(me->inv.s, INV_N, t->left, 1))   /* 1.1: stews stack; the bowl goes in the pockets, or */
+        sim_drop_item(s, me->pl.x, me->pl.y + FXI(1), me->pl.z, t->left, 1);   /* drops at the player's feet when they are full */
     return SIM_EV_ATE;
 }
 
@@ -1071,11 +1130,11 @@ static uint16_t dig_need(const BlockInfo *b, const ItemInfo *tool)
     return (uint16_t)(base ? base : 1);
 }
 
-static void wear(Sim *s, uint32_t *ev);
-void sim_wear(Sim *s, uint32_t *ev) { wear(s, ev); }
-static void wear(Sim *s, uint32_t *ev)
+static void wear(const Sim *s, Person *me, uint32_t *ev);
+void sim_wear(const Sim *s, Person *me, uint32_t *ev) { wear(s, me, ev); }
+static void wear(const Sim *s, Person *me, uint32_t *ev)
 {
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     if (!t || !t->uses || s->creative || k->used >= t->uses) return;
     k->used = (uint16_t)(k->used + (t->tool == TOOL_SWORD ? 2 : 1));
@@ -1156,8 +1215,8 @@ static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t 
 {
     int i;
     if (state_base(world_get(w, x, y, z)) != B_CHEST || !loot_chest(w, x, y, z)) return NULL;   /* 1.8.4: an igloo's too */
-    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-    if (i == ENT_MAX) return NULL;
+    for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+    if (i == LIM(s, ents)) return NULL;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = ENT_CHEST;
     s->ent[i].x = x; s->ent[i].y = (int16_t)y; s->ent[i].z = z;
@@ -1166,16 +1225,16 @@ static BlockEnt *loot_ent(const World *w, Sim *s, int32_t x, int32_t y, int32_t 
 }
 
 /* 0.9.7: the open chest's other half, found again from the world; a dungeon chest nobody opened yet gets its loot */
-static void chest_pair_open(const World *w, Sim *s)
+static void chest_pair_open(const World *w, Sim *s, Person *me)
 {
     int d;
-    s->open_pair = 0;
-    if (s->open != OPEN_CHEST || (s->open_y == CART_ENT_Y && s->open_z == CART_ENT_Z)) return;
-    d = chest_pair(w, s->open_x, s->open_y, s->open_z);
+    me->open_pair = 0;
+    if (me->open != OPEN_CHEST || (me->open_y == CART_ENT_Y && me->open_z == CART_ENT_Z)) return;
+    d = chest_pair(w, me->open_x, me->open_y, me->open_z);
     if (!d) return;
-    if (!sim_ent(s, s->open_x + PAIR_DX[d], s->open_y, s->open_z + PAIR_DZ[d])
-        && !loot_ent(w, s, s->open_x + PAIR_DX[d], s->open_y, s->open_z + PAIR_DZ[d])) return;   /* no room: one half shows */
-    s->open_pair = (uint8_t)d;
+    if (!sim_ent(s, me->open_x + PAIR_DX[d], me->open_y, me->open_z + PAIR_DZ[d])
+        && !loot_ent(w, s, me->open_x + PAIR_DX[d], me->open_y, me->open_z + PAIR_DZ[d])) return;   /* no room: one half shows */
+    me->open_pair = (uint8_t)d;
 }
 
 /* 0.9.7: a chest may go here: not beside two chests, nor beside a chest that already has its other half (Beta) */
@@ -1193,12 +1252,12 @@ static int chest_place_ok(const World *w, int32_t x, int32_t y, int32_t z, int *
 }
 
 /* 0.9.7: the open chest's slots (both halves of a large one) in screen order; returns how many */
-static int chest_slots(Sim *s, Slot **out)
+static int chest_slots(Sim *s, Person *me, Slot **out)
 {
     int i, n = 0;
-    if (s->open != OPEN_CHEST) return 0;
+    if (me->open != OPEN_CHEST) return 0;
     for (i = 0; i < 2 * CHEST_N; i++) {
-        Slot *k = sim_slot(s, SLOT_C + i);
+        Slot *k = sim_slot(s, me, SLOT_C + i);
         if (k) out[n++] = k;
     }
     return n;
@@ -1238,31 +1297,31 @@ static void sort_slots(Slot **at, int n)
     }
 }
 
-static void chest_sort(Sim *s)
+static void chest_sort(Sim *s, Person *me)
 {
     Slot *at[2 * CHEST_N];
-    sort_slots(at, chest_slots(s, at));
+    sort_slots(at, chest_slots(s, me, at));
 }
 
 /* 1.1: the same Sort for the player's own pockets: the three main rows, in place; the hotbar and armor stay as they are */
-static void pocket_sort(Sim *s)
+static void pocket_sort(Person *me)
 {
     Slot *at[INV_N];
     int i, n = 0;
-    for (i = HOTBAR_N; i < INV_N; i++) at[n++] = &s->inv.s[i];
+    for (i = HOTBAR_N; i < INV_N; i++) at[n++] = &me->inv.s[i];
     sort_slots(at, n);
 }
 
 /* 0.9.7: Move matching: every stack in the inventory (main rows, then the hotbar) whose item the chest already held goes
  * in, onto stacks of the same thing first, then into empty slots; what does not fit stays */
-static void chest_match(Sim *s)
+static void chest_match(Sim *s, Person *me)
 {
     Slot *at[2 * CHEST_N];
     item_t had[2 * CHEST_N];
-    int n = chest_slots(s, at), nh = 0, i, j, k;
+    int n = chest_slots(s, me, at), nh = 0, i, j, k;
     for (i = 0; i < n; i++) if (at[i]->count) had[nh++] = at[i]->item;
     for (k = 0; k < INV_N; k++) {
-        Slot *a = &s->inv.s[k < INV_N - HOTBAR_N ? HOTBAR_N + k : k - (INV_N - HOTBAR_N)];
+        Slot *a = &me->inv.s[k < INV_N - HOTBAR_N ? HOTBAR_N + k : k - (INV_N - HOTBAR_N)];
         const ItemInfo *t = a->count ? item_info(a->item) : NULL;
         int found = 0;
         if (!t) continue;
@@ -1346,7 +1405,7 @@ void sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
             if (e->kind != ENT_SIGN) spill(s, cx, cy, cz, e->s, CHEST_N, 10);
             memset(e, 0, sizeof(*e));
         }
-        if (s->has_grave && s->grave_x == x && s->grave_y == y && s->grave_z == z) s->has_grave = 0;
+        grave_gone(s, x, y, z);
     } else if (state_base(world_get(w, x, y, z)) == B_CHEST && loot_chest(w, x, y, z)) {
         Slot loot[CHEST_N];
         land_loot(w, x, y, z, loot);
@@ -1354,17 +1413,17 @@ void sim_drop_ent(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
 }
 
-static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+static uint32_t break_block(World *w, Sim *s, Person *me, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
     const BlockInfo *b = &BLOCKS[id];
-    const ItemInfo *tool = item_info(sim_held_tool(s));   /* 1.6.4: a worn-out tool digs as a hand */
+    const ItemInfo *tool = item_info(sim_held_tool(me));   /* 1.6.4: a worn-out tool digs as a hand */
     BlockEnt *e = sim_ent(s, x, y, z);
     Slot loot[CHEST_N];
     uint32_t ev = SIM_EV_BROKE;
     fx32 cx = FXI(x) + 2048, cy = FXI(y) + 1024, cz = FXI(z) + 2048;
     if (b->hard == 255) return 0;
-    if (id == B_TNT && sim_held_tool(s) == I_FLINT_STEEL) {   /* 0.9: TNT hit with flint and steel in hand is lit, as in Beta 1.7.3 */
+    if (id == B_TNT && sim_held_tool(me) == I_FLINT_STEEL) {   /* 0.9: TNT hit with flint and steel in hand is lit, as in Beta 1.7.3 */
         if (!set_block(w, s, x, y, z, B_AIR)) return 0;
         tnt_prime(w, s, x, y, z, 80);
         return ev;
@@ -1375,7 +1434,7 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     }
     /* broken ice leaves water (unless there is nothing under it) */
     if (!set_block(w, s, x, y, z, id == B_ICE && !s->creative && !IN_NETHER(x) && world_get(w, x, y - 1, z) != B_AIR ? B_WATER : B_AIR)) return 0;
-    stats_mined(state_base(id));                        /* 0.9.7: counts only */
+    if (me == HOST(s)) stats_mined(state_base(id));                        /* 0.9.7: counts only */
     if (IS_DOOR(state_base(id)) || IS_TALL_PLANT(state_base(id))) {   /* a door is two blocks: the other half goes too (1.7.4: a tall plant too) */
         int32_t oy = strstr(b->props, "half=upper") ? y - 1 : y + 1;
         if (state_base(world_get(w, x, oy, z)) == state_base(id)) set_block(w, s, x, oy, z, B_AIR);
@@ -1441,9 +1500,9 @@ static uint32_t break_block(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     if (IS_LEAVES(state_base(id)) && !(tool && tool->tool == TOOL_SHEARS) && rand_next(s) % 20 == 0) {   /* 0.7.1: a sapling */
         sim_drop_item(s, cx, cy, cz, (item_t)WOOD_BLOCK(WOOD_OF(state_base(id)), WP_SAPLING), 1);
     }
-    s->tired = (uint16_t)(s->tired + 30);
+    me->tired = (uint16_t)(me->tired + 30);
     if (tool && (tool->tool == TOOL_PICK || tool->tool == TOOL_SAW || tool->tool == TOOL_SHOVEL || tool->tool == TOOL_SWORD
-                 || tool->tool == TOOL_SHEARS)) wear(s, &ev);   /* 0.8.3: only tools wear by digging, not held armor, a bow or a rod */
+                 || tool->tool == TOOL_SHEARS)) wear(s, me, &ev);   /* 0.8.3: only tools wear by digging, not held armor, a bow or a rod */
     return ev;
 }
 
@@ -1480,16 +1539,16 @@ static uint16_t fell_need(uint16_t one, int n)        /* one log's time, and a q
     uint32_t t = one + (uint32_t)one * (uint32_t)(n - 1) / 4;
     return (uint16_t)(t > 120 ? 120 : t);
 }
-static int fell_ok(const Sim *s, const SimIn *in, int n)  /* a saw (1.9.8: was an axe) with wear left for every log, not sneaking */
+static int fell_ok(const Sim *s, const Person *me, const SimIn *in, int n)  /* a saw (1.9.8: was an axe) with wear left for every log, not sneaking */
 {
-    const Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count ? item_info(k->item) : NULL;
     if (n < 2 || in->down || !t || t->tool != TOOL_SAW) return 0;
     return s->creative || !t->uses || k->used + n <= t->uses;
 }
-static uint32_t fell_tree(World *w, Sim *s, int n)
+static uint32_t fell_tree(World *w, Sim *s, Person *me, int n)
 {
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     const ItemInfo *t = item_info(k->item);
     fx32 cx = FXI(fell_x[0]) + 2048, cy = FXI(fell_y[0]) + 1024, cz = FXI(fell_z[0]) + 2048;
     item_t log = (item_t)state_base(world_get(w, fell_x[0], fell_y[0], fell_z[0]));
@@ -1498,45 +1557,45 @@ static uint32_t fell_tree(World *w, Sim *s, int n)
     if (!s->creative) {
         while (left > 0) { int m = left > 64 ? 64 : left; sim_drop_item(s, cx, cy, cz, log, m); left -= m; }   /* all at the stump */
         if (t && t->uses) k->used = (uint16_t)(k->used + n > t->uses ? t->uses : k->used + n);   /* 1.6.4: never past worn out */
-        s->tired = (uint16_t)(s->tired + 30 * n);
+        me->tired = (uint16_t)(me->tired + 30 * n);
     }
     sim_sound_block(s, SND_BREAK, (bid_t)log, fell_x[0], fell_y[0], fell_z[0]);
     s->hash = sim_mix(s->hash, 0xFE110000u ^ (uint32_t)n);
     return SIM_EV_BROKE;
 }
 
-static uint32_t dig_tick(World *w, Sim *s, const SimIn *in)
+static uint32_t dig_tick(World *w, Sim *s, Person *me, const SimIn *in)
 {
     RayHit r;
     const BlockInfo *b;
-    if (!((in->held | in->press) & SIM_BREAK)) { s->digging = 0; s->dig = 0; return 0; }
-    r = player_raycast(w, &s->pl);
-    if (!r.hit) { s->digging = 0; return 0; }
+    if (!((in->held | in->press) & SIM_BREAK)) { me->digging = 0; me->dig = 0; return 0; }
+    r = player_raycast(w, &me->pl);
+    if (!r.hit) { me->digging = 0; return 0; }
     b = &BLOCKS[world_get(w, r.x, r.y, r.z)];
-    if (b->hard == 255) { s->digging = 0; return 0; }
-    if (!s->digging || r.x != s->dig_x || r.y != s->dig_y || r.z != s->dig_z) {
-        s->digging = 1;
-        s->dig_x = r.x; s->dig_y = r.y; s->dig_z = r.z;
-        s->dig = 0;
-        s->dig_need = dig_need(b, item_info(sim_held_tool(s)));
-        { int n = fell_plan(w, r.x, r.y, r.z); if (fell_ok(s, in, n)) s->dig_need = fell_need(s->dig_need, n); }   /* 1.5: a whole tree takes longer */
+    if (b->hard == 255) { me->digging = 0; return 0; }
+    if (!me->digging || r.x != me->dig_x || r.y != me->dig_y || r.z != me->dig_z) {
+        me->digging = 1;
+        me->dig_x = r.x; me->dig_y = r.y; me->dig_z = r.z;
+        me->dig = 0;
+        me->dig_need = dig_need(b, item_info(sim_held_tool(me)));
+        { int n = fell_plan(w, r.x, r.y, r.z); if (fell_ok(s, me, in, n)) me->dig_need = fell_need(me->dig_need, n); }   /* 1.5: a whole tree takes longer */
         if (state_base(world_get(w, r.x, r.y, r.z)) == B_NOTE_BLOCK) music_play(w, s, r.x, r.y, r.z);   /* 0.9: a hit plays it */
     }
-    if (++s->dig < s->dig_need) {
-        if (s->dig % 4 == 1) sim_sound_block(s, SND_DIG, world_get(w, r.x, r.y, r.z), r.x, r.y, r.z);   /* 0.9.1: the knock of each hit */
+    if (++me->dig < me->dig_need) {
+        if (me->dig % 4 == 1) sim_sound_block(s, SND_DIG, world_get(w, r.x, r.y, r.z), r.x, r.y, r.z);   /* 0.9.1: the knock of each hit */
         return 0;
     }
-    s->digging = 0;
-    s->dig = 0;
+    me->digging = 0;
+    me->dig = 0;
     {
         int n = fell_plan(w, r.x, r.y, r.z);              /* 1.5: an axe through a wild tree's log brings the tree down */
-        if (fell_ok(s, in, n)) return fell_tree(w, s, n);
+        if (fell_ok(s, me, in, n)) return fell_tree(w, s, me, n);
     }
-    return break_block(w, s, r.x, r.y, r.z);
+    return break_block(w, s, me, r.x, r.y, r.z);
 }
 
 /* ---- placing ---- */
-static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
+static bid_t facing_state(bid_t it, const Person *me, const RayHit *r)
 {
     if (IS_LOG(it)) {                                   /* 1.5: marked as placed, so felling a tree never takes it */
         if (r->px != r->x) return (bid_t)state_with(it, "axis=x,placed=true");
@@ -1549,7 +1608,7 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         return it;
     }
     if (IS_STAIRS(it)) {                                /* they climb the way the player looks */
-        fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+        fx32 sn = fx_sin(me->pl.yaw), cs = fx_cos(me->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         const char *d = ac >= as ? (cs > 0 ? "south" : "north") : (sn > 0 ? "east" : "west");
         fx32 frac = r->hy - FXI(r->y);
@@ -1559,7 +1618,7 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         return (bid_t)state_with(it, p);
     }
     if (IS_GATE(it)) {                                  /* 1.4: a gate faces the way the player looks, across their path */
-        fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+        fx32 sn = fx_sin(me->pl.yaw), cs = fx_cos(me->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         return (bid_t)state_with(it, ac >= as ? (cs > 0 ? "facing=south,open=false" : "facing=north,open=false")
                                               : (sn > 0 ? "facing=east,open=false" : "facing=west,open=false"));
@@ -1571,7 +1630,7 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
         return it;
     }
     if (it == B_FURNACE || it == B_CHEST || it == B_JACK_O_LANTERN || it == B_DISPENSER || it == B_LOCKED_CHEST) {   /* the front looks back at the player (0.9: dispensers) */
-        fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+        fx32 sn = fx_sin(me->pl.yaw), cs = fx_cos(me->pl.yaw);
         fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
         const char *f = ac >= as ? (cs > 0 ? "facing=north" : "facing=south") : (sn > 0 ? "facing=west" : "facing=east");
         return (bid_t)state_with(it, f);
@@ -1579,9 +1638,9 @@ static bid_t facing_state(bid_t it, const Sim *s, const RayHit *r)
     return it;
 }
 
-static const char *look_dir(const Sim *s)
+static const char *look_dir(const Person *me)
 {
-    fx32 sn = fx_sin(s->pl.yaw), cs = fx_cos(s->pl.yaw);
+    fx32 sn = fx_sin(me->pl.yaw), cs = fx_cos(me->pl.yaw);
     fx32 as = sn < 0 ? -sn : sn, ac = cs < 0 ? -cs : cs;
     return ac >= as ? (cs > 0 ? "south" : "north") : (sn > 0 ? "east" : "west");
 }
@@ -1613,16 +1672,16 @@ static uint32_t use_door(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 }
 
 /* 1.4: a fence gate swings open away from whoever opens it, and shuts unless someone stands in it */
-static uint32_t use_gate(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+static uint32_t use_gate(World *w, Sim *s, Person *me, int32_t x, int32_t y, int32_t z)
 {
     bid_t id = world_get(w, x, y, z);
-    const char *p = BLOCKS[id].props, *f = p ? strstr(p, "facing=") : NULL, *look = look_dir(s);
+    const char *p = BLOCKS[id].props, *f = p ? strstr(p, "facing=") : NULL, *look = look_dir(me);
     int open = p && strstr(p, "open=true") != NULL, n = 0;
     char facing[8], st[40];
     if (!f) return 0;
     for (f += 7; f[n] && f[n] != ',' && n < 7; n++) facing[n] = f[n];
     facing[n] = 0;
-    if (open && player_overlaps_block(&s->pl, x, y, z)) return 0;
+    if (open && player_overlaps_block(&me->pl, x, y, z)) return 0;
     if (!open && gate_spans_x(id) == (look[0] == 'n' || look[0] == 's')) snprintf(facing, sizeof(facing), "%s", look);
     snprintf(st, sizeof(st), "facing=%s,open=%s%s", facing, open ? "false" : "true",
              strstr(p, "powered=true") ? ",powered=true" : "");   /* 1.4.1: it keeps its powered mark, as a door does */
@@ -1630,15 +1689,15 @@ static uint32_t use_gate(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
     return SIM_EV_DOOR;
 }
 
-static uint32_t place_door(World *w, Sim *s, const RayHit *r, Slot *k)
+static uint32_t place_door(World *w, Sim *s, Person *me, const RayHit *r, Slot *k)
 {
-    const char *f = look_dir(s);
+    const char *f = look_dir(me);
     bid_t lo = door_state(k->item, f, 0, 0), hi = door_state(k->item, f, 1, 0), up = world_get(w, r->px, r->py + 1, r->pz),
           at = world_get(w, r->px, r->py, r->pz);
     if (at != B_AIR && !BLOCKS[at].liquid && !(BLOCKS[at].flags & BF_REPLACE)) return 0;   /* 1.9.8: past a slab, a torch or a sign: it took their place */
     if (r->py + 1 >= W_Y1(w) || (up != B_AIR && !BLOCKS[up].liquid && !(BLOCKS[up].flags & BF_REPLACE))) return 0;
     if (!BLOCKS[world_get(w, r->px, r->py - 1, r->pz)].solid) return 0;   /* it needs a floor */
-    if (player_overlaps_block(&s->pl, r->px, r->py, r->pz) || player_overlaps_block(&s->pl, r->px, r->py + 1, r->pz)) return 0;
+    if (player_overlaps_block(&me->pl, r->px, r->py, r->pz) || player_overlaps_block(&me->pl, r->px, r->py + 1, r->pz)) return 0;
     if (!set_block(w, s, r->px, r->py, r->pz, lo)) return 0;
     set_block(w, s, r->px, r->py + 1, r->pz, hi);
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
@@ -1727,20 +1786,20 @@ static void bone_meal_grass(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
 }
 
 /* jumping or falling onto farmland may trample it back to dirt (1 time in 4, as in Beta) */
-static void trample(World *w, Sim *s)
+static void trample(World *w, Sim *s, Person *me)
 {
-    int32_t x = fx_floor(s->pl.x), y = fx_floor(s->pl.y - 64), z = fx_floor(s->pl.z);
+    int32_t x = fx_floor(me->pl.x), y = fx_floor(me->pl.y - 64), z = fx_floor(me->pl.z);
     if (state_base(world_get(w, x, y, z)) != B_FARMLAND || rand_next(s) % 4) return;
     set_block(w, s, x, y, z, B_DIRT);
 }
 
 /* a bite of cake: some food back, and a slice gone; the sixth bite finishes it. Not when full */
-static uint32_t eat_cake(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t id)
+static uint32_t eat_cake(World *w, Sim *s, Person *me, int32_t x, int32_t y, int32_t z, bid_t id)
 {
     int bites = BLOCKS[id].level + 1;
     char p[12];
-    if (s->food >= FOOD_MAX || s->creative) return 0;
-    s->food = (uint8_t)(s->food + CAKE_FOOD > FOOD_MAX ? FOOD_MAX : s->food + CAKE_FOOD);
+    if (me->food >= FOOD_MAX || s->creative) return 0;
+    me->food = (uint8_t)(me->food + CAKE_FOOD > FOOD_MAX ? FOOD_MAX : me->food + CAKE_FOOD);
     if (bites >= 6) set_block(w, s, x, y, z, B_AIR);
     else {
         snprintf(p, sizeof(p), "bites=%d", bites);
@@ -1773,7 +1832,7 @@ static int bamboo_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, int n)
     return grew;
 }
 
-static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, int down, uint32_t *ev)
+static int farm_use(World *w, Sim *s, Person *me, Slot *k, item_t it, const RayHit *r, int down, uint32_t *ev)
 {
     bid_t there = world_get(w, r->x, r->y, r->z), above = world_get(w, r->x, r->y + 1, r->z);
     int base = state_base(there);
@@ -1795,7 +1854,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, int d
         snprintf(p, sizeof(p), "%s,stop=true", BLOCKS[there].props);
         if (!set_block(w, s, r->x, r->y, r->z, (bid_t)state_with(B_VINE, p))) return 0;
         *ev = SIM_EV_PLACED;
-        wear(s, ev);
+        wear(s, me, ev);
         return 1;
     }
     if (t && t->tool == TOOL_SAW && (IS_LOG(base) || IS_BARK(base))) {   /* 1.4: strip the bark (1.5: of bark too) */
@@ -1803,7 +1862,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, int d
         if (BLOCKS[there].props) to = (bid_t)state_with(to, BLOCKS[there].props);   /* lying the same way */
         if (!set_block(w, s, r->x, r->y, r->z, to)) return 0;
         *ev = SIM_EV_PLACED;
-        wear(s, ev);
+        wear(s, me, ev);
         return 1;
     }
     if (t && t->tool == TOOL_SHEARS && ((base == B_WHEAT && BLOCKS[there].level >= 7) || (base == B_COCOA && BLOCKS[there].level >= 2))) {
@@ -1815,7 +1874,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, int d
         }
         sim_sound_block(s, SND_BREAK, there, r->x, r->y, r->z);
         *ev = SIM_EV_PLACED;
-        wear(s, ev);
+        wear(s, me, ev);
         return 1;
     }
     if (t && t->tool == TOOL_SHOVEL && down) {   /* 1.4: a shovel flattens grass or dirt into a path (1.9.8: sneaking) */
@@ -1823,17 +1882,17 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, int d
             || above != B_AIR || r->py < r->y) return 0;
         if (!set_block(w, s, r->x, r->y, r->z, B_DIRT_PATH)) return 0;
         *ev = SIM_EV_PLACED;
-        wear(s, ev);
+        wear(s, me, ev);
         return 1;
     }
     if (t && t->tool == TOOL_SHOVEL) {                  /* 1.9.8: the hoe's work: rough ground is loosened first, then tilled */
         int rough = base == B_COARSE_DIRT || base == B_ROOTED_DIRT || base == B_PODZOL || base == B_MYCELIUM;
         if ((base != B_GRASS && base != B_DIRT && base != B_DIRT_PATH && !rough) || above != B_AIR || r->py < r->y) return 0;
-        if (!rough) sim_achieve(s, ACH_HOE);
+        if (!rough) sim_achieve(me, ACH_HOE);
         if (!set_block(w, s, r->x, r->y, r->z, rough ? B_DIRT
                                                : farmland_state(water_near(w, r->x, r->y, r->z)))) return 0;
         *ev = SIM_EV_PLACED;
-        wear(s, ev);
+        wear(s, me, ev);
         return 1;
     }
     if (it == I_SWEET_BERRIES) {                        /* 1.7.4: berries planted on earth grow a bush; anywhere else they are eaten */
@@ -1865,7 +1924,7 @@ static int farm_use(World *w, Sim *s, Slot *k, item_t it, const RayHit *r, int d
 
 /* 0.8: a sign on top of a block stands on a post, its front toward the player; on a side it hangs on the wall.
  * Either way the sign opens to be written on */
-static uint32_t place_sign(World *w, Sim *s, const RayHit *r, Slot *k)
+static uint32_t place_sign(World *w, Sim *s, Person *me, const RayHit *r, Slot *k)
 {
     static const char *const CARD[4] = { "south", "west", "north", "east" };   /* Beta's rotation 0, 4, 8, 12 */
     bid_t there = world_get(w, r->px, r->py, r->pz), st;
@@ -1876,7 +1935,7 @@ static uint32_t place_sign(World *w, Sim *s, const RayHit *r, Slot *k)
     if (r->py < r->y) return 0;                         /* nothing hangs under a ceiling */
     if (r->py > r->y || (r->px == r->x && r->pz == r->z)) {
         /* 0.9.7: on a post it turns 16 ways to face the player, as in Beta (the four ways are the 0.8 states) */
-        int rot = (int)((((uint32_t)(32768u - s->pl.yaw) & 0xFFFFu) + 2048u) >> 12) & 15;
+        int rot = (int)((((uint32_t)(32768u - me->pl.yaw) & 0xFFFFu) + 2048u) >> 12) & 15;
         if (rot & 3) snprintf(p, sizeof(p), "rotation=%d", rot);
         else snprintf(p, sizeof(p), "rotation=%s", CARD[rot >> 2]);
         st = (bid_t)state_with((bid_t)k->item, p);   /* 1.5: the sign's own wood */
@@ -1886,61 +1945,61 @@ static uint32_t place_sign(World *w, Sim *s, const RayHit *r, Slot *k)
         st = (bid_t)state_with(WOOD_BLOCK(WOOD_OF(k->item), WP_WALL_SIGN), p);
     }
     if (!rs_supported(w, st, r->px, r->py, r->pz)) return 0;
-    for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-    if (i == ENT_MAX) return SIM_EV_FULL;
+    for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+    if (i == LIM(s, ents)) return SIM_EV_FULL;
     if (!set_block(w, s, r->px, r->py, r->pz, st)) return 0;
     memset(&s->ent[i], 0, sizeof(s->ent[i]));
     s->ent[i].kind = ENT_SIGN;
     s->ent[i].x = r->px; s->ent[i].y = (int16_t)r->py; s->ent[i].z = r->pz;
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
-    s->open = OPEN_SIGN;
-    s->open_x = r->px; s->open_y = r->py; s->open_z = r->pz;
+    me->open = OPEN_SIGN;
+    me->open_x = r->px; me->open_y = r->py; me->open_z = r->pz;
     return SIM_EV_PLACED | SIM_EV_OPEN_SIGN;
 }
 
-static uint32_t do_place(World *w, Sim *s, const SimIn *in)
+static uint32_t do_place(World *w, Sim *s, Person *me, const SimIn *in)
 {
-    RayHit r = player_raycast(w, &s->pl);
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    RayHit r = player_raycast(w, &me->pl);
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     item_t it = k->count ? k->item : 0;
     bid_t there = B_AIR, st;
     int base = B_AIR, i, rs = 0, pair = 0;
     {
         uint32_t mev = 0;                               /* 0.6.1: a creature in front comes first */
-        if (ride_use(w, s, in, &mev)) return mev;       /* 0.9: a boat or minecart */
-        if (mob_use(w, s, &mev)) return mev;
+        if (ride_use(w, s, me, in, &mev)) return mev;       /* 0.9: a boat or minecart */
+        if (mob_use(w, s, me, &mev)) return mev;
     }
     if (r.hit) {
         there = world_get(w, r.x, r.y, r.z);
         base = state_base(there);
         if (!in->down && (base == B_LEVER || IS_BUTTON(base) || base == B_REPEATER)) return rs_use(w, s, r.x, r.y, r.z);   /* 0.7 */
         if (!in->down && IS_WOOD_DOOR(base)) return use_door(w, s, r.x, r.y, r.z);
-        if (!in->down && IS_GATE(base)) return use_gate(w, s, r.x, r.y, r.z);   /* 1.4 */
-        if (!in->down && base == B_CAKE) return eat_cake(w, s, r.x, r.y, r.z, there);   /* 0.8 */
+        if (!in->down && IS_GATE(base)) return use_gate(w, s, me, r.x, r.y, r.z);   /* 1.4 */
+        if (!in->down && base == B_CAKE) return eat_cake(w, s, me, r.x, r.y, r.z, there);   /* 0.8 */
         if (!in->down && IS_TRAPDOOR(base)) return rs_trapdoor_use(w, s, r.x, r.y, r.z);   /* 0.8 */
-        if (!in->down && base == B_BED) return home_sleep(w, s, r.x, r.y, r.z);
+        if (!in->down && base == B_BED) return home_sleep(w, s, me, r.x, r.y, r.z);
         if (base == B_CAMPFIRE && it && !SLOT_WORN(k) && item_info(it)->tool == TOOL_SHOVEL) {   /* 1.9.8: a shovel puts it out */
             uint32_t cev = SIM_EV_PLACED;
             if (!set_block(w, s, r.x, r.y, r.z, B_CAMPFIRE_OUT)) return 0;
             sim_sound_block(s, SND_BREAK, there, r.x, r.y, r.z);
-            wear(s, &cev);
-            s->say = SAY_FIRE_OUT;
+            wear(s, me, &cev);
+            me->say = SAY_FIRE_OUT;
             return cev;
         }
-        if (!in->down && (base == B_CAMPFIRE || base == B_CAMPFIRE_OUT)) return home_campfire(w, s, r.x, r.y, r.z, it);   /* 1.8.2 */
-        if (base == B_GRAVE) return grave_use(w, s, r.x, r.y, r.z);   /* 1.8.4 */
+        if (!in->down && (base == B_CAMPFIRE || base == B_CAMPFIRE_OUT)) return home_campfire(w, s, me, r.x, r.y, r.z, it);   /* 1.8.2 */
+        if (base == B_GRAVE) return grave_use(w, s, me, r.x, r.y, r.z);   /* 1.8.4 */
         if (!in->down && IS_SIGN(base)) {   /* 0.9.7: dye, glow, or write again */
-            uint32_t sev = sign_use(w, s, k, it, r.x, r.y, r.z);
+            uint32_t sev = sign_use(w, s, me, k, it, r.x, r.y, r.z);
             if (sev) return sev;
         }
         if (in->down && base == B_PAINTING) return home_painting_next(w, s, r.x, r.y, r.z);   /* 0.9.7: the next that fits */
         if (!in->down && (base == B_NOTE_BLOCK || base == B_JUKEBOX || base == B_DISPENSER)) {   /* 0.9 */
             uint32_t mev = 0;
-            if (music_use(w, s, r.x, r.y, r.z, &mev)) return mev;
+            if (music_use(w, s, me, r.x, r.y, r.z, &mev)) return mev;
         }
         if (!in->down && base == B_STONECUTTER) {     /* 1.4.1: its screen is the crafting screen, with its own recipes */
-            s->open = OPEN_STONECUTTER;
-            s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
+            me->open = OPEN_STONECUTTER;
+            me->open_x = r.x; me->open_y = r.y; me->open_z = r.z;
             return SIM_EV_OPEN_TABLE;
         }
         if (base == B_SWEET_BERRY_BUSH && (BLOCKS[there].level == 3 || (BLOCKS[there].level == 2 && it != I_BONE_MEAL))) {
@@ -1954,46 +2013,46 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
                 && !loot_ent(w, s, r.x, r.y, r.z)) return SIM_EV_FULL;
             if (base != B_TABLE && !sim_ent(s, r.x, r.y, r.z)) {   /* 1.9.8: one that came with the land (a cabin's or an igloo's */
                 int i;                                             /* furnace): it had no room to keep things, and its screen flickered */
-                for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-                if (i == ENT_MAX) return SIM_EV_FULL;
+                for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+                if (i == LIM(s, ents)) return SIM_EV_FULL;
                 memset(&s->ent[i], 0, sizeof(s->ent[i]));
                 s->ent[i].kind = base == B_CHEST ? ENT_CHEST : ENT_FURNACE;
                 s->ent[i].x = r.x; s->ent[i].y = (int16_t)r.y; s->ent[i].z = r.z;
             }
-            s->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
-            s->open_x = r.x; s->open_y = r.y; s->open_z = r.z;
-            chest_pair_open(w, s);                      /* 0.9.7: and its other half */
+            me->open = (uint8_t)(base == B_TABLE ? OPEN_TABLE : base == B_CHEST ? OPEN_CHEST : OPEN_FURNACE);
+            me->open_x = r.x; me->open_y = r.y; me->open_z = r.z;
+            chest_pair_open(w, s, me);                      /* 0.9.7: and its other half */
             return base == B_TABLE ? SIM_EV_OPEN_TABLE : base == B_CHEST ? SIM_EV_OPEN_CHEST : SIM_EV_OPEN_FURNACE;
         }
     }
     {
         uint32_t rev = 0;                               /* 0.9: rails, boats and minecarts */
-        if (ride_place(w, s, in, &r, &rev)) return rev;
+        if (ride_place(w, s, me, in, &r, &rev)) return rev;
     }
     if (it == B_LILY_PAD) {                             /* 1.5: on still water, aimed at through the water */
-        RayHit lr = player_raycast_liquid(w, &s->pl);
+        RayHit lr = player_raycast_liquid(w, &me->pl);
         bid_t wt = lr.hit ? world_get(w, lr.x, lr.y, lr.z) : B_AIR;
         if (!(in->press & SIM_PLACE) || !lr.hit || BLOCKS[wt].liquid != LIQ_WATER || BLOCKS[wt].level || lr.y + 1 >= W_Y1(w)
-            || world_get(w, lr.x, lr.y + 1, lr.z) != B_AIR || player_overlaps_block(&s->pl, lr.x, lr.y + 1, lr.z)) return 0;
+            || world_get(w, lr.x, lr.y + 1, lr.z) != B_AIR || player_overlaps_block(&me->pl, lr.x, lr.y + 1, lr.z)) return 0;
         if (!set_block(w, s, lr.x, lr.y + 1, lr.z, B_LILY_PAD)) return 0;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;
     }
-    if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET || it == I_POWDER_SNOW_BUCKET) return use_bucket(w, s, k, it, &r);
+    if (it == I_BUCKET || it == I_WATER_BUCKET || it == I_LAVA_BUCKET || it == I_POWDER_SNOW_BUCKET) return use_bucket(w, s, me, k, it, &r);
     if (SLOT_WORN(k)) return 0;                         /* 1.6.4: a worn-out bow, rod, flint and steel or shovel does nothing */
-    if (it == I_BOW) return bow_shoot(s);
-    if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s);
-    if (it == I_FLARE) return (in->press & SIM_PLACE) ? flare_fire(s) : 0;   /* 1.9.8 */
-    if (it == I_FLINT_STEEL && r.hit) return fire_light(w, s, &r);   /* 0.7: a portal; 0.9: or fire */
+    if (it == I_BOW) return bow_shoot(s, me);
+    if (it == I_EGG || it == I_SNOWBALL) return egg_throw(s, me);
+    if (it == I_FLARE) return (in->press & SIM_PLACE) ? flare_fire(s, me) : 0;   /* 1.9.8 */
+    if (it == I_FLINT_STEEL && r.hit) return fire_light(w, s, me, &r);   /* 0.7: a portal; 0.9: or fire */
     if (it && r.hit) {                                  /* 0.8: tilling, seeds, bone meal */
         uint32_t fev = 0;
-        if (farm_use(w, s, k, it, &r, in->down, &fev)) return fev;
+        if (farm_use(w, s, me, k, it, &r, in->down, &fev)) return fev;
     }
-    if (it == I_FISHING_ROD) return (in->press & SIM_PLACE) ? fish_use(w, s) : 0;   /* 0.8: cast, or reel in; a held button does not repeat */
-    if (!r.hit) return eat(s);
+    if (it == I_FISHING_ROD) return (in->press & SIM_PLACE) ? fish_use(w, s, me) : 0;   /* 0.8: cast, or reel in; a held button does not repeat */
+    if (!r.hit) return eat(s, me);
     if (!it) return s->creative ? 0 : SIM_EV_NO_ITEM;
     if (it == I_REDSTONE) rs = 1;                       /* 0.7: redstone dust places wire */
-    else if (it >= B_COUNT) return eat(s);              /* tools and plain items place nothing */
+    else if (it >= B_COUNT) return eat(s, me);              /* tools and plain items place nothing */
     else rs = (BLOCKS[it].flags & BF_ATTACH) || it == B_PISTON || it == B_STICKY_PISTON;
     if (IS_SLAB(it) && base == it &&                    /* slab on slab: a full block */
         ((BLOCKS[there].shape == SHAPE_SLAB_LOW && r.py > r.y) || (BLOCKS[there].shape == SHAPE_SLAB_HIGH && r.py < r.y))) {
@@ -2004,15 +2063,15 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     }
     if (r.py < W_Y0(w) || r.py >= W_Y1(w)) return 0;
     if (BLOCKS[there].flags & BF_REPLACE) { r.px = r.x; r.py = r.y; r.pz = r.z; }   /* over tall grass: it goes */
-    if (IS_DOOR(it)) return place_door(w, s, &r, k);
+    if (IS_DOOR(it)) return place_door(w, s, me, &r, k);
     {
         uint32_t hev;                                   /* 0.8: beds, ladders, paintings, trapdoors */
-        if (home_place(w, s, it, &r, &hev)) {
+        if (home_place(w, s, me, it, &r, &hev)) {
             if ((hev & SIM_EV_PLACED) && !s->creative && !--k->count) memset(k, 0, sizeof(*k));
             return hev;
         }
     }
-    if (IS_SIGN_POST(it)) return place_sign(w, s, &r, k);   /* 0.8; 1.5: of any wood */
+    if (IS_SIGN_POST(it)) return place_sign(w, s, me, &r, k);   /* 0.8; 1.5: of any wood */
     if ((it == B_LEAF_LITTER || it == B_WILDFLOWERS) && state_base(world_get(w, r.x, r.y, r.z)) == it
         && BLOCKS[world_get(w, r.x, r.y, r.z)].level < 4) {   /* 1.7.4: one more clump in the same block */
         char p[12];
@@ -2024,8 +2083,8 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
     there = world_get(w, r.px, r.py, r.pz);
     if (there != B_AIR && !BLOCKS[there].liquid && !(BLOCKS[there].flags & BF_REPLACE)) return 0;
     if (rs) {
-        st = rs_place_state(w, s, it, &r);
-        if (!st || (BLOCKS[st].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz))) return 0;
+        st = rs_place_state(w, me, it, &r);
+        if (!st || (BLOCKS[st].solid && player_overlaps_block(&me->pl, r.px, r.py, r.pz))) return 0;
         if (!set_block(w, s, r.px, r.py, r.pz, st)) return 0;
         if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
         return SIM_EV_PLACED;
@@ -2040,7 +2099,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         return SIM_EV_PLACED;
     }
     if (it == B_CAKE && !BLOCKS[world_get(w, r.px, r.py - 1, r.pz)].solid) return 0;   /* 0.8: a cake stands on something */
-    if (BLOCKS[it].solid && player_overlaps_block(&s->pl, r.px, r.py, r.pz)) return 0;
+    if (BLOCKS[it].solid && player_overlaps_block(&me->pl, r.px, r.py, r.pz)) return 0;
     if (r.py < W_Y0(w) || r.py >= W_Y1(w)) return 0;
     if (it == B_CHEST && !chest_place_ok(w, r.px, r.py, r.pz, &pair)) return 0;   /* 0.9.7: never three in a row */
     i = ENT_MAX;
@@ -2049,11 +2108,11 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
                                                          * found again by the new chest (Beta: a new chest is empty) */
         if (old) i = (int)(old - s->ent);
         else {
-            for (i = 0; i < ENT_MAX && s->ent[i].kind; i++) { }
-            if (i == ENT_MAX) return SIM_EV_FULL;
+            for (i = 0; i < LIM(s, ents) && s->ent[i].kind; i++) { }
+            if (i == LIM(s, ents)) return SIM_EV_FULL;
         }
     }
-    st = facing_state(it, s, &r);
+    st = facing_state(it, me, &r);
     if (it == B_CHEST && pair) {                        /* 0.9.7: both halves face the same way, across the pair */
         int32_t ox = r.px + PAIR_DX[pair], oz = r.pz + PAIR_DZ[pair];
         bid_t other = world_get(w, ox, r.py, oz);
@@ -2061,8 +2120,8 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         int along_x = pair <= CHEST_PAIR_EAST;
         if (along_x ? (strstr(op, "north") || strstr(op, "south")) : (strstr(op, "east") || strstr(op, "west"))) st = other;
         else {
-            st = (bid_t)state_with(B_CHEST, along_x ? (fx_cos(s->pl.yaw) > 0 ? "facing=north" : "facing=south")
-                                                    : (fx_sin(s->pl.yaw) > 0 ? "facing=west" : "facing=east"));
+            st = (bid_t)state_with(B_CHEST, along_x ? (fx_cos(me->pl.yaw) > 0 ? "facing=north" : "facing=south")
+                                                    : (fx_sin(me->pl.yaw) > 0 ? "facing=west" : "facing=east"));
             set_block(w, s, ox, r.py, oz, st);
         }
     }
@@ -2073,7 +2132,7 @@ static uint32_t do_place(World *w, Sim *s, const SimIn *in)
         s->ent[i].x = r.px; s->ent[i].y = (int16_t)r.py; s->ent[i].z = r.pz;
     }
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
-    if (it == B_PUMPKIN || it == B_JACK_O_LANTERN) mob_frost_build(w, s, r.px, r.py, r.pz);   /* 1.8.4: on two snow blocks */
+    if (it == B_PUMPKIN || it == B_JACK_O_LANTERN) mob_frost_build(w, s, me, r.px, r.py, r.pz);   /* 1.8.4: on two snow blocks */
     return SIM_EV_PLACED;
 }
 
@@ -2097,46 +2156,46 @@ static int armor_fits(int slot, const Slot *k)        /* 0.7.1: only a helmet go
     t = item_info(k->item);
     return t && t->tool == TOOL_ARMOR && t->tier == slot - SLOT_ARMOR;
 }
-static void do_op(World *w, Sim *s, const SimIn *in)
+static void do_op(World *w, Sim *s, Person *me, const SimIn *in)
 {
-    Slot *a = sim_slot(s, in->a), *b = sim_slot(s, in->b);
+    Slot *a = sim_slot(s, me, in->a), *b = sim_slot(s, me, in->b);
     const ItemInfo *t;
     int n;
     switch (in->op) {
-    case OP_CLOSE: s->open = OPEN_NONE; return;
-    case OP_TEXT: sign_type(s, in->a); return;          /* 0.8 */
+    case OP_CLOSE: me->open = OPEN_NONE; return;
+    case OP_TEXT: sign_type(s, me, in->a); return;          /* 0.8 */
     case OP_DIFFICULTY:                                 /* 0.9.7: from the pause menu, so a replay changes it too */
         if (in->a < DIFF_COUNT && in->a != s->difficulty) { s->difficulty = in->a; s->hash = mix32(s->hash, 0xD1F00000u | in->a); }
         return;
     case OP_RULE:                                       /* 1.8.3: also through the Sim, so a replay changes it too */
         if (in->a < RULE_N && in->b <= 1 && s->rules[in->a] != in->b) { s->rules[in->a] = in->b; s->hash = mix32(s->hash, 0x52550000u | in->a << 8 | in->b); }
         return;
-    case OP_SORT: if (in->a == 1) pocket_sort(s); else chest_sort(s); return;   /* 0.9.7 the chest; 1.1 a = 1: the pockets */
-    case OP_MATCH: chest_match(s); return;
-    case OP_EAT: eat(s); return;
+    case OP_SORT: if (in->a == 1) pocket_sort(me); else chest_sort(s, me); return;   /* 0.9.7 the chest; 1.1 a = 1: the pockets */
+    case OP_MATCH: chest_match(s, me); return;
+    case OP_EAT: eat(s, me); return;
     case OP_PICK: {
         item_t it = (item_t)(in->a | (in->b << 8));
-        Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+        Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
         if (!s->creative || !item_info(it) || !item_info(it)->stack) return;   /* 0.8.2: no picking things that are never items, like a piston head */
         k->item = it; k->count = 1; k->used = 0;
         return;
     }
     case OP_DROP:                                       /* thrown a block's length ahead, or at the feet if a wall is there */
         if (a && a->count) {
-            fx32 x = s->pl.x + fx_sin(s->pl.yaw), z = s->pl.z + fx_cos(s->pl.yaw), y = s->pl.y + FXI(1);
-            if (BLOCKS[world_get(w, fx_floor(x), fx_floor(y), fx_floor(z))].solid) { x = s->pl.x; z = s->pl.z; y = s->pl.y + 1024; }
+            fx32 x = me->pl.x + fx_sin(me->pl.yaw), z = me->pl.z + fx_cos(me->pl.yaw), y = me->pl.y + FXI(1);
+            if (BLOCKS[world_get(w, fx_floor(x), fx_floor(y), fx_floor(z))].solid) { x = me->pl.x; z = me->pl.z; y = me->pl.y + 1024; }
             drop_spawn(s, x, y, z, a, 40);
             memset(a, 0, sizeof(*a));
         }
         return;
     }
     if (!a || !b || a == b || !a->count) return;
-    if (s->open == OPEN_FURNACE && in->b == SLOT_C + FURN_OUT) return;   /* the output only empties */
-    if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && b->count && b->item != a->item) return;   /* 0.8.2: nor swaps something in */
-    if (s->limited == EDGE_KIND_ISLAND && s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_COPPER_INGOT || (item_info(a->item) && item_info(a->item)->food)))
-        sim_achieve(s, a->item == I_COPPER_INGOT ? ACH_IRON : ACH_FISH);   /* 1.9.9: the tutorial's stops take any metal, any meal */
-    if (s->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_IRON_INGOT || a->item == I_COOKED_FISH))
-        sim_achieve(s, a->item == I_IRON_INGOT ? ACH_IRON : ACH_FISH);   /* 0.9.3: taken out of the furnace, as in Beta */
+    if (me->open == OPEN_FURNACE && in->b == SLOT_C + FURN_OUT) return;   /* the output only empties */
+    if (me->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && b->count && b->item != a->item) return;   /* 0.8.2: nor swaps something in */
+    if (s->limited == EDGE_KIND_ISLAND && me->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_COPPER_INGOT || (item_info(a->item) && item_info(a->item)->food)))
+        sim_achieve(me, a->item == I_COPPER_INGOT ? ACH_IRON : ACH_FISH);   /* 1.9.9: the tutorial's stops take any metal, any meal */
+    if (me->open == OPEN_FURNACE && in->a == SLOT_C + FURN_OUT && (a->item == I_IRON_INGOT || a->item == I_COOKED_FISH))
+        sim_achieve(me, a->item == I_IRON_INGOT ? ACH_IRON : ACH_FISH);   /* 0.9.3: taken out of the furnace, as in Beta */
     t = item_info(a->item);
     if (!t) return;
     if (!armor_fits(in->b, a) || (in->op == OP_MOVE && b->count && !armor_fits(in->a, b))) return;   /* 0.7.1 */
@@ -2155,50 +2214,50 @@ static void do_op(World *w, Sim *s, const SimIn *in)
 }
 
 /* 1.6.4: a repair: as many of its material as it needs, or all there is, each giving back its share of the uses */
-static uint32_t do_repair(Sim *s, int n)
+static uint32_t do_repair(Sim *s, Person *me, int n)
 {
-    Slot *k = n < INV_N ? &s->inv.s[n] : n < INV_N + ARMOR_N ? &s->armor[n - INV_N] : NULL;
+    Slot *k = n < INV_N ? &me->inv.s[n] : n < INV_N + ARMOR_N ? &me->armor[n - INV_N] : NULL;
     const ItemInfo *t = k && k->count ? item_info(k->item) : NULL;
     item_t mat = 0;
     int cost = t ? repair_info(k->item, &mat) : 0, share, need, have;
-    if (!cost || !k->used || s->open != OPEN_TABLE) return SIM_EV_CRAFT_FAIL;
+    if (!cost || !k->used || me->open != OPEN_TABLE) return SIM_EV_CRAFT_FAIL;
     share = (t->uses + cost - 1) / cost;
     need = (k->used + share - 1) / share;
-    have = repair_count(&s->inv, mat);
+    have = repair_count(&me->inv, mat);
     if (!have) return SIM_EV_CRAFT_FAIL;
     if (need > have) need = have;
-    repair_take(&s->inv, mat, need);
+    repair_take(&me->inv, mat, need);
     k->used = (uint16_t)(k->used > need * share ? k->used - need * share : 0);
     s->hash = sim_mix(s->hash, 0x4E9A0000u ^ (uint32_t)n << 8 ^ (uint32_t)need);
     return SIM_EV_CRAFTED;
 }
 
-static uint32_t do_craft(Sim *s, int r)
+static uint32_t do_craft(Sim *s, Person *me, int r)
 {
     const Recipe *k;
     Inventory t;
     int i;
-    if (!s->creative && r >= RECIPE_N) return do_repair(s, r - RECIPE_N);   /* 1.6.4 */
+    if (!s->creative && r >= RECIPE_N) return do_repair(s, me, r - RECIPE_N);   /* 1.6.4 */
     if (s->creative || r < 0 || r >= RECIPE_N) return SIM_EV_CRAFT_FAIL;
     k = &RECIPES[r];
-    if (!at_station(s, k->table) || !can_craft(&s->inv, r)) return SIM_EV_CRAFT_FAIL;   /* 1.4.1: or a stonecutter */
-    t = s->inv;
+    if (!at_station(me, k->table) || !can_craft(&me->inv, r)) return SIM_EV_CRAFT_FAIL;   /* 1.4.1: or a stonecutter */
+    t = me->inv;
     craft_take(&t, r);                                  /* 0.7.3: planks of any wood where any will do */
     i = slots_add(t.s, INV_N, k->out, k->nout);
-    s->inv = t;
+    me->inv = t;
     if (i) {                                            /* no room: the rest lands at the player's feet */
         Slot left;
         left.item = k->out; left.count = (uint8_t)i; left.pad = 0; left.used = 0;
-        drop_spawn(s, s->pl.x, s->pl.y, s->pl.z, &left, 40);
+        drop_spawn(s, me->pl.x, me->pl.y, me->pl.z, &left, 40);
     }
     for (i = 0; i < RECIPE_IN; i++) {                   /* 0.8: what an input leaves (the cake's milk buckets come back empty) */
         const ItemInfo *ti = k->n[i] ? item_info(k->in[i]) : NULL;
         int n;
         if (!ti || !ti->left) continue;
-        n = slots_add(s->inv.s, INV_N, ti->left, k->n[i]);
-        if (n) sim_drop_item(s, s->pl.x, s->pl.y, s->pl.z, ti->left, n);
+        n = slots_add(me->inv.s, INV_N, ti->left, k->n[i]);
+        if (n) sim_drop_item(s, me->pl.x, me->pl.y, me->pl.z, ti->left, n);
     }
-    ach_item(s, k->out, 1);                             /* 0.9.3 */
+    ach_item(me, k->out, 1);                             /* 0.9.3 */
     return SIM_EV_CRAFTED;
 }
 
@@ -2225,23 +2284,23 @@ static void furnace_tick(BlockEnt *e)
     out->count++;
 }
 
-static void body_tick(World *w, Sim *s, uint32_t *ev)
+static void body_tick(World *w, Sim *s, Person *me, uint32_t *ev)
 {
-    Player *p = &s->pl;
+    Player *p = &me->pl;
     if (s->creative) return;
-    if (p->flying || p->in_water || rules_soft_land(w, p) || player_in_web(w, p) || player_on_ladder(w, p)) s->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
+    if (p->flying || p->in_water || rules_soft_land(w, p) || player_in_web(w, p) || player_on_ladder(w, p)) me->fall_top = p->y;   /* 0.7.3: a web breaks a fall; 0.8 so does a ladder */
     else if (p->on_ground) {
-        fx32 d = s->fall_top - p->y;
-        if (d > FXI(FALL_SAFE)) *ev |= hurt(s, rules_fall(d), HURT_FALL);
-        if (d >= 2048) trample(w, s);                   /* 0.8: a jump or a fall, not a step up */
-        s->fall_top = p->y;
-    } else if (p->y > s->fall_top) s->fall_top = p->y;
+        fx32 d = me->fall_top - p->y;
+        if (d > FXI(FALL_SAFE)) *ev |= hurt(s, me, rules_fall(d), HURT_FALL);
+        if (d >= 2048) trample(w, s, me);                   /* 0.8: a jump or a fall, not a step up */
+        me->fall_top = p->y;
+    } else if (p->y > me->fall_top) me->fall_top = p->y;
 
     if (BLOCKS[world_get(w, fx_floor(p->x), fx_floor(p->y + EYE_H), fx_floor(p->z))].liquid == LIQ_WATER) {
-        if (s->air) s->air--;
-        else if (s->ticks % 20 == 0) *ev |= hurt(s, DROWN_HURT, HURT_DROWN);
+        if (me->air) me->air--;
+        else if (s->ticks % 20 == 0) *ev |= hurt(s, me, DROWN_HURT, HURT_DROWN);
     } else {
-        s->air = AIR_MAX;
+        me->air = AIR_MAX;
     }
     if (s->ticks % 10 == 0) {                           /* 0.9.3: a head inside a whole solid block (sand fell on it, a piston
                                                          * pushed one in) chokes, CHOKE_HURT every half second, as in Beta */
@@ -2250,7 +2309,7 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
             bid_t at = world_get(w, fx_floor(p->x + (k & 1 ? 1106 : -1106)), fx_floor(p->y + EYE_H), fx_floor(p->z + (k & 2 ? 1106 : -1106)));
             in = BLOCKS[at].solid && BLOCKS[at].opaque && !BLOCKS[at].liquid && (BLOCKS[at].shape == SHAPE_CUBE || BLOCKS[at].shape == SHAPE_BLOCK);
         }
-        if (in) *ev |= hurt(s, CHOKE_HURT, HURT_SUFFOCATE);
+        if (in) *ev |= hurt(s, me, CHOKE_HURT, HURT_SUFFOCATE);
     }
     /* lava burns; cactus pricks anything leaning on it */
     if (s->ticks % 10 == 0) {
@@ -2268,15 +2327,15 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
                 }
         {                                               /* 1.7.6: the cold creeps in, and after 7 seconds it hurts; any leather keeps it out */
             int leather = 0, i;
-            for (i = 0; i < ARMOR_N; i++) leather |= s->armor[i].count && s->armor[i].item >= I_LEATHER_HELMET && s->armor[i].item <= I_LEATHER_BOOTS;
-            if (powder && !leather && !s->creative) s->frost = (uint8_t)(s->frost + 10 > FROST_FULL + 20 ? FROST_FULL + 20 : s->frost + 10);
-            else s->frost = (uint8_t)(s->frost > 20 ? s->frost - 20 : 0);
-            if (s->frost >= FROST_FULL && s->ticks % 40 == 0) *ev |= hurt(s, COLD_HURT, HURT_FREEZE);
+            for (i = 0; i < ARMOR_N; i++) leather |= me->armor[i].count && me->armor[i].item >= I_LEATHER_HELMET && me->armor[i].item <= I_LEATHER_BOOTS;
+            if (powder && !leather && !s->creative) me->frost = (uint8_t)(me->frost + 10 > FROST_FULL + 20 ? FROST_FULL + 20 : me->frost + 10);
+            else me->frost = (uint8_t)(me->frost > 20 ? me->frost - 20 : 0);
+            if (me->frost >= FROST_FULL && s->ticks % 40 == 0) *ev |= hurt(s, me, COLD_HURT, HURT_FREEZE);
         }
-        if (lava) *ev |= hurt(s, LAVA_HURT, HURT_LAVA);
-        else if (prick) *ev |= hurt(s, PRICK_HURT, HURT_CACTUS);
-        else if (berry && !s->pl.flying && s->ticks % 20 == 0       /* 1.7.4: thorns scratch a body pushing through at a walk, */
-                 && (p->vx > 200 || p->vx < -200 || p->vz > 200 || p->vz < -200)) *ev |= hurt(s, PRICK_HURT, HURT_BUSH);   /* not one sneaking */
+        if (lava) *ev |= hurt(s, me, LAVA_HURT, HURT_LAVA);
+        else if (prick) *ev |= hurt(s, me, PRICK_HURT, HURT_CACTUS);
+        else if (berry && !me->pl.flying && s->ticks % 20 == 0       /* 1.7.4: thorns scratch a body pushing through at a walk, */
+                 && (p->vx > 200 || p->vx < -200 || p->vz > 200 || p->vz < -200)) *ev |= hurt(s, me, PRICK_HURT, HURT_BUSH);   /* not one sneaking */
     }
     {                                                   /* 0.9: fire hurts and sets the player alight for 15 seconds (lava 30),
                                                          * burning hurts once a second, and water puts it out, as in Beta */
@@ -2286,34 +2345,34 @@ static void body_tick(World *w, Sim *s, uint32_t *ev)
             for (z = fx_floor(p->z - 1485); z <= fx_floor(p->z + 1484) && !fire; z++)
                 for (x = fx_floor(p->x - 1485); x <= fx_floor(p->x + 1484) && !fire; x++)
                     fire = state_base(world_get(w, x, y, z)) == B_FIRE && player_overlaps_block(p, x, y, z);
-        if (p->in_water == LIQ_WATER || (s->burn && s->raining && sim_rain_at(w, s, fx_floor(p->x), fx_floor(p->y + 7372), fx_floor(p->z)) == 1)) s->burn = 0;   /* 0.9: rain too */
-        else if (p->in_water == LIQ_LAVA) s->burn = 600;
+        if (p->in_water == LIQ_WATER || (me->burn && s->raining && sim_rain_at(w, s, fx_floor(p->x), fx_floor(p->y + 7372), fx_floor(p->z)) == 1)) me->burn = 0;   /* 0.9: rain too */
+        else if (p->in_water == LIQ_LAVA) me->burn = 600;
         if (fire) {
-            if (s->burn < 300) s->burn = 300;
-            if (s->ticks % 10 == 0) *ev |= hurt(s, BURN_HURT, HURT_FIRE);
-        } else if (s->burn && p->in_water != LIQ_LAVA && !(--s->burn % 20)) *ev |= hurt(s, BURN_HURT, HURT_FIRE);
+            if (me->burn < 300) me->burn = 300;
+            if (s->ticks % 10 == 0) *ev |= hurt(s, me, BURN_HURT, HURT_FIRE);
+        } else if (me->burn && p->in_water != LIQ_LAVA && !(--me->burn % 20)) *ev |= hurt(s, me, BURN_HURT, HURT_FIRE);
     }
-    rules_player_tick(s);                               /* 0.9.7: Peaceful heals and keeps the food full */
+    rules_player_tick(s, me);                               /* 0.9.7: Peaceful heals and keeps the food full */
     /* 1.8.3: what monsters left on you, and the World setting for hunger */
-    if (s->fx_hunger) { s->fx_hunger--; s->tired = (uint16_t)(s->tired + 25); }   /* about 5 of the 100 food in 2 s */
-    if (s->fx_slow) s->fx_slow--;
-    if (s->fx_noheal) s->fx_noheal--;
-    if (!s->rules[RULE_HUNGER]) { s->tired = 0; if (s->food < FOOD_MAX) s->food = FOOD_MAX; }
+    if (me->fx_hunger) { me->fx_hunger--; me->tired = (uint16_t)(me->tired + 25); }   /* about 5 of the 100 food in 2 s */
+    if (me->fx_slow) me->fx_slow--;
+    if (me->fx_noheal) me->fx_noheal--;
+    if (!s->rules[RULE_HUNGER]) { me->tired = 0; if (me->food < FOOD_MAX) me->food = FOOD_MAX; }
     /* hunger: tiredness wears the food down; nearly full food heals, none at all hurts */
-    while (s->tired >= HUNGER_COST) { s->tired = (uint16_t)(s->tired - HUNGER_COST); if (s->food) s->food--; }
-    if (s->ticks % HEAL_EVERY == 0 && s->health && s->food >= HEAL_FOOD && s->health < HEALTH_MAX && !s->fx_noheal) {   /* 1.9.8: a point at a time */
-        s->health++;
-        s->tired = (uint16_t)(s->tired + HEAL_TIRED);
+    while (me->tired >= HUNGER_COST) { me->tired = (uint16_t)(me->tired - HUNGER_COST); if (me->food) me->food--; }
+    if (s->ticks % HEAL_EVERY == 0 && me->health && me->food >= HEAL_FOOD && me->health < HEALTH_MAX && !me->fx_noheal) {   /* 1.9.8: a point at a time */
+        me->health++;
+        me->tired = (uint16_t)(me->tired + HEAL_TIRED);
     }
-    if (s->ticks % STARVE_EVERY == 0 && !s->food && s->health > rules_starve_floor(s)) *ev |= hurt(s, STARVE_HURT, HURT_STARVE);   /* 0.9.7: the floor by difficulty */
-    if (!s->health) {                                   /* everything carried stays where the player fell */
+    if (s->ticks % STARVE_EVERY == 0 && !me->food && me->health > rules_starve_floor(s)) *ev |= hurt(s, me, STARVE_HURT, HURT_STARVE);   /* 0.9.7: the floor by difficulty */
+    if (!me->health) {                                   /* everything carried stays where the player fell */
         /* 0.9.7: a stats hook for deaths (cause s->last_hurt) can go here */
-        if (!s->rules[RULE_KEEP] && !grave_make(w, s)) {   /* 1.8.3: World settings: keep your things; 1.8.4: else a grave */
-            spill(s, p->x, p->y + 2048, p->z, s->inv.s, INV_N, 40);
-            spill(s, p->x, p->y + 2048, p->z, s->armor, ARMOR_N, 40);   /* 0.7.1 */
+        if (!s->rules[RULE_KEEP] && !grave_make(w, s, me)) {   /* 1.8.3: World settings: keep your things; 1.8.4: else a grave */
+            spill(s, p->x, p->y + 2048, p->z, me->inv.s, INV_N, 40);
+            spill(s, p->x, p->y + 2048, p->z, me->armor, ARMOR_N, 40);   /* 0.7.1 */
         }
-        s->fx_hunger = s->fx_slow = s->fx_noheal = 0;
-        respawn(s);
+        me->fx_hunger = me->fx_slow = me->fx_noheal = 0;
+        respawn(s, me);
         *ev |= SIM_EV_DIED;
     }
 }
@@ -2419,9 +2478,9 @@ static void vine_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, bid_t i
 
 static void grow_tick(World *w, Sim *s)
 {
-    int c, cx, cz, sy, k;
+    int c, cx, cz, sy, k, n = LAND_N(s);
     /* 0.9.1: the 3 x 3 chunks in the same order (c = cz * 3 + cx), with no % 3 or / 3: the DSi has no divide */
-    for (cz = 0; cz < 3; cz++) for (cx = 0; cx < 3; cx++) for (c = cz * 3 + cx, sy = W_SY0(w); sy < W_SY1(w); sy++) for (k = 0; k < 3; k++) {
+    for (cz = 0; cz < n; cz++) for (cx = 0; cx < n; cx++) for (c = cz * n + cx, sy = W_SY0(w); sy < W_SY1(w); sy++) for (k = 0; k < 3; k++) {
         uint32_t h = mix32(mix32(0x6A0E0000u ^ s->ticks, (uint32_t)(c * 64 + sy * 4 + k)), (uint32_t)s->area_cx ^ ((uint32_t)s->area_cz << 16));
         int32_t x = near_x0(s) + cx * 16 + (int32_t)(h & 15), y = sy * 16 + (int32_t)((h >> 4) & 15), z = near_z0(s) + cz * 16 + (int32_t)((h >> 8) & 15);
         bid_t id = y < s->area_y0 ? B_STONE : world_get(w, x, y, z);   /* 1.6.5: under where the tick works, nothing grows */
@@ -2614,18 +2673,18 @@ int sim_grow(World *w, Sim *s, int32_t x, int32_t y, int32_t z, uint32_t r)
  * vehicle and then pushes them out of any block; here, when the spot they are left in is not clear, they go to the first
  * clear one of: the vehicle's own place, then the 8 cells round it, at its height, then one up. bx, by, bz: where the
  * vehicle was when the tick began. Not after a death or a portal (the player is far from it then) */
-static void ride_unstick(const World *w, Sim *s, fx32 bx, fx32 by, fx32 bz)
+static void ride_unstick(const World *w, Sim *s, Person *me, fx32 bx, fx32 by, fx32 bz)
 {
     static const int8_t D[9][2] = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
     int up, i;
-    if (s->pl.x - bx > FXI(3) || bx - s->pl.x > FXI(3) || s->pl.z - bz > FXI(3) || bz - s->pl.z > FXI(3)
-        || player_box_free(w, s->pl.x, s->pl.y, s->pl.z)) return;
+    if (me->pl.x - bx > FXI(3) || bx - me->pl.x > FXI(3) || me->pl.z - bz > FXI(3) || bz - me->pl.z > FXI(3)
+        || player_box_free(w, me->pl.x, me->pl.y, me->pl.z)) return;
     for (up = 0; up < 2; up++) for (i = 0; i < 9; i++) {
         fx32 x = i ? FXI(fx_floor(bx) + D[i][0]) + 2048 : bx, y = by + FXI(up), z = i ? FXI(fx_floor(bz) + D[i][1]) + 2048 : bz;
         if (!player_box_free(w, x, y, z)) continue;
-        s->pl.x = x; s->pl.y = y; s->pl.z = z;
-        s->pl.vx = s->pl.vy = s->pl.vz = 0;
-        s->fall_top = y;
+        me->pl.x = x; me->pl.y = y; me->pl.z = z;
+        me->pl.vx = me->pl.vy = me->pl.vz = 0;
+        me->fall_top = y;
         s->hash = mix32(s->hash, 0x0FF00000u | (uint32_t)(up * 9 + i));
         return;
     }
@@ -2635,9 +2694,9 @@ static void ride_unstick(const World *w, Sim *s, fx32 bx, fx32 by, fx32 bz)
  * by itself: the body a quarter block ahead along the way it is walking meets a block, half a block up it still does
  * (so not a slab or stair, which walking steps onto), one block up it fits, and there is room overhead to jump. So it
  * never jumps off an edge, into a wall two blocks high or at a fence */
-static int auto_jump(const World *w, const Sim *s, const TickInput *t)
+static int auto_jump(const World *w, const Person *me, const TickInput *t)
 {
-    const Player *p = &s->pl;
+    const Player *p = &me->pl;
     fx32 sn = fx_sin(p->yaw), cs = fx_cos(p->yaw), dx, dz, ax, az;
     if (!p->on_ground || p->flying || p->in_water || t->down || (!t->fwd && !t->strafe) || player_on_ladder(w, p)) return 0;
     dx = sn * t->fwd - cs * t->strafe;
@@ -2665,14 +2724,14 @@ static fx32 edge_axis(fx32 v, int32_t mid, int32_t e, fx32 *speed, int *held)
     return v;
 }
 
-static uint32_t edge_hold(Sim *s)
+static uint32_t edge_hold(Sim *s, Person *me)
 {
-    int ash = IN_NETHER(fx_floor(s->pl.x)), held = 0;
+    int ash = IN_NETHER(fx_floor(me->pl.x)), held = 0;
     int32_t e = sim_edge(s, ash), mid = !ash && s->limited == EDGE_KIND_ISLAND ? ISLAND_MID : 0, mx = ash ? NETHER_MID : mid;
-    fx32 nx = edge_axis(s->pl.x, mx, e, &s->pl.vx, &held), nz = edge_axis(s->pl.z, mid, e, &s->pl.vz, &held);
+    fx32 nx = edge_axis(me->pl.x, mx, e, &me->pl.vx, &held), nz = edge_axis(me->pl.z, mid, e, &me->pl.vz, &held);
     if (!held) return 0;
-    if (s->riding) { Mob *m = &s->mob[s->riding - 1]; m->b.x += nx - s->pl.x; m->b.z += nz - s->pl.z; m->b.vx = m->b.vz = 0; }
-    s->pl.x = nx; s->pl.z = nz;
+    if (me->riding) { Mob *m = &s->mob[me->riding - 1]; m->b.x += nx - me->pl.x; m->b.z += nz - me->pl.z; m->b.vx = m->b.vz = 0; }
+    me->pl.x = nx; me->pl.z = nz;
     return SIM_EV_EDGE;
 }
 
@@ -2770,21 +2829,21 @@ static void catch_up_column(World *w, Sim *s, int32_t cx, int32_t cz, uint32_t t
 static void catch_up_area(World *w, Sim *s)
 {
     Park *p = &w->park;
-    int i, j;
-    if (IN_NETHER(fx_floor(s->pl.x))) { p->last_on = 0; return; }
+    int i, j, land = LIM(s, land);
+    if (IN_NETHER(fx_floor(HOST(s)->pl.x))) { p->last_on = 0; return; }
     if (p->last_on && p->last_cx == s->area_cx && p->last_cz == s->area_cz) return;
     if (p->last_on)
-        for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+        for (j = -land; j <= land; j++) for (i = -land; i <= land; i++) {
             int32_t cx = p->last_cx + i, cz = p->last_cz + j;
             const Column *c;
-            if (cx >= s->area_cx - 1 && cx <= s->area_cx + 1 && cz >= s->area_cz - 1 && cz <= s->area_cz + 1) continue;
+            if (cx >= s->area_cx - land && cx <= s->area_cx + land && cz >= s->area_cz - land && cz <= s->area_cz + land) continue;
             if ((c = world_column(w, cx, cz)) && c->loaded && column_grows(w, c))
                 park_set_away(p, (uint64_t)(uint32_t)cx << 32 | (uint32_t)cz, s->time);
         }
-    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+    for (j = -land; j <= land; j++) for (i = -land; i <= land; i++) {
         int32_t cx = s->area_cx + i, cz = s->area_cz + j;
         uint32_t t0;
-        if (p->last_on && cx >= p->last_cx - 1 && cx <= p->last_cx + 1 && cz >= p->last_cz - 1 && cz <= p->last_cz + 1) continue;
+        if (p->last_on && cx >= p->last_cx - land && cx <= p->last_cx + land && cz >= p->last_cz - land && cz <= p->last_cz + land) continue;
         if (park_take_away(p, (uint64_t)(uint32_t)cx << 32 | (uint32_t)cz, &t0)) catch_up_column(w, s, cx, cz, s->time - t0);
     }
     p->last_cx = s->area_cx; p->last_cz = s->area_cz; p->last_on = 1;
@@ -2795,9 +2854,9 @@ static void furnace_tick(BlockEnt *e);
 static void ents_tick(World *w, Sim *s, int now);
 void sim_catch_up_sleep(World *w, Sim *s, uint32_t t)
 {
-    int i, j;
+    int i, j, land = LIM(s, land);
     uint32_t k;
-    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) catch_up_column(w, s, s->area_cx + i, s->area_cz + j, t);
+    for (j = -land; j <= land; j++) for (i = -land; i <= land; i++) catch_up_column(w, s, s->area_cx + i, s->area_cz + j, t);
     for (i = 0; i < ENT_MAX; i++)
         if (s->ent[i].kind == ENT_FURNACE) for (k = 0; k < t && k < 64u * 200u; k++) furnace_tick(&s->ent[i]);
 }
@@ -2806,38 +2865,42 @@ void sim_catch_up_sleep(World *w, Sim *s, uint32_t t)
  * and so does what waits outside, if anything does. 1.9.8: the night races past in those 5 seconds instead of the time
  * jumping to sunrise at the end, so you see it go; woken early, you keep the time that passed. SLEEP_END: when it ends */
 #define AMBUSH_EARLY 600                                /* what waits outside wakes you in the last of the night */
-uint32_t sim_sleep_end(const Sim *s)
+uint32_t sim_sleep_end(const Person *me)
 {
-    uint32_t end = (s->sleep_from / DAY_TICKS + 1) * DAY_TICKS;
-    if (s->ambush) end = end - AMBUSH_EARLY > s->sleep_from ? end - AMBUSH_EARLY : s->sleep_from;
+    uint32_t end = (me->sleep_from / DAY_TICKS + 1) * DAY_TICKS;
+    if (me->ambush) end = end - AMBUSH_EARLY > me->sleep_from ? end - AMBUSH_EARLY : me->sleep_from;
     return end;
 }
-static uint32_t sleep_tick(World *w, Sim *s, int health0)
+/* all: everyone here is asleep. 2.0.1: until they are, a sleeper lies and waits, and the night goes at its own pace */
+static uint32_t sleep_tick(World *w, Sim *s, Person *me, int health0, int all)
 {
     uint32_t end, jump;
-    if (!s->sleeping) return 0;
-    if (s->health < health0 || !s->health || s->riding) {
-        s->sleeping = 0; s->ambush = 0;
-        if (s->time > s->sleep_from) sim_catch_up_sleep(w, s, s->time - s->sleep_from);
+    if (!me->sleeping) return 0;
+    if (me->health < health0 || !me->health || me->riding) {
+        me->sleeping = 0; me->ambush = 0;
+        if (s->time > me->sleep_from) sim_catch_up_sleep(w, s, s->time - me->sleep_from);
         return 0;
     }
-    s->sleeping++;
-    end = sim_sleep_end(s);
-    if (end > s->time) s->time += (end - s->time) / (uint32_t)(SLEEP_TICKS + 1 - s->sleeping);   /* the last tick lands on it */
-    if (s->sleeping < SLEEP_TICKS) return 0;
-    s->sleeping = 0;
-    jump = s->time - s->sleep_from;
-    weather_clear(w, s);
-    sim_catch_up_sleep(w, s, jump);
-    s->pl.y = FXI(s->bed_y) + 2048 + 1024;
-    if (s->ambush) {                                    /* outside: something is there when you wake */
-        int32_t bx = fx_floor(s->pl.x), by = fx_floor(s->pl.y), bz = fx_floor(s->pl.z), i;
+    if (!all) { me->sleeping = 1; me->sleep_from = s->time; return 0; }
+    me->sleeping++;
+    end = sim_sleep_end(me);
+    if (me == HOST(s) && end > s->time) s->time += (end - s->time) / (uint32_t)(SLEEP_TICKS + 1 - me->sleeping);   /* the last tick lands on it */
+    if (me->sleeping < SLEEP_TICKS) return 0;
+    me->sleeping = 0;
+    jump = s->time - me->sleep_from;
+    if (me == HOST(s)) {                                 /* the world's part, once */
+        weather_clear(w, s);
+        sim_catch_up_sleep(w, s, jump);
+    }
+    me->pl.y = FXI(me->bed_y) + 2048 + 1024;
+    if (me->ambush) {                                    /* outside: something is there when you wake */
+        int32_t bx = fx_floor(me->pl.x), by = fx_floor(me->pl.y), bz = fx_floor(me->pl.z), i;
         static const int8_t D[4][2] = { { 2, 0 }, { -2, 0 }, { 0, 2 }, { 0, -2 } };
-        s->ambush = 0;
+        me->ambush = 0;
         for (i = 0; i < 4; i++) {
             Mob *m;
             if (BLOCKS[world_get(w, bx + D[i][0], by, bz + D[i][1])].solid || BLOCKS[world_get(w, bx + D[i][0], by + 1, bz + D[i][1])].solid) continue;
-            if ((m = mob_add(s, MOB_VAMPIRE, bx + D[i][0], by, bz + D[i][1])) != NULL) { s->soft_hit = 200;   /* 1.8.3: the Vampire */ s->say = SAY_AMBUSH; break; }
+            if ((m = mob_add(s, MOB_VAMPIRE, bx + D[i][0], by, bz + D[i][1])) != NULL) { me->soft_hit = 200;   /* 1.8.3: the Vampire */ me->say = SAY_AMBUSH; break; }
         }
         return 0;
     }
@@ -2845,115 +2908,142 @@ static uint32_t sleep_tick(World *w, Sim *s, int health0)
     return SIM_EV_SLEPT;
 }
 
-uint32_t sim_step(World *w, Sim *s, const SimIn *in)
-{
-    uint32_t ev = 0;
-    TickInput t;
-    int pitch, i, open0, was_water, rode = s->riding, health0 = s->health, came = s->port_build != 0;
-    const fx32 fromx = s->pl.x, fromz = s->pl.z;
-    fx32 x0, z0, rbx = 0, rby = 0, rbz = 0;
-    SimIn rest;
-    if (s->sleeping) {                                  /* 1.8.2: asleep, the player only looks about */
-        memset(&rest, 0, sizeof(rest));
-        rest.yaw = in->yaw; rest.pitch = in->pitch; rest.sel = in->sel; rest.held = (uint8_t)(in->held & SIM_PAUSED);
-        in = &rest;
-    }
-    s->say = SAY_NONE;
-    if (rode) { rbx = s->mob[rode - 1].b.x; rby = s->mob[rode - 1].b.y; rbz = s->mob[rode - 1].b.z; }   /* 0.9.3 */
-    if (!(in->held & SIM_PAUSED) && !sim_ready(w, s)) return SIM_EV_STALL;
-    if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(s->pl.x), 4); s->area_cz = floor_shift(fx_floor(s->pl.z), 4); s->area_y0 = area_floor(w, s); catch_up_area(w, s); }
-    if (s->port_build && sim_ready(w, s)) portal_arrive(w, s);   /* 0.7: just came through a portal */
-    if (s->has_bed && sim_ready(w, s) && s->pl.x == FXI(s->bed_x) + 2048 && s->pl.y == FXI(s->bed_y) + 2048
-        && s->pl.z == FXI(s->bed_z) + 2048) home_wake(w, s);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
-    else if (!s->has_bed && !s->pl.flying && s->pl.x == FXI(s->spawn_x) + 2048 && s->pl.z == FXI(s->spawn_z) + 2048 && s->spawn_y
-             && s->pl.y == FXI(s->spawn_y) && sim_ready(w, s)) {   /* 1.9.8: at the world's spawn, and something was built there: up to the first room */
-        int32_t y = s->spawn_y;
-        while (y + 2 < W_Y1(w) && !player_box_free(w, s->pl.x, FXI(y), s->pl.z)) y++;
-        if (y != s->spawn_y && y + 2 < W_Y1(w)) { s->pl.y = FXI(y); s->fall_top = s->pl.y; }
-    }
-    s->note_n = 0;                                      /* 0.9: only this tick's notes show */
-    s->snd_n = 0;                                       /* 0.9.1: and only this tick's sounds play */
-    s->ach_n = 0;                                       /* 0.9.3: and only this tick's achievements */
-    open0 = s->open;
+/* ---- a tick ----
+ * 2.0.1: each player here has a turn: first their hands on the screens, then their moves, then, once the creatures have
+ * moved, what that did to them. Everyone finishes a part before the next begins, and what lives in between (creatures,
+ * items, blocks, weather) is the world's, done once. in: one for each player, in the order of Sim.who */
+typedef struct {
+    const SimIn *in;
+    SimIn rest;                                         /* what in points to while asleep */
+    int here;                                           /* their land is loaded: with it missing they wait */
+    int open0, rode, health0, came;                     /* as the tick began: the screen open, what they sat on, their health; taken far off this tick */
+    fx32 fromx, fromz, rbx, rby, rbz;                   /* where they were, and what they sat on */
+} Turn;
 
-    s->pl.yaw = in->yaw;
+static void turn_begin(Sim *s, Person *me, Turn *t, const SimIn *in)
+{
+    t->in = in;
+    t->rode = me->riding; t->health0 = me->health; t->came = me->port_build != 0;
+    t->fromx = me->pl.x; t->fromz = me->pl.z;
+    if (me->sleeping) {                                  /* 1.8.2: asleep, the player only looks about */
+        memset(&t->rest, 0, sizeof(t->rest));
+        t->rest.yaw = in->yaw; t->rest.pitch = in->pitch; t->rest.sel = in->sel; t->rest.held = (uint8_t)(in->held & SIM_PAUSED);
+        t->in = &t->rest;
+    }
+    me->say = SAY_NONE;
+    me->ev = 0;
+    if (t->rode) { const Mob *m = &s->mob[t->rode - 1]; t->rbx = m->b.x; t->rby = m->b.y; t->rbz = m->b.z; }   /* 0.9.3 */
+}
+
+/* come through a portal, or back to life, now that the land there is loaded */
+static void turn_arrive(World *w, Sim *s, Person *me, int land)
+{
+    if (me->port_build && land_ready(w, me, land)) portal_arrive(w, s, me);   /* 0.7: just came through a portal */
+    if (me->has_bed && land_ready(w, me, land) && me->pl.x == FXI(me->bed_x) + 2048 && me->pl.y == FXI(me->bed_y) + 2048
+        && me->pl.z == FXI(me->bed_z) + 2048) home_wake(w, s, me);   /* 0.8.3: came back to life on the bed (only respawn puts a player there) */
+    else if (!me->has_bed && !me->pl.flying && me->pl.x == FXI(s->spawn_x) + 2048 && me->pl.z == FXI(s->spawn_z) + 2048 && s->spawn_y
+             && me->pl.y == FXI(s->spawn_y) && land_ready(w, me, land)) {   /* 1.9.8: at the world's spawn, and something was built there: up to the first room */
+        int32_t y = s->spawn_y;
+        while (y + 2 < W_Y1(w) && !player_box_free(w, me->pl.x, FXI(y), me->pl.z)) y++;
+        if (y != s->spawn_y && y + 2 < W_Y1(w)) { me->pl.y = FXI(y); me->fall_top = me->pl.y; }
+    }
+}
+
+/* looking about, the slot in hand, screens, and what is done on them: also while the game is paused */
+static uint32_t turn_hands(World *w, Sim *s, Person *me, Turn *t)
+{
+    const SimIn *in = t->in;
+    uint32_t ev = 0;
+    int pitch;
+    me->ach_n = 0;                                       /* 0.9.3: and only this tick's achievements */
+    t->open0 = me->open;
+
+    me->pl.yaw = in->yaw;
     pitch = in->pitch;
     if (pitch > PITCH_MAX) pitch = PITCH_MAX;
     if (pitch < -PITCH_MAX) pitch = -PITCH_MAX;
-    s->pl.pitch = (int16_t)pitch;
-    if (s->digging && s->inv.sel != in->sel % HOTBAR_N) { s->digging = 0; s->dig = 0; }   /* 1.9.8: another tool starts the block over:
+    me->pl.pitch = (int16_t)pitch;
+    if (me->digging && me->inv.sel != in->sel % HOTBAR_N) { me->digging = 0; me->dig = 0; }   /* 1.9.8: another tool starts the block over:
                                                          * it kept the first one's speed, so a pickaxe's dig wore nothing */
-    s->inv.sel = (uint8_t)(in->sel % HOTBAR_N);
+    me->inv.sel = (uint8_t)(in->sel % HOTBAR_N);
     {                                                   /* 0.8.3: a blank map held in the overworld gets the next number */
-        Slot *k = &s->inv.s[s->inv.sel];
-        if (k->count && k->item == I_MAP && !k->used && !IN_NETHER(fx_floor(s->pl.x)) && s->map_next < 65534)
+        Slot *k = &me->inv.s[me->inv.sel];
+        if (k->count && k->item == I_MAP && !k->used && !IN_NETHER(fx_floor(me->pl.x)) && s->map_next < 65534)
             k->used = (uint16_t)++s->map_next;
     }
 
     if ((in->press & SIM_FLY) && s->creative) {
-        s->pl.flying = !s->pl.flying;
-        s->pl.vy = 0;
-        ev |= s->pl.flying ? SIM_EV_FLY_ON : SIM_EV_FLY_OFF;
+        me->pl.flying = !me->pl.flying;
+        me->pl.vy = 0;
+        ev |= me->pl.flying ? SIM_EV_FLY_ON : SIM_EV_FLY_OFF;
     }
     /* a table, chest or furnace that is gone or out of reach closes its screen */
-    if (s->open == OPEN_CHEST && s->open_y == CART_ENT_Y && s->open_z == CART_ENT_Z) {   /* 0.9: a storage cart's slots */
-        if (!ride_cart_near(s, s->open_x)) s->open = OPEN_NONE;
-    } else if (s->open) {
-        int base = state_base(world_get(w, s->open_x, s->open_y, s->open_z));
-        int64_t dx = s->open_x - fx_floor(s->pl.x), dy = s->open_y - fx_floor(s->pl.y), dz = s->open_z - fx_floor(s->pl.z);   /* 0.8.1: no overflow after a portal */
-        int want_b = s->open == OPEN_TABLE ? B_TABLE : s->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
-        if (s->open == OPEN_SIGN) want_b = IS_SIGN(base) ? base : B_SIGN;   /* 0.8 */
-        if (s->open == OPEN_DISPENSER) want_b = B_DISPENSER;   /* 0.9 */
-        if (s->open == OPEN_STONECUTTER) want_b = B_STONECUTTER;   /* 1.4.1 */
-        if (base != want_b || dx * dx + dy * dy + dz * dz > 64) s->open = OPEN_NONE;
+    if (me->open == OPEN_CHEST && me->open_y == CART_ENT_Y && me->open_z == CART_ENT_Z) {   /* 0.9: a storage cart's slots */
+        if (!ride_cart_near(s, me, me->open_x)) me->open = OPEN_NONE;
+    } else if (me->open) {
+        int base = state_base(world_get(w, me->open_x, me->open_y, me->open_z));
+        int64_t dx = me->open_x - fx_floor(me->pl.x), dy = me->open_y - fx_floor(me->pl.y), dz = me->open_z - fx_floor(me->pl.z);   /* 0.8.1: no overflow after a portal */
+        int want_b = me->open == OPEN_TABLE ? B_TABLE : me->open == OPEN_CHEST ? B_CHEST : B_FURNACE;
+        if (me->open == OPEN_SIGN) want_b = IS_SIGN(base) ? base : B_SIGN;   /* 0.8 */
+        if (me->open == OPEN_DISPENSER) want_b = B_DISPENSER;   /* 0.9 */
+        if (me->open == OPEN_STONECUTTER) want_b = B_STONECUTTER;   /* 1.4.1 */
+        if (base != want_b || dx * dx + dy * dy + dz * dz > 64) me->open = OPEN_NONE;
     }
-    chest_pair_open(w, s);                              /* 0.9.7: a large chest's other half, as the world has it now */
-    if (in->op) do_op(w, s, in);
-    if (in->craft) ev |= do_craft(s, in->craft - 1);
+    chest_pair_open(w, s, me);                              /* 0.9.7: a large chest's other half, as the world has it now */
+    if (in->op) do_op(w, s, me, in);
+    if (in->craft) ev |= do_craft(s, me, in->craft - 1);
 
-    s->sprinting = 0;
-    if (in->held & SIM_PAUSED) { s->ticks++; return ev; }
+    me->sprinting = 0;
+    return ev;
+}
 
+/* walking, hitting, digging, placing */
+static uint32_t turn_moves(World *w, Sim *s, Person *me, const SimIn *in)
+{
+    uint32_t ev = 0;
+    TickInput t;
+    int was_water;
+    fx32 x0, z0;
     t.fwd = in->fwd; t.strafe = in->strafe; t.jump = in->jump; t.down = in->down;
     /* 0.9.4: sprinting (later Minecraft's): asked for, going forward, not sneaking, flying, riding or swimming, and with
      * more than SPRINT_FOOD of food (any in creative). A wall it runs into stops it (below) */
-    s->sprinting = (uint8_t)((in->held & SIM_SPRINT) && in->fwd > 0 && !in->down && !s->pl.flying && !s->riding
-                             && !s->pl.in_water && (s->creative || s->food > SPRINT_FOOD));
-    t.sprint = s->sprinting;
-    if ((in->held & SIM_AUTOJUMP) && !t.jump && !s->riding && auto_jump(w, s, &t)) t.jump = 1;   /* 0.9.4 */
-    if (!s->creative && !s->pl.flying) {                 /* moving and jumping make the player hungry */
-        if (in->fwd || in->strafe) s->tired = (uint16_t)(s->tired + (s->sprinting ? SPRINT_TIRED : WALK_TIRED));
-        if (t.jump && s->pl.on_ground && !s->pl.in_water) s->tired = (uint16_t)(s->tired + (s->sprinting ? SPRINT_JUMP_TIRED : JUMP_TIRED));
+    me->sprinting = (uint8_t)((in->held & SIM_SPRINT) && in->fwd > 0 && !in->down && !me->pl.flying && !me->riding
+                             && !me->pl.in_water && (s->creative || me->food > SPRINT_FOOD));
+    t.sprint = me->sprinting;
+    if ((in->held & SIM_AUTOJUMP) && !t.jump && !me->riding && auto_jump(w, me, &t)) t.jump = 1;   /* 0.9.4 */
+    if (!s->creative && !me->pl.flying) {                 /* moving and jumping make the player hungry */
+        if (in->fwd || in->strafe) me->tired = (uint16_t)(me->tired + (me->sprinting ? SPRINT_TIRED : WALK_TIRED));
+        if (t.jump && me->pl.on_ground && !me->pl.in_water) me->tired = (uint16_t)(me->tired + (me->sprinting ? SPRINT_JUMP_TIRED : JUMP_TIRED));
     }
-    if (s->riding && (in->down || !s->mob[s->riding - 1].health)) {   /* 0.6.1: sneak to get off the pig */
-        const Mob *mt = &s->mob[s->riding - 1];
-        if (!mt->health) { s->riding = 0; s->fall_top = s->pl.y; }
-        else ride_get_off(w, s, mt, 0);                 /* 1.1: into open space, not the ceiling; with no room, stays on */
+    if (me->riding && (in->down || !s->mob[me->riding - 1].health)) {   /* 0.6.1: sneak to get off the pig */
+        const Mob *mt = &s->mob[me->riding - 1];
+        if (!mt->health) { me->riding = 0; me->fall_top = me->pl.y; }
+        else ride_get_off(w, me, mt, 0);                 /* 1.1: into open space, not the ceiling; with no room, stays on */
     }
-    x0 = s->pl.x; z0 = s->pl.z; was_water = s->pl.in_water;
-    if (!s->riding) {
-        powder_floor = s->armor[3].count && s->armor[3].item == I_LEATHER_BOOTS && !t.down ? fx_floor(s->pl.y + 64) : -1000000;   /* 1.7.6 */
-        player_slowed = s->fx_slow != 0;               /* 1.8.3 */
-        if (player_tick(w, &s->pl, &t)) s->sprinting = 0;   /* 0.9.4: ran into a wall */
+    x0 = me->pl.x; z0 = me->pl.z; was_water = me->pl.in_water;
+    if (!me->riding) {
+        powder_floor = me->armor[3].count && me->armor[3].item == I_LEATHER_BOOTS && !t.down ? fx_floor(me->pl.y + 64) : -1000000;   /* 1.7.6 */
+        player_slowed = me->fx_slow != 0;               /* 1.8.3 */
+        if (player_tick(w, &me->pl, &t)) me->sprinting = 0;   /* 0.9.4: ran into a wall */
         powder_floor = -1000000;
         player_slowed = 0;
-        sim_sound_feet(w, s, x0, z0, was_water);        /* 0.9.1 */
-        grave_stood(w, s);                              /* 1.8.4 */
+        sim_sound_feet(w, s, me, x0, z0, was_water);        /* 0.9.1 */
+        grave_stood(w, me);                              /* 1.8.4 */
     }
-    if ((in->press & SIM_BREAK) && mob_attack(w, s, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
-        s->digging = 0; s->dig = 0;
-        s->break_wait = 6;
+    if ((in->press & SIM_BREAK) && mob_attack(w, s, me, &ev)) {   /* 0.6: a click on a creature hits it, not the block behind */
+        me->digging = 0; me->dig = 0;
+        me->break_wait = 6;
     } else if (s->creative) {
-        if (want(SIM_BREAK, in, &s->break_wait)) {
-            RayHit r = player_raycast(w, &s->pl);
-            if (r.hit) ev |= break_block(w, s, r.x, r.y, r.z);
+        if (want(SIM_BREAK, in, &me->break_wait)) {
+            RayHit r = player_raycast(w, &me->pl);
+            if (r.hit) ev |= break_block(w, s, me, r.x, r.y, r.z);
         }
     } else {
-        ev |= dig_tick(w, s, in);
+        ev |= dig_tick(w, s, me, in);
     }
-    if (want(SIM_PLACE, in, &s->place_wait)) {
-        RayHit r = player_raycast(w, &s->pl);           /* 0.9.1: where the sound of placing or a door comes from */
-        uint32_t pev = do_place(w, s, in);
+    if (want(SIM_PLACE, in, &me->place_wait)) {
+        RayHit r = player_raycast(w, &me->pl);           /* 0.9.1: where the sound of placing or a door comes from */
+        uint32_t pev = do_place(w, s, me, in);
         if (r.hit && (pev & SIM_EV_PLACED)) {
             bid_t b = world_get(w, r.px, r.py, r.pz);
             if (state_base(b) == B_FIRE) { }               /* flint and steel has its own sound */
@@ -2966,53 +3056,93 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
         }
         ev |= pev;
     }
-    if (s->bow_wait) s->bow_wait--;
-    if (s->riding) ride_steer(s, in);                   /* 0.9: paddling a boat */
-    ev |= mobs_tick(w, s);
-    if (s->riding) {                                    /* on a pig: the player goes where it goes */
-        const Mob *m = &s->mob[s->riding - 1];
-        s->pl.x = m->b.x; s->pl.y = m->b.y + ride_seat(m); s->pl.z = m->b.z;   /* 0.9: or sits in a boat or minecart */
-        s->pl.vx = s->pl.vy = s->pl.vz = 0;
-        s->pl.on_ground = 1; s->pl.in_water = 0;
-        s->fall_top = s->pl.y;
+    if (me->bow_wait) me->bow_wait--;
+    if (me->riding) ride_steer(s, me, in);                   /* 0.9: paddling a boat */
+    return ev;
+}
+
+/* after the creatures moved: carried along by what they sit on, held in by the world's edge, and how the body does */
+static uint32_t turn_body(World *w, Sim *s, Person *me, Turn *t)
+{
+    uint32_t ev = 0;
+    if (me->riding) {                                    /* on a pig: the player goes where it goes */
+        const Mob *m = &s->mob[me->riding - 1];
+        me->pl.x = m->b.x; me->pl.y = m->b.y + ride_seat(m); me->pl.z = m->b.z;   /* 0.9: or sits in a boat or minecart */
+        me->pl.vx = me->pl.vy = me->pl.vz = 0;
+        me->pl.on_ground = 1; me->pl.in_water = 0;
+        me->fall_top = me->pl.y;
     }
-    ev |= edge_hold(s);                                 /* 1.2.3 */
-    if (rode && !s->riding) ride_unstick(w, s, rbx, rby, rbz);   /* 0.9.3: got off (or the vehicle went) under a low roof */
-    ach_ride_tick(s);                                   /* 0.9.3 */
-    body_tick(w, s, &ev);
+    ev |= edge_hold(s, me);                                 /* 1.2.3 */
+    if (t->rode && !me->riding) ride_unstick(w, s, me, t->rbx, t->rby, t->rbz);   /* 0.9.3: got off (or the vehicle went) under a low roof */
+    ach_ride_tick(s, me);                                   /* 0.9.3 */
+    body_tick(w, s, me, &ev);
+    t->came |= me->pl.x - t->fromx > FXI(16) || t->fromx - me->pl.x > FXI(16) || me->pl.z - t->fromz > FXI(16) || t->fromz - me->pl.z > FXI(16);
+    return ev;
+}
+
+static void turn_sounds(Sim *s, const Person *me, const Turn *t, uint32_t ev)   /* 0.9.1: the player's own sounds */
+{
+    fx32 px = me->pl.x, py = me->pl.y, pz = me->pl.z;
+    if (ev & SIM_EV_ATE) sim_sound_at(s, SND_EAT, px, py, pz, 0);
+    if (ev & SIM_EV_TOOL_BROKE) sim_sound_at(s, SND_TOOL_BREAK, px, py, pz, 0);
+    if (ev & SIM_EV_PICKED) sim_sound_at(s, SND_POP, px, py, pz, 0);
+    if (ev & SIM_EV_BUCKET) sim_sound_at(s, SND_WATER, px, py, pz, 0);
+    if (ev & SIM_EV_PORTAL) sim_sound_at(s, SND_PORTAL_GO, px, py, pz, 0);
+    if ((me->open == OPEN_CHEST) != (t->open0 == OPEN_CHEST)) {   /* a chest opened or shut (a storage cart's: at the player) */
+        int cart = me->open_y == CART_ENT_Y && me->open_z == CART_ENT_Z;
+        if (cart) sim_sound_at(s, SND_CHEST, px, py, pz, me->open != OPEN_CHEST);
+        else sim_sound(s, SND_CHEST, me->open_x, me->open_y, me->open_z, me->open != OPEN_CHEST);
+    }
+}
+
+#define EACH(i) for (i = 0; i < people; i++) if (turn[i].here)
+uint32_t sim_step(World *w, Sim *s, const SimIn *in)
+{
+    Turn turn[PEOPLE_MAX];
+    Person *me = s->who;
+    uint32_t ev = 0;
+    int i, came = 0;
+    const int people = s->people, land = LIM(s, land);
+    for (i = 0; i < people; i++) turn_begin(s, &me[i], &turn[i], &in[i]);
+    if (!(in->held & SIM_PAUSED) && !sim_ready(w, s)) return SIM_EV_STALL;
+    if (sim_ready(w, s)) { s->area_cx = floor_shift(fx_floor(me->pl.x), 4); s->area_cz = floor_shift(fx_floor(me->pl.z), 4); s->area_y0 = area_floor(w, me); catch_up_area(w, s); }
+    for (i = 0; i < people; i++) {
+        turn_arrive(w, s, &me[i], land);
+        turn[i].here = !i || land_ready(w, &me[i], land);
+    }
+    s->note_n = 0;                                      /* 0.9: only this tick's notes show */
+    s->snd_n = 0;                                       /* 0.9.1: and only this tick's sounds play */
+    EACH(i) ev |= sim_told(s, &me[i], turn_hands(w, s, &me[i], &turn[i]));
+    if (in->held & SIM_PAUSED) { s->ticks++; return ev; }
+
+    EACH(i) ev |= sim_told(s, &me[i], turn_moves(w, s, &me[i], turn[i].in));
+    ev |= mobs_tick(w, s);
+    EACH(i) { ev |= sim_told(s, &me[i], turn_body(w, s, &me[i], &turn[i])); came |= turn[i].came; }
     ev |= drops_tick(w, s);
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
-    came |= s->pl.x - fromx > FXI(16) || fromx - s->pl.x > FXI(16) || s->pl.z - fromz > FXI(16) || fromz - s->pl.z > FXI(16);
     ents_tick(w, s, came);                              /* 1.9: far ones wait, near ones come back; 1.9.8: at once after a portal or
                                                          * waking at a bed, or a chest there looked empty for half a second */
     ev |= falls_tick(w, s);
     rs_plates_tick(w, s);                               /* 0.7 */
-    ev |= portal_tick(w, s);
+    EACH(i) ev |= sim_told(s, &me[i], portal_tick(w, s, &me[i]));
     grow_tick(w, s);                                    /* 0.7.1 */
     ev |= weather_tick(w, s);                           /* 0.9 */
     updates_tick(w, s);
-    {                                                   /* 0.9.1: the player's own sounds */
-        fx32 px = s->pl.x, py = s->pl.y, pz = s->pl.z;
-        if (ev & SIM_EV_ATE) sim_sound_at(s, SND_EAT, px, py, pz, 0);
-        if (ev & SIM_EV_TOOL_BROKE) sim_sound_at(s, SND_TOOL_BREAK, px, py, pz, 0);
-        if (ev & SIM_EV_PICKED) sim_sound_at(s, SND_POP, px, py, pz, 0);
-        if (ev & SIM_EV_BUCKET) sim_sound_at(s, SND_WATER, px, py, pz, 0);
-        if (ev & SIM_EV_PORTAL) sim_sound_at(s, SND_PORTAL_GO, px, py, pz, 0);
-        if ((s->open == OPEN_CHEST) != (open0 == OPEN_CHEST)) {   /* a chest opened or shut (a storage cart's: at the player) */
-            int cart = s->open_y == CART_ENT_Y && s->open_z == CART_ENT_Z;
-            if (cart) sim_sound_at(s, SND_CHEST, px, py, pz, s->open != OPEN_CHEST);
-            else sim_sound(s, SND_CHEST, s->open_x, s->open_y, s->open_z, s->open != OPEN_CHEST);
-        }
-    }
+    EACH(i) turn_sounds(s, &me[i], &turn[i], i ? me[i].ev : ev);
 
-    ev |= sleep_tick(w, s, health0);                    /* 1.8.2 */
-    if (s->limited == EDGE_KIND_ISLAND) sim_island_tick(w, s, ev);   /* 1.9.9 */
-    if (s->soft_hit) s->soft_hit--;
+    {                                                   /* 1.8.2: the night passes once everyone here is asleep */
+        int all = 1;
+        for (i = 0; i < people; i++) all &= me[i].sleeping != 0;
+        EACH(i) ev |= sim_told(s, &me[i], sleep_tick(w, s, &me[i], turn[i].health0, all));
+    }
+    if (s->limited == EDGE_KIND_ISLAND) EACH(i) sim_island_tick(w, s, &me[i], i ? me[i].ev : ev);   /* 1.9.9 */
+    for (i = 0; i < people; i++) if (me[i].soft_hit) me[i].soft_hit--;
     s->ticks++;
     s->time++;
-    s->hash = mix32(mix32(mix32(s->hash, (uint32_t)s->pl.x), (uint32_t)s->pl.y), (uint32_t)s->pl.z);
+    for (i = 0; i < people; i++) s->hash = mix32(mix32(mix32(s->hash, (uint32_t)me[i].pl.x), (uint32_t)me[i].pl.y), (uint32_t)me[i].pl.z);
     return ev;
 }
+#undef EACH
 
 static uint32_t mix_slots(uint32_t h, const Slot *k, int n)
 {
@@ -3021,17 +3151,39 @@ static uint32_t mix_slots(uint32_t h, const Slot *k, int n)
     return h;
 }
 
+/* 2.0.1: anyone past the first: who[0] is mixed in piece by piece below, in the order it always was */
+static uint32_t person_digest(uint32_t h, const Person *me)
+{
+    const Player *p = &me->pl;
+    h = mix32(mix32(mix32(h, (uint32_t)p->x), (uint32_t)p->y), (uint32_t)p->z);
+    h = mix32(mix32(mix32(h, (uint32_t)p->vx), (uint32_t)p->vy), (uint32_t)p->vz);
+    h = mix32(h, (uint32_t)p->yaw | ((uint32_t)(uint16_t)p->pitch << 16));
+    h = mix32(h, (uint32_t)p->on_ground | ((uint32_t)p->in_water << 8) | ((uint32_t)p->flying << 16) | ((uint32_t)me->inv.sel << 24));
+    h = mix_slots(mix_slots(h, me->inv.s, INV_N), me->armor, ARMOR_N);
+    h = mix32(h, me->health | ((uint32_t)me->air << 8) | ((uint32_t)me->armor_carry << 24));
+    h = mix32(h, me->food | ((uint32_t)me->tired << 8) | ((uint32_t)me->last_hurt << 24));
+    h = mix32(mix32(h, (uint32_t)me->fall_top), me->burn | ((uint32_t)me->soft_hit << 16));
+    h = mix32(mix32(h, me->fx_hunger | (uint32_t)me->fx_slow << 16), me->fx_noheal | ((uint32_t)me->riding << 16) | ((uint32_t)me->bow_wait << 24));
+    h = mix32(h, me->dig | ((uint32_t)me->digging << 16) | ((uint32_t)me->open << 24));
+    h = mix32(h, me->has_bed | ((uint32_t)me->spawn_fire << 1) | ((uint32_t)me->has_grave << 2) | ((uint32_t)me->ambush << 3) | ((uint32_t)me->sleeping << 8)
+                 | ((uint32_t)me->portal << 16) | ((uint32_t)me->port_cool << 24) | ((uint32_t)me->port_build << 25));
+    if (me->has_bed) h = mix32(mix32(mix32(h, (uint32_t)me->bed_x), (uint32_t)me->bed_y), (uint32_t)me->bed_z);
+    if (me->has_grave) h = mix32(mix32(mix32(h, (uint32_t)me->grave_x), (uint32_t)me->grave_y), (uint32_t)me->grave_z);
+    return h;
+}
+
 uint32_t sim_digest(const Sim *s)
 {
+    const Person *me = HOST(s);
     uint32_t h = mix32(s->hash, s->ticks);
     int i;
-    h = mix32(mix32(mix32(h, (uint32_t)s->pl.vx), (uint32_t)s->pl.vy), (uint32_t)s->pl.vz);
-    h = mix32(h, (uint32_t)s->pl.yaw | ((uint32_t)(uint16_t)s->pl.pitch << 16));
-    h = mix32(h, (uint32_t)s->pl.on_ground | ((uint32_t)s->pl.in_water << 8) | ((uint32_t)s->pl.flying << 16));
-    h = mix32(h, s->inv.sel);
-    h = mix_slots(h, s->inv.s, INV_N);
-    h = mix32(mix32(mix32(h, s->health | ((uint32_t)s->air << 8)), s->time), s->rng);
-    h = mix32(mix32(h, (uint32_t)s->fall_top), s->dig | ((uint32_t)s->digging << 16) | ((uint32_t)s->open << 24));
+    h = mix32(mix32(mix32(h, (uint32_t)me->pl.vx), (uint32_t)me->pl.vy), (uint32_t)me->pl.vz);
+    h = mix32(h, (uint32_t)me->pl.yaw | ((uint32_t)(uint16_t)me->pl.pitch << 16));
+    h = mix32(h, (uint32_t)me->pl.on_ground | ((uint32_t)me->pl.in_water << 8) | ((uint32_t)me->pl.flying << 16));
+    h = mix32(h, me->inv.sel);
+    h = mix_slots(h, me->inv.s, INV_N);
+    h = mix32(mix32(mix32(h, me->health | ((uint32_t)me->air << 8)), s->time), s->rng);
+    h = mix32(mix32(h, (uint32_t)me->fall_top), me->dig | ((uint32_t)me->digging << 16) | ((uint32_t)me->open << 24));
     for (i = 0; i < ENT_MAX; i++) {
         const BlockEnt *e = &s->ent[i];
         if (!e->kind) continue;
@@ -3039,17 +3191,17 @@ uint32_t sim_digest(const Sim *s)
                   e->burn | ((uint32_t)e->cook << 16));
         h = mix_slots(h, e->s, CHEST_N);
     }
-    h = mix32(h, s->food | ((uint32_t)s->tired << 8));
-    h = mix32(mix_slots(h, s->armor, ARMOR_N), s->armor_carry);   /* 0.7.1 */
-    if (s->has_bed) h = mix32(mix32(mix32(h, (uint32_t)s->bed_x), (uint32_t)s->bed_y), (uint32_t)s->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
-    if (s->sleeping | s->spawn_fire | s->ambush | s->soft_hit)   /* 1.8.2: likewise */
-        h = mix32(h, s->sleeping | ((uint32_t)s->spawn_fire << 8) | ((uint32_t)s->ambush << 9) | ((uint32_t)s->soft_hit << 16));
-    if (s->sleeping) h = mix32(h, s->sleep_from);       /* 1.9.8 */
-    if (s->fx_hunger | s->fx_slow | s->fx_noheal) h = mix32(mix32(h, s->fx_hunger | (uint32_t)s->fx_slow << 16), s->fx_noheal);   /* 1.8.3 */
+    h = mix32(h, me->food | ((uint32_t)me->tired << 8));
+    h = mix32(mix_slots(h, me->armor, ARMOR_N), me->armor_carry);   /* 0.7.1 */
+    if (me->has_bed) h = mix32(mix32(mix32(h, (uint32_t)me->bed_x), (uint32_t)me->bed_y), (uint32_t)me->bed_z);   /* 0.8: only once there is one, so older runs keep their digest */
+    if (me->sleeping | me->spawn_fire | me->ambush | me->soft_hit)   /* 1.8.2: likewise */
+        h = mix32(h, me->sleeping | ((uint32_t)me->spawn_fire << 8) | ((uint32_t)me->ambush << 9) | ((uint32_t)me->soft_hit << 16));
+    if (me->sleeping) h = mix32(h, me->sleep_from);       /* 1.9.8 */
+    if (me->fx_hunger | me->fx_slow | me->fx_noheal) h = mix32(mix32(h, me->fx_hunger | (uint32_t)me->fx_slow << 16), me->fx_noheal);   /* 1.8.3 */
     if (memcmp(s->rules, RULE_START, RULE_N)) { int r; for (r = 0; r < RULE_N; r++) h = mix32(h, 0x80000000u | (uint32_t)r << 8 | s->rules[r]); }
-    if (s->has_grave) h = mix32(mix32(mix32(h, (uint32_t)s->grave_x), (uint32_t)s->grave_y), (uint32_t)s->grave_z);   /* 1.8.4 */
+    if (me->has_grave) h = mix32(mix32(mix32(h, (uint32_t)me->grave_x), (uint32_t)me->grave_y), (uint32_t)me->grave_z);   /* 1.8.4 */
     if (s->map_next) h = mix32(h, s->map_next);      /* 0.8.3: likewise only once a map has a number */
-    if (s->burn) h = mix32(h, 0xF0000000u | s->burn);   /* 0.9: likewise only while the player burns */
+    if (me->burn) h = mix32(h, 0xF0000000u | me->burn);   /* 0.9: likewise only while the player burns */
     if (s->rain_end | s->thunder_end | s->raining | s->thundering | s->bolt)   /* 0.9: likewise only once the weather has changed */
         h = mix32(mix32(mix32(h, s->rain_end), s->thunder_end), s->raining | ((uint32_t)s->thundering << 8) | ((uint32_t)s->bolt << 16));
     if (s->difficulty != DIFF_NORMAL) h = mix32(h, 0xD1F00000u | s->difficulty);   /* 0.9.7: likewise only off Normal */
@@ -3070,6 +3222,7 @@ uint32_t sim_digest(const Sim *s)
         const BlockTick *t = &s->tick[i];
         h = mix32(mix32(mix32(h, (uint32_t)t->x), (uint32_t)t->z), ((uint32_t)(uint16_t)t->y & 0xFF) | ((uint32_t)(uint16_t)t->y & 0xFF00) | ((uint32_t)t->wait << 16));
     }
+    for (i = 1; i < s->people; i++) h = person_digest(h, &s->who[i]);
     return mob_digest(s, h);
 }
 
@@ -3089,15 +3242,15 @@ uint32_t sim_scripted(World *w, const char *record_to)
     memset(&in, 0, sizeof(in));
     sim_init(sp, 0);
     world_reset(w, 0x0571E5EEDull, NULL);
-    sp->pl.x = FXI(8); sp->pl.z = FXI(8); sp->pl.y = FXI(gen_height(w->seed, 8, 8) + 2);
+    sp->who[0].pl.x = FXI(8); sp->who[0].pl.z = FXI(8); sp->who[0].pl.y = FXI(gen_height(w->seed, 8, 8) + 2);
     sp->spawn_x = 8; sp->spawn_z = 8; sp->spawn_y = gen_height(w->seed, 8, 8) + 1;
-    slots_add(sp->inv.s, INV_N, B_LOG, 8);
-    slots_add(sp->inv.s, INV_N, B_COBBLE, 12);
-    slots_add(sp->inv.s, INV_N, I_COAL, 3);
-    slots_add(sp->inv.s, INV_N, B_IRON_ORE, 2);
-    slots_add(sp->inv.s, INV_N, I_APPLE, 2);
-    sp->health = 70;
-    sp->food = 60;
+    slots_add(sp->who[0].inv.s, INV_N, B_LOG, 8);
+    slots_add(sp->who[0].inv.s, INV_N, B_COBBLE, 12);
+    slots_add(sp->who[0].inv.s, INV_N, I_COAL, 3);
+    slots_add(sp->who[0].inv.s, INV_N, B_IRON_ORE, 2);
+    slots_add(sp->who[0].inv.s, INV_N, I_APPLE, 2);
+    sp->who[0].health = 70;
+    sp->who[0].food = 60;
     if (record_to) recording = rec_start(&rec, record_to, w->seed, w->gen, sp, &w->park);
     for (t = 0; t < 1200; t++) {
         in.press = 0; in.op = 0; in.a = in.b = 0; in.craft = 0;
@@ -3127,11 +3280,11 @@ uint32_t sim_scripted(World *w, const char *record_to)
             }
             if (t == 620) {                              /* find the apples and the table and put them in the hotbar */
                 int i;
-                for (i = HOTBAR_N; i < INV_N; i++) if (sp->inv.s[i].item == I_APPLE) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 5; }
+                for (i = HOTBAR_N; i < INV_N; i++) if (sp->who[0].inv.s[i].item == I_APPLE) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 5; }
             }
             if (t == 621) {
                 int i;
-                for (i = HOTBAR_N; i < INV_N; i++) if (sp->inv.s[i].item == B_TABLE) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 6; }
+                for (i = HOTBAR_N; i < INV_N; i++) if (sp->who[0].inv.s[i].item == B_TABLE) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 6; }
             }
             if (t == 630) { in.sel = 5; in.op = OP_EAT; }
             if (t >= 640 && t < 700) { in.sel = 0; in.held = SIM_BREAK; in.pitch = -PITCH_MAX; }   /* dig down by hand */
@@ -3146,10 +3299,10 @@ uint32_t sim_scripted(World *w, const char *record_to)
             if (t != 620 && t != 621 && in.op == OP_MOVE) in.op = 0;
             if (t >= 640 && in.sel == 0 && t % 200 == 100) {   /* hold the pickaxe if there is one */
                 int i;
-                for (i = 0; i < INV_N; i++) if (sp->inv.s[i].item == I_WOOD_PICK) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 0; }
+                for (i = 0; i < INV_N; i++) if (sp->who[0].inv.s[i].item == I_WOOD_PICK) { in.op = OP_MOVE; in.a = (uint8_t)i; in.b = 0; }
             }
         }
-        world_set_center(w, floor_shift(fx_floor(sp->pl.x), 4), floor_shift(fx_floor(sp->pl.z), 4));
+        world_set_center(w, floor_shift(fx_floor(sp->who[0].pl.x), 4), floor_shift(fx_floor(sp->who[0].pl.z), 4));
         while (world_stream(w, 1)) { }
         if (!(sim_step(w, sp, &in) & SIM_EV_STALL) && recording) rec_tick(&rec, &in);
     }
@@ -3213,7 +3366,6 @@ static void furnace_away(BlockEnt *e, uint32_t t)
 static void ents_tick(World *w, Sim *s, int now)
 {
     Park *p = &w->park;
-    int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z);
     uint32_t k;
     int i, free_at = 0;
     if (s->ticks % 10 != 7 && !now) return;
@@ -3222,7 +3374,7 @@ static void ents_tick(World *w, Sim *s, int now)
         uint8_t r[PARK_ENT_BYTES];
         int64_t dx, dz;
         if (!e->kind || e->kind == ENT_CART) continue;
-        dx = e->x - px; dz = e->z - pz;
+        { const Player *p0 = &sim_near(s, e->x, e->z)->pl; dx = e->x - fx_floor(p0->x); dz = e->z - fx_floor(p0->z); }
         if (dx * dx + dz * dz <= (int64_t)ENT_GO * ENT_GO) continue;
         ent_park_pack(e, s->time, r);
         if (!park_add_ent(p, r)) break;                 /* no memory: it stays */
@@ -3231,12 +3383,14 @@ static void ents_tick(World *w, Sim *s, int now)
     }
     for (k = 0; k < p->ent_n; ) {
         const uint8_t *r = p->ent + (size_t)k * PARK_ENT_BYTES;
-        int64_t dx = (int32_t)ow_r32(r) - px, dz = (int32_t)ow_r32(r + 4) - pz;
+        int32_t ex = (int32_t)ow_r32(r), ez = (int32_t)ow_r32(r + 4);
+        const Player *p0 = &sim_near(s, ex, ez)->pl;
+        int64_t dx = ex - fx_floor(p0->x), dz = ez - fx_floor(p0->z);
         BlockEnt *e;
         uint32_t left;
         if (dx * dx + dz * dz > (int64_t)ENT_BACK * ENT_BACK) { k++; continue; }
-        while (free_at < ENT_MAX && s->ent[free_at].kind) free_at++;
-        if (free_at >= ENT_MAX) return;                 /* no room near: it waits on */
+        while (free_at < LIM(s, ents) && s->ent[free_at].kind) free_at++;
+        if (free_at >= LIM(s, ents)) return;                 /* no room near: it waits on */
         e = &s->ent[free_at];
         left = ent_park_unpack(e, r);
         if (e->kind == ENT_FURNACE) { furnace_away(e, s->time - left); furnace_look(w, e); }
@@ -3246,24 +3400,26 @@ static void ents_tick(World *w, Sim *s, int now)
     }
 }
 
+/* 2.0.1: who[0] and the world, as in 2.0: anyone past the first isn't packed (nobody can join a game yet) */
 void sim_pack(const Sim *s, uint8_t *o)
 {
-    const Player *p = &s->pl;
+    const Person *me = HOST(s);
+    const Player *p = &me->pl;
     int i;
     ow_w32(o, (uint32_t)p->x); ow_w32(o + 4, (uint32_t)p->y); ow_w32(o + 8, (uint32_t)p->z);
     ow_w32(o + 12, (uint32_t)p->vx); ow_w32(o + 16, (uint32_t)p->vy); ow_w32(o + 20, (uint32_t)p->vz);
     ow_w16(o + 24, p->yaw); ow_w16(o + 26, (uint16_t)p->pitch);
     o[28] = (uint8_t)(p->on_ground | (p->in_water << 1) | (p->flying << 3));
-    o = put_slots(o + 29, s->inv.s, INV_N);
-    *o++ = s->inv.sel;
-    o[0] = s->creative; o[1] = (uint8_t)s->break_wait; o[2] = (uint8_t)s->place_wait; o[3] = s->health;
-    ow_w16(o + 4, s->air); o[6] = s->open; o[7] = s->digging;
+    o = put_slots(o + 29, me->inv.s, INV_N);
+    *o++ = me->inv.sel;
+    o[0] = s->creative; o[1] = (uint8_t)me->break_wait; o[2] = (uint8_t)me->place_wait; o[3] = me->health;
+    ow_w16(o + 4, me->air); o[6] = me->open; o[7] = me->digging;
     ow_w32(o + 8, s->ticks); ow_w32(o + 12, s->time); ow_w32(o + 16, s->hash); ow_w32(o + 20, s->rng);
-    ow_w32(o + 24, (uint32_t)s->fall_top);
+    ow_w32(o + 24, (uint32_t)me->fall_top);
     ow_w32(o + 28, (uint32_t)s->spawn_x); ow_w32(o + 32, (uint32_t)s->spawn_y); ow_w32(o + 36, (uint32_t)s->spawn_z);
-    ow_w32(o + 40, (uint32_t)s->dig_x); ow_w32(o + 44, (uint32_t)s->dig_y); ow_w32(o + 48, (uint32_t)s->dig_z);
-    ow_w16(o + 52, s->dig); ow_w16(o + 54, s->dig_need);
-    ow_w32(o + 56, (uint32_t)s->open_x); ow_w32(o + 60, (uint32_t)s->open_y); ow_w32(o + 64, (uint32_t)s->open_z);
+    ow_w32(o + 40, (uint32_t)me->dig_x); ow_w32(o + 44, (uint32_t)me->dig_y); ow_w32(o + 48, (uint32_t)me->dig_z);
+    ow_w16(o + 52, me->dig); ow_w16(o + 54, me->dig_need);
+    ow_w32(o + 56, (uint32_t)me->open_x); ow_w32(o + 60, (uint32_t)me->open_y); ow_w32(o + 64, (uint32_t)me->open_z);
     o += 68;
     for (i = 0; i < ENT_MAX; i++) {
         const BlockEnt *e = &s->ent[i];
@@ -3271,7 +3427,7 @@ void sim_pack(const Sim *s, uint8_t *o)
         ow_w16(o + 10, e->burn); ow_w16(o + 12, e->burn_max); ow_w16(o + 14, e->cook);
         o = put_slots(o + 16, e->s, CHEST_N);
     }
-    o[0] = s->food; ow_w16(o + 1, s->tired);
+    o[0] = me->food; ow_w16(o + 1, me->tired);
     o += 3;
     for (i = 0; i < DROP_MAX; i++, o += 24) {
         const Drop *d = &s->drop[i];
@@ -3286,22 +3442,22 @@ void sim_pack(const Sim *s, uint8_t *o)
         const BlockTick *t = &s->tick[i];
         ow_w32(o, (uint32_t)t->x); o[4] = (uint8_t)t->y; ow_w32(o + 5, (uint32_t)t->z); ow_w16(o + 9, t->wait);
     }
-    o[0] = s->bow_wait; ow_w16(o + 1, s->spawner_wait);  /* 0.6: creatures and arrows */
+    o[0] = me->bow_wait; ow_w16(o + 1, s->spawner_wait);  /* 0.6: creatures and arrows */
     o += 3;
     for (i = 0; i < MOB_MAX; i++, o += MOB_BYTES) mob_pack(&s->mob[i], o);
     for (i = 0; i < ARROW_MAX; i++, o += ARROW_BYTES) arrow_pack(&s->arrow[i], o);
     for (i = 0; i < MOB_MAX; i++, o += MOBX_BYTES) mobx_pack(&s->mob[i], o);   /* 0.6.1 */
-    o[0] = s->riding; o[1] = s->last_hurt;
+    o[0] = me->riding; o[1] = me->last_hurt;
     o += 2;
     for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_pack(&s->fall[i], o);
-    o[0] = s->portal; o[1] = s->port_cool; o[2] = s->port_build;   /* 0.7 */
-    o = put_slots(o + 3, s->armor, ARMOR_N);           /* 0.7.1 */
-    o[0] = s->armor_carry;
-    o[1] = s->has_bed;                                  /* 0.8 */
-    ow_w32(o + 2, (uint32_t)s->bed_x); ow_w32(o + 6, (uint32_t)s->bed_y); ow_w32(o + 10, (uint32_t)s->bed_z);
+    o[0] = me->portal; o[1] = me->port_cool; o[2] = me->port_build;   /* 0.7 */
+    o = put_slots(o + 3, me->armor, ARMOR_N);           /* 0.7.1 */
+    o[0] = me->armor_carry;
+    o[1] = me->has_bed;                                  /* 0.8 */
+    ow_w32(o + 2, (uint32_t)me->bed_x); ow_w32(o + 6, (uint32_t)me->bed_y); ow_w32(o + 10, (uint32_t)me->bed_z);
     ow_w16(o + 14, s->map_next);                        /* 0.8.3 */
     o += 16;
-    ow_w16(o, s->burn);                                 /* 0.9: burning, and primed TNT's fuses */
+    ow_w16(o, me->burn);                                 /* 0.9: burning, and primed TNT's fuses */
     for (i = 0; i < MOB_MAX; i++) ow_w16(o + 2 + i * 2, s->mob_burn[i]);
     for (i = 0; i < FALL_MAX; i++) o[2 + MOB_MAX * 2 + i] = s->fall[i].fuse;
     o += 2 + MOB_MAX * 2 + FALL_MAX;
@@ -3323,8 +3479,8 @@ void sim_pack(const Sim *s, uint8_t *o)
     o[0] = s->port_links; o[1] = s->port_link_next;     /* 1.1: portal pairs */
     for (i = 0; i < PORT_LINK_MAX * 6; i++) ow_w32(o + 2 + i * 4, (uint32_t)s->port_link[i / 6][i % 6]);
     o += 2 + PORT_LINK_MAX * 24;
-    o[0] = s->port_has_from;
-    for (i = 0; i < 3; i++) ow_w32(o + 1 + i * 4, (uint32_t)s->port_from[i]);
+    o[0] = me->port_has_from;
+    for (i = 0; i < 3; i++) ow_w32(o + 1 + i * 4, (uint32_t)me->port_from[i]);
     o += 13;
     o[0] = (uint8_t)(s->port_ratio | (s->limited ? 0x80 : 0) | (s->limited == EDGE_KIND_ISLAND ? 0x40 : 0)); o[1] = s->nplayers;   /* 1.2: portal ratio, players list.
                                                          * 1.2.3: the top bit Limited, so the packed state keeps its size and
@@ -3340,36 +3496,39 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += TICK_MAX;
     for (i = 0; i < RS_BURN_MAX; i++) o[i] = (uint8_t)(s->rs_burn[i].y >> 8);
     o[RS_BURN_MAX] = (uint8_t)(s->bolt_y >> 8);
-    o[RS_BURN_MAX + 1] = s->frost;                      /* 1.7.6 */
-    o[RS_BURN_MAX + 2] = s->sleeping; o[RS_BURN_MAX + 3] = s->spawn_fire; o[RS_BURN_MAX + 4] = s->ambush;   /* 1.8.2 */
-    ow_w16(o + RS_BURN_MAX + 5, s->soft_hit);
-    ow_w16(o + RS_BURN_MAX + 7, s->fx_hunger); ow_w16(o + RS_BURN_MAX + 9, s->fx_slow); ow_w16(o + RS_BURN_MAX + 11, s->fx_noheal);   /* 1.8.3 */
+    o[RS_BURN_MAX + 1] = me->frost;                      /* 1.7.6 */
+    o[RS_BURN_MAX + 2] = me->sleeping; o[RS_BURN_MAX + 3] = me->spawn_fire; o[RS_BURN_MAX + 4] = me->ambush;   /* 1.8.2 */
+    ow_w16(o + RS_BURN_MAX + 5, me->soft_hit);
+    ow_w16(o + RS_BURN_MAX + 7, me->fx_hunger); ow_w16(o + RS_BURN_MAX + 9, me->fx_slow); ow_w16(o + RS_BURN_MAX + 11, me->fx_noheal);   /* 1.8.3 */
     memcpy(o + RS_BURN_MAX + 13, s->rules, 8);
-    o[RS_BURN_MAX + 21] = s->has_grave;                 /* 1.8.4 */
-    ow_w32(o + RS_BURN_MAX + 22, (uint32_t)s->grave_x); ow_w32(o + RS_BURN_MAX + 26, (uint32_t)s->grave_y); ow_w32(o + RS_BURN_MAX + 30, (uint32_t)s->grave_z);
-    ow_w32(o + RS_BURN_MAX + 34, (uint32_t)s->stood_x); ow_w32(o + RS_BURN_MAX + 38, (uint32_t)s->stood_y); ow_w32(o + RS_BURN_MAX + 42, (uint32_t)s->stood_z);
-    ow_w32(o + RS_BURN_MAX + 46, s->sleep_from);        /* 1.9.8 */
+    o[RS_BURN_MAX + 21] = me->has_grave;                 /* 1.8.4 */
+    ow_w32(o + RS_BURN_MAX + 22, (uint32_t)me->grave_x); ow_w32(o + RS_BURN_MAX + 26, (uint32_t)me->grave_y); ow_w32(o + RS_BURN_MAX + 30, (uint32_t)me->grave_z);
+    ow_w32(o + RS_BURN_MAX + 34, (uint32_t)me->stood_x); ow_w32(o + RS_BURN_MAX + 38, (uint32_t)me->stood_y); ow_w32(o + RS_BURN_MAX + 42, (uint32_t)me->stood_z);
+    ow_w32(o + RS_BURN_MAX + 46, me->sleep_from);        /* 1.9.8 */
 }
 
 void sim_unpack(Sim *s, const uint8_t *o)
 {
-    Player *p = &s->pl;
+    Person *me = HOST(s);
+    Player *p = &me->pl;
     int i;
     memset(s, 0, sizeof(*s));
+    s->people = 1;
+    s->machine = sim_machine;
     p->x = (fx32)ow_r32(o); p->y = (fx32)ow_r32(o + 4); p->z = (fx32)ow_r32(o + 8);
     p->vx = (fx32)ow_r32(o + 12); p->vy = (fx32)ow_r32(o + 16); p->vz = (fx32)ow_r32(o + 20);
     p->yaw = (uint16_t)ow_r16(o + 24); p->pitch = (int16_t)ow_r16(o + 26);
     p->on_ground = o[28] & 1; p->in_water = (o[28] >> 1) & 3; p->flying = (o[28] >> 3) & 1;
-    o = get_slots(o + 29, s->inv.s, INV_N);
-    s->inv.sel = *o++;
-    s->creative = o[0]; s->break_wait = (int8_t)o[1]; s->place_wait = (int8_t)o[2]; s->health = o[3];
-    s->air = (uint16_t)ow_r16(o + 4); s->open = o[6]; s->digging = o[7];
+    o = get_slots(o + 29, me->inv.s, INV_N);
+    me->inv.sel = *o++;
+    s->creative = o[0]; me->break_wait = (int8_t)o[1]; me->place_wait = (int8_t)o[2]; me->health = o[3];
+    me->air = (uint16_t)ow_r16(o + 4); me->open = o[6]; me->digging = o[7];
     s->ticks = ow_r32(o + 8); s->time = ow_r32(o + 12); s->hash = ow_r32(o + 16); s->rng = ow_r32(o + 20);
-    s->fall_top = (fx32)ow_r32(o + 24);
+    me->fall_top = (fx32)ow_r32(o + 24);
     s->spawn_x = (int32_t)ow_r32(o + 28); s->spawn_y = (int32_t)ow_r32(o + 32); s->spawn_z = (int32_t)ow_r32(o + 36);
-    s->dig_x = (int32_t)ow_r32(o + 40); s->dig_y = (int32_t)ow_r32(o + 44); s->dig_z = (int32_t)ow_r32(o + 48);
-    s->dig = (uint16_t)ow_r16(o + 52); s->dig_need = (uint16_t)ow_r16(o + 54);
-    s->open_x = (int32_t)ow_r32(o + 56); s->open_y = (int32_t)ow_r32(o + 60); s->open_z = (int32_t)ow_r32(o + 64);
+    me->dig_x = (int32_t)ow_r32(o + 40); me->dig_y = (int32_t)ow_r32(o + 44); me->dig_z = (int32_t)ow_r32(o + 48);
+    me->dig = (uint16_t)ow_r16(o + 52); me->dig_need = (uint16_t)ow_r16(o + 54);
+    me->open_x = (int32_t)ow_r32(o + 56); me->open_y = (int32_t)ow_r32(o + 60); me->open_z = (int32_t)ow_r32(o + 64);
     o += 68;
     for (i = 0; i < ENT_MAX; i++) {
         BlockEnt *e = &s->ent[i];
@@ -3377,7 +3536,7 @@ void sim_unpack(Sim *s, const uint8_t *o)
         e->burn = (uint16_t)ow_r16(o + 10); e->burn_max = (uint16_t)ow_r16(o + 12); e->cook = (uint16_t)ow_r16(o + 14);
         o = get_slots(o + 16, e->s, CHEST_N);
     }
-    s->food = o[0]; s->tired = (uint16_t)ow_r16(o + 1);
+    me->food = o[0]; me->tired = (uint16_t)ow_r16(o + 1);
     o += 3;
     for (i = 0; i < DROP_MAX; i++, o += 24) {
         Drop *d = &s->drop[i];
@@ -3393,22 +3552,22 @@ void sim_unpack(Sim *s, const uint8_t *o)
         BlockTick *t = &s->tick[i];
         t->x = (int32_t)ow_r32(o); t->y = o[4]; t->z = (int32_t)ow_r32(o + 5); t->wait = (uint16_t)ow_r16(o + 9);
     }
-    s->bow_wait = o[0]; s->spawner_wait = (uint16_t)ow_r16(o + 1);
+    me->bow_wait = o[0]; s->spawner_wait = (uint16_t)ow_r16(o + 1);
     o += 3;
     for (i = 0; i < MOB_MAX; i++, o += MOB_BYTES) mob_unpack(&s->mob[i], o);
     for (i = 0; i < ARROW_MAX; i++, o += ARROW_BYTES) arrow_unpack(&s->arrow[i], o);
     for (i = 0; i < MOB_MAX; i++, o += MOBX_BYTES) if (s->mob[i].health) mobx_unpack(&s->mob[i], o);
-    s->riding = o[0] <= MOB_MAX ? o[0] : 0; s->last_hurt = o[1];
+    me->riding = o[0] <= MOB_MAX ? o[0] : 0; me->last_hurt = o[1];
     o += 2;
     for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_unpack(&s->fall[i], o);
-    s->portal = o[0]; s->port_cool = o[1] ? 1 : 0; s->port_build = o[2] ? 1 : 0;   /* 0.7 */
-    o = get_slots(o + 3, s->armor, ARMOR_N);           /* 0.7.1 */
-    s->armor_carry = (uint8_t)(o[0] % 125);
-    s->has_bed = o[1] ? 1 : 0;                          /* 0.8 */
-    s->bed_x = (int32_t)ow_r32(o + 2); s->bed_y = (int32_t)ow_r32(o + 6); s->bed_z = (int32_t)ow_r32(o + 10);
+    me->portal = o[0]; me->port_cool = o[1] ? 1 : 0; me->port_build = o[2] ? 1 : 0;   /* 0.7 */
+    o = get_slots(o + 3, me->armor, ARMOR_N);           /* 0.7.1 */
+    me->armor_carry = (uint8_t)(o[0] % 125);
+    me->has_bed = o[1] ? 1 : 0;                          /* 0.8 */
+    me->bed_x = (int32_t)ow_r32(o + 2); me->bed_y = (int32_t)ow_r32(o + 6); me->bed_z = (int32_t)ow_r32(o + 10);
     s->map_next = (uint16_t)ow_r16(o + 14);             /* 0.8.3 */
     o += 16;
-    s->burn = (uint16_t)ow_r16(o);                      /* 0.9 */
+    me->burn = (uint16_t)ow_r16(o);                      /* 0.9 */
     for (i = 0; i < MOB_MAX; i++) s->mob_burn[i] = s->mob[i].health ? (uint16_t)ow_r16(o + 2 + i * 2) : 0;
     for (i = 0; i < FALL_MAX; i++) s->fall[i].fuse = s->fall[i].id == B_TNT ? (o[2 + MOB_MAX * 2 + i] ? o[2 + MOB_MAX * 2 + i] : 1) : 0;
     o += 2 + MOB_MAX * 2 + FALL_MAX;
@@ -3433,8 +3592,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->port_link_next = (uint8_t)(o[1] % PORT_LINK_MAX);
     for (i = 0; i < PORT_LINK_MAX * 6; i++) s->port_link[i / 6][i % 6] = (int32_t)ow_r32(o + 2 + i * 4);
     o += 2 + PORT_LINK_MAX * 24;
-    s->port_has_from = o[0] ? 1 : 0;
-    for (i = 0; i < 3; i++) s->port_from[i] = (int32_t)ow_r32(o + 1 + i * 4);
+    me->port_has_from = o[0] ? 1 : 0;
+    for (i = 0; i < 3; i++) me->port_from[i] = (int32_t)ow_r32(o + 1 + i * 4);
     o += 13;
     s->port_ratio = (o[0] & 0x3F) == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2 */
     s->limited = (uint8_t)((o[0] & 0xC0) == 0xC0 ? EDGE_KIND_ISLAND : o[0] >> 7);                             /* 1.2.3 */
@@ -3451,13 +3610,13 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += TICK_MAX;
     for (i = 0; i < RS_BURN_MAX; i++) s->rs_burn[i].y = (int16_t)((s->rs_burn[i].y & 0xFF) | (int8_t)o[i] * 256);
     s->bolt_y = (int16_t)((s->bolt_y & 0xFF) | (int8_t)o[RS_BURN_MAX] * 256);
-    s->frost = o[RS_BURN_MAX + 1];                      /* 1.7.6 */
-    s->sleeping = o[RS_BURN_MAX + 2]; s->spawn_fire = o[RS_BURN_MAX + 3]; s->ambush = o[RS_BURN_MAX + 4];   /* 1.8.2 */
-    s->soft_hit = (uint16_t)ow_r16(o + RS_BURN_MAX + 5);
-    s->fx_hunger = (uint16_t)ow_r16(o + RS_BURN_MAX + 7); s->fx_slow = (uint16_t)ow_r16(o + RS_BURN_MAX + 9); s->fx_noheal = (uint16_t)ow_r16(o + RS_BURN_MAX + 11);   /* 1.8.3 */
+    me->frost = o[RS_BURN_MAX + 1];                      /* 1.7.6 */
+    me->sleeping = o[RS_BURN_MAX + 2]; me->spawn_fire = o[RS_BURN_MAX + 3]; me->ambush = o[RS_BURN_MAX + 4];   /* 1.8.2 */
+    me->soft_hit = (uint16_t)ow_r16(o + RS_BURN_MAX + 5);
+    me->fx_hunger = (uint16_t)ow_r16(o + RS_BURN_MAX + 7); me->fx_slow = (uint16_t)ow_r16(o + RS_BURN_MAX + 9); me->fx_noheal = (uint16_t)ow_r16(o + RS_BURN_MAX + 11);   /* 1.8.3 */
     memcpy(s->rules, o + RS_BURN_MAX + 13, 8);
-    s->has_grave = o[RS_BURN_MAX + 21];                 /* 1.8.4 */
-    s->grave_x = (int32_t)ow_r32(o + RS_BURN_MAX + 22); s->grave_y = (int32_t)ow_r32(o + RS_BURN_MAX + 26); s->grave_z = (int32_t)ow_r32(o + RS_BURN_MAX + 30);
-    s->stood_x = (int32_t)ow_r32(o + RS_BURN_MAX + 34); s->stood_y = (int32_t)ow_r32(o + RS_BURN_MAX + 38); s->stood_z = (int32_t)ow_r32(o + RS_BURN_MAX + 42);
-    s->sleep_from = ow_r32(o + RS_BURN_MAX + 46);       /* 1.9.8 */
+    me->has_grave = o[RS_BURN_MAX + 21];                 /* 1.8.4 */
+    me->grave_x = (int32_t)ow_r32(o + RS_BURN_MAX + 22); me->grave_y = (int32_t)ow_r32(o + RS_BURN_MAX + 26); me->grave_z = (int32_t)ow_r32(o + RS_BURN_MAX + 30);
+    me->stood_x = (int32_t)ow_r32(o + RS_BURN_MAX + 34); me->stood_y = (int32_t)ow_r32(o + RS_BURN_MAX + 38); me->stood_z = (int32_t)ow_r32(o + RS_BURN_MAX + 42);
+    me->sleep_from = ow_r32(o + RS_BURN_MAX + 46);       /* 1.9.8 */
 }

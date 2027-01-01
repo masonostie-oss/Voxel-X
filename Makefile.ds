@@ -16,7 +16,7 @@ ARCH     := -mthumb -mcpu=arm946e-s+nofp
 TEST     := $(if $(NO_LISTS),-nolists)$(if $(TEX8),-8x8)
 EXTRA    := $(if $(NO_LISTS),-DNO_LISTS)$(if $(TEX8), -DTEX8)
 CFLAGS   := $(ARCH) -O2 -std=gnu2x -Wall -Wextra -Wno-format-truncation -ffunction-sections -fdata-sections \
-            -D__NDS__ -DARM9 -DLIGHT_Q=8192 -Iow-core -I$(BLOCKSDS)/libs/libnds/include $(SPECS) $(EXTRA)
+            -D__NDS__ -DARM9 -Iow-core -I$(BLOCKSDS)/libs/libnds/include $(SPECS) $(EXTRA)
 LDFLAGS  := $(ARCH) -L$(BLOCKSDS)/libs/libnds/lib -Wl,--gc-sections \
             -Wl,--start-group -lnds9 -lc -Wl,--end-group \
             -specs=$(BLOCKSDS)/sys/crts/ds_arm9.specs $(SPECS)

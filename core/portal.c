@@ -51,11 +51,11 @@ int portal_try(World *w, Sim *s, int32_t x0, int32_t y0, int32_t z0)
 }
 
 /* flint and steel used on a block: lights a frame that the cell in front of the clicked face is inside of */
-uint32_t portal_light(World *w, Sim *s, const RayHit *r)
+uint32_t portal_light(World *w, Sim *s, Person *me, const RayHit *r)
 {
     uint32_t ev = SIM_EV_LIT;
     if (!portal_try(w, s, r->px, r->py, r->pz)) return 0;   /* 0.9: no frame: fire is lit there instead (core/fire.c) */
-    sim_wear(s, &ev);
+    sim_wear(s, me, &ev);
     return ev;
 }
 
@@ -105,22 +105,22 @@ static void link_set(Sim *s, const int32_t a[3], const int32_t b[3])
 }
 
 /* once a tick: count the time spent standing in a portal, and go through */
-uint32_t portal_tick(World *w, Sim *s)
+uint32_t portal_tick(World *w, Sim *s, Person *me)
 {
-    int32_t px = fx_floor(s->pl.x), py = fx_floor(s->pl.y), pz = fx_floor(s->pl.z);
+    int32_t px = fx_floor(me->pl.x), py = fx_floor(me->pl.y), pz = fx_floor(me->pl.z);
     int in = is_portal(world_get(w, px, py, pz)) || is_portal(world_get(w, px, py + 1, pz)), link;
-    if (!in) { s->portal = 0; s->port_cool = 0; return 0; }
-    if (s->port_cool || s->port_build) return 0;        /* step out first */
-    if (!s->portal) sim_sound(s, SND_PORTAL, px, py, pz, 1);   /* 0.9.1: stepping in, the hum rises */
-    if (++s->portal < (s->creative ? 1 : PORTAL_WAIT)) return 0;
-    s->portal = 0;
-    s->port_cool = 1;
-    s->port_build = 1;
-    s->riding = 0;
-    s->port_has_from = (uint8_t)(portal_key(w, px, py, pz, s->port_from) || portal_key(w, px, py + 1, pz, s->port_from));
-    if (s->port_has_from && (link = link_find(s, s->port_from)) >= 0) {   /* 1.1: been through it before: to its partner */
-        s->pl.x = FXI(s->port_link[link][3]) + 2048;
-        s->pl.z = FXI(s->port_link[link][5]) + 2048;
+    if (!in) { me->portal = 0; me->port_cool = 0; return 0; }
+    if (me->port_cool || me->port_build) return 0;        /* step out first */
+    if (!me->portal) sim_sound(s, SND_PORTAL, px, py, pz, 1);   /* 0.9.1: stepping in, the hum rises */
+    if (++me->portal < (s->creative ? 1 : PORTAL_WAIT)) return 0;
+    me->portal = 0;
+    me->port_cool = 1;
+    me->port_build = 1;
+    me->riding = 0;
+    me->port_has_from = (uint8_t)(portal_key(w, px, py, pz, me->port_from) || portal_key(w, px, py + 1, pz, me->port_from));
+    if (me->port_has_from && (link = link_find(s, me->port_from)) >= 0) {   /* 1.1: been through it before: to its partner */
+        me->pl.x = FXI(s->port_link[link][3]) + 2048;
+        me->pl.z = FXI(s->port_link[link][5]) + 2048;
     } else if (IN_NETHER(px)) {
         int r = s->port_ratio == PORT_RATIO_NEW ? PORT_RATIO_NEW : PORT_RATIO_OLD;   /* 1.2: saved with the world */
         int32_t ox = (px - NETHER_MID) * r, oz = pz, e = sim_edge(s, 0) - 8;   /* 0.9.3: kept inside the overworld;
@@ -129,8 +129,8 @@ uint32_t portal_tick(World *w, Sim *s)
         if (ox > e) ox = e;
         if (oz < -e / r) oz = -e / r;
         if (oz > e / r) oz = e / r;
-        s->pl.x = FXI(ox) + 2048;
-        s->pl.z = FXI(oz * r) + 2048;
+        me->pl.x = FXI(ox) + 2048;
+        me->pl.z = FXI(oz * r) + 2048;
     } else {
         int sh = s->port_ratio == PORT_RATIO_NEW ? 2 : 3;   /* 1.2: a quarter or an eighth of the distance */
         int32_t ax = px >> sh, az = pz >> sh, e = sim_edge(s, 1) - 8;   /* 1.2.3: inside the Ashlands' edge */
@@ -138,31 +138,31 @@ uint32_t portal_tick(World *w, Sim *s)
         if (ax > e) ax = e;
         if (az < -e) az = -e;
         if (az > e) az = e;
-        s->pl.x = FXI(NETHER_MID + ax) + 2048;
-        s->pl.z = FXI(az) + 2048;
+        me->pl.x = FXI(NETHER_MID + ax) + 2048;
+        me->pl.z = FXI(az) + 2048;
     }
-    s->pl.vx = s->pl.vy = s->pl.vz = 0;
-    s->digging = 0;
+    me->pl.vx = me->pl.vy = me->pl.vz = 0;
+    me->digging = 0;
     s->hash = sim_mix(s->hash, 0x9047A100u ^ (uint32_t)px);
     return SIM_EV_PORTAL;
 }
 
 /* the first tick the land on the far side is loaded: stand by a portal near there, or build one */
-void portal_arrive(World *w, Sim *s)
+void portal_arrive(World *w, Sim *s, Person *me)
 {
-    int32_t x = fx_floor(s->pl.x), z = fx_floor(s->pl.z), y, bx, by = NO_Y, bz, i, j, k;   /* 1.6.2: NO_Y, none found */
+    int32_t x = fx_floor(me->pl.x), z = fx_floor(me->pl.z), y, bx, by = NO_Y, bz, i, j, k;   /* 1.6.2: NO_Y, none found */
     int nether = IN_NETHER(x), best = 1 << 30;
-    s->port_build = 0;
+    me->port_build = 0;
     for (k = -12; k <= 12; k++) for (i = -12; i <= 12; i++)   /* the nearest portal within 12 blocks */
         for (y = W_Y0(w) + 1; y < W_Y1(w) - 1; y++) {
             int d;
             if (!is_portal(world_get(w, x + i, y, z + k)) || is_portal(world_get(w, x + i, y - 1, z + k))) continue;
-            d = i * i + k * k + (y - fx_floor(s->pl.y)) * (y - fx_floor(s->pl.y));
+            d = i * i + k * k + (y - fx_floor(me->pl.y)) * (y - fx_floor(me->pl.y));
             if (d < best) { best = d; bx = x + i; by = y; bz = z + k; }
         }
     if (by == NO_Y) {                                   /* none: build a frame along x, with room around it */
         if (nether) {
-            y = fx_floor(s->pl.y);
+            y = fx_floor(me->pl.y);
             if (y < 40) y = 40;
             if (y > 100) y = 100;
         } else {
@@ -183,21 +183,21 @@ void portal_arrive(World *w, Sim *s)
         fill(w, s, x, y, z, 1);
         bx = x; by = y; bz = z;
     }
-    if (s->port_has_from) {                             /* 1.1: the two portals now lead to each other */
+    if (me->port_has_from) {                             /* 1.1: the two portals now lead to each other */
         int32_t k[3];
-        if (portal_key(w, bx, by, bz, k)) { link_set(s, s->port_from, k); link_set(s, k, s->port_from); }
-        s->port_has_from = 0;
+        if (portal_key(w, bx, by, bz, k)) { link_set(s, me->port_from, k); link_set(s, k, me->port_from); }
+        me->port_has_from = 0;
     }
     {                                                   /* step out in front of it: the side across its sheet */
         int ax = strstr(BLOCKS[world_get(w, bx, by, bz)].props, "axis=x") != NULL;
         int32_t fx = bx + !ax, fz = bz + ax;
         if (BLOCKS[world_get(w, fx, by, fz)].solid || BLOCKS[world_get(w, fx, by + 1, fz)].solid) { fx = bx - !ax; fz = bz - ax; }
-        s->pl.x = FXI(fx) + 2048;
-        s->pl.y = FXI(by);
-        s->pl.z = FXI(fz) + 2048;
+        me->pl.x = FXI(fx) + 2048;
+        me->pl.y = FXI(by);
+        me->pl.z = FXI(fz) + 2048;
     }
-    s->pl.vx = s->pl.vy = s->pl.vz = 0;
-    s->fall_top = s->pl.y;
+    me->pl.vx = me->pl.vy = me->pl.vz = 0;
+    me->fall_top = me->pl.y;
 }
 
 /* 1.9.8: the three realms' names on the screen (Mason, December 30). The Outer Realm comes in 4.0 */

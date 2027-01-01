@@ -35,41 +35,41 @@ int ach_earn(uint32_t *got, int a)
     return 1;
 }
 
-void sim_achieve(Sim *s, int a)
+void sim_achieve(Person *me, int a)
 {
     int i;
-    for (i = 0; i < s->ach_n; i++) if (s->ach[i] == a) return;
-    if (s->ach_n < ACH_EV_MAX) s->ach[s->ach_n++] = (uint8_t)a;
+    for (i = 0; i < me->ach_n; i++) if (me->ach[i] == a) return;
+    if (me->ach_n < ACH_EV_MAX) me->ach[me->ach_n++] = (uint8_t)a;
 }
 
 /* what crafting or taking an item counts for */
-void ach_item(Sim *s, item_t it, int crafted)
+void ach_item(Person *me, item_t it, int crafted)
 {
     if (crafted) {
         int a = it == B_TABLE ? ACH_TABLE : it == I_WOOD_PICK ? ACH_PICKAXE : it == B_FURNACE ? ACH_FURNACE
               : it == I_BREAD ? ACH_BREAD : it == B_CAKE ? ACH_CAKE
               : it == I_COPPER_PICK ? ACH_BETTER_PICK : it == I_WOOD_SWORD ? ACH_SWORD : -1;
-        if (a >= 0) sim_achieve(s, a);
-    } else if (IS_LOG(it)) sim_achieve(s, ACH_WOOD);
-    else if (it == I_LEATHER) sim_achieve(s, ACH_COW);
+        if (a >= 0) sim_achieve(me, a);
+    } else if (IS_LOG(it)) sim_achieve(me, ACH_WOOD);
+    else if (it == I_LEATHER) sim_achieve(me, ACH_COW);
 }
 
 /* once a tick: a minecart ride 1,000 blocks from where it began (in a straight line, as Beta measures), and a ridden
  * pig landing from over 5 blocks up */
-void ach_ride_tick(Sim *s)
+void ach_ride_tick(Sim *s, Person *me)
 {
-    const Mob *m = s->riding ? &s->mob[s->riding - 1] : NULL;
+    const Mob *m = me->riding ? &s->mob[me->riding - 1] : NULL;
     int cart = m && m->kind == MOB_MINECART, pig = m && m->kind == MOB_PIG;
-    if (!cart) s->ach_cart = 0;
-    else if (!s->ach_cart) { s->ach_cart = 1; s->ach_cart_x = fx_floor(m->b.x); s->ach_cart_z = fx_floor(m->b.z); }
+    if (!cart) me->ach_cart = 0;
+    else if (!me->ach_cart) { me->ach_cart = 1; me->ach_cart_x = fx_floor(m->b.x); me->ach_cart_z = fx_floor(m->b.z); }
     else {
-        int64_t dx = fx_floor(m->b.x) - s->ach_cart_x, dz = fx_floor(m->b.z) - s->ach_cart_z;
-        if (dx * dx + dz * dz >= 1000000) sim_achieve(s, ACH_RAIL);
+        int64_t dx = fx_floor(m->b.x) - me->ach_cart_x, dz = fx_floor(m->b.z) - me->ach_cart_z;
+        if (dx * dx + dz * dz >= 1000000) sim_achieve(me, ACH_RAIL);
     }
-    if (!pig) s->ach_pig = 0;
-    else if (!s->ach_pig || m->b.y > s->ach_pig_top) { s->ach_pig = 1; s->ach_pig_top = m->b.y; }
+    if (!pig) me->ach_pig = 0;
+    else if (!me->ach_pig || m->b.y > me->ach_pig_top) { me->ach_pig = 1; me->ach_pig_top = m->b.y; }
     if (pig && m->b.on_ground) {
-        if (s->ach_pig_top - m->b.y > FXI(5)) sim_achieve(s, ACH_PIG);
-        s->ach_pig_top = m->b.y;
+        if (me->ach_pig_top - m->b.y > FXI(5)) sim_achieve(me, ACH_PIG);
+        me->ach_pig_top = m->b.y;
     }
 }

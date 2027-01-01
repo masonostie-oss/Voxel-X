@@ -44,7 +44,7 @@ static int targets_player(const Mob *m)
     return MOBS[m->kind].hostile;
 }
 
-int mob_after_player(const Sim *s, const Mob *m) { return targets_player(m) && !s->creative && s->health; }   /* 1.9.8 */
+int mob_after_player(const Sim *s, const Person *me, const Mob *m) { return targets_player(m) && !s->creative && me->health; }   /* 1.9.8 */
 
 static int free_cell(const World *w, int32_t x, int32_t y, int32_t z);
 
@@ -58,10 +58,10 @@ static int wolf_safe(const World *w, int32_t x, int32_t y, int32_t z)
     return 1;
 }
 
-static int wolf_catch_up(const World *w, const Sim *s, Mob *m)
+static int wolf_catch_up(const World *w, const Person *me, Mob *m)
 {
-    int32_t px = fx_floor(s->pl.x), py = fx_floor(s->pl.y), pz = fx_floor(s->pl.z), r, i, k;
-    if (wolf_safe(w, px, py, pz)) { m->b.x = s->pl.x; m->b.y = s->pl.y; m->b.z = s->pl.z; return 1; }
+    int32_t px = fx_floor(me->pl.x), py = fx_floor(me->pl.y), pz = fx_floor(me->pl.z), r, i, k;
+    if (wolf_safe(w, px, py, pz)) { m->b.x = me->pl.x; m->b.y = me->pl.y; m->b.z = me->pl.z; return 1; }
     for (r = 1; r <= 2; r++) for (k = -r; k <= r; k++) for (i = -r; i <= r; i++) {
         if (i > -r && i < r && k > -r && k < r) continue;   /* the ring at distance r only */
         if (!wolf_safe(w, px + i, py, pz + k)) continue;
@@ -208,6 +208,7 @@ static int dark_spot(const World *w, const Sim *s, int32_t x, int32_t y, int32_t
 static void mob_free(Sim *s, Mob *m)
 {
     int i, id = IDX(s, m) + 1;
+    Person *me = sim_rider(s, id);
     if (m->kind == MOB_MINECART) ride_forget(s, m);   /* 0.9 */
     memset(m, 0, sizeof(*m));
     s->mob_burn[id - 1] = 0;                            /* 0.9 */
@@ -216,13 +217,19 @@ static void mob_free(Sim *s, Mob *m)
         if (s->mob[i].ride == id) s->mob[i].ride = 0;
         if (s->mob[i].foe == id) s->mob[i].foe = 0;
     }
-    if (s->riding == id) { s->riding = 0; s->fall_top = s->pl.y; }
+    if (me) { me->riding = 0; me->fall_top = me->pl.y; }
 }
 
 static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z);
 static int frost_fight(World *w, Sim *s, Mob *m);    /* 1.8.4 */
 static void frost_after(World *w, Sim *s, Mob *m);
 static int in_view(const Sim *s, int32_t x, int32_t z);
+static int close_by(const Sim *s, int32_t x, int32_t z, int r)   /* 2.0.1: is anyone within r blocks, height aside? */
+{
+    const Player *p = &sim_near(s, x, z)->pl;
+    int64_t dx = x - fx_floor(p->x), dz = z - fx_floor(p->z);
+    return dx * dx + dz * dz < (int64_t)r * r;
+}
 
 static void mob_die(Sim *s, Mob *m)
 {
@@ -264,8 +271,8 @@ static void mob_die(Sim *s, Mob *m)
     }
 }
 
-/* by: 1 the player (or the player's arrow), 0 anything else. Returns 1 if it took the hit (not still flashing) */
-static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
+/* by: the player who did it (or whose arrow it was), NULL for anything else. Returns 1 if it took the hit (not still flashing) */
+static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, Person *by)
 {
     int i;
     if (IS_VEHICLE(m->kind) && m->health) {             /* 0.9: no flashing, no knock back; each hit counts (Beta) */
@@ -312,8 +319,8 @@ static int mob_damage(Sim *s, Mob *m, int dmg, fx32 kx, fx32 kz, int by)
     s->hash = sim_mix(s->hash, 0xDA000000u | (uint32_t)dmg);
     if (dmg >= m->health && by && (m->kind == MOB_ZOMBIE || m->kind == MOB_SKELETON || m->kind == MOB_VAMPIRE
                                    || m->kind == MOB_SPIDER || m->kind == MOB_PIGMAN))
-        sim_achieve(s, ACH_MONSTER);                    /* 0.9.3: Beta's monsters (not slimes or Ghosts) */
-    if (by) {                                           /* 0.9.7: statistics, counts only */
+        sim_achieve(by, ACH_MONSTER);                    /* 0.9.3: Beta's monsters (not slimes or Ghosts) */
+    if (by == HOST(s)) {                                /* 0.9.7: statistics, counts only */
         stats_dealt(dmg >= m->health ? m->health : dmg);
         if (dmg >= m->health) stats_kill(m->kind);
     }
@@ -345,7 +352,7 @@ static int mob_slot(const Sim *s, int kind)
 {
     int i, n = 0;
     for (i = 0; i < MOB_MAX; i++) n += s->mob[i].health && (!IS_VEHICLE(s->mob[i].kind) == !IS_VEHICLE(kind));
-    if (n >= (IS_VEHICLE(kind) ? VEHICLE_MAX : CREATURE_MAX)) return -1;   /* 0.9.3: each has its own share */
+    if (n >= (IS_VEHICLE(kind) ? LIM(s, vehicles) : LIM(s, creatures))) return -1;   /* 0.9.3: each has its own share */
     for (i = 0; i < MOB_MAX && s->mob[i].health; i++) { }
     return i == MOB_MAX ? -1 : i;
 }
@@ -433,18 +440,20 @@ static uint32_t explode_at(World *w, Sim *s, fx32 x, fx32 y, fx32 z, int r, int 
             if (world_get(w, cx + i, cy + j, cz + k) == B_AIR && BLOCKS[world_get(w, cx + i, cy + j - 1, cz + k)].opaque
                 && sim_rand(s) % 3 == 0) fire_place(w, s, cx + i, cy + j, cz + k, 0);
         }
-    d = len3(s->pl.x - x, s->pl.y + PL_H / 2 - y, s->pl.z - z);
-    if (d < reach) {
-        fx32 kx = s->pl.x - x, kz = s->pl.z - z, kl = len3(kx, 0, kz);
-        ev |= sim_hurt(s, fx_floor((reach - d) * BLAST_HURT), cause);
-        if (kl > 0) { s->pl.vx += fx_div(kx, kl) / 2; s->pl.vz += fx_div(kz, kl) / 2; }
-        s->pl.vy = 1800;
+    for (n = 0; n < s->people; n++) {
+        Person *me = &s->who[n];
+        d = len3(me->pl.x - x, me->pl.y + PL_H / 2 - y, me->pl.z - z);
+        if (d >= reach) continue;
+        fx32 kx = me->pl.x - x, kz = me->pl.z - z, kl = len3(kx, 0, kz);
+        ev |= sim_hurt(s, me, fx_floor((reach - d) * BLAST_HURT), cause);
+        if (kl > 0) { me->pl.vx += fx_div(kx, kl) / 2; me->pl.vz += fx_div(kz, kl) / 2; }
+        me->pl.vy = 1800;
     }
     for (n = 0; n < MOB_MAX; n++) {
         Mob *m = &s->mob[n];
         if (!m->health) continue;
         d = len3(m->b.x - x, m->b.y - y, m->b.z - z);
-        if (d < reach) mob_damage(s, m, fx_floor((reach - d) * BLAST_HURT), 0, 0, 0);
+        if (d < reach) mob_damage(s, m, fx_floor((reach - d) * BLAST_HURT), 0, 0, NULL);
     }
     s->hash = sim_mix(s->hash, 0xB0000000u ^ (uint32_t)cx ^ ((uint32_t)cz << 12) ^ ((uint32_t)cy << 24));
     return ev;
@@ -468,11 +477,13 @@ uint32_t mob_lightning(Sim *s, fx32 x, fx32 y, fx32 z)
         if (!m->health || IS_VEHICLE(m->kind) || !near_bolt(m->b.x - x, m->b.y - y, m->b.z - z)) continue;   /* 0.9: vehicles are left alone */
         m->flags |= MF_BURNING;
         if (m->kind != MOB_GHAST && s->mob_burn[i] < 160) s->mob_burn[i] = 160;   /* 0.9: alight for 8 s, as in Beta */
-        mob_damage(s, m, BOLT_HURT, 0, 0, 0);
+        mob_damage(s, m, BOLT_HURT, 0, 0, NULL);
     }
-    if (s->health && near_bolt(s->pl.x - x, s->pl.y - y, s->pl.z - z)) {
-        ev |= sim_hurt(s, BOLT_HURT, HURT_LIGHTNING);
-        if (s->burn < 160) s->burn = 160;               /* 0.9: alight for 8 s */
+    for (i = 0; i < s->people; i++) {
+        Person *me = &s->who[i];
+        if (!me->health || !near_bolt(me->pl.x - x, me->pl.y - y, me->pl.z - z)) continue;
+        ev |= sim_hurt(s, me, BOLT_HURT, HURT_LIGHTNING);
+        if (me->burn < 160) me->burn = 160;               /* 0.9: alight for 8 s */
     }
     return ev;
 }
@@ -480,16 +491,22 @@ uint32_t mob_lightning(Sim *s, fx32 x, fx32 y, fx32 z)
 /* ---- arrows and thrown eggs ---- */
 static Arrow *arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from)
 {
-    int i, old = 0;
+    int i, old = 0, most = LIM(s, arrows);
     Arrow *a;
-    for (i = 0; i < ARROW_MAX && s->arrow[i].age; i++) if (s->arrow[i].age > s->arrow[old].age) old = i;
-    a = &s->arrow[i < ARROW_MAX ? i : old];             /* all in flight: the oldest goes */
+    for (i = 0; i < most && s->arrow[i].age; i++) if (s->arrow[i].age > s->arrow[old].age) old = i;
+    a = &s->arrow[i < most ? i : old];                  /* all in flight: the oldest goes */
     a->x = x; a->y = y; a->z = z; a->vx = vx; a->vy = vy; a->vz = vz;
-    a->from = (uint8_t)from; a->pad = 0; a->age = 1;
+    a->from = (uint8_t)from; a->pad = 0; a->age = 1; a->who = 0;
     return a;
 }
 
 Arrow *mob_arrow_new(Sim *s, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from) { return arrow_new(s, x, y, z, vx, vy, vz, from); }   /* 0.9 */
+
+/* 2.0.1: one a player shot, threw or cast */
+static void arrow_own(Sim *s, const Person *me, fx32 x, fx32 y, fx32 z, fx32 vx, fx32 vy, fx32 vz, int from)
+{
+    arrow_new(s, x, y, z, vx, vy, vz, from)->who = (uint8_t)(me - s->who);
+}
 
 static void look_dir(const Player *p, fx32 *dx, fx32 *dy, fx32 *dz)
 {
@@ -497,59 +514,60 @@ static void look_dir(const Player *p, fx32 *dx, fx32 *dy, fx32 *dz)
     *dx = fx_mul(fx_sin(p->yaw), cp); *dy = fx_sin((uint16_t)p->pitch); *dz = fx_mul(fx_cos(p->yaw), cp);
 }
 
-uint32_t bow_shoot(Sim *s)
+uint32_t bow_shoot(Sim *s, Person *me)
 {
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    const Player *p = &s->pl;
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
+    const Player *p = &me->pl;
     fx32 dx, dy, dz;
     uint32_t ev = 0;
-    if (s->bow_wait || !k->count || k->item != I_BOW) return 0;
+    if (me->bow_wait || !k->count || k->item != I_BOW) return 0;
     if (!s->creative) {
-        if (!inv_count(&s->inv, I_ARROW)) return SIM_EV_NO_ITEM;
-        inv_take(&s->inv, I_ARROW, 1);
+        if (!inv_count(&me->inv, I_ARROW)) return SIM_EV_NO_ITEM;
+        inv_take(&me->inv, I_ARROW, 1);
         if (++k->used >= item_info(I_BOW)->uses) { k->used = item_info(I_BOW)->uses; ev = SIM_EV_TOOL_BROKE; }   /* 0.8.3: say so; 1.6.4: kept, worn out */
     }
     look_dir(p, &dx, &dy, &dz);
-    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 5 / 2, dy * 5 / 2, dz * 5 / 2, ARROW_PLAYER);   /* 2.5 blocks a tick */
-    s->bow_wait = 15;
-    s->tired = (uint16_t)(s->tired + 10);
+    arrow_own(s, me, p->x, p->y + EYE_H - 400, p->z, dx * 5 / 2, dy * 5 / 2, dz * 5 / 2, ARROW_PLAYER);   /* 2.5 blocks a tick */
+    me->bow_wait = 15;
+    me->tired = (uint16_t)(me->tired + 10);
     sim_sound_at(s, SND_BOW, p->x, p->y, p->z, 0);   /* 0.9.1 */
     return SIM_EV_SHOT | ev;
 }
 
 /* 0.6.1: an egg flies like an arrow and sometimes hatches a chicken where it lands. 0.7.1: a snowball flies the same way */
-uint32_t egg_throw(Sim *s)
+uint32_t egg_throw(Sim *s, Person *me)
 {
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    const Player *p = &s->pl;
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
+    const Player *p = &me->pl;
     fx32 dx, dy, dz;
     int kind;
     if (!k->count || (k->item != I_EGG && k->item != I_SNOWBALL)) return 0;
     kind = k->item == I_EGG ? ARROW_EGG : ARROW_SNOWBALL;
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
     look_dir(p, &dx, &dy, &dz);
-    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 2, dy * 3 / 2, dz * 3 / 2, kind);
+    arrow_own(s, me, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 2, dy * 3 / 2, dz * 3 / 2, kind);
     sim_sound_at(s, SND_BOW, p->x, p->y, p->z, 1);   /* 0.9.1: a throw, softer than a bow */
     return SIM_EV_SHOT;
 }
 
 /* 1.9.8: a signal flare goes up some 24 blocks, then hangs and burns red for half a minute, sinking slowly. It hurts
  * nothing; the map shows it too, so a place can be found again */
-uint32_t flare_fire(Sim *s)
+uint32_t flare_fire(Sim *s, Person *me)
 {
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
-    const Player *p = &s->pl;
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
+    const Player *p = &me->pl;
     if (!k->count || k->item != I_FLARE) return 0;
     if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));
-    arrow_new(s, p->x, p->y + EYE_H, p->z, fx_sin(p->yaw) / 8, 5000, fx_cos(p->yaw) / 8, ARROW_FLARE);
+    arrow_own(s, me, p->x, p->y + EYE_H, p->z, fx_sin(p->yaw) / 8, 5000, fx_cos(p->yaw) / 8, ARROW_FLARE);
     sim_sound_at(s, SND_FUSE, p->x, p->y + EYE_H, p->z, 0);
     return SIM_EV_SHOT;
 }
 
 static void flare_tick(World *w, Sim *s, Arrow *a)
 {
+    const Person *me = sim_near(s, fx_floor(a->x), fx_floor(a->z));
     int step;
-    fx32 dx = a->x - s->pl.x, dz = a->z - s->pl.z;
+    fx32 dx = a->x - me->pl.x, dz = a->z - me->pl.z;
     if (++a->age > FLARE_TICKS || dx > FXI(160) || dx < -FXI(160) || dz > FXI(160) || dz < -FXI(160)) { memset(a, 0, sizeof(*a)); return; }
     if (a->pad) { if (!solid_at(w, a->x, a->y - 512, a->z)) a->y -= 40; return; }
     for (step = 0; step < 4; step++) {
@@ -579,10 +597,10 @@ static void egg_hatch(World *w, Sim *s, const Arrow *a)
 /* ---- 0.8: fishing. The bobber is an Arrow (ARROW_BOBBER) that flies like a thrown egg, then lies where it lands
  * or bobs on water. There it waits a while (from the sim's own dice, so a replay waits the same), then
  * dips for a second or so: reeling in then brings up a fish */
-static int bobber_of(const Sim *s)
+static int bobber_of(const Sim *s, const Person *me)
 {
     int i;
-    for (i = 0; i < ARROW_MAX; i++) if (s->arrow[i].age && s->arrow[i].from == ARROW_BOBBER) return i;
+    for (i = 0; i < ARROW_MAX; i++) if (s->arrow[i].age && s->arrow[i].from == ARROW_BOBBER && &s->who[s->arrow[i].who] == me) return i;
     return -1;
 }
 
@@ -592,32 +610,33 @@ static int liquid_at(const World *w, fx32 x, fx32 y, fx32 z)
     return BLOCKS[world_get(w, fx_floor(x), fx_floor(y), fx_floor(z))].liquid;
 }
 
-uint32_t fish_use(World *w, Sim *s)
+uint32_t fish_use(World *w, Sim *s, Person *me)
 {
-    const Player *p = &s->pl;
+    const Player *p = &me->pl;
     fx32 dx, dy, dz;
     uint32_t ev = 0;
-    int b = bobber_of(s);
+    int b = bobber_of(s, me);
     (void)w;
     if (b >= 0) {                                       /* reel in */
         if (BOBBER_BITING(&s->arrow[b])) {
-            if (slots_add(s->inv.s, INV_N, I_RAW_FISH, 1)) sim_drop_item(s, p->x, p->y + FXI(1), p->z, I_RAW_FISH, 1);
+            if (slots_add(me->inv.s, INV_N, I_RAW_FISH, 1)) sim_drop_item(s, p->x, p->y + FXI(1), p->z, I_RAW_FISH, 1);
             ev |= SIM_EV_CAUGHT;
         }
-        sim_wear(s, &ev);                               /* Beta: a reel-in wears the rod, a catch or not */
+        sim_wear(s, me, &ev);                               /* Beta: a reel-in wears the rod, a catch or not */
         memset(&s->arrow[b], 0, sizeof(s->arrow[b]));
         return ev;
     }
     look_dir(p, &dx, &dy, &dz);
-    arrow_new(s, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 4, dy * 3 / 4 + 160, dz * 3 / 4, ARROW_BOBBER);
+    arrow_own(s, me, p->x, p->y + EYE_H - 400, p->z, dx * 3 / 4, dy * 3 / 4 + 160, dz * 3 / 4, ARROW_BOBBER);
     return SIM_EV_SHOT;
 }
 
 static void bobber_tick(World *w, Sim *s, Arrow *a)
 {
+    const Person *me = &s->who[a->who];                 /* whose line it is on */
     int step, liq;
-    fx32 ddx = a->x - s->pl.x, ddz = a->z - s->pl.z;
-    if (sim_held(s) != I_FISHING_ROD || !sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1) || a->y < FXI(W_Y0(w)) ||
+    fx32 ddx = a->x - me->pl.x, ddz = a->z - me->pl.z;
+    if (sim_held(me) != I_FISHING_ROD || !sim_in_area(s, fx_floor(a->x), fx_floor(a->z), 1) || a->y < FXI(W_Y0(w)) ||
         ddx > FXI(32) || ddx < -FXI(32) || ddz > FXI(32) || ddz < -FXI(32)) { memset(a, 0, sizeof(*a)); return; }
     if (a->pad == BOB_WATER) {
         if (liquid_at(w, a->x, a->y - 512, a->z) != LIQ_WATER) { a->pad = BOB_FLYING; a->vx = a->vz = 0; a->vy = 0; return; }
@@ -668,7 +687,7 @@ static int skeleton_arrow_hit(Sim *s, const Arrow *a)
         if (!m->health || !inside_mob(m, a->x, a->y, a->z) || (m->kind == MOB_SKELETON && a->age < 4)) continue;
         x = m->b.x; y = m->b.y + mob_height(m) / 2; z = m->b.z;
         vampire = m->kind == MOB_VAMPIRE;               /* 1.8.3 */
-        mob_damage(s, m, 20, a->vx / 5, a->vz / 5, 0);
+        mob_damage(s, m, 20, a->vx / 5, a->vz / 5, NULL);
         if (vampire && !m->health) sim_drop_item(s, x, y, z, sim_rand(s) % 2 ? I_DISC_CAT : I_DISC_13, 1);
         return 1;
     }
@@ -682,12 +701,24 @@ static void flame_out(Sim *s, const Arrow *a)
     s->hash = sim_mix(s->hash, 0xF1000000u ^ (uint32_t)(a - s->arrow));
 }
 
+/* 2.0.1: whose body the point is inside of, or NULL */
+static Person *hits_who(Sim *s, const Arrow *a)
+{
+    int i;
+    for (i = 0; i < s->people; i++) {
+        const Player *p = &s->who[i].pl;
+        if (a->x > p->x - PL_HW && a->x < p->x + PL_HW && a->z > p->z - PL_HW && a->z < p->z + PL_HW && a->y > p->y && a->y < p->y + PL_H) return &s->who[i];
+    }
+    return NULL;
+}
+
 static uint32_t arrows_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
     int i, step, n;
     for (i = 0; i < ARROW_MAX; i++) {
         Arrow *a = &s->arrow[i];
+        Person *own = &s->who[a->who], *me;
         int gone = 0;
         if (!a->age) continue;
         if (a->from == ARROW_BOBBER) { bobber_tick(w, s, a); continue; }   /* 0.8: it does not age */
@@ -702,35 +733,33 @@ static uint32_t arrows_tick(World *w, Sim *s)
                     Mob *m = &s->mob[n];
                     if (m->health && inside_mob(m, a->x, a->y, a->z) && !(a->from == ARROW_EGG && a->age < 3 && m->kind == MOB_CHICKEN)
                         && !(a->pad == ARROW_FROST && m->kind == MOB_FROST)   /* 1.8.4: its own snowballs fly on */
-                        && !(IS_VEHICLE(m->kind) && n + 1 == s->riding)) {   /* 0.9: not the boat or cart it was shot from */
+                        && !(IS_VEHICLE(m->kind) && n + 1 == own->riding)) {   /* 0.9: not the boat or cart it was shot from */
                         if (a->from == ARROW_FIREBALL_BACK) {      /* 0.7.2: a soul flame sent back hits hard */
-                            mob_damage(s, m, 100, a->vx / 5, a->vz / 5, 1);
+                            mob_damage(s, m, 100, a->vx / 5, a->vz / 5, own);
                             flame_out(s, a);
-                        } else if (a->from == ARROW_PLAYER) mob_damage(s, m, BOW_HURT, a->vx / 5, a->vz / 5, a->pad != ARROW_DISPENSED);   /* 0.9.1 */
+                        } else if (a->from == ARROW_PLAYER) mob_damage(s, m, BOW_HURT, a->vx / 5, a->vz / 5, a->pad != ARROW_DISPENSED ? own : NULL);   /* 0.9.1 */
                         else { m->b.vx += a->vx / 8; m->b.vz += a->vz / 8; if (a->from == ARROW_EGG) egg_hatch(w, s, a); }   /* a snowball only pushes */
                         ev |= SIM_EV_HIT;
                         gone = 1;
                         break;
                     }
                 }
-                if (!gone && a->pad == ARROW_DISPENSED && s->health && a->x > s->pl.x - PL_HW && a->x < s->pl.x + PL_HW
-                    && a->z > s->pl.z - PL_HW && a->z < s->pl.z + PL_HW && a->y > s->pl.y && a->y < s->pl.y + PL_H) {
+                if (!gone && a->pad == ARROW_DISPENSED && (me = hits_who(s, a)) != NULL && me->health) {
                     /* 0.9.1: what a dispenser shoots hits the player too, as in Beta: an arrow hurts, a snowball or egg pushes */
-                    if (a->from == ARROW_PLAYER) ev |= sim_hurt(s, SKELETON_HURT, HURT_ARROW);
-                    s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
+                    if (a->from == ARROW_PLAYER) ev |= sim_hurt(s, me, SKELETON_HURT, HURT_ARROW);
+                    me->pl.vx += a->vx / 5; me->pl.vz += a->vz / 5;
                     gone = 1;
                 }
-            } else if (a->x > s->pl.x - PL_HW && a->x < s->pl.x + PL_HW && a->z > s->pl.z - PL_HW && a->z < s->pl.z + PL_HW &&
-                       a->y > s->pl.y && a->y < s->pl.y + PL_H) {
+            } else if ((me = hits_who(s, a)) != NULL) {
                 if (a->from == ARROW_FIREBALL) {        /* 1.9.8: a soul flame burns once and pushes a little */
-                    ev |= sim_hurt(s, FLAME_HURT, HURT_MOB + MOB_GHAST);
-                    s->pl.vx += a->vx / 3; s->pl.vz += a->vz / 3;
+                    ev |= sim_hurt(s, me, FLAME_HURT, HURT_MOB + MOB_GHAST);
+                    me->pl.vx += a->vx / 3; me->pl.vz += a->vz / 3;
                     flame_out(s, a); gone = 1; break;
                 }
-                ev |= sim_hurt(s, SKELETON_HURT, HURT_SHOT);
-                if (a->pad == ARROW_KIND_DESERT && !s->creative) s->fx_noheal = 400;   /* 1.8.3: food heals nothing for 20 s */
-                if (a->pad == ARROW_KIND_SNOW && !s->creative) s->fx_slow = 200;       /* 1.8.3: slowed for 10 s */
-                s->pl.vx += a->vx / 5; s->pl.vz += a->vz / 5;
+                ev |= sim_hurt(s, me, SKELETON_HURT, HURT_SHOT);
+                if (a->pad == ARROW_KIND_DESERT && !s->creative) me->fx_noheal = 400;   /* 1.8.3: food heals nothing for 20 s */
+                if (a->pad == ARROW_KIND_SNOW && !s->creative) me->fx_slow = 200;       /* 1.8.3: slowed for 10 s */
+                me->pl.vx += a->vx / 5; me->pl.vz += a->vz / 5;
                 gone = 1;
             }
             if (!gone && a->y < FXI(W_Y1(w)) && solid_at(w, a->x, a->y, a->z)) {
@@ -763,9 +792,9 @@ static uint32_t arrows_tick(World *w, Sim *s)
 
 /* ---- the player's clicks on a creature ---- */
 /* the creature the player looks at, within reach and before any block; NULL if none */
-static Mob *mob_looked_at(World *w, Sim *s)
+static Mob *mob_looked_at(World *w, Sim *s, Person *me)
 {
-    const Player *p = &s->pl;
+    const Player *p = &me->pl;
     fx32 e[3], d[3], lo[3], hi[3], best = FXI(3) + 2048, tb;
     RayHit r = player_raycast(w, p);
     Mob *hit = NULL;
@@ -781,7 +810,7 @@ static Mob *mob_looked_at(World *w, Sim *s)
     for (i = 0; i < MOB_MAX; i++) {
         Mob *m = &s->mob[i];
         fx32 tm, hw;
-        if (!m->health || !sim_in_area3(s, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z), 2) || (IDX(s, m) + 1 == s->riding && !IS_VEHICLE(m->kind)))
+        if (!m->health || !sim_in_area3(s, fx_floor(m->b.x), fx_floor(m->b.y), fx_floor(m->b.z), 2) || (IDX(s, m) + 1 == me->riding && !IS_VEHICLE(m->kind)))
             continue;                                   /* 0.9: the boat or cart the player sits in can still be used or hit */
         hw = mob_width(m);
         lo[0] = m->b.x - hw; lo[1] = m->b.y; lo[2] = m->b.z - hw;
@@ -791,7 +820,7 @@ static Mob *mob_looked_at(World *w, Sim *s)
     }
     return hit;
 }
-Mob *mob_aimed(World *w, Sim *s) { return mob_looked_at(w, s); }
+Mob *mob_aimed(World *w, Sim *s, Person *me) { return mob_looked_at(w, s, me); }
 
 /* tame wolves that are not sitting go for this creature */
 static void wolves_go_for(Sim *s, const Mob *foe)
@@ -805,9 +834,9 @@ static void wolves_go_for(Sim *s, const Mob *foe)
 }
 
 /* 0.7.2: a click on a Ghost's soul flame within reach sends it back the way the player looks */
-static int fireball_back(World *w, Sim *s, uint32_t *ev)
+static int fireball_back(World *w, Sim *s, Person *me, uint32_t *ev)
 {
-    const Player *p = &s->pl;
+    const Player *p = &me->pl;
     fx32 e[3], d[3], lo[3], hi[3], best = FXI(3) + 2048, t;
     RayHit r = player_raycast(w, p);
     Arrow *pick = NULL;
@@ -837,37 +866,37 @@ static int fireball_back(World *w, Sim *s, uint32_t *ev)
     return 1;
 }
 
-int mob_attack(World *w, Sim *s, uint32_t *ev)
+int mob_attack(World *w, Sim *s, Person *me, uint32_t *ev)
 {
-    const Player *p = &s->pl;
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    const Player *p = &me->pl;
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     const ItemInfo *t = k->count && !SLOT_WORN(k) ? item_info(k->item) : NULL;   /* 1.6.4: a worn-out tool hits as a hand */
     Mob *hit;
     int dmg = HAND_HURT, weapon = t && (t->tool == TOOL_SWORD || t->tool == TOOL_PICK || t->tool == TOOL_SAW || t->tool == TOOL_SHOVEL);
-    if (fireball_back(w, s, ev)) return 1;
-    hit = mob_looked_at(w, s);
+    if (fireball_back(w, s, me, ev)) return 1;
+    hit = mob_looked_at(w, s, me);
     if (!hit) return 0;
     if (t && t->tool == TOOL_SWORD) dmg = SWORD_HURT + SWORD_STEP * t->tier;
     else if (weapon) dmg = TOOL_HURT;                   /* 0.8.3: held armor, a rod or flint and steel hit as a hand does */
     wolves_go_for(s, hit);
-    if (mob_damage(s, hit, dmg, fx_sin(p->yaw) * 2 / 5, fx_cos(p->yaw) * 2 / 5, 1)) {
+    if (mob_damage(s, hit, dmg, fx_sin(p->yaw) * 2 / 5, fx_cos(p->yaw) * 2 / 5, me)) {
         *ev |= SIM_EV_HIT;
         if (weapon && t->uses && !s->creative) {        /* a sword wears 1 a hit, other tools 2; 0.8.3: nothing else wears */
             k->used = (uint16_t)(k->used + (t->tool == TOOL_SWORD ? 1 : 2));
             if (k->used >= t->uses) { k->used = t->uses; *ev |= SIM_EV_TOOL_BROKE; }
         }
-        if (!s->creative) s->tired = (uint16_t)(s->tired + ATTACK_TIRED);
+        if (!s->creative) me->tired = (uint16_t)(me->tired + ATTACK_TIRED);
     }
     return 1;
 }
 
 /* 0.6.1: the use button on a creature: shear a sheep, milk a cow, saddle and ride a pig, tame or sit a wolf.
  * Returns 1 if the click was on a creature (even if nothing came of it) */
-int mob_use(World *w, Sim *s, uint32_t *ev)
+int mob_use(World *w, Sim *s, Person *me, uint32_t *ev)
 {
-    Slot *k = &s->inv.s[s->inv.sel % HOTBAR_N];
+    Slot *k = &me->inv.s[me->inv.sel % HOTBAR_N];
     item_t it = k->count && !SLOT_WORN(k) ? k->item : 0;   /* 1.6.4: worn-out shears shear nothing */
-    Mob *m = mob_looked_at(w, s);
+    Mob *m = mob_looked_at(w, s, me);
     if (!m) return 0;
     switch (m->kind) {
     case MOB_SHEEP:
@@ -899,7 +928,7 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
         if (k->count == 1) { k->item = I_MILK_BUCKET; k->used = 0; }
         else {
             k->count--;
-            if (slots_add(s->inv.s, INV_N, I_MILK_BUCKET, 1)) sim_drop_item(s, s->pl.x, s->pl.y + FXI(1), s->pl.z, I_MILK_BUCKET, 1);
+            if (slots_add(me->inv.s, INV_N, I_MILK_BUCKET, 1)) sim_drop_item(s, me->pl.x, me->pl.y + FXI(1), me->pl.z, I_MILK_BUCKET, 1);
         }
         *ev |= SIM_EV_BUCKET;
         break;
@@ -909,8 +938,8 @@ int mob_use(World *w, Sim *s, uint32_t *ev)
             m->extra |= MX_SADDLE;
             if (!s->creative && !--k->count) memset(k, 0, sizeof(*k));   /* 1.1: saddles stack, so one is used */
             *ev |= SIM_EV_PLACED;
-        } else if (!s->riding) {
-            s->riding = (uint8_t)(IDX(s, m) + 1);
+        } else if (!me->riding) {
+            me->riding = (uint8_t)(IDX(s, m) + 1);
             *ev |= SIM_EV_RIDE;
         } else return 0;
         break;
@@ -1076,8 +1105,8 @@ static void mob_fire(World *w, Sim *s, Mob *m)
     if (m->b.in_water == LIQ_LAVA) *burn = 600;
     if (fire) {
         if (*burn < 300) *burn = 300;
-        if (m->age % 10 == 0) { m->hurt = 0; mob_damage(s, m, BURN_HURT, 0, 0, 0); }
-    } else if (*burn && m->b.in_water != LIQ_LAVA && !(--*burn % 20)) { m->hurt = 0; mob_damage(s, m, BURN_HURT, 0, 0, 0); }
+        if (m->age % 10 == 0) { m->hurt = 0; mob_damage(s, m, BURN_HURT, 0, 0, NULL); }
+    } else if (*burn && m->b.in_water != LIQ_LAVA && !(--*burn % 20)) { m->hurt = 0; mob_damage(s, m, BURN_HURT, 0, 0, NULL); }
     if (m->health && *burn) m->flags |= MF_BURNING;
 }
 
@@ -1316,10 +1345,11 @@ static int32_t herd_ground(const World *w, int32_t x, int32_t z, int stag)
  * so it is found, not seen arriving. All of it from the seed and the column, never the dice, so every machine agrees */
 static void herds_tick(World *w, Sim *s)
 {
-    int32_t i, j;
-    fx32 fx = fx_sin(s->pl.yaw), fz = fx_cos(s->pl.yaw);
+    const Person *me = HOST(s);
+    int32_t i, j, land = LIM(s, land);
+    fx32 fx = fx_sin(me->pl.yaw), fz = fx_cos(me->pl.yaw);
     if (gen_island(w->seed)) return;                    /* 1.9.9: the tutorial map has its own */
-    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+    for (j = -land; j <= land; j++) for (i = -land; i <= land; i++) {
         int32_t cx = s->area_cx + i, cz = s->area_cz + j, x, z, y, k;
         int64_t dx, dz, d2;
         uint32_t h, at;
@@ -1327,7 +1357,7 @@ static void herds_tick(World *w, Sim *s)
         h = gen_hash(w->seed, cx, 0, cz, 0x4E8D1u);
         if (h % 8 || IN_NETHER(cx * 16) || herd_find(&w->park, HERD_KEY(cx, cz), &at)) continue;
         x = cx * 16 + 4 + (int32_t)(h >> 8 & 7); z = cz * 16 + 4 + (int32_t)(h >> 11 & 7);
-        dx = x - fx_floor(s->pl.x); dz = z - fx_floor(s->pl.z); d2 = dx * dx + dz * dz;
+        dx = x - fx_floor(me->pl.x); dz = z - fx_floor(me->pl.z); d2 = dx * dx + dz * dz;
         if (d2 < 24 * 24) continue;                     /* too near: later */
         {                                               /* not within 60 degrees of where the player looks */
             int64_t dot = (int64_t)fx * dx + (int64_t)fz * dz;
@@ -1380,8 +1410,9 @@ static void herds_tick(World *w, Sim *s)
 static void park_tick(World *w, Sim *s)
 {
     Park *p = &w->park;
+    const Person *me = HOST(s);
     int k;
-    if (s->ticks % 10 != 3 || IN_NETHER(fx_floor(s->pl.x))) return;
+    if (s->ticks % 10 != 3 || IN_NETHER(fx_floor(me->pl.x))) return;
     if (s->ticks % 20 == 13) herds_tick(w, s);
     for (k = 0; k < 4; k++) {
         uint32_t i, best = 0xFFFFFFFFu;
@@ -1391,7 +1422,7 @@ static void park_tick(World *w, Sim *s)
         for (i = 0; i < p->n; i++) {
             const uint8_t *r = p->rec + (size_t)i * PARK_BYTES;
             int32_t x = fx_floor((fx32)ow_r32(r)), y = fx_floor((fx32)ow_r32(r + 4)), z = fx_floor((fx32)ow_r32(r + 8));
-            int64_t dx = x - fx_floor(s->pl.x), dz = z - fx_floor(s->pl.z), d = dx * dx + dz * dz;
+            int64_t dx = x - fx_floor(me->pl.x), dz = z - fx_floor(me->pl.z), d = dx * dx + dz * dz;
             if (d >= bd || !sim_in_area3(s, x, y, z, 0)) continue;
             bd = d; best = i;
         }
@@ -1425,9 +1456,9 @@ static void park_tick(World *w, Sim *s)
 /* A Ghost comes to GHOST_NEAR blocks and hangs there, low enough for a sword. When it sees you it wails (timer counts down,
  * the flame grows in its hands), then lets a slow soul flame go. A hit breaks the wail, cover stops the flame, stepping aside
  * dodges it, and hitting the flame sends it back. Gives whether it moves */
-static int ghost_haunts(World *w, Sim *s, Mob *m, uint32_t *ev)
+static int ghost_haunts(World *w, Sim *s, Person *me, Mob *m, uint32_t *ev)
 {
-    const Player *p = &s->pl;
+    const Player *p = &me->pl;
     fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z;
     if (m->timer) {
         fx32 ax = dx, ay = dy + EYE_H - 5120, az = dz, l = len3(ax, ay, az);
@@ -1449,29 +1480,29 @@ static int ghost_haunts(World *w, Sim *s, Mob *m, uint32_t *ev)
 }
 
 /* An angry Raider forgets the fight once it hasn't seen you for RAIDER_FORGET (timer), looked at twice a second */
-static void raider_minds(World *w, Sim *s, Mob *m, fx32 dist)
+static void raider_minds(World *w, Sim *s, Person *me, Mob *m, fx32 dist)
 {
-    const Player *p = &s->pl;
+    const Player *p = &me->pl;
     if ((m->age + IDX(s, m)) % 10) return;
-    if (dist < FXI(MOB_SIGHT) && s->health && can_see(w, m->b.x, m->b.y + 6600, m->b.z, p->x, p->y + EYE_H, p->z)) m->timer = RAIDER_FORGET;
+    if (dist < FXI(MOB_SIGHT) && me->health && can_see(w, m->b.x, m->b.y + 6600, m->b.z, p->x, p->y + EYE_H, p->z)) m->timer = RAIDER_FORGET;
     else if (m->timer > 10) m->timer = (uint16_t)(m->timer - 10);
     else { m->timer = 0; m->fuse = 0; m->flags &= (uint8_t)~(MF_ANGRY | MF_WALK); m->wait = 20; }
 }
 
 /* It walks up, lifts its cleaver (fuse counts RAIDER_SWING down), and strikes. Step back while the arm is up and it misses:
  * then it stumbles (fuse over RAIDER_MISS counts down) and every hit counts twice. Gives whether it moves */
-static int raider_fights(World *w, Sim *s, Mob *m, uint32_t *ev)
+static int raider_fights(World *w, Sim *s, Person *me, Mob *m, uint32_t *ev)
 {
-    fx32 dy = s->pl.y - m->b.y, h = mob_height(m), hd = len3(s->pl.x - m->b.x, 0, s->pl.z - m->b.z);
+    fx32 dy = me->pl.y - m->b.y, h = mob_height(m), hd = len3(me->pl.x - m->b.x, 0, me->pl.z - m->b.z);
     int near = hd < mob_width(m) + PL_HW + 2560 && dy > -FXI(2) && dy < FXI(2) - 1024 + h / 2;
     (void)w;
     if (RAIDER_OPEN(m)) { if (--m->fuse == RAIDER_MISS) m->fuse = 0; return 0; }
     if (m->fuse) {
         if (--m->fuse) return 0;
         if (near) {
-            *ev |= sim_hurt(s, melee_dmg(m), HURT_MOB + MOB_PIGMAN);
-            s->pl.vx += fx_sin(m->b.yaw) * 2 / 5; s->pl.vz += fx_cos(m->b.yaw) * 2 / 5;
-            if (s->pl.on_ground) s->pl.vy = 1400;
+            *ev |= sim_hurt(s, me, melee_dmg(m), HURT_MOB + MOB_PIGMAN);
+            me->pl.vx += fx_sin(m->b.yaw) * 2 / 5; me->pl.vz += fx_cos(m->b.yaw) * 2 / 5;
+            if (me->pl.on_ground) me->pl.vy = 1400;
             m->cool = 20;
             wolves_go_for(s, m);
         } else {
@@ -1510,14 +1541,14 @@ static int spider_way(const World *w, const Mob *m, uint16_t yaw)
     }
     return 0;
 }
-static int spider_shies(const World *w, Sim *s, Mob *m, fx32 dx, fx32 dy, fx32 dz, uint32_t *ev)
+static int spider_shies(const World *w, Sim *s, Person *me, Mob *m, fx32 dx, fx32 dy, fx32 dz, uint32_t *ev)
 {
     static const int16_t TURN[5] = { 0, 8192, -8192, 16384, -16384 };
     fx32 hd = len3(dx, 0, dz);
     uint16_t away;
     int k;
     if (m->timer) { if (hd > FXI(4)) m->timer--; return 0; }
-    if ((m->flags & MF_ANGRY) || s->creative || !s->health || hd >= FXI(2) || dy > FXI(2) || dy < -FXI(2)) { m->fuse = 0; return 0; }
+    if ((m->flags & MF_ANGRY) || s->creative || !me->health || hd >= FXI(2) || dy > FXI(2) || dy < -FXI(2)) { m->fuse = 0; return 0; }
     away = yaw_toward(-dx, -dz);
     for (k = 0; k < 5; k++) if (spider_way(w, m, (uint16_t)(away + TURN[k]))) {
         m->b.yaw = (uint16_t)(away + TURN[k]);
@@ -1531,7 +1562,7 @@ static int spider_shies(const World *w, Sim *s, Mob *m, fx32 dx, fx32 dy, fx32 d
     if (m->fuse > SPIDER_HISS) {
         m->fuse = 0;
         m->timer = 600;
-        if (s->health > SPIDER_NIP) *ev |= sim_hurt(s, SPIDER_NIP, HURT_MOB + MOB_SPIDER);
+        if (me->health > SPIDER_NIP) *ev |= sim_hurt(s, me, SPIDER_NIP, HURT_MOB + MOB_SPIDER);
     }
     return 1;
 }
@@ -1539,18 +1570,20 @@ static int spider_shies(const World *w, Sim *s, Mob *m, fx32 dx, fx32 dy, fx32 d
 static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 {
     const MobInfo *t = &MOBS[m->kind];
-    const Player *p = &s->pl;
+    Person *me = sim_nearest(s, m->b.x, m->b.y, m->b.z);   /* 2.0.1: the one it minds: whoever is nearest */
+    const Player *p = &me->pl;
+    const int ridden = sim_rider(s, IDX(s, m) + 1) != NULL;
     TickInput in;
     fx32 dx = p->x - m->b.x, dy = p->y - m->b.y, dz = p->z - m->b.z, dist, speed = t->speed, hw = mob_width(m), h = mob_height(m);
     int32_t bx = fx_floor(m->b.x), bz = fx_floor(m->b.z);
-    int target, walk, shy = 0, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || IDX(s, m) + 1 == s->riding || IS_VEHICLE(m->kind), was_ground;
+    int target, walk, shy = 0, keep = (m->flags & MF_TAMED) || (m->extra & MX_SADDLE) || ridden || IS_VEHICLE(m->kind), was_ground;
     fx32 vy0, y0;
     Mob *mount = m->ride ? &s->mob[m->ride - 1] : NULL, *foe = m->foe ? &s->mob[m->foe - 1] : NULL;
     uint32_t ev = 0;
 
     if (m->kind == MOB_CREEPER) { mob_free(s, m); return 0; }   /* 1.8.3: gone, with nothing left behind; its number is never used again */
     /* far away: monsters go at once; 1.8.1: animals, vehicles and tame ones wait where they were (none ridden) */
-    if (IDX(s, m) + 1 != s->riding && m->kind != MOB_SLIME && (keep || group_of(m->kind) == GROUP_ANIMAL) && m->b.y >= FXI(W_Y0(w) - 16)) {
+    if (!ridden && m->kind != MOB_SLIME && (keep || group_of(m->kind) == GROUP_ANIMAL) && m->b.y >= FXI(W_Y0(w) - 16)) {
         int64_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z);
         if (hx * hx + hz * hz > (int64_t)PARK_GO * PARK_GO && park_put(w, s, m)) return 0;
         if (hx * hx + hz * hz > (int64_t)PARK_GO * PARK_GO) keep = 1;   /* no room to wait: it stays */
@@ -1575,9 +1608,9 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     if (mount && (!mount->health || mount->kind == MOB_SPIDER)) mount = NULL, m->ride = 0;   /* 0.7.3: a jockey from an older world gets off */
     if (foe && !foe->health) foe = NULL, m->foe = 0;
 
-    if (m->kind == MOB_PIGMAN && (m->flags & MF_ANGRY)) raider_minds(w, s, m, dist);   /* 1.9.8 */
-    target = targets_player(m) && !s->creative && s->health && dist < FXI(MOB_SIGHT);
-    if (m->kind == MOB_SPIDER) shy = spider_shies(w, s, m, dx, dy, dz, &ev);   /* 2.0 */
+    if (m->kind == MOB_PIGMAN && (m->flags & MF_ANGRY)) raider_minds(w, s, me, m, dist);   /* 1.9.8 */
+    target = targets_player(m) && !s->creative && me->health && dist < FXI(MOB_SIGHT);
+    if (m->kind == MOB_SPIDER) shy = spider_shies(w, s, me, m, dx, dy, dz, &ev);   /* 2.0 */
     if (!target && m->kind == MOB_GHAST) m->timer = 0;  /* 1.9.8: a wail, or a blow, with nobody there comes to nothing */
     if (!target && m->kind == MOB_PIGMAN) m->fuse = 0;
 
@@ -1594,13 +1627,13 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             m->b.yaw = steer(w, s, m, foe->b.x, foe->b.y, foe->b.z);
             in.fwd = 1;
             if (fd < hw + mob_width(foe) + 2048 && !m->cool) {
-                mob_damage(s, foe, WOLF_HURT, fx_sin(m->b.yaw) * 2 / 5, fx_cos(m->b.yaw) * 2 / 5, 0);
+                mob_damage(s, foe, WOLF_HURT, fx_sin(m->b.yaw) * 2 / 5, fx_cos(m->b.yaw) * 2 / 5, NULL);
                 m->cool = 20;
                 if (!foe->health) m->foe = 0;
             }
         } else {
             m->foe = 0;
-            if (len3(dx, 0, dz) > FXI(12) && s->pl.on_ground && wolf_catch_up(w, s, m)) {   /* left behind: it catches up at once */
+            if (len3(dx, 0, dz) > FXI(12) && me->pl.on_ground && wolf_catch_up(w, me, m)) {   /* left behind: it catches up at once */
                 m->b.vx = m->b.vy = m->b.vz = 0;                    /* 1.1: only onto safe ground; else it walks on */
                 m->extra &= (uint8_t)~MX_PATH;
             } else if (len3(dx, 0, dz) > FXI(3)) { m->b.yaw = steer(w, s, m, p->x, p->y, p->z); in.fwd = 1; }
@@ -1614,19 +1647,19 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             if ((world_light(w, fx_floor(ax), fx_floor(m->b.y) + 1, fx_floor(az)) & 15) >= 8) in.fwd = 0;
         }
         if (m->kind == MOB_SKELETON && dist < FXI(6) && m->cool) in.fwd = 0;
-        if (m->kind == MOB_PIGMAN) in.fwd = raider_fights(w, s, m, &ev);   /* 1.9.8 */
+        if (m->kind == MOB_PIGMAN) in.fwd = raider_fights(w, s, me, m, &ev);   /* 1.9.8 */
         else if (melee_dmg(m) && !m->cool) {            /* within arm's reach: a hit */
             fx32 hd = len3(dx, 0, dz);
             if (hd < hw + PL_HW + 2048 && dy > -FXI(2) && dy < FXI(2) - 1024 + h / 2) {
-                ev |= sim_hurt(s, melee_dmg(m), HURT_MOB + m->kind);
-                if (m->kind == MOB_ZOMBIE && MONSTER_KIND(m) == MK_DESERT && !s->creative) s->fx_hunger = 600;   /* 1.8.3: 30 seconds hungry */
-                s->pl.vx += fx_sin(m->b.yaw) * 2 / 5; s->pl.vz += fx_cos(m->b.yaw) * 2 / 5;
-                if (s->pl.on_ground) s->pl.vy = 1400;
+                ev |= sim_hurt(s, me, melee_dmg(m), HURT_MOB + m->kind);
+                if (m->kind == MOB_ZOMBIE && MONSTER_KIND(m) == MK_DESERT && !s->creative) me->fx_hunger = 600;   /* 1.8.3: 30 seconds hungry */
+                me->pl.vx += fx_sin(m->b.yaw) * 2 / 5; me->pl.vz += fx_cos(m->b.yaw) * 2 / 5;
+                if (me->pl.on_ground) me->pl.vy = 1400;
                 m->cool = 20;
                 wolves_go_for(s, m);
             }
         }
-        if (m->kind == MOB_GHAST) in.fwd = ghost_haunts(w, s, m, &ev);   /* 1.9.8 */
+        if (m->kind == MOB_GHAST) in.fwd = ghost_haunts(w, s, me, m, &ev);   /* 1.9.8 */
         if (m->kind == MOB_SKELETON && !m->cool && dist < FXI(15) &&
             can_see(w, m->b.x, m->b.y + 6600, m->b.z, p->x, p->y + EYE_H, p->z)) {
             fx32 ax = dx, az = dz, ay = dy + FXI(1) - 6000, hd = len3(dx, 0, dz), l;
@@ -1704,7 +1737,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         in.jump = m->b.in_water == LIQ_WATER && water_above && (m->fuse == 1 || (m->fuse == 2 && m->age % 3 == 0));
         if (m->b.in_water != LIQ_WATER) in.fwd = 0;
         body_move(w, &m->b, &in, hw, h, speed);
-        if (m->b.in_water != LIQ_WATER && m->age % 20 == 0) { m->hurt = 0; mob_damage(s, m, 5, 0, 0, 0); if (!m->health) return ev; }
+        if (m->b.in_water != LIQ_WATER && m->age % 20 == 0) { m->hurt = 0; mob_damage(s, m, 5, 0, 0, NULL); if (!m->health) return ev; }
     } else {
         walk = in.fwd;
         if (walk) {                                     /* a block in the way: jump it, or climb it (spiders) */
@@ -1746,7 +1779,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         fx32 hd = len3(dx, 0, dz);
         if (hd < hw + PL_HW + 1024 && dy > -h && dy < h) {
             int d = melee_dmg(m);
-            if (d) ev |= sim_hurt(s, d, HURT_MOB + MOB_SLIME);
+            if (d) ev |= sim_hurt(s, me, d, HURT_MOB + MOB_SLIME);
             m->cool = 20;
         }
     }
@@ -1760,11 +1793,11 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             && sim_bed_time(s) == 0 && sim_rain_at(w, s, fx_floor(m->b.x), fx_floor(m->b.y + h), fx_floor(m->b.z)) != 1) {   /* 0.9: rain puts it out; a thunderstorm is too dark */
             m->flags |= MF_BURNING;
             m->hurt = 0;
-            mob_damage(s, m, 10, 0, 0, 0);
+            mob_damage(s, m, 10, 0, 0, NULL);
             if (!m->health) return ev;
         }
     }
-    if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0 && m->kind != MOB_GHAST && m->kind != MOB_PIGMAN) { m->hurt = 0; mob_damage(s, m, LAVA_HURT, 0, 0, 0); }
+    if (m->b.in_water == LIQ_LAVA && m->age % 10 == 0 && m->kind != MOB_GHAST && m->kind != MOB_PIGMAN) { m->hurt = 0; mob_damage(s, m, LAVA_HURT, 0, 0, NULL); }
     if (m->health) mob_fire(w, s, m);                   /* 0.9 */
     return ev;
 }
@@ -1859,14 +1892,14 @@ static int hot_land(const World *w, int32_t x, int32_t z)
         || b == LAND_ERODED_BADLANDS;
 }
 
-int mob_frost_build(World *w, Sim *s, int32_t x, int32_t y, int32_t z)
+int mob_frost_build(World *w, Sim *s, Person *me, int32_t x, int32_t y, int32_t z)
 {
     Mob *m;
     if (world_get(w, x, y - 1, z) != B_SNOW || world_get(w, x, y - 2, z) != B_SNOW) return 0;
     sim_set_block(w, s, x, y, z, B_AIR); sim_set_block(w, s, x, y - 1, z, B_AIR); sim_set_block(w, s, x, y - 2, z, B_AIR);
     if (!(m = mob_new(s, MOB_FROST, x, y - 2, z))) return 0;
-    m->b.yaw = yaw_toward(s->pl.x - m->b.x, s->pl.z - m->b.z);
-    s->say = SAY_FROST;
+    m->b.yaw = yaw_toward(me->pl.x - m->b.x, me->pl.z - m->b.z);
+    me->say = SAY_FROST;
     return 1;
 }
 
@@ -1905,7 +1938,7 @@ static void frost_after(World *w, Sim *s, Mob *m)
     int hot;
     if (m->age % 20 == 0) m->timer = (uint16_t)hot_land(w, x, z);   /* the land looked up once a second (timer: 1 hot) */
     hot = m->timer == 1;
-    if (m->age % 20 == 0 && hot) { m->hurt = 0; mob_damage(s, m, 5, 0, 0, 0); return; }   /* it melts */
+    if (m->age % 20 == 0 && hot) { m->hurt = 0; mob_damage(s, m, 5, 0, 0, NULL); return; }   /* it melts */
     if (!hot && m->b.on_ground && world_get(w, x, y, z) == B_AIR && BLOCKS[g].solid && BLOCKS[g].opaque && BLOCKS[g].shape == SHAPE_CUBE
         && g != B_ICE && g != B_PACKED_ICE)
         sim_set_block(w, s, x, y, z, B_SNOW_LAYER);   /* its trail */
@@ -1915,7 +1948,8 @@ static void frost_after(World *w, Sim *s, Mob *m)
 #define BATS_MAX 6
 static void bats_try(World *w, Sim *s)
 {
-    int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, z, y, top;
+    const Person *me = HOST(s);
+    int32_t px = fx_floor(me->pl.x), pz = fx_floor(me->pl.z), x, z, y, top;
     int32_t t = (int32_t)(s->time % DAY_TICKS);
     int i, n = 0, k;
     if (t < 12000 || t >= 14400 || IN_NETHER(px)) return;   /* dusk, and a little after */
@@ -1923,7 +1957,7 @@ static void bats_try(World *w, Sim *s)
     if (n >= BATS_MAX) return;
     x = px - 32 + (int32_t)(sim_rand(s) % 64);
     z = pz - 32 + (int32_t)(sim_rand(s) % 64);
-    if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 64 || in_view(s, x, z)) return;
+    if (!sim_in_area(s, x, z, 3) || close_by(s, x, z, 8) || in_view(s, x, z)) return;
     for (top = W_Y1(w) - 2; top > W_Y0(w) + 1; top--) if (BLOCKS[world_get(w, x, top, z)].solid) break;
     for (y = top - 2; y > top - 24 && y > W_Y0(w) + 1; y--) {   /* down through the ground: a cave lit a little from outside */
         int sky = world_light(w, x, y, z) >> 4;
@@ -1938,28 +1972,32 @@ static void bats_try(World *w, Sim *s)
 /* 1.8.4: a spot within 60 degrees of where the player looks: nothing appears there */
 static int in_view(const Sim *s, int32_t x, int32_t z)
 {
-    int64_t dx = x - fx_floor(s->pl.x), dz = z - fx_floor(s->pl.z), d2 = dx * dx + dz * dz;
-    int64_t dot = (int64_t)fx_sin(s->pl.yaw) * dx + (int64_t)fx_cos(s->pl.yaw) * dz;
-    return dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2;
+    int i;
+    for (i = 0; i < s->people; i++) {
+        const Player *p = &s->who[i].pl;
+        int64_t dx = x - fx_floor(p->x), dz = z - fx_floor(p->z), d2 = dx * dx + dz * dz;
+        int64_t dot = (int64_t)fx_sin(p->yaw) * dx + (int64_t)fx_cos(p->yaw) * dz;
+        if (dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) return 1;
+    }
+    return 0;
 }
 
 static void spawn_try(World *w, Sim *s, int group)
 {
-    int32_t px = fx_floor(s->pl.x), pz = fx_floor(s->pl.z), x, y, z, top, lo;
+    const Person *me = HOST(s);                         /* a spot in the living land, round who[0] */
+    int32_t px = fx_floor(me->pl.x), pz = fx_floor(me->pl.z), x, y, z, top, lo;
     int kind;
     Mob *m;
     if (group == GROUP_ANIMAL) {                        /* 1.8.1: old land fills up again slowly, 24 or more away, unseen */
-        fx32 fx = fx_sin(s->pl.yaw), fz = fx_cos(s->pl.yaw);
-        int32_t d2;
+        fx32 fx = fx_sin(me->pl.yaw), fz = fx_cos(me->pl.yaw);
         x = px - 32 + (int32_t)(sim_rand(s) % 64);
         z = pz - 32 + (int32_t)(sim_rand(s) % 64);
-        d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
-        if (!sim_in_area(s, x, z, 3) || d2 < 24 * 24) return;
+        if (!sim_in_area(s, x, z, 3) || close_by(s, x, z, 24)) return;
         if ((int64_t)fx * (x - px) + (int64_t)fz * (z - pz) > 0) return;   /* only behind the player */
     } else {
         x = px - 24 + (int32_t)(sim_rand(s) % 48);
         z = pz - 24 + (int32_t)(sim_rand(s) % 48);
-        if (!sim_in_area(s, x, z, 3) || (x - px) * (x - px) + (z - pz) * (z - pz) < 100) return;
+        if (!sim_in_area(s, x, z, 3) || close_by(s, x, z, 10)) return;
         if (group == GROUP_MONSTER && in_view(s, x, z)) return;   /* 1.8.4: never where the player is looking */
     }
     if (IN_NETHER(x)) { if (group == GROUP_MONSTER) nether_spawn(w, s, x, z); return; }
@@ -2019,7 +2057,7 @@ static void spawn_try(World *w, Sim *s, int group)
         return;
     }
     if (!dark_spot(w, s, x, y, z) || home_room_owned(w, x, y, z)) return;   /* 1.8.3: never out of thin air in your own closed room */
-    if (open_sky(w, x, y + 2, z) && (x - px) * (x - px) + (z - pz) * (z - pz) < 24 * 24) return;   /* 1.8.4: in the open, 24 off at least */
+    if (open_sky(w, x, y + 2, z) && close_by(s, x, z, 24)) return;   /* 1.8.4: in the open, 24 off at least */
     kind = MOB_ZOMBIE + (int)(sim_rand(s) % 4);
     if (kind == MOB_CREEPER) kind = MOB_VAMPIRE;        /* 1.8.3: the Vampire comes in its place */
     if (kind == MOB_VAMPIRE && sim_difficulty(s) == DIFF_EASY && s->time / DAY_TICKS < 2) kind = MOB_ZOMBIE;   /* Easy: none before the third night */
@@ -2036,18 +2074,20 @@ static void spawn_try(World *w, Sim *s, int group)
 
 static void spawners_tick(World *w, Sim *s)
 {
-    int32_t pcx = floor_shift(fx_floor(s->pl.x), 4), pcz = floor_shift(fx_floor(s->pl.z), 4), i, j;
+    int32_t pcx = floor_shift(fx_floor(HOST(s)->pl.x), 4), pcz = floor_shift(fx_floor(HOST(s)->pl.z), 4), i, j, land = LIM(s, land);
     if (s->spawner_wait) { s->spawner_wait--; return; }
     if (sim_difficulty(s) == DIFF_PEACEFUL) return;     /* 0.9.7: as in Beta, nothing comes out on Peaceful */
     s->spawner_wait = 20;
-    for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) {
+    for (j = -land; j <= land; j++) for (i = -land; i <= land; i++) {
         Dungeon d;
+        const Player *p;
         fx32 sx, sy, sz;
         int n, near = 0, tries, isle = gen_island(w->seed), most = isle ? 1 : 6;   /* 1.9.9: one at a time in the tutorial */
         if (!gen_dungeon(w->seed, w->gen, pcx + i, pcz + j, &d) || !sim_in_area3(s, d.x, d.y, d.z, 6)) continue;
         if (world_get(w, d.x, d.y, d.z) != B_SPAWNER) continue;
         sx = FXI(d.x) + 2048; sy = FXI(d.y); sz = FXI(d.z) + 2048;
-        if (len3(s->pl.x - sx, s->pl.y - sy, s->pl.z - sz) > FXI(16)) continue;
+        p = &sim_nearest(s, sx, sy, sz)->pl;
+        if (len3(p->x - sx, p->y - sy, p->z - sz) > FXI(16)) continue;
         for (n = 0; n < MOB_MAX; n++) {
             const Mob *m = &s->mob[n];
             if (m->health && m->kind == d.kind && (isle || len3(m->b.x - sx, m->b.y - sy, m->b.z - sz) < FXI(9))) near++;
@@ -2078,7 +2118,7 @@ uint32_t mobs_tick(World *w, Sim *s)
         count_mobs(s, n);
         for (i = 0; i < MOB_MAX; i++) {                 /* 1.8.1: animals within 48 */
             const Mob *m = &s->mob[i];
-            int64_t dx = fx_floor(m->b.x) - fx_floor(s->pl.x), dz = fx_floor(m->b.z) - fx_floor(s->pl.z);
+            int64_t dx = fx_floor(m->b.x) - fx_floor(HOST(s)->pl.x), dz = fx_floor(m->b.z) - fx_floor(HOST(s)->pl.z);
             near += m->health && !IS_VEHICLE(m->kind) && group_of(m->kind) == GROUP_ANIMAL && dx * dx + dz * dz <= 48 * 48;
         }
         if (!isle && n[GROUP_ANIMAL] < ANIMALS_MAX && near < 4 && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL);   /* 1.8.1: by day, few about */
@@ -2093,8 +2133,9 @@ uint32_t mobs_tick(World *w, Sim *s)
 
 uint32_t mob_digest(const Sim *s, uint32_t h)
 {
+    const Person *me = HOST(s);
     int i;
-    h = sim_mix(h, s->bow_wait | ((uint32_t)s->spawner_wait << 8));
+    h = sim_mix(h, me->bow_wait | ((uint32_t)s->spawner_wait << 8));
     for (i = 0; i < MOB_MAX; i++) {
         const Mob *m = &s->mob[i];
         if (!m->health) continue;
@@ -2112,9 +2153,9 @@ uint32_t mob_digest(const Sim *s, uint32_t h)
         if (!a->age) continue;
         h = sim_mix(sim_mix(sim_mix(h, (uint32_t)a->x), (uint32_t)a->y), (uint32_t)a->z);
         h = sim_mix(sim_mix(sim_mix(h, (uint32_t)a->vx), (uint32_t)a->vy), (uint32_t)a->vz);
-        h = sim_mix(h, a->from | ((uint32_t)a->age << 8) | ((uint32_t)a->pad << 24));
+        h = sim_mix(h, (a->from | (uint32_t)a->who << 4) | ((uint32_t)a->age << 8) | ((uint32_t)a->pad << 24));
     }
-    h = sim_mix(h, s->riding | ((uint32_t)s->last_hurt << 8) | ((uint32_t)s->portal << 16) | ((uint32_t)s->port_cool << 24) | ((uint32_t)s->port_build << 25));   /* 0.7 */
+    h = sim_mix(h, me->riding | ((uint32_t)me->last_hurt << 8) | ((uint32_t)me->portal << 16) | ((uint32_t)me->port_cool << 24) | ((uint32_t)me->port_build << 25));   /* 0.7 */
     for (i = 0; i < FALL_MAX; i++) {
         const Fall *f = &s->fall[i];
         if (!f->id) continue;
@@ -2174,14 +2215,15 @@ void arrow_pack(const Arrow *a, uint8_t *o)
 {
     ow_w32(o, (uint32_t)a->x); ow_w32(o + 4, (uint32_t)a->y); ow_w32(o + 8, (uint32_t)a->z);
     ow_w32(o + 12, (uint32_t)a->vx); ow_w32(o + 16, (uint32_t)a->vy); ow_w32(o + 20, (uint32_t)a->vz);
-    o[24] = a->from; o[25] = a->pad; ow_w16(o + 26, a->age);
+    o[24] = (uint8_t)(a->from | a->who << 4); o[25] = a->pad; ow_w16(o + 26, a->age);
 }
 
 void arrow_unpack(Arrow *a, const uint8_t *o)
 {
     a->x = (fx32)ow_r32(o); a->y = (fx32)ow_r32(o + 4); a->z = (fx32)ow_r32(o + 8);
     a->vx = (fx32)ow_r32(o + 12); a->vy = (fx32)ow_r32(o + 16); a->vz = (fx32)ow_r32(o + 20);
-    a->from = o[24] <= ARROW_BOBBER ? o[24] : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER ? (o[25] <= BOB_WATER ? o[25] : 0) : o[25] <= ARROW_FROST ? o[25] : 0;   /* 0.9.3: a dispenser's shot stays one */ a->age = (uint16_t)ow_r16(o + 26);
+    a->who = (uint8_t)((o[24] >> 4) % PEOPLE_MAX);      /* 2.0.1: 0 in every file so far */
+    a->from = (o[24] & 15) <= ARROW_BOBBER ? o[24] & 15 : ARROW_PLAYER; a->pad = a->from == ARROW_BOBBER ? (o[25] <= BOB_WATER ? o[25] : 0) : o[25] <= ARROW_FROST ? o[25] : 0;   /* 0.9.3: a dispenser's shot stays one */ a->age = (uint16_t)ow_r16(o + 26);
 }
 
 void fall_pack(const Fall *f, uint8_t *o)

@@ -92,21 +92,22 @@ static void add_dist(int g, uint32_t d)
 
 uint32_t sim_step_stats(World *w, Sim *s, const SimIn *in, Stats *world, Stats *all)
 {
-    Player p0 = s->pl;
-    const Slot *k = &s->inv.s[in->sel % HOTBAR_N];
+    Person *me = HOST(s);                          /* they count what who[0] does */
+    Player p0 = me->pl;
+    const Slot *k = &me->inv.s[in->sel % HOTBAR_N];
     item_t held = k->count ? k->item : 0;
-    int ride = s->riding ? s->mob[(s->riding - 1) % MOB_MAX].kind : -1, drop_had = 0, i;
+    int ride = me->riding ? s->mob[(me->riding - 1) % MOB_MAX].kind : -1, drop_had = 0, i;
     uint32_t ev, day;
     int64_t dx, dy, dz;
     {
-        const Slot *d = in->op == OP_DROP ? sim_slot(s, in->a) : NULL;
+        const Slot *d = in->op == OP_DROP ? sim_slot(s, me, in->a) : NULL;
         drop_had = d && d->count;
     }
     cur[0] = world; cur[1] = all;
     ev = sim_step(w, s, in);
     if (!world && !all) return ev;
     if (ev & SIM_EV_STALL) { cur[0] = cur[1] = NULL; return ev; }
-    if (drop_had) { const Slot *d = sim_slot(s, in->a); if (!d || !d->count) add(SG_DROPPED, 1); }
+    if (drop_had) { const Slot *d = sim_slot(s, me, in->a); if (!d || !d->count) add(SG_DROPPED, 1); }
     if ((ev & SIM_EV_CRAFTED) && in->craft && in->craft <= RECIPE_N) {
         const Recipe *r = &RECIPES[in->craft - 1];
         add(SG_CRAFTED, r->nout);
@@ -132,25 +133,25 @@ uint32_t sim_step_stats(World *w, Sim *s, const SimIn *in, Stats *world, Stats *
             if (all && world->life > all->best_life) all->best_life = world->life;
         }
         /* how the player moved: Beta's kinds, in the order Beta checks them */
-        dx = (int64_t)s->pl.x - p0.x; dy = (int64_t)s->pl.y - p0.y; dz = (int64_t)s->pl.z - p0.z;
+        dx = (int64_t)me->pl.x - p0.x; dy = (int64_t)me->pl.y - p0.y; dz = (int64_t)me->pl.z - p0.z;
         if (!(ev & SIM_EV_DIED) && dx > -FXI(8) && dx < FXI(8) && dy > -FXI(8) && dy < FXI(8) && dz > -FXI(8) && dz < FXI(8)) {
             uint32_t flat = isqrt64((uint64_t)(dx * dx + dz * dz)), all3 = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
-            int32_t ex = fx_floor(s->pl.x), ey = fx_floor(s->pl.y), ez = fx_floor(s->pl.z);
-            bid_t eye = world_get(w, ex, fx_floor(s->pl.y + EYE_H), ez);
-            int ridden = s->riding ? s->mob[(s->riding - 1) % MOB_MAX].kind : ride;
+            int32_t ex = fx_floor(me->pl.x), ey = fx_floor(me->pl.y), ez = fx_floor(me->pl.z);
+            bid_t eye = world_get(w, ex, fx_floor(me->pl.y + EYE_H), ez);
+            int ridden = me->riding ? s->mob[(me->riding - 1) % MOB_MAX].kind : ride;
             if (ridden >= 0) {
                 if (ridden == MOB_MINECART) add_dist(SG_CART, all3);
                 else if (ridden == MOB_BOAT) add_dist(SG_BOAT, all3);
                 else if (ridden == MOB_PIG) add_dist(SG_PIG, all3);
             } else if (BLOCKS[eye].liquid == LIQ_WATER) add_dist(SG_DIVE, all3);
-            else if (s->pl.in_water == LIQ_WATER) add_dist(SG_SWIM, flat);
+            else if (me->pl.in_water == LIQ_WATER) add_dist(SG_SWIM, flat);
             else if (state_base(world_get(w, ex, ey, ez)) == B_LADDER && dy > 0) add_dist(SG_CLIMB, (uint32_t)dy);
-            else if (s->pl.flying) add_dist(SG_FLY, flat);
+            else if (me->pl.flying) add_dist(SG_FLY, flat);
             else {
                 add_dist(SG_WALK, flat);
-                if (dy < 0 && !s->pl.on_ground && !s->pl.in_water) add_dist(SG_FALL, (uint32_t)-dy);
+                if (dy < 0 && !me->pl.on_ground && !me->pl.in_water) add_dist(SG_FALL, (uint32_t)-dy);
             }
-            if (p0.on_ground && !s->pl.on_ground && s->pl.vy > 0 && in->jump && !s->pl.flying && !s->pl.in_water && !s->riding)
+            if (p0.on_ground && !me->pl.on_ground && me->pl.vy > 0 && in->jump && !me->pl.flying && !me->pl.in_water && !me->riding)
                 add(SG_JUMPS, 1);
             if (!IN_NETHER(ex))                         /* records: the deepest point reached in the overworld */
                 for (i = 0; i < 2; i++)
