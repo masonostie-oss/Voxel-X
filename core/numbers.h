@@ -76,6 +76,8 @@
     N(MOB_SIGHT,           16,    2,    40, PLAIN,  "Creatures", "Blocks away they see you") \
     N(ANIMALS_MAX,          8,    0,    24, PLAIN,  "Creatures", "Animals near you, most")             /* 24 creatures in all (creatures, limits.h) */ \
     N(MONSTERS_MAX,         8,    0,    24, PLAIN,  "Creatures", "Monsters near you, most") \
+    N(NIGHT_KEEP,           5,    0,    24, PLAIN,  "Creatures", "Of those, kept for a night in the open") /* 2.1: while you are up there */ \
+    N(NIGHT_NEAR,          20,    8,    24, PLAIN,  "Creatures", "Nearest a monster appears in the open") /* 2.1: was 24, which left only the corners of a DSi's land */ \
     N(SQUID_MAX,            4,    0,    24, PLAIN,  "Creatures", "Squid near you, most") \
     N(GHASTS_MAX,           2,    0,     8, PLAIN,  "Creatures", "Ghosts near you, most") \
     N(WOLF_HEALTH,        100,    1,   250, HEARTS, "Creatures", "A tame wolf's health") \

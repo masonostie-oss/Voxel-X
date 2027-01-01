@@ -2852,6 +2852,7 @@ static void catch_up_area(World *w, Sim *s)
 /* 1.8.2: after a sleep: the 3 x 3's plants and every furnace get the time that passed */
 static void furnace_tick(BlockEnt *e);
 static void ents_tick(World *w, Sim *s, int now);
+static void over_tick(World *w, Sim *s);
 void sim_catch_up_sleep(World *w, Sim *s, uint32_t t)
 {
     int i, j, land = LIM(s, land);
@@ -3122,6 +3123,7 @@ uint32_t sim_step(World *w, Sim *s, const SimIn *in)
     for (i = 0; i < ENT_MAX; i++) if (s->ent[i].kind == ENT_FURNACE) { furnace_tick(&s->ent[i]); furnace_look(w, &s->ent[i]); }
     ents_tick(w, s, came);                              /* 1.9: far ones wait, near ones come back; 1.9.8: at once after a portal or
                                                          * waking at a bed, or a chest there looked empty for half a second */
+    over_tick(w, s);                                    /* 2.1 */
     ev |= falls_tick(w, s);
     rs_plates_tick(w, s);                               /* 0.7 */
     EACH(i) ev |= sim_told(s, &me[i], portal_tick(w, s, &me[i]));
@@ -3241,6 +3243,7 @@ uint32_t sim_scripted(World *w, const char *record_to)
     if (!sp && (sp = malloc(sizeof(Sim))) == NULL) return 0;
     memset(&in, 0, sizeof(in));
     sim_init(sp, 0);
+    sp->machine = OW_DSI;                             /* 2.1: one list, so its number is the same on every machine */
     world_reset(w, 0x0571E5EEDull, NULL);
     sp->who[0].pl.x = FXI(8); sp->who[0].pl.z = FXI(8); sp->who[0].pl.y = FXI(gen_height(w->seed, 8, 8) + 2);
     sp->spawn_x = 8; sp->spawn_z = 8; sp->spawn_y = gen_height(w->seed, 8, 8) + 1;
@@ -3400,12 +3403,68 @@ static void ents_tick(World *w, Sim *s, int now)
     }
 }
 
+/* 2.1: how long the packed form is for a machine's list */
+size_t sim_pack_bytes(int machine)
+{
+    return (size_t)SIM_PACK_OF(OW_LIMIT(machine, creatures) + OW_LIMIT(machine, vehicles), OW_LIMIT(machine, drops), OW_LIMIT(machine, updates),
+                               OW_LIMIT(machine, arrows), OW_LIMIT(machine, falling));
+}
+
+/* 2.1: twice a second, what a bigger machine left over comes back once its land is alive and there is room for it */
+static void over_tick(World *w, Sim *s)
+{
+    Park *p = &w->park;
+    uint32_t k;
+    int i;
+    if (!p->over_n || s->ticks % 10 != 5) return;
+    for (k = 0; k < p->over_n; ) {
+        const uint8_t *r = p->over + (size_t)k * OVER_BYTES;
+        int32_t x, y, z;
+        int in = 0;
+        if (r[0] == OVER_UPDATE) { x = (int32_t)ow_r32(r + 1); z = (int32_t)ow_r32(r + 5); y = (int16_t)ow_r16(r + 9); }
+        else { x = fx_floor((fx32)ow_r32(r + 1)); y = fx_floor((fx32)ow_r32(r + 5)); z = fx_floor((fx32)ow_r32(r + 9)); }
+        if (in_area3(s, x, y, z, 1)) switch (r[0]) {
+        case OVER_DROP:
+            {                                           /* a quarter stays free, or the next thing dropped would push one out */
+                int used = 0;
+                for (i = 0; i < LIM(s, drops); i++) used += s->drop[i].k.count != 0;
+                if (used >= LIM(s, drops) * 3 / 4) break;
+            }
+            for (i = 0; i < LIM(s, drops) && s->drop[i].k.count; i++) { }
+            if ((in = i < LIM(s, drops))) {
+                Drop *d = &s->drop[i];
+                memset(d, 0, sizeof(*d));
+                d->x = (fx32)ow_r32(r + 1); d->y = (fx32)ow_r32(r + 5); d->z = (fx32)ow_r32(r + 9); d->vy = (fx32)ow_r32(r + 13);
+                get_slots(r + 17, &d->k, 1);
+                d->wait = r[23]; d->age = (uint16_t)ow_r16(r + 24);
+            }
+            break;
+        case OVER_UPDATE:
+            if ((in = s->nticks < LIM(s, updates))) schedule(w, s, x, y, z);
+            break;
+        case OVER_FALL:
+            for (i = 0; i < LIM(s, falling) && s->fall[i].id; i++) { }
+            if ((in = i < LIM(s, falling))) {
+                fall_unpack(&s->fall[i], r + 1);
+                s->fall[i].fuse = r[19]; s->fall[i].vx = (fx32)ow_r32(r + 20); s->fall[i].vz = (fx32)ow_r32(r + 24);
+            }
+            break;
+        default: in = 1;
+        }
+        if (!in) { k++; continue; }
+        s->hash = mix32(s->hash, 0x9E000000u | r[0]);
+        memmove(p->over + (size_t)k * OVER_BYTES, p->over + (size_t)(k + 1) * OVER_BYTES, (size_t)(p->over_n - k - 1) * OVER_BYTES);
+        p->over_n--;
+    }
+}
+
 /* 2.0.1: who[0] and the world, as in 2.0: anyone past the first isn't packed (nobody can join a game yet) */
 void sim_pack(const Sim *s, uint8_t *o)
 {
     const Person *me = HOST(s);
     const Player *p = &me->pl;
     int i;
+    const int nmob = LIM(s, creatures) + LIM(s, vehicles), ndrop = LIM(s, drops), nupd = LIM(s, updates), narr = LIM(s, arrows), nfall = LIM(s, falling);
     ow_w32(o, (uint32_t)p->x); ow_w32(o + 4, (uint32_t)p->y); ow_w32(o + 8, (uint32_t)p->z);
     ow_w32(o + 12, (uint32_t)p->vx); ow_w32(o + 16, (uint32_t)p->vy); ow_w32(o + 20, (uint32_t)p->vz);
     ow_w16(o + 24, p->yaw); ow_w16(o + 26, (uint16_t)p->pitch);
@@ -3429,7 +3488,7 @@ void sim_pack(const Sim *s, uint8_t *o)
     }
     o[0] = me->food; ow_w16(o + 1, me->tired);
     o += 3;
-    for (i = 0; i < DROP_MAX; i++, o += 24) {
+    for (i = 0; i < ndrop; i++, o += 24) {
         const Drop *d = &s->drop[i];
         ow_w32(o, (uint32_t)d->x); ow_w32(o + 4, (uint32_t)d->y); ow_w32(o + 8, (uint32_t)d->z); ow_w32(o + 12, (uint32_t)d->vy);
         put_slots(o + 16, &d->k, 1);
@@ -3438,18 +3497,18 @@ void sim_pack(const Sim *s, uint8_t *o)
     }
     ow_w16(o, s->nticks);
     o += 2;
-    for (i = 0; i < TICK_MAX; i++, o += 11) {
+    for (i = 0; i < nupd; i++, o += 11) {
         const BlockTick *t = &s->tick[i];
         ow_w32(o, (uint32_t)t->x); o[4] = (uint8_t)t->y; ow_w32(o + 5, (uint32_t)t->z); ow_w16(o + 9, t->wait);
     }
     o[0] = me->bow_wait; ow_w16(o + 1, s->spawner_wait);  /* 0.6: creatures and arrows */
     o += 3;
-    for (i = 0; i < MOB_MAX; i++, o += MOB_BYTES) mob_pack(&s->mob[i], o);
-    for (i = 0; i < ARROW_MAX; i++, o += ARROW_BYTES) arrow_pack(&s->arrow[i], o);
-    for (i = 0; i < MOB_MAX; i++, o += MOBX_BYTES) mobx_pack(&s->mob[i], o);   /* 0.6.1 */
+    for (i = 0; i < nmob; i++, o += MOB_BYTES) mob_pack(&s->mob[i], o);
+    for (i = 0; i < narr; i++, o += ARROW_BYTES) arrow_pack(&s->arrow[i], o);
+    for (i = 0; i < nmob; i++, o += MOBX_BYTES) mobx_pack(&s->mob[i], o);   /* 0.6.1 */
     o[0] = me->riding; o[1] = me->last_hurt;
     o += 2;
-    for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_pack(&s->fall[i], o);
+    for (i = 0; i < nfall; i++, o += FALL_BYTES) fall_pack(&s->fall[i], o);
     o[0] = me->portal; o[1] = me->port_cool; o[2] = me->port_build;   /* 0.7 */
     o = put_slots(o + 3, me->armor, ARMOR_N);           /* 0.7.1 */
     o[0] = me->armor_carry;
@@ -3458,14 +3517,14 @@ void sim_pack(const Sim *s, uint8_t *o)
     ow_w16(o + 14, s->map_next);                        /* 0.8.3 */
     o += 16;
     ow_w16(o, me->burn);                                 /* 0.9: burning, and primed TNT's fuses */
-    for (i = 0; i < MOB_MAX; i++) ow_w16(o + 2 + i * 2, s->mob_burn[i]);
-    for (i = 0; i < FALL_MAX; i++) o[2 + MOB_MAX * 2 + i] = s->fall[i].fuse;
-    o += 2 + MOB_MAX * 2 + FALL_MAX;
+    for (i = 0; i < nmob; i++) ow_w16(o + 2 + i * 2, s->mob_burn[i]);
+    for (i = 0; i < nfall; i++) o[2 + nmob * 2 + i] = s->fall[i].fuse;
+    o += 2 + nmob * 2 + nfall;
     ow_w32(o, s->rain_end); ow_w32(o + 4, s->thunder_end);   /* 0.9: the weather */
     o[8] = s->raining; o[9] = s->thundering; o[10] = s->bolt; o[11] = (uint8_t)s->bolt_y;
     ow_w32(o + 12, (uint32_t)s->bolt_x); ow_w32(o + 16, (uint32_t)s->bolt_z);
     o += 20;
-    for (i = 0; i < FALL_MAX; i++, o += 8) { ow_w32(o, (uint32_t)s->fall[i].vx); ow_w32(o + 4, (uint32_t)s->fall[i].vz); }   /* 0.9.3 */
+    for (i = 0; i < nfall; i++, o += 8) { ow_w32(o, (uint32_t)s->fall[i].vx); ow_w32(o + 4, (uint32_t)s->fall[i].vz); }   /* 0.9.3 */
     o[0] = s->rs_burn_n;                                /* 0.9.3: torch burnout */
     for (i = 0; i < RS_BURN_MAX; i++) {
         const RsBurn *r = &s->rs_burn[i];
@@ -3474,8 +3533,8 @@ void sim_pack(const Sim *s, uint8_t *o)
     }
     o += 1 + RS_BURN_MAX * 13;
     o[0] = s->difficulty;                               /* 0.9.7: difficulty, creatures' breath and falls */
-    for (i = 0; i < MOB_MAX; i++) { ow_w16(o + 1 + i * 6, s->mob_air[i]); ow_w32(o + 3 + i * 6, (uint32_t)s->mob_fall[i]); }
-    o += 1 + MOB_MAX * 6;
+    for (i = 0; i < nmob; i++) { ow_w16(o + 1 + i * 6, s->mob_air[i]); ow_w32(o + 3 + i * 6, (uint32_t)s->mob_fall[i]); }
+    o += 1 + nmob * 6;
     o[0] = s->port_links; o[1] = s->port_link_next;     /* 1.1: portal pairs */
     for (i = 0; i < PORT_LINK_MAX * 6; i++) ow_w32(o + 2 + i * 4, (uint32_t)s->port_link[i / 6][i % 6]);
     o += 2 + PORT_LINK_MAX * 24;
@@ -3492,8 +3551,8 @@ void sim_pack(const Sim *s, uint8_t *o)
     o += 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX);
     for (i = 0; i < ENT_MAX; i++) o[i] = (uint8_t)(s->ent[i].y >> 8);   /* 1.2.2: heights' high bytes, after the rest */
     o += ENT_MAX;
-    for (i = 0; i < TICK_MAX; i++) o[i] = (uint8_t)(s->tick[i].y >> 8);
-    o += TICK_MAX;
+    for (i = 0; i < nupd; i++) o[i] = (uint8_t)(s->tick[i].y >> 8);
+    o += nupd;
     for (i = 0; i < RS_BURN_MAX; i++) o[i] = (uint8_t)(s->rs_burn[i].y >> 8);
     o[RS_BURN_MAX] = (uint8_t)(s->bolt_y >> 8);
     o[RS_BURN_MAX + 1] = me->frost;                      /* 1.7.6 */
@@ -3507,14 +3566,17 @@ void sim_pack(const Sim *s, uint8_t *o)
     ow_w32(o + RS_BURN_MAX + 46, me->sleep_from);        /* 1.9.8 */
 }
 
-void sim_unpack(Sim *s, const uint8_t *o)
+void sim_unpack(Sim *s, const uint8_t *o) { sim_unpack_as(s, o, sim_machine); }
+void sim_unpack_as(Sim *s, const uint8_t *o, int machine)
 {
     Person *me = HOST(s);
     Player *p = &me->pl;
     int i;
+    const int nmob = OW_LIMIT(machine, creatures) + OW_LIMIT(machine, vehicles), ndrop = OW_LIMIT(machine, drops), nupd = OW_LIMIT(machine, updates),
+              narr = OW_LIMIT(machine, arrows), nfall = OW_LIMIT(machine, falling);
     memset(s, 0, sizeof(*s));
     s->people = 1;
-    s->machine = sim_machine;
+    s->machine = (uint8_t)machine;
     p->x = (fx32)ow_r32(o); p->y = (fx32)ow_r32(o + 4); p->z = (fx32)ow_r32(o + 8);
     p->vx = (fx32)ow_r32(o + 12); p->vy = (fx32)ow_r32(o + 16); p->vz = (fx32)ow_r32(o + 20);
     p->yaw = (uint16_t)ow_r16(o + 24); p->pitch = (int16_t)ow_r16(o + 26);
@@ -3538,7 +3600,7 @@ void sim_unpack(Sim *s, const uint8_t *o)
     }
     me->food = o[0]; me->tired = (uint16_t)ow_r16(o + 1);
     o += 3;
-    for (i = 0; i < DROP_MAX; i++, o += 24) {
+    for (i = 0; i < ndrop; i++, o += 24) {
         Drop *d = &s->drop[i];
         d->x = (fx32)ow_r32(o); d->y = (fx32)ow_r32(o + 4); d->z = (fx32)ow_r32(o + 8); d->vy = (fx32)ow_r32(o + 12);
         get_slots(o + 16, &d->k, 1);
@@ -3546,20 +3608,20 @@ void sim_unpack(Sim *s, const uint8_t *o)
         d->age = (uint16_t)ow_r16(o + 22);
     }
     s->nticks = (uint16_t)ow_r16(o);
-    if (s->nticks > TICK_MAX) s->nticks = TICK_MAX;
+    if (s->nticks > nupd) s->nticks = nupd;
     o += 2;
-    for (i = 0; i < TICK_MAX; i++, o += 11) {
+    for (i = 0; i < nupd; i++, o += 11) {
         BlockTick *t = &s->tick[i];
         t->x = (int32_t)ow_r32(o); t->y = o[4]; t->z = (int32_t)ow_r32(o + 5); t->wait = (uint16_t)ow_r16(o + 9);
     }
     me->bow_wait = o[0]; s->spawner_wait = (uint16_t)ow_r16(o + 1);
     o += 3;
-    for (i = 0; i < MOB_MAX; i++, o += MOB_BYTES) mob_unpack(&s->mob[i], o);
-    for (i = 0; i < ARROW_MAX; i++, o += ARROW_BYTES) arrow_unpack(&s->arrow[i], o);
-    for (i = 0; i < MOB_MAX; i++, o += MOBX_BYTES) if (s->mob[i].health) mobx_unpack(&s->mob[i], o);
-    me->riding = o[0] <= MOB_MAX ? o[0] : 0; me->last_hurt = o[1];
+    for (i = 0; i < nmob; i++, o += MOB_BYTES) mob_unpack(&s->mob[i], o);
+    for (i = 0; i < narr; i++, o += ARROW_BYTES) arrow_unpack(&s->arrow[i], o);
+    for (i = 0; i < nmob; i++, o += MOBX_BYTES) if (s->mob[i].health) mobx_unpack(&s->mob[i], o);
+    me->riding = o[0] <= nmob ? o[0] : 0; me->last_hurt = o[1];
     o += 2;
-    for (i = 0; i < FALL_MAX; i++, o += FALL_BYTES) fall_unpack(&s->fall[i], o);
+    for (i = 0; i < nfall; i++, o += FALL_BYTES) fall_unpack(&s->fall[i], o);
     me->portal = o[0]; me->port_cool = o[1] ? 1 : 0; me->port_build = o[2] ? 1 : 0;   /* 0.7 */
     o = get_slots(o + 3, me->armor, ARMOR_N);           /* 0.7.1 */
     me->armor_carry = (uint8_t)(o[0] % 125);
@@ -3568,14 +3630,14 @@ void sim_unpack(Sim *s, const uint8_t *o)
     s->map_next = (uint16_t)ow_r16(o + 14);             /* 0.8.3 */
     o += 16;
     me->burn = (uint16_t)ow_r16(o);                      /* 0.9 */
-    for (i = 0; i < MOB_MAX; i++) s->mob_burn[i] = s->mob[i].health ? (uint16_t)ow_r16(o + 2 + i * 2) : 0;
-    for (i = 0; i < FALL_MAX; i++) s->fall[i].fuse = s->fall[i].id == B_TNT ? (o[2 + MOB_MAX * 2 + i] ? o[2 + MOB_MAX * 2 + i] : 1) : 0;
-    o += 2 + MOB_MAX * 2 + FALL_MAX;
+    for (i = 0; i < nmob; i++) s->mob_burn[i] = s->mob[i].health ? (uint16_t)ow_r16(o + 2 + i * 2) : 0;
+    for (i = 0; i < nfall; i++) s->fall[i].fuse = s->fall[i].id == B_TNT ? (o[2 + nmob * 2 + i] ? o[2 + nmob * 2 + i] : 1) : 0;
+    o += 2 + nmob * 2 + nfall;
     s->rain_end = ow_r32(o); s->thunder_end = ow_r32(o + 4);   /* 0.9 */
     s->raining = o[8] ? 1 : 0; s->thundering = o[9] ? 1 : 0; s->bolt = o[10]; s->bolt_y = o[11];
     s->bolt_x = (int32_t)ow_r32(o + 12); s->bolt_z = (int32_t)ow_r32(o + 16);
     o += 20;
-    for (i = 0; i < FALL_MAX; i++, o += 8)              /* 0.9.3: falling blocks' and primed TNT's sideways speed */
+    for (i = 0; i < nfall; i++, o += 8)              /* 0.9.3: falling blocks' and primed TNT's sideways speed */
         if (s->fall[i].id) { s->fall[i].vx = (fx32)ow_r32(o); s->fall[i].vz = (fx32)ow_r32(o + 4); }
     s->rs_burn_n = o[0] <= RS_BURN_MAX ? o[0] : 0;      /* 0.9.3 */
     for (i = 0; i < RS_BURN_MAX; i++) {
@@ -3585,9 +3647,9 @@ void sim_unpack(Sim *s, const uint8_t *o)
     }
     o += 1 + RS_BURN_MAX * 13;
     s->difficulty = o[0] < DIFF_COUNT ? o[0] : DIFF_NORMAL;   /* 0.9.7 */
-    for (i = 0; i < MOB_MAX; i++)
+    for (i = 0; i < nmob; i++)
         if (s->mob[i].health) { s->mob_air[i] = (uint16_t)ow_r16(o + 1 + i * 6); s->mob_fall[i] = (fx32)ow_r32(o + 3 + i * 6); }
-    o += 1 + MOB_MAX * 6;
+    o += 1 + nmob * 6;
     s->port_links = o[0] <= PORT_LINK_MAX ? o[0] : 0;   /* 1.1: portal pairs */
     s->port_link_next = (uint8_t)(o[1] % PORT_LINK_MAX);
     for (i = 0; i < PORT_LINK_MAX * 6; i++) s->port_link[i / 6][i % 6] = (int32_t)ow_r32(o + 2 + i * 4);
@@ -3606,8 +3668,8 @@ void sim_unpack(Sim *s, const uint8_t *o)
     o += 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX);
     for (i = 0; i < ENT_MAX; i++) s->ent[i].y = (int16_t)((s->ent[i].y & 0xFF) | (int8_t)o[i] * 256);   /* 1.2.2 */
     o += ENT_MAX;
-    for (i = 0; i < TICK_MAX; i++) s->tick[i].y = (int16_t)((s->tick[i].y & 0xFF) | (int8_t)o[i] * 256);
-    o += TICK_MAX;
+    for (i = 0; i < nupd; i++) s->tick[i].y = (int16_t)((s->tick[i].y & 0xFF) | (int8_t)o[i] * 256);
+    o += nupd;
     for (i = 0; i < RS_BURN_MAX; i++) s->rs_burn[i].y = (int16_t)((s->rs_burn[i].y & 0xFF) | (int8_t)o[i] * 256);
     s->bolt_y = (int16_t)((s->bolt_y & 0xFF) | (int8_t)o[RS_BURN_MAX] * 256);
     me->frost = o[RS_BURN_MAX + 1];                      /* 1.7.6 */

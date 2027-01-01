@@ -156,6 +156,8 @@ int      mob_use(World *w, Sim *s, Person *me, uint32_t *ev);      /* the use bu
 uint32_t mob_digest(const Sim *s, uint32_t h);
 int      mob_sheep_colour(const Sim *s, int32_t x, int32_t z);   /* 0.8.1: a new sheep's wool colour, at Beta's odds */
 /* the fixed byte form of one creature and one arrow, for sim_pack and the save */
+void mob_park_pack(const Mob *m, uint16_t burn, uint16_t air, fx32 fall, uint32_t time, uint8_t *o);   /* PARK_BYTES, as it waits */
+void mob_park_unpack(Mob *m, uint16_t *burn, uint16_t *air, fx32 *fall, const uint8_t *r);
 #define MOB_BYTES   39
 #define ARROW_BYTES 28
 #define MOBX_BYTES  14                                 /* 0.6.1: a creature's extras, kept apart so 0.6 saves still read */

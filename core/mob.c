@@ -223,6 +223,10 @@ static void mob_free(Sim *s, Mob *m)
 static Mob *mob_new(Sim *s, int kind, int32_t x, int32_t y, int32_t z);
 static int frost_fight(World *w, Sim *s, Mob *m);    /* 1.8.4 */
 static void frost_after(World *w, Sim *s, Mob *m);
+/* 2.1: a spot this far off fills up ahead of you too: past the DSi's 24 blocks of view, and small and far on a PC. Before,
+ * whoever walked on met nothing, because all of it came up behind them */
+#define FAR_SIGHT(s) (LIM(s, land) > 1 ? 56 : 26)
+#define FAR_OFF 40                    /* and the far land's monsters keep this far, so what is close to you is as on a DSi */
 static int in_view(const Sim *s, int32_t x, int32_t z);
 static int close_by(const Sim *s, int32_t x, int32_t z, int r)   /* 2.0.1: is anyone within r blocks, height aside? */
 {
@@ -1088,6 +1092,16 @@ static void mob_landed(World *w, Sim *s, const Mob *m, int was_ground, fx32 vy0)
 /* ---- one creature's tick ---- */
 /* 0.9: standing in fire hurts and sets a creature alight for 15 seconds (lava: 30), as in Beta; burning hurts once a
  * second; water puts it out. Ghosts and Raiders never burn */
+static void mob_fire(World *w, Sim *s, Mob *m);
+/* a Vampire's next step would take it into block light of 8 or more, and no darker than where it is (so it can walk out) */
+static int torch_ahead(const World *w, const Mob *m)
+{
+    fx32 r = mob_width(m) + 2048, ax = m->b.x + fx_mul(fx_sin(m->b.yaw), r), az = m->b.z + fx_mul(fx_cos(m->b.yaw), r);
+    int32_t y = fx_floor(m->b.y);
+    int feet = world_light(w, fx_floor(ax), y, fx_floor(az)) & 15, head = world_light(w, fx_floor(ax), y + 1, fx_floor(az)) & 15;
+    int l = feet > head ? feet : head;                  /* 2.1: its feet too: beside a torch on the floor they are a step brighter */
+    return l >= 8 && l >= (world_light(w, fx_floor(m->b.x), y, fx_floor(m->b.z)) & 15);
+}
 static void mob_fire(World *w, Sim *s, Mob *m)
 {
     uint16_t *burn = &s->mob_burn[IDX(s, m)];
@@ -1117,7 +1131,7 @@ static int group_of(int kind);
 /* (1.5's pen guard, which kept up to 8 penned animals in their slots, is gone: every animal now waits where it was) */
 #define PARK_GO   96                  /* an animal, vehicle or tame one farther than this goes to wait */
 #define PARK_BACK 80                  /* and comes back once the player is this near */
-void park_clear(Park *p) { p->n = 0; p->herd_n = 0; p->away_n = 0; p->last_on = 0; p->ent_n = 0; }
+void park_clear(Park *p) { p->n = 0; p->herd_n = 0; p->away_n = 0; p->last_on = 0; p->ent_n = 0; p->over_n = 0; }
 
 static int away_find(const Park *p, uint64_t key, uint32_t *at)
 {
@@ -1157,7 +1171,7 @@ int park_take_away(Park *p, uint64_t key, uint32_t *t)
     p->away_n--;
     return 1;
 }
-void park_free(Park *p) { free(p->rec); free(p->herd); free(p->away); free(p->away_t); free(p->ent); memset(p, 0, sizeof(*p)); }
+void park_free(Park *p) { free(p->rec); free(p->herd); free(p->away); free(p->away_t); free(p->ent); free(p->over); memset(p, 0, sizeof(*p)); }
 /* 1.9: a block entity waiting far away */
 int park_add_ent(Park *p, const uint8_t *rec)
 {
@@ -1169,6 +1183,18 @@ int park_add_ent(Park *p, const uint8_t *rec)
     }
     memcpy(p->ent + (size_t)p->ent_n * PARK_ENT_BYTES, rec, PARK_ENT_BYTES);
     p->ent_n++;
+    return 1;
+}
+int park_add_over(Park *p, const uint8_t *rec)          /* 2.1 */
+{
+    if (p->over_n >= p->over_cap) {
+        uint32_t cap = p->over_cap < 64 ? 64 : p->over_cap + p->over_cap / 2;
+        uint8_t *e = (uint8_t *)realloc(p->over, (size_t)cap * OVER_BYTES);
+        if (!e) return 0;
+        p->over = e; p->over_cap = cap;
+    }
+    memcpy(p->over + (size_t)p->over_n * OVER_BYTES, rec, OVER_BYTES);
+    p->over_n++;
     return 1;
 }
 void park_swap(Park *a, Park *b) { Park t = *a; *a = *b; *b = t; }
@@ -1188,13 +1214,15 @@ int park_copy(Park *to, const Park *from)
     to->herd_n = from->herd_n;
     { uint32_t i; for (i = 0; i < from->away_n; i++) if (!park_set_away(to, from->away[i], from->away_t[i])) { park_clear(to); return 0; } }
     { uint32_t i; for (i = 0; i < from->ent_n; i++) if (!park_add_ent(to, from->ent + (size_t)i * PARK_ENT_BYTES)) { park_clear(to); return 0; } }   /* 1.9 */
+    { uint32_t i; for (i = 0; i < from->over_n; i++) if (!park_add_over(to, from->over + (size_t)i * OVER_BYTES)) { park_clear(to); return 0; } }   /* 2.1 */
     return 1;
 }
 
 /* "PK", the creatures (u32 count, PARK_BYTES each), the herds' columns (u32 count, two i32 each) */
 uint32_t park_write(const Park *p, uint8_t *o)
 {
-    uint32_t n = 2 + 4 + p->n * PARK_BYTES + 4 + p->herd_n * 8 + 4 + p->away_n * 12 + 4 + p->ent_n * PARK_ENT_BYTES, i;   /* 1.9: the block entities */
+    uint32_t n = 2 + 4 + p->n * PARK_BYTES + 4 + p->herd_n * 8 + 4 + p->away_n * 12 + 4 + p->ent_n * PARK_ENT_BYTES
+                 + (p->over_n ? 6 + p->over_n * OVER_BYTES : 0), i;   /* 1.9: the block entities; 2.1: what had no room, when there is any */
     if (!o) return n;
     o[0] = 'P'; o[1] = 'K';
     ow_w32(o + 2, p->n);
@@ -1210,6 +1238,12 @@ uint32_t park_write(const Park *p, uint8_t *o)
     o += 4 + p->away_n * 12;                            /* 1.9: the block entities waiting far away */
     ow_w32(o, p->ent_n);
     if (p->ent_n) memcpy(o + 4, p->ent, (size_t)p->ent_n * PARK_ENT_BYTES);
+    if (p->over_n) {
+        o += 4 + p->ent_n * PARK_ENT_BYTES;
+        o[0] = 'O'; o[1] = 'V';
+        ow_w32(o + 2, p->over_n);
+        memcpy(o + 6, p->over, (size_t)p->over_n * OVER_BYTES);
+    }
     return n;
 }
 
@@ -1246,7 +1280,16 @@ int park_read(Park *p, const uint8_t *b, uint32_t len)
                 if (!r[9] || r[9] > ENT_GRAVE2) continue;   /* a kind this build does not know: left out */
                 if (!park_add_ent(p, r)) return 0;
             }
-            return (int)(10 + n * PARK_BYTES + h * 8 + 4 + a2 * 12 + 4 + e * PARK_ENT_BYTES);
+            len -= 4 + e * PARK_ENT_BYTES;
+            b += 4 + (size_t)e * PARK_ENT_BYTES;
+            i = 0;
+            if (len >= 6 && b[0] == 'O' && b[1] == 'V') {   /* 2.1 */
+                uint32_t v = ow_r32(b + 2), k;
+                if (v > (len - 6) / OVER_BYTES) return 0;
+                for (k = 0; k < v; k++) if (!park_add_over(p, b + 6 + (size_t)k * OVER_BYTES)) return 0;
+                i = 6 + v * OVER_BYTES;
+            }
+            return (int)(10 + n * PARK_BYTES + h * 8 + 4 + a2 * 12 + 4 + e * PARK_ENT_BYTES + i);
         }
         return (int)(10 + n * PARK_BYTES + h * 8 + 4 + a2 * 12);
     }
@@ -1273,7 +1316,7 @@ int park_add_bytes(Park *p, const uint8_t *b)
     return 1;
 }
 
-static void park_pack(const Mob *m, uint16_t burn, uint16_t air, fx32 fall, uint32_t time, uint8_t *o)
+void mob_park_pack(const Mob *m, uint16_t burn, uint16_t air, fx32 fall, uint32_t time, uint8_t *o)
 {
     Mob t = *m;
     t.ride = t.foe = 0;                                 /* nothing it pointed at comes along */
@@ -1284,12 +1327,22 @@ static void park_pack(const Mob *m, uint16_t burn, uint16_t air, fx32 fall, uint
     ow_w32(o + MOB_BYTES + MOBX_BYTES + 8, time);
 }
 
+void mob_park_unpack(Mob *m, uint16_t *burn, uint16_t *air, fx32 *fall, const uint8_t *r)
+{
+    mob_unpack(m, r);
+    mobx_unpack(m, r + MOB_BYTES);
+    m->ride = m->foe = 0;
+    *burn = (uint16_t)ow_r16(r + MOB_BYTES + MOBX_BYTES);
+    *air = (uint16_t)ow_r16(r + MOB_BYTES + MOBX_BYTES + 2);
+    *fall = (fx32)ow_r32(r + MOB_BYTES + MOBX_BYTES + 4);
+}
+
 /* this creature goes to wait; 0 if there is no memory for it (then it stays) */
 static int park_put(World *w, Sim *s, Mob *m)
 {
     uint8_t b[PARK_BYTES];
     int i = IDX(s, m);
-    park_pack(m, s->mob_burn[i], s->mob_air[i], s->mob_fall[i], s->time, b);
+    mob_park_pack(m, s->mob_burn[i], s->mob_air[i], s->mob_fall[i], s->time, b);
     if (!park_add_bytes(&w->park, b)) return 0;
     s->hash = sim_mix(s->hash, 0x9A000000u | m->kind);
     mob_free(s, m);
@@ -1362,7 +1415,7 @@ static void herds_tick(World *w, Sim *s)
         {                                               /* not within 60 degrees of where the player looks */
             int64_t dot = (int64_t)fx * dx + (int64_t)fz * dz;
             if (d2 > 1 << 20) continue;                     /* in another realm */
-        if (dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) continue;
+        if (d2 < (int64_t)FAR_SIGHT(s) * FAR_SIGHT(s) && dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) continue;
         }
         if (!park_add_herd(&w->park, HERD_KEY(cx, cz))) return;   /* once only, whether or not a herd fits there */
         b = gen_biome_at(w->seed, w->gen, x, z);
@@ -1399,7 +1452,7 @@ static void herds_tick(World *w, Sim *s)
                 s->mob_burn[slot] = 0; s->mob_air[slot] = 0; s->mob_fall[slot] = 0;
             } else {
                 uint8_t rec[PARK_BYTES];
-                park_pack(&m, 0, 0, 0, s->time, rec);
+                mob_park_pack(&m, 0, 0, 0, s->time, rec);
                 if (!park_add_bytes(&w->park, rec)) return;
             }
         }
@@ -1432,12 +1485,7 @@ static void park_tick(World *w, Sim *s)
             const uint8_t *r = p->rec + (size_t)best * PARK_BYTES;
             if ((slot = mob_slot(s, r[29])) < 0) return;
             m = &s->mob[slot];
-            mob_unpack(m, r);
-            mobx_unpack(m, r + MOB_BYTES);
-            m->ride = m->foe = 0;
-            s->mob_burn[slot] = (uint16_t)ow_r16(r + MOB_BYTES + MOBX_BYTES);
-            s->mob_air[slot] = (uint16_t)ow_r16(r + MOB_BYTES + MOBX_BYTES + 2);
-            s->mob_fall[slot] = (fx32)ow_r32(r + MOB_BYTES + MOBX_BYTES + 4);
+            mob_park_unpack(m, &s->mob_burn[slot], &s->mob_air[slot], &s->mob_fall[slot], r);
             s->hash = sim_mix(s->hash, 0x9B000000u | m->kind);
             {                                           /* 1.8.2: what the time away gave it: eggs laid, wool and moss back */
                 uint32_t away = s->time - ow_r32(r + MOB_BYTES + MOBX_BYTES + 8), eggs;
@@ -1591,7 +1639,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
     }
     if (!keep && group_of(m->kind) == GROUP_ANIMAL && m->kind != MOB_SLIME) keep = 1;
     if (!keep) {
-        int64_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z), lim = targets_player(m) ? 48 : 96;   /* 0.8.1: 64 bits, a Nether trip is far */
+        int64_t hx = bx - fx_floor(p->x), hz = bz - fx_floor(p->z), lim = targets_player(m) ? 32 + 16 * LIM(s, land) : 96;   /* 0.8.1: 64 bits, a Nether trip is far */
         if (hx * hx + hz * hz > lim * lim || m->b.y < FXI(W_Y0(w) - 16)) { mob_free(s, m); return 0; }   /* 1.6.5: the world's own floor, not 0's */
     } else if (m->b.y < FXI(W_Y0(w) - 16)) { mob_free(s, m); return 0; }
     if (!sim_in_area3(s, bx, fx_floor(m->b.y), bz, 3)) return 0;   /* out of the 3 x 3 (1.6.5: or under it): it waits where it is */
@@ -1644,8 +1692,7 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
         m->b.yaw = steer(w, s, m, p->x, p->y, p->z);
         in.fwd = 1;
         if (m->kind == MOB_VAMPIRE) {                   /* 1.8.3: it won't step into light of 8 or more: a torch holds it back */
-            fx32 ax = m->b.x + fx_mul(fx_sin(m->b.yaw), hw + 2048), az = m->b.z + fx_mul(fx_cos(m->b.yaw), hw + 2048);
-            if ((world_light(w, fx_floor(ax), fx_floor(m->b.y) + 1, fx_floor(az)) & 15) >= 8) in.fwd = 0;
+            if (torch_ahead(w, m)) in.fwd = 0;
         }
         if (m->kind == MOB_SKELETON && dist < FXI(6) && m->cool) in.fwd = 0;
         if (m->kind == MOB_PIGMAN) in.fwd = raider_fights(w, s, me, m, &ev);   /* 1.9.8 */
@@ -1688,6 +1735,9 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
             if (m->kind != MOB_SQUID && !(m->flags & MF_PANIC) && m->b.on_ground && !solid_at(w, fx, m->b.y - FX_ONE, fz) && !solid_at(w, fx, m->b.y - FXI(2), fz)
                 && !BLOCKS[world_get(w, fx_floor(fx), fx_floor(m->b.y - FX_ONE), fx_floor(fz))].liquid) {
                 m->flags &= (uint8_t)~MF_WALK;          /* a drop ahead: stop and think again */
+                m->wait = 10;
+            } else if (m->kind == MOB_VAMPIRE && torch_ahead(w, m)) {
+                m->flags &= (uint8_t)~MF_WALK;          /* 2.1: torchlight ahead, the same. It kept out only while it was after you */
                 m->wait = 10;
             } else in.fwd = 1;
         }
@@ -1806,14 +1856,36 @@ static uint32_t mob_tick(World *w, Sim *s, Mob *m)
 /* ---- spawning ---- */
 static int group_of(int kind) { return kind == MOB_SQUID || kind == MOB_BAT ? GROUP_WATER : MOBS[kind].hostile || kind == MOB_PIGMAN ? GROUP_MONSTER : GROUP_ANIMAL; }   /* 1.8.4: bats are let go as squid are */
 
-static void count_mobs(const Sim *s, int n[3])
+/* 2.1: in the land right round you, which is all the living land a DSi has */
+static int near_land(const Sim *s, int32_t x, int32_t z)
+{
+    int32_t dx = floor_shift(x, 4) - s->area_cx, dz = floor_shift(z, 4) - s->area_cz;
+    return dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1;
+}
+/* 2.1: up in the open air, or not far under it: it is a night out, not a walk in a cave */
+static int in_the_open(const World *w, const Person *me)
+{
+    int32_t x = fx_floor(me->pl.x), y = fx_floor(me->pl.y), z = fx_floor(me->pl.z);
+    return (world_light(w, x, y + 1, z) >> 4) > 0 || open_sky(w, x, y + 1, z);
+}
+
+/* near: the three groups where you are; far: the same further out; up: the near monsters standing under the sky.
+ * 2.1: a monster left behind, out of the living land, no longer takes the place of one that could come */
+static void count_mobs(const World *w, const Sim *s, int n[3], int far[3], int *up)
 {
     int i;
-    n[0] = n[1] = n[2] = 0;
+    n[0] = n[1] = n[2] = far[0] = far[1] = far[2] = *up = 0;
     for (i = 0; i < MOB_MAX; i++) {
         const Mob *m = &s->mob[i];
         if (!m->health || IS_VEHICLE(m->kind) || m->kind == MOB_BAT) continue;   /* 1.8.4: bats keep their own count */
-        n[group_of(m->kind)]++;
+        {
+            int32_t x = fx_floor(m->b.x), z = fx_floor(m->b.z);
+            int g = group_of(m->kind);
+            if (g == GROUP_MONSTER && !sim_in_area(s, x, z, 0)) continue;
+            if (!near_land(s, x, z)) { if (LIM(s, far_groups)) far[g]++; else n[g]++; continue; }
+            n[g]++;
+            *up += g == GROUP_MONSTER && open_sky(w, x, fx_floor(m->b.y) + 1, z);
+        }
     }
 }
 
@@ -1835,8 +1907,8 @@ static int slime_column(uint64_t seed, int32_t cx, int32_t cz)
 static void nether_spawn(World *w, Sim *s, int32_t x, int32_t z)
 {
     int32_t y = 32 + (int32_t)(sim_rand(s) % 72), i, j, k, ghosts = 0;
-    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health && s->mob[i].kind == MOB_GHAST) ghosts++;
-    if (ghosts < GHASTS_MAX && sim_rand(s) % 4 == 0) {   /* a Ghost wants open air round it: 5 x 5 x 5 */
+    for (i = 0; i < MOB_MAX; i++) if (s->mob[i].health && s->mob[i].kind == MOB_GHAST && near_land(s, fx_floor(s->mob[i].b.x), fx_floor(s->mob[i].b.z)) == near_land(s, x, z)) ghosts++;
+    if (ghosts < GHASTS_MAX * (near_land(s, x, z) ? 1 : LIM(s, far_groups)) && sim_rand(s) % 4 == 0) {   /* a Ghost wants open air round it: 5 x 5 x 5 */
         for (j = 0; j < 5; j++) for (k = -2; k <= 2; k++) for (i = -2; i <= 2; i++)
             if (world_get(w, x + i, y + j, z + k) != B_AIR) return;
         mob_new(s, MOB_GHAST, x, y, z);
@@ -1978,28 +2050,32 @@ static int in_view(const Sim *s, int32_t x, int32_t z)
         const Player *p = &s->who[i].pl;
         int64_t dx = x - fx_floor(p->x), dz = z - fx_floor(p->z), d2 = dx * dx + dz * dz;
         int64_t dot = (int64_t)fx_sin(p->yaw) * dx + (int64_t)fx_cos(p->yaw) * dz;
-        if (d2 > 1 << 20) continue;                     /* in another realm */
+        if (d2 > 1 << 20 || d2 >= (int64_t)FAR_SIGHT(s) * FAR_SIGHT(s)) continue;   /* in another realm, or 2.1: too far off to be seen arriving */
         if (dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) return 1;
     }
     return 0;
 }
 
-static void spawn_try(World *w, Sim *s, int group)
+/* where: NEAR_ANY as ever, NEAR_UP on the ground under the sky, FAR_ANY and FAR_UP out past the near land (a PC's) */
+enum { NEAR_ANY, NEAR_UP, FAR_ANY, FAR_UP };
+static void spawn_try(World *w, Sim *s, int group, int where)
 {
+    const int32_t wide = (where >= FAR_ANY ? LIM(s, land) + 1 : 2) * 16;   /* 2.1: as far as its living land can reach */
     const Person *me = HOST(s);                         /* a spot in the living land, round who[0] */
     int32_t px = fx_floor(me->pl.x), pz = fx_floor(me->pl.z), x, y, z, top, lo;
     int kind;
     Mob *m;
     if (group == GROUP_ANIMAL) {                        /* 1.8.1: old land fills up again slowly, 24 or more away, unseen */
         fx32 fx = fx_sin(me->pl.yaw), fz = fx_cos(me->pl.yaw);
-        x = px - 32 + (int32_t)(sim_rand(s) % 64);
-        z = pz - 32 + (int32_t)(sim_rand(s) % 64);
-        if (!sim_in_area(s, x, z, 3) || close_by(s, x, z, 24)) return;
-        if ((int64_t)fx * (x - px) + (int64_t)fz * (z - pz) > 0) return;   /* only behind the player */
+        x = px - wide + (int32_t)(sim_rand(s) % (uint32_t)(2 * wide));
+        z = pz - wide + (int32_t)(sim_rand(s) % (uint32_t)(2 * wide));
+        if (!sim_in_area(s, x, z, 3) || close_by(s, x, z, 24) || (where >= FAR_ANY && near_land(s, x, z))) return;
+        if (where < FAR_ANY && (int64_t)fx * (x - px) + (int64_t)fz * (z - pz) > 0) return;   /* only behind the player */
     } else {
-        x = px - 24 + (int32_t)(sim_rand(s) % 48);
-        z = pz - 24 + (int32_t)(sim_rand(s) % 48);
-        if (!sim_in_area(s, x, z, 3) || close_by(s, x, z, 10)) return;
+        int32_t r = where == NEAR_ANY ? 24 : wide;
+        x = px - r + (int32_t)(sim_rand(s) % (uint32_t)(2 * r));
+        z = pz - r + (int32_t)(sim_rand(s) % (uint32_t)(2 * r));
+        if (!sim_in_area(s, x, z, 3) || close_by(s, x, z, where == NEAR_UP ? NIGHT_NEAR : where >= FAR_ANY && group == GROUP_MONSTER ? FAR_OFF : 10) || (where >= FAR_ANY && near_land(s, x, z))) return;
         if (group == GROUP_MONSTER && in_view(s, x, z)) return;   /* 1.8.4: never where the player is looking */
     }
     if (IN_NETHER(x)) { if (group == GROUP_MONSTER) nether_spawn(w, s, x, z); return; }
@@ -2031,11 +2107,21 @@ static void spawn_try(World *w, Sim *s, int group)
         if (m && kind == MOB_WOLF && w->gen >= 10) m->extra = (uint8_t)(m->extra | wolf_coat_of(b) << 4);   /* 1.7.6 */
         return;
     }
+    if (where == NEAR_UP || where == FAR_UP) {          /* 2.1: on the ground, also the ground under a tree */
+        for (y = top; y > top - 32 && y > W_Y0(w) + 1; y--) {
+            bid_t b = world_get(w, x, y, z);
+            if (BLOCKS[b].liquid) return;
+            if (BLOCKS[b].solid && !IS_LEAVES(state_base(b)) && !IS_LOG(state_base(b))) break;
+        }
+        y++;
+        if (y < s->area_y0) return;
+    } else {
     lo = W_TALL(w) ? W_Y0(w) + 6 : 2;                   /* 1.6.5: a tall world's deep caves too, over its bedrock */
     if (lo < s->area_y0) lo = s->area_y0;               /* and no lower than the tick works */
     y = lo + (int32_t)(sim_rand(s) % (uint32_t)(top + 18 - lo));   /* from deep caves up to just over the ground */
     if (y > top + 1) y = top + 1;
     while (y > lo && !BLOCKS[world_get(w, x, y - 1, z)].solid && !BLOCKS[world_get(w, x, y - 1, z)].liquid) y--;   /* down to a floor */
+    }
     if (!free_cell(w, x, y, z)) return;
     if (w->gen >= 10) {                                 /* 1.7.6 */
         int b = gen_biome_at(w->seed, w->gen, x, z), n = 0, i;
@@ -2059,7 +2145,7 @@ static void spawn_try(World *w, Sim *s, int group)
         return;
     }
     if (!dark_spot(w, s, x, y, z) || home_room_owned(w, x, y, z)) return;   /* 1.8.3: never out of thin air in your own closed room */
-    if (open_sky(w, x, y + 2, z) && close_by(s, x, z, 24)) return;   /* 1.8.4: in the open, 24 off at least */
+    if (open_sky(w, x, y + 2, z) && close_by(s, x, z, NIGHT_NEAR)) return;   /* 1.8.4: in the open, a good way off */
     kind = MOB_ZOMBIE + (int)(sim_rand(s) % 4);
     if (kind == MOB_CREEPER) kind = MOB_VAMPIRE;        /* 1.8.3: the Vampire comes in its place */
     if (kind == MOB_VAMPIRE && sim_difficulty(s) == DIFF_EASY && s->time / DAY_TICKS < 2) kind = MOB_ZOMBIE;   /* Easy: none before the third night */
@@ -2076,7 +2162,7 @@ static void spawn_try(World *w, Sim *s, int group)
 
 static void spawners_tick(World *w, Sim *s)
 {
-    int32_t pcx = floor_shift(fx_floor(HOST(s)->pl.x), 4), pcz = floor_shift(fx_floor(HOST(s)->pl.z), 4), i, j, land = LIM(s, land);
+    int32_t pcx = floor_shift(fx_floor(HOST(s)->pl.x), 4), pcz = floor_shift(fx_floor(HOST(s)->pl.z), 4), i, j, land = 1;   /* 2.1: a cage only works within 16 blocks of you */
     if (s->spawner_wait) { s->spawner_wait--; return; }
     if (sim_difficulty(s) == DIFF_PEACEFUL) return;     /* 0.9.7: as in Beta, nothing comes out on Peaceful */
     s->spawner_wait = 20;
@@ -2107,7 +2193,7 @@ static void spawners_tick(World *w, Sim *s)
 uint32_t mobs_tick(World *w, Sim *s)
 {
     uint32_t ev = 0;
-    int i, n[3];
+    int i, n[3], far[3], up, more = LIM(s, far_groups);
     int peaceful = sim_difficulty(s) == DIFF_PEACEFUL, isle = gen_island(w->seed);   /* 1.9.9: there, only what was put there and the cage's zombie */
     for (i = 0; i < MOB_MAX; i++) {
         if (!s->mob[i].health) continue;
@@ -2117,15 +2203,27 @@ uint32_t mobs_tick(World *w, Sim *s)
     ev |= arrows_tick(w, s);
     if (s->ticks % 20 == 7) {
         int near = 0;
-        count_mobs(s, n);
+        count_mobs(w, s, n, far, &up);
         for (i = 0; i < MOB_MAX; i++) {                 /* 1.8.1: animals within 48 */
             const Mob *m = &s->mob[i];
             int64_t dx = fx_floor(m->b.x) - fx_floor(HOST(s)->pl.x), dz = fx_floor(m->b.z) - fx_floor(HOST(s)->pl.z);
             near += m->health && !IS_VEHICLE(m->kind) && group_of(m->kind) == GROUP_ANIMAL && dx * dx + dz * dz <= 48 * 48;
         }
-        if (!isle && n[GROUP_ANIMAL] < ANIMALS_MAX && near < 4 && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL);   /* 1.8.1: by day, few about */
-        if (!isle && n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful && s->rules[RULE_MONSTERS]) { spawn_try(w, s, GROUP_MONSTER); spawn_try(w, s, GROUP_MONSTER); }
-        if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER);
+        if (!isle && n[GROUP_ANIMAL] < ANIMALS_MAX && near < 4 && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL, NEAR_ANY);   /* 1.8.1: by day, few about */
+        if (!isle && n[GROUP_MONSTER] < MONSTERS_MAX && !peaceful && s->rules[RULE_MONSTERS]) {
+            /* 2.1: on a night out NIGHT_KEEP of them are the open land's, which a cave below can't fill, and two more tries a
+             * second look there alone. The same number in all */
+            int out = sky_dark(s->time) >= 8 && !IN_NETHER(fx_floor(HOST(s)->pl.x)) && in_the_open(w, HOST(s));
+            if (!out || n[GROUP_MONSTER] - up < MONSTERS_MAX - NIGHT_KEEP) { spawn_try(w, s, GROUP_MONSTER, NEAR_ANY); spawn_try(w, s, GROUP_MONSTER, NEAR_ANY); }
+            if (out) { spawn_try(w, s, GROUP_MONSTER, NEAR_UP); spawn_try(w, s, GROUP_MONSTER, NEAR_UP); }
+        }
+        for (i = 0; i < 2 * more && !isle; i++) {       /* 2.1: and the far land a PC keeps alive */
+            if (far[GROUP_MONSTER] < MONSTERS_MAX * more && !peaceful && s->rules[RULE_MONSTERS])
+                spawn_try(w, s, GROUP_MONSTER, sky_dark(s->time) >= 8 && i % 2 ? FAR_UP : FAR_ANY);
+            if (i % 2 == 0 && far[GROUP_ANIMAL] < ANIMALS_MAX * more && sim_sky_dark(s) < 4) spawn_try(w, s, GROUP_ANIMAL, FAR_ANY);
+            if (i % 2 == 0 && far[GROUP_WATER] < SQUID_MAX * more) spawn_try(w, s, GROUP_WATER, FAR_ANY);
+        }
+        if (n[GROUP_WATER] < SQUID_MAX) spawn_try(w, s, GROUP_WATER, NEAR_ANY);
         if (!isle) bats_try(w, s);                                 /* 1.8.4 */
     }
     if (s->rules[RULE_MONSTERS]) spawners_tick(w, s);   /* 1.8.3: World settings: no monsters at all */

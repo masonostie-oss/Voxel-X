@@ -1460,6 +1460,7 @@ void app_suspend(void) { if (A.playing && A.state != ST_LOADING) checkpoint(); }
 static void init_world_mem(void)
 {
     int radius = A.p.is_ds ? (A.ds_view ? A.ds_view / 16 + 1 : 3) : A.view + 1;   /* DS: 24 blocks is radius 2, 32 (and Auto) 3 */
+    if (!A.p.is_ds && radius < ow_pc_land + 1) radius = ow_pc_land + 1;   /* 2.1: the land that lives, and the ring it joins on to */
     if (radius > A.p.max_radius) radius = A.p.max_radius;
     world_init(&A.w, A.p.world_mem, radius, A.p.chunks);
     A.w.lean_mesh = (uint8_t)A.p.is_ds;

@@ -22,7 +22,8 @@
 
 #define REC_MAGIC 0x3252564Fu          /* "OVR2" */
 #define HDR_LEN   OW_REC_HDR
-#define PAY_MAX   240000               /* 0.8.3: was 42000; a commit with 1024 full chests is about 215 KB */
+/* 2.1: a PC's world can hold more than the DSi's list, for which 240,000 is enough */
+#define PAY_MAX   (240000 + (MOB_MAX - 32) * 72 + (DROP_MAX - 128) * 24 + (TICK_MAX - 512) * 12 + (FALL_MAX - 32) * 27)               /* 0.8.3: was 42000; a commit with 1024 full chests is about 215 KB */
 #define MAX_POS   0xFFFFFFFFu
 #define META_LEN  64
 enum { R_SECTION = 1, R_COMMIT = 3, R_COMMIT2 = 4 };   /* COMMIT: format 2 (0.3), COMMIT2: format 3 (0.4) */  /* 16..254 are for records of other kinds */
@@ -435,6 +436,37 @@ static uint32_t pack_slots(uint8_t *o, uint32_t n, const Slot *k, int count, Nam
     return n;
 }
 
+/* 2.1: a world file's first part holds no more than the DSi's list, so any machine reads it: of the creatures the one being
+ * ridden, then the nearest. The rest follow at the end ("MO"), where a PC picks them up again. Fills kept (by slot) and says
+ * whether anything was left out */
+static int pick_kept(const Sim *sim, uint8_t kept[MOB_MAX])
+{
+    const Person *me = &sim->who[0];
+    int i, v, left = 0, n[2] = { 0, 0 }, hostile = 0;
+    for (i = 0; i < MOB_MAX; i++) { kept[i] = sim->mob[i].health != 0; if (kept[i]) n[IS_VEHICLE(sim->mob[i].kind)]++; }
+    for (v = 0; v < 2; v++) {
+        int room = v ? ow_dsi_vehicles : ow_dsi_creatures;
+        if (n[v] <= room) continue;
+        left = 1;
+        for (i = 0; i < MOB_MAX; i++) if (kept[i] && IS_VEHICLE(sim->mob[i].kind) == v) kept[i] = 2;   /* 2: not picked yet */
+        while (room > 0) {
+            int at = -1;
+            int64_t bd = 0;
+            for (i = 0; i < MOB_MAX; i++) if (kept[i] == 2) {
+                const Mob *m = &sim->mob[i];
+                int64_t dx = (m->b.x - (int64_t)me->pl.x) >> 8, dz = (m->b.z - (int64_t)me->pl.z) >> 8, d = me->riding == i + 1 ? -1 : dx * dx + dz * dz;
+                if (rules_monster(m->kind) && hostile >= MONSTERS_MAX) continue;
+                if (at < 0 || d < bd) { at = i; bd = d; }
+            }
+            if (at < 0) break;
+            kept[at] = 1; room--;
+            hostile += rules_monster(sim->mob[at].kind);
+        }
+        for (i = 0; i < MOB_MAX; i++) if (kept[i] == 2) kept[i] = 0;
+    }
+    return left;
+}
+
 static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const Sim *sim)
 {
     uint8_t *o;
@@ -442,7 +474,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     const Person *me = &sim->who[0];                    /* a world file holds one player, as it always has */
     const Player *p = &me->pl;
     static NameTab t;                                   /* 1.9.8: 2 KB, off the stack */
-    int i, pass, nent = 0;
+    uint8_t kept[MOB_MAX];                              /* 2.1 */
+    int i, pass, nent = 0, more = pick_kept(sim, kept), ndrop = 0, nfall = 0, nupd = sim->nticks > ow_dsi_updates ? ow_dsi_updates : sim->nticks;
     const Park *pk = s->live ? s->live : &s->park;     /* 1.8.1: the world's, or as opened */
     if (!rec_room(12u * (uint32_t)nlv + PAY_MAX + park_write(pk, NULL))) return 0;   /* 1.2.3: 0 = no room, and no commit */
     o = recbuf + HDR_LEN;
@@ -490,7 +523,9 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
     }
     o[n] = me->food; ow_w16(o + n + 1, me->tired);
     n += 5;
-    for (i = 0, nent = 0; i < DROP_MAX; i++) {
+    for (i = 0; i < DROP_MAX; i++) ndrop += sim->drop[i].k.count != 0;
+    ndrop = ndrop > ow_dsi_drops ? ow_dsi_drops * 3 / 4 : ow_dsi_drops;   /* 2.1: with too many, a DSi still gets room for what drops next */
+    for (i = 0, nent = 0; i < DROP_MAX && nent < ndrop; i++) {
         const Drop *d = &sim->drop[i];
         int ix;
         if (!d->k.count || (ix = name_ix(&t, d->k.item)) < 0) continue;
@@ -502,27 +537,28 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         nent++;
     }
     ow_w16(o + n - 24 * nent - 2, (uint32_t)nent);
-    ow_w16(o + n, sim->nticks);                         /* 0.5: blocks waiting to update */
+    ndrop = i;                                          /* 2.1: the ones from here on come at the end */
+    ow_w16(o + n, (uint32_t)nupd);                      /* 0.5: blocks waiting to update */
     n += 2;
-    for (i = 0; i < sim->nticks; i++, n += 11) {
+    for (i = 0; i < nupd; i++, n += 11) {
         const BlockTick *t = &sim->tick[i];
         ow_w32(o + n, (uint32_t)t->x); o[n + 4] = (uint8_t)t->y; ow_w32(o + n + 5, (uint32_t)t->z); ow_w16(o + n + 9, t->wait);
     }
     o[n] = me->bow_wait; ow_w16(o + n + 1, sim->spawner_wait);   /* 0.6: creatures and arrows in flight */
     n += 4;
-    for (i = 0, nent = 0; i < MOB_MAX; i++) if (sim->mob[i].health) { mob_pack(&sim->mob[i], o + n); n += MOB_BYTES; nent++; }
+    for (i = 0, nent = 0; i < MOB_MAX; i++) if (kept[i]) { mob_pack(&sim->mob[i], o + n); n += MOB_BYTES; nent++; }
     o[n - MOB_BYTES * nent - 1] = (uint8_t)nent;
     n++;
-    for (i = 0, nent = 0; i < ARROW_MAX; i++) if (sim->arrow[i].age) { arrow_pack(&sim->arrow[i], o + n); n += ARROW_BYTES; nent++; }
+    for (i = 0, nent = 0; i < ARROW_MAX && nent < ow_dsi_arrows; i++) if (sim->arrow[i].age) { arrow_pack(&sim->arrow[i], o + n); n += ARROW_BYTES; nent++; }
     o[n - ARROW_BYTES * nent - 1] = (uint8_t)nent;
     {                                                   /* 0.6.1: the kept creatures' extras in the same order, renumbered */
         uint8_t re[MOB_MAX];
         int k = 0;
-        for (i = 0; i < MOB_MAX; i++) re[i] = sim->mob[i].health ? (uint8_t)++k : 0;
+        for (i = 0; i < MOB_MAX; i++) re[i] = kept[i] ? (uint8_t)++k : 0;
         o[n++] = (uint8_t)k;
         for (i = 0; i < MOB_MAX; i++) {
             Mob t = sim->mob[i];
-            if (!t.health) continue;
+            if (!kept[i]) continue;
             t.ride = t.ride ? re[t.ride - 1] : 0;
             t.foe = t.foe ? re[t.foe - 1] : 0;
             mobx_pack(&t, o + n);
@@ -530,7 +566,8 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         }
         o[n] = me->riding ? re[me->riding - 1] : 0; o[n + 1] = me->last_hurt;   /* the pig being ridden; what last hurt */
         n += 3;
-        for (i = 0, nent = 0; i < FALL_MAX; i++) if (sim->fall[i].id) { fall_pack(&sim->fall[i], o + n); n += FALL_BYTES; nent++; }
+        for (i = 0, nent = 0; i < FALL_MAX && nent < ow_dsi_falling; i++) if (sim->fall[i].id) { fall_pack(&sim->fall[i], o + n); n += FALL_BYTES; nent++; }
+        nfall = i;                                      /* 2.1: the ones from here on come at the end */
         o[n - FALL_BYTES * nent - 1] = (uint8_t)nent;
         o[n] = me->portal; o[n + 1] = me->port_cool; o[n + 2] = me->port_build;   /* 0.7: a trip through a portal */
         n += 3;
@@ -543,16 +580,16 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         n += 2;
         ow_w16(o + n, me->burn);                       /* 0.9: the player burning; then the kept creatures' burning and */
         n += 2;                                         /* the kept primed TNT's fuses, in the orders written above */
-        for (i = 0; i < MOB_MAX; i++) if (sim->mob[i].health) { ow_w16(o + n, sim->mob_burn[i]); n += 2; }
-        for (i = 0; i < FALL_MAX; i++) if (sim->fall[i].id) o[n++] = sim->fall[i].fuse;
+        for (i = 0; i < MOB_MAX; i++) if (kept[i]) { ow_w16(o + n, sim->mob_burn[i]); n += 2; }
+        for (i = 0; i < nfall; i++) if (sim->fall[i].id) o[n++] = sim->fall[i].fuse;
         ow_w32(o + n, sim->rain_end); ow_w32(o + n + 4, sim->thunder_end);   /* 0.9: the weather's spells */
         o[n + 8] = sim->raining; o[n + 9] = sim->thundering;
         n += 10;
-        for (i = 0; i < FALL_MAX; i++)                  /* 0.9.3: the kept falling blocks' sideways speed, in the order above */
+        for (i = 0; i < nfall; i++)                     /* 0.9.3: the kept falling blocks' sideways speed, in the order above */
             if (sim->fall[i].id) { ow_w32(o + n, (uint32_t)sim->fall[i].vx); ow_w32(o + n + 4, (uint32_t)sim->fall[i].vz); n += 8; }
         o[n++] = sim->difficulty;                       /* 0.9.7: the difficulty, then the kept creatures' breath and falls */
         for (i = 0; i < MOB_MAX; i++)
-            if (sim->mob[i].health) { ow_w16(o + n, sim->mob_air[i]); ow_w32(o + n + 2, (uint32_t)sim->mob_fall[i]); n += 6; }
+            if (kept[i]) { ow_w16(o + n, sim->mob_air[i]); ow_w32(o + n + 2, (uint32_t)sim->mob_fall[i]); n += 6; }
         o[n] = sim->port_links; o[n + 1] = sim->port_link_next;   /* 1.1: portal pairs, then a trip under way */
         n += 2;
         for (i = 0; i < sim->port_links * 6; i++, n += 4) ow_w32(o + n, (uint32_t)sim->port_link[i / 6][i % 6]);
@@ -569,13 +606,13 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
             n += 2;
             for (i = 0; i < ENT_MAX; i++) if (sim->ent[i].kind) { o[n++] = (uint8_t)(sim->ent[i].y >> 8); ne++; }
             ow_w16(o + at, ne);
-            ow_w16(o + n, sim->nticks);
+            ow_w16(o + n, (uint32_t)nupd);
             n += 2;
-            for (i = 0; i < sim->nticks; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
+            for (i = 0; i < nupd; i++) o[n++] = (uint8_t)(sim->tick[i].y >> 8);
         }
         n += park_write(pk, o + n);                     /* 1.8.1: the creatures waiting far away */
         int nk = 0;
-        for (i = 0; i < MOB_MAX; i++) nk += sim->mob[i].health != 0;
+        for (i = 0; i < MOB_MAX; i++) nk += kept[i];
         o[n] = 'S'; o[n + 1] = 'L'; o[n + 2] = (uint8_t)(49 + nk);   /* 1.8.2: sleep, the campfire, the ambush; 1.8.3: effects, World settings;
                                                         * 1.8.4: the grave, then each kept creature's own slot */
         o[n + 3] = me->sleeping; o[n + 4] = me->spawn_fire; o[n + 5] = me->ambush;
@@ -586,10 +623,54 @@ static uint32_t pack_commit(const Save *s, const LevelRegion *lv, int nlv, const
         ow_w32(o + n + 23, (uint32_t)me->grave_x); ow_w32(o + n + 27, (uint32_t)me->grave_y); ow_w32(o + n + 31, (uint32_t)me->grave_z);
         ow_w32(o + n + 35, (uint32_t)me->stood_x); ow_w32(o + n + 39, (uint32_t)me->stood_y); ow_w32(o + n + 43, (uint32_t)me->stood_z);
         o[n + 47] = (uint8_t)nk;
-        for (i = 0, nk = 0; i < MOB_MAX; i++) if (sim->mob[i].health) o[n + 48 + nk++] = (uint8_t)i;
+        for (i = 0, nk = 0; i < MOB_MAX; i++) if (kept[i]) o[n + 48 + nk++] = (uint8_t)i;
         n += 48 + nk;
         ow_w32(o + n, me->sleep_from);                 /* 1.9.8 */
         n += 4;
+        {                                               /* 2.1: what the DSi's list has no room for */
+            uint32_t c = 0, at;
+            int j;
+            for (i = ndrop; i < DROP_MAX; i++) c += sim->drop[i].k.count != 0;
+            for (i = nfall; i < FALL_MAX; i++) c += sim->fall[i].id != 0;
+            if (more || c || nupd < sim->nticks) {
+                o[n] = 'M'; o[n + 1] = 'O';
+                n += 2;
+                at = n++;                               /* creatures: each with its slot, in the form they wait in */
+                for (i = 0, c = 0; i < MOB_MAX; i++) if (sim->mob[i].health && !kept[i]) {
+                    o[n] = (uint8_t)i;
+                    mob_park_pack(&sim->mob[i], sim->mob_burn[i], sim->mob_air[i], sim->mob_fall[i], sim->time, o + n + 1);
+                    n += 1 + PARK_BYTES; c++;
+                }
+                o[at] = (uint8_t)c;
+                at = n++;                               /* and who sits on and follows whom, by slot */
+                for (i = 0, c = 0; i < MOB_MAX; i++) if (sim->mob[i].health) {
+                    o[n] = (uint8_t)i; o[n + 1] = sim->mob[i].ride; o[n + 2] = sim->mob[i].foe;
+                    n += 3; c++;
+                }
+                o[at] = (uint8_t)c; o[n++] = me->riding;
+                at = n; n += 2;
+                for (i = ndrop, c = 0; i < DROP_MAX; i++) {
+                    const Drop *d = &sim->drop[i];
+                    if (!d->k.count || (j = name_ix(&t, d->k.item)) < 0) continue;
+                    ow_w32(o + n, (uint32_t)d->x); ow_w32(o + n + 4, (uint32_t)d->y); ow_w32(o + n + 8, (uint32_t)d->z); ow_w32(o + n + 12, (uint32_t)d->vy);
+                    ow_w16(o + n + 16, (uint32_t)j); o[n + 18] = d->k.count; ow_w16(o + n + 19, d->k.used); ow_w16(o + n + 21, d->age); o[n + 23] = d->wait;
+                    n += 24; c++;
+                }
+                ow_w16(o + at, c);
+                ow_w16(o + n, (uint32_t)(sim->nticks - nupd)); n += 2;
+                for (i = nupd; i < sim->nticks; i++, n += 12) {
+                    const BlockTick *u = &sim->tick[i];
+                    ow_w32(o + n, (uint32_t)u->x); ow_w32(o + n + 4, (uint32_t)u->z); ow_w16(o + n + 8, (uint16_t)u->y); ow_w16(o + n + 10, u->wait);
+                }
+                at = n++;
+                for (i = nfall, c = 0; i < FALL_MAX; i++) if (sim->fall[i].id) {
+                    fall_pack(&sim->fall[i], o + n); o[n + FALL_BYTES] = sim->fall[i].fuse;
+                    ow_w32(o + n + FALL_BYTES + 1, (uint32_t)sim->fall[i].vx); ow_w32(o + n + FALL_BYTES + 5, (uint32_t)sim->fall[i].vz);
+                    n += FALL_BYTES + 9; c++;
+                }
+                o[at] = (uint8_t)c;
+            }
+        }
     }
     return n;
 }
@@ -602,14 +683,14 @@ static void mob_slots(Sim *sim, const uint8_t *slot, int n)
     static Mob m[MOB_MAX];
     uint16_t burn[MOB_MAX], air[MOB_MAX];
     fx32 fall[MOB_MAX];
-    uint32_t used = 0;
+    uint8_t used[MOB_MAX] = { 0 };                      /* 2.1: was a bit each, for 32 */
     Person *me = &sim->who[0];
     int i, k = 0;
     for (i = 0; i < MOB_MAX && sim->mob[i].health; i++) k++;
     if (k != n || n > MOB_MAX) return;
     for (i = 0; i < n; i++) {
-        if (slot[i] >= MOB_MAX || (used >> slot[i] & 1) || (i && slot[i] <= slot[i - 1])) return;
-        used |= 1u << slot[i];
+        if (slot[i] >= MOB_MAX || used[slot[i]] || (i && slot[i] <= slot[i - 1])) return;
+        used[slot[i]] = 1;
     }
     memcpy(m, sim->mob, sizeof(m)); memcpy(burn, sim->mob_burn, sizeof(burn)); memcpy(air, sim->mob_air, sizeof(air)); memcpy(fall, sim->mob_fall, sizeof(fall));
     memset(sim->mob, 0, sizeof(sim->mob)); memset(sim->mob_burn, 0, sizeof(sim->mob_burn));
@@ -622,6 +703,82 @@ static void mob_slots(Sim *sim, const uint8_t *slot, int n)
         sim->mob_burn[slot[i]] = burn[i]; sim->mob_air[slot[i]] = air[i]; sim->mob_fall[slot[i]] = fall[i];
     }
     me->riding = me->riding && me->riding <= n ? (uint8_t)(slot[me->riding - 1] + 1) : 0;
+}
+
+/* 2.1: what pack_commit put past the DSi's list ("MO"): back in its own place where this machine has the room. Where it
+ * hasn't, animals and vehicles wait as if you had walked away from them, other things in Park.over, and a far monster is
+ * gone, as it would be if you left. A damaged end is left out; what was read before it stands */
+static void more_read(Save *s, Sim *sim, const uint8_t *q, const uint8_t *end, const int16_t *names, int nn)
+{
+    uint8_t rec[OVER_BYTES];
+    uint32_t i, n, k;
+    int slots = 1, fits = LIM(sim, creatures) + LIM(sim, vehicles) >= MOB_MAX;
+    if (end - q < 4 || q[0] != 'M' || q[1] != 'O') return;
+    n = q[2]; q += 3;
+    if ((uint32_t)(end - q) < n * (1 + PARK_BYTES) + 1) return;
+    for (i = 0; i < n; i++, q += 1 + PARK_BYTES) {
+        const uint8_t *b = q + 1;
+        if (b[29] >= MOB_KINDS || !b[30]) { slots = 0; continue; }
+        if (fits && q[0] < MOB_MAX && !sim->mob[q[0]].health) {
+            mob_park_unpack(&sim->mob[q[0]], &sim->mob_burn[q[0]], &sim->mob_air[q[0]], &sim->mob_fall[q[0]], b);
+        } else {
+            slots = 0;
+            if (!rules_monster(b[29])) park_add_bytes(&s->park, b);
+        }
+    }
+    n = *q++;
+    if ((uint32_t)(end - q) < n * 3 + 3) return;
+    if (slots && fits) {
+        for (i = 0; i < n; i++) if (q[i * 3] < MOB_MAX && sim->mob[q[i * 3]].health) {
+            Mob *m = &sim->mob[q[i * 3]];
+            m->ride = q[i * 3 + 1] <= MOB_MAX ? q[i * 3 + 1] : 0; m->foe = q[i * 3 + 2] <= MOB_MAX ? q[i * 3 + 2] : 0;
+        }
+        sim->who[0].riding = q[n * 3] <= MOB_MAX ? q[n * 3] : 0;
+    }
+    q += n * 3 + 1;
+    n = ow_r16(q); q += 2;
+    if ((uint32_t)(end - q) < n * 24 + 2) return;
+    for (i = 0, k = 0; i < n; i++, q += 24) {
+        int ix = (int)ow_r16(q + 16);
+        while (k < (uint32_t)LIM(sim, drops) && sim->drop[k].k.count) k++;
+        if (ix >= nn || names[ix] < 0 || !q[18]) continue;
+        if (k < (uint32_t)LIM(sim, drops)) {
+            Drop *d = &sim->drop[k];
+            d->x = (fx32)ow_r32(q); d->y = (fx32)ow_r32(q + 4); d->z = (fx32)ow_r32(q + 8); d->vy = (fx32)ow_r32(q + 12);
+            d->k.item = (item_t)names[ix]; d->k.count = q[18]; d->k.used = (uint16_t)ow_r16(q + 19);
+            d->age = (uint16_t)ow_r16(q + 21); d->wait = q[23];
+        } else {
+            memset(rec, 0, sizeof(rec));
+            rec[0] = OVER_DROP; memcpy(rec + 1, q, 16);
+            ow_w16(rec + 17, (uint32_t)names[ix]); rec[19] = q[18]; ow_w16(rec + 21, ow_r16(q + 19)); rec[23] = q[23]; ow_w16(rec + 24, ow_r16(q + 21));
+            park_add_over(&s->park, rec);
+        }
+    }
+    n = ow_r16(q); q += 2;
+    if ((uint32_t)(end - q) < n * 12 + 1) return;
+    for (i = 0; i < n; i++, q += 12) {
+        if (sim->nticks < LIM(sim, updates)) {
+            BlockTick *u = &sim->tick[sim->nticks++];
+            u->x = (int32_t)ow_r32(q); u->z = (int32_t)ow_r32(q + 4); u->y = (int16_t)ow_r16(q + 8); u->wait = (uint16_t)ow_r16(q + 10);
+        } else {
+            memset(rec, 0, sizeof(rec));
+            rec[0] = OVER_UPDATE; memcpy(rec + 1, q, 10);
+            park_add_over(&s->park, rec);
+        }
+    }
+    n = *q++;
+    if ((uint32_t)(end - q) < n * (FALL_BYTES + 9)) return;
+    for (i = 0, k = 0; i < n; i++, q += FALL_BYTES + 9) {
+        while (k < (uint32_t)LIM(sim, falling) && sim->fall[k].id) k++;
+        if (k < (uint32_t)LIM(sim, falling)) {
+            fall_unpack(&sim->fall[k], q);
+            sim->fall[k].fuse = q[FALL_BYTES]; sim->fall[k].vx = (fx32)ow_r32(q + FALL_BYTES + 1); sim->fall[k].vz = (fx32)ow_r32(q + FALL_BYTES + 5);
+        } else {
+            memset(rec, 0, sizeof(rec));
+            rec[0] = OVER_FALL; memcpy(rec + 1, q, FALL_BYTES + 9);
+            park_add_over(&s->park, rec);
+        }
+    }
 }
 
 /* reads slots into k (count entries); 0 = damaged */
@@ -853,7 +1010,10 @@ static int parse_commit(Save *s, const uint8_t *p, uint32_t len, int v2)
                                                                                 me->stood_x = (int32_t)ow_r32(q3 + 32); me->stood_y = (int32_t)ow_r32(q3 + 36); me->stood_z = (int32_t)ow_r32(q3 + 40);
                                                                             }
                                                                             if (p[pq + pn + 2] >= 45 && p[pq + pn + 2] >= 45 + q3[44]) mob_slots(sim, q3 + 45, q3[44]);   /* 1.8.4 */
-                                                                            if (p[pq + pn + 2] >= 49 && p[pq + pn + 2] == 49 + q3[44]) me->sleep_from = ow_r32(q3 + 45 + q3[44]);   /* 1.9.8 */
+                                                                            if (p[pq + pn + 2] >= 49 && p[pq + pn + 2] == 49 + q3[44]) {
+                                                                                me->sleep_from = ow_r32(q3 + 45 + q3[44]);   /* 1.9.8 */
+                                                                                more_read(s, sim, q3 + 49 + q3[44], p + len, names, (int)nn);   /* 2.1 */
+                                                                            }
                                                                         }
                                                                     }
                                                                 }

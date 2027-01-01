@@ -711,6 +711,7 @@ static void test_sound091(void)
     }
     while (world_stream(w, 1)) { }
     sim_init(&s, 0);
+    s.machine = OW_DSI;                                     /* 2.1: this world is too small for a PC's living land */
     s.time = 1000;
     s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     memset(&in, 0, sizeof(in));
@@ -762,7 +763,7 @@ static void test_sound091(void)
     CHECK(n == 1 && arg >> 5 == INSTR_BASS && (arg & 31) == 2 && !strcmp(sound_fx_name(sound_fx_of(SND_NOTE, arg)), "bass"));
     /* sounds are not part of the game state: the scripted run still gives the old digest */
     world_init(d, dm, 1, 60);
-    CHECK(sim_selftest(d) == 0x691A7E23u);   /* 1.9.8: was D4177FCF, plain items start at 1024, health and damage count to 100 and new ores moved state ids. 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
+    CHECK(sim_selftest(d) == 0x6746CFADu);   /* 1.9.8: was D4177FCF, plain items start at 1024, health and damage count to 100 and new ores moved state ids. 1.8.4: was 1EADDABA, the grave moved state ids and no monster comes in view. 1.8.2: was 6B2F6940, the campfire moved state ids. 1.7.4: was 0367B9B1, new state ids. 1.7.3: was 48F49275, new state ids. 1.6.3: was 55FF4030, new state ids. 1.5: was 4208B6E8 (1.4.1), new state ids. 1.4.1: was 06EEEA0A (1.4), 722D02C0 (1.3); new state ids */   /* 1.3: was 85BD1238; the 27 new blocks moved the non-default state ids (the
                                                * same run with 1.2.5's drops gives this too). 0.9.7: was 8C161A52; the huge mushroom blocks moved the non-default state ids
                                                * (that alone gives this; the 0.9.7 rules change nothing in the run). 0.9.3: was
                                                * 955D3B09; the locked chest moved them */
@@ -980,7 +981,7 @@ static void test_moving198(void)
         for (dy = 101; dy < 110; dy++) world_set(w, dx, dy, dz, 0);
     }
     while (world_stream(w, 1)) { }
-    sim_init(&s, 0);
+    sim_init(&s, 0); s.machine = OW_DSI;   /* 2.1: a small world */
     s.time = 6000;
     s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(2) + 2048; s.who[0].fall_top = s.who[0].pl.y;
     move_reset(); hand_reset();

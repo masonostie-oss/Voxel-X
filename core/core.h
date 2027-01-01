@@ -483,10 +483,15 @@ typedef struct {
     uint64_t *away; uint32_t *away_t; uint32_t away_n, away_cap;   /* 1.8.2: columns with growing things, and the world time they
                                                                       * left the land the game runs (sorted by column) */
     int32_t  last_cx, last_cz; uint8_t last_on;                    /* 1.8.2: last tick's 3 x 3 (not saved or packed) */
+    uint8_t  *over; uint32_t over_n, over_cap;                     /* 2.1: dropped items, falling blocks and block changes a bigger
+                                                                      * machine had and this one has no room for, OVER_BYTES each */
     uint8_t  *ent; uint32_t ent_n, ent_cap;                        /* 1.9: chests, furnaces, signs and the rest far from the
                                                                       * player, PARK_ENT_BYTES each (see ents_tick in core/sim.c) */
 } Park;
 #define PARK_ENT_BYTES (16 + CHEST_N * 6 + 1 + 4)   /* 1.9: as Sim's packed form, its height's high byte, the world time it left */
+#define OVER_BYTES 32                 /* 2.1: an OVER_ kind, then its bytes (sim.c, over_tick) */
+enum { OVER_DROP = 1, OVER_UPDATE, OVER_FALL, OVER_KINDS };
+int  park_add_over(Park *p, const uint8_t *rec);
 int  park_add_ent(Park *p, const uint8_t *rec);
 int  park_set_away(Park *p, uint64_t key, uint32_t t);
 int  park_take_away(Park *p, uint64_t key, uint32_t *t);         /* 1 if it was away: t, and it is no longer */
@@ -1327,17 +1332,22 @@ uint32_t sim_scripted(World *w, const char *record_to);   /* the same run, optio
 Slot    *sim_slot(Sim *s, Person *me, int slot);  /* inventory or open container slot, NULL if none */
 BlockEnt *sim_ent(Sim *s, int32_t x, int32_t y, int32_t z);
 /* the whole Sim as fixed-size little-endian bytes, the same on every platform (replay start state) */
-#define SIM_PACK_BYTES (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + DROP_MAX * 24 + 2 + TICK_MAX * 11 \
-                        + 3 + MOB_MAX * 39 + ARROW_MAX * 28 \
-                        + MOB_MAX * 14 + 2 + FALL_MAX * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2 \
-                        + 2 + MOB_MAX * 2 + FALL_MAX + 20 + FALL_MAX * 8 \
+#define SIM_PACK_OF(mobs, drops, ticks, arrows, falls) \
+                       (29 + INV_N * 6 + 1 + 68 + ENT_MAX * (16 + CHEST_N * 6) + 3 + (drops) * 24 + 2 + (ticks) * 11 \
+                        + 3 + (mobs) * 39 + (arrows) * 28 \
+                        + (mobs) * 14 + 2 + (falls) * 18 + 3 + ARMOR_N * 6 + 1 + 13 + 2 \
+                        + 2 + (mobs) * 2 + (falls) + 20 + (falls) * 8 \
                         + 1 + RS_BURN_MAX * 13 \
-                        + 1 + MOB_MAX * 6 \
+                        + 1 + (mobs) * 6 \
                         + 2 + PORT_LINK_MAX * 24 + 13 \
                         + 2 + PLAYERS_MAX * (4 + PLAYER_NAME_MAX) \
-                        + ENT_MAX + TICK_MAX + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8 + 25 + 4)   /* 1.8.4: the grave, where you last stood. 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+                        + ENT_MAX + (ticks) + RS_BURN_MAX + 1 + 1 + 5 + 6 + 8 + 25 + 4)   /* 1.8.4: the grave, where you last stood. 1.8.3: effects, World settings. 1.8.2: sleep, the campfire, the ambush. 1.7.6: frost */   /* 1.2.2: the high bytes of heights. 1.2: portal ratio, players list. 1.1: portal pairs. 0.9.7: difficulty, creatures' breath and falls. 0.6: see MOB_BYTES, ARROW_BYTES; 0.6.1 MOBX_BYTES, FALL_BYTES; 0.7 portal; 0.7.1 armor; 0.8 the bed; 0.8.3 map_next; 0.9 burning, fuses, weather; 0.9.3 falls' vx, vz, torch burnout */
+/* 2.1: as long as the list the run plays by (Sim.machine) needs; SIM_PACK_BYTES is room for any of them */
+#define SIM_PACK_BYTES SIM_PACK_OF(MOB_MAX, DROP_MAX, TICK_MAX, ARROW_MAX, FALL_MAX)
+size_t sim_pack_bytes(int machine);
 void sim_pack(const Sim *s, uint8_t *o);
-void sim_unpack(Sim *s, const uint8_t *o);
+void sim_unpack(Sim *s, const uint8_t *o);                     /* made by sim_machine's list */
+void sim_unpack_as(Sim *s, const uint8_t *o, int machine);
 int      can_reach_table(const Person *me);
 item_t   sim_held(const Person *me);      /* item in the selected hotbar slot */
 item_t   sim_held_tool(const Person *me); /* 1.6.4: the same, or 0 (a bare hand) for a worn-out tool */

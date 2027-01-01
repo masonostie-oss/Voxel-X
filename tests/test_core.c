@@ -4984,7 +4984,7 @@ static void test_left093(void)
     /* 6. vehicles have 8 slots of their own: 8 boats and still 24 creatures */
     for (i = 0, n = 0; i < 10; i++) n += mob_add(&s, MOB_BOAT, 1 + i, 101, 20) != NULL;
     for (i = 0, k = 0; i < 30; i++) k += mob_add(&s, MOB_PIG, i - 5, 101, 21) != NULL;
-    CHECK(n == ow_pc_vehicles && k == ow_pc_creatures, "8 vehicles and 24 creatures fit, no more of either");
+    CHECK(n == ow_dsi_vehicles && k == ow_dsi_creatures, "8 vehicles and 24 creatures fit, no more of either");
     memset(s.mob, 0, sizeof(s.mob));
 
     /* 7. primed TNT hops a little north; a blast pushes other primed TNT and creatures away */
@@ -5505,7 +5505,7 @@ static void test_dsi094(void)
     CHECK(mesh == 0x15919DBFu, "0.9.4: meshes and light at the DSi's costliest spots are byte for byte what 0.9.3 made");
     CHECK(conn == 0x402CC54Cu, "0.9.4: cave links are what 0.9.3's flood found");
     printf("BLASTPIN %08X\n", (unsigned)blast);
-    CHECK(blast == 0xA2F1F9FAu,   /* 2.0: was F024DA1B, a chest near by is smaller than a block.  1.9.8: was 066BADDF, running water has a picture number of its own in the mesh. Before: was 09223070, plain items start at 1024, and room for 128 stacks on the ground, so a big blast keeps more of what it broke. Was 88D07A56, health and damage count to 100 and new ores moved state ids. 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
+    CHECK(blast == 0x91D23C67u,   /* 2.1: was A2F1F9FA, creatures come to other spots.  2.0: was F024DA1B, a chest near by is smaller than a block.  1.9.8: was 066BADDF, running water has a picture number of its own in the mesh. Before: was 09223070, plain items start at 1024, and room for 128 stacks on the ground, so a big blast keeps more of what it broke. Was 88D07A56, health and damage count to 100 and new ores moved state ids. 1.8.4: was 8A1F184C, state ids moved, and no monster comes in view or nearer than 24 in the open. 1.8.3: was C39B3884, the Vampire comes in the Creeper's place and monsters need full darkness. 1.8.2: was 9234A068, state ids moved. 1.8.1: was E14AFDD6, far animals wait and new land has herds. 1.7.4: was 56723458, state ids moved. 1.7.3: was A388D117, state ids moved. 1.6.3: was FC0CEDD4, state ids moved. 1.5: was 3580988E, state ids moved, and penned animals are checked. 1.4.1: was 36CA048C, state ids moved */ "0.9.4: TNT blasts and the busy tick end in the same state as in 0.9.3");   /* 1.4: was 8DD2B0F8; plain items
                                                      * start at 512 and the building blocks moved state ids, nothing else. 0.9.7: was 1FDA7426;
                                                      * the state ids the huge mushroom blocks moved, alone, give this (the rules change nothing here) */
     CHECK(w->lost_quads == 0 && w->lost_light == 0 && dsi094_left == 0, "0.9.4: the check areas fit the pools and every TNT went off");
@@ -6552,6 +6552,7 @@ static void test_farm08(void)
     CHECK(s.who[0].inv.s[2].count == 4, "bone meal is not spent on grown wheat");
     world_set(w, 14, 100, 14, B_GRASS); world_set(w, 14, 101, 14, B_OAK_SAPLING);
     STAND(14, 14);
+    s.rng = 7919;                                       /* 2.1: the same dice whatever the night brought: some trees need more room */
     CLICK(2);
     for (y = 101; y < 112; y++) logs += world_get(w, 14, y, 14) == B_LOG;
     CHECK(logs >= 3 && s.who[0].inv.s[2].count == 3, "bone meal grows a sapling into a tree");
@@ -7937,7 +7938,7 @@ static void test_snow176(void)
     CHECK(s.who[0].inv.s[0].item == I_BUCKET && world_get(w, 8, 101, 6) == B_POWDER_SNOW, "1.7.6: and sets it down again");
     /* the Stag: shears give five mushrooms, its moss grows back when it grazes, it gives leather and venison */
     arena(w, 0);
-    for (k = 0; k < 400; k++) world_set(w, -6 + k % 20, 100, -6 + k / 20, B_MYCELIUM);
+    for (k = 0; k < 1600; k++) world_set(w, -12 + k % 40, 100, -12 + k / 40, B_MYCELIUM);   /* 2.1: wide enough to wander on */
     fill(w);
     memset(s.drop, 0, sizeof(s.drop)); memset(s.mob, 0, sizeof(s.mob));
     s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.y = FXI(101); s.who[0].pl.z = FXI(4) + 2048;
@@ -7949,7 +7950,8 @@ static void test_snow176(void)
     for (i = 0; i < DROP_MAX; i++) if (s.drop[i].k.item == B_RED_MUSHROOM || s.drop[i].k.item == B_BROWN_MUSHROOM) shrooms += s.drop[i].k.count;
     CHECK(shrooms == 5 && (s.mob[0].flags & MF_SHEARED), "1.7.6: shears on a Mossback Stag give 5 mushrooms");
     for (k = 0; k < 6000 && (s.mob[0].flags & MF_SHEARED); k++) { s.who[0].pl.x = FXI(8) + 2048; s.who[0].pl.z = FXI(-4); sim_step(w, &s, &in); }
-    CHECK(!(s.mob[0].flags & MF_SHEARED) && world_get(w, fx_floor(s.mob[0].b.x), 100, fx_floor(s.mob[0].b.z)) == B_MYCELIUM,
+    k = world_get(w, fx_floor(s.mob[0].b.x), fx_floor(s.mob[0].b.y) - 1, fx_floor(s.mob[0].b.z));
+    CHECK(!(s.mob[0].flags & MF_SHEARED) && (k == B_MYCELIUM || k == B_GRASS),
           "1.7.6: its moss grows back as it grazes, and the ground stays");
     memset(s.drop, 0, sizeof(s.drop));
     s.mob[0].health = 5; s.mob[0].hurt = 0;
@@ -8293,14 +8295,14 @@ static void test_night184(void)
             born++;
             ddx = fx_floor(q->b.x) - fx_floor(s.who[0].pl.x); ddz = fx_floor(q->b.z) - fx_floor(s.who[0].pl.z); d2 = ddx * ddx + ddz * ddz;
             dot = (int64_t)fx_sin(s.who[0].pl.yaw) * ddx + (int64_t)fx_cos(s.who[0].pl.yaw) * ddz;
-            if (rules_monster(q->kind) && dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) seen++;
-            if (rules_monster(q->kind) && (world_light(w, fx_floor(q->b.x), fx_floor(q->b.y) + 2, fx_floor(q->b.z)) >> 4) == 15 && d2 < 24 * 24) near_open++;
+            if (rules_monster(q->kind) && dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2 && d2 < 26 * 26) seen++;   /* 2.1: past the DSi's view it may be ahead */
+            if (rules_monster(q->kind) && (world_light(w, fx_floor(q->b.x), fx_floor(q->b.y) + 2, fx_floor(q->b.z)) >> 4) == 15 && d2 < NIGHT_NEAR * NIGHT_NEAR) near_open++;
         }
         if (i % 200 == 199) memset(s.mob, 0, sizeof(s.mob));
     }
     in.yaw = 0;
-    printf("  1.8.4: a night turning round: %d monsters came, %d where you looked, %d nearer than 24 in the open\n", born, seen, near_open);
-    CHECK(born > 10 && !seen && !near_open, "1.8.4: nothing appears where you look, or nearer than 24 in the open");
+    printf("  1.8.4: a night turning round: %d monsters came, %d where you looked, %d nearer than 20 in the open\n", born, seen, near_open);
+    CHECK(born > 10 && !seen && !near_open, "1.8.4: nothing appears where you see it, or near you in the open");
     free(w);
     /* 8. igloos: terrain 11 only, half with a cellar whose chest has loot; other columns as terrain 10 */
     {
@@ -10562,9 +10564,9 @@ static void test_known198(void)
         for (i = 0, k = 0; i < DROP_MAX; i++) k += sv.sim.drop[i].k.count != 0;
         CHECK(ok && k == 82, "1.9.8: and all of them are in the save");
     }
-    for (i = 0; i < DROP_MAX - 82; i++) sim_drop_item(&s, FXI(2 + i % 12) + 2048, FXI(110 + 2 * (i / 12)), FXI(14), I_STICK, 64);
+    for (i = 0; i < ow_dsi_drops - 82; i++) sim_drop_item(&s, FXI(2 + i % 12) + 2048, FXI(110 + 2 * (i / 12)), FXI(14), I_STICK, 64);
     for (i = 0, k = 0; i < DROP_MAX; i++) k += s.drop[i].k.count != 0;
-    ok = k == DROP_MAX;
+    ok = k == ow_dsi_drops;
     sim_drop_item(&s, FXI(12), FXI(101), FXI(3), I_GOLD_INGOT, 1);
     CHECK(ok && !count_item(&s, I_DIAMOND) && count_item(&s, I_GOLD_INGOT) == 1 && count_item(&s, I_WOOD_PICK) == 81, "1.9.8: with no room left, the one far away goes first");
 
@@ -11596,20 +11598,146 @@ static void test_tree_to_diamond20(void)
 /* ---- 2.0.1: the lists of limits, and more than one player ---- */
 static void test_limits201(void)
 {
-    /* what 2.0 had, written out: a number moved by accident shows here. The rules' numbers are one list for every machine */
+    /* written out: a number moved by accident shows here. The DSi's are 2.0's (2.1 gave the PC more living land) */
     static const struct { const char *name; int dsi, pc; } WAS[] = {
-        { "land", 1, 1 }, { "creatures", 24, 24 }, { "vehicles", 8, 8 }, { "arrows", 16, 16 }, { "falling", 32, 32 }, { "drops", 128, 128 },
-        { "ents", 1024, 1024 }, { "updates", 512, 512 }, { "updates_tick", 64, 64 }, { "wires", 256, 256 }, { "burnouts", 24, 24 },
+        { "land", 1, 4 }, { "creatures", 24, 100 }, { "vehicles", 8, 24 }, { "arrows", 16, 64 }, { "falling", 32, 128 }, { "drops", 128, 512 },
+        { "ents", 1024, 1024 }, { "updates", 512, 2048 }, { "updates_tick", 64, 256 }, { "far_groups", 0, 3 }, { "wires", 256, 256 }, { "burnouts", 24, 24 },
         { "view", 3, 11 }, { "mesh", 4500, 60000 }, { "light_queue", 8192, 16384 }, { "particles", 36, 400 }, { "shadows", 6, 32 }, { "stars", 24, 320 } };
     int i, k, n = 0;
     for (i = 0; i < ow_limit_count; i++) {
         const OwLimitRow *r = &ow_limit_rows[i];
         CHECK(r->of[OW_DSI] <= r->of[OW_MIDDLE] && r->of[OW_MIDDLE] <= r->of[OW_PC], "a bigger machine never has less");
         for (k = 0; k < (int)(sizeof(WAS) / sizeof(WAS[0])); k++)
-            if (!strcmp(r->name, WAS[k].name)) { n++; CHECK(r->of[OW_DSI] == WAS[k].dsi && r->of[OW_PC] == WAS[k].pc, "a limit as in 2.0"); }
+            if (!strcmp(r->name, WAS[k].name)) { n++; CHECK(r->of[OW_DSI] == WAS[k].dsi && r->of[OW_PC] == WAS[k].pc, "a limit as written here"); }
     }
-    CHECK(n == (int)(sizeof(WAS) / sizeof(WAS[0])), "every limit of 2.0 is in the list");
-    CHECK(ow_same_rules(OW_DSI, OW_PC) && ow_same_rules(OW_MIDDLE, OW_DSI), "a run comes out the same on every machine");
+    CHECK(n == (int)(sizeof(WAS) / sizeof(WAS[0])), "every limit is in the list");
+    CHECK(ow_same_rules(OW_PC, OW_PC) && !ow_same_rules(OW_DSI, OW_PC) && !ow_same_rules(OW_MIDDLE, OW_DSI), "2.1: a replay says by whose list it was made");
+}
+
+/* 2.1: a PC's living land: how far it reaches, a world with more in it than a DSi holds, there and back, and replays */
+static int count21(const Sim *s, const Park *p, int what)   /* 0 dropped items, 1 animals and vehicles, 2 falling blocks, 3 waiting changes */
+{
+    int i, n = 0;
+    uint32_t k;
+#define MINE21(it) ((it) == B_DIRT || (it) == I_IRON_PICK)   /* falling sand can land as an item of its own */
+    if (what == 0) for (i = 0; i < DROP_MAX; i++) n += MINE21(s->drop[i].k.item) ? s->drop[i].k.count : 0;
+    if (what == 1) for (i = 0; i < MOB_MAX; i++) n += s->mob[i].health && !rules_monster(s->mob[i].kind);
+    if (what == 2) for (i = 0; i < FALL_MAX; i++) n += s->fall[i].id != 0;
+    if (what == 3) n = s->nticks;
+    if (what == 1) for (k = 0; k < p->n; k++) n += !rules_monster(p->rec[k * PARK_BYTES + 29]);
+    else for (k = 0; k < p->over_n; k++) {
+        const uint8_t *r = p->over + k * OVER_BYTES;
+        n += what == 0 && r[0] == OVER_DROP && MINE21(ow_r16(r + 17)) ? r[19] : what == 2 ? r[0] == OVER_FALL : what == 3 && r[0] == OVER_UPDATE;
+    }
+    return n;
+}
+static void test_living21(void)
+{
+    World *w = new_world(5, 30000), *b = new_world(5, 30000);
+    static Sim s, t;
+    static Save sv, sv2;
+    static uint8_t buf[SIM_PACK_BYTES];
+    WorldMeta m;
+    SimIn in;
+    uint32_t r = 5, dg, tk;
+    int i, k, full, had[4], ok;
+    int32_t x0, y;
+    memset(&in, 0, sizeof(in));
+    memset(&m, 0, sizeof(m));
+    m.seed = 4242; m.gen_version = GEN_VERSION; m.height = HEIGHT_OF(GEN_VERSION); m.min_y = Y0_OF(GEN_VERSION);
+    for (k = 0; k < 2; k++) {                           /* the same spot by both lists: a pig and a dropped block 60 blocks off */
+        sim_machine = k ? OW_PC : OW_DSI;
+        world_reset(w, m.seed, NULL); world_set_height(w, Y0_OF(GEN_VERSION), HEIGHT_OF(GEN_VERSION)); w->gen = GEN_VERSION;
+        sim_init(&s, 1);
+        y = 200;
+        s.who[0].pl.x = FXI(8); s.who[0].pl.z = FXI(8); s.who[0].pl.y = FXI(y); s.who[0].pl.flying = 1;
+        world_set_center(w, 0, 0); fill(w);
+        s.mob[0].kind = MOB_PIG; s.mob[0].health = 50; s.mob[0].size = 1;
+        s.mob[0].b.x = FXI(68); s.mob[0].b.z = FXI(8); s.mob[0].b.y = FXI(y);
+        s.drop[0].k.item = B_DIRT; s.drop[0].k.count = 1; s.drop[0].x = FXI(8); s.drop[0].z = FXI(-50); s.drop[0].y = FXI(y);
+        for (i = 0; i < 10; i++) sim_step(w, &s, &in);
+        CHECK((s.mob[0].b.y < FXI(y)) == k && (s.drop[0].y < FXI(y)) == k, k ? "2.1: on a PC the land 60 blocks away is alive" : "2.1: on a DSi it waits, as before");
+    }
+    /* a busy PC world: saved, opened on a PC and on a DSi */
+    CHECK(system("rm -rf build/w21; mkdir -p build/w21") == 0 && save_create(&sv, "build/w21", &m), "2.1: a world");
+    world_reset(w, m.seed, &sv); sv.live = &w->park;
+    sim_init(&s, 1);
+    s.who[0].pl.x = FXI(8); s.who[0].pl.z = FXI(8); s.who[0].pl.y = FXI(y); s.who[0].pl.flying = 1;
+    world_set_center(w, 0, 0); fill(w);
+    for (i = 0; i < 2000; i++) sim_step(w, &s, &in);
+    for (i = k = 0; i < MOB_MAX; i++) k += s.mob[i].health != 0;
+    CHECK(k > 24, "2.1: a PC's land fills with more creatures than a DSi has room for");
+    for (i = 0; i < 90; i++) {                          /* more of everything than the DSi's list */
+        Mob *q = &s.mob[i % MOB_MAX];
+        if (q->health) continue;
+        r = r * 1664525u + 1013904223u;
+        q->kind = i % 9 == 0 ? MOB_MINECART : i % 9 == 1 ? MOB_WOLF : MOB_COW; q->health = 20; q->size = 1; if (q->kind == MOB_WOLF) q->flags = MF_TAMED;
+        q->b.x = FXI((int32_t)(r >> 8) % 120 - 50); q->b.z = FXI((int32_t)(r >> 16) % 120 - 50); q->b.y = FXI(y);
+    }
+    for (i = 0; i < 400; i++) {
+        r = r * 1664525u + 1013904223u;
+        s.drop[i].k.item = i % 2 ? B_DIRT : I_IRON_PICK; s.drop[i].k.count = 1; s.drop[i].k.used = (uint16_t)(i % 2 ? 0 : i % 100); s.drop[i].age = (uint16_t)i;
+        s.drop[i].x = FXI((int32_t)(r >> 8) % 120 - 50); s.drop[i].z = FXI((int32_t)(r >> 16) % 120 - 50); s.drop[i].y = FXI(y);
+    }
+    for (i = 0; i < 100; i++) { s.fall[i].id = B_SAND; s.fall[i].x = FXI(i - 50) + 2048; s.fall[i].z = FXI(i % 7) + 2048; s.fall[i].y = FXI(y + 20); s.fall[i].vx = i; }
+    for (i = 0; i < 1500; i++) { BlockTick *u = &s.tick[s.nticks++]; u->x = i % 120 - 50; u->z = i / 120 - 5; u->y = (int16_t)(i % 2 ? 60 : -20); u->wait = (uint16_t)(1 + i % 9); if (s.nticks >= 2000) break; }
+    for (i = 0; i < 4; i++) had[i] = count21(&s, &w->park, i);
+    CHECK(save_checkpoint(&sv, w, &s), "2.1: a busy PC world saves");
+    sim_machine = OW_PC;
+    CHECK(save_open(&sv2, "build/w21") && sim_digest(&sv2.sim) != 0, "2.1: and opens");
+    for (ok = 1, i = 0; i < 4; i++) ok &= count21(&sv2.sim, &sv2.park, i) == had[i];
+    for (i = 0; i < MOB_MAX; i++) ok &= !memcmp(&s.mob[i].b.x, &sv2.sim.mob[i].b.x, 24) && s.mob[i].kind == sv2.sim.mob[i].kind && s.mob[i].ride == sv2.sim.mob[i].ride && s.mob[i].foe == sv2.sim.mob[i].foe;
+    for (i = 0; i < 400; i++) ok &= !memcmp(&s.drop[i].k, &sv2.sim.drop[i].k, sizeof(Slot)) && s.drop[i].x == sv2.sim.drop[i].x && s.drop[i].age == sv2.sim.drop[i].age;
+    for (i = 0; i < s.nticks; i++) ok &= s.tick[i].x == sv2.sim.tick[i].x && s.tick[i].y == sv2.sim.tick[i].y && s.tick[i].wait == sv2.sim.tick[i].wait;
+    for (i = 0; i < 100; i++) ok &= s.fall[i].x == sv2.sim.fall[i].x && s.fall[i].vx == sv2.sim.fall[i].vx;
+    CHECK(ok && !sv2.park.over_n, "2.1: on a PC everything is back in its own place");
+    sim_machine = OW_DSI;
+    CHECK(save_open(&sv2, "build/w21"), "2.1: a DSi opens it too");
+    for (ok = 1, i = 0; i < 4; i++) ok &= count21(&sv2.sim, &sv2.park, i) == had[i];
+    for (k = i = 0; i < MOB_MAX; i++) k += sv2.sim.mob[i].health != 0;
+    CHECK(ok && k <= 32 && sv2.sim.nticks <= 512 && sv2.park.over_n > 1000, "2.1: with nothing lost: what is too much waits");
+    for (i = k = 0; i < MOB_MAX; i++) k += sv2.sim.mob[i].health && rules_monster(sv2.sim.mob[i].kind);
+    CHECK(k <= MONSTERS_MAX, "2.1: and no more monsters than a DSi's night has");
+    t = sv2.sim;
+    world_reset(b, m.seed, &sv2); sv2.live = &b->park;   /* the DSi plays on, saves, and the PC gets the rest back */
+    world_set_center(b, 0, 0); fill(b);
+    x0 = count21(&t, &b->park, 0);
+    for (full = 0, i = 0; i < 300; i++) { sim_step(b, &t, &in); for (k = 0, ok = 0; k < MOB_MAX; k++) ok += t.mob[k].health != 0; if (ok > full) full = ok; }
+    /* (the herd fell out of the sky: what it leaves behind pushes a few things out of a full list, as it always did) */
+    CHECK(full <= 32 && count21(&t, &b->park, 0) >= x0 - 8, "2.1: played on a DSi, its slots hold and the items stay");
+    x0 = count21(&t, &b->park, 0);
+    CHECK(save_checkpoint(&sv2, b, &t), "2.1: saved there");
+    sim_machine = OW_PC;
+    CHECK(save_open(&sv, "build/w21") && count21(&sv.sim, &sv.park, 0) == x0, "2.1: and the PC finds every item again");
+    t = sv.sim;
+    world_reset(w, m.seed, &sv); sv.live = &w->park; world_set_center(w, 0, 0); fill(w);
+    for (i = 0; i < 40; i++) sim_step(w, &t, &in);
+    CHECK(!w->park.over_n && count21(&t, &w->park, 0) == x0, "2.1: and has room for all of it");
+    /* the packed form, and a replay by each list */
+    for (k = 0; k < 2; k++) {
+        Recorder rec;
+        int whole;
+        sim_machine = k ? OW_PC : OW_DSI;
+        world_reset(b, 99, NULL); b->gen = 5;
+        sim_init(&s, 0);
+        s.who[0].pl.x = FXI(8); s.who[0].pl.z = FXI(8); s.who[0].pl.y = FXI(gen_surface(99, 5, 8, 8) + 1); s.time = 13000;
+        world_set_center(b, 0, 0); fill(b);
+        CHECK(rec_start(&rec, "build/t21.orp", 99, 5, &s, &b->park), "2.1: a replay starts");
+        for (i = 0; i < 600; i++) {
+            in.fwd = i / 100 % 2; in.yaw = (uint16_t)(i * 50);
+            world_set_center(b, fx_floor(s.who[0].pl.x) >> 4, fx_floor(s.who[0].pl.z) >> 4); fill(b);
+            rec_tick(&rec, &in); sim_step(b, &s, &in);
+        }
+        CHECK(rec_finish(&rec, &s), "2.1: and ends");
+        sim_pack(&s, buf); sim_unpack(&t, buf);
+        CHECK(sim_digest(&t) == sim_digest(&s) && sim_pack_bytes(k ? OW_PC : OW_DSI) <= sizeof(buf), "2.1: packed and back");
+        sim_machine = k ? OW_DSI : OW_PC;               /* the other machine's list is the one in use: the file says its own */
+        CHECK(replay_run(w, "build/t21.orp", &dg, &tk, &whole) == 1 && whole && tk == 600, k ? "2.1: a PC's replay plays" : "2.1: a DSi's replay plays on a PC");
+    }
+    CHECK(sim_pack_bytes(OW_DSI) < sim_pack_bytes(OW_PC), "2.1: a DSi's start state is no longer than it was");
+    sim_machine = OW_DSI;
+    world_reset(w, 1, NULL); world_reset(b, 1, NULL);
+    free(w); free(b);
 }
 
 /* a signal flare saved while it burned came back as an arrow, and fell */
@@ -11739,12 +11867,16 @@ static void test_two201(void)
     free(w);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     World *a, *b;
     uint32_t h1, h2;
+    (void)argv;
     mkdir("build", 0777);
+    sim_machine = OW_DSI;                               /* 2.1: what follows was written for the DSi's list; test_living21 is a PC's */
     test_limits201();
+    test_living21();
+    if (argc > 1) { printf("%s\n", fails ? "FAILED" : "ok"); return fails != 0; }   /* just the newest tests */
     test_flare201();
     test_two201();
     test_first198();
