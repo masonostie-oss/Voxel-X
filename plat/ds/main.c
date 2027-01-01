@@ -643,6 +643,7 @@ static void draw_mobs(const Scene *sc, int *budget)
         glRotateYi(m->b.yaw / 2);
         if (scale > 1) glScalef32(inttof32(scale), inttof32(scale), inttof32(scale));   /* big slimes */
         detail = *budget >= 160 && near_eye_n(sc, m->b.x, m->b.z, 8);   /* 0.9.6: eyes, ears and spots only up close, with polygons to spare */
+        { int again; for (again = 0; again < 8; again++) skin_draw(m, sc->poses ? &sc->poses[i] : NULL, l, detail); }   /* TRIAL: creatures drawn nine times, outside the budget */
         if ((drawn = skin_draw(m, sc->poses ? &sc->poses[i] : NULL, l, detail)) != 0) { glPopMatrix(1); *budget -= drawn; continue; }   /* 1.9.8 */
         glBegin(GL_QUADS);
         for (j = 0; j < n; j++) {

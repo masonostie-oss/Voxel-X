@@ -94,7 +94,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      BRANCH: ${{ github.head_ref || github.ref_name }}
+      BRANCH: dsi-check
       BASE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before || 'main' }}
       STUDIO: https://github.com/masonostie-oss/Studio-X
     steps:
