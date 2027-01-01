@@ -513,7 +513,9 @@ typedef struct {
 } Column;
 
 typedef struct { int32_t x, z; int16_t y; uint8_t level; } LightNode;   /* 1.2.2: y 16-bit */
+#ifndef LIGHT_Q                       /* Studio X says it itself: older versions have no list */
 #define LIGHT_Q OW_MOST(light_queue)   /* 2.0.1: from the list in limits.h */
+#endif
 typedef struct { LightNode n[LIGHT_Q]; uint32_t head, tail; } LightQueue;
 
 #define MESH_OUT 12                   /* 1.9.8 */

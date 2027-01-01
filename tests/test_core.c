@@ -11593,11 +11593,146 @@ static void test_tree_to_diamond20(void)
     free(R20.w);
 }
 
+/* ---- 2.0.1: the lists of limits, and more than one player ---- */
+static void test_limits201(void)
+{
+    /* what 2.0 had, written out: a number moved by accident shows here. The rules' numbers are one list for every machine */
+    static const struct { const char *name; int dsi, pc; } WAS[] = {
+        { "land", 1, 1 }, { "creatures", 24, 24 }, { "vehicles", 8, 8 }, { "arrows", 16, 16 }, { "falling", 32, 32 }, { "drops", 128, 128 },
+        { "ents", 1024, 1024 }, { "updates", 512, 512 }, { "updates_tick", 64, 64 }, { "wires", 256, 256 }, { "burnouts", 24, 24 },
+        { "view", 3, 11 }, { "mesh", 4500, 60000 }, { "light_queue", 8192, 16384 }, { "particles", 36, 400 }, { "shadows", 6, 32 }, { "stars", 24, 320 } };
+    int i, k, n = 0;
+    for (i = 0; i < ow_limit_count; i++) {
+        const OwLimitRow *r = &ow_limit_rows[i];
+        CHECK(r->of[OW_DSI] <= r->of[OW_MIDDLE] && r->of[OW_MIDDLE] <= r->of[OW_PC], "a bigger machine never has less");
+        for (k = 0; k < (int)(sizeof(WAS) / sizeof(WAS[0])); k++)
+            if (!strcmp(r->name, WAS[k].name)) { n++; CHECK(r->of[OW_DSI] == WAS[k].dsi && r->of[OW_PC] == WAS[k].pc, "a limit as in 2.0"); }
+    }
+    CHECK(n == (int)(sizeof(WAS) / sizeof(WAS[0])), "every limit of 2.0 is in the list");
+    CHECK(ow_same_rules(OW_DSI, OW_PC) && ow_same_rules(OW_MIDDLE, OW_DSI), "a run comes out the same on every machine");
+}
+
+static int apart201(const Sim *s) { return (fx_floor(s->who[1].pl.x) - fx_floor(s->who[0].pl.x)); }
+static uint32_t pair201(World *w, Sim *s, const SimIn in[2], int n)   /* ticks for both; what happened to who[1] */
+{
+    uint32_t ev = 0;
+    while (n--) { sim_step(w, s, in); ev |= s->who[1].ev; }
+    return ev;
+}
+static void test_two201(void)
+{
+    static Sim s, t;
+    World *w = new_world(2, 6000);
+    Person *a = &s.who[0], *b = &s.who[1];
+    SimIn in[2];
+    Mob *m;
+    uint32_t ev, dg[2];
+    int i, run, far0, far1;
+    world_reset(w, 4242, NULL);
+    w->gen = 4;
+    fill(w);
+    arena(w, 0);
+    sim_init(&s, 0);
+    s.time = 1000;
+    s.spawn_x = 4; s.spawn_y = 101; s.spawn_z = 8;
+    a->pl.x = FXI(8) + 2048; a->pl.y = FXI(101); a->pl.z = FXI(8) + 2048; a->fall_top = a->pl.y;
+    CHECK(s.people == 1 && sim_join(&s) == b && s.people == 2 && !sim_join(&s), "a second player joins, and no third");
+    CHECK(b->health == HEALTH_MAX && b->food == FOOD_MAX && fx_floor(b->pl.x) == 4 && fx_floor(b->pl.y) == 101, "well, fed, and where the world begins");
+    memset(in, 0, sizeof(in));
+    pair201(w, &s, in, 5);
+
+    /* each walks their own way */
+    i = apart201(&s);
+    in[1].fwd = 1; in[1].yaw = 49152;                   /* toward -x */
+    pair201(w, &s, in, 10);
+    CHECK(fx_floor(a->pl.x) == 8 && apart201(&s) < i, "one walks, the other stands still");
+    in[1].fwd = 0;
+
+    /* each has their own bag, hand and health */
+    b->inv.s[0].item = I_BREAD; b->inv.s[0].count = 2; b->food = 40;
+    in[1].press = SIM_PLACE; in[1].held = SIM_PLACE; in[1].pitch = 0;
+    ev = pair201(w, &s, in, 1);
+    in[1].press = 0; in[1].held = 0;
+    CHECK((ev & SIM_EV_ATE) && b->inv.s[0].count == 1 && b->food > 40 && a->food == FOOD_MAX && !a->inv.s[0].count, "one eats their own bread");
+    i = sim_hurt(&s, b, 30, HURT_FALL) != 0;
+    CHECK(!i && (b->ev & SIM_EV_HURT) && b->health == HEALTH_MAX - 30 && a->health == HEALTH_MAX, "one is hurt, not the other");
+
+    /* what lies on the ground goes to whoever stands by it */
+    sim_drop_item(&s, b->pl.x, b->pl.y + 1024, b->pl.z, I_DIAMOND, 1);
+    ev = pair201(w, &s, in, 40);
+    CHECK((ev & SIM_EV_PICKED) && count_item(&s, I_DIAMOND) == 0 && inv_count(&b->inv, I_DIAMOND) == 1, "picked up by the one it fell beside");
+
+    /* a monster goes for the nearest */
+    a->pl.x = FXI(13) + 2048; b->pl.x = FXI(0) + 2048; a->pl.z = b->pl.z = FXI(8) + 2048;
+    s.time = 18000;
+    memset(s.mob, 0, sizeof(s.mob));
+    m = mob_add(&s, MOB_ZOMBIE, 4, 101, 8);
+    CHECK(m != NULL, "a zombie");
+    for (ev = 0, i = 0; i < 200 && !(ev & SIM_EV_HURT); i++) {
+        int k;
+        for (k = 1; k < MOB_MAX; k++) s.mob[k].health = 0;
+        ev |= pair201(w, &s, in, 1);
+    }
+    CHECK((ev & SIM_EV_HURT) && a->health == HEALTH_MAX, "the zombie goes for whoever is nearer");
+    memset(s.mob, 0, sizeof(s.mob));
+
+    /* one dies: their things in their own grave, back where the world began; the other goes on */
+    far0 = inv_count(&b->inv, I_BREAD);
+    a->inv.s[3].item = I_COAL; a->inv.s[3].count = 5;
+    s.time = 1000;
+    b->pl.x = FXI(0) + 2048; b->pl.y = FXI(101); b->fall_top = b->pl.y; b->pl.vx = b->pl.vy = b->pl.vz = 0;
+    pair201(w, &s, in, 2);
+    sim_hurt(&s, b, 1000, HURT_FALL);
+    ev = pair201(w, &s, in, 1);
+    CHECK((ev & SIM_EV_DIED) && b->health == HEALTH_MAX && fx_floor(b->pl.x) == 4 && !inv_count(&b->inv, I_BREAD) && far0 == 1, "one dies and comes back with nothing");
+    CHECK(b->has_grave && !a->has_grave && inv_count(&a->inv, I_COAL) == 5 && a->health > HEALTH_MAX / 2, "the other keeps everything");
+
+    /* a bed is one player's; the night waits until both sleep */
+    s.time = 14000;
+    memset(s.mob, 0, sizeof(s.mob));
+    s.rules[RULE_MONSTERS] = 0;
+    a->sleeping = 1; a->sleep_from = s.time; a->has_bed = 1; a->bed_x = 8; a->bed_y = 101; a->bed_z = 8;
+    far1 = (int)s.time;
+    pair201(w, &s, in, 50);
+    CHECK(a->sleeping && (int)s.time == far1 + 50, "asleep alone, the night goes at its own pace");
+    b->sleeping = 1; b->sleep_from = s.time; b->has_bed = 1; b->bed_x = 4; b->bed_y = 101; b->bed_z = 8;
+    for (i = 0; i < SLEEP_TICKS + 5 && (a->sleeping || b->sleeping); i++) pair201(w, &s, in, 1);
+    CHECK(!a->sleeping && !b->sleeping && s.time % DAY_TICKS < 1000, "both asleep: morning for both");
+
+    /* and the same twice: nothing about two players is left to chance */
+    for (run = 0; run < 2; run++) {
+        uint32_t r = 77;
+        world_reset(w, 4242, NULL); w->gen = 4; fill(w); arena(w, 0);
+        sim_init(&t, 0);
+        t.spawn_x = 4; t.spawn_y = 101; t.spawn_z = 8; t.time = 15000;
+        t.who[0].pl.x = FXI(8) + 2048; t.who[0].pl.y = FXI(101); t.who[0].pl.z = FXI(8) + 2048;
+        sim_join(&t);
+        for (i = 0; i < INV_N; i++) { t.who[i & 1].inv.s[i].item = i & 2 ? I_BOW : I_ARROW; t.who[i & 1].inv.s[i].count = 1; }
+        for (i = 0; i < 2000; i++) {
+            int k;
+            for (k = 0; k < 2; k++) {
+                r = r * 1103515245u + 12345u;
+                in[k].fwd = (int8_t)(r >> 16 & 1); in[k].yaw = (uint16_t)((r >> 20) * 16); in[k].pitch = -3000;
+                in[k].held = (uint8_t)(r >> 17 & 1 ? SIM_BREAK : SIM_PLACE); in[k].press = (uint8_t)(r >> 24 & 7 ? 0 : in[k].held); in[k].sel = (uint8_t)((r >> 27) % 9);
+            }
+            world_set_center(w, floor_shift(fx_floor(t.who[0].pl.x), 4), floor_shift(fx_floor(t.who[0].pl.z), 4));
+            while (world_stream(w, 1)) { }
+            sim_step(w, &t, in);
+        }
+        dg[run] = sim_digest(&t);
+    }
+    CHECK(dg[0] == dg[1], "two players, twice the same");
+    printf("  two players 2.0.1: each walks, eats, carries, is hurt, dies and sleeps alone; digest %08lX\n", (unsigned long)dg[0]);
+    free(w);
+}
+
 int main(void)
 {
     World *a, *b;
     uint32_t h1, h2;
     mkdir("build", 0777);
+    test_limits201();
+    test_two201();
     test_first198();
     test_cut198();
     test_found198();

@@ -1,6 +1,7 @@
 /* ow-core tests: run on their own, with nothing from any game. SPDX-License-Identifier: MIT */
 #include "ow.h"
 #include "ow_frame.h"
+#include "ow_limits.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -190,9 +191,27 @@ static void test_frame(void)
     }
 }
 
+/* ---- ow_limits.h: a list for each machine ---- */
+#define TEST_LIMITS(L) \
+    L(cats,   4,  8, 99, OW_RULES, "Cats at once") \
+    L(boxes,  6,  6,  6, OW_RULES, "Boxes") \
+    L(sight,  3, 12, 32, OW_DRAW,  "How far you see")
+OW_LIMITS(TEST_LIMITS)
+OW_LIMITS_TABLE(TEST_LIMITS)
+static void test_limits(void)
+{
+    int m, cats[OW_MOST(cats)];
+    CHECK(ow_dsi_cats == 4 && ow_middle_cats == 8 && ow_pc_cats == 99 && ow_pc_sight == 32, "each machine's own number");
+    CHECK(sizeof(cats) / sizeof(cats[0]) == 99 && OW_MOST(boxes) == 6, "room for the biggest list");
+    for (m = 0; m < OW_MACHINES; m++) CHECK(OW_LIMIT(m, cats) == ow_limit_rows[0].of[m] && OW_LIMIT(m, sight) == ow_limit_rows[2].of[m], "picked as it runs");
+    CHECK(ow_limit_count == 3 && !strcmp(ow_limit_rows[1].name, "boxes") && !strcmp(ow_limit_rows[2].what, "How far you see"), "rows for tools to show");
+    CHECK(ow_same_rules(OW_PC, OW_PC) && !ow_same_rules(OW_DSI, OW_PC), "a rules number that differs tells two machines apart");
+}
+
 int main(void)
 {
     printf("ow-core %s\n", OW_CORE_VERSION);
+    test_limits();
     test_fx();
     test_bytes_crc();
     test_arena();

@@ -1361,7 +1361,8 @@ static void herds_tick(World *w, Sim *s)
         if (d2 < 24 * 24) continue;                     /* too near: later */
         {                                               /* not within 60 degrees of where the player looks */
             int64_t dot = (int64_t)fx * dx + (int64_t)fz * dz;
-            if (dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) continue;
+            if (d2 > 1 << 20) continue;                     /* in another realm */
+        if (dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) continue;
         }
         if (!park_add_herd(&w->park, HERD_KEY(cx, cz))) return;   /* once only, whether or not a herd fits there */
         b = gen_biome_at(w->seed, w->gen, x, z);
@@ -1977,6 +1978,7 @@ static int in_view(const Sim *s, int32_t x, int32_t z)
         const Player *p = &s->who[i].pl;
         int64_t dx = x - fx_floor(p->x), dz = z - fx_floor(p->z), d2 = dx * dx + dz * dz;
         int64_t dot = (int64_t)fx_sin(p->yaw) * dx + (int64_t)fx_cos(p->yaw) * dz;
+        if (d2 > 1 << 20) continue;                     /* in another realm */
         if (dot > 0 && dot * dot * 4 > (int64_t)FX_ONE * FX_ONE * d2) return 1;
     }
     return 0;
