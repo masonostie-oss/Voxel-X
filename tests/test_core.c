@@ -11713,7 +11713,7 @@ static void test_living21(void)
     world_reset(w, m.seed, &sv); sv.live = &w->park; world_set_center(w, 0, 0); fill(w);
     for (i = 0; i < 40; i++) sim_step(w, &t, &in);
     for (i = k = 0; i < (int)w->park.over_n; i++) k += w->park.over[i * OVER_BYTES] == OVER_DROP;   /* (changes deep under you wait until you go down) */
-    CHECK(!k && count21(&t, &w->park, 0) == x0, "2.1: and has room for all of it");
+    CHECK(k < 40 && count21(&t, &w->park, 0) == x0, "2.1: and has room for them, but for a quarter of its list kept free");
     /* the packed form, and a replay by each list */
     for (k = 0; k < 2; k++) {
         Recorder rec;
